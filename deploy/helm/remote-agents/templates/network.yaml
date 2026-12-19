@@ -20,7 +20,9 @@ metadata: { name: controlplane }
 spec:
   podSelector: { matchLabels: { app: controlplane } }
   ingress:
-    - from: [{ podSelector: { matchLabels: { app: web } } }]
+    - from:
+        - podSelector: { matchLabels: { app: web } }
+        - podSelector: { matchLabels: { app: relay } } # ferramentas dos agentes
       ports: [{ protocol: TCP, port: 8090 }]
 ---
 apiVersion: networking.k8s.io/v1
@@ -34,7 +36,13 @@ spec:
         - podSelector: { matchLabels: { app: controlplane } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
       ports: [{ protocol: TCP, port: 8080 }]
-  egress: [] # o Relay só recebe conexões
+  egress: # só o control plane, para as ferramentas dos agentes
+    - to: [{ podSelector: { matchLabels: { app: controlplane } } }]
+      ports: [{ protocol: TCP, port: 8090 }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

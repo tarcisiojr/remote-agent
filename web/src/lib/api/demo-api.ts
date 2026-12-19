@@ -1,6 +1,7 @@
 import {
   ApiError,
   type Blueprint,
+  type BlueprintProposal,
   type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
@@ -153,6 +154,23 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   let gitlabUser = ""
   const blueprints = [...DEMO_BLUEPRINTS]
   let themes: OrgTheme[] = []
+  const proposals: BlueprintProposal[] = [
+    {
+      id: "prp-demo1",
+      sandboxId: "sbx-api",
+      name: "API de pagamentos",
+      description: "Repositório clonado, dependências instaladas e testes passando.",
+      context: "Rode `make test` antes de propor o MR.\nO banco de testes sobe com `make db`.",
+      createdAt: new Date(t0 - 180_000).toISOString(),
+    },
+  ]
+  const takeProposal = (id: string) => {
+    const i = proposals.findIndex((p) => p.id === id)
+    if (i < 0) {
+      throw new ApiError(404, "not_found", "Proposta não encontrada.")
+    }
+    return proposals.splice(i, 1)[0]
+  }
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
   const tasks: Task[] = [
@@ -248,6 +266,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const saved: Blueprint = { ...base, id: `snap-demo${counter}`, name, description, source: "snapshot" }
       blueprints.push(saved)
       return saved
+    },
+    async listProposals() {
+      return [...proposals]
+    },
+    async approveProposal(id) {
+      const p = takeProposal(id)
+      return this.saveBlueprint(p.sandboxId, p.name, p.description)
+    },
+    async rejectProposal(id) {
+      takeProposal(id)
     },
     async deleteBlueprint(id) {
       if ([...sandboxes.values()].some((s) => s.blueprint === id)) {

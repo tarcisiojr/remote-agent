@@ -85,7 +85,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	auto := cp.NewAutomation(svc, db, relay, sec, gl, log)
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
-	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{},
+	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
 		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL}, &AutomationRoutes{Automation: auto})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)

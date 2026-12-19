@@ -1,0 +1,182 @@
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
+)
+
+const agentInstructions = `Ferramentas da plataforma Remote Agents, onde esta sandbox roda.
+
+Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Para criar um blueprint (ponto de partida pronto para novas sandboxes):
+1. Deixe o workspace como deve nascer: repositório clonado, dependências instaladas dentro dele, sem arquivos de credencial (.env, .npmrc com token, chaves).
+2. Confira que o projeto compila ou que os testes rodam.
+3. Chame propose_blueprint. O blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
+
+Só a pasta do workspace entra no blueprint. Pacotes instalados no sistema, fora dela, não são levados: registre-os nas instruções.`
+
+// AgentTools é o servidor MCP da plataforma, usado pelos agentes das sandboxes.
+// Só o Relay o chama: ele confere o token do agente e informa a sandbox.
+type AgentTools struct {
+	// Token é o segredo entre o Relay e o control plane.
+	Token string
+}
+
+// Register adiciona a rota, fora de /api: a interface web não a publica.
+func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
+	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return s.agentServer(r.Header.Get(protocol.SandboxHeader))
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})
+
+	mux.HandleFunc(protocol.PlatformMCPPath, func(w http.ResponseWriter, r *http.Request) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if a.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.Token)) != 1 ||
+			!protocol.ValidID(r.Header.Get(protocol.SandboxHeader)) {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
+}
+
+type blueprintInfo struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Agent       string `json:"agent" jsonschema:"programa que as sessões abrem"`
+	Source      string `json:"source" jsonschema:"builtin (catálogo da empresa) ou snapshot (salvo pela equipe)"`
+}
+
+func toBlueprintInfo(b cp.Blueprint) blueprintInfo {
+	return blueprintInfo{ID: b.ID, Name: b.Name, Description: b.Description, Agent: b.SessionInit, Source: b.Source}
+}
+
+type environmentOutput struct {
+	SandboxID       string        `json:"sandboxId"`
+	Repository      string        `json:"repository,omitempty"`
+	Branch          string        `json:"branch,omitempty"`
+	Blueprint       blueprintInfo `json:"blueprint"`
+	Variables       []string      `json:"variables" jsonschema:"nomes das variáveis que a pessoa salvou; valem para sandboxes novas"`
+	PendingProposal string        `json:"pendingProposal,omitempty" jsonschema:"nome do blueprint proposto que ainda espera aprovação"`
+}
+
+type blueprintsOutput struct {
+	Blueprints []blueprintInfo `json:"blueprints"`
+}
+
+type proposeInput struct {
+	Name         string `json:"name" jsonschema:"nome curto, até 60 caracteres (ex.: API de pagamentos)"`
+	Description  string `json:"description,omitempty" jsonschema:"o que já vem pronto, até 300 caracteres"`
+	Instructions string `json:"instructions,omitempty" jsonschema:"instruções em Markdown que todo agente das sandboxes deste blueprint receberá: como rodar, testar e o que evitar. Até 4000 caracteres"`
+}
+
+type proposeOutput struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// agentServer monta as ferramentas para uma sandbox. O id é fixo no servidor:
+// o agente não tem como agir em nome de outra.
+func (s *Server) agentServer(sandboxID string) *mcp.Server {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "remote-agents", Version: "1"},
+		&mcp.ServerOptions{Instructions: agentInstructions})
+	closed, additive := false, false
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "get_environment",
+		Description: "Descreve esta sandbox: blueprint de origem, repositório, nomes das variáveis disponíveis e se há proposta esperando aprovação.",
+		Annotations: &mcp.ToolAnnotations{Title: "Ver o ambiente", ReadOnlyHint: true, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, environmentOutput, error) {
+		env, err := s.svc.AgentEnvironment(ctx, sandboxID)
+		if err != nil {
+			return nil, environmentOutput{}, s.agentError(sandboxID, err)
+		}
+		out := environmentOutput{
+			SandboxID: env.SandboxID, Repository: env.RepoURL, Branch: env.Branch,
+			Blueprint: toBlueprintInfo(env.Blueprint), Variables: env.Variables,
+		}
+		if env.Pending != nil {
+			out.PendingProposal = env.Pending.Name
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "list_blueprints",
+		Description: "Lista os blueprints disponíveis para criar sandboxes.",
+		Annotations: &mcp.ToolAnnotations{Title: "Listar blueprints", ReadOnlyHint: true, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, blueprintsOutput, error) {
+		list, err := s.svc.Blueprints(ctx)
+		if err != nil {
+			return nil, blueprintsOutput{}, s.agentError(sandboxID, err)
+		}
+		out := blueprintsOutput{Blueprints: make([]blueprintInfo, 0, len(list))}
+		for _, b := range list {
+			out.Blueprints = append(out.Blueprints, toBlueprintInfo(b))
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "propose_blueprint",
+		Description: "Propõe transformar o workspace desta sandbox em um blueprint para a equipe. " +
+			"Não cria nada sozinho: a pessoa revisa e aprova na interface. Uma nova proposta substitui a anterior.",
+		Annotations: &mcp.ToolAnnotations{Title: "Propor blueprint", DestructiveHint: &additive, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeInput) (*mcp.CallToolResult, proposeOutput, error) {
+		p, err := s.svc.ProposeBlueprint(ctx, sandboxID, cp.ProposeBlueprintRequest{
+			Name: in.Name, Description: in.Description, Context: in.Instructions,
+		})
+		if err != nil {
+			return nil, proposeOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, proposeOutput{
+			Status: "pending_approval",
+			Message: "Proposta \"" + p.Name + "\" enviada. O blueprint será criado com o workspace como estiver " +
+				"quando a pessoa aprovar em Configurações > Blueprints.",
+		}, nil
+	})
+	return srv
+}
+
+// agentError devolve ao agente só erros de domínio; os internos vão para o log.
+func (s *Server) agentError(sandboxID string, err error) error {
+	if errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+		return err
+	}
+	s.log.Error("ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)
+	return errors.New("erro interno da plataforma")
+}
+
+func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
+	list, err := s.svc.Proposals(r.Context(), UserFrom(r))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {
+	bp, err := s.svc.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		s.log.Warn("proposta não aprovada", "proposta", r.PathValue("id"), "erro", err)
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, bp)
+}
+
+func (s *Server) handleRejectProposal(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.RejectProposal(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

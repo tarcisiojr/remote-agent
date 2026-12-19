@@ -2,7 +2,43 @@
 
 Blueprint é a definição versionada de um ambiente. Serve para não construir o ambiente do zero a cada sessão.
 
-## Formato
+## Como está hoje
+
+Há dois tipos de blueprint, e nenhum usa linguagem própria:
+
+| Tipo | Onde é definido | Quem cria |
+|---|---|---|
+| Catálogo da empresa | YAML em `deploy/blueprints.yaml` (no Helm, `catalog` em `values.yaml`) | Quem administra a plataforma |
+| Salvo pela equipe | Cópia do workspace de uma sandbox, com registro no banco | Qualquer pessoa, pelo menu da sandbox ou pedindo ao agente |
+
+Campos do catálogo:
+
+```yaml
+orgContext: |            # instruções da empresa, entregues a todo agente
+  Responda em português.
+blueprints:
+  - id: linux-claude     # obrigatório e único
+    name: Linux + Claude Code
+    description: Debian com git, tmux e Claude Code.
+    image: registry.empresa/sandbox:1.0   # opcional; feita com um Dockerfile
+    sessionInit: claude  # obrigatório: o agente que as sessões abrem
+    memoryMb: 2048
+    context: |           # instruções só deste blueprint
+      O código fica em ~/workspace.
+```
+
+Um blueprint salvo herda imagem, agente, memória e instruções do blueprint de origem.
+
+### Criado pelo agente
+
+Numa sessão, a pessoa pede algo como "prepare este projeto e proponha um blueprint". O agente clona, instala, testa e chama `propose_blueprint` ([Platform MCP](05-adaptadores-e-contexto.md#platform-mcp)). A proposta aparece em Configurações > Blueprints, e o blueprint só é criado quando o dono da sandbox aprova.
+
+- A cópia é do workspace **no momento da aprovação** e só inclui essa pasta: pacotes do sistema exigem uma imagem própria.
+- A cópia é recusada se houver arquivos de credencial.
+
+## Formato planejado
+
+O esquema abaixo ainda **não** está implementado.
 
 ```yaml
 apiVersion: remote-agents/v1

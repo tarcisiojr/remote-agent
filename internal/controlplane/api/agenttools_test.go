@@ -1,0 +1,142 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
+)
+
+const relayToken = "token-do-relay"
+
+// asRelay envia o que o Relay acrescentaria às chamadas de um agente.
+type asRelay struct{ sandbox string }
+
+func (a asRelay) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+relayToken)
+	r.Header.Set(protocol.SandboxHeader, a.sandbox)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func connectTools(t *testing.T, url, sandbox string) *mcp.ClientSession {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "teste", Version: "1"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint: url + protocol.PlatformMCPPath, HTTPClient: &http.Client{Transport: asRelay{sandbox}}, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func callTool(t *testing.T, s *mcp.ClientSession, name string, args any) (string, bool) {
+	t.Helper()
+	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	data, _ := json.Marshal(res.Content)
+	return string(data), res.IsError
+}
+
+func newSandbox(t *testing.T, h harness, c *http.Client) cp.Sandbox {
+	t.Helper()
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait()
+	return sb
+}
+
+func TestAgentePropoeEPessoaAprova(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	sb := newSandbox(t, h, c)
+	tools := connectTools(t, h.ts.URL, sb.ID)
+
+	if !strings.Contains(tools.InitializeResult().Instructions, "propose_blueprint") {
+		t.Fatal("o agente precisa receber as instruções de uso")
+	}
+	if out, failed := callTool(t, tools, "propose_blueprint", map[string]any{"name": ""}); !failed || !strings.Contains(out, "nome") {
+		t.Fatalf("sem nome: %s", out)
+	}
+	out, failed := callTool(t, tools, "propose_blueprint", map[string]any{"name": "API pronta", "instructions": "Rode make test."})
+	if failed || !strings.Contains(out, "pending_approval") {
+		t.Fatalf("propor: %s", out)
+	}
+	if out, failed := callTool(t, tools, "get_environment", map[string]any{}); failed || !strings.Contains(out, sb.ID) || !strings.Contains(out, "API pronta") {
+		t.Fatalf("ambiente: %s", out)
+	}
+
+	url := h.ts.URL + "/api/v1/blueprint-proposals"
+	_, body := do(t, c, http.MethodGet, url, "", nil)
+	var list struct{ Items []cp.BlueprintProposal }
+	_ = json.Unmarshal([]byte(body), &list)
+	if len(list.Items) != 1 || list.Items[0].Context != "Rode make test." {
+		t.Fatalf("quem aprova precisa ver as instruções: %s", body)
+	}
+	one := url + "/" + list.Items[0].ID
+	biaC := h.login(t, bia)
+	if status, _ := do(t, biaC, http.MethodPost, one+"/approve", "", csrf); status != http.StatusNotFound {
+		t.Fatalf("outra pessoa aprovou: %d", status)
+	}
+	if status, body := do(t, c, http.MethodPost, one+"/approve", "", csrf); status != http.StatusCreated {
+		t.Fatalf("aprovar: %d %s", status, body)
+	}
+	if out, _ := callTool(t, tools, "list_blueprints", map[string]any{}); !strings.Contains(out, "API pronta") {
+		t.Fatalf("blueprint aprovado não apareceu: %s", out)
+	}
+
+	callTool(t, tools, "propose_blueprint", map[string]any{"name": "Outra"})
+	_, body = do(t, c, http.MethodGet, url, "", nil)
+	_ = json.Unmarshal([]byte(body), &list)
+	one = url + "/" + list.Items[0].ID
+	if status, _ := do(t, c, http.MethodDelete, one, "", csrf); status != http.StatusNoContent {
+		t.Fatalf("recusar: %d", status)
+	}
+	if status, _ := do(t, c, http.MethodDelete, one, "", csrf); status != http.StatusNotFound {
+		t.Fatalf("recusar de novo: %d", status)
+	}
+}
+
+func TestFerramentasSoAceitamORelay(t *testing.T) {
+	h := newHarness(t)
+	for name, headers := range map[string]map[string]string{
+		"sem token":    {protocol.SandboxHeader: "sbx-1"},
+		"token errado": {protocol.SandboxHeader: "sbx-1", "Authorization": "Bearer outro"},
+		"sem sandbox":  {"Authorization": "Bearer " + relayToken},
+	} {
+		if status, _ := do(t, http.DefaultClient, http.MethodPost, h.ts.URL+protocol.PlatformMCPPath, `{}`, headers); status != http.StatusUnauthorized {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+}
+
+func TestFerramentasNaoVazamErrosInternos(t *testing.T) {
+	h := newFaultyHarness(t)
+	c := h.login(t, ana)
+	sb := newSandbox(t, h.harness, c)
+	tools := connectTools(t, h.ts.URL, sb.ID)
+	h.db.Fail("ListBlueprints", "ListProposals", "PutProposal")
+	for _, name := range []string{"get_environment", "list_blueprints", "propose_blueprint"} {
+		args := map[string]any{}
+		if name == "propose_blueprint" {
+			args["name"] = "API"
+		}
+		if out, failed := callTool(t, tools, name, args); !failed || strings.Contains(out, "simulada") {
+			t.Errorf("%s: %s", name, out)
+		}
+	}
+	if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprint-proposals", "", nil); status != http.StatusInternalServerError {
+		t.Errorf("listar propostas: %d", status)
+	}
+}

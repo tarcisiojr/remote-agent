@@ -93,6 +93,16 @@ describe("blueprints salvos na demonstração", () => {
   })
 })
 
+describe("propostas do agente na demonstração", () => {
+  it("aprova ou recusa uma única vez", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const [proposal] = await api.listProposals()
+    await expect(api.approveProposal(proposal.id)).resolves.toMatchObject({ name: proposal.name, source: "snapshot" })
+    await expect(api.listProposals()).resolves.toEqual([])
+    await expect(api.rejectProposal(proposal.id)).rejects.toMatchObject({ status: 404 })
+  })
+})
+
 describe("configurações na demonstração", () => {
   it("simula GitLab, segredos, gatilhos, tarefas e MR", async () => {
     const api = createDemoApi({ now: fixedNow })
@@ -117,6 +127,8 @@ describe("configurações na demonstração", () => {
     expect(await api.listTriggers()).toHaveLength(0)
 
     expect((await api.listTasks()).length).toBeGreaterThan(0)
-    await expect(api.createMergeRequest("sbx-api", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })).resolves.toMatchObject({ iid: 42 })
+    await expect(
+      api.createMergeRequest("sbx-api", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
+    ).resolves.toMatchObject({ iid: 42 })
   })
 })

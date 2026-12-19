@@ -73,6 +73,7 @@ services:
     environment:
       RELAY_AGENT_KEY: ${AGENT_KEY}
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
+      RELAY_PLATFORM_URL: http://controlplane:8090
       RELAY_ALLOWED_ORIGINS: localhost:5173,localhost:8090
     networks: [platform, sandboxes]
 

@@ -24,6 +24,7 @@ type Store struct {
 	sessions   map[string]webSession
 	sandboxes  map[string]cp.Sandbox
 	blueprints map[string]cp.Blueprint
+	proposals  map[string]cp.BlueprintProposal // por sandbox
 	audit      []cp.AuditEntry
 	triggers   map[string]cp.Trigger
 	tasks      map[string]cp.Task
@@ -38,6 +39,7 @@ func New() *Store {
 		sessions:   map[string]webSession{},
 		sandboxes:  map[string]cp.Sandbox{},
 		blueprints: map[string]cp.Blueprint{},
+		proposals:  map[string]cp.BlueprintProposal{},
 		triggers:   map[string]cp.Trigger{},
 		tasks:      map[string]cp.Task{},
 	}
@@ -157,6 +159,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.sandboxes, id)
+	delete(s.proposals, id)
 	return nil
 }
 

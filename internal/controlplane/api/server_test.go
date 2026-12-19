@@ -79,7 +79,7 @@ func newHarness(t *testing.T) harness {
 		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log, Themes{})
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log, Themes{}, AgentTools{Token: relayToken})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}

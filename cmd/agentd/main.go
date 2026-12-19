@@ -58,6 +58,13 @@ func run(log *slog.Logger) error {
 		Dir:         workdir,
 		InitCommand: os.Getenv("AGENTD_SESSION_INIT"),
 	}
+	tools := agentd.PlatformTools{
+		Dir: filepath.Dir(attachments), RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"),
+	}
+	if sessions.MCPConfig, err = tools.Install(); err != nil {
+		// As sessões funcionam sem as ferramentas da plataforma.
+		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
+	}
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),

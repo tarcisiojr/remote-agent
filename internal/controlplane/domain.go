@@ -63,6 +63,18 @@ const (
 	BlueprintSnapshot = "snapshot"
 )
 
+// BlueprintProposal é um blueprint sugerido pelo agente de uma sandbox, à
+// espera da aprovação do dono dela.
+type BlueprintProposal struct {
+	ID          string `json:"id"`
+	SandboxID   string `json:"sandboxId"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Context são as instruções que todo agente do blueprint receberia.
+	Context   string    `json:"context"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // Sandbox é um ambiente de execução de um usuário.
 type Sandbox struct {
 	ID          string       `json:"id"`
@@ -159,6 +171,12 @@ type Store interface {
 	CreateBlueprint(ctx context.Context, b Blueprint) error
 	ListBlueprints(ctx context.Context) ([]Blueprint, error)
 	DeleteBlueprint(ctx context.Context, id string) error
+
+	// PutProposal guarda a proposta da sandbox, no lugar da anterior.
+	PutProposal(ctx context.Context, p BlueprintProposal) error
+	// ListProposals devolve as propostas das sandboxes do dono.
+	ListProposals(ctx context.Context, ownerID string) ([]BlueprintProposal, error)
+	DeleteProposal(ctx context.Context, id string) error
 
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context, limit int) ([]AuditEntry, error)

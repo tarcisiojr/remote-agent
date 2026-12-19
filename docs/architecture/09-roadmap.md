@@ -10,12 +10,12 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check` | Testar com Kata (`sandboxes.runtimeClass`) num cluster da empresa; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
-| Blueprints | ✅ De catálogo e salvos a partir de uma sandbox | Build no CI com scan e assinatura; script de setup versionado |
+| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox ou propostos pelo agente | Build no CI com scan e assinatura; script de setup versionado |
 | Rede | ✅ Rede interna e proxy de saída com allowlist | Allowlist por blueprint, teste de penetração, avaliar exfiltração por DNS |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
-| Agentes autônomos | 🟡 Issue → MR → `/agent`, testado com servidores simulados | Testar com webhook real; restringir quem dispara; Platform MCP |
+| Agentes autônomos | 🟡 Issue → MR → `/agent`, testado com servidores simulados | Testar com webhook real; restringir quem dispara; mais ferramentas no Platform MCP |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e memória por blueprint | CPU, disco e limites por time |
@@ -138,7 +138,6 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 | agent-sandbox | Maturidade do projeto; warm pool e PVC funcionam como esperado? | Fase 1 |
 | Claude Code headless e hooks | Flags, formato do stream JSON, hooks disponíveis na versão atual | Fase 2 |
 | Credential Injector | Injetar token git no proxy funciona com HTTPS e com os clients? | Fase 2 |
-| MCP pelo Relay | Latência e confiabilidade | Fase 2 |
 | KubeVirt + Windows | Tempo de boot, licenciamento, imagem | Fase 3 |
 | Tart/Orchard | Licença para uso comercial interno, operação | Fase 4 |
 | Licenças de LLM | Confirmação jurídica do modelo de credenciais | Fase 1 |

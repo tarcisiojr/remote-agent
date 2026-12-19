@@ -122,6 +122,7 @@ func run(log *slog.Logger) error {
 	}, svc, store, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, GitLab: gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com")},
 		api.Themes{},
+		api.AgentTools{Token: must("RELAY_API_TOKEN")},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 

@@ -37,6 +37,9 @@ type Config struct {
 	// que autentica o usuário e confere a posse da sandbox, chama o Relay.
 	// Vazio desliga a verificação (apenas para testes e desenvolvimento).
 	APIToken string
+	// PlatformURL é o control plane, que atende as ferramentas dos agentes.
+	// Vazio desliga as ferramentas.
+	PlatformURL string
 	// AllowedOrigins são os padrões de Origin aceitos nos WebSockets do navegador.
 	AllowedOrigins []string
 	// StreamTimeout é quanto o Relay espera o agentd abrir um fluxo.
@@ -49,9 +52,10 @@ type Config struct {
 
 // Server expõe os endpoints HTTP e WebSocket do Relay.
 type Server struct {
-	cfg Config
-	hub *Hub
-	log *slog.Logger
+	cfg      Config
+	hub      *Hub
+	log      *slog.Logger
+	platform http.Handler
 }
 
 // NewServer valida a configuração e cria o Server.
@@ -68,7 +72,15 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 	if cfg.CallTimeout <= 0 {
 		cfg.CallTimeout = defaultCallTimeout
 	}
-	return &Server{cfg: cfg, hub: NewHub(), log: log}, nil
+	s := &Server{cfg: cfg, hub: NewHub(), log: log}
+	if cfg.PlatformURL != "" {
+		platform, err := s.newPlatformProxy(cfg.PlatformURL)
+		if err != nil {
+			return nil, err
+		}
+		s.platform = platform
+	}
+	return s, nil
 }
 
 // Hub devolve o Hub usado pelo servidor.
@@ -86,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
+	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
 	return mux
 }
 

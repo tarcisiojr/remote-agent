@@ -102,15 +102,30 @@ Regras:
 
 ## Platform MCP
 
-MCP server da plataforma, exposto ao client pelo `agentd` (stdio) e encaminhado pelo Relay. Dá ao agente um jeito padronizado de falar com a plataforma, igual em todos os clients.
+MCP server da plataforma: dá ao agente um jeito padronizado de falar com ela, igual em todos os clients.
 
-| Ferramenta | Função |
-|---|---|
-| `report_progress` | Atualiza o status da tarefa na UI |
-| `ask_human` | Pede uma decisão ao dev; a sessão fica em `waiting_input` e o dev recebe notificação |
-| `request_secret` | Pede acesso a um secret; exige aprovação e é auditado |
-| `open_merge_request` | Cria MR/PR draft com o template da empresa |
-| `get_ticket` | Lê a issue ou o ticket ligado à sessão |
-| `list_preview_urls` | Informa as URLs de preview disponíveis |
+```mermaid
+flowchart LR
+    cc[Claude Code] -->|"MCP por HTTP(S) + token da sandbox"| relay[Relay]
+    relay -->|"token interno + id da sandbox"| cp[Control plane]
+    cp --> prop[(Propostas)]
+    prop -->|aprovação na interface| bp[Blueprint]
+```
 
-🔬 Spike: validar latência e confiabilidade do MCP encaminhado pelo Relay.
+- O control plane define as ferramentas (`internal/controlplane/api/agenttools.go`): mudá-las não exige refazer as imagens.
+- O Relay confere o token do agente e informa a sandbox. O agente não escolhe em nome de quem age.
+- O `agentd` grava `~/.remote-agents/mcp.json` e abre o Claude Code com `--mcp-config`. Os MCPs que a pessoa configurar continuam valendo; um `managed-mcp.json` os bloquearia.
+
+| Ferramenta | Função | Estado |
+|---|---|---|
+| `get_environment` | Descreve a sandbox: blueprint, repositório, nomes das variáveis, proposta pendente | ✅ |
+| `list_blueprints` | Lista os blueprints | ✅ |
+| `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
+| `report_progress` | Atualiza o status da tarefa na UI | Planejada |
+| `ask_human` | Pede uma decisão ao dev, que recebe notificação | Planejada |
+| `request_secret` | Pede acesso a um secret; exige aprovação e é auditado | Planejada |
+| `open_merge_request` | Cria MR/PR draft com o template da empresa | Planejada |
+| `get_ticket` | Lê a issue ou o ticket ligado à sessão | Planejada |
+| `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
+
+**Regra:** ferramenta que afeta outras pessoas só propõe. O agente lê conteúdo não confiável (issues, repositórios) e pode ser induzido a agir; a decisão é de quem vê a proposta inteira na interface.

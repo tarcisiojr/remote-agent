@@ -10,14 +10,7 @@ export interface SessionInfo {
 }
 
 /** Estado do ciclo de vida de uma sandbox. */
-export type SandboxState =
-  | "provisioning"
-  | "running"
-  | "suspending"
-  | "suspended"
-  | "resuming"
-  | "deleting"
-  | "failed"
+export type SandboxState = "provisioning" | "running" | "suspending" | "suspended" | "resuming" | "deleting" | "failed"
 
 /** Sandbox como o control plane a descreve: registro + estado ao vivo. */
 export interface SandboxInfo {
@@ -41,6 +34,17 @@ export interface Blueprint {
   sessionInit: string
   memoryMb: number
   source: "builtin" | "snapshot"
+}
+
+/** Blueprint sugerido pelo agente de uma sandbox, à espera de aprovação. */
+export interface BlueprintProposal {
+  id: string
+  sandboxId: string
+  name: string
+  description: string
+  /** Instruções que todo agente do blueprint receberia. */
+  context: string
+  createdAt: string
 }
 
 /** Usuário autenticado. */
@@ -145,6 +149,11 @@ export interface PlatformApi {
   /** Copia o workspace da sandbox para um blueprint novo, visível a todos. */
   saveBlueprint(sandboxId: string, name: string, description: string): Promise<Blueprint>
   deleteBlueprint(id: string): Promise<void>
+  /** Propostas dos agentes nas sandboxes do usuário. */
+  listProposals(): Promise<BlueprintProposal[]>
+  /** Cria o blueprint proposto com o workspace atual da sandbox. */
+  approveProposal(id: string): Promise<Blueprint>
+  rejectProposal(id: string): Promise<void>
   createSandbox(req: CreateSandboxRequest): Promise<SandboxInfo>
   suspendSandbox(id: string): Promise<SandboxInfo>
   resumeSandbox(id: string): Promise<SandboxInfo>

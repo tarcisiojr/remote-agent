@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { api, type Blueprint } from "@/lib/api"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
+import { ProposalsBlock } from "./proposals-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
 /** Blueprints salvos pela equipe e os do catálogo da empresa. */
@@ -32,6 +33,7 @@ export function BlueprintsSection() {
       title="Blueprints"
       description="Ponto de partida das sandboxes: o que já vem instalado e qual agente as sessões abrem."
     >
+      <ProposalsBlock />
       {list.isPending && <Skeleton className="h-8 w-full" />}
       {list.isError && <LoadError what="os blueprints" error={list.error} onRetry={() => void list.refetch()} />}
       {list.isSuccess && (
@@ -39,8 +41,8 @@ export function BlueprintsSection() {
           <SettingsGroupBlock title="Salvos pela equipe">
             {saved.length === 0 ? (
               <p className="max-w-[65ch] text-sm text-muted-foreground">
-                Nenhum ainda. Prepare uma sandbox com repositório e dependências e use “Salvar como blueprint” no menu dela, na barra
-                lateral.
+                Nenhum ainda. Peça ao agente, em qualquer sessão: “prepare este projeto e proponha um blueprint”. Se a sandbox já está
+                pronta, use “Salvar como blueprint” no menu dela.
               </p>
             ) : (
               <BlueprintList

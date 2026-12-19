@@ -18,6 +18,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
+	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })
 	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
@@ -177,6 +178,44 @@ func testBlueprints(t *testing.T, s cp.Store) {
 	}
 	if err := s.DeleteBlueprint(ctx, b.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("remover de novo: %v", err)
+	}
+}
+
+func testProposals(t *testing.T, s cp.Store) {
+	eva, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|11", Email: "eva@x.com", Name: "Eva", Role: cp.RoleDev})
+	leo, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|12", Email: "leo@x.com", Name: "Léo", Role: cp.RoleDev})
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-prop", OwnerID: eva.ID, Blueprint: "linux", State: cp.StateRunning}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []cp.BlueprintProposal{
+		{ID: "prp-1", SandboxID: "sbx-prop", Name: "Primeira"},
+		{ID: "prp-2", SandboxID: "sbx-prop", Name: "Segunda", Description: "d", Context: "c"},
+	} {
+		if err := s.PutProposal(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.ListProposals(ctx, eva.ID)
+	if err != nil || len(list) != 1 || list[0].ID != "prp-2" || list[0].Context != "c" || list[0].CreatedAt.IsZero() {
+		t.Fatalf("a nova proposta substitui a anterior: %+v %v", list, err)
+	}
+	if list, err := s.ListProposals(ctx, leo.ID); err != nil || len(list) != 0 {
+		t.Fatalf("propostas de outra pessoa: %+v %v", list, err)
+	}
+	if err := s.DeleteProposal(ctx, "prp-1"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("proposta substituída: %v", err)
+	}
+	if err := s.DeleteProposal(ctx, "prp-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutProposal(ctx, cp.BlueprintProposal{ID: "prp-3", SandboxID: "sbx-prop", Name: "Terceira"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSandbox(ctx, "sbx-prop"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListProposals(ctx, eva.ID); len(list) != 0 {
+		t.Fatalf("a proposta some com a sandbox: %+v", list)
 	}
 }
 

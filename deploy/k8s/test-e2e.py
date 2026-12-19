@@ -2,6 +2,7 @@
 sandbox, abre uma sessão, suspende, retoma e apaga."""
 import http.cookiejar
 import json
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -53,6 +54,23 @@ sid = call("POST", "/api/v1/sandboxes", {"blueprint": "linux-claude"})["id"]
 wait("sandbox rodando e conectada por TLS", lambda: in_state(sid, "running"))
 call("POST", f"/api/v1/sandboxes/{sid}/sessions", {"name": "teste"})
 wait("sessão do agente aberta", lambda: any(x["name"] == "teste" for x in sandbox(sid)["sessions"]))
+
+# As ferramentas da plataforma chegam ao Claude Code por TLS, com a CA do Relay.
+# O evento "init" sai antes de qualquer chamada ao modelo: não precisa de login.
+script = """
+pid=$(pgrep -x claude | head -1)
+export $(tr '\\0' '\\n' < /proc/$pid/environ | grep ^NODE_EXTRA_CA_CERTS=)
+timeout 60 claude -p --mcp-config=$HOME/.remote-agents/mcp.json --output-format stream-json --verbose oi < /dev/null
+"""
+pods = subprocess.run(["kubectl", "-n", "ra-exec", "get", "pods", "-o", "name"], capture_output=True, text=True, check=True).stdout.split()
+pod = next(p for p in pods if sid in p)
+out = subprocess.run(["kubectl", "-n", "ra-exec", "exec", pod, "--", "sh", "-c", script], capture_output=True, text=True)
+events = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+init = next((e for e in events if e.get("subtype") == "init"), None)
+if not init or [m["status"] for m in init["mcp_servers"] if m["name"] == "remote-agents"] != ["connected"]:
+    raise SystemExit(f"ferramentas da plataforma fora do ar: {init and init['mcp_servers']} {out.stderr[-500:]}")
+print("ok: ferramentas da plataforma conectadas ao agente", flush=True)
+
 call("POST", f"/api/v1/sandboxes/{sid}/suspend", {})
 wait("suspensa", lambda: in_state(sid, "suspended"))
 call("POST", f"/api/v1/sandboxes/{sid}/resume", {})

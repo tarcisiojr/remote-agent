@@ -33,6 +33,7 @@ import {
 import { useMe } from "@/features/auth/auth-gate"
 import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
+import { proposalsLabel, useProposals } from "@/features/settings/use-proposals"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { api, isDemo } from "@/lib/api"
 import { isBusy, sandboxStatusText } from "@/lib/sandbox-state"
@@ -55,6 +56,7 @@ interface AppSidebarProps {
 export function AppSidebar(props: AppSidebarProps) {
   const { sandboxes, loading, now, selectedKey, onSelect, onCreated, onOpenSettings, settingsActive } = props
   const productName = useProductName()
+  const proposals = useProposals().data?.length ?? 0
   return (
     <Sidebar>
       <SidebarHeader className="gap-3 px-4 pt-3 pb-2">
@@ -88,6 +90,16 @@ export function AppSidebar(props: AppSidebarProps) {
             <SidebarMenuButton isActive={settingsActive} onClick={onOpenSettings} className="pointer-coarse:h-11">
               <SettingsIcon />
               Configurações
+              {proposals > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-auto"
+                  aria-label={proposalsLabel(proposals)}
+                  title={proposalsLabel(proposals)}
+                >
+                  {proposals}
+                </Badge>
+              )}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

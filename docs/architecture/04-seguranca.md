@@ -77,6 +77,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 - RBAC por organização, time e projeto. Permissões como `session:create`, `blueprint:manage`, `secret:manage`, `theme:manage`.
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
 - `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token HMAC dela, que não serve para outra. Certificado de cliente por sandbox (mTLS) fica para depois, se a empresa exigir.
+- As ferramentas da plataforma usadas pelo agente passam pelo Relay, cuja única saída é o control plane. O agente só propõe blueprints: textos com caracteres invisíveis são recusados e o dono da sandbox aprova vendo as instruções completas.
 - Fora do provider Docker, o control plane se recusa a iniciar sem `wss://` e `https://` para o Relay. O ambiente local usa HTTP numa rede interna do Docker.
 - O Relay só liga uma conexão de UI a uma sandbox se o usuário tiver permissão naquela sessão.
 

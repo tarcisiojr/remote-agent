@@ -51,6 +51,9 @@ type TmuxSessions struct {
 	// InitCommand é o agente padrão das sessões (ex.: "claude"). Ele é o
 	// programa da sessão: quando termina, a sessão acaba; não existe shell.
 	InitCommand string
+	// MCPConfig é o arquivo com as ferramentas da plataforma, entregue ao
+	// agente quando ele aceita (ver withTools). Vazio não entrega nada.
+	MCPConfig string
 	// PreviewLines é quantas linhas não vazias o preview traz.
 	PreviewLines int
 	// Run substitui a execução do tmux (testes); nil usa o binário real.
@@ -138,7 +141,7 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	}
 	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
 	// linha; quando o agente termina, a janela e a sessão fecham.
-	args = append(args, program)
+	args = append(args, withTools(program, t.MCPConfig))
 	if _, err := t.run(ctx, args...); err != nil {
 		return "", err
 	}

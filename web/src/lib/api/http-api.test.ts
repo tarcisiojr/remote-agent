@@ -12,14 +12,19 @@ function jsonResponse(status: number, body?: unknown): Response {
 
 describe("request", () => {
   it("devolve o JSON em caso de sucesso e undefined em 204", async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(200, { ok: 1 })).mockResolvedValueOnce(jsonResponse(204))
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { ok: 1 }))
+      .mockResolvedValueOnce(jsonResponse(204))
     await expect(request("/x", undefined, fetcher)).resolves.toEqual({ ok: 1 })
     await expect(request("/y", undefined, fetcher)).resolves.toBeUndefined()
     expect(fetcher).toHaveBeenCalledWith("/api/x", undefined)
   })
 
   it("converte o envelope de erro em ApiError", async () => {
-    const fetcher = vi.fn().mockResolvedValue(jsonResponse(409, { error: { code: "session_exists", message: "já existe" } }))
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(jsonResponse(409, { error: { code: "session_exists", message: "já existe" } }))
     const err = await request("/x", undefined, fetcher).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ status: 409, code: "session_exists", message: "já existe" })
@@ -93,9 +98,11 @@ describe("operações do control plane", () => {
   })
 
   it("cria, suspende, retoma e apaga sandboxes", async () => {
-    const fetcher = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === "DELETE" ? new Response(null, { status: 202 }) : jsonResponse(202, { id: "sbx-1" })
-    )
+    const fetcher = vi
+      .fn()
+      .mockImplementation(async (_url: string, init?: RequestInit) =>
+        init?.method === "DELETE" ? new Response(null, { status: 202 }) : jsonResponse(202, { id: "sbx-1" })
+      )
     const api = createHttpApi(fetcher)
     await api.createSandbox({ blueprint: "linux-claude", repoUrl: "https://gitlab.com/a/b" })
     await api.suspendSandbox("sbx-1")
@@ -113,8 +120,12 @@ describe("operações do control plane", () => {
 
   it("identifica respostas que pedem login", async () => {
     const { isUnauthenticated } = await import("./types")
-    const fetcher = vi.fn().mockResolvedValue(jsonResponse(401, { error: { code: "unauthenticated", message: "faça login" } }))
-    const err = await createHttpApi(fetcher).me().catch((e: unknown) => e)
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(jsonResponse(401, { error: { code: "unauthenticated", message: "faça login" } }))
+    const err = await createHttpApi(fetcher)
+      .me()
+      .catch((e: unknown) => e)
     expect(isUnauthenticated(err)).toBe(true)
     expect(isUnauthenticated(new Error("x"))).toBe(false)
   })
@@ -159,6 +170,25 @@ describe("blueprints salvos", () => {
       "DELETE /api/v1/blueprints/snap-1",
     ])
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ name: "API", description: "com deps" })
+  })
+})
+
+describe("propostas do agente", () => {
+  it("lista, aprova e recusa", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { items: [{ id: "prp-1" }] }))
+      .mockResolvedValueOnce(jsonResponse(201, { id: "snap-1" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const api = createHttpApi(fetcher)
+    await expect(api.listProposals()).resolves.toEqual([{ id: "prp-1" }])
+    await expect(api.approveProposal("prp-1")).resolves.toEqual({ id: "snap-1" })
+    await expect(api.rejectProposal("prp-1")).resolves.toBeUndefined()
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/blueprint-proposals",
+      "/api/v1/blueprint-proposals/prp-1/approve",
+      "/api/v1/blueprint-proposals/prp-1",
+    ])
   })
 })
 

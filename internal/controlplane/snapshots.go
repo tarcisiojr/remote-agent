@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"remote-agents/internal/controlplane/provider"
 )
@@ -14,6 +13,8 @@ import (
 type SaveBlueprintRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Context são instruções extras; só chegam por uma proposta aprovada.
+	Context string `json:"-"`
 }
 
 const (
@@ -29,9 +30,8 @@ func TemplateVolume(blueprintID string) string { return "ra-tpl-" + blueprintID 
 // do usuário (login do Claude Code) nunca entra na cópia.
 func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string, req SaveBlueprintRequest) (Blueprint, error) {
 	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
-	if name == "" || utf8.RuneCountInString(name) > maxBlueprintName || utf8.RuneCountInString(desc) > maxBlueprintDescription {
-		return Blueprint{}, fmt.Errorf("%w: informe um nome de até %d caracteres e uma descrição de até %d",
-			ErrInvalidInput, maxBlueprintName, maxBlueprintDescription)
+	if err := validateBlueprintText(name, desc, req.Context); err != nil {
+		return Blueprint{}, err
 	}
 	sb, err := s.Get(ctx, user, sandboxID)
 	if err != nil {
@@ -50,6 +50,7 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 	}
 	bp := base
 	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
+	bp.Context = joinContext(base.Context, req.Context)
 	bp.Source, bp.CreatedBy = BlueprintSnapshot, user.ID
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {

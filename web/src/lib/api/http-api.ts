@@ -2,6 +2,7 @@ import {
   ApiError,
   type AuditEntry,
   type Blueprint,
+  type BlueprintProposal,
   type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
@@ -94,6 +95,12 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     saveBlueprint: (sandboxId, name, description) =>
       mutate(`${sbx(sandboxId)}/blueprint`, "POST", { name, description }, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    async listProposals() {
+      return (await request<{ items: BlueprintProposal[] }>("/v1/blueprint-proposals", undefined, fetcher)).items
+    },
+    approveProposal: (id) =>
+      mutate(`/v1/blueprint-proposals/${encodeURIComponent(id)}/approve`, "POST", undefined, fetcher),
+    rejectProposal: (id) => mutate(`/v1/blueprint-proposals/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     createSandbox: (req) => mutate("/v1/sandboxes", "POST", req, fetcher),
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
     resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),

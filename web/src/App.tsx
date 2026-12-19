@@ -17,6 +17,7 @@ import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
 import { SessionMenu } from "@/features/terminal/session-menu"
 import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
+import { useProposals } from "@/features/settings/use-proposals"
 import { isDemo, MAX_UPLOAD_BYTES } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
 import { formatRelative, sessionKey, STATUS_LABEL } from "@/lib/session-status"
@@ -59,6 +60,15 @@ export function App() {
     setMode("focus")
   }, [])
 
+  // Uma proposta do agente esperando aprovação leva direto a ela.
+  const proposals = useProposals().data?.length ?? 0
+  const openSettings = () => {
+    if (proposals > 0) {
+      setSettingsSection("blueprints")
+    }
+    setMode("settings")
+  }
+
   const backToOverview = useCallback(() => {
     setSelection(null)
     setMode("overview")
@@ -98,7 +108,7 @@ export function App() {
         selectedKey={focused ? selectedKey : null}
         onSelect={open}
         onCreated={(sandboxId, name) => open({ sandboxId, name })}
-        onOpenSettings={() => setMode("settings")}
+        onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
       />
       <SidebarInset className="flex h-svh min-w-0 flex-col">

@@ -98,6 +98,18 @@ func (f *Faulty) DeleteBlueprint(ctx context.Context, id string) error {
 	return run(f, "DeleteBlueprint", func() error { return f.Store.DeleteBlueprint(ctx, id) })
 }
 
+func (f *Faulty) PutProposal(ctx context.Context, p cp.BlueprintProposal) error {
+	return run(f, "PutProposal", func() error { return f.Store.PutProposal(ctx, p) })
+}
+
+func (f *Faulty) ListProposals(ctx context.Context, owner string) ([]cp.BlueprintProposal, error) {
+	return query(f, "ListProposals", func() ([]cp.BlueprintProposal, error) { return f.Store.ListProposals(ctx, owner) })
+}
+
+func (f *Faulty) DeleteProposal(ctx context.Context, id string) error {
+	return run(f, "DeleteProposal", func() error { return f.Store.DeleteProposal(ctx, id) })
+}
+
 func (f *Faulty) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
 	return run(f, "AppendAudit", func() error { return f.Store.AppendAudit(ctx, e) })
 }

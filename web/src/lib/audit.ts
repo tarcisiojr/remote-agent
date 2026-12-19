@@ -9,6 +9,8 @@ const ACTIONS: Record<string, string> = {
   "session.kill": "encerrou sessão em",
   "attachment.upload": "enviou anexo para",
   "blueprint.create": "salvou o blueprint",
+  "blueprint.propose": "recebeu do agente uma proposta de blueprint em",
+  "blueprint.reject": "recusou a proposta de blueprint de",
   "blueprint.delete": "apagou o blueprint",
   "secret.put": "salvou a variável",
   "secret.delete": "removeu a variável",
