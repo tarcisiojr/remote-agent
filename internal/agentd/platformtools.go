@@ -72,7 +72,8 @@ func (p PlatformTools) Install() (string, error) {
 // vários arquivos e, separada por espaço, engoliria o prompt que vem depois.
 func withTools(command, mcpConfig string) string {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(command), "claude")
-	if mcpConfig == "" || !ok || (rest != "" && rest[0] != ' ') {
+	// "claude attach" liga a um agente que já tem a própria configuração.
+	if mcpConfig == "" || !ok || (rest != "" && rest[0] != ' ') || strings.HasPrefix(rest, " attach ") {
 		return command
 	}
 	return "claude '--mcp-config=" + strings.ReplaceAll(mcpConfig, "'", `'\''`) + "'" + rest

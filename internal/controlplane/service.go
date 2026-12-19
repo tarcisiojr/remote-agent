@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
@@ -416,6 +417,55 @@ func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (string, error) 
 		return "", fmt.Errorf("%w: o blueprint %q não define um agente", ErrConflict, bp.ID)
 	}
 	return bp.SessionInit, nil
+}
+
+// SessionCommand devolve o comando de uma sessão nova. O nome de um agente em
+// segundo plano ("bg-<id>") abre esse agente em vez de começar outro.
+func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name string) (string, error) {
+	cmd, err := s.AgentCommand(ctx, sb)
+	if err != nil {
+		return "", err
+	}
+	if id, ok := protocol.BackgroundID(name); ok && strings.Fields(cmd)[0] == "claude" {
+		return "claude attach " + id, nil
+	}
+	return cmd, nil
+}
+
+// Limites das sessões abertas pelo próprio agente.
+const (
+	maxAgentSessions = 10
+	maxAgentPrompt   = 8000
+)
+
+// AgentSessionCommand monta o comando de uma sessão pedida pelo agente da
+// sandbox e devolve o dono dela, em nome de quem a ação é auditada.
+func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt string) (string, User, error) {
+	sb, owner, err := s.agentSandbox(ctx, sandboxID)
+	if err != nil {
+		return "", User{}, err
+	}
+	prompt = strings.TrimSpace(prompt)
+	// Um "-" no começo viraria uma opção do agente, como pular permissões.
+	if strings.HasPrefix(prompt, "-") || strings.ContainsRune(prompt, 0) || utf8.RuneCountInString(prompt) > maxAgentPrompt {
+		return "", User{}, fmt.Errorf("%w: a instrução não pode começar com \"-\" nem passar de %d caracteres", ErrInvalidInput, maxAgentPrompt)
+	}
+	if s.live != nil {
+		list, err := s.live.List(ctx)
+		if err != nil {
+			return "", User{}, err
+		}
+		for _, l := range list {
+			if l.ID == sandboxID && len(l.Sessions) >= maxAgentSessions {
+				return "", User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, len(l.Sessions))
+			}
+		}
+	}
+	cmd, err := s.AgentCommand(ctx, sb)
+	if err == nil && prompt != "" {
+		cmd += " " + AnsiCQuote(prompt)
+	}
+	return cmd, owner, err
 }
 
 // connected informa se o agentd da sandbox está conectado ao Relay.

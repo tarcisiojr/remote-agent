@@ -95,7 +95,7 @@ Neutros frios e silenciosos, com um verde-petróleo que só aparece quando há a
 
 ### Neutral
 - **Papel Frio** (`oklch(0.985 0.003 230)`): fundo da área de trabalho no tema claro.
-- **Papel Elevado** (`oklch(0.995 0.002 230)`): popovers e terminal no tema claro.
+- **Papel Elevado** (`oklch(0.995 0.002 230)`): popovers no tema claro.
 - **Prateleira do Console** (`oklch(0.965 0.006 228)`): barra lateral, a segunda camada neutra.
 - **Prateleira Selecionada** (`oklch(0.925 0.01 222)`): fundo do item de sessão ativo ou em hover.
 - **Tinta Ardósia** (`oklch(0.21 0.012 235)`): texto principal.
@@ -159,6 +159,7 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 - **Interação:** clicar ou Enter abre a sessão em modo foco.
 
 ### Terminal
+- Escuro nos dois modos: os agentes escolhem cores para fundo escuro, e no claro elas ficavam ilegíveis.
 - Ocupa toda a área restante; fundo e texto vêm dos tokens `--terminal-*`, cursor verde-petróleo.
 - Área de soltar arquivos aparece só durante o arraste, com borda tracejada verde-petróleo e texto curto.
 

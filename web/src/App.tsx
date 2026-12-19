@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
 import { useSessionViews } from "@/features/sessions/hooks"
+import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
 import { StatusIcon } from "@/features/sessions/status-icon"
@@ -55,10 +56,18 @@ export function App() {
     }
   }, [mode, selectedKey, selectedActivity, markSeen])
 
-  const open = useCallback((s: Pick<SessionView, "sandboxId" | "name">) => {
-    setSelection({ sandboxId: s.sandboxId, name: s.name })
-    setMode("focus")
-  }, [])
+  const openBackground = useOpenBackground()
+  const open = useCallback(
+    async (s: Pick<SessionView, "sandboxId" | "name"> & { background?: boolean }) => {
+      // Um agente em segundo plano só tem terminal depois de ligado a uma sessão.
+      if (s.background && !(await openBackground(s.sandboxId, s.name))) {
+        return
+      }
+      setSelection({ sandboxId: s.sandboxId, name: s.name })
+      setMode("focus")
+    },
+    [openBackground]
+  )
 
   // Uma proposta do agente esperando aprovação leva direto a ela.
   const proposals = useProposals().data?.length ?? 0
@@ -80,7 +89,7 @@ export function App() {
       case "previous-session": {
         const next = neighborSession(order, selectedKey, action === "next-session" ? 1 : -1)
         if (next) {
-          open(next)
+          void open(next)
         }
         break
       }
@@ -106,8 +115,8 @@ export function App() {
         loading={query.isPending}
         now={now}
         selectedKey={focused ? selectedKey : null}
-        onSelect={open}
-        onCreated={(sandboxId, name) => open({ sandboxId, name })}
+        onSelect={(s) => void open(s)}
+        onCreated={(sandboxId, name) => void open({ sandboxId, name })}
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
       />
@@ -156,7 +165,7 @@ export function App() {
             <SettingsPage
               section={settingsSection}
               onSectionChange={setSettingsSection}
-              onOpenSession={(sandboxId, name) => open({ sandboxId, name })}
+              onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
             />
           ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>
@@ -168,7 +177,7 @@ export function App() {
               loading={query.isPending}
               error={query.error}
               now={now}
-              onOpen={open}
+              onOpen={(s) => void open(s)}
               onRetry={() => void query.refetch()}
             />
           )}
@@ -188,7 +197,7 @@ function SessionTitle({ session, requested, now }: { session: SessionView | null
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       {session && <StatusIcon status={session.status} />}
-      <h1 className="truncate font-mono text-sm font-semibold">{requested.name}</h1>
+      <h1 className="truncate font-mono text-sm font-semibold">{session?.label ?? requested.name}</h1>
       <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">{requested.sandboxId}</span>
       <span className="hidden text-xs whitespace-nowrap text-muted-foreground md:inline">
         {session ? `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}` : "encerrada"}

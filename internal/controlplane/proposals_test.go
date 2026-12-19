@@ -8,6 +8,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/storetest"
+	"remote-agents/internal/protocol"
 )
 
 func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
@@ -117,6 +118,24 @@ func TestPropostaRecusadaENaoPermitida(t *testing.T) {
 	e.svc.Wait()
 	if _, err := e.svc.AgentEnvironment(ctx, sb.ID); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("sandbox suspensa não tem agente: %v", err)
+	}
+}
+
+func TestLimiteDeSessoesAbertasPeloAgente(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, nil, nil)
+	sb := sandboxRodando(t, e)
+	if _, _, err := e.svc.AgentSessionCommand(ctx, "sbx-nada", ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sandbox inexistente: %v", err)
+	}
+	for name, live := range map[string]fakeLive{
+		"cheia":          {list: []cp.LiveSandbox{{ID: sb.ID, Sessions: make([]protocol.SessionInfo, 10)}}},
+		"relay sem rede": {err: errors.New("fora")},
+	} {
+		svc := cp.NewService(cp.Config{AgentKey: key}, e.store, e.prov, live, nil, builtin, quietLog())
+		if _, _, err := svc.AgentSessionCommand(ctx, sb.ID, ""); err == nil {
+			t.Errorf("%s: deveria falhar", name)
+		}
 	}
 }
 

@@ -89,7 +89,10 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
 function Summary({ sessions }: { sessions: SessionView[] }) {
   const active = sessions.filter((s) => s.status === "active").length
   const unseen = sessions.filter((s) => s.unseen).length
-  const parts = [`${sessions.length} ${sessions.length === 1 ? "sessão" : "sessões"}`, `${active} ativas`]
+  const parts = [
+    `${sessions.length} ${sessions.length === 1 ? "sessão" : "sessões"}`,
+    `${active} ${active === 1 ? "ativa" : "ativas"}`,
+  ]
   if (unseen > 0) {
     parts.push(`${unseen} com saída nova`)
   }
@@ -105,8 +108,9 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
     >
       <StatusIcon status={session.status} />
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate font-mono text-sm font-medium">{session.name}</span>
+        <span className="truncate font-mono text-sm font-medium">{session.label}</span>
         <span className="truncate font-mono text-xs text-muted-foreground">{session.sandboxId}</span>
+        {session.background && <span className="shrink-0 text-xs text-muted-foreground">em segundo plano</span>}
         {session.unseen && <Badge className="h-4 px-1.5 text-[0.6875rem]">saída nova</Badge>}
       </span>
       <span className="text-xs whitespace-nowrap text-muted-foreground">

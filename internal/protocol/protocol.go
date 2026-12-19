@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Tipos de mensagem do canal de controle.
@@ -60,6 +61,7 @@ const (
 	MaxSessionsReport  = 200
 	MaxPreviewLines    = 5
 	MaxPreviewLineSize = 512
+	MaxTitleLength     = 120
 	MaxCommandSize     = 16 << 10
 	MaxInputSize       = 16 << 10
 )
@@ -79,7 +81,12 @@ var idPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // SessionInfo descreve uma sessão (tmux) dentro de uma sandbox.
 type SessionInfo struct {
-	Name         string    `json:"name"`
+	Name string `json:"name"`
+	// Title é o assunto da sessão, quando o agente informa um.
+	Title string `json:"title,omitempty"`
+	// Background indica um agente em segundo plano ainda sem terminal: é
+	// preciso criar a sessão de mesmo nome para abri-lo.
+	Background   bool      `json:"background,omitempty"`
 	CreatedAt    time.Time `json:"createdAt"`
 	LastActivity time.Time `json:"lastActivity"`
 	// Attached é o número de terminais conectados à sessão.
@@ -124,6 +131,20 @@ type TerminalControl struct {
 // ValidID informa se id é um identificador aceito (formato de rótulo DNS, até 63 caracteres).
 func ValidID(id string) bool {
 	return idPattern.MatchString(id)
+}
+
+// BackgroundPrefix começa o nome das sessões em segundo plano do agente.
+const BackgroundPrefix = "bg-"
+
+var backgroundPattern = regexp.MustCompile(`^bg-([0-9a-f]{8})$`)
+
+// BackgroundID extrai o id do agente do nome de uma sessão em segundo plano.
+func BackgroundID(session string) (string, bool) {
+	m := backgroundPattern.FindStringSubmatch(session)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // ValidSize informa se cols e rows estão dentro dos limites aceitos.
@@ -262,6 +283,9 @@ func validateSessions(sessions []SessionInfo) error {
 	for _, s := range sessions {
 		if err := requireID("session", s.Name); err != nil {
 			return err
+		}
+		if utf8.RuneCountInString(s.Title) > MaxTitleLength {
+			return fmt.Errorf("%w: título de %q grande demais", ErrInvalidMessage, s.Name)
 		}
 		if len(s.Preview) > MaxPreviewLines {
 			return fmt.Errorf("%w: preview de %q grande demais", ErrInvalidMessage, s.Name)

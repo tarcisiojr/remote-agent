@@ -64,6 +64,8 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       cursorBlink: true,
       scrollback: 5000,
       macOptionIsMeta: true,
+      // Garante leitura se o tema da empresa clarear o fundo do terminal.
+      minimumContrastRatio: 4.5,
       theme: readTerminalTheme(),
     })
     const fit = new FitAddon()

@@ -293,7 +293,7 @@ func (a *Agent) sessionExists(ctx context.Context, name string) bool {
 		return false
 	}
 	for _, s := range sessions {
-		if s.Name == name {
+		if s.Name == name && !s.Background {
 			return true
 		}
 	}

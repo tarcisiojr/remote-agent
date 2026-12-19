@@ -32,6 +32,31 @@ describe("toSandboxViews", () => {
     expect(views[1].sessions).toEqual([])
   })
 
+  it("mostra o assunto das sessões em segundo plano", () => {
+    const [sbx] = toSandboxViews(
+      [
+        {
+          id: "sbx-a",
+          sessions: [
+            {
+              name: "bg-e7be4f3b",
+              title: "Corrigir testes",
+              background: true,
+              createdAt: iso(0),
+              lastActivity: iso(0),
+              attached: 0,
+              preview: [],
+            },
+          ],
+        },
+      ],
+      {},
+      now
+    )
+    expect(sbx.sessions[0]).toMatchObject({ name: "bg-e7be4f3b", label: "Corrigir testes", background: true })
+    expect(views[0].sessions[0]).toMatchObject({ label: "fix-auth", background: false })
+  })
+
   it("calcula status, preview e saída não vista", () => {
     const [fixAuth, testes] = views[0].sessions
     expect(fixAuth).toMatchObject({ key: "sbx-api/fix-auth", status: "active", unseen: true })

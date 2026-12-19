@@ -108,6 +108,41 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 	}
 }
 
+func TestAgenteAbreSessao(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	sb := newSandbox(t, h, c)
+	tools := connectTools(t, h.ts.URL, sb.ID)
+	if out, failed := callTool(t, tools, "open_session", map[string]any{"name": "revisar", "prompt": "Veja o 'README'"}); failed || !strings.Contains(out, "revisar") {
+		t.Fatalf("abrir: %s", out)
+	}
+	if want := sb.ID + `|revisar|claude $'Veja o \'README\''`; h.relay.created[0] != want {
+		t.Fatalf("comando: %q", h.relay.created[0])
+	}
+	for _, args := range []map[string]any{{"name": "Nome Ruim"}, {"prompt": "--dangerously-skip-permissions"}} {
+		if out, failed := callTool(t, tools, "open_session", args); !failed {
+			t.Errorf("%v deveria ser recusado: %s", args, out)
+		}
+	}
+	audit, _ := h.store.ListAudit(context.Background(), 1)
+	if audit[0].Action != "session.create_by_agent" || audit[0].Actor != "Ana" {
+		t.Fatalf("auditoria: %+v", audit[0])
+	}
+	// Abrir um agente em segundo plano liga a ele, não começa outro.
+	if status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"bg-e7be4f3b"}`, csrf); status != http.StatusCreated {
+		t.Fatalf("segundo plano: %d %s", status, body)
+	}
+	if got := h.relay.created[1]; got != sb.ID+"|bg-e7be4f3b|claude attach e7be4f3b" {
+		t.Fatalf("comando: %q", got)
+	}
+
+	f := newFaultyHarness(t)
+	broken := connectTools(t, f.ts.URL, newSandbox(t, f.harness, f.login(t, ana)).ID)
+	if _, failed := callTool(t, broken, "open_session", map[string]any{}); !failed {
+		t.Error("Relay fora do ar deveria falhar")
+	}
+}
+
 func TestFerramentasSoAceitamORelay(t *testing.T) {
 	h := newHarness(t)
 	for name, headers := range map[string]map[string]string{

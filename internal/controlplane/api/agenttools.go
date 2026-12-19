@@ -15,7 +15,9 @@ import (
 
 const agentInstructions = `Ferramentas da plataforma Remote Agents, onde esta sandbox roda.
 
-Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Para criar um blueprint (ponto de partida pronto para novas sandboxes):
+Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Para abrir outra sessão, use open_session em vez do tmux.
+
+Para criar um blueprint (ponto de partida pronto para novas sandboxes):
 1. Deixe o workspace como deve nascer: repositório clonado, dependências instaladas dentro dele, sem arquivos de credencial (.env, .npmrc com token, chaves).
 2. Confira que o projeto compila ou que os testes rodam.
 3. Chame propose_blueprint. O blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
@@ -77,6 +79,15 @@ type proposeInput struct {
 	Description  string `json:"description,omitempty" jsonschema:"o que já vem pronto, até 300 caracteres"`
 	Instructions string `json:"instructions,omitempty" jsonschema:"instruções em Markdown que todo agente das sandboxes deste blueprint receberá: como rodar, testar e o que evitar. Até 4000 caracteres"`
 	SetupScript  string `json:"setup_script,omitempty" jsonschema:"script bash que roda no workspace a cada início da sandbox, antes das sessões, por até 10 minutos. Para o que fica fora do workspace. Substitui o script do blueprint de origem; vazio o mantém. Até 8000 caracteres"`
+}
+
+type openSessionInput struct {
+	Name   string `json:"name,omitempty" jsonschema:"nome curto: letras minúsculas, números e hífens (ex.: revisar-testes)"`
+	Prompt string `json:"prompt,omitempty" jsonschema:"primeira instrução da sessão nova; ela não vê esta conversa, então inclua o contexto necessário"`
+}
+
+type openSessionOutput struct {
+	Name string `json:"name"`
 }
 
 type proposeOutput struct {
@@ -143,6 +154,27 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 			Message: "Proposta \"" + p.Name + "\" enviada. O blueprint será criado com o workspace como estiver " +
 				"quando a pessoa aprovar em Configurações > Blueprints.",
 		}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "open_session",
+		Description: "Abre outra sessão do agente nesta sandbox, visível para a pessoa na lista de sessões da plataforma. " +
+			"Use quando ela pedir uma sessão nova ou trabalho em paralelo que queira acompanhar. Divide o mesmo workspace.",
+		Annotations: &mcp.ToolAnnotations{Title: "Abrir sessão", DestructiveHint: &additive, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in openSessionInput) (*mcp.CallToolResult, openSessionOutput, error) {
+		if in.Name != "" && !protocol.ValidID(in.Name) {
+			return nil, openSessionOutput{}, errors.New("nome inválido: use letras minúsculas, números e hífens")
+		}
+		cmd, owner, err := s.svc.AgentSessionCommand(ctx, sandboxID, in.Prompt)
+		if err != nil {
+			return nil, openSessionOutput{}, s.agentError(sandboxID, err)
+		}
+		name, err := s.relay.CreateSession(ctx, sandboxID, in.Name, cmd)
+		if err != nil {
+			return nil, openSessionOutput{}, err
+		}
+		s.svc.Audit(ctx, owner, "session.create_by_agent", sandboxID, name)
+		return nil, openSessionOutput{Name: name}, nil
 	})
 	return srv
 }

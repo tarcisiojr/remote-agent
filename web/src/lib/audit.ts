@@ -6,6 +6,7 @@ const ACTIONS: Record<string, string> = {
   "sandbox.resume": "retomou a sandbox",
   "sandbox.delete": "apagou a sandbox",
   "session.create": "abriu sessão em",
+  "session.create_by_agent": "teve uma sessão aberta pelo agente em",
   "session.kill": "encerrou sessão em",
   "attachment.upload": "enviou anexo para",
   "blueprint.create": "salvou o blueprint",

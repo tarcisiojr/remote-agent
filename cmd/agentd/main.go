@@ -73,7 +73,7 @@ func run(log *slog.Logger) error {
 		SandboxID:      sandboxID,
 		Version:        version,
 		AttachmentsDir: attachments,
-	}, sessions, agentd.PTYSpawner{
+	}, withBackground(sessions, log), agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
 	}, log)
@@ -103,6 +103,14 @@ func run(log *slog.Logger) error {
 	runErr := agent.Run(ctx)
 	saveWIP(log, workdir, sandboxID)
 	return runErr
+}
+
+// withBackground inclui as sessões em segundo plano quando o agente é o Claude Code.
+func withBackground(sessions *agentd.TmuxSessions, log *slog.Logger) agentd.SessionManager {
+	if fields := strings.Fields(sessions.InitCommand); len(fields) == 0 || fields[0] != "claude" {
+		return sessions
+	}
+	return &agentd.ClaudeBackground{SessionManager: sessions, Log: log}
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um

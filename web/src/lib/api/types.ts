@@ -1,6 +1,10 @@
 /** Sessão (tmux) dentro de uma sandbox. */
 export interface SessionInfo {
   name: string
+  /** Assunto da sessão, quando o agente informa um. */
+  title?: string
+  /** Agente em segundo plano, ainda sem terminal aberto. */
+  background?: boolean
   createdAt: string
   lastActivity: string
   /** Quantos terminais estão conectados à sessão agora. */

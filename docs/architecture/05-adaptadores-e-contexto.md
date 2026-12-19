@@ -121,11 +121,14 @@ flowchart LR
 | `get_environment` | Descreve a sandbox: blueprint, repositório, nomes das variáveis, proposta pendente | ✅ |
 | `list_blueprints` | Lista os blueprints | ✅ |
 | `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
+| `open_session` | Abre outra sessão do agente na mesma sandbox (até 10), com registro na auditoria | ✅ |
 | `report_progress` | Atualiza o status da tarefa na UI | Planejada |
 | `ask_human` | Pede uma decisão ao dev, que recebe notificação | Planejada |
 | `request_secret` | Pede acesso a um secret; exige aprovação e é auditado | Planejada |
 | `open_merge_request` | Cria MR/PR draft com o template da empresa | Planejada |
 | `get_ticket` | Lê a issue ou o ticket ligado à sessão | Planejada |
 | `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
+
+**Sessões em segundo plano:** o `agentd` consulta `claude agents --json` e mostra as sessões abertas com `claude --bg`. Ao abrir uma na interface, a plataforma cria uma sessão com `claude attach`; encerrar usa `claude stop`.
 
 **Regra:** ferramenta que afeta outras pessoas só propõe. O agente lê conteúdo não confiável (issues, repositórios) e pode ser induzido a agir; a decisão é de quem vê a proposta inteira na interface.

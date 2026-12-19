@@ -6,6 +6,9 @@ export interface SessionView {
   key: string
   sandboxId: string
   name: string
+  /** Nome exibido: o assunto informado pelo agente ou o nome da sessão. */
+  label: string
+  background: boolean
   lastActivity: Date
   status: SessionStatus
   preview: string[]
@@ -57,6 +60,8 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
             key,
             sandboxId: sbx.id,
             name: s.name,
+            label: s.title || s.name,
+            background: s.background ?? false,
             lastActivity,
             status: sessionStatus(lastActivity, now),
             preview: s.preview ?? [],
@@ -70,9 +75,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
 
 /** Todas as sessões, das mais recentemente ativas para as menos. */
 export function sessionsByActivity(sandboxes: SandboxView[]): SessionView[] {
-  return sandboxes
-    .flatMap((s) => s.sessions)
-    .sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())
+  return sandboxes.flatMap((s) => s.sessions).sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())
 }
 
 /** Ordem de navegação por teclado: a mesma da barra lateral. */

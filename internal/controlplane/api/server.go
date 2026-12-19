@@ -374,7 +374,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cmd, err := s.svc.AgentCommand(r.Context(), sb)
+	cmd, err := s.svc.SessionCommand(r.Context(), sb, req.Name)
 	if err != nil {
 		writeDomainError(w, err)
 		return

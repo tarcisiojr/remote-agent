@@ -187,7 +187,12 @@ function SandboxGroup({
                     className="pointer-coarse:h-11"
                   >
                     <StatusIcon status={s.status} />
-                    <span className="truncate font-mono">{s.name}</span>
+                    <span
+                      className="truncate font-mono"
+                      title={s.background ? `${s.label} (em segundo plano)` : s.label}
+                    >
+                      {s.label}
+                    </span>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                       {s.unseen && <UnseenMark />}
                       {formatRelative(s.lastActivity, now)}

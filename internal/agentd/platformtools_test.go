@@ -56,6 +56,7 @@ func TestFerramentasSoEntramNoClaude(t *testing.T) {
 		"claude":                     "claude " + cfg,
 		"claude --model opus 'faça'": "claude " + cfg + " --model opus 'faça'",
 		"claude-outro":               "claude-outro",
+		"claude attach e7be4f3b":     "claude attach e7be4f3b",
 		"codex":                      "codex",
 	} {
 		if got := withTools(in, "/x/mcp.json"); got != want {
