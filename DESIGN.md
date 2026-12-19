@@ -2,19 +2,19 @@
 name: Remote Agents
 description: Plataforma para operar agentes de código em ambientes remotos pelo navegador.
 colors:
-  burnt-amber: "oklch(0.52 0.14 48)"
-  burnt-amber-dark: "oklch(0.76 0.14 62)"
-  warm-paper: "oklch(0.985 0.003 75)"
-  warm-paper-raised: "oklch(0.995 0.002 75)"
-  warm-ink: "oklch(0.21 0.008 60)"
-  quiet-ink: "oklch(0.48 0.012 60)"
-  console-shelf: "oklch(0.965 0.005 72)"
-  shelf-selected: "oklch(0.925 0.009 70)"
-  hairline: "oklch(0.905 0.006 70)"
-  night-room: "oklch(0.175 0.005 60)"
-  night-shelf: "oklch(0.155 0.005 60)"
-  night-ink: "oklch(0.93 0.005 75)"
-  signal-green: "oklch(0.52 0.13 150)"
+  petrol: "oklch(0.47 0.085 205)"
+  petrol-dark: "oklch(0.74 0.1 200)"
+  cool-paper: "oklch(0.985 0.003 230)"
+  cool-paper-raised: "oklch(0.995 0.002 230)"
+  slate-ink: "oklch(0.21 0.012 235)"
+  quiet-ink: "oklch(0.48 0.014 235)"
+  console-shelf: "oklch(0.965 0.006 228)"
+  shelf-selected: "oklch(0.925 0.01 222)"
+  hairline: "oklch(0.905 0.007 225)"
+  night-room: "oklch(0.175 0.008 235)"
+  night-shelf: "oklch(0.155 0.008 235)"
+  night-ink: "oklch(0.93 0.005 225)"
+  signal-green: "oklch(0.52 0.13 145)"
   signal-yellow: "oklch(0.6 0.14 70)"
   alarm-red: "oklch(0.53 0.2 27)"
 typography:
@@ -50,20 +50,20 @@ spacing:
   xl: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.burnt-amber}"
-    textColor: "{colors.warm-paper}"
+    backgroundColor: "{colors.petrol}"
+    textColor: "{colors.cool-paper}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 12px"
   session-row:
     backgroundColor: "{colors.console-shelf}"
-    textColor: "{colors.warm-ink}"
+    textColor: "{colors.slate-ink}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 8px"
   session-row-selected:
     backgroundColor: "{colors.shelf-selected}"
-    textColor: "{colors.warm-ink}"
+    textColor: "{colors.slate-ink}"
 ---
 
 # Design System: Remote Agents
@@ -76,39 +76,42 @@ Uma sala de controle onde vários processos correm ao mesmo tempo e ninguém pre
 
 A densidade é média-compacta: linhas de 32px, espaçamento contido (4–16px na maior parte da tela) e hierarquia por peso e tom, não por tamanho. Deve funcionar num monitor de 27" e num tablet sem obrigar o dev a rolar para achar o que importa. O sistema rejeita explicitamente o template de dashboard SaaS, o painel corporativo pesado, a estética "neon hacker" e o visual de "brinquedo de IA".
 
-O tema segue o sistema operacional. Claro e escuro são igualmente cuidados: o claro é papel morno, o escuro é uma sala à noite, nunca preto puro.
+O tema segue o sistema operacional. Claro e escuro são igualmente cuidados: o claro é papel frio, o escuro é uma sala à noite, nunca preto puro.
 
 **Key Characteristics:**
-- Neutros levemente aquecidos (matiz 60–75) em vez de cinza neutro.
-- Um único acento, âmbar queimado, reservado a seleção, foco, ação principal e "saída nova".
+- Neutros levemente frios (matiz 225–235) em vez de cinza neutro.
+- Um único acento, verde-petróleo, reservado a seleção, foco, ação principal e "saída nova".
+- O acento é deliberadamente distante do laranja do Claude Code: a plataforma é neutra em relação aos clients que hospeda.
 - Status sempre com ícone + texto; a cor reforça, nunca carrega sozinha.
 - Tipografia de uma família (Geist) com a variante mono para tudo que é máquina.
 - Plano por padrão: profundidade por camadas de tom, não por sombra.
 
 ## 2. Colors
 
-Neutros quentes e silenciosos, com um âmbar que só aparece quando há algo para ver.
+Neutros frios e silenciosos, com um verde-petróleo que só aparece quando há algo para ver.
 
 ### Primary
-- **Âmbar Queimado** (`oklch(0.52 0.14 48)`; no escuro `oklch(0.76 0.14 62)`): ação principal, item selecionado, anel de foco, cursor do terminal e o marcador de "saída nova não vista".
+- **Verde-Petróleo** (`oklch(0.47 0.085 205)`; no escuro `oklch(0.74 0.1 200)`): ação principal, item selecionado, anel de foco, cursor do terminal e o marcador de "saída nova não vista".
 
 ### Neutral
-- **Papel Morno** (`oklch(0.985 0.003 75)`): fundo da área de trabalho no tema claro.
-- **Papel Elevado** (`oklch(0.995 0.002 75)`): popovers e terminal no tema claro.
-- **Prateleira do Console** (`oklch(0.965 0.005 72)`): barra lateral, a segunda camada neutra.
-- **Prateleira Selecionada** (`oklch(0.925 0.009 70)`): fundo do item de sessão ativo ou em hover.
-- **Tinta Morna** (`oklch(0.21 0.008 60)`): texto principal.
-- **Tinta Quieta** (`oklch(0.48 0.012 60)`): metadados, tempos relativos, texto secundário.
-- **Fio de Cabelo** (`oklch(0.905 0.006 70)`): divisores e bordas.
-- **Sala à Noite** (`oklch(0.175 0.005 60)`), **Prateleira Noturna** (`oklch(0.155 0.005 60)`), **Tinta Noturna** (`oklch(0.93 0.005 75)`): os equivalentes do tema escuro.
+- **Papel Frio** (`oklch(0.985 0.003 230)`): fundo da área de trabalho no tema claro.
+- **Papel Elevado** (`oklch(0.995 0.002 230)`): popovers e terminal no tema claro.
+- **Prateleira do Console** (`oklch(0.965 0.006 228)`): barra lateral, a segunda camada neutra.
+- **Prateleira Selecionada** (`oklch(0.925 0.01 222)`): fundo do item de sessão ativo ou em hover.
+- **Tinta Ardósia** (`oklch(0.21 0.012 235)`): texto principal.
+- **Tinta Quieta** (`oklch(0.48 0.014 235)`): metadados, tempos relativos, texto secundário.
+- **Fio de Cabelo** (`oklch(0.905 0.007 225)`): divisores e bordas.
+- **Sala à Noite** (`oklch(0.175 0.008 235)`), **Prateleira Noturna** (`oklch(0.155 0.008 235)`), **Tinta Noturna** (`oklch(0.93 0.005 225)`): os equivalentes do tema escuro.
 
 ### Status
-- **Sinal Verde** (`oklch(0.52 0.13 150)`): sessão ativa (saída recente).
+- **Sinal Verde** (`oklch(0.52 0.13 145)`): sessão ativa (saída recente).
 - **Sinal Amarelo** (`oklch(0.6 0.14 70)`): conectando, reconectando.
 - **Alarme** (`oklch(0.53 0.2 27)`): erro, sandbox offline, ação destrutiva.
 
 ### Named Rules
-**The Quiet Room Rule.** O âmbar ocupa menos de 10% de qualquer tela. Se dá para ver âmbar sem nada pedir atenção, há âmbar demais.
+**The Quiet Room Rule.** O verde-petróleo ocupa menos de 10% de qualquer tela. Se dá para ver o acento sem nada pedir atenção, há acento demais.
+
+**The Neutral Host Rule.** Nada de laranja/terracota (associado ao Claude Code) nem roxo de "produto de IA": a plataforma hospeda vários clients e não veste a cor de nenhum.
 
 **The Never Alone Rule.** Nenhum status é comunicado só por cor: sempre ícone com forma distinta e texto ao lado.
 
@@ -141,14 +144,14 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 
 ### Buttons
 - **Shape:** cantos levemente curvos (6,4px).
-- **Primary:** âmbar queimado com texto papel morno, 32px de altura. Uma ação principal por área.
+- **Primary:** verde-petróleo com texto papel frio, 32px de altura. Uma ação principal por área.
 - **Ghost / Outline:** para ações secundárias no cabeçalho da sessão (anexar, reconectar, menu).
-- **Hover / Focus:** troca de tom em 150ms; foco visível com anel âmbar.
+- **Hover / Focus:** troca de tom em 150ms; foco visível com anel verde-petróleo.
 
 ### Session Row (lateral)
-- **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador âmbar quando há saída não vista.
+- **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador verde-petróleo quando há saída não vista.
 - **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.
-- **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel âmbar).
+- **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel verde-petróleo).
 
 ### Overview Row (visão geral)
 - **Estrutura:** linha de cabeçalho (status, nome, sandbox, tempo) e até 3 linhas de preview em mono, Tinta Quieta.
@@ -156,8 +159,8 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 - **Interação:** clicar ou Enter abre a sessão em modo foco.
 
 ### Terminal
-- Ocupa toda a área restante; fundo e texto vêm dos tokens `--terminal-*`, cursor âmbar.
-- Área de soltar arquivos aparece só durante o arraste, com borda tracejada âmbar e texto curto.
+- Ocupa toda a área restante; fundo e texto vêm dos tokens `--terminal-*`, cursor verde-petróleo.
+- Área de soltar arquivos aparece só durante o arraste, com borda tracejada verde-petróleo e texto curto.
 
 ### Navigation
 - Lateral de cerca de 256px no desktop; no tablet vira painel deslizante.
@@ -167,7 +170,7 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 
 ### Do:
 - **Do** manter linhas de lista em 32px e espaçamentos entre 4 e 16px; densidade é requisito.
-- **Do** usar âmbar apenas para seleção, foco, ação principal e "saída nova".
+- **Do** usar o verde-petróleo apenas para seleção, foco, ação principal e "saída nova".
 - **Do** acompanhar todo status com ícone de forma distinta e texto.
 - **Do** usar mono para tudo que vem da máquina.
 - **Do** derivar toda cor dos tokens e validar contraste AA em claro e escuro.
@@ -177,6 +180,7 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 - **Don't** parecer **painel corporativo pesado**: nada de cinza sem hierarquia ou menus enormes.
 - **Don't** cair no **neon hacker**: nada de verde sobre preto ou efeitos de "terminal de filme".
 - **Don't** parecer **brinquedo de IA**: nada de brilhos, ícones de estrela ou faísca, ou o roxo genérico de produto de IA.
-- **Don't** usar `#000` ou `#fff`; os neutros são sempre aquecidos.
+- **Don't** usar `#000` ou `#fff`; os neutros são sempre levemente frios.
+- **Don't** usar laranja/terracota: é a cor do Claude Code, e a plataforma não veste a marca de nenhum client.
 - **Don't** usar bordas laterais coloridas como destaque de item, cartões aninhados ou modais como primeira opção.
 - **Don't** animar mais do que mudanças de estado (150–250ms, ease-out).
