@@ -62,6 +62,23 @@ describe("ciclo de vida na demonstração", () => {
   })
 })
 
+describe("temas na demonstração", () => {
+  it("instala, ativa e só apaga o que não está ativo", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    await expect(api.installTheme("{")).rejects.toMatchObject({ code: "invalid_theme" })
+    await api.installTheme("{}")
+    const { theme } = await api.installTheme('{"name":"acme","title":"ACME","version":"1"}')
+    await api.activateTheme(theme.id)
+    await expect(api.getProductName()).resolves.toBe("")
+    await expect(api.deleteTheme(theme.id)).rejects.toMatchObject({ status: 409 })
+    await api.activateTheme(null)
+    await api.deleteTheme(theme.id)
+    await expect(api.listThemes()).resolves.toHaveLength(1)
+    expect(api.themeCssUrl(null)).toContain("data:")
+    await expect(api.listAudit()).resolves.not.toHaveLength(0)
+  })
+})
+
 describe("blueprints salvos na demonstração", () => {
   it("salva, usa e só apaga quando ninguém depende dele", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })

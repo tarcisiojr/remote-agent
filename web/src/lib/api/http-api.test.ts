@@ -120,6 +120,31 @@ describe("operações do control plane", () => {
   })
 })
 
+describe("temas e auditoria", () => {
+  it("instala, ativa, volta ao padrão, apaga e lista", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { productName: "ACME" }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [] }))
+      .mockResolvedValueOnce(jsonResponse(201, { theme: { id: "thm-1" }, ignored: ["font-sans"] }))
+      .mockImplementation(async (path: string) =>
+        path.endsWith("/audit") ? jsonResponse(200, { items: [{ id: 1 }] }) : new Response(null, { status: 204 })
+      )
+    const api = createHttpApi(fetcher)
+    await expect(api.getProductName()).resolves.toBe("ACME")
+    await expect(api.listThemes()).resolves.toEqual([])
+    await expect(api.installTheme('{"name":"acme"}')).resolves.toMatchObject({ ignored: ["font-sans"] })
+    await api.activateTheme("thm-1")
+    await api.activateTheme(null)
+    await api.deleteTheme("thm-1")
+    await expect(api.listAudit()).resolves.toEqual([{ id: 1 }])
+    expect(fetcher.mock.calls[2][1].body).toBe('{"name":"acme"}')
+    expect(fetcher.mock.calls.slice(3, 5).map((c) => c[1].body)).toEqual(['{"id":"thm-1"}', '{"id":""}'])
+    expect(api.themeCssUrl(null)).toBe("/api/theme.css")
+    expect(api.themeCssUrl("thm-1")).toBe("/api/v1/themes/thm-1/theme.css")
+  })
+})
+
 describe("blueprints salvos", () => {
   it("salva a partir de uma sandbox e apaga", async () => {
     const fetcher = vi

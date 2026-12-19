@@ -1,6 +1,7 @@
 import {
   ApiError,
   type Blueprint,
+  type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
   type SandboxState,
@@ -151,6 +152,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   let gitlabUser = ""
   const blueprints = [...DEMO_BLUEPRINTS]
+  let themes: OrgTheme[] = []
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
   const tasks: Task[] = [
@@ -195,6 +197,50 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async listBlueprints() {
       return [...blueprints]
+    },
+    async getProductName() {
+      return themes.find((t) => t.active)?.productName ?? ""
+    },
+    async listThemes() {
+      return [...themes]
+    },
+    async installTheme(manifest) {
+      let parsed: { name?: string; title?: string; version?: string }
+      try {
+        parsed = JSON.parse(manifest)
+      } catch {
+        throw new ApiError(400, "invalid_theme", "Tema inválido: JSON malformado.")
+      }
+      counter += 1
+      const name = parsed.name ?? "tema"
+      const theme: OrgTheme = {
+        id: `thm-demo${counter}`,
+        name,
+        title: parsed.title ?? name,
+        version: parsed.version ?? "",
+        productName: "",
+        active: false,
+        createdAt: new Date(now()).toISOString(),
+      }
+      themes = [theme, ...themes]
+      return { theme, ignored: [] }
+    },
+    async activateTheme(id) {
+      themes = themes.map((t) => ({ ...t, active: t.id === id }))
+    },
+    async deleteTheme(id) {
+      if (themes.find((t) => t.id === id)?.active) {
+        throw new ApiError(409, "conflict", "O tema está ativo.")
+      }
+      themes = themes.filter((t) => t.id !== id)
+    },
+    themeCssUrl: () => "data:text/css,",
+    async listAudit() {
+      const at = new Date(t0 - 2_400_000).toISOString()
+      return [
+        { id: 2, at, actor: "Dev Demonstração", action: "task.start", target: "tsk-demo1", detail: "empresa/api#128" },
+        { id: 1, at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
+      ]
     },
     async saveBlueprint(sandboxId, name, description) {
       const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]

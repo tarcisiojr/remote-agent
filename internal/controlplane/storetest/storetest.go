@@ -18,6 +18,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
+	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
 }
@@ -176,6 +177,49 @@ func testBlueprints(t *testing.T, s cp.Store) {
 	}
 	if err := s.DeleteBlueprint(ctx, b.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("remover de novo: %v", err)
+	}
+}
+
+func testThemes(t *testing.T, s cp.Store) {
+	if _, err := s.ActiveTheme(ctx); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sem tema instalado vale o padrão: %v", err)
+	}
+	for _, id := range []string{"thm-1", "thm-2"} {
+		if err := s.CreateTheme(ctx, cp.Theme{ID: id, Name: "acme", Title: "ACME", Manifest: []byte(`{"a": 1}`), CreatedBy: "u1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateTheme(ctx, cp.Theme{ID: "thm-1", Manifest: []byte(`{}`)}); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("id repetido: %v", err)
+	}
+	for _, id := range []string{"thm-1", "thm-2"} { // a troca desativa o anterior
+		if err := s.ActivateTheme(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.ActiveTheme(ctx); err != nil || got.ID != id || len(got.Manifest) == 0 {
+			t.Fatalf("ativo = %+v, %v", got, err)
+		}
+	}
+	if list, err := s.ListThemes(ctx); err != nil || len(list) != 2 || list[0].ID != "thm-2" || list[1].Active {
+		t.Fatalf("lista = %+v, %v", list, err)
+	}
+	if err := s.ActivateTheme(ctx, "nada"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("ativar inexistente: %v", err)
+	}
+	if got, err := s.ActiveTheme(ctx); err != nil || got.ID != "thm-2" {
+		t.Fatalf("a falha não pode desativar o atual: %+v %v", got, err)
+	}
+	if err := s.DeleteTheme(ctx, "thm-2"); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("apagar o ativo: %v", err)
+	}
+	if err := s.ActivateTheme(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTheme(ctx, "thm-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTheme(ctx, "thm-2"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("apagar duas vezes: %v", err)
 	}
 }
 

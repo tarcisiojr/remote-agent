@@ -1,6 +1,8 @@
 import {
   ApiError,
+  type AuditEntry,
   type Blueprint,
+  type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
   type Task,
@@ -70,6 +72,24 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     async listSandboxes() {
       return (await request<{ items: SandboxInfo[] }>("/v1/sandboxes", undefined, fetcher)).items
+    },
+    async getProductName() {
+      return (await request<{ productName: string }>("/branding", undefined, fetcher)).productName
+    },
+    async listThemes() {
+      return (await request<{ items: OrgTheme[] }>("/v1/themes", undefined, fetcher)).items
+    },
+    installTheme: (manifest) =>
+      request(
+        "/v1/themes",
+        { method: "POST", headers: { ...CSRF_HEADER, "Content-Type": "application/json" }, body: manifest },
+        fetcher
+      ),
+    activateTheme: (id) => mutate("/v1/themes/active", "PUT", { id: id ?? "" }, fetcher),
+    deleteTheme: (id) => mutate(`/v1/themes/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    themeCssUrl: (id) => `${API_BASE}${id ? `/v1/themes/${encodeURIComponent(id)}` : ""}/theme.css`,
+    async listAudit() {
+      return (await request<{ items: AuditEntry[] }>("/v1/audit", undefined, fetcher)).items
     },
     saveBlueprint: (sandboxId, name, description) =>
       mutate(`${sbx(sandboxId)}/blueprint`, "POST", { name, description }, fetcher),

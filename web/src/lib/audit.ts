@@ -1,0 +1,29 @@
+const ACTIONS: Record<string, string> = {
+  "auth.login": "entrou",
+  "sandbox.create": "criou a sandbox",
+  "sandbox.suspend": "suspendeu a sandbox",
+  "sandbox.resume": "retomou a sandbox",
+  "sandbox.delete": "apagou a sandbox",
+  "session.create": "abriu sessão em",
+  "session.kill": "encerrou sessão em",
+  "attachment.upload": "enviou anexo para",
+  "blueprint.create": "salvou o blueprint",
+  "blueprint.delete": "apagou o blueprint",
+  "secret.put": "salvou a variável",
+  "secret.delete": "removeu a variável",
+  "integration.gitlab.connect": "conectou o GitLab",
+  "integration.gitlab.disconnect": "desconectou o GitLab",
+  "merge_request.create": "abriu MR a partir de",
+  "trigger.create": "criou o gatilho",
+  "trigger.delete": "removeu o gatilho",
+  "task.start": "iniciou a tarefa",
+  "task.instruction": "instruiu a tarefa",
+  "theme.install": "instalou o tema",
+  "theme.activate": "ativou o tema",
+  "theme.delete": "removeu o tema",
+}
+
+/** Descrição legível de uma ação da auditoria; ações novas aparecem pelo código. */
+export function auditLabel(action: string): string {
+  return ACTIONS[action] ?? action
+}

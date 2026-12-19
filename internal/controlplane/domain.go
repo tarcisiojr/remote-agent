@@ -77,6 +77,20 @@ type Sandbox struct {
 	UpdatedAt   time.Time    `json:"updatedAt"`
 }
 
+// Theme é um tema instalado pela empresa. O manifesto é só dado: o CSS é
+// sempre gerado pelo pacote themes a partir dos tokens validados.
+type Theme struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Title       string    `json:"title"`
+	Version     string    `json:"version"`
+	ProductName string    `json:"productName"`
+	Manifest    []byte    `json:"-"`
+	Active      bool      `json:"active"`
+	CreatedBy   string    `json:"createdBy"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 // AuditEntry registra uma ação relevante, para rastreabilidade.
 type AuditEntry struct {
 	ID      int64     `json:"id"`
@@ -148,6 +162,17 @@ type Store interface {
 
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context, limit int) ([]AuditEntry, error)
+
+	CreateTheme(ctx context.Context, t Theme) error
+	GetTheme(ctx context.Context, id string) (Theme, error)
+	// ActiveTheme devolve ErrNotFound quando vale o tema padrão.
+	ActiveTheme(ctx context.Context) (Theme, error)
+	// ListThemes traz os mais recentes primeiro.
+	ListThemes(ctx context.Context) ([]Theme, error)
+	// ActivateTheme troca o tema ativo; id vazio volta ao padrão.
+	ActivateTheme(ctx context.Context, id string) error
+	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
+	DeleteTheme(ctx context.Context, id string) error
 
 	CreateTrigger(ctx context.Context, t Trigger) error
 	GetTrigger(ctx context.Context, id string) (Trigger, error)

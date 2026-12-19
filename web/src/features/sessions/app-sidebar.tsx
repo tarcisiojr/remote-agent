@@ -31,6 +31,7 @@ import {
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
 import { useMe } from "@/features/auth/auth-gate"
+import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { api, isDemo } from "@/lib/api"
@@ -53,11 +54,12 @@ interface AppSidebarProps {
 
 export function AppSidebar(props: AppSidebarProps) {
   const { sandboxes, loading, now, selectedKey, onSelect, onCreated, onOpenSettings, settingsActive } = props
+  const productName = useProductName()
   return (
     <Sidebar>
       <SidebarHeader className="gap-3 px-4 pt-3 pb-2">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold">Remote Agents</span>
+          <span className="truncate text-sm font-semibold">{productName}</span>
           {isDemo && <Badge variant="outline">demonstração</Badge>}
         </div>
         <NewSandboxPopover />

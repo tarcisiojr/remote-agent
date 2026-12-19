@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react"
+import { createContext, useContext, useEffect, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { LogInIcon, ServerOffIcon } from "lucide-react"
 
@@ -7,6 +7,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, isUnauthenticated, type Me } from "@/lib/api"
 import { API_BASE } from "@/lib/api/http-api"
+import { useProductName } from "./use-product-name"
 
 const MeContext = createContext<Me | null>(null)
 
@@ -21,6 +22,10 @@ export function useMe(): Me {
 
 /** Mostra o login enquanto não houver sessão; depois, a aplicação. */
 export function AuthGate({ children }: { children: ReactNode }) {
+  const productName = useProductName()
+  useEffect(() => {
+    document.title = productName
+  }, [productName])
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.me(), retry: false, staleTime: 60_000 })
 
   if (me.isPending) {
@@ -37,11 +42,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 }
 
 function LoginScreen() {
+  const productName = useProductName()
   return (
     <main className="flex h-svh items-center justify-center p-6">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <h1 className="text-lg font-semibold">Remote Agents</h1>
+          <h1 className="text-lg font-semibold">{productName}</h1>
           <p className="text-sm text-muted-foreground">
             Seus agentes de código rodando em ambientes da empresa. Entre com a conta corporativa para continuar.
           </p>

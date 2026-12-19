@@ -4,6 +4,7 @@ package memstore
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type Store struct {
 	audit      []cp.AuditEntry
 	triggers   map[string]cp.Trigger
 	tasks      map[string]cp.Task
+	themes     []cp.Theme
 	nextUser   int
 }
 
@@ -187,6 +189,75 @@ func (s *Store) DeleteBlueprint(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.blueprints, id)
+	return nil
+}
+
+func (s *Store) CreateTheme(_ context.Context, t cp.Theme) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.themeIndex(t.ID) >= 0 {
+		return cp.ErrConflict
+	}
+	t.Active, t.CreatedAt = false, time.Now().UTC()
+	s.themes = append(s.themes, t)
+	return nil
+}
+
+func (s *Store) themeIndex(id string) int {
+	return slices.IndexFunc(s.themes, func(t cp.Theme) bool { return t.ID == id })
+}
+
+func (s *Store) GetTheme(_ context.Context, id string) (cp.Theme, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.themeIndex(id); i >= 0 {
+		return s.themes[i], nil
+	}
+	return cp.Theme{}, cp.ErrNotFound
+}
+
+func (s *Store) ActiveTheme(_ context.Context) (cp.Theme, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.themes {
+		if t.Active {
+			return t, nil
+		}
+	}
+	return cp.Theme{}, cp.ErrNotFound
+}
+
+func (s *Store) ListThemes(_ context.Context) ([]cp.Theme, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := append([]cp.Theme{}, s.themes...)
+	slices.Reverse(out)
+	return out, nil
+}
+
+func (s *Store) ActivateTheme(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id != "" && s.themeIndex(id) < 0 {
+		return cp.ErrNotFound
+	}
+	for i := range s.themes {
+		s.themes[i].Active = s.themes[i].ID == id
+	}
+	return nil
+}
+
+func (s *Store) DeleteTheme(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.themeIndex(id)
+	if i < 0 {
+		return cp.ErrNotFound
+	}
+	if s.themes[i].Active {
+		return cp.ErrConflict
+	}
+	s.themes = slices.Delete(s.themes, i, i+1)
 	return nil
 }
 

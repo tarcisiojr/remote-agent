@@ -89,6 +89,7 @@ func run(log *slog.Logger) error {
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 	}, svc, store, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, GitLab: gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com")},
+		api.Themes{},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 

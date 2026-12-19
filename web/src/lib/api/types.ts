@@ -102,6 +102,27 @@ export interface Task {
   updatedAt: string
 }
 
+/** Tema instalado pela empresa. */
+export interface OrgTheme {
+  id: string
+  name: string
+  title: string
+  version: string
+  productName: string
+  active: boolean
+  createdAt: string
+}
+
+/** Registro da auditoria. */
+export interface AuditEntry {
+  id: number
+  at: string
+  actor: string
+  action: string
+  target: string
+  detail?: string
+}
+
 /** Pedido de merge request a partir de uma sandbox. */
 export interface MergeRequestRequest {
   sourceBranch: string
@@ -141,6 +162,17 @@ export interface PlatformApi {
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
   listTasks(): Promise<Task[]>
+  /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
+  getProductName(): Promise<string>
+  listThemes(): Promise<OrgTheme[]>
+  /** Instala sem ativar; `ignored` traz as variáveis que a plataforma não usa. */
+  installTheme(manifest: string): Promise<{ theme: OrgTheme; ignored: string[] }>
+  /** Ativa para todos; null volta ao tema padrão. */
+  activateTheme(id: string | null): Promise<void>
+  deleteTheme(id: string): Promise<void>
+  /** Endereço do CSS do tema ativo (null) ou de um tema específico, para prévia. */
+  themeCssUrl(id: string | null): string
+  listAudit(): Promise<AuditEntry[]>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
 }
 
