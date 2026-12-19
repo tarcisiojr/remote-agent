@@ -1,0 +1,74 @@
+package pgstore
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/storetest"
+)
+
+// Os testes rodam contra um Postgres real quando RA_TEST_DATABASE_URL está
+// definida (o ambiente local expõe um em 127.0.0.1:5432). Cada teste usa um
+// banco novo, criado e apagado ao final.
+func newStore(t *testing.T) cp.Store {
+	t.Helper()
+	base := os.Getenv("RA_TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("RA_TEST_DATABASE_URL não definida")
+	}
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	name := fmt.Sprintf("ra_test_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := pgx.ParseConfig(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, name)
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		s.Close()
+		c, err := pgx.Connect(ctx, base)
+		if err == nil {
+			_, _ = c.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
+			c.Close(ctx)
+		}
+	})
+	return s
+}
+
+func TestContrato(t *testing.T) {
+	storetest.Run(t, newStore)
+}
+
+func TestMigracoesSaoIdempotentes(t *testing.T) {
+	s := newStore(t).(*Store)
+	ctx := context.Background()
+	if err := migrate(ctx, s.pool); err != nil {
+		t.Fatalf("reaplicar migrações deveria ser seguro: %v", err)
+	}
+	if err := s.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenComURLInvalida(t *testing.T) {
+	if _, err := Open(context.Background(), "postgres://x:y@127.0.0.1:1/nada?connect_timeout=1"); err == nil {
+		t.Fatal("esperava erro ao conectar")
+	}
+}

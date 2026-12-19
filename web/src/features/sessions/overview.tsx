@@ -29,7 +29,7 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
       <div className="p-4">
         <Alert variant="destructive">
           <ServerOffIcon />
-          <AlertTitle>Não foi possível falar com o Relay</AlertTitle>
+          <AlertTitle>Não foi possível falar com a plataforma</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             {error.message} A lista tenta atualizar sozinha a cada 2 s.
             <Button size="sm" variant="outline" onClick={onRetry}>
@@ -47,10 +47,10 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
           <EmptyMedia variant="icon">
             <ServerOffIcon />
           </EmptyMedia>
-          <EmptyTitle>Nenhuma sandbox conectada</EmptyTitle>
+          <EmptyTitle>Nenhuma sandbox ainda</EmptyTitle>
           <EmptyDescription>
-            Suba o ambiente local com <code className="font-mono">make dev-up</code>. As sandboxes aparecem aqui assim
-            que o agentd conectar ao Relay.
+            Crie uma em <strong className="font-medium">Nova sandbox</strong>, na barra lateral: escolha o blueprint e,
+            se quiser, o repositório para clonar.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>

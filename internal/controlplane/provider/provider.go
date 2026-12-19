@@ -1,0 +1,45 @@
+// Package provider define como o control plane cria e controla sandboxes
+// (ComputeProvider) e traz a implementação para Docker, usada no ambiente local.
+package provider
+
+import (
+	"context"
+	"errors"
+)
+
+// ErrNotFound indica container ou volume inexistente.
+var ErrNotFound = errors.New("recurso não encontrado no provider")
+
+// Spec descreve uma sandbox a ser criada.
+type Spec struct {
+	SandboxID string
+	OwnerID   string
+	Image     string
+	Env       map[string]string
+	MemoryMB  int
+	Network   string
+	// WorkspaceVolume guarda o código da sandbox (um por sandbox).
+	WorkspaceVolume string
+	WorkspaceMount  string
+	// HomeVolume guarda a home do client do usuário (login do Claude Code,
+	// histórico): é o mesmo volume em todas as sandboxes do usuário.
+	HomeVolume string
+	HomeMount  string
+	// TemplateVolume, se definido, é copiado para o workspace na criação
+	// (blueprint configurado).
+	TemplateVolume string
+}
+
+// Provider cria e controla sandboxes num tipo de infraestrutura.
+type Provider interface {
+	// Create cria e inicia a sandbox e devolve a referência do provider.
+	Create(ctx context.Context, spec Spec) (string, error)
+	Start(ctx context.Context, ref string) error
+	Stop(ctx context.Context, ref string) error
+	// Delete remove o container (os volumes ficam; ver DeleteVolume).
+	Delete(ctx context.Context, ref string) error
+	DeleteVolume(ctx context.Context, name string) error
+	Running(ctx context.Context, ref string) (bool, error)
+	// CopyVolume copia o conteúdo de um volume para outro (snapshot de workspace).
+	CopyVolume(ctx context.Context, image, from, to string) error
+}

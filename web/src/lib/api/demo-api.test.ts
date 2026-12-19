@@ -36,6 +36,28 @@ describe("createDemoApi", () => {
     await expect(api.uploadAttachment("sbx-api", new File(["x"], "a.png"))).resolves.toEqual({
       path: "/home/dev/.remote-agents/anexos/a.png",
     })
-    await expect(api.killSession("nao-existe", "x")).rejects.toMatchObject({ code: "sandbox_not_found" })
+    await expect(api.killSession("nao-existe", "x")).rejects.toMatchObject({ code: "not_found" })
+  })
+})
+
+describe("ciclo de vida na demonstração", () => {
+  it("cria, assenta, suspende, retoma e apaga sandboxes", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    await expect(api.me()).resolves.toMatchObject({ role: "admin" })
+    await expect(api.logout()).resolves.toEqual({ logoutUrl: "" })
+    expect((await api.listBlueprints()).length).toBe(2)
+    await expect(api.createSandbox({ blueprint: "nao-existe" })).rejects.toMatchObject({ status: 400 })
+
+    const created = await api.createSandbox({ blueprint: "linux-claude", repoUrl: "https://gitlab.com/a/b" })
+    expect(created).toMatchObject({ state: "provisioning", connected: false })
+    const listed = (await api.listSandboxes()).find((s) => s.id === created.id)
+    expect(listed).toMatchObject({ state: "running", connected: true })
+
+    await expect(api.suspendSandbox(created.id)).resolves.toMatchObject({ state: "suspending" })
+    await expect(api.suspendSandbox(created.id)).rejects.toMatchObject({ code: "invalid_state" })
+    await api.listSandboxes()
+    await expect(api.resumeSandbox(created.id)).resolves.toMatchObject({ state: "resuming" })
+    await api.deleteSandbox(created.id)
+    expect((await api.listSandboxes()).some((s) => s.id === created.id)).toBe(false)
   })
 })

@@ -1,0 +1,137 @@
+// Package storetest é a bateria de testes de contrato de controlplane.Store.
+// Toda implementação (memória, Postgres) deve passar por ela.
+package storetest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// Run executa o contrato; newStore deve devolver um Store vazio a cada chamada.
+func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
+	t.Run("usuarios", func(t *testing.T) { testUsers(t, newStore(t)) })
+	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
+	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
+	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
+	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
+}
+
+var ctx = context.Background()
+
+func testUsers(t *testing.T, s cp.Store) {
+	u, err := s.UpsertUser(ctx, cp.User{Subject: "kc|1", Email: "a@x.com", Name: "Ana", Role: cp.RoleDev})
+	if err != nil || u.ID == "" {
+		t.Fatalf("UpsertUser: %+v %v", u, err)
+	}
+	again, err := s.UpsertUser(ctx, cp.User{Subject: "kc|1", Email: "ana@x.com", Name: "Ana B", Role: cp.RoleAdmin})
+	if err != nil || again.ID != u.ID || again.Email != "ana@x.com" || again.Role != cp.RoleAdmin {
+		t.Fatalf("upsert deveria atualizar o mesmo usuário: %+v %v", again, err)
+	}
+	got, err := s.GetUser(ctx, u.ID)
+	if err != nil || got.Name != "Ana B" {
+		t.Fatalf("GetUser: %+v %v", got, err)
+	}
+	if _, err := s.GetUser(ctx, "00000000-0000-0000-0000-999999999999"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("usuário inexistente: %v", err)
+	}
+}
+
+func testWebSessions(t *testing.T, s cp.Store) {
+	u, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|2", Email: "b@x.com", Name: "Bia", Role: cp.RoleDev})
+	now := time.Now().UTC()
+	if err := s.CreateWebSession(ctx, "tok-1", u.ID, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.WebSessionUser(ctx, "tok-1", now)
+	if err != nil || got.ID != u.ID {
+		t.Fatalf("WebSessionUser: %+v %v", got, err)
+	}
+	if _, err := s.WebSessionUser(ctx, "tok-1", now.Add(2*time.Hour)); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sessão expirada deveria ser recusada: %v", err)
+	}
+	if err := s.DeleteWebSession(ctx, "tok-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WebSessionUser(ctx, "tok-1", now); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sessão removida: %v", err)
+	}
+}
+
+func testSandboxes(t *testing.T, s cp.Store) {
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|3", Email: "c@x.com", Name: "Caio", Role: cp.RoleDev})
+	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|4", Email: "d@x.com", Name: "Duda", Role: cp.RoleDev})
+	for i, owner := range []string{ana.ID, ana.ID, bia.ID} {
+		sb := cp.Sandbox{ID: fmt.Sprintf("sbx-%d", i), OwnerID: owner, Blueprint: "linux", State: cp.StateProvisioning}
+		if err := s.CreateSandbox(ctx, sb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-0", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateProvisioning}); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("id repetido: %v", err)
+	}
+	mine, _ := s.ListSandboxes(ctx, ana.ID)
+	all, _ := s.ListSandboxes(ctx, "")
+	if len(mine) != 2 || len(all) != 3 {
+		t.Fatalf("listas: minhas=%d todas=%d", len(mine), len(all))
+	}
+	if err := s.UpdateSandbox(ctx, "sbx-0", cp.StateRunning, "ref-123", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSandbox(ctx, "sbx-0", cp.StateFailed, "", "deu ruim"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetSandbox(ctx, "sbx-0")
+	if err != nil || got.State != cp.StateFailed || got.ProviderRef != "ref-123" || got.LastError != "deu ruim" {
+		t.Fatalf("GetSandbox: %+v %v", got, err)
+	}
+	if err := s.UpdateSandbox(ctx, "nao-existe", cp.StateRunning, "", ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("update inexistente: %v", err)
+	}
+	if err := s.DeleteSandbox(ctx, "sbx-0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSandbox(ctx, "sbx-0"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("removida: %v", err)
+	}
+	if err := s.DeleteSandbox(ctx, "sbx-0"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("remover de novo: %v", err)
+	}
+}
+
+func testBlueprints(t *testing.T, s cp.Store) {
+	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CreatedBy: "Ana"}
+	if err := s.CreateBlueprint(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateBlueprint(ctx, b); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("repetido: %v", err)
+	}
+	list, err := s.ListBlueprints(ctx)
+	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].CreatedAt.IsZero() {
+		t.Fatalf("ListBlueprints: %+v %v", list, err)
+	}
+	if err := s.DeleteBlueprint(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteBlueprint(ctx, b.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("remover de novo: %v", err)
+	}
+}
+
+func testAudit(t *testing.T, s cp.Store) {
+	for i := 0; i < 3; i++ {
+		e := cp.AuditEntry{ActorID: "u1", Actor: "Ana", Action: fmt.Sprintf("acao-%d", i), Target: "sbx-1"}
+		if err := s.AppendAudit(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ListAudit(ctx, 2)
+	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
+		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+}

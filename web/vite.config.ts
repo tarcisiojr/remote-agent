@@ -3,8 +3,8 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-// Endereço do Relay no ambiente local (make dev-up expõe em localhost:8080).
-const relayTarget = process.env.RELAY_URL ?? "http://localhost:8080"
+// Control plane local (make up expõe em localhost:8090); ele repassa terminais ao Relay.
+const apiTarget = process.env.API_URL ?? "http://localhost:8090"
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -18,11 +18,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      // /api/v1/... → Relay /v1/..., incluindo os WebSockets dos terminais.
+      // /api → control plane, incluindo os WebSockets dos terminais.
       "/api": {
-        target: relayTarget,
+        target: apiTarget,
         ws: true,
-        rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },
   },

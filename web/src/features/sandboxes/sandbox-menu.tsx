@@ -1,0 +1,108 @@
+import { useState, type ReactElement } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { PauseIcon, PlayIcon, Trash2Icon } from "lucide-react"
+import { toast } from "sonner"
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { api } from "@/lib/api"
+import { availableActions } from "@/lib/sandbox-state"
+import type { SandboxView } from "../sessions/model"
+
+/** Ações de ciclo de vida de uma sandbox: suspender, retomar e apagar. */
+export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const queryClient = useQueryClient()
+  const actions = availableActions(sandbox.state)
+
+  const run = useMutation({
+    mutationFn: async (action: "suspend" | "resume" | "delete") => {
+      if (action === "suspend") {
+        await api.suspendSandbox(sandbox.id)
+      } else if (action === "resume") {
+        await api.resumeSandbox(sandbox.id)
+      } else {
+        await api.deleteSandbox(sandbox.id)
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sandboxes"] }),
+    onError: (err) => toast.error("Não foi possível concluir a ação", { description: err.message }),
+  })
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={trigger} />
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="font-mono">{sandbox.id}</DropdownMenuLabel>
+            {sandbox.repoUrl && (
+              <DropdownMenuLabel className="truncate font-mono text-xs font-normal text-muted-foreground">
+                {sandbox.repoUrl.replace(/^https:\/\//, "")}
+                {sandbox.branch ? ` @ ${sandbox.branch}` : ""}
+              </DropdownMenuLabel>
+            )}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            {actions.includes("suspend") && (
+              <DropdownMenuItem onClick={() => run.mutate("suspend")}>
+                <PauseIcon />
+                Suspender
+              </DropdownMenuItem>
+            )}
+            {actions.includes("resume") && (
+              <DropdownMenuItem onClick={() => run.mutate("resume")}>
+                <PlayIcon />
+                Retomar
+              </DropdownMenuItem>
+            )}
+            {actions.includes("delete") && (
+              <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2Icon />
+                Apagar sandbox
+              </DropdownMenuItem>
+            )}
+            {actions.length === 0 && <DropdownMenuItem disabled>Aguarde a operação em andamento</DropdownMenuItem>}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apagar {sandbox.id}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              As sessões e o workspace desta sandbox serão apagados. Antes de parar, o agentd envia as mudanças não
+              commitadas para um branch WIP no repositório. Seu login no Claude Code continua valendo nas outras
+              sandboxes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => run.mutate("delete")}>
+              Apagar sandbox
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

@@ -6,6 +6,7 @@ import "./index.css"
 import App from "./App.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { Toaster } from "@/components/ui/sonner"
+import { AuthGate } from "@/features/auth/auth-gate"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 const queryClient = new QueryClient()
@@ -15,7 +16,9 @@ createRoot(document.getElementById("root")!).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <App />
+          <AuthGate>
+            <App />
+          </AuthGate>
           <Toaster position="bottom-right" />
         </TooltipProvider>
       </QueryClientProvider>

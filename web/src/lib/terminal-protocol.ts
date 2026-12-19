@@ -3,7 +3,7 @@
  * Frames binários carregam bytes do terminal; frames de texto carregam controle.
  */
 
-import { API_BASE } from "./api/relay-api"
+import { API_BASE } from "./api/http-api"
 
 /** Código de fechamento usado pelo Relay quando a sandbox não responde a tempo. */
 export const CLOSE_TRY_AGAIN_LATER = 1013

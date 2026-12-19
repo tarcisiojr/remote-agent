@@ -1,0 +1,341 @@
+// Package api expõe a API HTTP do control plane, consumida pela interface web.
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth"
+)
+
+const (
+	sessionCookie = "ra_session"
+	oauthCookie   = "ra_oauth"
+	// csrfHeader precisa estar em toda requisição que altera estado: um site
+	// externo não consegue enviá-lo sem CORS, e a API não libera CORS.
+	csrfHeader  = "X-Requested-With"
+	maxBodySize = 64 << 10
+)
+
+// Config reúne as opções da API.
+type Config struct {
+	PublicURL      string        // URL da interface, para onde o login volta
+	AllowedOrigins []string      // Origins aceitos em WebSockets
+	SessionTTL     time.Duration // validade da sessão de login
+	SecureCookies  bool          // cookies só por HTTPS (produção)
+}
+
+// Server agrupa as dependências dos handlers.
+type Server struct {
+	cfg   Config
+	svc   *cp.Service
+	store cp.Store
+	auth  auth.Authenticator
+	relay http.Handler
+	ext   []Extension
+	log   *slog.Logger
+	now   func() time.Time
+}
+
+// Extension registra rotas adicionais (secrets, integrações, snapshots…).
+type Extension interface {
+	Register(mux *http.ServeMux, s *Server)
+}
+
+// New cria o servidor da API.
+func New(cfg Config, svc *cp.Service, store cp.Store, authn auth.Authenticator, relay http.Handler, log *slog.Logger, ext ...Extension) *Server {
+	if cfg.SessionTTL == 0 {
+		cfg.SessionTTL = 12 * time.Hour
+	}
+	return &Server{cfg: cfg, svc: svc, store: store, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+}
+
+// Handler devolve o roteador HTTP.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /api/auth/login", s.handleLogin)
+	mux.HandleFunc("GET /api/auth/callback", s.handleCallback)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+
+	mux.Handle("GET /api/v1/me", s.User(s.handleMe))
+	mux.Handle("GET /api/v1/blueprints", s.User(s.handleBlueprints))
+	mux.Handle("GET /api/v1/sandboxes", s.User(s.handleListSandboxes))
+	mux.Handle("POST /api/v1/sandboxes", s.User(s.handleCreateSandbox))
+	mux.Handle("POST /api/v1/sandboxes/{id}/suspend", s.User(s.handleSuspend))
+	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))
+	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
+	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
+
+	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
+	mux.Handle("POST /api/v1/sandboxes/{id}/sessions", s.User(s.relayed("session.create")))
+	mux.Handle("DELETE /api/v1/sandboxes/{id}/sessions/{name}", s.User(s.relayed("session.kill")))
+	mux.Handle("GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", s.User(s.relayed("")))
+	mux.Handle("POST /api/v1/sandboxes/{id}/uploads", s.User(s.relayed("attachment.upload")))
+
+	for _, e := range s.ext {
+		e.Register(mux, s)
+	}
+	return s.securityHeaders(mux)
+}
+
+// securityHeaders aplica cabeçalhos defensivos a todas as respostas.
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+type ctxKey struct{}
+
+// UserFrom devolve o usuário autenticado da requisição.
+func UserFrom(r *http.Request) cp.User {
+	u, _ := r.Context().Value(ctxKey{}).(cp.User)
+	return u
+}
+
+// User exige sessão válida e, em métodos que alteram estado, o cabeçalho anti-CSRF.
+func (s *Server) User(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(sessionCookie)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
+			return
+		}
+		user, err := s.store.WebSessionUser(r.Context(), c.Value, s.now())
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "sessão expirada; faça login de novo")
+			return
+		}
+		if !safeMethod(r.Method) && r.Header.Get(csrfHeader) == "" {
+			writeError(w, http.StatusForbidden, "csrf", "requisição sem o cabeçalho "+csrfHeader)
+			return
+		}
+		if isWebSocket(r) && !s.allowedOrigin(r.Header.Get("Origin")) {
+			writeError(w, http.StatusForbidden, "origin", "origem não permitida")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
+	})
+}
+
+func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }
+
+func isWebSocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+func (s *Server) allowedOrigin(origin string) bool {
+	return slices.Contains(s.cfg.AllowedOrigins, origin)
+}
+
+// Admin restringe o handler a administradores.
+func (s *Server) Admin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !UserFrom(r).IsAdmin() {
+			writeError(w, http.StatusForbidden, "forbidden", "apenas administradores")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration) {
+	http.SetCookie(w, &http.Cookie{
+		Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookies,
+		SameSite: http.SameSiteLaxMode, MaxAge: int(maxAge.Seconds()),
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	state, err1 := randomToken()
+	nonce, err2 := randomToken()
+	if err1 != nil || err2 != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "erro interno")
+		return
+	}
+	s.setCookie(w, oauthCookie, state+"."+nonce, 10*time.Minute)
+	http.Redirect(w, r, s.auth.AuthCodeURL(state, nonce), http.StatusFound)
+}
+
+func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(oauthCookie)
+	state, nonce, ok := strings.Cut(valueOf(c, err), ".")
+	if !ok || r.URL.Query().Get("state") != state || state == "" {
+		writeError(w, http.StatusBadRequest, "invalid_state", "login expirado ou inválido; tente de novo")
+		return
+	}
+	s.setCookie(w, oauthCookie, "", -1)
+	id, err := s.auth.Exchange(r.Context(), r.URL.Query().Get("code"), nonce)
+	if err != nil {
+		s.log.Warn("login recusado", "erro", err)
+		writeError(w, http.StatusUnauthorized, "auth_failed", "não foi possível concluir o login")
+		return
+	}
+	user, err := s.store.UpsertUser(r.Context(), cp.User{Subject: id.Subject, Email: id.Email, Name: id.Name, Role: id.Role})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	token, err := randomToken()
+	if err == nil {
+		err = s.store.CreateWebSession(r.Context(), token, user.ID, s.now().Add(s.cfg.SessionTTL))
+	}
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	s.setCookie(w, sessionCookie, token, s.cfg.SessionTTL)
+	s.svc.Audit(r.Context(), user, "auth.login", user.Email, "")
+	http.Redirect(w, r, s.cfg.PublicURL, http.StatusFound)
+}
+
+func valueOf(c *http.Cookie, err error) string {
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(csrfHeader) == "" {
+		writeError(w, http.StatusForbidden, "csrf", "requisição sem o cabeçalho "+csrfHeader)
+		return
+	}
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		_ = s.store.DeleteWebSession(r.Context(), c.Value)
+	}
+	s.setCookie(w, sessionCookie, "", -1)
+	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": s.auth.LogoutURL(s.cfg.PublicURL)})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, UserFrom(r))
+}
+
+func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
+	list, err := s.svc.Blueprints(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
+	list, err := s.svc.List(r.Context(), UserFrom(r))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+// DecodeJSON lê o corpo JSON com limite de tamanho e campos desconhecidos recusados.
+func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "corpo JSON inválido")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
+	var req cp.CreateSandboxRequest
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	sb, err := s.svc.CreateSandbox(r.Context(), UserFrom(r), req)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, sb)
+}
+
+func (s *Server) handleSuspend(w http.ResponseWriter, r *http.Request) {
+	s.respondState(w)(s.svc.Suspend(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	s.respondState(w)(s.svc.Resume(r.Context(), UserFrom(r), r.PathValue("id")))
+}
+
+func (s *Server) respondState(w http.ResponseWriter) func(cp.Sandbox, error) {
+	return func(sb cp.Sandbox, err error) {
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, sb)
+	}
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	s.Admin(func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.store.ListAudit(r.Context(), 200)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	})(w, r)
+}
+
+// relayed confere a posse da sandbox, registra a ação e repassa ao Relay.
+func (s *Server) relayed(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user := UserFrom(r)
+		sb, err := s.svc.Get(r.Context(), user, r.PathValue("id"))
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if sb.State != cp.StateRunning {
+			writeError(w, http.StatusConflict, "not_running", "a sandbox não está rodando")
+			return
+		}
+		if action != "" {
+			detail := r.PathValue("name")
+			if name := r.URL.Query().Get("name"); name != "" {
+				detail = name
+			}
+			s.svc.Audit(r.Context(), user, action, sb.ID, detail)
+		}
+		s.relay.ServeHTTP(w, r)
+	}
+}
+
+// ErrNoRelay é devolvido quando o Relay não está configurado.
+var ErrNoRelay = errors.New("relay não configurado")

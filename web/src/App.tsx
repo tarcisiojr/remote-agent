@@ -90,7 +90,6 @@ export function App() {
       <AppSidebar
         sandboxes={sandboxes}
         loading={query.isPending}
-        relayError={query.isError}
         now={now}
         selectedKey={focused ? selectedKey : null}
         onSelect={open}

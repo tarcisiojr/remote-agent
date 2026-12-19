@@ -10,19 +10,17 @@ const sandboxes: SandboxInfo[] = [
   {
     id: "sbx-web",
     version: "dev",
-    connectedAt: iso(0),
     sessions: [{ name: "ui-form", createdAt: iso(0), lastActivity: iso(2_000), attached: 1, preview: ["ok"] }],
   },
   {
     id: "sbx-api",
     version: "dev",
-    connectedAt: iso(0),
     sessions: [
       { name: "testes", createdAt: iso(0), lastActivity: iso(240_000), attached: 0, preview: null },
       { name: "fix-auth", createdAt: iso(0), lastActivity: iso(1_000), attached: 0, preview: [] },
     ],
   },
-  { id: "sbx-vazia", version: "dev", connectedAt: iso(0), sessions: null },
+  { id: "sbx-vazia", version: "dev", sessions: null },
 ]
 
 describe("toSandboxViews", () => {

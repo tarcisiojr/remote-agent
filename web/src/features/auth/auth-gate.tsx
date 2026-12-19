@@ -1,0 +1,77 @@
+import { createContext, useContext, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { LogInIcon, ServerOffIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
+import { api, isUnauthenticated, type Me } from "@/lib/api"
+import { API_BASE } from "@/lib/api/http-api"
+
+const MeContext = createContext<Me | null>(null)
+
+/** Usuário autenticado; só pode ser usado dentro do AuthGate. */
+export function useMe(): Me {
+  const me = useContext(MeContext)
+  if (!me) {
+    throw new Error("useMe precisa estar dentro de AuthGate")
+  }
+  return me
+}
+
+/** Mostra o login enquanto não houver sessão; depois, a aplicação. */
+export function AuthGate({ children }: { children: ReactNode }) {
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.me(), retry: false, staleTime: 60_000 })
+
+  if (me.isPending) {
+    return (
+      <div className="flex h-svh items-center justify-center" aria-busy="true" aria-label="Carregando">
+        <Skeleton className="h-4 w-48" />
+      </div>
+    )
+  }
+  if (me.isError) {
+    return isUnauthenticated(me.error) ? <LoginScreen /> : <Unavailable onRetry={() => void me.refetch()} />
+  }
+  return <MeContext.Provider value={me.data}>{children}</MeContext.Provider>
+}
+
+function LoginScreen() {
+  return (
+    <main className="flex h-svh items-center justify-center p-6">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-lg font-semibold">Remote Agents</h1>
+          <p className="text-sm text-muted-foreground">
+            Seus agentes de código rodando em ambientes da empresa. Entre com a conta corporativa para continuar.
+          </p>
+        </div>
+        <Button render={<a href={`${API_BASE}/auth/login`} />} className="self-start">
+          <LogInIcon data-icon="inline-start" />
+          Entrar com SSO
+        </Button>
+      </div>
+    </main>
+  )
+}
+
+function Unavailable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Empty className="h-svh">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ServerOffIcon />
+        </EmptyMedia>
+        <EmptyTitle>Plataforma indisponível</EmptyTitle>
+        <EmptyDescription>
+          Não foi possível falar com o control plane. Confira se o ambiente está de pé (<code className="font-mono">make up</code>).
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" onClick={onRetry}>
+          Tentar de novo
+        </Button>
+      </EmptyContent>
+    </Empty>
+  )
+}

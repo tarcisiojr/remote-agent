@@ -1,0 +1,215 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+)
+
+const (
+	stopTimeoutSec = 30
+	labelPrefix    = "remote-agents."
+	pidsLimit      = 1024
+)
+
+// Docker implementa Provider sobre a API do Docker Engine (ambiente local).
+type Docker struct {
+	base   string
+	client *http.Client
+}
+
+// NewDockerSocket fala com o Docker pelo socket Unix (ex.: /var/run/docker.sock).
+func NewDockerSocket(socket string) *Docker {
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socket)
+		},
+	}
+	return &Docker{base: "http://docker", client: &http.Client{Transport: tr}}
+}
+
+// NewDockerHTTP fala com uma API compatível num endereço HTTP (testes).
+func NewDockerHTTP(base string, client *http.Client) *Docker {
+	return &Docker{base: strings.TrimRight(base, "/"), client: client}
+}
+
+var _ Provider = (*Docker)(nil)
+
+type dockerError struct {
+	Message string `json:"message"`
+}
+
+// do envia a requisição e decodifica a resposta em out (se não for nil).
+// Status 304 (já iniciado/parado) é tratado como sucesso.
+func (d *Docker) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, d.base+path, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("docker %s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: %s", ErrNotFound, path)
+	case resp.StatusCode == http.StatusNotModified:
+		return nil
+	case resp.StatusCode >= 300:
+		var de dockerError
+		_ = json.NewDecoder(resp.Body).Decode(&de)
+		return fmt.Errorf("docker %s %s: %d %s", method, path, resp.StatusCode, de.Message)
+	}
+	if out != nil {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+func (d *Docker) createVolume(ctx context.Context, name string, labels map[string]string) error {
+	return d.do(ctx, http.MethodPost, "/volumes/create", map[string]any{"Name": name, "Labels": labels}, nil)
+}
+
+// envList transforma o mapa em "CHAVE=valor", em ordem estável.
+func envList(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Create cria volumes (copiando o template, se houver), o container e o inicia.
+func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
+	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
+	if err := d.createVolume(ctx, spec.WorkspaceVolume, labels); err != nil {
+		return "", err
+	}
+	if spec.TemplateVolume != "" {
+		if err := d.CopyVolume(ctx, spec.Image, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
+		}
+	}
+	if err := d.createVolume(ctx, spec.HomeVolume, map[string]string{labelPrefix + "owner": spec.OwnerID}); err != nil {
+		return "", err
+	}
+	body := map[string]any{
+		"Image":       spec.Image,
+		"Env":         envList(spec.Env),
+		"Labels":      labels,
+		"Hostname":    spec.SandboxID,
+		"StopTimeout": stopTimeoutSec,
+		"HostConfig": map[string]any{
+			"Binds": []string{
+				spec.WorkspaceVolume + ":" + spec.WorkspaceMount,
+				spec.HomeVolume + ":" + spec.HomeMount,
+			},
+			"Memory":        int64(spec.MemoryMB) << 20,
+			"NetworkMode":   spec.Network,
+			"RestartPolicy": map[string]string{"Name": "unless-stopped"},
+			"SecurityOpt":   []string{"no-new-privileges:true"},
+			"CapDrop":       []string{"ALL"},
+			"PidsLimit":     pidsLimit,
+			"Init":          true,
+		},
+	}
+	var created struct {
+		ID string `json:"Id"`
+	}
+	path := "/containers/create?name=" + url.QueryEscape("ra-"+spec.SandboxID)
+	if err := d.do(ctx, http.MethodPost, path, body, &created); err != nil {
+		return "", err
+	}
+	if err := d.Start(ctx, created.ID); err != nil {
+		return created.ID, err
+	}
+	return created.ID, nil
+}
+
+func (d *Docker) Start(ctx context.Context, ref string) error {
+	return d.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(ref)+"/start", nil, nil)
+}
+
+// Stop pede o encerramento com SIGTERM; o agentd usa esse tempo para salvar o WIP.
+func (d *Docker) Stop(ctx context.Context, ref string) error {
+	return d.do(ctx, http.MethodPost, fmt.Sprintf("/containers/%s/stop?t=%d", url.PathEscape(ref), stopTimeoutSec), nil, nil)
+}
+
+func (d *Docker) Delete(ctx context.Context, ref string) error {
+	return d.do(ctx, http.MethodDelete, "/containers/"+url.PathEscape(ref)+"?force=true", nil, nil)
+}
+
+func (d *Docker) DeleteVolume(ctx context.Context, name string) error {
+	return d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
+}
+
+func (d *Docker) Running(ctx context.Context, ref string) (bool, error) {
+	var info struct {
+		State struct {
+			Running bool `json:"Running"`
+		} `json:"State"`
+	}
+	if err := d.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(ref)+"/json", nil, &info); err != nil {
+		return false, err
+	}
+	return info.State.Running, nil
+}
+
+// CopyVolume roda um container temporário que copia from → to preservando donos e permissões.
+func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
+	if err := d.createVolume(ctx, to, nil); err != nil {
+		return err
+	}
+	body := map[string]any{
+		"Image":      image,
+		"User":       "0:0",
+		"Entrypoint": []string{"sh", "-c"},
+		"Cmd":        []string{"cp -a /from/. /to/"},
+		"Labels":     map[string]string{labelPrefix + "helper": "copy-volume"},
+		"HostConfig": map[string]any{
+			"Binds":       []string{from + ":/from:ro", to + ":/to"},
+			"NetworkMode": "none",
+		},
+	}
+	var created struct {
+		ID string `json:"Id"`
+	}
+	if err := d.do(ctx, http.MethodPost, "/containers/create", body, &created); err != nil {
+		return err
+	}
+	defer func() { _ = d.Delete(context.WithoutCancel(ctx), created.ID) }()
+	if err := d.Start(ctx, created.ID); err != nil {
+		return err
+	}
+	var wait struct {
+		StatusCode int `json:"StatusCode"`
+	}
+	if err := d.do(ctx, http.MethodPost, "/containers/"+created.ID+"/wait", nil, &wait); err != nil {
+		return err
+	}
+	if wait.StatusCode != 0 {
+		return fmt.Errorf("cópia do volume terminou com código %d", wait.StatusCode)
+	}
+	return nil
+}

@@ -1,0 +1,334 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/provider"
+)
+
+type nopProvider struct{}
+
+func (nopProvider) Create(_ context.Context, s provider.Spec) (string, error) {
+	return "ref-" + s.SandboxID, nil
+}
+func (nopProvider) Start(context.Context, string) error           { return nil }
+func (nopProvider) Stop(context.Context, string) error            { return nil }
+func (nopProvider) Delete(context.Context, string) error          { return nil }
+func (nopProvider) DeleteVolume(context.Context, string) error    { return nil }
+func (nopProvider) Running(context.Context, string) (bool, error) { return true, nil }
+func (nopProvider) CopyVolume(context.Context, string, string, string) error {
+	return nil
+}
+
+// fakeRelay registra o que chegou "ao Relay".
+type fakeRelay struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.paths = append(f.paths, r.Method+" "+r.URL.Path)
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusTeapot)
+}
+
+type harness struct {
+	ts    *httptest.Server
+	svc   *cp.Service
+	store *memstore.Store
+	relay *fakeRelay
+	authn *auth.Dev
+}
+
+func newHarness(t *testing.T) harness {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memstore.New()
+	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{}, nil, nil,
+		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", Source: cp.BlueprintBuiltin}}, log)
+	relay := &fakeRelay{}
+	authn := auth.NewDev("/api/auth/callback")
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}
+}
+
+// client faz login (modo dev) e devolve um http.Client com o cookie de sessão.
+func (h harness) login(t *testing.T, id auth.Identity) *http.Client {
+	t.Helper()
+	h.authn.Identity = id
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, err := c.Get(h.ts.URL + "/api/auth/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // segue até "/" (404 do mux vira 404); aceitamos qualquer destino final
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("login terminou com %d", resp.StatusCode)
+		}
+	}
+	return c
+}
+
+var ana = auth.Identity{Subject: "ana", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev}
+var bia = auth.Identity{Subject: "bia", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev}
+var ops = auth.Identity{Subject: "ops", Email: "ops@x.com", Name: "Ops", Role: cp.RoleAdmin}
+
+func do(t *testing.T, c *http.Client, method, url, body string, headers map[string]string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(data)
+}
+
+var csrf = map[string]string{"X-Requested-With": "teste"}
+
+func TestSemLoginRecebe401(t *testing.T) {
+	h := newHarness(t)
+	status, body := do(t, http.DefaultClient, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	if status != http.StatusUnauthorized || !strings.Contains(body, "unauthenticated") {
+		t.Fatalf("%d %s", status, body)
+	}
+	jar, _ := cookiejar.New(nil)
+	u, _ := url.Parse(h.ts.URL)
+	jar.SetCookies(u, []*http.Cookie{{Name: sessionCookie, Value: "inventado"}})
+	status, _ = do(t, &http.Client{Jar: jar}, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("sessão inválida: %d", status)
+	}
+}
+
+func TestLoginEMe(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	if status != http.StatusOK || !strings.Contains(body, `"email":"ana@x.com"`) || !strings.Contains(body, `"role":"dev"`) {
+		t.Fatalf("%d %s", status, body)
+	}
+	audit, _ := h.store.ListAudit(context.Background(), 5)
+	if len(audit) == 0 || audit[0].Action != "auth.login" {
+		t.Fatalf("login deveria ser auditado: %+v", audit)
+	}
+	resp, err := http.Get(h.ts.URL + "/api/healthz")
+	if err != nil || resp.StatusCode != 200 || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("healthz/cabeçalhos: %v %v", resp, err)
+	}
+}
+
+func TestCallbackRecusaEstadoInvalido(t *testing.T) {
+	h := newHarness(t)
+	status, _ := do(t, http.DefaultClient, http.MethodGet, h.ts.URL+"/api/auth/callback?code=dev&state=x", "", nil)
+	if status != http.StatusBadRequest {
+		t.Fatalf("sem cookie de estado: %d", status)
+	}
+	// Estado certo, código recusado pelo provedor.
+	jar, _ := cookiejar.New(nil)
+	u, _ := url.Parse(h.ts.URL)
+	jar.SetCookies(u, []*http.Cookie{{Name: oauthCookie, Value: "st.nonce"}})
+	status, _ = do(t, &http.Client{Jar: jar}, http.MethodGet, h.ts.URL+"/api/auth/callback?code=errado&state=st", "", nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("código recusado: %d", status)
+	}
+}
+
+func TestMutacoesExigemCabecalhoCSRF(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, nil)
+	if status != http.StatusForbidden || !strings.Contains(body, "csrf") {
+		t.Fatalf("%d %s", status, body)
+	}
+	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/auth/logout", "", nil)
+	if status != http.StatusForbidden {
+		t.Fatalf("logout sem CSRF: %d", status)
+	}
+}
+
+func TestCicloDeVidaPelaAPI(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+
+	status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints", "", nil)
+	if status != 200 || !strings.Contains(body, "linux-claude") {
+		t.Fatalf("blueprints: %d %s", status, body)
+	}
+	status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	if status != http.StatusAccepted {
+		t.Fatalf("criar: %d %s", status, body)
+	}
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait()
+
+	status, body = do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes", "", nil)
+	if status != 200 || !strings.Contains(body, `"state":"running"`) {
+		t.Fatalf("listar: %d %s", status, body)
+	}
+	for _, step := range []struct{ path, want string }{{"/suspend", "suspending"}, {"/resume", "resuming"}} {
+		status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+step.path, "", csrf)
+		if status != http.StatusAccepted || !strings.Contains(body, step.want) {
+			t.Fatalf("%s: %d %s", step.path, status, body)
+		}
+		h.svc.Wait()
+	}
+	status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/resume", "", csrf)
+	if status != http.StatusConflict || !strings.Contains(body, "invalid_state") {
+		t.Fatalf("retomar rodando: %d %s", status, body)
+	}
+	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/sandboxes/"+sb.ID, "", csrf)
+	if status != http.StatusAccepted {
+		t.Fatalf("apagar: %d", status)
+	}
+	h.svc.Wait()
+}
+
+func TestEntradasInvalidas(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	for _, body := range []string{`{"blueprint":"nao-existe"}`, `{nao é json`, `{"blueprint":"linux-claude","extra":1}`} {
+		status, resp := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", body, csrf)
+		if status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", body, status, resp)
+		}
+	}
+	status, _ := do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/sandboxes/nao-existe", "", csrf)
+	if status != http.StatusNotFound {
+		t.Fatalf("apagar inexistente: %d", status)
+	}
+}
+
+func TestPosseERepasseAoRelay(t *testing.T) {
+	h := newHarness(t)
+	anaC := h.login(t, ana)
+	_, body := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+
+	h.svc.Wait()
+
+	status, _ := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{}`, csrf)
+	if status != http.StatusTeapot {
+		t.Fatalf("dona deveria chegar ao Relay: %d", status)
+	}
+	status, _ = do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/uploads?name=a.png", "x", csrf)
+	if status != http.StatusTeapot {
+		t.Fatalf("upload: %d", status)
+	}
+
+	biaC := h.login(t, bia)
+	status, _ = do(t, biaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{}`, csrf)
+	if status != http.StatusNotFound {
+		t.Fatalf("outra pessoa não pode usar a sandbox: %d", status)
+	}
+
+	// WebSocket de origem não permitida é recusado antes do Relay.
+	status, _ = do(t, anaC, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions/s1/terminal", "",
+		map[string]string{"Upgrade": "websocket", "Connection": "Upgrade", "Origin": "https://evil.example"})
+	if status != http.StatusForbidden {
+		t.Fatalf("origem não permitida: %d", status)
+	}
+	// Suspensa: o Relay não é chamado.
+	_, _ = do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/suspend", "", csrf)
+	h.svc.Wait()
+	status, _ = do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{}`, csrf)
+	if status != http.StatusConflict {
+		t.Fatalf("sandbox suspensa: %d", status)
+	}
+	h.relay.mu.Lock()
+	defer h.relay.mu.Unlock()
+	if len(h.relay.paths) != 2 {
+		t.Fatalf("Relay deveria ter recebido 2 chamadas: %v", h.relay.paths)
+	}
+	audit, _ := h.store.ListAudit(context.Background(), 10)
+	actions := []string{}
+	for _, a := range audit {
+		actions = append(actions, a.Action)
+	}
+	if !strings.Contains(strings.Join(actions, ","), "attachment.upload") || !strings.Contains(strings.Join(actions, ","), "session.create") {
+		t.Fatalf("auditoria: %v", actions)
+	}
+}
+
+func TestAuditoriaSoParaAdmin(t *testing.T) {
+	h := newHarness(t)
+	status, _ := do(t, h.login(t, ana), http.MethodGet, h.ts.URL+"/api/v1/audit", "", nil)
+	if status != http.StatusForbidden {
+		t.Fatalf("dev: %d", status)
+	}
+	status, body := do(t, h.login(t, ops), http.MethodGet, h.ts.URL+"/api/v1/audit", "", nil)
+	if status != http.StatusOK || !strings.Contains(body, "auth.login") {
+		t.Fatalf("admin: %d %s", status, body)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/auth/logout", "", csrf)
+	if status != http.StatusOK || !strings.Contains(body, "logoutUrl") {
+		t.Fatalf("%d %s", status, body)
+	}
+	status, _ = do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("depois do logout: %d", status)
+	}
+}
+
+func TestSessaoExpira(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	u, _ := url.Parse(h.ts.URL)
+	var token string
+	for _, ck := range c.Jar.Cookies(u) {
+		if ck.Name == sessionCookie {
+			token = ck.Value
+		}
+	}
+	if _, err := h.store.WebSessionUser(context.Background(), token, time.Now().Add(13*time.Hour)); err == nil {
+		t.Fatal("sessão deveria expirar em 12 h")
+	}
+}
+
+func TestErrosDeDominio(t *testing.T) {
+	cases := map[error]int{
+		cp.ErrNotFound: 404, cp.ErrForbidden: 403, cp.ErrInvalidInput: 400,
+		cp.ErrInvalidTransition: 409, cp.ErrConflict: 409, io.EOF: 500,
+	}
+	for err, want := range cases {
+		rec := httptest.NewRecorder()
+		writeDomainError(rec, err)
+		if rec.Code != want {
+			t.Errorf("%v → %d, esperado %d", err, rec.Code, want)
+		}
+	}
+}

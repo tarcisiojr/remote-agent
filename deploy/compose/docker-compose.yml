@@ -1,43 +1,104 @@
-# Ambiente local rápido (Fase 0): Relay + duas sandboxes em containers.
-# Uso: make compose-up (gera o token em deploy/compose/.env na primeira vez).
+# Ambiente local (Fase 1).
+#
+#   make up        sobe tudo (gera deploy/compose/.env na primeira vez)
+#   make down      para tudo (mantém os volumes)
+#
+# Redes:
+#   platform   control plane, banco, Relay, IdP, cofre
+#   sandboxes  INTERNA (sem rota para fora): sandboxes, Relay e o proxy de egress.
+#              Tudo que uma sandbox acessa na internet passa pelo egress, com allowlist.
 name: remote-agents
 
+x-secrets: &secrets
+  env_file: .env
+
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ra
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: remote_agents
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Só local: usado pelos testes de integração do pgstore.
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ra -d remote_agents"]
+      interval: 3s
+      retries: 20
+    networks: [platform]
+
   relay:
     build:
       context: ../..
-      dockerfile: deploy/images/relay.Dockerfile
+      dockerfile: deploy/images/go.Dockerfile
+      args: { CMD: relay }
     environment:
-      RELAY_AGENT_TOKEN: ${AGENT_TOKEN:?defina AGENT_TOKEN em deploy/compose/.env}
-      RELAY_ALLOWED_ORIGINS: localhost:5173
-    ports:
-      # Só na interface local: a Fase 0 não tem autenticação de usuário.
-      - "127.0.0.1:8080:8080"
+      RELAY_AGENT_KEY: ${AGENT_KEY}
+      RELAY_API_TOKEN: ${RELAY_API_TOKEN}
+      RELAY_ALLOWED_ORIGINS: localhost:5173,localhost:8090
+    networks: [platform, sandboxes]
 
-  sandbox-api: &sandbox
+  egress:
+    build:
+      context: ../..
+      dockerfile: deploy/images/go.Dockerfile
+      args: { CMD: egress }
+    environment:
+      EGRESS_ALLOW: >-
+        .anthropic.com,.claude.ai,.claude.com,
+        gitlab.com,.gitlab.com,github.com,.github.com,.githubusercontent.com,
+        registry.npmjs.org,proxy.golang.org,sum.golang.org,pypi.org,files.pythonhosted.org,
+        deb.debian.org
+    networks: [platform, sandboxes]
+
+  controlplane:
+    build:
+      context: ../..
+      dockerfile: deploy/images/go.Dockerfile
+      args: { CMD: controlplane }
+    depends_on:
+      postgres: { condition: service_healthy }
+    <<: *secrets
+    environment:
+      CP_ADDR: ":8090"
+      CP_DATABASE_URL: postgres://ra:${PG_PASSWORD}@postgres:5432/remote_agents?sslmode=disable
+      CP_RELAY_URL: http://relay:8080
+      CP_AGENT_RELAY_URL: ws://relay:8080
+      CP_EGRESS_PROXY: http://egress:3128
+      CP_SANDBOX_IMAGE: remote-agents/sandbox:dev
+      CP_SANDBOX_NETWORK: remote-agents-sandboxes
+      CP_BLUEPRINTS_FILE: /etc/remote-agents/blueprints.yaml
+      CP_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8090
+      CP_PUBLIC_URL: http://localhost:5173
+      CP_AUTH_MODE: ${CP_AUTH_MODE:-dev}
+    # Só no ambiente local: o provider Docker precisa do socket, que exige root.
+    # Em produção o provider é o Kubernetes e o control plane roda sem privilégios.
+    user: "0:0"
+    volumes:
+      # Só no ambiente local: o provider Docker cria as sandboxes por este socket.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../blueprints.yaml:/etc/remote-agents/blueprints.yaml:ro
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks: [platform]
+
+  # Só constrói a imagem das sandboxes (o control plane cria os containers).
+  sandbox-image:
+    image: remote-agents/sandbox:dev
     build:
       context: ../..
       dockerfile: deploy/images/sandbox.Dockerfile
-    depends_on: [relay]
-    environment:
-      AGENTD_RELAY_URL: ws://relay:8080
-      AGENTD_TOKEN: ${AGENT_TOKEN}
-      AGENTD_SANDBOX_ID: sbx-api
-      AGENTD_SESSION_INIT: claude
-    volumes:
-      - sbx-api-home:/home/dev
-    mem_limit: 2g
-
-  sandbox-web:
-    <<: *sandbox
-    environment:
-      AGENTD_RELAY_URL: ws://relay:8080
-      AGENTD_TOKEN: ${AGENT_TOKEN}
-      AGENTD_SANDBOX_ID: sbx-web
-      AGENTD_SESSION_INIT: claude
-    volumes:
-      - sbx-web-home:/home/dev
+    profiles: [build]
 
 volumes:
-  sbx-api-home:
-  sbx-web-home:
+  pgdata:
+
+networks:
+  platform:
+    name: remote-agents-platform
+  sandboxes:
+    name: remote-agents-sandboxes
+    internal: true

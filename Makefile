@@ -4,34 +4,43 @@
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env
 WEB     := pnpm --dir web
 
+# Banco de testes de integração: o Postgres local, se deploy/compose/.env existir.
+PG_PASSWORD       := $(shell grep '^PG_PASSWORD=' deploy/compose/.env 2>/dev/null | cut -d= -f2)
+TEST_DATABASE_URL := $(if $(PG_PASSWORD),postgres://ra:$(PG_PASSWORD)@127.0.0.1:5432/remote_agents?sslmode=disable)
+
 .PHONY: help
 help: ## Lista os alvos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- ambiente local
 
-deploy/compose/.env:
-	@umask 077; printf 'AGENT_TOKEN=%s\n' "$$(openssl rand -hex 32)" > $@
-	@echo "Token dos agentes gerado em $@"
+.PHONY: env
+env: ## Gera/completa os segredos locais em deploy/compose/.env
+	@sh deploy/compose/env.sh deploy/compose/.env
 
-.PHONY: compose-up
-compose-up: deploy/compose/.env ## Sobe Relay + sandboxes em containers (localhost:8080)
-	$(COMPOSE) up -d --build
+.PHONY: up
+up: env ## Sobe a plataforma (control plane em localhost:8090; UI via make web-dev)
+	$(COMPOSE) --profile build build sandbox-image
+	$(COMPOSE) up -d --build --remove-orphans
 
-.PHONY: compose-down
-compose-down: ## Para o ambiente em containers (mantém os volumes)
+.PHONY: down
+down: ## Para a plataforma (mantém volumes; sandboxes criadas continuam paradas)
 	$(COMPOSE) down
 
-.PHONY: compose-logs
-compose-logs: ## Acompanha os logs do Relay e das sandboxes
+.PHONY: logs
+logs: ## Acompanha os logs dos serviços
 	$(COMPOSE) logs -f
 
+.PHONY: sandboxes-rm
+sandboxes-rm: ## Remove todos os containers de sandbox criados pelo control plane
+	docker ps -aq --filter label=remote-agents.sandbox | xargs -r docker rm -f
+
 .PHONY: web-dev
-web-dev: ## Interface ligada ao Relay local (http://localhost:5173)
+web-dev: ## Interface ligada ao control plane local (http://localhost:5173)
 	$(WEB) dev
 
 .PHONY: web-demo
-web-demo: ## Interface com dados de demonstração, sem Relay
+web-demo: ## Interface com dados de demonstração, sem backend
 	$(WEB) dev:demo
 
 # ---------------------------------------------------------------- validação
@@ -40,7 +49,8 @@ web-demo: ## Interface com dados de demonstração, sem Relay
 go-check: ## Formatação, vet e testes do Go (com race detector)
 	test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
 	go vet ./...
-	go test -race -cover ./...
+	@# Com o Postgres local de pé (make up), os testes do pgstore rodam contra ele.
+	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -cover ./...
 
 .PHONY: web-check
 web-check: ## Lint, tipos, testes com cobertura e build do frontend

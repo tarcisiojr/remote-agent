@@ -1,0 +1,280 @@
+// Package pgstore implementa controlplane.Store sobre Postgres (pgx).
+package pgstore
+
+import (
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// migrationLock é a chave do advisory lock que serializa migrações entre réplicas.
+const migrationLock = 7_266_100
+
+// Store é a implementação Postgres.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+var _ cp.Store = (*Store)(nil)
+
+// Open conecta, aplica as migrações pendentes e devolve o Store.
+func Open(ctx context.Context, url string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("conectando ao Postgres: %w", err)
+	}
+	if err := migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
+}
+
+// Close libera as conexões.
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping verifica se o banco responde.
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+			name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+			return err
+		}
+		names, err := fs.Glob(migrations, "migrations/*.sql")
+		if err != nil {
+			return err
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if err := applyMigration(ctx, tx, name); err != nil {
+				return fmt.Errorf("migração %s: %w", name, err)
+			}
+		}
+		return nil
+	})
+}
+
+func applyMigration(ctx context.Context, tx pgx.Tx, name string) error {
+	var applied bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)", name).Scan(&applied); err != nil {
+		return err
+	}
+	if applied {
+		return nil
+	}
+	sql, err := migrations.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, string(sql)); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO schema_migrations (name) VALUES ($1)", name)
+	return err
+}
+
+// mapErr traduz erros do Postgres em erros de domínio.
+func mapErr(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return cp.ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {
+		return cp.ErrConflict
+	}
+	return err
+}
+
+// hashToken guarda só o hash do token de sessão: um vazamento do banco não
+// permite sequestrar sessões.
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+const userCols = "id::text, subject, email, name, role, created_at"
+
+func scanUser(row pgx.Row) (cp.User, error) {
+	var u cp.User
+	var role string
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt)
+	u.Role = cp.Role(role)
+	return u, mapErr(err)
+}
+
+func (s *Store) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `
+		INSERT INTO users (subject, email, name, role) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, role = EXCLUDED.role
+		RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role)))
+}
+
+func (s *Store) GetUser(ctx context.Context, id string) (cp.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id::text = $1", id))
+}
+
+func (s *Store) CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error {
+	_, err := s.pool.Exec(ctx, "INSERT INTO web_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+		hashToken(token), userID, expires)
+	return mapErr(err)
+}
+
+func (s *Store) WebSessionUser(ctx context.Context, token string, now time.Time) (cp.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `
+		SELECT u.id::text, u.subject, u.email, u.name, u.role, u.created_at
+		FROM web_sessions ws JOIN users u ON u.id = ws.user_id
+		WHERE ws.token_hash = $1 AND ws.expires_at > $2`, hashToken(token), now))
+}
+
+func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM web_sessions WHERE token_hash = $1", hashToken(token))
+	return err
+}
+
+const sandboxCols = "id, owner_id::text, blueprint, repo_url, branch, state, provider_ref, last_error, created_at, updated_at"
+
+func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
+	var sb cp.Sandbox
+	var state string
+	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &state,
+		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt)
+	sb.State = cp.SandboxState(state)
+	return sb, mapErr(err)
+}
+
+func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, state, provider_ref, last_error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, string(sb.State), sb.ProviderRef, sb.LastError)
+	return mapErr(err)
+}
+
+func (s *Store) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {
+	return scanSandbox(s.pool.QueryRow(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE id = $1", id))
+}
+
+func (s *Store) ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+sandboxCols+` FROM sandboxes
+		WHERE $1 = '' OR owner_id::text = $1 ORDER BY created_at, id`, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cp.Sandbox{}
+	for rows.Next() {
+		sb, err := scanSandbox(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sb)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdateSandbox(ctx context.Context, id string, state cp.SandboxState, providerRef, lastError string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
+		       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END
+		WHERE id = $1`, id, string(state), providerRef, lastError)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM sandboxes WHERE id = $1", id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO blueprints (id, name, description, image, session_init, context, memory_mb, template_volume, source, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy)
+	return mapErr(err)
+}
+
+func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, memory_mb,
+		template_volume, source, created_by, created_at FROM blueprints ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cp.Blueprint{}
+	for rows.Next() {
+		var b cp.Blueprint
+		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.MemoryMB,
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM blueprints WHERE id = $1", id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
+	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail) VALUES ($1, $2, $3, $4, $5)",
+		e.ActorID, e.Actor, e.Action, e.Target, e.Detail)
+	return err
+}
+
+func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, at, actor_id, actor, action, target, detail
+		FROM audit_log ORDER BY id DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cp.AuditEntry{}
+	for rows.Next() {
+		var e cp.AuditEntry
+		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.Actor, &e.Action, &e.Target, &e.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

@@ -44,7 +44,6 @@ describe("useSessionViews", () => {
       {
         id: "sbx-api",
         version: "dev",
-        connectedAt: new Date().toISOString(),
         sessions: [
           { name: "fix-auth", createdAt: new Date().toISOString(), lastActivity: new Date().toISOString(), attached: 0, preview: [] },
         ],

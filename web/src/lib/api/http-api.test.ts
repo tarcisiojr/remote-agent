@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { createRelayApi, MAX_UPLOAD_BYTES, request } from "./relay-api"
+import { createHttpApi, MAX_UPLOAD_BYTES, request } from "./http-api"
 import { ApiError } from "./types"
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -36,15 +36,15 @@ describe("request", () => {
   })
 })
 
-describe("createRelayApi", () => {
+describe("createHttpApi", () => {
   it("lista sandboxes", async () => {
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, { items: [{ id: "sbx-api" }] }))
-    await expect(createRelayApi(fetcher).listSandboxes()).resolves.toEqual([{ id: "sbx-api" }])
+    await expect(createHttpApi(fetcher).listSandboxes()).resolves.toEqual([{ id: "sbx-api" }])
   })
 
   it("cria sessão com e sem nome", async () => {
     const fetcher = vi.fn().mockImplementation(async () => jsonResponse(201, { name: "s1" }))
-    const api = createRelayApi(fetcher)
+    const api = createHttpApi(fetcher)
     await api.createSession("sbx-api", "fix-auth")
     await api.createSession("sbx-api")
     expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx-api/sessions")
@@ -54,13 +54,16 @@ describe("createRelayApi", () => {
 
   it("encerra sessão com DELETE", async () => {
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(204))
-    await createRelayApi(fetcher).killSession("sbx-api", "fix-auth")
-    expect(fetcher).toHaveBeenCalledWith("/api/v1/sandboxes/sbx-api/sessions/fix-auth", { method: "DELETE" })
+    await createHttpApi(fetcher).killSession("sbx-api", "fix-auth")
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/sandboxes/sbx-api/sessions/fix-auth", {
+      method: "DELETE",
+      headers: { "X-Requested-With": "remote-agents" },
+    })
   })
 
   it("envia anexo com o nome na query e recusa arquivos grandes", async () => {
     const fetcher = vi.fn().mockImplementation(async () => jsonResponse(201, { path: "/anexos/a.png" }))
-    const api = createRelayApi(fetcher)
+    const api = createHttpApi(fetcher)
     const file = new File(["x"], "a b.png")
     await expect(api.uploadAttachment("sbx-api", file)).resolves.toEqual({ path: "/anexos/a.png" })
     expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx-api/uploads?name=a+b.png")
@@ -72,5 +75,47 @@ describe("createRelayApi", () => {
     const unnamed = new File(["x"], "")
     await api.uploadAttachment("sbx-api", unnamed)
     expect(fetcher.mock.calls[1][0]).toContain("name=anexo")
+  })
+})
+
+describe("operações do control plane", () => {
+  it("consulta usuário, blueprints e encerra a sessão de login", async () => {
+    const fetcher = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith("/v1/me")) return jsonResponse(200, { id: "u1", name: "Ana" })
+      if (url.endsWith("/v1/blueprints")) return jsonResponse(200, { items: [{ id: "linux-claude" }] })
+      return jsonResponse(200, { logoutUrl: "" })
+    })
+    const api = createHttpApi(fetcher)
+    await expect(api.me()).resolves.toMatchObject({ name: "Ana" })
+    await expect(api.listBlueprints()).resolves.toEqual([{ id: "linux-claude" }])
+    await expect(api.logout()).resolves.toEqual({ logoutUrl: "" })
+    expect(fetcher.mock.calls[2][1]).toMatchObject({ method: "POST", headers: { "X-Requested-With": "remote-agents" } })
+  })
+
+  it("cria, suspende, retoma e apaga sandboxes", async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? new Response(null, { status: 202 }) : jsonResponse(202, { id: "sbx-1" })
+    )
+    const api = createHttpApi(fetcher)
+    await api.createSandbox({ blueprint: "linux-claude", repoUrl: "https://gitlab.com/a/b" })
+    await api.suspendSandbox("sbx-1")
+    await api.resumeSandbox("sbx-1")
+    await expect(api.deleteSandbox("sbx-1")).resolves.toBeUndefined()
+    const urls = fetcher.mock.calls.map((c) => `${c[1].method} ${c[0]}`)
+    expect(urls).toEqual([
+      "POST /api/v1/sandboxes",
+      "POST /api/v1/sandboxes/sbx-1/suspend",
+      "POST /api/v1/sandboxes/sbx-1/resume",
+      "DELETE /api/v1/sandboxes/sbx-1",
+    ])
+    expect(fetcher.mock.calls[0][1].headers["Content-Type"]).toBe("application/json")
+  })
+
+  it("identifica respostas que pedem login", async () => {
+    const { isUnauthenticated } = await import("./types")
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(401, { error: { code: "unauthenticated", message: "faça login" } }))
+    const err = await createHttpApi(fetcher).me().catch((e: unknown) => e)
+    expect(isUnauthenticated(err)).toBe(true)
+    expect(isUnauthenticated(new Error("x"))).toBe(false)
   })
 })

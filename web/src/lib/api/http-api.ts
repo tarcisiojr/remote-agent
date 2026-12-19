@@ -1,0 +1,85 @@
+import { ApiError, type Blueprint, type PlatformApi, type SandboxInfo, type UploadResult } from "./types"
+
+/** Prefixo das chamadas ao control plane; o servidor de desenvolvimento faz o proxy. */
+export const API_BASE = "/api"
+
+/** Tamanho máximo de anexo aceito (25 MiB). */
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+/**
+ * Cabeçalho exigido pelo control plane em toda requisição que altera estado.
+ * Sites externos não conseguem enviá-lo sem CORS, o que bloqueia CSRF.
+ */
+export const CSRF_HEADER = { "X-Requested-With": "remote-agents" }
+
+interface ErrorEnvelope {
+  error?: { code?: string; message?: string }
+}
+
+/**
+ * Faz a requisição e converte respostas de erro em ApiError.
+ * Falhas de rede viram ApiError com código "network".
+ */
+export async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetch = fetch): Promise<T> {
+  let res: Response
+  try {
+    res = await fetcher(`${API_BASE}${path}`, init)
+  } catch {
+    throw new ApiError(0, "network", "Não foi possível falar com a plataforma.")
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as ErrorEnvelope
+    throw new ApiError(
+      res.status,
+      body.error?.code ?? "http_error",
+      body.error?.message ?? `A plataforma respondeu ${res.status}.`
+    )
+  }
+  // 204 e 202 sem corpo não trazem JSON.
+  const text = res.status === 204 ? "" : await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** Requisição que altera estado: método, corpo JSON opcional e cabeçalho anti-CSRF. */
+function mutate<T>(path: string, method: string, body: unknown, fetcher: typeof fetch): Promise<T> {
+  const init: RequestInit = { method, headers: { ...CSRF_HEADER } }
+  if (body !== undefined) {
+    init.headers = { ...CSRF_HEADER, "Content-Type": "application/json" }
+    init.body = JSON.stringify(body)
+  }
+  return request<T>(path, init, fetcher)
+}
+
+const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
+
+/** Cria a implementação da API que conversa com o control plane. */
+export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
+  return {
+    me: () => request("/v1/me", undefined, fetcher),
+    logout: () => mutate("/auth/logout", "POST", undefined, fetcher),
+    async listBlueprints() {
+      return (await request<{ items: Blueprint[] }>("/v1/blueprints", undefined, fetcher)).items
+    },
+    async listSandboxes() {
+      return (await request<{ items: SandboxInfo[] }>("/v1/sandboxes", undefined, fetcher)).items
+    },
+    createSandbox: (req) => mutate("/v1/sandboxes", "POST", req, fetcher),
+    suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
+    resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),
+    deleteSandbox: (id) => mutate(sbx(id), "DELETE", undefined, fetcher),
+    createSession: (sandboxId, name) => mutate(`${sbx(sandboxId)}/sessions`, "POST", name ? { name } : {}, fetcher),
+    killSession: (sandboxId, name) =>
+      mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
+    uploadAttachment(sandboxId, file) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return Promise.reject(new ApiError(413, "too_large", "O arquivo passa do limite de 25 MB."))
+      }
+      const query = new URLSearchParams({ name: file.name || "anexo" })
+      return request<UploadResult>(
+        `${sbx(sandboxId)}/uploads?${query}`,
+        { method: "POST", body: file, headers: { ...CSRF_HEADER } },
+        fetcher
+      )
+    },
+  }
+}

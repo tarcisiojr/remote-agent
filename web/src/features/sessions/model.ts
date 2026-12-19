@@ -1,4 +1,4 @@
-import type { SandboxInfo } from "@/lib/api"
+import type { SandboxInfo, SandboxState } from "@/lib/api"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
 
 /** Sessão pronta para exibição: status calculado e marca de saída não vista. */
@@ -16,8 +16,20 @@ export interface SessionView {
 /** Sandbox com suas sessões já preparadas para exibição. */
 export interface SandboxView {
   id: string
-  version: string
+  version?: string
+  state: SandboxState
+  /** O agentd está conectado ao Relay (terminal e sessões disponíveis). */
+  connected: boolean
+  blueprint?: string
+  repoUrl?: string
+  branch?: string
+  lastError?: string
   sessions: SessionView[]
+}
+
+/** Uma sandbox aceita sessões quando está rodando e o agentd conectou. */
+export function canOpenSessions(s: Pick<SandboxView, "state" | "connected">): boolean {
+  return s.state === "running" && s.connected
 }
 
 export type SeenMap = Record<string, string>
@@ -29,6 +41,13 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
     .map((sbx) => ({
       id: sbx.id,
       version: sbx.version,
+      // Sem estado explícito (Relay direto, Fase 0), a sandbox conectada está rodando.
+      state: sbx.state ?? "running",
+      connected: sbx.connected ?? true,
+      blueprint: sbx.blueprint,
+      repoUrl: sbx.repoUrl,
+      branch: sbx.branch,
+      lastError: sbx.lastError,
       sessions: (sbx.sessions ?? [])
         .map((s) => {
           const key = sessionKey(sbx.id, s.name)

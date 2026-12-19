@@ -1,8 +1,11 @@
-import { ChevronRightIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from "lucide-react"
+import { ChevronRightIcon, LogOutIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, PlusIcon, SunIcon } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
 
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   Sidebar,
@@ -18,16 +21,19 @@ import {
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
-import { isDemo } from "@/lib/api"
+import { useMe } from "@/features/auth/auth-gate"
+import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
+import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
+import { api, isDemo } from "@/lib/api"
+import { isBusy, sandboxStatusText } from "@/lib/sandbox-state"
 import { formatRelative } from "@/lib/session-status"
-import type { SandboxView, SessionView } from "./model"
+import { canOpenSessions, type SandboxView, type SessionView } from "./model"
 import { NewSessionPopover } from "./new-session-popover"
 import { StatusIcon, UnseenMark } from "./status-icon"
 
 interface AppSidebarProps {
   sandboxes: SandboxView[]
   loading: boolean
-  relayError: boolean
   now: Date
   selectedKey: string | null
   onSelect: (session: SessionView) => void
@@ -35,16 +41,22 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar(props: AppSidebarProps) {
-  const { sandboxes, loading, relayError, now, selectedKey, onSelect, onCreated } = props
+  const { sandboxes, loading, now, selectedKey, onSelect, onCreated } = props
   return (
     <Sidebar>
-      <SidebarHeader className="flex-row items-center gap-2 px-4 pt-3 pb-1">
-        <span className="text-sm font-semibold">Remote Agents</span>
-        {isDemo && <Badge variant="outline">demonstração</Badge>}
+      <SidebarHeader className="gap-3 px-4 pt-3 pb-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold">Remote Agents</span>
+          {isDemo && <Badge variant="outline">demonstração</Badge>}
+        </div>
+        <NewSandboxPopover />
       </SidebarHeader>
 
       <SidebarContent>
         {loading && <SidebarSkeleton />}
+        {!loading && sandboxes.length === 0 && (
+          <p className="px-4 py-2 text-xs text-muted-foreground">Nenhuma sandbox ainda. Crie a primeira acima.</p>
+        )}
         {sandboxes.map((sbx) => (
           <SandboxGroup
             key={sbx.id}
@@ -57,8 +69,8 @@ export function AppSidebar(props: AppSidebarProps) {
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="flex-row items-center justify-between gap-2 px-4 pb-3">
-        <RelayStatus error={relayError} loading={loading} />
+      <SidebarFooter className="gap-2 px-4 pb-3">
+        <UserRow />
         <ThemeSwitch />
       </SidebarFooter>
     </Sidebar>
@@ -78,34 +90,60 @@ function SandboxGroup({
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
 }) {
+  const status = sandboxStatusText(sandbox.state, sandbox.connected)
+  const open = canOpenSessions(sandbox)
   return (
     <Collapsible defaultOpen className="group/collapsible">
       <SidebarGroup className="py-1">
         <SidebarGroupLabel
           render={<CollapsibleTrigger />}
-          className="gap-1.5 font-mono text-xs text-sidebar-foreground"
+          className="gap-1.5 pr-14 font-mono text-xs text-sidebar-foreground"
         >
           <ChevronRightIcon className="transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
-          {sandbox.id}
-          <span className="ml-1 font-sans text-muted-foreground">{sandbox.sessions.length}</span>
+          <span className="truncate">{sandbox.id}</span>
+          {status ? (
+            <span className="flex shrink-0 items-center gap-1 font-sans text-muted-foreground">
+              {(isBusy(sandbox.state) || status === "conectando") && <Spinner className="size-3" />}
+              {status}
+            </span>
+          ) : (
+            <span className="ml-1 font-sans text-muted-foreground">{sandbox.sessions.length}</span>
+          )}
         </SidebarGroupLabel>
-        <NewSessionPopover
-          sandboxId={sandbox.id}
-          onCreated={onCreated}
+        <SandboxMenu
+          sandbox={sandbox}
           trigger={
             <SidebarGroupAction
-              aria-label={`Nova sessão em ${sandbox.id}`}
-              title="Nova sessão"
-              className="pointer-coarse:after:-inset-3"
+              aria-label={`Ações de ${sandbox.id}`}
+              title="Ações da sandbox"
+              className="right-9 pointer-coarse:after:-inset-3"
             >
-              <PlusIcon />
+              <MoreHorizontalIcon />
             </SidebarGroupAction>
           }
         />
+        {open && (
+          <NewSessionPopover
+            sandboxId={sandbox.id}
+            onCreated={onCreated}
+            trigger={
+              <SidebarGroupAction
+                aria-label={`Nova sessão em ${sandbox.id}`}
+                title="Nova sessão"
+                className="pointer-coarse:after:-inset-3"
+              >
+                <PlusIcon />
+              </SidebarGroupAction>
+            }
+          />
+        )}
         <CollapsibleContent>
           <SidebarGroupContent>
             <SidebarMenu>
-              {sandbox.sessions.length === 0 && (
+              {sandbox.state === "failed" && sandbox.lastError && (
+                <p className="px-2 py-1 text-xs break-words text-destructive">{sandbox.lastError}</p>
+              )}
+              {open && sandbox.sessions.length === 0 && (
                 <p className="px-2 py-1 text-xs text-muted-foreground">Nenhuma sessão. Use + para criar.</p>
               )}
               {sandbox.sessions.map((s) => (
@@ -146,18 +184,32 @@ function SidebarSkeleton() {
   )
 }
 
-function RelayStatus({ error, loading }: { error: boolean; loading: boolean }) {
-  if (isDemo) {
-    return <span className="text-xs whitespace-nowrap text-muted-foreground">Dados de demonstração</span>
-  }
-  if (loading) {
-    return <span className="text-xs whitespace-nowrap text-muted-foreground">Conectando ao Relay…</span>
-  }
+function UserRow() {
+  const me = useMe()
+  const logout = useMutation({
+    mutationFn: () => api.logout(),
+    onSuccess: ({ logoutUrl }) => window.location.assign(logoutUrl || "/"),
+  })
   return (
-    <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-      <span aria-hidden className={error ? "size-2 rounded-sm bg-destructive" : "size-2 rounded-full bg-success"} />
-      {error ? "Relay inacessível" : "Relay conectado"}
-    </span>
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-xs font-medium">{me.name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {me.email}
+          {me.role === "admin" ? " · admin" : ""}
+        </span>
+      </div>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="ml-auto pointer-coarse:size-11"
+        aria-label="Sair"
+        title="Sair"
+        onClick={() => logout.mutate()}
+      >
+        <LogOutIcon />
+      </Button>
+    </div>
   )
 }
 

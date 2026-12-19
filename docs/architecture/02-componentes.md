@@ -67,6 +67,7 @@ flowchart TB
 | **SCM Connectors** | GitHub App e integração GitLab: clone, branch, MR/PR, comentários, pipelines |
 | **Webhook Ingress** | Recebe webhooks, verifica assinatura, normaliza o evento |
 | **Trigger Engine** | Avalia regras (fonte, filtro, ação) e cria ou retoma sessões |
+| **Channel Connectors** (futuro) | Canais de conversa com as sessões: Google Chat primeiro. Entregam mensagens ao agente e respostas/avisos ao dev |
 | **Theme Service** | Instala, valida, versiona e serve temas ([07 — Frontend e temas](07-frontend-e-temas.md)) |
 | **Relay Gateway** | Termina o mTLS dos `agentd`; multiplexa PTY, eventos e chamadas MCP |
 | **Audit Service** | Registro imutável de ações, gravações de sessão, exportação para o SIEM |

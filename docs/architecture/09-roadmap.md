@@ -79,9 +79,12 @@ O escopo descrito acima. Ordem sugerida:
 7. Secrets via OpenBao; `CLAUDE.md` da empresa.
 8. UI completa do escopo, validada com impeccable.
 
-### Fase 2 — Automação
+### Fase 2 — Automação (agentes autônomos)
+
+Objetivo explícito do produto: além do uso interativo, os agentes trabalham de forma **autônoma**, disparados por eventos externos. Criam o código e abrem o MR; o dev valida e responde **no próprio MR**, e o agente continua a partir do comentário.
 
 - Webhooks, Trigger Engine, modo tarefa headless com credencial de API.
+- Retomada da sessão por comentário no MR (`/agent ...`).
 - Platform MCP (`report_progress`, `ask_human`, `open_merge_request`).
 - Timeline estruturada e diff na UI.
 - Credential Injector no Egress Proxy.
@@ -95,7 +98,12 @@ O escopo descrito acima. Ordem sugerida:
 - `KubeVirtProvider` e blueprints Windows.
 - IDE no navegador e preview de portas.
 
-### Fase 4 — macOS e escala
+### Fase 4 — Canais de interação (chat)
+
+- Conector de chat (Google Chat primeiro; Slack/Teams depois): conversar com uma sessão pelo chat, receber avisos ("o agente precisa de você", "MR aberto") e aprovar ações.
+- Mesmo modelo dos webhooks: o chat é mais um canal de entrada e saída do Trigger Engine e do Platform MCP (`ask_human` responde por onde o dev estiver).
+
+### Fase 5 — macOS e escala
 
 - `OrchardProvider` e blueprints macOS.
 - Túnel para IDE local.
