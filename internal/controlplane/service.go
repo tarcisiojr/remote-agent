@@ -402,6 +402,19 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 	return out, nil
 }
 
+// AgentCommand devolve o agente que as sessões da sandbox executam. Sessões
+// sempre rodam um agente: blueprints sem agente não abrem sessões.
+func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (string, error) {
+	bp, err := s.blueprint(ctx, sb.Blueprint)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(bp.SessionInit) == "" {
+		return "", fmt.Errorf("%w: o blueprint %q não define um agente", ErrConflict, bp.ID)
+	}
+	return bp.SessionInit, nil
+}
+
 // connected informa se o agentd da sandbox está conectado ao Relay.
 func (s *Service) connected(ctx context.Context, sandboxID string) bool {
 	if s.live == nil {

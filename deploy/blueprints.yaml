@@ -1,4 +1,7 @@
 # Catálogo de blueprints embutidos e instruções da empresa.
+#
+# Política: toda sessão é um agente (sessionInit obrigatório). Não existe
+# blueprint de "shell": o usuário opera a sandbox pelo agente, não por um terminal.
 # Blueprints configurados (snapshots de workspace) são criados pela interface
 # e ficam no banco; os daqui são a base.
 
@@ -18,9 +21,3 @@ blueprints:
     memoryMb: 2048
     context: |
       Ambiente Linux genérico. O código fica em ~/workspace.
-
-  - id: linux-shell
-    name: Linux (shell)
-    description: Mesmo ambiente, mas as sessões abrem só o shell.
-    sessionInit: ""
-    memoryMb: 1024

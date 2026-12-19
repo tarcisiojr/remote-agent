@@ -93,7 +93,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	store := memstore.New()
 	sec := secrets.NewStore(secrets.NewMemory())
 	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{},
-		liveStore{store: store}, sec, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", Source: cp.BlueprintBuiltin}}, log)
+		liveStore{store: store}, sec, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())

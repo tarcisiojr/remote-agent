@@ -53,14 +53,6 @@ export const DEMO_BLUEPRINTS: Blueprint[] = [
     memoryMb: 2048,
     source: "builtin",
   },
-  {
-    id: "linux-shell",
-    name: "Linux (shell)",
-    description: "Mesmo ambiente, sessões só com o shell.",
-    sessionInit: "",
-    memoryMb: 1024,
-    source: "builtin",
-  },
 ]
 
 function demoSession(name: string, now: number, ageMs: number, idleMs: number): DemoSession {

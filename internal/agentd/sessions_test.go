@@ -25,7 +25,8 @@ func realTmux(t *testing.T) *TmuxSessions {
 
 func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	tmux := realTmux(t)
-	tmux.InitCommand = "echo pronto-para-trabalhar"
+	// O "agente" do teste: escreve e fica vivo lendo a entrada, como um REPL.
+	tmux.InitCommand = "echo pronto-para-trabalhar; cat"
 	ctx := context.Background()
 
 	if list, err := tmux.List(ctx); err != nil || len(list) != 0 {
@@ -60,10 +61,10 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	}
 
 	// Sessão com comando próprio e texto digitado depois.
-	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio"); err != nil {
+	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio; cat"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tmux.SendInput(ctx, "tarefa", "echo 'continua aqui'"); err != nil {
+	if err := tmux.SendInput(ctx, "tarefa", "continua aqui"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
@@ -90,9 +91,30 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	}
 }
 
+func TestSessaoSemAgenteERecusadaEAgenteQueSaiEncerraASessao(t *testing.T) {
+	tmux := realTmux(t)
+	ctx := context.Background()
+	if _, err := tmux.Create(ctx, "sem-agente", ""); !errors.Is(err, ErrNoAgentCommand) {
+		t.Fatalf("sessão sem agente deveria ser recusada: %v", err)
+	}
+	// Um "agente" que termina logo: a sessão some, sem cair num shell.
+	if _, err := tmux.Create(ctx, "efemera", "true"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		list, _ := tmux.List(ctx)
+		for _, s := range list {
+			if s.Name == "efemera" {
+				return false
+			}
+		}
+		return true
+	})
+}
+
 func TestTmuxPropagaErrosInesperados(t *testing.T) {
 	boom := errors.New("tmux quebrado")
-	tmux := &TmuxSessions{Socket: "x", Run: func(context.Context, ...string) ([]byte, error) { return nil, boom }}
+	tmux := &TmuxSessions{Socket: "x", InitCommand: "claude", Run: func(context.Context, ...string) ([]byte, error) { return nil, boom }}
 	ctx := context.Background()
 	if _, err := tmux.List(ctx); !errors.Is(err, boom) {
 		t.Fatalf("List: %v", err)
@@ -102,24 +124,6 @@ func TestTmuxPropagaErrosInesperados(t *testing.T) {
 	}
 	if err := tmux.Kill(ctx, "a"); !errors.Is(err, boom) {
 		t.Fatalf("Kill: %v", err)
-	}
-}
-
-func TestTmuxFalhaNoComandoInicial(t *testing.T) {
-	calls := 0
-	tmux := &TmuxSessions{Socket: "x", InitCommand: "claude", Run: func(_ context.Context, args ...string) ([]byte, error) {
-		calls++
-		switch args[2] {
-		case "list-sessions":
-			return nil, errors.New("no server running on /tmp/x")
-		case "send-keys":
-			return nil, errors.New("falhou")
-		}
-		return nil, nil
-	}}
-	name, err := tmux.Create(context.Background(), "a", "")
-	if name != "a" || err == nil {
-		t.Fatalf("Create = %q, %v; esperava sessão criada com erro do comando inicial", name, err)
 	}
 }
 

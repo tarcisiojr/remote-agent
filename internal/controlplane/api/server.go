@@ -34,13 +34,19 @@ type Config struct {
 	SecureCookies  bool          // cookies só por HTTPS (produção)
 }
 
+// Relay é o que a API usa do Relay: repasse (terminal, anexos) e comandos de sessão.
+type Relay interface {
+	http.Handler
+	cp.SessionCommands
+}
+
 // Server agrupa as dependências dos handlers.
 type Server struct {
 	cfg   Config
 	svc   *cp.Service
 	store cp.Store
 	auth  auth.Authenticator
-	relay http.Handler
+	relay Relay
 	ext   []Extension
 	log   *slog.Logger
 	now   func() time.Time
@@ -52,7 +58,7 @@ type Extension interface {
 }
 
 // New cria o servidor da API.
-func New(cfg Config, svc *cp.Service, store cp.Store, authn auth.Authenticator, relay http.Handler, log *slog.Logger, ext ...Extension) *Server {
+func New(cfg Config, svc *cp.Service, store cp.Store, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 12 * time.Hour
 	}
@@ -77,7 +83,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
-	mux.Handle("POST /api/v1/sandboxes/{id}/sessions", s.User(s.relayed("session.create")))
+	// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
+	mux.Handle("POST /api/v1/sandboxes/{id}/sessions", s.User(s.handleCreateSession))
 	mux.Handle("DELETE /api/v1/sandboxes/{id}/sessions/{name}", s.User(s.relayed("session.kill")))
 	mux.Handle("GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", s.User(s.relayed("")))
 	mux.Handle("POST /api/v1/sandboxes/{id}/uploads", s.User(s.relayed("attachment.upload")))
@@ -313,17 +320,53 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	})(w, r)
 }
 
+// runningSandbox devolve a sandbox do usuário se ela estiver rodando.
+func (s *Server) runningSandbox(w http.ResponseWriter, r *http.Request) (cp.Sandbox, bool) {
+	sb, err := s.svc.Get(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return cp.Sandbox{}, false
+	}
+	if sb.State != cp.StateRunning {
+		writeError(w, http.StatusConflict, "not_running", "a sandbox não está rodando")
+		return cp.Sandbox{}, false
+	}
+	return sb, true
+}
+
+// handleCreateSession abre uma sessão com o agente do blueprint. O corpo só
+// aceita o nome: o comando nunca vem do navegador (sem shell na sandbox).
+func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	sb, ok := s.runningSandbox(w, r)
+	if !ok {
+		return
+	}
+	cmd, err := s.svc.AgentCommand(r.Context(), sb)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	name, err := s.relay.CreateSession(r.Context(), sb.ID, req.Name, cmd)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "agent_error", err.Error())
+		return
+	}
+	s.svc.Audit(r.Context(), UserFrom(r), "session.create", sb.ID, name)
+	writeJSON(w, http.StatusCreated, map[string]string{"name": name})
+}
+
 // relayed confere a posse da sandbox, registra a ação e repassa ao Relay.
 func (s *Server) relayed(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r)
-		sb, err := s.svc.Get(r.Context(), user, r.PathValue("id"))
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		if sb.State != cp.StateRunning {
-			writeError(w, http.StatusConflict, "not_running", "a sandbox não está rodando")
+		sb, ok := s.runningSandbox(w, r)
+		if !ok {
 			return
 		}
 		if action != "" {

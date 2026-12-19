@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,44 @@ func TestErros(t *testing.T) {
 	}
 	c, _ = New("http://127.0.0.1:1", "t")
 	if _, err := c.List(context.Background()); err == nil {
+		t.Fatal("Relay fora do ar deveria falhar")
+	}
+}
+
+func TestComandosDeSessao(t *testing.T) {
+	var got []string
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+body["name"]+body["command"]+body["text"])
+		switch {
+		case r.URL.Path == "/v1/sandboxes/sbx-1/sessions":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"name": "s1"})
+		case r.URL.Path == "/v1/sandboxes/sbx-1/sessions/s1/input":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": "sessão não encontrada"}})
+		}
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok")
+	ctx := context.Background()
+	if name, err := c.CreateSession(ctx, "sbx-1", "", "claude"); err != nil || name != "s1" {
+		t.Fatalf("CreateSession = %q, %v", name, err)
+	}
+	if err := c.SendInput(ctx, "sbx-1", "s1", "continue"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SendInput(ctx, "sbx-1", "sumiu", "x"); err == nil || !strings.Contains(err.Error(), "sessão não encontrada") {
+		t.Fatalf("erro do Relay deveria trazer a mensagem: %v", err)
+	}
+	if got[0] != "POST /v1/sandboxes/sbx-1/sessions claude" || got[1] != "POST /v1/sandboxes/sbx-1/sessions/s1/input continue" {
+		t.Fatalf("chamadas: %v", got)
+	}
+	down, _ := New("http://127.0.0.1:1", "t")
+	if _, err := down.CreateSession(ctx, "x", "", "claude"); err == nil {
 		t.Fatal("Relay fora do ar deveria falhar")
 	}
 }

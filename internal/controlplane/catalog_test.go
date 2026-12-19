@@ -27,9 +27,10 @@ func TestParseCatalogInvalido(t *testing.T) {
 	for _, yml := range []string{
 		"blueprints: [",
 		"blueprints: []",
-		"blueprints:\n  - id: Invalido\n    name: X",
-		"blueprints:\n  - id: a\n    name: A\n  - id: a\n    name: B",
+		"blueprints:\n  - id: Invalido\n    name: X\n    sessionInit: claude",
+		"blueprints:\n  - id: a\n    name: A\n    sessionInit: claude\n  - id: a\n    name: B\n    sessionInit: claude",
 		"blueprints:\n  - id: a",
+		"blueprints:\n  - id: a\n    name: A",
 	} {
 		if _, err := ParseCatalog([]byte(yml)); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%q deveria ser recusado: %v", yml, err)

@@ -37,9 +37,22 @@ func (nopProvider) CopyVolume(context.Context, string, string, string) error {
 
 // fakeRelay registra o que chegou "ao Relay".
 type fakeRelay struct {
-	mu    sync.Mutex
-	paths []string
+	mu      sync.Mutex
+	paths   []string
+	created []string
 }
+
+func (f *fakeRelay) CreateSession(_ context.Context, sbx, name, command string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.created = append(f.created, sbx+"|"+name+"|"+command)
+	if name == "" {
+		name = "s1"
+	}
+	return name, nil
+}
+
+func (f *fakeRelay) SendInput(context.Context, string, string, string) error { return nil }
 
 func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -61,7 +74,7 @@ func newHarness(t *testing.T) harness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{}, nil, nil,
-		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", Source: cp.BlueprintBuiltin}}, log)
+		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log)
@@ -236,9 +249,17 @@ func TestPosseERepasseAoRelay(t *testing.T) {
 
 	h.svc.Wait()
 
-	status, _ := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{}`, csrf)
-	if status != http.StatusTeapot {
-		t.Fatalf("dona deveria chegar ao Relay: %d", status)
+	status, body := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"fix"}`, csrf)
+	if status != http.StatusCreated || !strings.Contains(body, `"name":"fix"`) {
+		t.Fatalf("dona deveria criar a sessão: %d %s", status, body)
+	}
+	if got := h.relay.created; len(got) != 1 || got[0] != sb.ID+"|fix|claude" {
+		t.Fatalf("a sessão deveria rodar o agente do blueprint: %v", got)
+	}
+	// O navegador não escolhe o comando da sessão (sem shell na sandbox).
+	status, _ = do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"x","command":"bash"}`, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("comando vindo do navegador deveria ser recusado: %d", status)
 	}
 	status, _ = do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/uploads?name=a.png", "x", csrf)
 	if status != http.StatusTeapot {
@@ -266,8 +287,8 @@ func TestPosseERepasseAoRelay(t *testing.T) {
 	}
 	h.relay.mu.Lock()
 	defer h.relay.mu.Unlock()
-	if len(h.relay.paths) != 2 {
-		t.Fatalf("Relay deveria ter recebido 2 chamadas: %v", h.relay.paths)
+	if len(h.relay.paths) != 1 {
+		t.Fatalf("Relay deveria ter recebido só o upload pelo repasse: %v", h.relay.paths)
 	}
 	audit, _ := h.store.ListAudit(context.Background(), 10)
 	actions := []string{}

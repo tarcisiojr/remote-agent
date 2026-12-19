@@ -20,6 +20,9 @@ var ErrSessionNotFound = errors.New("sessão não encontrada")
 // ErrInvalidSessionName indica um nome de sessão fora do formato aceito.
 var ErrInvalidSessionName = errors.New("nome de sessão inválido")
 
+// ErrNoAgentCommand indica uma sessão sem agente: sessões nunca abrem um shell.
+var ErrNoAgentCommand = errors.New("a sessão precisa de um agente (comando inicial)")
+
 // ErrSessionExists indica que já existe uma sessão com o nome pedido.
 var ErrSessionExists = errors.New("sessão já existe")
 
@@ -45,7 +48,8 @@ type TmuxSessions struct {
 	Socket string
 	// Dir é o diretório inicial das sessões novas.
 	Dir string
-	// InitCommand é digitado na sessão logo após criá-la (ex.: "claude").
+	// InitCommand é o agente padrão das sessões (ex.: "claude"). Ele é o
+	// programa da sessão: quando termina, a sessão acaba; não existe shell.
 	InitCommand string
 	// PreviewLines é quantas linhas não vazias o preview traz.
 	PreviewLines int
@@ -102,8 +106,17 @@ func (t *TmuxSessions) previewLines() int {
 	return t.PreviewLines
 }
 
-// Create abre uma sessão desanexada. Sem nome, escolhe o próximo "sN" livre.
+// Create abre uma sessão desanexada cujo programa é o agente (command ou,
+// se vazio, InitCommand). Sem nome, escolhe o próximo "sN" livre. Não há
+// shell por trás: ao sair do agente, a sessão termina.
 func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string, error) {
+	program := command
+	if program == "" {
+		program = t.InitCommand
+	}
+	if strings.TrimSpace(program) == "" {
+		return "", ErrNoAgentCommand
+	}
 	existing, err := t.List(ctx)
 	if err != nil {
 		return "", err
@@ -123,17 +136,11 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	if t.Dir != "" {
 		args = append(args, "-c", t.Dir)
 	}
+	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
+	// linha; quando o agente termina, a janela e a sessão fecham.
+	args = append(args, program)
 	if _, err := t.run(ctx, args...); err != nil {
 		return "", err
-	}
-	init := t.InitCommand
-	if command != "" {
-		init = command
-	}
-	if init != "" {
-		if err := t.SendInput(ctx, name, init); err != nil {
-			return name, fmt.Errorf("sessão criada, mas o comando inicial falhou: %w", err)
-		}
 	}
 	return name, nil
 }

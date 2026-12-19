@@ -34,6 +34,15 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 - NetworkPolicy default-deny (Cilium). Saídas permitidas: Relay e Egress Proxy.
 - Bloqueio de `169.254.169.254`.
 
+### Sem shell interativo para o usuário
+
+A sandbox é operada **pelo agente**, não por um terminal livre:
+
+- Cada sessão é o próprio agente (ex.: `claude`) como programa da sessão tmux. Ao sair do agente, a sessão termina; não existe um shell por trás.
+- O tmux roda sem prefixo e sem atalhos: não dá para abrir janelas novas, desanexar ou entrar em modos que executem comandos.
+- O control plane cria as sessões com o agente definido no blueprint; o navegador não escolhe o comando (pedidos com `command` são recusados). Todo blueprint precisa declarar o agente (`sessionInit`).
+- O agente continua executando comandos na sandbox (é o trabalho dele), sob as permissões do modo configurado, e a sandbox continua isolada e com egress restrito.
+
 ### Egress (T1, T8)
 
 - Todo tráfego externo passa pelo **Egress Proxy** com allowlist por blueprint (APIs de LLM, host git, mirror de pacotes).

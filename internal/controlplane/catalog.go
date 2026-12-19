@@ -3,6 +3,7 @@ package controlplane
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -48,6 +49,10 @@ func ParseCatalog(data []byte) (Catalog, error) {
 	for _, b := range f.Blueprints {
 		if !protocol.ValidID(b.ID) || seen[b.ID] || b.Name == "" {
 			return Catalog{}, fmt.Errorf("%w: blueprint %q inválido ou repetido", ErrInvalidInput, b.ID)
+		}
+		if strings.TrimSpace(b.SessionInit) == "" {
+			// Política: sessões são o agente, nunca um shell.
+			return Catalog{}, fmt.Errorf("%w: o blueprint %q precisa de sessionInit (o agente)", ErrInvalidInput, b.ID)
 		}
 		seen[b.ID] = true
 		c.Blueprints = append(c.Blueprints, Blueprint{
