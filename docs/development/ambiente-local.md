@@ -121,6 +121,26 @@ Defina em `deploy/compose/.env` e rode `make up`:
 2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues e comentários).
 3. O gitlab.com não alcança `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
 
+### GitHub
+
+1. Em **Configurações → GitHub**, conecte com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents` e `Pull requests` de leitura e escrita. Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
+2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o domínio em `EGRESS_ALLOW`. O endereço sugerido vem de `CP_GITHUB_URL`.
+3. Crie uma sandbox com um repositório desse endereço. O botão da sessão passa a ser **Abrir PR**.
+
+O PR abre sempre como draft. Se o plano do repositório não aceita drafts, o GitHub recusa e a interface mostra o motivo. Gatilhos por issue e comentários ainda só existem para o GitLab.
+
+### Qual credencial a sandbox recebe
+
+A sandbox só recebe a credencial da conta que fica no mesmo host do repositório. O valor é definido na criação: depois de conectar uma conta ou trocar o token, crie uma sandbox nova.
+
+| Repositório | Variáveis |
+|---|---|
+| GitLab | `GITLAB_TOKEN`, `GITLAB_HOST` |
+| github.com | `GITHUB_TOKEN` (no lugar de uma variável sua com esse nome) |
+| GitHub Enterprise Server | `GH_ENTERPRISE_TOKEN`, `GH_HOST` |
+| Outro host | nenhuma |
+| Sandbox sem repositório | as do GitLab, se conectado |
+
 ### Atenção: acesso ao Docker
 
 O control plane local cria as sandboxes pelo socket do Docker e roda como root no container, o que equivale a acesso total à máquina. Isso vale **apenas** para o ambiente local; em produção o provider será Kubernetes, com permissões mínimas.

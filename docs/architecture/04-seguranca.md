@@ -57,6 +57,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 ### Credenciais (T3)
 
 - **Tokens de curta duração e escopo mínimo**: token de instalação do GitHub App por repositório; token de projeto do GitLab com expiração.
+- **Hoje**, enquanto isso não existe, vale o token pessoal de cada usuário. A sandbox só recebe o da conta que fica no mesmo host do repositório, e as chamadas às APIs do GitLab e do GitHub não seguem redirecionamento para outro endereço.
 - **Credential Injector** no Egress Proxy: o proxy adiciona o token às requisições para hosts permitidos, então o segredo não entra na sandbox. 🔬 Validar com git sobre HTTPS e com cada client.
 - Secrets que precisam estar no ambiente (ex.: variáveis de teste) vêm do OpenBao com TTL e escopo, e são auditados.
 

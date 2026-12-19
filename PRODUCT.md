@@ -6,7 +6,7 @@ product
 
 ## Users
 
-Desenvolvedores da empresa que operam agentes de código (começando pelo Claude Code) em ambientes remotos, sem ambiente de desenvolvimento na própria máquina. O dispositivo principal é o desktop; tablet também precisa ser plenamente utilizável. Trabalham em várias sessões em paralelo: abrem uma sessão, acompanham o agente, intervêm no terminal, anexam contexto (arquivos, imagens, prints) e validam o resultado por MR no GitLab e pela própria plataforma. O trabalho é longo e focado, então a interface acompanha horas de uso contínuo.
+Desenvolvedores da empresa que operam agentes de código (começando pelo Claude Code) em ambientes remotos, sem ambiente de desenvolvimento na própria máquina. O dispositivo principal é o desktop; tablet também precisa ser plenamente utilizável. Trabalham em várias sessões em paralelo: abrem uma sessão, acompanham o agente, intervêm no terminal, anexam contexto (arquivos, imagens, prints) e validam o resultado por MR no GitLab ou PR no GitHub e pela própria plataforma. O trabalho é longo e focado, então a interface acompanha horas de uso contínuo.
 
 ## Product Purpose
 

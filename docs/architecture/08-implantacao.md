@@ -114,7 +114,7 @@ O que saber antes de usar:
 - **Trocar a `AGENT_KEY` desconecta todas as sandboxes existentes**, que precisam ser recriadas.
 - Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
 - Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.
-- O proxy de saída não alcança IPs internos. Para um GitLab na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`.
+- O proxy de saída não alcança IPs internos. Para um GitLab ou GitHub Enterprise na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`.
 - O ingress precisa aceitar WebSocket de longa duração e uploads de 30 MB.
 
 ## Por que dois clusters
