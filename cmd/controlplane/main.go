@@ -8,7 +8,8 @@
 //	CP_BLUEPRINTS_FILE, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
-//	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT
+//	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
+//	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE
 package main
 
 import (
@@ -71,6 +72,10 @@ func run(log *slog.Logger) error {
 	if err != nil || idleTimeout < 0 {
 		return fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
 	}
+	prov, err := computeProvider()
+	if err != nil {
+		return err
+	}
 	relayURL, _ := url.Parse(env("CP_AGENT_RELAY_URL", "ws://relay:8080"))
 	svc := cp.NewService(cp.Config{
 		AgentKey:      []byte(must("AGENT_KEY")),
@@ -81,7 +86,7 @@ func run(log *slog.Logger) error {
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
-	}, store, provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), relay, userSecrets, catalog.Blueprints, log)
+	}, store, prov, relay, userSecrets, catalog.Blueprints, log)
 	if err := svc.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
@@ -127,6 +132,26 @@ func run(log *slog.Logger) error {
 	svc.Wait()
 	automation.Wait()
 	return nil
+}
+
+// computeProvider escolhe onde as sandboxes rodam: "docker" (só local) ou "kubernetes".
+func computeProvider() (provider.Provider, error) {
+	switch name := env("CP_PROVIDER", "docker"); name {
+	case "docker":
+		return provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), nil
+	case "kubernetes":
+		return provider.NewKubernetesInCluster(provider.KubernetesConfig{
+			URL:            os.Getenv("CP_KUBE_URL"),
+			Namespace:      env("CP_KUBE_NAMESPACE", "ra-exec"),
+			RuntimeClass:   os.Getenv("CP_KUBE_RUNTIME_CLASS"),
+			StorageClass:   os.Getenv("CP_KUBE_STORAGE_CLASS"),
+			WorkspaceSize:  os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
+			HomeSize:       os.Getenv("CP_KUBE_HOME_SIZE"),
+			HomeAccessMode: os.Getenv("CP_KUBE_HOME_ACCESS_MODE"),
+		})
+	default:
+		return nil, fmt.Errorf("CP_PROVIDER precisa ser \"docker\" ou \"kubernetes\", veio %q", name)
+	}
 }
 
 // secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória

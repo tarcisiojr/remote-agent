@@ -1,0 +1,264 @@
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeKube imita as rotas da API do Kubernetes usadas pelo provider.
+type fakeKube struct {
+	mu       sync.Mutex
+	objects  map[string]map[string]any
+	calls    []string
+	auth     string
+	failCall string
+	exitCode int
+	// waiting simula um container que não sai do lugar por esse motivo.
+	waiting string
+}
+
+func (f *fakeKube) reply(w http.ResponseWriter, status int, v any) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	path := r.URL.Path[strings.Index(r.URL.Path, "/namespaces/ns/")+len("/namespaces/ns/"):]
+	call := r.Method + " " + path
+	f.calls = append(f.calls, call)
+	f.auth = r.Header.Get("Authorization")
+	if f.failCall != "" && strings.HasPrefix(call, f.failCall) {
+		f.reply(w, http.StatusForbidden, map[string]string{"message": "falha simulada"})
+		return
+	}
+	var body map[string]any
+	if data, _ := io.ReadAll(r.Body); len(data) > 0 {
+		_ = json.Unmarshal(data, &body)
+	}
+	obj, exists := f.objects[path]
+	switch r.Method {
+	case http.MethodPost:
+		path += "/" + body["metadata"].(map[string]any)["name"].(string)
+		if _, dup := f.objects[path]; dup {
+			f.reply(w, http.StatusConflict, map[string]string{"reason": "AlreadyExists"})
+			return
+		}
+		f.objects[path] = body
+		f.sync()
+		f.reply(w, http.StatusCreated, body)
+		return
+	case http.MethodPatch:
+		if exists && r.Header.Get("Content-Type") == "application/merge-patch+json" {
+			obj["spec"].(map[string]any)["replicas"] = body["spec"].(map[string]any)["replicas"]
+		}
+	case http.MethodDelete:
+		delete(f.objects, path)
+	}
+	f.sync()
+	if !exists {
+		f.reply(w, http.StatusNotFound, map[string]string{"reason": "NotFound"})
+		return
+	}
+	f.reply(w, http.StatusOK, obj)
+}
+
+// sync faz o papel dos controladores: pods acompanham os StatefulSets.
+func (f *fakeKube) sync() {
+	for path, obj := range f.objects {
+		name, isPod := strings.CutPrefix(path, "pods/")
+		if isPod && strings.HasPrefix(name, "ra-helper-") {
+			phase := "Succeeded"
+			if f.exitCode != 0 {
+				phase = "Failed"
+			}
+			obj["status"] = map[string]any{"phase": phase, "containerStatuses": []any{
+				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}}}}
+		} else if isPod && f.objects["statefulsets/"+strings.TrimSuffix(name, "-0")] == nil {
+			delete(f.objects, path)
+		}
+		if set, ok := strings.CutPrefix(path, "statefulsets/"); ok {
+			replicas := obj["spec"].(map[string]any)["replicas"].(float64)
+			obj["status"] = map[string]any{"readyReplicas": replicas}
+			if replicas == 0 {
+				delete(f.objects, "pods/"+set+"-0")
+				continue
+			}
+			status := map[string]any{"ready": f.waiting == ""}
+			if f.waiting != "" {
+				status["state"] = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
+			}
+			f.objects["pods/"+set+"-0"] = map[string]any{"status": map[string]any{"containerStatuses": []any{status}}}
+		}
+	}
+}
+
+func (f *fakeKube) has(path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.objects[path] != nil
+}
+
+func setupKube(t *testing.T) (*Kubernetes, *fakeKube) {
+	t.Helper()
+	fake := &fakeKube{objects: map[string]map[string]any{}}
+	ts := httptest.NewServer(fake)
+	t.Cleanup(ts.Close)
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("segredo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := NewKubernetes(KubernetesConfig{URL: ts.URL + "/", Namespace: "ns", TokenFile: token, RuntimeClass: "kata", StorageClass: "rapido", StartTimeout: 5 * time.Second}, ts.Client())
+	k.poll = time.Millisecond
+	return k, fake
+}
+
+var kubeSpec = Spec{
+	SandboxID: "sbx-1", OwnerID: "u1", Image: "img", MemoryMB: 2048, Env: map[string]string{"AGENTD_TOKEN": "tok-secreto"},
+	WorkspaceVolume: "ra-ws-sbx-1", WorkspaceMount: "/ws", HomeVolume: "ra-home-u1", HomeMount: "/home",
+}
+
+func TestKubernetesCicloDeVida(t *testing.T) {
+	ctx := context.Background()
+	k, fake := setupKube(t)
+	ref, err := k.Create(ctx, kubeSpec)
+	if err != nil || ref != "ra-sbx-1" {
+		t.Fatalf("Create = %q, %v", ref, err)
+	}
+	if fake.auth != "Bearer segredo" {
+		t.Fatalf("autorização = %q", fake.auth)
+	}
+	raw, _ := json.Marshal(fake.objects["statefulsets/"+ref])
+	set := string(raw)
+	for _, want := range []string{
+		`"runAsNonRoot":true`, `"drop":["ALL"]`, `"allowPrivilegeEscalation":false`, `"type":"RuntimeDefault"`,
+		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
+		`"secretRef":{"name":"ra-sbx-1"}`,
+	} {
+		if !strings.Contains(set, want) {
+			t.Errorf("faltou %s em %s", want, set)
+		}
+	}
+	if strings.Contains(set, "tok-secreto") {
+		t.Error("credenciais não podem aparecer na definição do pod")
+	}
+
+	running := func(want bool) {
+		t.Helper()
+		if got, err := k.Running(ctx, ref); err != nil || got != want {
+			t.Fatalf("Running = %v, %v; esperado %v", got, err, want)
+		}
+	}
+	running(true)
+	if err := k.Stop(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	running(false)
+	if err := k.Start(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	running(true)
+	if err := k.Delete(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if fake.has("secrets/"+ref) || fake.has("pods/"+ref+"-0") || !fake.has("persistentvolumeclaims/ra-ws-sbx-1") {
+		t.Fatalf("objetos restantes: %v", fake.objects)
+	}
+	if err := k.DeleteVolume(ctx, "ra-ws-sbx-1"); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"Delete": k.Delete(ctx, ref), "DeleteVolume": k.DeleteVolume(ctx, "ra-ws-sbx-1"), "Start": k.Start(ctx, ref), "Stop": k.Stop(ctx, ref),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s de algo inexistente: %v", name, err)
+		}
+	}
+	// A home do usuário já existe e é reaproveitada.
+	if _, err := k.Create(ctx, kubeSpec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKubernetesFalhas(t *testing.T) {
+	ctx := context.Background()
+	withTemplate := kubeSpec
+	withTemplate.TemplateVolume = "ra-tpl-1"
+	for _, call := range []string{"POST persistentvolumeclaims", "POST pods", "GET pods/ra-helper", "POST secrets", "POST statefulsets", "GET pods/ra-sbx-1-0"} {
+		k, fake := setupKube(t)
+		fake.failCall = call
+		if _, err := k.Create(ctx, withTemplate); err == nil || !strings.Contains(err.Error(), "falha simulada") {
+			t.Errorf("%s: %v", call, err)
+		}
+		if call == "POST statefulsets" && fake.has("secrets/ra-sbx-1") {
+			t.Error("o Secret não pode ficar órfão")
+		}
+	}
+	for _, call := range []string{"DELETE secrets", "DELETE statefulsets"} {
+		k, fake := setupKube(t)
+		ref, _ := k.Create(ctx, kubeSpec)
+		fake.failCall = call
+		if err := k.Delete(ctx, ref); err == nil {
+			t.Errorf("%s: a falha deveria propagar", call)
+		}
+	}
+
+	k, fake := setupKube(t)
+	fake.waiting = "ImagePullBackOff"
+	if ref, err := k.Create(ctx, kubeSpec); ref == "" || err == nil || !strings.Contains(err.Error(), "ImagePullBackOff: detalhe") {
+		t.Fatalf("imagem ausente: %q %v", ref, err)
+	}
+	k, fake = setupKube(t)
+	fake.waiting = "ContainerCreating"
+	k.cfg.StartTimeout = 20 * time.Millisecond
+	if _, err := k.Create(ctx, kubeSpec); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("tempo esgotado: %v", err)
+	}
+	k.cfg.TokenFile = "/nao/existe"
+	if _, err := k.Running(ctx, "x"); err == nil || !strings.Contains(err.Error(), "token") {
+		t.Fatalf("sem token: %v", err)
+	}
+	if _, err := NewKubernetesInCluster(KubernetesConfig{}); err == nil {
+		t.Fatal("fora do cluster deveria falhar")
+	}
+}
+
+func TestKubernetesSnapshot(t *testing.T) {
+	ctx := context.Background()
+	for code, want := range map[int]string{0: "", credentialsExit: "credencial", 1: "código 1"} {
+		k, fake := setupKube(t)
+		fake.exitCode = code
+		err := k.SnapshotVolume(ctx, "img", "ws", "tpl")
+		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Fatalf("código %d: %v", code, err)
+		}
+		if errors.Is(err, ErrCredentialsFound) != (code == credentialsExit) || fake.has("persistentvolumeclaims/tpl") != (code == 0) {
+			t.Fatalf("código %d: %v %v", code, err, fake.objects)
+		}
+		if slices.ContainsFunc(fake.calls, func(c string) bool { return strings.HasPrefix(c, "POST pods") }) &&
+			!slices.ContainsFunc(fake.calls, func(c string) bool { return strings.HasPrefix(c, "DELETE pods/ra-helper-") }) {
+			t.Fatal("o pod temporário deveria ser removido")
+		}
+	}
+	k, fake := setupKube(t)
+	fake.exitCode = 1
+	if err := k.CopyVolume(ctx, "img", "a", "b"); err == nil {
+		t.Fatal("a cópia deveria falhar")
+	}
+	fake.failCall = "POST persistentvolumeclaims"
+	if k.CopyVolume(ctx, "img", "a", "c") == nil || k.SnapshotVolume(ctx, "img", "a", "c") == nil {
+		t.Fatal("sem volume não há cópia")
+	}
+}

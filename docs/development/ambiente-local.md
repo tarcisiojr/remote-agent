@@ -41,8 +41,8 @@ brew install go
 # pnpm via corepack (vem com o Node)
 corepack enable pnpm
 
-# Só para o futuro provider Kubernetes
-brew install kind helm mkcert tilt k9s
+# Só para testar o provider Kubernetes (make kube-check)
+brew install kind kubectl
 ```
 
 | Ferramenta | Para quê |

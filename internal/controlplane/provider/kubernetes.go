@@ -1,0 +1,452 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+	sandboxUID        = 1000 // usuário "dev" da imagem
+	helperTimeoutSec  = 600
+)
+
+// KubernetesConfig descreve onde e como criar as sandboxes.
+type KubernetesConfig struct {
+	URL       string // ex.: https://kubernetes.default.svc
+	Namespace string
+	// TokenFile é relido a cada chamada, porque o token do cluster é rotativo.
+	TokenFile string
+	// RuntimeClass isola o pod numa VM (ex.: "kata"). Vazio usa o padrão do cluster.
+	RuntimeClass  string
+	StorageClass  string
+	WorkspaceSize string
+	HomeSize      string
+	// HomeAccessMode precisa ser ReadWriteMany para um usuário ter sandboxes em
+	// nós diferentes, porque a home é a mesma em todas.
+	HomeAccessMode string
+	// StartTimeout limita a espera pelo pod pronto.
+	StartTimeout time.Duration
+}
+
+// Kubernetes implementa Provider: cada sandbox é um StatefulSet de uma réplica,
+// que vai a zero ao suspender. Os volumes são PVCs independentes dele.
+type Kubernetes struct {
+	cfg    KubernetesConfig
+	client *http.Client
+	poll   time.Duration
+}
+
+var _ Provider = (*Kubernetes)(nil)
+
+// NewKubernetes cria o provider. client define TLS e transporte.
+func NewKubernetes(cfg KubernetesConfig, client *http.Client) *Kubernetes {
+	cfg.URL = strings.TrimRight(cfg.URL, "/")
+	for field, value := range map[*string]string{&cfg.WorkspaceSize: "20Gi", &cfg.HomeSize: "5Gi", &cfg.HomeAccessMode: "ReadWriteOnce"} {
+		if *field == "" {
+			*field = value
+		}
+	}
+	if cfg.StartTimeout == 0 {
+		cfg.StartTimeout = 3 * time.Minute
+	}
+	return &Kubernetes{cfg: cfg, client: client, poll: 500 * time.Millisecond}
+}
+
+// NewKubernetesInCluster usa a service account do pod do control plane.
+func NewKubernetesInCluster(cfg KubernetesConfig) (*Kubernetes, error) {
+	ca, err := os.ReadFile(serviceAccountDir + "/ca.crt")
+	if err != nil {
+		return nil, fmt.Errorf("lendo a CA do cluster: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("a CA do cluster não tem certificados válidos")
+	}
+	if cfg.URL == "" {
+		cfg.URL = "https://kubernetes.default.svc"
+	}
+	cfg.TokenFile = serviceAccountDir + "/token"
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+	return NewKubernetes(cfg, &http.Client{Transport: tr, Timeout: 30 * time.Second}), nil
+}
+
+var errAlreadyExists = errors.New("já existe")
+
+type object = map[string]any
+
+func (k *Kubernetes) core(resource, name string) string {
+	return "/api/v1/namespaces/" + url.PathEscape(k.cfg.Namespace) + "/" + resource + suffix(name)
+}
+
+func (k *Kubernetes) statefulSet(name string) string {
+	return "/apis/apps/v1/namespaces/" + url.PathEscape(k.cfg.Namespace) + "/statefulsets" + suffix(name)
+}
+
+func suffix(name string) string {
+	if name == "" {
+		return ""
+	}
+	return "/" + url.PathEscape(name)
+}
+
+func (k *Kubernetes) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, k.cfg.URL+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if method == http.MethodPatch {
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+	}
+	if k.cfg.TokenFile != "" {
+		token, err := os.ReadFile(k.cfg.TokenFile)
+		if err != nil {
+			return fmt.Errorf("lendo o token do cluster: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	}
+	resp, err := k.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("kubernetes %s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var status struct{ Message, Reason string }
+		_ = json.NewDecoder(resp.Body).Decode(&status)
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+			return fmt.Errorf("%w: %s", ErrNotFound, path)
+		case status.Reason == "AlreadyExists":
+			return fmt.Errorf("%w: %s", errAlreadyExists, path)
+		}
+		return fmt.Errorf("kubernetes %s %s: %d %s", method, path, resp.StatusCode, status.Message)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// waitFor repete check até ele terminar, falhar ou o contexto acabar.
+func (k *Kubernetes) waitFor(ctx context.Context, what string, check func() (bool, error)) error {
+	ticker := time.NewTicker(k.poll)
+	defer ticker.Stop()
+	for {
+		done, err := check()
+		if err != nil || done {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("esperando %s: %w", what, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+// ensureClaim cria o PVC; se já existir, usa o que está lá.
+func (k *Kubernetes) ensureClaim(ctx context.Context, name, size, mode string, labels map[string]string) error {
+	spec := object{"accessModes": []string{mode}, "resources": object{"requests": object{"storage": size}}}
+	if k.cfg.StorageClass != "" {
+		spec["storageClassName"] = k.cfg.StorageClass
+	}
+	err := k.do(ctx, http.MethodPost, k.core("persistentvolumeclaims", ""), object{
+		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+		"metadata": object{"name": name, "labels": labels}, "spec": spec,
+	}, nil)
+	if errors.Is(err, errAlreadyExists) {
+		return nil
+	}
+	return err
+}
+
+// podSpec é a base endurecida (perfil "restricted") de todo pod da plataforma.
+func (k *Kubernetes) podSpec(container object, volumes []object) object {
+	container["securityContext"] = object{
+		"allowPrivilegeEscalation": false,
+		"capabilities":             object{"drop": []string{"ALL"}},
+	}
+	spec := object{
+		"containers": []object{container}, "volumes": volumes,
+		"automountServiceAccountToken": false,
+		"enableServiceLinks":           false,
+		"securityContext": object{
+			"runAsNonRoot": true, "runAsUser": sandboxUID, "runAsGroup": sandboxUID, "fsGroup": sandboxUID,
+			"fsGroupChangePolicy": "OnRootMismatch",
+			"seccompProfile":      object{"type": "RuntimeDefault"},
+		},
+	}
+	if k.cfg.RuntimeClass != "" {
+		spec["runtimeClassName"] = k.cfg.RuntimeClass
+	}
+	return spec
+}
+
+func claimVolume(name, claim string) object {
+	return object{"name": name, "persistentVolumeClaim": object{"claimName": claim}}
+}
+
+func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string) object {
+	pod := k.podSpec(object{
+		"name": "agentd", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
+		"envFrom": []object{{"secretRef": object{"name": ref}}},
+		"volumeMounts": []object{
+			{"name": "workspace", "mountPath": spec.WorkspaceMount},
+			{"name": "home", "mountPath": spec.HomeMount},
+		},
+		"resources": object{
+			"requests": object{"cpu": "250m", "memory": fmt.Sprintf("%dMi", spec.MemoryMB/2)},
+			"limits":   object{"cpu": "2", "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": "10Gi"},
+		},
+	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume)})
+	pod["hostname"] = spec.SandboxID
+	pod["terminationGracePeriodSeconds"] = stopTimeoutSec
+	// O processo "pause" vira o PID 1 e recolhe os processos órfãos do agente.
+	pod["shareProcessNamespace"] = true
+	selector := map[string]string{labelPrefix + "sandbox": spec.SandboxID}
+	return object{
+		"apiVersion": "apps/v1", "kind": "StatefulSet",
+		"metadata": object{"name": ref, "labels": labels},
+		"spec": object{
+			"replicas": 1, "serviceName": ref, "selector": object{"matchLabels": selector},
+			"template": object{"metadata": object{"labels": labels}, "spec": pod},
+		},
+	}
+}
+
+// Create cria os volumes (copiando o template, se houver) e sobe a sandbox.
+func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
+	ref := "ra-" + spec.SandboxID
+	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
+	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
+		return "", err
+	}
+	if spec.TemplateVolume != "" {
+		if err := k.CopyVolume(ctx, spec.Image, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
+		}
+	}
+	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
+	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, k.cfg.HomeAccessMode, owner); err != nil {
+		return "", err
+	}
+	// As variáveis têm credenciais: ficam num Secret, não na definição do pod.
+	err := k.do(ctx, http.MethodPost, k.core("secrets", ""), object{
+		"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+		"metadata": object{"name": ref, "labels": labels}, "stringData": spec.Env,
+	}, nil)
+	if err != nil {
+		return "", err
+	}
+	if err := k.do(ctx, http.MethodPost, k.statefulSet(""), k.sandbox(ref, spec, labels), nil); err != nil {
+		_ = k.do(context.WithoutCancel(ctx), http.MethodDelete, k.core("secrets", ref), nil, nil)
+		return "", err
+	}
+	return ref, k.waitReady(ctx, ref)
+}
+
+type podStatus struct {
+	Status struct {
+		Phase             string
+		ContainerStatuses []struct {
+			Ready bool
+			State struct {
+				Waiting    *struct{ Reason, Message string }
+				Terminated *struct{ ExitCode int }
+			}
+		}
+	}
+}
+
+// waitReady espera o pod; erros que não se resolvem sozinhos falham na hora.
+func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
+	ctx, cancel := context.WithTimeout(ctx, k.cfg.StartTimeout)
+	defer cancel()
+	return k.waitFor(ctx, "a sandbox iniciar", func() (bool, error) {
+		var pod podStatus
+		err := k.do(ctx, http.MethodGet, k.core("pods", ref+"-0"), nil, &pod)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		for _, c := range pod.Status.ContainerStatuses {
+			if c.Ready {
+				return true, nil
+			}
+			if w := c.State.Waiting; w != nil {
+				switch w.Reason {
+				case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CrashLoopBackOff":
+					return false, fmt.Errorf("a sandbox não iniciou: %s: %s", w.Reason, w.Message)
+				}
+			}
+		}
+		return false, nil
+	})
+}
+
+func (k *Kubernetes) waitGone(ctx context.Context, pod string) error {
+	return k.waitFor(ctx, "a sandbox parar", func() (bool, error) {
+		err := k.do(ctx, http.MethodGet, k.core("pods", pod), nil, nil)
+		if errors.Is(err, ErrNotFound) {
+			return true, nil
+		}
+		return false, err
+	})
+}
+
+func (k *Kubernetes) scale(ctx context.Context, ref string, replicas int) error {
+	return k.do(ctx, http.MethodPatch, k.statefulSet(ref), object{"spec": object{"replicas": replicas}}, nil)
+}
+
+func (k *Kubernetes) Start(ctx context.Context, ref string) error {
+	if err := k.scale(ctx, ref, 1); err != nil {
+		return err
+	}
+	return k.waitReady(ctx, ref)
+}
+
+// Stop encerra o pod com SIGTERM e espera: o agentd usa esse tempo para salvar o WIP.
+func (k *Kubernetes) Stop(ctx context.Context, ref string) error {
+	if err := k.scale(ctx, ref, 0); err != nil {
+		return err
+	}
+	return k.waitGone(ctx, ref+"-0")
+}
+
+// Delete remove o StatefulSet e o Secret; só volta quando o pod liberou os volumes.
+func (k *Kubernetes) Delete(ctx context.Context, ref string) error {
+	secretErr := k.do(ctx, http.MethodDelete, k.core("secrets", ref), nil, nil)
+	if err := k.do(ctx, http.MethodDelete, k.statefulSet(ref), object{"propagationPolicy": "Background"}, nil); err != nil {
+		return err
+	}
+	if secretErr != nil && !errors.Is(secretErr, ErrNotFound) {
+		return secretErr
+	}
+	return k.waitGone(ctx, ref+"-0")
+}
+
+func (k *Kubernetes) DeleteVolume(ctx context.Context, name string) error {
+	return k.do(ctx, http.MethodDelete, k.core("persistentvolumeclaims", name), nil, nil)
+}
+
+func (k *Kubernetes) Running(ctx context.Context, ref string) (bool, error) {
+	var set struct{ Status struct{ ReadyReplicas int } }
+	if err := k.do(ctx, http.MethodGet, k.statefulSet(ref), nil, &set); err != nil {
+		return false, err
+	}
+	return set.Status.ReadyReplicas > 0, nil
+}
+
+// kubeCopyScript copia item a item: sem ser root, não dá para preservar os
+// atributos da raiz do volume, que pertence ao cluster.
+const kubeCopyScript = `cd /from && find . -mindepth 1 -maxdepth 1 ! -name lost+found -exec cp -a -t /to {} +`
+
+// CopyVolume copia from → to com um pod temporário.
+func (k *Kubernetes) CopyVolume(ctx context.Context, image, from, to string) error {
+	if err := k.ensureClaim(ctx, to, k.cfg.WorkspaceSize, "ReadWriteOnce", nil); err != nil {
+		return err
+	}
+	code, err := k.runHelper(ctx, image, from, to, kubeCopyScript)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("cópia do volume terminou com código %d", code)
+	}
+	return err
+}
+
+// SnapshotVolume verifica credenciais e copia from → to. Em caso de falha, o
+// volume de destino é removido.
+func (k *Kubernetes) SnapshotVolume(ctx context.Context, image, from, to string) error {
+	labels := map[string]string{labelPrefix + "template": "true"}
+	if err := k.ensureClaim(ctx, to, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
+		return err
+	}
+	code, err := k.runHelper(ctx, image, from, to, scanScript+kubeCopyScript)
+	switch {
+	case err != nil:
+	case code == credentialsExit:
+		err = ErrCredentialsFound
+	case code != 0:
+		err = fmt.Errorf("snapshot do workspace terminou com código %d", code)
+	default:
+		return nil
+	}
+	_ = k.DeleteVolume(context.WithoutCancel(ctx), to)
+	return err
+}
+
+// runHelper roda um script num pod temporário com os volumes em /from (somente
+// leitura) e /to. Sem o rótulo de sandbox, a política de rede o deixa isolado.
+func (k *Kubernetes) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
+	id := make([]byte, 5)
+	if _, err := rand.Read(id); err != nil {
+		return 0, err
+	}
+	name := "ra-helper-" + hex.EncodeToString(id)
+	source := claimVolume("from", from)
+	pod := k.podSpec(object{
+		"name": "helper", "image": image, "imagePullPolicy": "IfNotPresent",
+		"command": []string{"sh", "-c", script},
+		"volumeMounts": []object{
+			{"name": "from", "mountPath": "/from", "readOnly": true},
+			{"name": "to", "mountPath": "/to"},
+		},
+		"resources": object{
+			"requests": object{"cpu": "100m", "memory": "64Mi"},
+			"limits":   object{"cpu": "1", "memory": "512Mi"},
+		},
+	}, []object{source, claimVolume("to", to)})
+	pod["restartPolicy"] = "Never"
+	pod["activeDeadlineSeconds"] = helperTimeoutSec
+	err := k.do(ctx, http.MethodPost, k.core("pods", ""), object{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": object{"name": name, "labels": map[string]string{labelPrefix + "helper": "copy-volume"}}, "spec": pod,
+	}, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = k.do(context.WithoutCancel(ctx), http.MethodDelete, k.core("pods", name), nil, nil) }()
+
+	code := 0
+	err = k.waitFor(ctx, "a cópia do volume", func() (bool, error) {
+		var p podStatus
+		if err := k.do(ctx, http.MethodGet, k.core("pods", name), nil, &p); err != nil {
+			return false, err
+		}
+		switch p.Status.Phase {
+		case "Succeeded":
+			return true, nil
+		case "Failed":
+			code = 1
+			if cs := p.Status.ContainerStatuses; len(cs) > 0 && cs[0].State.Terminated != nil {
+				code = cs[0].State.Terminated.ExitCode
+			}
+			return true, nil
+		}
+		return false, nil
+	})
+	return code, err
+}

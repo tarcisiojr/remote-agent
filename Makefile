@@ -52,6 +52,10 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 	@# Com o Postgres local de pé (make up), os testes do pgstore rodam contra ele.
 	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -cover ./...
 
+.PHONY: kube-check
+kube-check: ## Testa o provider Kubernetes num cluster kind descartável (exige as imagens de make up)
+	sh deploy/k8s/test.sh
+
 .PHONY: web-check
 web-check: ## Lint, tipos, testes com cobertura e build do frontend
 	$(WEB) lint

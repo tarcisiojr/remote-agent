@@ -50,6 +50,29 @@ flowchart TB
 | Observabilidade | OpenTelemetry, Prometheus, Loki, Grafana; exportação de auditoria para o SIEM |
 | Admissão | Política que só aceita imagens assinadas (Kyverno ou similar) |
 
+## Provider Kubernetes (implementado)
+
+`CP_PROVIDER=kubernetes` faz o control plane criar as sandboxes pela API do cluster, com a service account do próprio pod. `deploy/k8s/sandboxes.yaml` cria o namespace de execução, as políticas de rede e o RBAC.
+
+| Conceito | No cluster |
+|---|---|
+| Sandbox | StatefulSet de uma réplica; suspender leva a zero |
+| Workspace, home e blueprint salvo | PVCs independentes do StatefulSet |
+| Variáveis e tokens | Secret por sandbox, que o control plane cria mas não consegue ler |
+| Endurecimento | Perfil `restricted` imposto pelo namespace, sem token de service account |
+| Rede | Tudo negado, menos Relay, proxy de saída e DNS do cluster |
+
+Configuração: `CP_KUBE_NAMESPACE` (`ra-exec`), `CP_KUBE_RUNTIME_CLASS` (ex.: `kata`), `CP_KUBE_STORAGE_CLASS`, `CP_KUBE_WORKSPACE_SIZE` (20Gi), `CP_KUBE_HOME_SIZE` (5Gi) e `CP_KUBE_HOME_ACCESS_MODE`.
+
+Pontos de atenção:
+
+- **Sem `CP_KUBE_RUNTIME_CLASS`, o isolamento é o de container comum**, que divide o kernel com o nó. Não use assim em produção.
+- A home do usuário é a mesma em todas as sandboxes dele. Com mais de um nó, ela precisa de armazenamento `ReadWriteMany`; com `ReadWriteOnce`, sandboxes do mesmo usuário ficam presas ao mesmo nó.
+- O DNS do cluster continua acessível e pode ser usado para vazar dados em consultas. Restrinja no CNI (ex.: política de DNS do Cilium) aos nomes do Relay e do proxy.
+- Usamos StatefulSet em vez do `agent-sandbox` para não depender de um controlador extra; a interface `Provider` permite trocar depois.
+
+`make kube-check` sobe um cluster kind descartável e testa o ciclo de vida, o RBAC, as políticas de rede e os snapshots.
+
 ## Por que dois clusters
 
 - O cluster `exec` roda código não confiável. Separá-lo do `control` limita o estrago de uma fuga de sandbox.
