@@ -16,7 +16,8 @@
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
-//	AGENTD_GIT_HOST         host que recebe o helper de credencial ($GITLAB_TOKEN)
+//	AGENTD_GIT_HOST         host que recebe o helper de credencial
+//	AGENTD_GIT_TOKEN_ENV    variável com o token desse host (padrão: GITLAB_TOKEN)
 package main
 
 import (
@@ -85,15 +86,16 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	boot := agentd.Bootstrap{
-		Workdir:  workdir,
-		Context:  os.Getenv("AGENTD_CONTEXT"),
-		RepoURL:  os.Getenv("AGENTD_REPO_URL"),
-		Branch:   os.Getenv("AGENTD_REPO_BRANCH"),
-		GitName:  os.Getenv("AGENTD_GIT_NAME"),
-		GitEmail: os.Getenv("AGENTD_GIT_EMAIL"),
-		GitHost:  os.Getenv("AGENTD_GIT_HOST"),
-		Setup:    os.Getenv("AGENTD_SETUP"),
-		SetupLog: filepath.Join(filepath.Dir(attachments), "setup.log"),
+		Workdir:     workdir,
+		Context:     os.Getenv("AGENTD_CONTEXT"),
+		RepoURL:     os.Getenv("AGENTD_REPO_URL"),
+		Branch:      os.Getenv("AGENTD_REPO_BRANCH"),
+		GitName:     os.Getenv("AGENTD_GIT_NAME"),
+		GitEmail:    os.Getenv("AGENTD_GIT_EMAIL"),
+		GitHost:     os.Getenv("AGENTD_GIT_HOST"),
+		GitTokenEnv: os.Getenv("AGENTD_GIT_TOKEN_ENV"),
+		Setup:       os.Getenv("AGENTD_SETUP"),
+		SetupLog:    filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}
 	if err := boot.Prepare(ctx); err != nil {
 		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.

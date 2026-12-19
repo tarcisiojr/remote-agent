@@ -41,9 +41,11 @@ type Bootstrap struct {
 	Branch      string
 	GitName     string
 	GitEmail    string
-	// GitHost recebe o helper de credencial que lê o token de $GITLAB_TOKEN.
-	GitHost string
-	Git     Git
+	// GitHost recebe o helper de credencial, que lê o token da variável
+	// GitTokenEnv (uma das de tokenUsers; vazia vale GITLAB_TOKEN).
+	GitHost     string
+	GitTokenEnv string
+	Git         Git
 	// Setup é o script de preparação do blueprint; a saída vai para SetupLog.
 	Setup        string
 	SetupLog     string
@@ -94,9 +96,26 @@ func (b Bootstrap) writeContext() error {
 	return nil
 }
 
+// tokenUsers traz as variáveis que podem guardar o token do git e o usuário
+// que cada servidor espera junto dele.
+var tokenUsers = map[string]string{
+	"GITLAB_TOKEN":        "oauth2",
+	"GITHUB_TOKEN":        "x-access-token",
+	"GH_ENTERPRISE_TOKEN": "x-access-token",
+}
+
 // credentialHelper entrega o token do ambiente ao git só quando ele pede
 // (o token não é gravado em .git/config nem na URL do remoto).
-const credentialHelper = `!f() { test "$1" = get && echo username=oauth2 && echo "password=$GITLAB_TOKEN"; }; f`
+func credentialHelper(tokenEnv string) (string, error) {
+	if tokenEnv == "" {
+		tokenEnv = "GITLAB_TOKEN"
+	}
+	user, ok := tokenUsers[tokenEnv]
+	if !ok {
+		return "", fmt.Errorf("variável de token do git desconhecida: %q", tokenEnv)
+	}
+	return fmt.Sprintf(`!f() { test "$1" = get && echo username=%s && echo "password=$%s"; }; f`, user, tokenEnv), nil
+}
 
 func (b Bootstrap) configureGit(ctx context.Context) error {
 	settings := [][2]string{}
@@ -107,7 +126,11 @@ func (b Bootstrap) configureGit(ctx context.Context) error {
 		settings = append(settings, [2]string{"user.email", b.GitEmail})
 	}
 	if b.GitHost != "" {
-		settings = append(settings, [2]string{"credential.https://" + b.GitHost + ".helper", credentialHelper})
+		helper, err := credentialHelper(b.GitTokenEnv)
+		if err != nil {
+			return err
+		}
+		settings = append(settings, [2]string{"credential.https://" + b.GitHost + ".helper", helper})
 	}
 	for _, kv := range settings {
 		if _, err := b.Git(ctx, b.Workdir, nil, "config", "--global", kv[0], kv[1]); err != nil {

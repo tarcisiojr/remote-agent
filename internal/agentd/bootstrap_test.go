@@ -86,6 +86,39 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 	}
 }
 
+func TestHelperEntregaSoOTokenDoHost(t *testing.T) {
+	git := isolatedGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	t.Setenv("GITLAB_TOKEN", "tok-gitlab")
+	t.Setenv("GITHUB_TOKEN", "tok-github")
+	t.Setenv("GH_ENTERPRISE_TOKEN", "tok-ghes")
+	for host, c := range map[string]struct{ env, user, token string }{
+		"gitlab.com":      {"", "oauth2", "tok-gitlab"},
+		"github.com":      {"GITHUB_TOKEN", "x-access-token", "tok-github"},
+		"git.empresa.com": {"GH_ENTERPRISE_TOKEN", "x-access-token", "tok-ghes"},
+	} {
+		if err := (Bootstrap{Workdir: dir, GitHost: host, GitTokenEnv: c.env, Git: git}).Prepare(ctx); err != nil {
+			t.Fatal(err)
+		}
+		helper, err := git(ctx, dir, nil, "config", "--global", "credential.https://"+host+".helper")
+		if err != nil || strings.Contains(helper, c.token) {
+			t.Fatalf("%s: o token não pode ir para a configuração: %q %v", host, helper, err)
+		}
+		out, err := exec.Command("sh", "-c", strings.TrimPrefix(helper, "!")+" get").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), "username="+c.user) || !strings.Contains(string(out), "password="+c.token) {
+			t.Errorf("%s: credencial = %q", host, out)
+		}
+	}
+	bad := Bootstrap{Workdir: dir, GitHost: "x.com", GitTokenEnv: "AGENTD_TOKEN", Git: git}
+	if err := bad.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "desconhecida") {
+		t.Fatalf("variável fora da lista deveria ser recusada: %v", err)
+	}
+}
+
 func TestPrepareReportaFalhasSemParar(t *testing.T) {
 	git := isolatedGit(t)
 	workdir := t.TempDir()
