@@ -116,6 +116,7 @@ services:
       CP_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/remote-agents
       CP_OPENBAO_URL: http://openbao:8200
       CP_GITLAB_URL: https://gitlab.com
+      CP_GITHUB_URL: https://github.com
       CP_MAX_SANDBOXES_PER_USER: ${CP_MAX_SANDBOXES_PER_USER:-5}
       # Suspender encerra as sessões abertas; desligado no ambiente local.
       CP_IDLE_TIMEOUT: ${CP_IDLE_TIMEOUT:-0}

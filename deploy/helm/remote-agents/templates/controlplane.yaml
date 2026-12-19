@@ -52,6 +52,7 @@ spec:
             - { name: CP_PUBLIC_URL, value: {{ .Values.publicURL | quote }} }
             - { name: CP_ALLOWED_ORIGINS, value: {{ .Values.publicURL | quote }} }
             - { name: CP_GITLAB_URL, value: {{ .Values.gitlabURL | quote }} }
+            - { name: CP_GITHUB_URL, value: {{ .Values.githubURL | quote }} }
             - { name: CP_BLUEPRINTS_DIR, value: /etc/remote-agents }
             - { name: CP_RELAY_URL, value: "https://relay.{{ .Release.Namespace }}.svc:8080" }
             - { name: CP_AGENT_RELAY_URL, value: "wss://relay.{{ .Release.Namespace }}.svc:8080" }

@@ -28,6 +28,7 @@ oidc:
 
 openbaoURL: ""
 gitlabURL: https://gitlab.com
+githubURL: https://github.com # ou o endereço do Enterprise Server
 
 sandboxes:
   # Criado pelo chart e mantido ao desinstalar, porque guarda os workspaces.
@@ -54,6 +55,8 @@ egress:
     - .claude.com
     - gitlab.com
     - .gitlab.com
+    - github.com
+    - .github.com
     - registry.npmjs.org
     - proxy.golang.org
     - sum.golang.org
@@ -61,7 +64,7 @@ egress:
     - files.pythonhosted.org
   # O proxy não alcança a rede interna, mesmo que um domínio liberado aponte para ela.
   blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
-  # Exceções, ex.: ["10.1.2.3/32"] para um GitLab interno.
+  # Exceções, ex.: ["10.1.2.3/32"] para um GitLab ou GitHub Enterprise interno.
   allowedCIDRs: []
 
 ingress:
