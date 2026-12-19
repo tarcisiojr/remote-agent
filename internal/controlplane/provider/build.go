@@ -28,6 +28,8 @@ type BuildRequest struct {
 type ImageBuilder interface {
 	// BuildImage constrói e confere a imagem, escrevendo o progresso em log.
 	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error
+	// RemoveImage apaga a imagem; ErrInUse se uma sandbox ainda depende dela.
+	RemoveImage(ctx context.Context, tag string) error
 }
 
 var _ ImageBuilder = (*Docker)(nil)
@@ -79,6 +81,10 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
 	}
 	return nil
+}
+
+func (d *Docker) RemoveImage(ctx context.Context, tag string) error {
+	return d.do(ctx, http.MethodDelete, "/images/"+tag, nil, nil)
 }
 
 func dockerfileTar(dockerfile string) (*bytes.Buffer, error) {

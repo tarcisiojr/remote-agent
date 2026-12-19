@@ -22,6 +22,8 @@ func (f *fakeBuilder) BuildImage(_ context.Context, req provider.BuildRequest, l
 	return f.build(req, log)
 }
 
+func (f *fakeBuilder) RemoveImage(_ context.Context, tag string) error { return f.record("rmi " + tag) }
+
 // withBuilder troca o serviço por um que constrói imagens, com falhas no banco sob demanda.
 func withBuilder(e env, build func(provider.BuildRequest, io.Writer) error) (env, *storetest.Faulty) {
 	db := storetest.NewFaulty(e.store)
@@ -129,6 +131,49 @@ func TestConstruirAImagemDoBlueprint(t *testing.T) {
 	}
 	if list, _ := e.store.ListBlueprintVersions(ctx, copia.ID); len(list) != 0 {
 		t.Fatalf("versões sem blueprint: %+v", list)
+	}
+}
+
+func TestImagensSemUsoSaoApagadas(t *testing.T) {
+	ctx := context.Background()
+	e, db := withBuilder(setup(t, nil, nil), func(provider.BuildRequest, io.Writer) error { return nil })
+	copia, _ := e.svc.DuplicateBlueprint(ctx, e.ana, "linux-claude")
+	save := func(base int) string {
+		t.Helper()
+		v, _, err := e.svc.UpdateBlueprint(ctx, e.ana, copia.ID, cp.UpdateBlueprintRequest{Devcontainer: withDockerfile, Dockerfile: "FROM img:dev", BaseVersion: base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.svc.Wait()
+		return "rmi " + v.Image
+	}
+	removed := func(call string) bool { return strings.Contains(strings.Join(e.prov.calls, "|"), call) }
+	first := save(0)
+	if removed("rmi") {
+		t.Fatalf("a imagem em vigor fica: %v", e.prov.calls)
+	}
+	derivada, err := e.svc.DuplicateBlueprint(ctx, e.bia, copia.ID) // usa a primeira imagem
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := save(1)
+	third := save(2)
+	if removed(first) || !removed(second) || removed(third) {
+		t.Fatalf("só a segunda está sem uso: %v", e.prov.calls)
+	}
+	e.prov.fail["rmi"] = errors.New("docker fora") // só avisa
+	if err := e.svc.DeleteBlueprint(ctx, e.bia, derivada.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"ListBlueprints", "ListBlueprintVersions"} {
+		db.Fail(method)
+		if err := e.svc.RestoreBlueprint(ctx, e.ana, copia.ID); !errors.Is(err, storetest.ErrInjected) {
+			t.Fatalf("%s: %v", method, err)
+		}
+	}
+	db.Fail()
+	if err := e.svc.RestoreBlueprint(ctx, e.ana, copia.ID); err != nil || !removed(first) || !removed(third) {
+		t.Fatalf("restaurar: %v %v", err, e.prov.calls)
 	}
 }
 

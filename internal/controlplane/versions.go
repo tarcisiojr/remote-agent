@@ -255,6 +255,45 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v Bl
 		return
 	}
 	save(VersionReady, log.text())
+	// Contexto próprio: o build pode ter usado quase todo o prazo.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	versions, err := s.store.ListBlueprintVersions(cleanup, v.BlueprintID)
+	if err != nil {
+		s.log.Warn("imagens antigas não verificadas", "blueprint", v.BlueprintID, "erro", err)
+		return
+	}
+	s.pruneImages(cleanup, versions)
+}
+
+// pruneImages apaga as imagens construídas para essas versões que nenhum
+// blueprint usa mais. Cópias e blueprints salvos reaproveitam a imagem do de
+// origem; as usadas por sandboxes ficam e são tentadas de novo no próximo build.
+func (s *Service) pruneImages(ctx context.Context, versions []BlueprintVersion) {
+	builder, ok := s.prov.(provider.ImageBuilder)
+	if !ok {
+		return
+	}
+	current, err := s.Blueprints(ctx)
+	if err == nil {
+		var saved []Blueprint // sem edições: é ao que "restaurar original" volta
+		saved, err = s.store.ListBlueprints(ctx)
+		current = append(current, saved...)
+	}
+	if err != nil {
+		s.log.Warn("imagens antigas não verificadas", "erro", err)
+		return
+	}
+	for _, v := range versions {
+		if v.Dockerfile == "" || v.Status == VersionBuilding ||
+			slices.ContainsFunc(current, func(b Blueprint) bool { return b.Image == v.Image }) {
+			continue
+		}
+		err := builder.RemoveImage(ctx, v.Image)
+		if err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrInUse) {
+			s.log.Warn("imagem antiga não removida", "imagem", v.Image, "erro", err)
+		}
+	}
 }
 
 // buildLog acumula o fim da saída do build e a grava de tempos em tempos.
@@ -311,10 +350,23 @@ func (s *Service) RestoreBlueprint(ctx context.Context, user User, id string) er
 	if _, err := s.latestVersion(ctx, id); err != nil {
 		return err
 	}
-	if err := s.store.DeleteBlueprintVersions(ctx, id); err != nil {
+	if err := s.dropVersions(ctx, id); err != nil {
 		return err
 	}
 	s.Audit(ctx, user, "blueprint.restore", id, "")
+	return nil
+}
+
+// dropVersions apaga as edições do blueprint e as imagens delas.
+func (s *Service) dropVersions(ctx context.Context, id string) error {
+	versions, err := s.store.ListBlueprintVersions(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteBlueprintVersions(ctx, id); err != nil {
+		return err
+	}
+	s.pruneImages(ctx, versions)
 	return nil
 }
 

@@ -74,6 +74,8 @@ func (d *Docker) do(ctx context.Context, method, path string, body, out any) err
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%w: %s", ErrNotFound, path)
+	case resp.StatusCode == http.StatusConflict && method == http.MethodDelete:
+		return fmt.Errorf("%w: %s", ErrInUse, path)
 	case resp.StatusCode == http.StatusNotModified:
 		return nil
 	case resp.StatusCode >= 300:

@@ -119,7 +119,7 @@ func (s *Service) DeleteBlueprint(ctx context.Context, user User, id string) err
 	if err := s.store.DeleteBlueprint(ctx, id); err != nil {
 		return err
 	}
-	if err := s.store.DeleteBlueprintVersions(ctx, id); err != nil {
+	if err := s.dropVersions(ctx, id); err != nil {
 		s.log.Warn("versões do blueprint não removidas", "blueprint", id, "erro", err)
 	}
 	s.dropTemplate(ctx, bp.TemplateVolume)

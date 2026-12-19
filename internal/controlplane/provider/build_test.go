@@ -83,3 +83,22 @@ func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
 		t.Error("endereço inválido")
 	}
 }
+
+func TestApagaImagemSemUso(t *testing.T) {
+	status := http.StatusOK
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/images/remote-agents/blueprint-a:1" || r.URL.RawQuery != "" {
+			t.Errorf("chamada: %s %s", r.Method, r.URL)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, "[]")
+	}))
+	t.Cleanup(ts.Close)
+	d := NewDockerHTTP(ts.URL, ts.Client())
+	for code, want := range map[int]error{http.StatusOK: nil, http.StatusConflict: ErrInUse, http.StatusNotFound: ErrNotFound} {
+		status = code
+		if err := d.RemoveImage(context.Background(), "remote-agents/blueprint-a:1"); !errors.Is(err, want) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+}

@@ -10,6 +10,9 @@ import (
 // ErrNotFound indica container ou volume inexistente.
 var ErrNotFound = errors.New("recurso não encontrado no provider")
 
+// ErrInUse indica um recurso do qual um container ainda depende.
+var ErrInUse = errors.New("recurso em uso no provider")
+
 // ErrCredentialsFound indica credenciais no workspace que viraria blueprint.
 var ErrCredentialsFound = errors.New("o workspace contém arquivos de credencial")
 
