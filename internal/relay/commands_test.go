@@ -53,7 +53,7 @@ func (fa *fakeAgent) loop(ctx context.Context) {
 			return
 		}
 		switch msg.Type {
-		case protocol.TypeCreateSession, protocol.TypeKillSession:
+		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 			if reply := fa.reply(msg); reply.RequestID != "" {
 				_ = wsjson.Write(ctx, fa.control, reply)
 			}
@@ -320,5 +320,28 @@ func TestUploadValidaEntrada(t *testing.T) {
 func TestReplyErrorStatusPadrao(t *testing.T) {
 	if status, code := replyErrorStatus("desconhecido"); status != http.StatusBadGateway || code != codeAgentError {
 		t.Fatalf("código desconhecido: %d %s", status, code)
+	}
+}
+
+func TestEnviarInstrucaoParaSessao(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	fa := startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
+	got := make(chan protocol.ControlMessage, 1)
+	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		got <- m
+		return protocol.NewReply(m.RequestID, m.Session, "")
+	}
+	url := ts.URL + "/v1/sandboxes/sbx-1/sessions/issue-7/input"
+	resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(`{"text":"adicione testes"}`))
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d, corpo %s", resp.StatusCode, data)
+	}
+	if m := <-got; m.Session != "issue-7" || m.Text != "adicione testes" {
+		t.Fatalf("mensagem: %+v", m)
+	}
+	for _, body := range []string{`{"text":""}`, `{`, `{"text":"` + strings.Repeat("x", protocol.MaxInputSize+maxSessionBody) + `"}`} {
+		if resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(body)); errorCode(t, data) != codeInvalidRequest {
+			t.Errorf("status %d, corpo %s", resp.StatusCode, data)
+		}
 	}
 }

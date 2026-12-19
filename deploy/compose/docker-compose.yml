@@ -31,11 +31,21 @@ services:
     networks: [platform]
 
   openbao:
-    image: openbao/openbao:2.2.0
-    # Modo dev: em memória e já destrancado. Só para o ambiente local; os
-    # segredos somem quando o container reinicia.
-    command: ["server", "-dev", "-dev-root-token-id=${OPENBAO_TOKEN}", "-dev-listen-address=0.0.0.0:8200"]
-    cap_add: [IPC_LOCK]
+    image: openbao/openbao:2.7.4
+    command: ["server"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      # Token do control plane (criado na primeira inicialização) e chave que
+      # destranca os dados. Trocar um deles depois exige recriar o volume.
+      OPENBAO_TOKEN: ${OPENBAO_TOKEN}
+      OPENBAO_SEAL_KEY: ${OPENBAO_SEAL_KEY}
+    volumes:
+      - baodata:/openbao/file
+      - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 2s
+      retries: 30
     networks: [platform]
 
   # IdP local com usuários de teste (admin/admin e dev/dev). Em produção, aponte
@@ -86,7 +96,7 @@ services:
       args: { CMD: controlplane }
     depends_on:
       postgres: { condition: service_healthy }
-      openbao: { condition: service_started }
+      openbao: { condition: service_healthy }
       keycloak: { condition: service_started }
     <<: *secrets
     environment:
@@ -129,6 +139,7 @@ services:
 
 volumes:
   pgdata:
+  baodata:
 
 networks:
   platform:

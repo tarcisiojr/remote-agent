@@ -332,7 +332,7 @@ const maxDescription = 6000
 func IssuePrompt(in IssueInput, branch string) string {
 	desc := strings.TrimSpace(in.Description)
 	if len(desc) > maxDescription {
-		desc = desc[:maxDescription] + "\n[descrição truncada; leia a issue completa no link]"
+		desc = strings.ToValidUTF8(desc[:maxDescription], "") + "\n[descrição truncada; leia a issue completa no link]"
 	}
 	return fmt.Sprintf(`Você foi acionado automaticamente pela issue #%d do projeto %s: "%s".
 

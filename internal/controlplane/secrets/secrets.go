@@ -76,6 +76,32 @@ func (v *Vault) do(ctx context.Context, method, url string, body any, out any) (
 	return resp.StatusCode, nil
 }
 
+// Renew estende a validade do token; sem isso ele expira e o cofre fica inacessível.
+func (v *Vault) Renew(ctx context.Context) error {
+	_, err := v.do(ctx, http.MethodPost, v.base+"/v1/auth/token/renew-self", map[string]any{}, nil)
+	if err != nil {
+		return fmt.Errorf("renovando o token do cofre: %w", err)
+	}
+	return nil
+}
+
+// KeepRenewed renova o token agora e a cada interval até ctx terminar.
+// onError recebe as falhas; a próxima rodada tenta de novo.
+func (v *Vault) KeepRenewed(ctx context.Context, interval time.Duration, onError func(error)) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := v.Renew(ctx); err != nil && ctx.Err() == nil {
+			onError(err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // Read devolve os dados do caminho; caminho inexistente devolve mapa vazio.
 func (v *Vault) Read(ctx context.Context, path string) (map[string]string, error) {
 	var out struct {

@@ -17,6 +17,9 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // O relatório de cobertura não faz parte da interface: sem isto, rodar os
+    // testes recarregaria a página aberta.
+    watch: { ignored: ["**/coverage/**"] },
     proxy: {
       // /api → control plane, incluindo os WebSockets dos terminais.
       "/api": {

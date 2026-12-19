@@ -1,0 +1,139 @@
+package storetest
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// ErrInjected é a falha devolvida pelos métodos marcados em Faulty.
+var ErrInjected = errors.New("falha simulada no banco")
+
+// Faulty envolve um Store e faz falhar os métodos escolhidos, para testar o
+// que acontece quando o banco cai no meio de uma operação.
+type Faulty struct {
+	cp.Store
+	mu   sync.Mutex
+	fail map[string]bool
+}
+
+// NewFaulty envolve s sem nenhuma falha ativa.
+func NewFaulty(s cp.Store) *Faulty { return &Faulty{Store: s} }
+
+// Fail define quais métodos falham a partir de agora (nenhum = todos funcionam).
+func (f *Faulty) Fail(methods ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = map[string]bool{}
+	for _, m := range methods {
+		f.fail[m] = true
+	}
+}
+
+func (f *Faulty) failing(method string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fail[method]
+}
+
+func run(f *Faulty, method string, op func() error) error {
+	if f.failing(method) {
+		return ErrInjected
+	}
+	return op()
+}
+
+func query[T any](f *Faulty, method string, op func() (T, error)) (T, error) {
+	if f.failing(method) {
+		var zero T
+		return zero, ErrInjected
+	}
+	return op()
+}
+
+func (f *Faulty) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
+	return query(f, "UpsertUser", func() (cp.User, error) { return f.Store.UpsertUser(ctx, u) })
+}
+
+func (f *Faulty) GetUser(ctx context.Context, id string) (cp.User, error) {
+	return query(f, "GetUser", func() (cp.User, error) { return f.Store.GetUser(ctx, id) })
+}
+
+func (f *Faulty) CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error {
+	return run(f, "CreateWebSession", func() error { return f.Store.CreateWebSession(ctx, token, userID, expires) })
+}
+
+func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox) error {
+	return run(f, "CreateSandbox", func() error { return f.Store.CreateSandbox(ctx, s) })
+}
+
+func (f *Faulty) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {
+	return query(f, "GetSandbox", func() (cp.Sandbox, error) { return f.Store.GetSandbox(ctx, id) })
+}
+
+func (f *Faulty) ListSandboxes(ctx context.Context, owner string) ([]cp.Sandbox, error) {
+	return query(f, "ListSandboxes", func() ([]cp.Sandbox, error) { return f.Store.ListSandboxes(ctx, owner) })
+}
+
+func (f *Faulty) UpdateSandbox(ctx context.Context, id string, st cp.SandboxState, ref, msg string) error {
+	return run(f, "UpdateSandbox", func() error { return f.Store.UpdateSandbox(ctx, id, st, ref, msg) })
+}
+
+func (f *Faulty) DeleteSandbox(ctx context.Context, id string) error {
+	return run(f, "DeleteSandbox", func() error { return f.Store.DeleteSandbox(ctx, id) })
+}
+
+func (f *Faulty) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
+	return run(f, "CreateBlueprint", func() error { return f.Store.CreateBlueprint(ctx, b) })
+}
+
+func (f *Faulty) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
+	return query(f, "ListBlueprints", func() ([]cp.Blueprint, error) { return f.Store.ListBlueprints(ctx) })
+}
+
+func (f *Faulty) DeleteBlueprint(ctx context.Context, id string) error {
+	return run(f, "DeleteBlueprint", func() error { return f.Store.DeleteBlueprint(ctx, id) })
+}
+
+func (f *Faulty) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
+	return run(f, "AppendAudit", func() error { return f.Store.AppendAudit(ctx, e) })
+}
+
+func (f *Faulty) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, error) {
+	return query(f, "ListAudit", func() ([]cp.AuditEntry, error) { return f.Store.ListAudit(ctx, limit) })
+}
+
+func (f *Faulty) CreateTheme(ctx context.Context, t cp.Theme) error {
+	return run(f, "CreateTheme", func() error { return f.Store.CreateTheme(ctx, t) })
+}
+
+func (f *Faulty) ActiveTheme(ctx context.Context) (cp.Theme, error) {
+	return query(f, "ActiveTheme", func() (cp.Theme, error) { return f.Store.ActiveTheme(ctx) })
+}
+
+func (f *Faulty) ListThemes(ctx context.Context) ([]cp.Theme, error) {
+	return query(f, "ListThemes", func() ([]cp.Theme, error) { return f.Store.ListThemes(ctx) })
+}
+
+func (f *Faulty) CreateTrigger(ctx context.Context, t cp.Trigger) error {
+	return run(f, "CreateTrigger", func() error { return f.Store.CreateTrigger(ctx, t) })
+}
+
+func (f *Faulty) ListTriggers(ctx context.Context, owner string) ([]cp.Trigger, error) {
+	return query(f, "ListTriggers", func() ([]cp.Trigger, error) { return f.Store.ListTriggers(ctx, owner) })
+}
+
+func (f *Faulty) DeleteTrigger(ctx context.Context, id string) error {
+	return run(f, "DeleteTrigger", func() error { return f.Store.DeleteTrigger(ctx, id) })
+}
+
+func (f *Faulty) CreateTask(ctx context.Context, t cp.Task) error {
+	return run(f, "CreateTask", func() error { return f.Store.CreateTask(ctx, t) })
+}
+
+func (f *Faulty) ListTasks(ctx context.Context, owner string) ([]cp.Task, error) {
+	return query(f, "ListTasks", func() ([]cp.Task, error) { return f.Store.ListTasks(ctx, owner) })
+}

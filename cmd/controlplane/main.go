@@ -62,7 +62,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	vault := secretsKV(log)
+	vault := secretsKV(ctx, log)
 	userSecrets := secrets.NewStore(vault)
 	maxPerUser, err := strconv.Atoi(env("CP_MAX_SANDBOXES_PER_USER", "5"))
 	if err != nil || maxPerUser < 1 {
@@ -156,9 +156,13 @@ func computeProvider() (provider.Provider, error) {
 
 // secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória
 // (só para desenvolvimento: os segredos somem ao reiniciar).
-func secretsKV(log *slog.Logger) secrets.KV {
+func secretsKV(ctx context.Context, log *slog.Logger) secrets.KV {
 	if addr := os.Getenv("CP_OPENBAO_URL"); addr != "" {
-		return secrets.NewVault(addr, must("OPENBAO_TOKEN"))
+		vault := secrets.NewVault(addr, must("OPENBAO_TOKEN"))
+		go vault.KeepRenewed(ctx, 24*time.Hour, func(err error) {
+			log.Error("o token do cofre não foi renovado; ao expirar, os segredos ficam inacessíveis", "erro", err)
+		})
+		return vault
 	}
 	log.Warn("CP_OPENBAO_URL não definido: segredos em memória, apenas para desenvolvimento")
 	return secrets.NewMemory()

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -139,5 +140,29 @@ func TestVaultComErros(t *testing.T) {
 	down := NewVault("http://127.0.0.1:1", "tok")
 	if err := down.Write(ctx, "x", map[string]string{}); err == nil {
 		t.Fatal("cofre fora do ar deveria falhar")
+	}
+}
+
+func TestRenovacaoDoTokenContinuaDepoisDeFalhar(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/auth/token/renew-self" || r.Header.Get("X-Vault-Token") != "tok" {
+			t.Errorf("requisição inesperada: %s %s", r.Method, r.URL.Path)
+		}
+		calls++
+		switch calls {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 3:
+			cancel()
+		}
+	}))
+	defer ts.Close()
+	var failures []error
+	NewVault(ts.URL, "tok").KeepRenewed(ctx, time.Millisecond, func(err error) { failures = append(failures, err) })
+	if calls < 3 || len(failures) != 1 || !strings.Contains(failures[0].Error(), "503") {
+		t.Fatalf("chamadas = %d, falhas = %v", calls, failures)
 	}
 }

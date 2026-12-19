@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -70,5 +71,41 @@ func TestMigracoesSaoIdempotentes(t *testing.T) {
 func TestOpenComURLInvalida(t *testing.T) {
 	if _, err := Open(context.Background(), "postgres://x:y@127.0.0.1:1/nada?connect_timeout=1"); err == nil {
 		t.Fatal("esperava erro ao conectar")
+	}
+}
+
+// Com o banco fora do ar, toda operação devolve o erro em vez de um resultado
+// vazio, que pareceria "não há nada aqui".
+func TestBancoForaDoAr(t *testing.T) {
+	s := newStore(t).(*Store)
+	s.Close()
+	ctx := context.Background()
+	query := func(_ any, err error) error { return err }
+	for name, err := range map[string]error{
+		"migrate":          migrate(ctx, s.pool),
+		"Ping":             s.Ping(ctx),
+		"UpsertUser":       query(s.UpsertUser(ctx, cp.User{})),
+		"GetSandbox":       query(s.GetSandbox(ctx, "x")),
+		"ListSandboxes":    query(s.ListSandboxes(ctx, "")),
+		"UpdateSandbox":    s.UpdateSandbox(ctx, "x", cp.StateRunning, "", ""),
+		"DeleteSandbox":    s.DeleteSandbox(ctx, "x"),
+		"CreateBlueprint":  s.CreateBlueprint(ctx, cp.Blueprint{}),
+		"ListBlueprints":   query(s.ListBlueprints(ctx)),
+		"DeleteBlueprint":  s.DeleteBlueprint(ctx, "x"),
+		"AppendAudit":      s.AppendAudit(ctx, cp.AuditEntry{}),
+		"ListAudit":        query(s.ListAudit(ctx, 1)),
+		"ListThemes":       query(s.ListThemes(ctx)),
+		"ActivateTheme":    s.ActivateTheme(ctx, "x"),
+		"DeleteTheme":      s.DeleteTheme(ctx, "x"),
+		"GetTrigger":       query(s.GetTrigger(ctx, "x")),
+		"ListTriggers":     query(s.ListTriggers(ctx, "")),
+		"DeleteTrigger":    s.DeleteTrigger(ctx, "x"),
+		"UpdateTask":       s.UpdateTask(ctx, "x", "", "", "", ""),
+		"FindTaskByBranch": query(s.FindTaskByBranch(ctx, "g/p", "b")),
+		"ListTasks":        query(s.ListTasks(ctx, "")),
+	} {
+		if err == nil || errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("%s: esperava a falha do banco, veio %v", name, err)
+		}
 	}
 }

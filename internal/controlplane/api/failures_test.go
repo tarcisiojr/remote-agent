@@ -1,0 +1,208 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/storetest"
+)
+
+// faultyKV é um cofre que pode cair.
+type faultyKV struct {
+	secrets.KV
+	down bool
+}
+
+var errVaultDown = errors.New("cofre fora do ar")
+
+func (f *faultyKV) Read(ctx context.Context, path string) (map[string]string, error) {
+	if f.down {
+		return nil, errVaultDown
+	}
+	return f.KV.Read(ctx, path)
+}
+
+func (f *faultyKV) Delete(ctx context.Context, path string) error {
+	if f.down {
+		return errVaultDown
+	}
+	return f.KV.Delete(ctx, path)
+}
+
+func (f *faultyKV) Write(ctx context.Context, path string, data map[string]string) error {
+	if f.down {
+		return errVaultDown
+	}
+	return f.KV.Write(ctx, path, data)
+}
+
+// brokenSessions é um Relay que recusa tudo.
+type brokenSessions struct{ fakeRelay }
+
+func (*brokenSessions) CreateSession(context.Context, string, string, string) (string, error) {
+	return "", errors.New("relay fora do ar")
+}
+
+func (*brokenSessions) SendInput(context.Context, string, string, string) error {
+	return errors.New("relay fora do ar")
+}
+
+type faultyHarness struct {
+	harness
+	db    *storetest.Faulty
+	vault *faultyKV
+	auto  *cp.Automation
+	gl    *httptest.Server
+}
+
+func newFaultyHarness(t *testing.T) faultyHarness {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memstore.New()
+	db := storetest.NewFaulty(store)
+	vault := &faultyKV{KV: secrets.NewMemory()}
+	sec := secrets.NewStore(vault)
+	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize)), MaxPerUser: 50}, db, nopProvider{},
+		liveStore{store: store}, nil, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
+	glServer := httptest.NewServer(&fakeGitLabAPI{})
+	t.Cleanup(glServer.Close)
+	gl := gitlab.NewWithHTTP(glServer.Client())
+	relay := &brokenSessions{}
+	auto := cp.NewAutomation(svc, db, relay, sec, gl, log)
+	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
+	authn := auth.NewDev("/api/auth/callback")
+	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{},
+		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL}, &AutomationRoutes{Automation: auto})
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return faultyHarness{harness: harness{ts: ts, svc: svc, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
+}
+
+func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
+	h := newFaultyHarness(t)
+	c := h.login(t, ops)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait()
+	_, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude"}`, csrf)
+	var trigger cp.Trigger
+	_ = json.Unmarshal([]byte(body), &trigger)
+
+	for _, rc := range []struct{ fail, method, path, body string }{
+		{"ListBlueprints", "GET", "/api/v1/blueprints", ""},
+		{"ListSandboxes", "GET", "/api/v1/sandboxes", ""},
+		{"ListAudit", "GET", "/api/v1/audit", ""},
+		{"ListBlueprints", "POST", "/api/v1/sandboxes/" + sb.ID + "/sessions", `{"name":"a"}`},
+		{"ActiveTheme", "GET", "/api/theme.css", ""},
+		{"ActiveTheme", "GET", "/api/branding", ""},
+		{"ListThemes", "GET", "/api/v1/themes", ""},
+		{"ListTriggers", "GET", "/api/v1/triggers", ""},
+		{"ListTasks", "GET", "/api/v1/tasks", ""},
+		{"DeleteTrigger", "DELETE", "/api/v1/triggers/" + trigger.ID, ""},
+	} {
+		h.db.Fail(rc.fail)
+		status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf)
+		if status != http.StatusInternalServerError || strings.Contains(body, "falha simulada") {
+			t.Errorf("%s %s: %d %s", rc.method, rc.path, status, body)
+		}
+	}
+	for _, method := range []string{"UpsertUser", "CreateWebSession"} {
+		h.db.Fail(method)
+		if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/auth/login", "", nil); status != http.StatusInternalServerError {
+			t.Errorf("login com falha em %s: %d", method, status)
+		}
+	}
+	h.db.Fail()
+	if status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"a"}`, csrf); status != http.StatusBadGateway {
+		t.Errorf("Relay fora do ar: %d %s", status, body)
+	}
+}
+
+func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
+	h := newFaultyHarness(t)
+	c := h.login(t, ops)
+	for _, rc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"POST", "/api/v1/triggers", `{`, 400},
+		{"POST", "/api/v1/triggers", `{"repoUrl":"x"}`, 400},
+		{"PUT", "/api/v1/secrets/A", `{`, 400},
+		{"PUT", "/api/v1/integrations/gitlab", `{`, 400},
+		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{`, 400},
+		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`, 404},
+		{"POST", "/api/v1/sandboxes/sbx-x/sessions", `{"name":"a"}`, 404},
+		{"GET", "/api/v1/themes/thm-x/theme.css", "", 404},
+	} {
+		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != rc.want {
+			t.Errorf("%s %s: %d, esperado %d: %s", rc.method, rc.path, status, rc.want, body)
+		}
+	}
+}
+
+func TestCofreForaDoAr(t *testing.T) {
+	h := newFaultyHarness(t)
+	c := h.login(t, ana)
+	h.vault.down = true
+	for _, rc := range []struct{ method, path, body string }{
+		{"GET", "/api/v1/secrets", ""},
+		{"PUT", "/api/v1/secrets/NPM_TOKEN", `{"value":"x"}`},
+		{"GET", "/api/v1/integrations/gitlab", ""},
+		{"PUT", "/api/v1/integrations/gitlab", `{"token":"bom"}`},
+		{"DELETE", "/api/v1/integrations/gitlab", ""},
+	} {
+		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != http.StatusBadGateway {
+			t.Errorf("%s %s: %d %s", rc.method, rc.path, status, body)
+		}
+	}
+}
+
+func TestWebhookComFalhas(t *testing.T) {
+	h := newFaultyHarness(t)
+	c := h.login(t, ana)
+	_, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"https://gitlab.com/grupo/api","blueprint":"linux-claude"}`, csrf)
+	var tr struct{ ID, Secret string }
+	_ = json.Unmarshal([]byte(body), &tr)
+	url := h.ts.URL + "/api/hooks/gitlab/" + tr.ID
+
+	if status, _ := hook(t, url, tr.Secret, strings.Repeat("x", maxWebhookBody+1)); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("corpo grande demais: %d", status)
+	}
+	issue := `{"object_kind":"issue","project":{"path_with_namespace":"grupo/api"},"labels":[{"title":"agent"}],
+		"object_attributes":{"iid":7,"title":"x","action":"open"}}`
+	h.db.Fail("CreateTask")
+	if status, _ := hook(t, url, tr.Secret, issue); status != http.StatusInternalServerError {
+		t.Errorf("banco fora do ar: %d", status)
+	}
+	h.db.Fail()
+
+	trigger, err := h.store.GetTrigger(context.Background(), tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := cp.Task{ID: "t1", TriggerID: tr.ID, OwnerID: trigger.OwnerID, Project: "grupo/api", IssueIID: 7, Branch: "agent/issue-7", SandboxID: "sbx-x", State: cp.TaskRunning}
+	if err := h.store.CreateTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	note := `{"object_kind":"note","user":{"username":"ana"},"project":{"path_with_namespace":"grupo/api"},
+		"object_attributes":{"note":"/agent continue","noteable_type":"MergeRequest"},"merge_request":{"iid":3,"source_branch":"agent/issue-7"}}`
+	if status, body := hook(t, url, tr.Secret, note); status != http.StatusBadGateway {
+		t.Errorf("instrução não entregue: %d %s", status, body)
+	}
+}

@@ -13,7 +13,7 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | Blueprints | ✅ De catálogo e salvos a partir de uma sandbox | Build no CI com scan e assinatura; script de setup versionado |
 | Rede | ✅ Rede interna e proxy de saída com allowlist | Allowlist por blueprint, teste de penetração, avaliar exfiltração por DNS |
 | Conexão do `agentd` | 🟡 Token HMAC por sandbox | mTLS, TLS no Relay e rotação |
-| Segredos | 🟡 OpenBao em modo de desenvolvimento | OpenBao persistente, com políticas e unseal; segredos por projeto |
+| Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | Agentes autônomos | 🟡 Issue → MR → `/agent`, testado com servidores simulados | Testar com webhook real; restringir quem dispara; Platform MCP |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
