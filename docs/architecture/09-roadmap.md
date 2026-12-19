@@ -1,0 +1,116 @@
+# 09 — Roadmap
+
+## Princípio do MVP
+
+O MVP precisa provar **uma** coisa: *um dev consegue trabalhar com o Claude Code num ambiente remoto, só pelo navegador, e entregar o resultado como MR, sem colocar a rede da empresa em risco.*
+
+Tudo que não serve a essa prova fica para depois. As interfaces de extensão (`ComputeProvider`, `AgentAdapter`) já nascem no código, mas com **uma** implementação cada.
+
+## Escopo do MVP
+
+### Dentro
+
+| Área | O que entra |
+|---|---|
+| Acesso | Login via SSO corporativo (OIDC). RBAC mínimo: `admin` e `dev` |
+| Sessões | Criar, listar, abrir, encerrar. Várias por usuário. Suspensão por ociosidade e retomada |
+| Ambiente | **Um provider** (`K8sSandboxProvider`), **Linux**, **um ou dois blueprints** construídos no CI, com **blueprint configurado** (repos + setup salvos em snapshot, estilo Devin) |
+| Sessões por sandbox | Várias sessões (tmux) por sandbox, com visão geral de status e preview |
+| Client | **Claude Code** em modo interativo, login do usuário dentro da sessão |
+| Terminal | Terminal web (xterm.js) via Relay, sobrevivendo à desconexão (tmux) |
+| Workspace | PVC persistente para `/workspace` e `~/.agent-home` |
+| Git | **GitLab** (primeiro SCM; testes em gitlab.com): clone com token de curta duração e criação de MR draft |
+| Contexto | `CLAUDE.md` da empresa injetado na sessão (uma camada só) |
+| Secrets | Variáveis de ambiente por projeto, guardadas no OpenBao |
+| Segurança | Namespace/cluster isolado, NetworkPolicy default-deny, Egress Proxy com allowlist, bloqueio de metadados, `agentd` com mTLS, log de auditoria básico |
+| UI | Lista de sessões, tela de sessão (terminal + status), nova sessão, secrets. Tudo validado com impeccable |
+
+### Fora (fica para as próximas fases)
+
+- Windows e macOS.
+- Outros clients (mas a interface `AgentAdapter` já existe).
+- Webhooks e Trigger Engine.
+- Modo tarefa headless.
+- Timeline estruturada, diff e preview na UI.
+- Platform MCP.
+- Temas instaláveis (mas a regra de tokens, sem valores fixos, vale desde o primeiro componente).
+- Warm pools, pipeline completo de blueprints com scan e assinatura.
+- IDE no navegador e túnel para IDE local.
+- Credential Injector no proxy (no MVP, o token git de curta duração entra na sandbox).
+
+### Critérios de sucesso do piloto
+
+- Um grupo piloto de devs consegue fazer tarefas reais e abrir MRs **sem usar ambiente local**.
+- Sessão pronta para uso em tempo aceitável para o piloto (medir e definir a meta depois do spike).
+- Nenhum acesso da sandbox à rede corporativa, comprovado por teste de penetração interno.
+- Nenhum trabalho perdido ao suspender e retomar.
+
+## Fases
+
+```mermaid
+flowchart LR
+    f0[Fase 0<br/>Esqueleto] --> f1[Fase 1<br/>MVP piloto]
+    f1 --> f2[Fase 2<br/>Automação]
+    f2 --> f3[Fase 3<br/>Multi-client e Windows]
+    f3 --> f4[Fase 4<br/>macOS e escala]
+```
+
+### Fase 0 — Esqueleto funcional
+
+Objetivo: validar o caminho crítico de ponta a ponta, sem segurança nem persistência.
+
+1. `agentd` mínimo: conecta ao Relay e abre um PTY com `tmux`.
+2. Relay: liga um WebSocket do navegador ao PTY do `agentd`.
+3. UI mínima com xterm.js.
+4. Tudo num cluster local (kind ou k3d), sandbox como pod comum.
+
+Resultado: abrir o Claude Code num pod pelo navegador.
+
+### Fase 1 — MVP piloto
+
+O escopo descrito acima. Ordem sugerida:
+
+1. API e Session Service (máquina de estados, Postgres).
+2. `K8sSandboxProvider` com agent-sandbox e RuntimeClass de isolamento.
+3. PVCs, suspensão e retomada, push de branch WIP.
+4. SSO, RBAC mínimo, mTLS do `agentd`.
+5. Segmentação de rede e Egress Proxy.
+6. Conector GitLab/GitHub com token de curta duração e MR draft.
+7. Secrets via OpenBao; `CLAUDE.md` da empresa.
+8. UI completa do escopo, validada com impeccable.
+
+### Fase 2 — Automação
+
+- Webhooks, Trigger Engine, modo tarefa headless com credencial de API.
+- Platform MCP (`report_progress`, `ask_human`, `open_merge_request`).
+- Timeline estruturada e diff na UI.
+- Credential Injector no Egress Proxy.
+- Warm pools e pipeline de blueprints com scan e assinatura.
+- Temas instaláveis.
+
+### Fase 3 — Multi-client e Windows
+
+- Segundo adaptador de client (valida a abstração).
+- Contexto em camadas completo (empresa, time, repositório, tarefa).
+- `KubeVirtProvider` e blueprints Windows.
+- IDE no navegador e preview de portas.
+
+### Fase 4 — macOS e escala
+
+- `OrchardProvider` e blueprints macOS.
+- Túnel para IDE local.
+- Quotas, relatórios de custo, alta disponibilidade.
+- Avaliar licença global (se fizer sentido).
+
+## Spikes pendentes 🔬
+
+| Spike | Pergunta a responder | Antes da |
+|---|---|---|
+| Isolamento nos nós disponíveis | Os nós suportam Kata (virtualização)? Se não, gVisor serve para o piloto? | Fase 1 |
+| agent-sandbox | Maturidade do projeto; warm pool e PVC funcionam como esperado? | Fase 1 |
+| Claude Code headless e hooks | Flags, formato do stream JSON, hooks disponíveis na versão atual | Fase 2 |
+| Credential Injector | Injetar token git no proxy funciona com HTTPS e com os clients? | Fase 2 |
+| MCP pelo Relay | Latência e confiabilidade | Fase 2 |
+| KubeVirt + Windows | Tempo de boot, licenciamento, imagem | Fase 3 |
+| Tart/Orchard | Licença para uso comercial interno, operação | Fase 4 |
+| Licenças de LLM | Confirmação jurídica do modelo de credenciais | Fase 1 |

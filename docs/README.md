@@ -1,0 +1,39 @@
+# Documentação — Remote Agents
+
+Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de agentes de código existentes** (começando pelo Claude Code CLI) por uma interface web, sem que o desenvolvedor precise ter o ambiente de desenvolvimento na própria máquina.
+
+> Status: **rascunho de arquitetura** (2026-12-19). Nada foi implementado ainda. Itens marcados com 🔬 precisam de spike antes de virar decisão definitiva.
+
+## Arquitetura
+
+| Documento | Conteúdo |
+|---|---|
+| [01 — Visão geral](architecture/01-visao-geral.md) | Objetivos, requisitos, não-objetivos, contexto e glossário |
+| [02 — Componentes](architecture/02-componentes.md) | Zonas de rede, control plane, `agentd`, providers, dados |
+| [03 — Fluxos](architecture/03-fluxos.md) | Sessão interativa, webhook → MR, revisão, ciclo de vida |
+| [04 — Segurança](architecture/04-seguranca.md) | Modelo de ameaças, controles, credenciais e licenças |
+| [05 — Adaptadores e contexto](architecture/05-adaptadores-e-contexto.md) | Suporte a vários clients e injeção de contexto da plataforma |
+| [06 — Blueprints](architecture/06-blueprints.md) | Imagens base dos ambientes, build e warm pools |
+| [07 — Frontend e temas](architecture/07-frontend-e-temas.md) | Stack de UI, temas instaláveis, validação com impeccable |
+| [08 — Implantação](architecture/08-implantacao.md) | Clusters, rede, stack de infraestrutura, observabilidade |
+| [09 — Roadmap](architecture/09-roadmap.md) | Fases do MVP e spikes pendentes |
+
+## Desenvolvimento
+
+| Documento | Conteúdo |
+|---|---|
+| [Ambiente local](development/ambiente-local.md) | Ferramentas, perfil local (kind no Docker Desktop), GitLab de testes |
+
+## Decisões (ADRs)
+
+| ADR | Decisão | Status |
+|---|---|---|
+| [0001](adr/0001-construir-produto-sobre-primitivas.md) | Construir o produto sobre primitivas prontas, não sobre uma plataforma pronta | Proposto |
+| [0002](adr/0002-agentd-com-conexao-de-saida.md) | `agentd` na sandbox com conexão apenas de saída via Relay | Proposto |
+| [0003](adr/0003-isolamento-de-execucao.md) | Isolamento com Kata (Linux), KubeVirt (Windows) e Orchard (macOS) | Proposto |
+| [0004](adr/0004-credenciais-e-licencas.md) | Credenciais de curta duração e licença do próprio usuário | Proposto |
+| [0005](adr/0005-stack-go-e-react.md) | Go no backend e no `agentd`, React + TypeScript no frontend | Proposto |
+| [0006](adr/0006-frontend-shadcn-ui.md) | shadcn/ui (Base UI + Tailwind v4) e validação com impeccable | Aceito |
+| [0007](adr/0007-temas-como-dados.md) | Temas instaláveis em tempo de execução, apenas como dados | Aceito |
+
+Modelo de ADR: [adr/template.md](adr/template.md).

@@ -1,0 +1,103 @@
+# 03 — Fluxos
+
+## A) Sessão interativa
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev
+    participant UI as Web UI
+    participant BFF
+    participant SS as Session Service
+    participant PV as Provisioner
+    participant SBX as Sandbox (agentd)
+    participant RL as Relay
+    participant CC as Context Composer
+    participant CB as Credential Broker
+
+    Dev->>UI: Nova sessão (blueprint, repo, client)
+    UI->>BFF: POST /v1/sessions
+    BFF->>SS: cria sessão (requested)
+    SS->>PV: claim/criação de sandbox
+    PV-->>SBX: sobe a partir do warm pool ou do zero
+    SBX->>RL: conecta (mTLS, saída)
+    RL->>SS: sandbox pronta (ready)
+    SS->>CC: monta o contexto
+    CC-->>SBX: pacote de contexto
+    SS->>CB: token git de curta duração
+    CB-->>SBX: regra registrada no Credential Injector
+    SBX->>SBX: clone via egress proxy, inicia o client no tmux
+    UI->>RL: WebSocket do terminal
+    RL->>SBX: PTY (fluxo bidirecional)
+    Dev->>SBX: /login com a conta corporativa (fluxo OAuth do provedor)
+```
+
+O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-home` do usuário; a plataforma não a lê nem a armazena. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
+
+## B) Webhook → tarefa → MR
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant GL as GitLab
+    participant WI as Webhook Ingress
+    participant TE as Trigger Engine
+    participant SS as Session Service
+    participant SBX as Sandbox (agentd + client)
+    participant MCP as Platform MCP
+    actor Dev
+
+    GL->>WI: issue recebe a label "agent"
+    WI->>WI: verifica assinatura e remetente
+    WI->>TE: evento normalizado
+    TE->>SS: cria sessão em modo tarefa (regra casou)
+    SS->>SBX: provisiona, injeta contexto e credencial de API
+    SBX->>SBX: agente trabalha (headless)
+    SBX->>MCP: open_merge_request
+    MCP->>GL: cria MR como draft
+    GL-->>Dev: notificação
+    Dev->>GL: comenta "/agent ajuste X"
+    GL->>WI: webhook do comentário
+    WI->>TE: evento
+    TE->>SS: retoma a sessão com o comentário como prompt
+    Dev->>GL: aprova e faz o merge
+```
+
+Em modo tarefa não há humano para fazer login, então a sessão usa uma credencial de API (API key, Bedrock ou Vertex) da empresa ou do usuário, entregue pelo Credential Injector. O token do agente no GitLab **não** tem permissão de merge.
+
+## C) Revisão
+
+O dev revisa o trabalho por dois caminhos, que se complementam:
+
+1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. Comandos em comentário (`/agent ...`) retomam a sessão.
+2. **Na plataforma:** timeline da sessão (o que o agente fez e por quê), diff ao vivo, preview da aplicação rodando na sandbox e terminal para intervir.
+
+## D) Ciclo de vida da sessão
+
+```mermaid
+stateDiagram-v2
+    [*] --> requested
+    requested --> provisioning
+    provisioning --> booting
+    provisioning --> failed
+    booting --> ready
+    booting --> failed
+    ready --> running
+    running --> idle: sem atividade
+    idle --> running: atividade
+    idle --> suspended: timeout de ociosidade
+    suspended --> resuming: usuário ou webhook
+    resuming --> running
+    running --> terminating: encerrar
+    idle --> terminating: encerrar
+    suspended --> terminating: expiração
+    terminating --> terminated: push WIP + snapshot do PVC
+    failed --> [*]
+    terminated --> [*]
+```
+
+Regras:
+
+- **Suspensão** libera CPU e memória, mas mantém os PVCs. A retomada recria a sandbox e reanexa os volumes.
+- **Antes de suspender ou encerrar**, o `agentd` faz commit e push de um branch WIP (`agent/wip/<sessão>`).
+- Timeouts de ociosidade e de expiração são configuráveis por blueprint e por time.

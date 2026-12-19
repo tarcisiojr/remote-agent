@@ -1,0 +1,109 @@
+# 04 — Segurança
+
+A plataforma roda na rede interna e executa agentes que leem conteúdo não confiável (issues, READMEs, dependências) e executam comandos. O maior risco **não é um ataque de fora**: é o próprio agente, manipulado por prompt injection, vazar código ou credenciais, ou circular pela rede da empresa.
+
+## Ativos
+
+- Código-fonte da empresa.
+- Credenciais (git, APIs de LLM, secrets de projeto).
+- Rede corporativa e serviços internos.
+- Integridade dos branches protegidos e do que vai para produção.
+- Dados de auditoria.
+
+## Ameaças principais
+
+| # | Ameaça | Exemplo |
+|---|---|---|
+| T1 | Prompt injection leva à exfiltração | Issue manda o agente enviar `.env` para um site externo |
+| T2 | Movimento lateral | Agente acessa serviços internos a partir da sandbox |
+| T3 | Roubo de credenciais | Token de longa duração lido do ambiente e reutilizado |
+| T4 | Mudança não revisada em produção | Agente faz push ou merge em branch protegido |
+| T5 | Fuga da sandbox | Exploração de kernel a partir de um container comum |
+| T6 | Webhook forjado | Evento falso dispara tarefa com prompt malicioso |
+| T7 | Abuso de acesso | Usuário acessa sessão ou workspace de outro |
+| T8 | Supply chain | Dependência maliciosa executada durante o build |
+| T9 | Tema ou asset malicioso | CSS injection, SVG com script |
+
+## Controles
+
+### Isolamento (T2, T5)
+
+- Sandboxes num **cluster e VLAN dedicados**, sem rota para a rede corporativa.
+- **Isolamento de VM**: Kata Containers (Linux), KubeVirt (Windows), VMs completas (macOS). Nunca container comum compartilhando kernel com o host.
+- Um usuário por sandbox; sandboxes efêmeras, workspaces persistidos só em PVC.
+- NetworkPolicy default-deny (Cilium). Saídas permitidas: Relay e Egress Proxy.
+- Bloqueio de `169.254.169.254`.
+
+### Egress (T1, T8)
+
+- Todo tráfego externo passa pelo **Egress Proxy** com allowlist por blueprint (APIs de LLM, host git, mirror de pacotes).
+- Dependências vêm do mirror interno (Nexus/Artifactory), que pode aplicar política de pacotes.
+- Log de todas as conexões de saída, enviado ao SIEM.
+
+### Credenciais (T3)
+
+- **Tokens de curta duração e escopo mínimo**: token de instalação do GitHub App por repositório; token de projeto do GitLab com expiração.
+- **Credential Injector** no Egress Proxy: o proxy adiciona o token às requisições para hosts permitidos, então o segredo não entra na sandbox. 🔬 Validar com git sobre HTTPS e com cada client.
+- Secrets que precisam estar no ambiente (ex.: variáveis de teste) vêm do OpenBao com TTL e escopo, e são auditados.
+
+### Integridade do código (T4)
+
+- O token do agente **não tem permissão de merge** nem de push em branch protegido.
+- Todo trabalho do agente vira MR/PR draft; o merge exige aprovação humana.
+- Commits do agente identificados (autor/trailer próprio) para rastreabilidade.
+
+### Entradas externas (T6)
+
+- Webhooks com assinatura verificada (`X-Gitlab-Token`, `X-Hub-Signature-256`).
+- Regras de gatilho com **lista de quem pode disparar** (usuários, grupos, labels).
+- Conteúdo de issues e comentários tratado como não confiável: a tarefa roda com o mesmo isolamento e egress restrito.
+
+### Identidade e acesso (T7)
+
+- SSO corporativo (OIDC) com MFA/WebAuthn.
+- RBAC por organização, time e projeto. Permissões como `session:create`, `blueprint:manage`, `secret:manage`, `theme:manage`.
+- Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
+- `agentd` com mTLS e certificado de curta duração; token de bootstrap de uso único.
+- O Relay só liga uma conexão de UI a uma sandbox se o usuário tiver permissão naquela sessão.
+
+### Temas e assets (T9)
+
+Ver [07 — Frontend e temas](07-frontend-e-temas.md#segurança-dos-temas).
+
+### Auditoria
+
+- Log append-only de ações administrativas e de sessão.
+- Gravação das sessões interativas (formato tipo asciicast) no MinIO.
+- Registro de cada tool call do agente via hooks do client, quando suportado.
+- Exportação para o SIEM.
+
+## Credenciais e licenças
+
+A plataforma **não fornece licença de LLM** neste momento. Os termos da Anthropic (página *Legal and compliance* do Claude Code, consultada em 2026-12-19) permitem que uma plataforma hospede o Claude Code desde que:
+
+- o binário do Claude Code **não seja modificado**;
+- a plataforma **não pague, revenda ou intermedeie** o uso em nome dos usuários finais;
+- cada usuário autentique com a **própria** API key, assinatura ou provedor de nuvem;
+- a plataforma **não colete, armazene nem intermedeie** credenciais ou tokens de sessão do Claude.ai; o login acontece pelo fluxo da própria Anthropic.
+
+A empresa pode fornecer API keys ou credenciais de provedor para os **próprios funcionários**.
+
+Consequências no desenho:
+
+| Modo | Credencial | Onde fica |
+|---|---|---|
+| Interativo com assinatura | Login do usuário (`/login`), com **assento corporativo (Team/Enterprise) ou conta pessoal**, sem restrição | PVC `~/.agent-home` do usuário; a plataforma não lê |
+| Interativo ou tarefa com API | API key do usuário ou da empresa, Bedrock ou Vertex | OpenBao, entregue por proxy ou env |
+| Tarefa headless (webhook) | Somente API key ou provedor de nuvem | OpenBao |
+
+- **Não guardar** o `claude setup-token` dos usuários no cofre da plataforma.
+- **Contas pessoais são permitidas** (decisão de 2026-12-19). Risco aceito e registrado: com conta pessoal, o código sai por uma conta que a empresa não controla (retenção e termos são os do plano pessoal). A plataforma registra na auditoria qual modo de autenticação cada sessão usou, quando o client permitir identificar.
+- 🔬 Confirmar com o jurídico e com a Anthropic antes de uso em escala: a política mudou várias vezes em 2026.
+
+## Dados enviados ao LLM
+
+O código e o contexto das sessões vão para o provedor de LLM configurado. Definir com segurança e jurídico:
+
+- Provedor permitido (Anthropic direto, ou Bedrock/Vertex para residência de dados).
+- Política de retenção do provedor.
+- Repositórios que não podem ser usados com agentes.

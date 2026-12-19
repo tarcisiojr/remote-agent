@@ -1,0 +1,176 @@
+# 02 — Componentes
+
+## Zonas de rede
+
+A segurança começa na topologia. São quatro zonas, e cada uma só fala com a vizinha.
+
+```mermaid
+flowchart TB
+    subgraph ACESSO[Zona de acesso]
+        browser[Navegador]
+        ztna[ZTNA / Reverse proxy<br/>TLS + WAF]
+        sso[SSO + MFA]
+    end
+
+    subgraph CONTROLE[Zona de controle — cluster control]
+        ui[Web UI]
+        bff[BFF / API Gateway]
+        svc[Serviços de domínio]
+        relay[Relay Gateway]
+        data[(Postgres · NATS · MinIO · OpenBao)]
+    end
+
+    subgraph EXEC[Zona de execução — cluster exec, VLAN isolada]
+        sbx1[Sandbox Linux<br/>Kata]
+        sbx2[Sandbox Windows<br/>KubeVirt]
+        sbx3[Sandbox macOS<br/>Orchard]
+    end
+
+    subgraph EGRESS[Zona de egress]
+        proxy[Egress Proxy<br/>allowlist + Credential Injector]
+    end
+
+    ext[LLM APIs · GitLab/GitHub · Mirror de pacotes]
+
+    browser --> ztna --> bff
+    ztna -.-> sso
+    bff --> ui
+    bff --> svc --> data
+    bff <--> relay
+    sbx1 & sbx2 & sbx3 ==>|mTLS, saída| relay
+    sbx1 & sbx2 & sbx3 -->|todo tráfego externo| proxy --> ext
+```
+
+**Regras de rede**
+
+- A sandbox alcança **somente** o Relay e o Egress Proxy.
+- O control plane nunca abre conexão para dentro da sandbox. Quem conecta é o `agentd`, de dentro para fora.
+- A sandbox não alcança Postgres, OpenBao, a API administrativa nem a rede corporativa.
+- Endpoint de metadados de nuvem (`169.254.169.254`) bloqueado nas sandboxes.
+
+## Control plane
+
+| Componente | Responsabilidade |
+|---|---|
+| **Web UI** | Sessões, timeline do agente, terminal, diff, preview de portas, MRs, administração |
+| **BFF / API Gateway** | Valida OIDC e RBAC, expõe REST e WebSocket para a UI, rate limit |
+| **Session Service** | Máquina de estados da sessão, fila, quotas, suspensão por ociosidade |
+| **Provisioner** | Traduz "workspace do blueprint X" em chamadas ao `ComputeProvider` certo; mantém warm pools |
+| **Compute Providers** | `K8sSandboxProvider`, `KubeVirtProvider`, `OrchardProvider` (detalhes abaixo) |
+| **Blueprint Service** | Catálogo versionado de blueprints ([06 — Blueprints](06-blueprints.md)) |
+| **Image Builder** | BuildKit e Packer, com scan (Trivy) e assinatura (cosign); publica no Harbor |
+| **Adapter Registry** | Catálogo de adaptadores de client ([05 — Adaptadores](05-adaptadores-e-contexto.md)) |
+| **Context Composer** | Monta as camadas de contexto e gera os arquivos no formato de cada client |
+| **Platform MCP** | MCP server que o agente usa para falar com a plataforma |
+| **Secrets Service** | Escopos de secrets sobre o OpenBao; entrega por env, arquivo ou proxy |
+| **Credential Broker** | Emite tokens de curta duração para GitLab/GitHub |
+| **SCM Connectors** | GitHub App e integração GitLab: clone, branch, MR/PR, comentários, pipelines |
+| **Webhook Ingress** | Recebe webhooks, verifica assinatura, normaliza o evento |
+| **Trigger Engine** | Avalia regras (fonte, filtro, ação) e cria ou retoma sessões |
+| **Theme Service** | Instala, valida, versiona e serve temas ([07 — Frontend e temas](07-frontend-e-temas.md)) |
+| **Relay Gateway** | Termina o mTLS dos `agentd`; multiplexa PTY, eventos e chamadas MCP |
+| **Audit Service** | Registro imutável de ações, gravações de sessão, exportação para o SIEM |
+
+### Interface `ComputeProvider`
+
+Contrato que isola o resto da plataforma do tipo de infraestrutura. Esboço (Go):
+
+```go
+// ComputeProvider cria e controla sandboxes num tipo de infraestrutura.
+type ComputeProvider interface {
+    Name() string
+    Capabilities() ProviderCapabilities // SOs, suspensão, snapshot, warm pool
+
+    Create(ctx context.Context, spec SandboxSpec) (SandboxRef, error)
+    Suspend(ctx context.Context, ref SandboxRef) error
+    Resume(ctx context.Context, ref SandboxRef) error
+    Destroy(ctx context.Context, ref SandboxRef) error
+    Status(ctx context.Context, ref SandboxRef) (SandboxStatus, error)
+}
+```
+
+| Provider | Base | SO | Observações |
+|---|---|---|---|
+| `K8sSandboxProvider` | `kubernetes-sigs/agent-sandbox` (`Sandbox`, `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`) + RuntimeClass Kata | Linux | Primeiro provider. Warm pool nativo |
+| `KubeVirtProvider` | KubeVirt `VirtualMachine` | Windows (e Linux, se precisar de VM completa) | 🔬 Validar tempo de boot e licenciamento Windows |
+| `OrchardProvider` | Tart + Orchard em hosts Apple Silicon | macOS | 🔬 Licença Fair Source do Tart/Orchard e EULA da Apple |
+
+O nome do provider entra no blueprint, então trocar de infraestrutura não exige mudar o Session Service.
+
+## Dentro da sandbox: `agentd`
+
+Binário Go único (Linux, Windows, macOS). Responsabilidades:
+
+1. **Bootstrap:** registra-se com um token de uso único (injetado na criação) e recebe um certificado mTLS de curta duração.
+2. **Conexão:** abre e mantém uma conexão de saída com o Relay (WebSocket ou gRPC bidirecional), com reconexão automática.
+3. **Contexto:** recebe do Context Composer o pacote de contexto e o materializa no disco.
+4. **Execução:** inicia o client pelo adaptador:
+   - **interativo:** PTY dentro de `tmux` (a sessão sobrevive à desconexão do navegador);
+   - **tarefa:** headless, com saída estruturada (stream JSON).
+5. **Eventos:** normaliza a saída do client (mensagem, tool call, diff, custo, status) e publica no Relay.
+6. **Platform MCP:** expõe o MCP da plataforma ao client via stdio e encaminha as chamadas pelo Relay.
+7. **Saúde:** heartbeat, métrica de ociosidade, uso de recursos.
+8. **Encerramento seguro:** antes de suspender ou destruir, faz commit e push de um branch WIP.
+
+### Protocolo implementado (Fase 0)
+
+Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abertas pelo `agentd`:
+
+| Conexão | Mensagens |
+|---|---|
+| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `open_upload` (Relay → agentd) |
+| Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error` |
+
+API do Relay para a interface:
+
+| Método e rota | Função |
+|---|---|
+| `GET /v1/sandboxes` | Sandboxes conectadas com sessões, atividade e preview |
+| `POST /v1/sandboxes/{id}/sessions` | Cria sessão (`{"name"}` opcional) |
+| `DELETE /v1/sandboxes/{id}/sessions/{name}` | Encerra sessão |
+| `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
+| `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
+
+Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
+
+Cada sessão é uma sessão tmux num socket próprio do `agentd`; o terminal do navegador é um cliente tmux anexado. Fechar o navegador só desanexa: o agente continua trabalhando.
+
+Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas de preview da aplicação, expostas somente via Relay.
+
+## Armazenamento
+
+| Dado | Onde |
+|---|---|
+| Estado do domínio (usuários, sessões, blueprints, regras) | Postgres (CloudNativePG) |
+| Eventos em tempo real e roteamento do Relay | NATS JetStream |
+| Gravações de sessão, artefatos, assets de temas | MinIO (S3) |
+| Secrets | OpenBao |
+| Imagens | Harbor |
+| Código do usuário | PVC do workspace (`/workspace`) |
+| Home do client (credenciais do usuário, histórico) | PVC por usuário (`~/.agent-home`) |
+
+## Modelo de dados (núcleo)
+
+```mermaid
+erDiagram
+    ORGANIZATION ||--o{ TEAM : possui
+    TEAM ||--o{ PROJECT : possui
+    TEAM ||--o{ MEMBER : tem
+    PROJECT ||--o{ REPOSITORY : referencia
+    ORGANIZATION ||--o{ BLUEPRINT : define
+    BLUEPRINT ||--o{ BLUEPRINT_VERSION : versiona
+    ORGANIZATION ||--o{ AGENT_CLIENT : habilita
+    ORGANIZATION ||--o{ SECRET_REF : guarda
+    ORGANIZATION ||--o{ CONTEXT_LAYER : define
+    ORGANIZATION ||--o{ TRIGGER_RULE : define
+    ORGANIZATION ||--o{ THEME : instala
+    USER ||--o{ WORKSPACE : possui
+    BLUEPRINT_VERSION ||--o{ WORKSPACE : origina
+    WORKSPACE ||--o{ SESSION : executa
+    AGENT_CLIENT ||--o{ SESSION : usado_em
+    SESSION ||--o{ SESSION_EVENT : gera
+    SESSION ||--o{ RECORDING : grava
+    SESSION ||--o{ MERGE_REQUEST_LINK : produz
+```
+
+`SECRET_REF` guarda só o caminho no OpenBao, o escopo e o modo de entrega (`env`, `file` ou `proxy`), nunca o valor. `AUDIT_LOG` é append-only e fica fora do diagrama por ligar-se a todas as entidades.

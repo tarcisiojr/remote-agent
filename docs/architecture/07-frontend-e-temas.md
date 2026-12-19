@@ -1,0 +1,118 @@
+# 07 — Frontend e temas
+
+## Stack
+
+| Necessidade | Escolha |
+|---|---|
+| Base | React + TypeScript (strict), Vite |
+| Componentes | **shadcn/ui** sobre **Base UI** (primitiva padrão do shadcn desde jul/2026) + Tailwind CSS v4 |
+| Dados do servidor | TanStack Query |
+| Roteamento | TanStack Router |
+| Tabelas | TanStack Table (base do data table do shadcn) |
+| Terminal | xterm.js |
+| Diff e editor | Monaco (`DiffEditor`) |
+| Formulários | React Hook Form + Zod |
+| Gráficos | Componente Chart do shadcn (Recharts) |
+| Notificações e ícones | Sonner, lucide-react |
+
+Decisão registrada em [ADR 0006](../adr/0006-frontend-shadcn-ui.md).
+
+## Princípios de interface
+
+- **Desktop é o dispositivo principal**, mas a UI é responsiva e funciona em telas menores.
+- A tela da sessão combina **timeline do agente**, **terminal**, **diff** e **preview**. O terminal é recurso de primeira classe.
+- Estados de loading, erro e vazio em todas as telas.
+- Acessibilidade WCAG 2.1 AA.
+- **Nenhuma cor, fonte ou raio fixo no código.** Tudo vem dos tokens do tema (`bg-primary`, `text-muted-foreground`, `rounded-lg` ligado a `--radius`). Item obrigatório de revisão.
+
+## Validação com impeccable
+
+Toda tela ou componente novo passa pela skill **impeccable** (crítica de UX, hierarquia visual, acessibilidade, estados, responsividade, valores fixos fora do design system) antes de ser considerado pronto. Os achados são corrigidos e a tela é revalidada.
+
+O impeccable também entra na fase de desenho, para definir a direção visual e os tokens antes de codar as telas.
+
+## Telas principais
+
+| Tela | Conteúdo |
+|---|---|
+| Sessões | Lista com status, blueprint, client, repositório, custo; ações rápidas |
+| Sessão | Timeline, terminal, diff, preview, MRs ligados, botão de IDE no navegador |
+| Nova sessão | Blueprint, repositório, client, modo (interativo ou tarefa), prompt inicial |
+| Blueprints | Catálogo, versões, status do build |
+| Secrets | Escopos e referências (valores nunca são exibidos depois de salvos) |
+| Regras | Gatilhos de webhook e suas ações |
+| Administração | Usuários, times, clients habilitados, temas, auditoria |
+
+## Temas instaláveis
+
+> **Tema é dado, não código.** Instalado em tempo de execução pela administração, sem rebuild nem deploy, e sem JS ou CSS livre. Decisão em [ADR 0007](../adr/0007-temas-como-dados.md).
+
+### Formato do pacote
+
+O pacote é um `.zip` (manifesto + assets) ou só o manifesto JSON. O manifesto segue o formato `registry:theme` do shadcn, para que temas feitos em ferramentas compatíveis possam ser importados direto. A extensão `x-platform` cobre o que o shadcn não cobre.
+
+```json
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "acme-corp",
+  "type": "registry:theme",
+  "title": "ACME Corp",
+  "version": "1.2.0",
+  "cssVars": {
+    "theme": { "font-sans": "AcmeSans, sans-serif", "radius": "0.5rem" },
+    "light": { "background": "oklch(1 0 0)", "primary": "oklch(0.55 0.22 262)" },
+    "dark":  { "background": "oklch(0.15 0 0)", "primary": "oklch(0.70 0.16 254)" }
+  },
+  "x-platform": {
+    "brand": {
+      "productName": "ACME Agents",
+      "logo": "assets/logo.png",
+      "logoDark": "assets/logo-dark.png",
+      "favicon": "assets/favicon.png"
+    },
+    "fonts": [
+      { "family": "AcmeSans", "file": "assets/acme-sans.woff2", "weight": "400 700" }
+    ],
+    "terminal": {
+      "light": { "background": "#ffffff", "foreground": "#1a1a1a" },
+      "dark":  { "background": "#0f0f10", "foreground": "#e5e5e5" }
+    },
+    "diff": { "added": "oklch(0.72 0.15 150)", "removed": "oklch(0.65 0.2 25)" }
+  }
+}
+```
+
+### Funcionamento
+
+```mermaid
+flowchart LR
+    admin[Admin envia pacote] --> ts[Theme Service]
+    ts --> val{Validação}
+    val -->|reprovado| err[Erro detalhado]
+    val -->|aprovado| store[(Postgres + MinIO)]
+    store --> prev[Prévia só na sessão do admin]
+    prev --> act[Ativação<br/>org ou time]
+    act --> css[GET /v1/themes/active.css<br/>cache + ETag]
+    css --> app[Web UI]
+```
+
+- O backend gera o CSS final a partir dos tokens: `:root { ... }`, `.dark { ... }` e `@font-face { ... }`.
+- O frontend carrega o `active.css` antes de renderizar, para a tela não piscar com o tema padrão.
+- **Escopo:** tema padrão da organização, com opção de sobrescrever por time. O usuário escolhe só o modo (claro, escuro ou do sistema).
+- **Ciclo de vida:** instalar → pré-visualizar → ativar → voltar à versão anterior com um clique.
+- O tema padrão da plataforma não pode ser removido e serve de fallback.
+
+### Segurança dos temas
+
+| Risco | Controle |
+|---|---|
+| CSS injection (vazamento via `url()`, overlay de phishing) | Só nomes de tokens conhecidos; valores validados por tipo (cor oklch/hex/rgb, tamanho, nome de fonte). Nenhum CSS livre |
+| JS embutido | Pacote sem scripts. SVG rejeitado (aceitar PNG/WebP) ou sanitizado |
+| Assets externos | Fontes e imagens dentro do pacote, servidas pela plataforma. CSP bloqueia origens externas |
+| Arquivos abusivos | Limite de tamanho, checagem de MIME, proteção contra zip bomb |
+| Quem instala | Permissão `theme:manage`; instalação e ativação auditadas |
+
+### Validação de qualidade do tema
+
+- **Contraste WCAG AA automático** na instalação, nos modos claro e escuro, para os pares de tokens (`primary` × `primary-foreground`, `background` × `foreground`, `muted` × `muted-foreground`, etc.). Abaixo do mínimo, o tema não é ativado ou é ativado com alerta, conforme política.
+- A tela de temas e a prévia passam pelo impeccable, e as telas principais são revalidadas com o tema da empresa aplicado.
