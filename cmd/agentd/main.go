@@ -18,6 +18,7 @@
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
 //	AGENTD_GIT_HOST         host que recebe o helper de credencial
 //	AGENTD_GIT_TOKEN_ENV    variável com o token desse host (padrão: GITLAB_TOKEN)
+//	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 package main
 
 import (
@@ -103,7 +104,9 @@ func run(log *slog.Logger) error {
 	}
 
 	runErr := agent.Run(ctx)
-	saveWIP(log, workdir, sandboxID)
+	if os.Getenv("AGENTD_SAVE_WIP") == "true" {
+		saveWIP(log, workdir, sandboxID)
+	}
 	return runErr
 }
 

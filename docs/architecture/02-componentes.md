@@ -111,7 +111,7 @@ Binário Go único (Linux, Windows, macOS). Responsabilidades:
 5. **Eventos:** normaliza a saída do client (mensagem, tool call, diff, custo, status) e publica no Relay.
 6. **Platform MCP:** expõe o MCP da plataforma ao client via stdio e encaminha as chamadas pelo Relay.
 7. **Saúde:** heartbeat, métrica de ociosidade, uso de recursos.
-8. **Encerramento seguro:** antes de suspender ou destruir, faz commit e push de um branch WIP.
+8. **Encerramento seguro:** antes de suspender ou destruir, envia o trabalho não commitado a um branch WIP, se a pessoa ativou isso ao criar a sandbox.
 
 ### Protocolo implementado (Fase 0)
 

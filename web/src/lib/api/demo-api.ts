@@ -28,6 +28,7 @@ interface DemoSandbox {
   blueprint: string
   repoUrl: string
   branch: string
+  saveWip?: boolean
   state: SandboxState
   sessions: DemoSession[]
 }
@@ -100,6 +101,7 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     blueprint: sbx.blueprint,
     repoUrl: sbx.repoUrl,
     branch: sbx.branch,
+    saveWip: sbx.saveWip,
     state: sbx.state,
     connected: running,
     ownerName: "Dev Demonstração",
@@ -369,6 +371,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         blueprint: req.blueprint,
         repoUrl: req.repoUrl ?? "",
         branch: req.branch ?? "",
+        saveWip: req.saveWip,
         state: "provisioning",
         sessions: [],
       })

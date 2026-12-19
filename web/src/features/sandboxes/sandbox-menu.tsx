@@ -100,9 +100,11 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
           <AlertDialogHeader>
             <AlertDialogTitle>Apagar {sandbox.id}?</AlertDialogTitle>
             <AlertDialogDescription>
-              As sessões e o workspace desta sandbox serão apagados. Antes de parar, o agentd envia as mudanças não
-              commitadas para um branch WIP no repositório. Seu login no Claude Code continua valendo nas outras
-              sandboxes.
+              As sessões e o workspace desta sandbox serão apagados.{" "}
+              {sandbox.saveWip
+                ? "As mudanças não commitadas são enviadas antes a um branch do repositório."
+                : "Commits e mudanças que você não enviou ao repositório (git push) serão perdidos."}{" "}
+              Seu login no Claude Code continua valendo nas outras sandboxes.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

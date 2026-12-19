@@ -91,7 +91,7 @@ stateDiagram-v2
     running --> terminating: encerrar
     idle --> terminating: encerrar
     suspended --> terminating: expiração
-    terminating --> terminated: push WIP + snapshot do PVC
+    terminating --> terminated: push WIP (se ativado) + snapshot do PVC
     failed --> [*]
     terminated --> [*]
 ```
@@ -99,5 +99,5 @@ stateDiagram-v2
 Regras:
 
 - **Suspensão** libera CPU e memória, mas mantém os PVCs. A retomada recria a sandbox e reanexa os volumes.
-- **Antes de suspender ou encerrar**, o `agentd` faz commit e push de um branch WIP (`agent/wip/<sessão>`).
+- **Antes de suspender ou encerrar**, o `agentd` pode enviar o trabalho não commitado a um branch `agent/wip/<sandbox>`. Fica desligado por padrão, porque publicaria arquivos inacabados em repositórios públicos; a pessoa ativa ao criar a sandbox.
 - Timeouts de ociosidade e de expiração são configuráveis por blueprint e por time.

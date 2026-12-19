@@ -26,6 +26,8 @@ export interface SandboxView {
   blueprint?: string
   repoUrl?: string
   branch?: string
+  /** Envia o trabalho não commitado ao repositório ao parar. */
+  saveWip: boolean
   lastError?: string
   sessions: SessionView[]
 }
@@ -50,6 +52,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       blueprint: sbx.blueprint,
       repoUrl: sbx.repoUrl,
       branch: sbx.branch,
+      saveWip: sbx.saveWip ?? false,
       lastError: sbx.lastError,
       sessions: (sbx.sessions ?? [])
         .map((s) => {

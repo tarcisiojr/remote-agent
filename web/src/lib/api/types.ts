@@ -25,6 +25,8 @@ export interface SandboxInfo {
   blueprint?: string
   repoUrl?: string
   branch?: string
+  /** Ao parar, envia o trabalho não commitado a um branch do repositório. */
+  saveWip?: boolean
   connected?: boolean
   ownerName?: string
   lastError?: string
@@ -104,6 +106,7 @@ export interface CreateSandboxRequest {
   blueprint: string
   repoUrl?: string
   branch?: string
+  saveWip?: boolean
 }
 
 /** Conexão do usuário com o GitLab ou o GitHub (o token nunca volta para a interface). */

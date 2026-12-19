@@ -84,6 +84,7 @@ type CreateSandboxRequest struct {
 	Blueprint string `json:"blueprint"`
 	RepoURL   string `json:"repoUrl"`
 	Branch    string `json:"branch"`
+	SaveWIP   bool   `json:"saveWip"`
 }
 
 // Service orquestra o ciclo de vida das sandboxes.
@@ -230,7 +231,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	sb := Sandbox{ID: id, OwnerID: user.ID, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb); err != nil {
 		return Sandbox{}, err
 	}
@@ -307,7 +308,12 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		}
 	}
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
+	saveWIP := ""
+	if sb.SaveWIP {
+		saveWIP = "true"
+	}
 	for k, v := range map[string]string{
+		"AGENTD_SAVE_WIP":     saveWIP,
 		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
 		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
 		"AGENTD_TOKEN":        token,
@@ -565,7 +571,8 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	return sb, nil
 }
 
-// Suspend para a sandbox, mantendo os volumes. O agentd salva o WIP ao receber o sinal.
+// Suspend para a sandbox, mantendo os volumes. O agentd salva o WIP ao receber o sinal, se a
+// sandbox foi criada com SaveWIP.
 func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, error) {
 	return s.suspend(ctx, user, id, "sandbox.suspend")
 }

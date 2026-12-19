@@ -242,6 +242,31 @@ func TestSandboxSoRecebeACredencialDoHostDoRepositorio(t *testing.T) {
 	}
 }
 
+func TestWIPSoVaiAoRepositorioComAceite(t *testing.T) {
+	for name, c := range map[string]struct {
+		req  cp.CreateSandboxRequest
+		want string
+	}{
+		"padrão":          {cp.CreateSandboxRequest{RepoURL: "https://github.com/a/b"}, ""},
+		"com aceite":      {cp.CreateSandboxRequest{RepoURL: "https://github.com/a/b", SaveWIP: true}, "true"},
+		"sem repositório": {cp.CreateSandboxRequest{SaveWIP: true}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A variável da plataforma não pode ser imitada pelas do usuário.
+			e := setup(t, nil, fakeSecrets{env: map[string]string{"AGENTD_SAVE_WIP": "true"}})
+			c.req.Blueprint = "linux-claude"
+			sb, err := e.svc.CreateSandbox(context.Background(), e.ana, c.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitState(t, e, sb.ID, cp.StateRunning)
+			if got := e.prov.specs[0].Env["AGENTD_SAVE_WIP"]; got != c.want {
+				t.Errorf("AGENTD_SAVE_WIP = %q, esperado %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestCriarSandboxValidaEntrada(t *testing.T) {
 	e := setup(t, nil, nil)
 	ctx := context.Background()

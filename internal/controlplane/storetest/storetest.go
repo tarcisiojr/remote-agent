@@ -133,6 +133,16 @@ func testSandboxes(t *testing.T, s cp.Store) {
 	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-0", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateProvisioning}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("id repetido: %v", err)
 	}
+	wip := cp.Sandbox{ID: "sbx-wip", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://x/a/b", SaveWIP: true, State: cp.StateProvisioning}
+	if err := s.CreateSandbox(ctx, wip); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetSandbox(ctx, wip.ID); err != nil || !got.SaveWIP {
+		t.Fatalf("SaveWIP não foi guardado: %+v %v", got, err)
+	}
+	if err := s.DeleteSandbox(ctx, wip.ID); err != nil {
+		t.Fatal(err)
+	}
 	mine, _ := s.ListSandboxes(ctx, ana.ID)
 	all, _ := s.ListSandboxes(ctx, "")
 	if len(mine) != 2 || len(all) != 3 {

@@ -111,11 +111,14 @@ type BlueprintProposal struct {
 
 // Sandbox é um ambiente de execução de um usuário.
 type Sandbox struct {
-	ID          string       `json:"id"`
-	OwnerID     string       `json:"ownerId"`
-	Blueprint   string       `json:"blueprint"`
-	RepoURL     string       `json:"repoUrl,omitempty"`
-	Branch      string       `json:"branch,omitempty"`
+	ID        string `json:"id"`
+	OwnerID   string `json:"ownerId"`
+	Blueprint string `json:"blueprint"`
+	RepoURL   string `json:"repoUrl,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	// SaveWIP envia o trabalho não commitado a um branch do repositório quando
+	// a sandbox para. Desligado por padrão: o repositório pode ser público.
+	SaveWIP     bool         `json:"saveWip,omitempty"`
 	State       SandboxState `json:"state"`
 	ProviderRef string       `json:"-"`
 	LastError   string       `json:"lastError,omitempty"`

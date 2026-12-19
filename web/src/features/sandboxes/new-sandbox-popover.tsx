@@ -4,7 +4,8 @@ import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -38,6 +39,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [repoUrl, setRepoUrl] = useState("")
   const [repoTouched, setRepoTouched] = useState(false)
   const [branch, setBranch] = useState("")
+  const [saveWip, setSaveWip] = useState(false)
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -50,6 +52,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         blueprint: chosen ?? "",
         repoUrl: repoUrl.trim() || undefined,
         branch: branch.trim() || undefined,
+        saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
       }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
@@ -58,6 +61,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       setRepoUrl("")
       setRepoTouched(false)
       setBranch("")
+      setSaveWip(false)
       onCreated?.(sbx.id)
     },
     onError: (err) => toast.error("Não foi possível criar a sandbox", { description: err.message }),
@@ -136,6 +140,22 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 onChange={(e) => setBranch(e.target.value)}
               />
             </Field>
+            {repoUrl.trim() !== "" && (
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="new-sandbox-wip"
+                  checked={saveWip}
+                  onCheckedChange={setSaveWip}
+                  aria-describedby="new-sandbox-wip-help"
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor="new-sandbox-wip">Enviar trabalho não commitado ao parar</FieldLabel>
+                  <FieldDescription id="new-sandbox-wip-help">
+                    Vai para um branch do repositório, inclusive arquivos novos. Evite em repositórios públicos.
+                  </FieldDescription>
+                </FieldContent>
+              </Field>
+            )}
             <Button
               type="submit"
               size="sm"
