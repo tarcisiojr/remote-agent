@@ -43,6 +43,10 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 - O control plane cria as sessões com o agente definido no blueprint; o navegador não escolhe o comando (pedidos com `command` são recusados). Todo blueprint precisa declarar o agente (`sessionInit`).
 - O agente continua executando comandos na sandbox (é o trabalho dele), sob as permissões do modo configurado, e a sandbox continua isolada e com egress restrito.
 
+**O que isso não cobre.** O agente executa comandos, e o Claude Code deixa o usuário fazer o mesmo com o prefixo `!`. Na versão 2.1.352 não há configuração para desligar o `!`, e testamos que um hook gerenciado de `UserPromptSubmit` não o intercepta. Filtrar as teclas no Relay seria fácil de burlar, então não fazemos isso. O controle real são os limites da sandbox, iguais para o usuário e para o agente: sem root, sem rota para a rede interna e com saída só pela allowlist.
+
+**Políticas da empresa para o Claude Code.** `/etc/claude-code` pertence ao root. Um `managed-settings.json` colocado ali pela imagem do blueprint não pode ser criado, trocado ou apagado de dentro da sandbox. O `CLAUDE.md` da mesma pasta é gravado pelo `agentd` e pode ser editado pelo usuário: use-o para orientar, não para impor.
+
 ### Egress (T1, T8)
 
 - Todo tráfego externo passa pelo **Egress Proxy** com allowlist por blueprint (APIs de LLM, host git, mirror de pacotes).

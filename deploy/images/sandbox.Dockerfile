@@ -16,7 +16,10 @@ RUN apt-get update \
  && locale-gen \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --shell /bin/bash dev \
- && mkdir -p /etc/claude-code && chown dev:dev /etc/claude-code
+ && mkdir -p /etc/claude-code \
+ && install -o dev -g dev -m 0644 /dev/null /etc/claude-code/CLAUDE.md
+# A pasta é do root: o agentd (usuário dev) só escreve o CLAUDE.md, e ninguém na
+# sandbox consegue criar ou apagar um managed-settings.json posto pela empresa.
 
 # glab: o agente abre merge requests com ele (usa GITLAB_TOKEN e GITLAB_HOST da sandbox).
 ARG GLAB_VERSION=1.124.0
