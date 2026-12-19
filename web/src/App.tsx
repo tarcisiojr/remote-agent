@@ -46,6 +46,7 @@ export function App() {
   const selectedKey = selection ? sessionKey(selection.sandboxId, selection.name) : null
   const order = navigationOrder(sandboxes)
   const selected = order.find((s) => s.key === selectedKey) ?? null
+  const selectedRepo = selected ? sandboxRepo(sandboxes, selected.sandboxId) : undefined
   const focused = mode === "focus" && selection !== null
 
   // Enquanto a sessão está em foco, a saída dela conta como vista.
@@ -133,7 +134,7 @@ export function App() {
             {focused && selected && (
               <>
                 <AttachButton onAttach={() => focusRef.current?.attach()} />
-                {sandboxRepo(sandboxes, selected.sandboxId) && <MergeRequestPopover sandboxId={selected.sandboxId} />}
+                {selectedRepo && <MergeRequestPopover sandboxId={selected.sandboxId} repoUrl={selectedRepo} />}
                 <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
               </>
             )}
@@ -187,7 +188,7 @@ export function App() {
   )
 }
 
-/** Repositório da sandbox, se houver (o MR só faz sentido com repositório). */
+/** Repositório da sandbox, se houver (o MR ou PR só faz sentido com repositório). */
 function sandboxRepo(sandboxes: { id: string; repoUrl?: string }[], id: string): string | undefined {
   return sandboxes.find((s) => s.id === id)?.repoUrl || undefined
 }

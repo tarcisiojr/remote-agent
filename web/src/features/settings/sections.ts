@@ -1,4 +1,4 @@
-export type SettingsSectionId = "gitlab" | "secrets" | "blueprints" | "automation" | "theme" | "audit"
+export type SettingsSectionId = "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "theme" | "audit"
 
 export interface SettingsGroup {
   label: string
@@ -9,6 +9,7 @@ const PERSONAL: SettingsGroup = {
   label: "Sua conta",
   items: [
     { id: "gitlab", label: "GitLab" },
+    { id: "github", label: "GitHub" },
     { id: "secrets", label: "Variáveis de ambiente" },
   ],
 }

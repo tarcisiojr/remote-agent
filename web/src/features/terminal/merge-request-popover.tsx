@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { GitPullRequestIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -10,12 +10,23 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
+import { repoProvider, SCM } from "@/lib/scm"
 
 /**
- * Abre um merge request (sempre draft) a partir do branch que o agente enviou.
- * Usa o token do GitLab do próprio usuário.
+ * Abre um merge request ou pull request (sempre draft) a partir do branch que o
+ * agente enviou. Usa o token do próprio usuário no servidor do repositório.
  */
-export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: string; defaultTarget?: string }) {
+export function MergeRequestPopover({
+  sandboxId,
+  repoUrl,
+  defaultTarget,
+}: {
+  sandboxId: string
+  repoUrl: string
+  defaultTarget?: string
+}) {
+  const github = useQuery({ queryKey: ["github"], queryFn: () => api.getGitHub() })
+  const terms = SCM[repoProvider(repoUrl, github.data?.baseUrl)]
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState("")
   const [target, setTarget] = useState(defaultTarget || "main")
@@ -24,14 +35,19 @@ export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: s
 
   const create = useMutation({
     mutationFn: () =>
-      api.createMergeRequest(sandboxId, { sourceBranch: source.trim(), targetBranch: target.trim(), title: title.trim(), description }),
+      api.createMergeRequest(sandboxId, {
+        sourceBranch: source.trim(),
+        targetBranch: target.trim(),
+        title: title.trim(),
+        description,
+      }),
     onSuccess: (mr) => {
       setOpen(false)
-      toast.success(`MR !${mr.iid} aberto como draft`, {
+      toast.success(`${terms.short} ${terms.mark}${mr.iid} aberto como draft`, {
         action: { label: "Abrir", onClick: () => window.open(mr.webUrl, "_blank", "noopener") },
       })
     },
-    onError: (err) => toast.error("Não foi possível abrir o MR", { description: err.message }),
+    onError: (err) => toast.error(`Não foi possível abrir o ${terms.short}`, { description: err.message }),
   })
   const ready = source.trim() && target.trim() && title.trim()
 
@@ -41,7 +57,7 @@ export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: s
         render={
           <Button variant="ghost" size="sm" className="pointer-coarse:h-11">
             <GitPullRequestIcon data-icon="inline-start" />
-            Abrir MR
+            Abrir {terms.short}
           </Button>
         }
       />
@@ -56,11 +72,22 @@ export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: s
             <div className="grid grid-cols-2 gap-3">
               <Field>
                 <FieldLabel htmlFor="mr-source">Branch de origem</FieldLabel>
-                <Input id="mr-source" className="font-mono" placeholder="feature/…" value={source} onChange={(e) => setSource(e.target.value)} />
+                <Input
+                  id="mr-source"
+                  className="font-mono"
+                  placeholder="feature/…"
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="mr-target">Destino</FieldLabel>
-                <Input id="mr-target" className="font-mono" value={target} onChange={(e) => setTarget(e.target.value)} />
+                <Input
+                  id="mr-target"
+                  className="font-mono"
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                />
               </Field>
             </div>
             <Field>
@@ -69,12 +96,19 @@ export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: s
             </Field>
             <Field>
               <FieldLabel htmlFor="mr-description">Descrição</FieldLabel>
-              <Textarea id="mr-description" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
-              <FieldDescription>O branch precisa ter sido enviado (git push). O MR abre como draft.</FieldDescription>
+              <Textarea
+                id="mr-description"
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+              <FieldDescription>
+                O branch precisa ter sido enviado (git push). O {terms.short} abre como draft.
+              </FieldDescription>
             </Field>
             <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
-              Abrir merge request
+              Abrir {terms.request}
             </Button>
           </FieldGroup>
         </form>

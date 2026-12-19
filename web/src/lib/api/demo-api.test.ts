@@ -126,6 +126,12 @@ describe("configurações na demonstração", () => {
     await api.disconnectGitLab()
     await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
 
+    await expect(api.connectGitHub("https://github.com", "ruim")).rejects.toMatchObject({ status: 400 })
+    await api.connectGitHub("https://git.empresa.com", "github_pat_x")
+    await expect(api.getGitHub()).resolves.toMatchObject({ configured: true, baseUrl: "https://git.empresa.com" })
+    await api.disconnectGitHub()
+    await expect(api.getGitHub()).resolves.toMatchObject({ configured: false, baseUrl: "https://github.com" })
+
     await expect(api.putSecret("minusculo", "x")).rejects.toMatchObject({ status: 400 })
     await api.putSecret("API_KEY", "x")
     await expect(api.listSecrets()).resolves.toEqual(["API_KEY", "NPM_TOKEN"])
@@ -143,6 +149,9 @@ describe("configurações na demonstração", () => {
     expect((await api.listTasks()).length).toBeGreaterThan(0)
     await expect(
       api.createMergeRequest("sbx-api", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
-    ).resolves.toMatchObject({ iid: 42 })
+    ).resolves.toEqual({ iid: 42, webUrl: "https://gitlab.com/empresa/api/-/merge_requests/42" })
+    await expect(
+      api.createMergeRequest("sbx-web", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
+    ).resolves.toEqual({ iid: 42, webUrl: "https://github.com/empresa/web/pull/42" })
   })
 })

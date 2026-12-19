@@ -106,8 +106,8 @@ export interface CreateSandboxRequest {
   branch?: string
 }
 
-/** Conexão do usuário com o GitLab (o token nunca volta para a interface). */
-export interface GitLabStatus {
+/** Conexão do usuário com o GitLab ou o GitHub (o token nunca volta para a interface). */
+export interface ScmStatus {
   configured: boolean
   baseUrl: string
   username: string
@@ -171,7 +171,7 @@ export interface AuditEntry {
   detail?: string
 }
 
-/** Pedido de merge request a partir de uma sandbox. */
+/** Pedido de merge request (ou pull request, no GitHub) a partir de uma sandbox. */
 export interface MergeRequestRequest {
   sourceBranch: string
   targetBranch: string
@@ -211,9 +211,12 @@ export interface PlatformApi {
   createSession(sandboxId: string, name?: string): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
-  getGitLab(): Promise<GitLabStatus>
-  connectGitLab(baseUrl: string, token: string): Promise<GitLabStatus>
+  getGitLab(): Promise<ScmStatus>
+  connectGitLab(baseUrl: string, token: string): Promise<ScmStatus>
   disconnectGitLab(): Promise<void>
+  getGitHub(): Promise<ScmStatus>
+  connectGitHub(baseUrl: string, token: string): Promise<ScmStatus>
+  disconnectGitHub(): Promise<void>
   listSecrets(): Promise<string[]>
   putSecret(name: string, value: string): Promise<void>
   deleteSecret(name: string): Promise<void>

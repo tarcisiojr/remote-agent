@@ -46,7 +46,11 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
 
   const create = useMutation({
     mutationFn: () =>
-      api.createSandbox({ blueprint: chosen ?? "", repoUrl: repoUrl.trim() || undefined, branch: branch.trim() || undefined }),
+      api.createSandbox({
+        blueprint: chosen ?? "",
+        repoUrl: repoUrl.trim() || undefined,
+        branch: branch.trim() || undefined,
+      }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
       toast.success(`Criando ${sbx.id}`, { description: "A sandbox aparece na lista assim que estiver pronta." })
@@ -98,7 +102,9 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              {blueprints.isError && <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>}
+              {blueprints.isError && (
+                <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>
+              )}
               {description && <FieldDescription>{description}</FieldDescription>}
             </Field>
             <Field data-invalid={shownRepoError ? true : undefined}>
@@ -115,7 +121,9 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               {shownRepoError ? (
                 <FieldError>{shownRepoError}</FieldError>
               ) : (
-                <FieldDescription>Opcional. É clonado em ~/workspace com o seu token do GitLab.</FieldDescription>
+                <FieldDescription>
+                  Opcional. É clonado em ~/workspace com a sua conta do GitLab ou do GitHub.
+                </FieldDescription>
               )}
             </Field>
             <Field>
@@ -128,7 +136,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 onChange={(e) => setBranch(e.target.value)}
               />
             </Field>
-            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!chosen || !!repoError || create.isPending}>
+            <Button
+              type="submit"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={!chosen || !!repoError || create.isPending}
+            >
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox
             </Button>

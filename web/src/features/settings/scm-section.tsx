@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2Icon, UnplugIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -9,39 +9,80 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
+import type { ScmStatus } from "@/lib/api/types"
+import { SCM, type ScmProvider } from "@/lib/scm"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
-/** Conexão da conta do usuário com o GitLab (clone, MRs e automação). */
-export function GitLabSection() {
+interface Connection {
+  description: string
+  tokenPlaceholder: string
+  tokenHelp: ReactNode
+  get: () => Promise<ScmStatus>
+  connect: (baseUrl: string, token: string) => Promise<ScmStatus>
+  disconnect: () => Promise<void>
+}
+
+const CONNECTIONS: Record<ScmProvider, Connection> = {
+  gitlab: {
+    description:
+      "Usado para clonar repositórios nas suas sandboxes, abrir merge requests e responder comentários. O token fica no cofre e não é mostrado de novo.",
+    tokenPlaceholder: "glpat-…",
+    tokenHelp: (
+      <>
+        Crie em GitLab → Preferências → Tokens de acesso, com o escopo <code className="font-mono">api</code>.
+      </>
+    ),
+    get: () => api.getGitLab(),
+    connect: (baseUrl, token) => api.connectGitLab(baseUrl, token),
+    disconnect: () => api.disconnectGitLab(),
+  },
+  github: {
+    description:
+      "Usado para clonar repositórios nas suas sandboxes, enviar branches e abrir pull requests. O token fica no cofre e não é mostrado de novo.",
+    tokenPlaceholder: "github_pat_…",
+    tokenHelp: (
+      <>
+        Crie em GitHub → Settings → Developer settings → Fine-grained tokens, com acesso aos repositórios que vai usar e
+        as permissões <code className="font-mono">Contents</code> e <code className="font-mono">Pull requests</code> de
+        leitura e escrita.
+      </>
+    ),
+    get: () => api.getGitHub(),
+    connect: (baseUrl, token) => api.connectGitHub(baseUrl, token),
+    disconnect: () => api.disconnectGitHub(),
+  },
+}
+
+/** Conexão da conta do usuário com o GitLab ou o GitHub. */
+export function ScmSection({ provider }: { provider: ScmProvider }) {
+  const { name } = SCM[provider]
+  const connection = CONNECTIONS[provider]
   const queryClient = useQueryClient()
   const status = useQuery({
-    queryKey: ["gitlab"],
-    queryFn: () => api.getGitLab(),
+    queryKey: [provider],
+    queryFn: connection.get,
   })
   const [baseUrl, setBaseUrl] = useState("")
   const [token, setToken] = useState("")
 
   const connect = useMutation({
-    mutationFn: () => api.connectGitLab(baseUrl.trim() || status.data?.baseUrl || "", token.trim()),
+    mutationFn: () => connection.connect(baseUrl.trim() || status.data?.baseUrl || "", token.trim()),
     onSuccess: async (s) => {
       setToken("")
-      await queryClient.invalidateQueries({ queryKey: ["gitlab"] })
+      await queryClient.invalidateQueries({ queryKey: [provider] })
       toast.success(`Conectado como @${s.username}`)
     },
     onError: (err) => toast.error("Não foi possível conectar", { description: err.message }),
   })
   const disconnect = useMutation({
-    mutationFn: () => api.disconnectGitLab(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gitlab"] }),
+    mutationFn: connection.disconnect,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [provider] }),
     onError: (err) => toast.error("Não foi possível desconectar", { description: err.message }),
   })
 
   return (
-    <SettingsSection
-      title="GitLab"
-      description="Usado para clonar repositórios nas suas sandboxes, abrir merge requests e responder comentários. O token fica no cofre e não é mostrado de novo."
-    >
+    <SettingsSection title={name} description={connection.description}>
       {status.isPending && <Skeleton className="h-8 w-64" />}
       {status.isError && <LoadError what="a conexão" error={status.error} onRetry={() => void status.refetch()} />}
       {status.data?.configured ? (
@@ -73,9 +114,9 @@ export function GitLabSection() {
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="gitlab-url">Endereço do GitLab</FieldLabel>
+                <FieldLabel htmlFor={`${provider}-url`}>Endereço do {name}</FieldLabel>
                 <Input
-                  id="gitlab-url"
+                  id={`${provider}-url`}
                   className="font-mono"
                   placeholder={status.data.baseUrl}
                   value={baseUrl}
@@ -83,21 +124,24 @@ export function GitLabSection() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="gitlab-token">Token de acesso pessoal</FieldLabel>
+                <FieldLabel htmlFor={`${provider}-token`}>Token de acesso pessoal</FieldLabel>
                 <Input
-                  id="gitlab-token"
+                  id={`${provider}-token`}
                   type="password"
                   autoComplete="off"
                   className="font-mono"
-                  placeholder="glpat-…"
+                  placeholder={connection.tokenPlaceholder}
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
                 />
-                <FieldDescription>
-                  Crie em GitLab → Preferências → Tokens de acesso, com o escopo <code className="font-mono">api</code>.
-                </FieldDescription>
+                <FieldDescription>{connection.tokenHelp}</FieldDescription>
               </Field>
-              <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={!token.trim() || connect.isPending}>
+              <Button
+                type="submit"
+                size="sm"
+                className="self-start pointer-coarse:h-11"
+                disabled={!token.trim() || connect.isPending}
+              >
                 {connect.isPending && <Spinner data-icon="inline-start" />}
                 Conectar
               </Button>

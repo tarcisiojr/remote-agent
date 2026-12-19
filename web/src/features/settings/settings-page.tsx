@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
-import { GitLabSection } from "./gitlab-section"
+import { ScmSection } from "./scm-section"
 import { SecretsSection } from "./secrets-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { ThemesSection } from "./themes-section"
@@ -34,7 +34,7 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
       <SectionSelect groups={groups} current={current} onChange={onSectionChange} />
       {/* A chave recomeça a rolagem do topo a cada troca de assunto. */}
       <div key={current} className="min-h-0 min-w-0 flex-1 overflow-auto">
-        {current === "gitlab" && <GitLabSection />}
+        {(current === "gitlab" || current === "github") && <ScmSection provider={current} />}
         {current === "secrets" && <SecretsSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && (

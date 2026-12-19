@@ -226,6 +226,9 @@ describe("integrações, segredos e automação", () => {
     await api.getGitLab()
     await api.connectGitLab("https://gitlab.com", "glpat")
     await api.disconnectGitLab()
+    await api.getGitHub()
+    await api.connectGitHub("https://github.com", "github_pat_x")
+    await api.disconnectGitHub()
     await expect(api.listSecrets()).resolves.toEqual(["A", "B"])
     await api.putSecret("NPM_TOKEN", "x")
     await api.deleteSecret("NPM_TOKEN")
@@ -240,6 +243,9 @@ describe("integrações, segredos e automação", () => {
       "GET /api/v1/integrations/gitlab",
       "PUT /api/v1/integrations/gitlab",
       "DELETE /api/v1/integrations/gitlab",
+      "GET /api/v1/integrations/github",
+      "PUT /api/v1/integrations/github",
+      "DELETE /api/v1/integrations/github",
       "GET /api/v1/secrets",
       "PUT /api/v1/secrets/NPM_TOKEN",
       "DELETE /api/v1/secrets/NPM_TOKEN",

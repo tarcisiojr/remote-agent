@@ -116,6 +116,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getGitLab: () => request("/v1/integrations/gitlab", undefined, fetcher),
     connectGitLab: (baseUrl, token) => mutate("/v1/integrations/gitlab", "PUT", { baseUrl, token }, fetcher),
     disconnectGitLab: () => mutate("/v1/integrations/gitlab", "DELETE", undefined, fetcher),
+    getGitHub: () => request("/v1/integrations/github", undefined, fetcher),
+    connectGitHub: (baseUrl, token) => mutate("/v1/integrations/github", "PUT", { baseUrl, token }, fetcher),
+    disconnectGitHub: () => mutate("/v1/integrations/github", "DELETE", undefined, fetcher),
     async listSecrets() {
       const body = await request<{ items: { name: string }[] }>("/v1/secrets", undefined, fetcher)
       return body.items.map((i) => i.name)

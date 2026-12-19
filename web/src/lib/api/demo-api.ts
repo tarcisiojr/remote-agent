@@ -11,6 +11,7 @@ import {
   type Task,
   type Trigger,
 } from "./types"
+import { repoProvider } from "../scm"
 
 /**
  * API de demonstração, em memória. Permite ver e testar a interface sem
@@ -144,7 +145,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       {
         id: "sbx-web",
         blueprint: "linux-claude",
-        repoUrl: "https://gitlab.com/empresa/web.git",
+        repoUrl: "https://github.com/empresa/web.git",
         branch: "main",
         state: "running",
         sessions: [demoSession("ui-form", t0, 900_000, 6_000), demoSession("migracao", t0, 9_000_000, 3_000_000)],
@@ -153,6 +154,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   ])
 
   let gitlabUser = ""
+  let github = { configured: false, baseUrl: "https://github.com", username: "" }
   const blueprints = [...DEMO_BLUEPRINTS]
   const versions = new Map<string, BlueprintVersion[]>()
   const findBlueprint = (id: string) => {
@@ -413,6 +415,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async disconnectGitLab() {
       gitlabUser = ""
     },
+    async getGitHub() {
+      return { ...github }
+    },
+    async connectGitHub(baseUrl, token) {
+      if (!/^(github_pat_|ghp_)/.test(token)) {
+        throw new ApiError(400, "github_rejected", "O GitHub recusou o token.")
+      }
+      github = { configured: true, baseUrl, username: "dev-demonstracao" }
+      return { ...github }
+    },
+    async disconnectGitHub() {
+      github = { configured: false, baseUrl: "https://github.com", username: "" }
+    },
     async listSecrets() {
       return [...secrets].sort()
     },
@@ -450,8 +465,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return tasks
     },
     async createMergeRequest(sandboxId) {
-      find(sandboxId)
-      return { iid: 42, webUrl: "https://gitlab.com/empresa/api/-/merge_requests/42" }
+      const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
+      const path = repoProvider(repo, github.baseUrl) === "github" ? "pull" : "-/merge_requests"
+      return { iid: 42, webUrl: `${repo}/${path}/42` }
     },
     async uploadAttachment(sandboxId, file) {
       find(sandboxId)
