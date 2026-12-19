@@ -1,0 +1,62 @@
+{
+  "realm": "remote-agents",
+  "displayName": "Remote Agents (local)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["pt-BR"],
+  "defaultLocale": "pt-BR",
+  "roles": { "realm": [{ "name": "admin", "description": "Administra a plataforma" }] },
+  "clients": [
+    {
+      "clientId": "remote-agents",
+      "name": "Remote Agents",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:5173/api/auth/callback"],
+      "webOrigins": [],
+      "attributes": { "post.logout.redirect.uris": "http://localhost:5173/*" },
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "6f1d5c1e-0000-4000-8000-000000000001",
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin@localhost.test",
+      "firstName": "Admin",
+      "lastName": "Local",
+      "realmRoles": ["admin"],
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }]
+    },
+    {
+      "id": "6f1d5c1e-0000-4000-8000-000000000002",
+      "username": "dev",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "dev@localhost.test",
+      "firstName": "Dev",
+      "lastName": "Local",
+      "credentials": [{ "type": "password", "value": "dev", "temporary": false }]
+    }
+  ]
+}

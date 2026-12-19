@@ -38,6 +38,23 @@ services:
     cap_add: [IPC_LOCK]
     networks: [platform]
 
+  # IdP local com usuários de teste (admin/admin e dev/dev). Em produção, aponte
+  # CP_OIDC_* para o SSO corporativo.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # O navegador usa localhost:8081; o control plane, keycloak:8080.
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+    mem_limit: 1g
+    networks: [platform]
+
   relay:
     build:
       context: ../..
@@ -70,6 +87,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       openbao: { condition: service_started }
+      keycloak: { condition: service_started }
     <<: *secrets
     environment:
       CP_ADDR: ":8090"
@@ -82,7 +100,9 @@ services:
       CP_BLUEPRINTS_FILE: /etc/remote-agents/blueprints.yaml
       CP_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8090
       CP_PUBLIC_URL: http://localhost:5173
-      CP_AUTH_MODE: ${CP_AUTH_MODE:-dev}
+      CP_AUTH_MODE: ${CP_AUTH_MODE:-oidc}
+      CP_OIDC_ISSUER_URL: http://localhost:8081/realms/remote-agents
+      CP_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/remote-agents
       CP_OPENBAO_URL: http://openbao:8200
       CP_GITLAB_URL: https://gitlab.com
     # Só no ambiente local: o provider Docker precisa do socket, que exige root.

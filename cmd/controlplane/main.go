@@ -6,7 +6,9 @@
 //	CP_ADDR, CP_DATABASE_URL, CP_RELAY_URL, RELAY_API_TOKEN, AGENT_KEY,
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
 //	CP_BLUEPRINTS_FILE, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
-//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL
+//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
+//	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
+//	CP_OIDC_ADMIN_ROLE
 package main
 
 import (
@@ -74,13 +76,13 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
-	authn, err := authenticator(ctx)
+	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
+	authn, err := authenticator(ctx, log, publicURL)
 	if err != nil {
 		return err
 	}
 	gl := gitlab.New()
 	automation := cp.NewAutomation(svc, store, relay, userSecrets, gl, log)
-	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
@@ -121,12 +123,45 @@ func secretsKV(log *slog.Logger) secrets.KV {
 	return secrets.NewMemory()
 }
 
-func authenticator(_ context.Context) (auth.Authenticator, error) {
-	switch mode := env("CP_AUTH_MODE", "dev"); mode {
+// authenticator escolhe o login: "oidc" (SSO) ou "dev" (usuário fixo, só local).
+// O modo precisa ser explícito: esquecer a variável nunca abre a plataforma.
+func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (auth.Authenticator, error) {
+	const callback = "/api/auth/callback"
+	switch mode := os.Getenv("CP_AUTH_MODE"); mode {
 	case "dev":
-		return auth.NewDev("/api/auth/callback"), nil
+		log.Warn("CP_AUTH_MODE=dev: qualquer pessoa entra como administrador; use apenas localmente")
+		return auth.NewDev(callback), nil
+	case "oidc":
+		return waitOIDC(ctx, log, auth.OIDCConfig{
+			IssuerURL:    must("CP_OIDC_ISSUER_URL"),
+			DiscoveryURL: os.Getenv("CP_OIDC_DISCOVERY_URL"),
+			ClientID:     env("CP_OIDC_CLIENT_ID", "remote-agents"),
+			ClientSecret: must("OIDC_CLIENT_SECRET"),
+			RedirectURL:  strings.TrimRight(publicURL, "/") + callback,
+			AdminRole:    env("CP_OIDC_ADMIN_ROLE", "admin"),
+		})
 	default:
-		return nil, fmt.Errorf("CP_AUTH_MODE desconhecido: %q", mode)
+		return nil, fmt.Errorf("CP_AUTH_MODE precisa ser \"oidc\" ou \"dev\", veio %q", mode)
+	}
+}
+
+// waitOIDC espera o provedor de identidade subir (o Keycloak leva alguns segundos).
+func waitOIDC(ctx context.Context, log *slog.Logger, cfg auth.OIDCConfig) (auth.Authenticator, error) {
+	const attempts, pause = 60, 3 * time.Second
+	for i := 1; ; i++ {
+		authn, err := auth.NewOIDC(ctx, cfg)
+		if err == nil {
+			return authn, nil
+		}
+		if i == attempts {
+			return nil, err
+		}
+		log.Info("aguardando o provedor de identidade", "tentativa", i, "erro", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pause):
+		}
 	}
 }
 

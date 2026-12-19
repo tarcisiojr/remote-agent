@@ -1,0 +1,120 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"fmt"
+	"net/url"
+	"slices"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// OIDCConfig descreve o provedor de identidade (Keycloak ou outro IdP OIDC).
+type OIDCConfig struct {
+	// IssuerURL é o emissor público, como aparece nos tokens.
+	IssuerURL string
+	// DiscoveryURL é o endereço interno do mesmo emissor, quando o control
+	// plane não alcança a URL pública. Vazio usa IssuerURL.
+	DiscoveryURL string
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+	// AdminRole é o papel do IdP que dá acesso de administrador.
+	AdminRole string
+}
+
+// OIDC autentica pelo fluxo authorization code do OpenID Connect.
+type OIDC struct {
+	oauth      oauth2.Config
+	verifier   *oidc.IDTokenVerifier
+	adminRole  string
+	endSession string
+}
+
+var _ Authenticator = (*OIDC)(nil)
+
+// NewOIDC faz a descoberta do provedor. ctx só limita essa descoberta.
+func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
+	discovery := cfg.IssuerURL
+	if cfg.DiscoveryURL != "" && cfg.DiscoveryURL != cfg.IssuerURL {
+		// O emissor continua sendo validado: só o endereço da descoberta muda.
+		ctx = oidc.InsecureIssuerURLContext(ctx, cfg.IssuerURL)
+		discovery = cfg.DiscoveryURL
+	}
+	provider, err := oidc.NewProvider(ctx, discovery)
+	if err != nil {
+		return nil, fmt.Errorf("descobrindo o provedor OIDC: %w", err)
+	}
+	var meta struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&meta); err != nil {
+		return nil, fmt.Errorf("lendo os metadados do provedor OIDC: %w", err)
+	}
+	return &OIDC{
+		oauth: oauth2.Config{
+			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: cfg.RedirectURL,
+			Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"},
+		},
+		verifier:   provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
+		adminRole:  cfg.AdminRole,
+		endSession: meta.EndSession,
+	}, nil
+}
+
+// AuthCodeURL devolve a página de login do provedor.
+func (o *OIDC) AuthCodeURL(state, nonce string) string {
+	return o.oauth.AuthCodeURL(state, oidc.Nonce(nonce))
+}
+
+// Exchange troca o código pelo ID token e valida assinatura, emissor,
+// audiência, validade e nonce.
+func (o *OIDC) Exchange(ctx context.Context, code, nonce string) (Identity, error) {
+	token, err := o.oauth.Exchange(ctx, code)
+	if err != nil {
+		return Identity{}, fmt.Errorf("%w: troca do código: %v", ErrAuth, err)
+	}
+	raw, ok := token.Extra("id_token").(string)
+	if !ok {
+		return Identity{}, fmt.Errorf("%w: resposta sem id_token", ErrAuth)
+	}
+	idToken, err := o.verifier.Verify(ctx, raw)
+	if err != nil {
+		return Identity{}, fmt.Errorf("%w: id_token: %v", ErrAuth, err)
+	}
+	if nonce == "" || subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(nonce)) != 1 {
+		return Identity{}, fmt.Errorf("%w: nonce não confere", ErrAuth)
+	}
+	var claims struct {
+		Email    string   `json:"email"`
+		Name     string   `json:"name"`
+		Username string   `json:"preferred_username"`
+		Roles    []string `json:"roles"`
+	}
+	if err := idToken.Claims(&claims); err != nil {
+		return Identity{}, fmt.Errorf("%w: claims: %v", ErrAuth, err)
+	}
+	id := Identity{Subject: idToken.Subject, Email: claims.Email, Name: claims.Name, Role: cp.RoleDev}
+	if id.Name == "" {
+		id.Name = claims.Username
+	}
+	if o.adminRole != "" && slices.Contains(claims.Roles, o.adminRole) {
+		id.Role = cp.RoleAdmin
+	}
+	return id, nil
+}
+
+// LogoutURL encerra também a sessão no provedor, voltando para postLogout.
+func (o *OIDC) LogoutURL(postLogout string) string {
+	if o.endSession == "" {
+		return ""
+	}
+	return o.endSession + "?" + url.Values{
+		"client_id":                {o.oauth.ClientID},
+		"post_logout_redirect_uri": {postLogout},
+	}.Encode()
+}
