@@ -156,8 +156,11 @@ func TestSaveWIPSemRepositorioOuSemRemoto(t *testing.T) {
 	}
 	// Repositório sem commits e sem remoto: salva a árvore, mas o push falha.
 	dir := t.TempDir()
-	if _, err := git(ctx, dir, nil, "init"); err != nil {
-		t.Fatal(err)
+	// Identidade própria: nem toda máquina tem uma que o git consiga deduzir.
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "Teste"}, {"config", "user.email", "teste@x.com"}} {
+		if _, err := git(ctx, dir, nil, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
 	if _, err := SaveWIP(ctx, git, dir, "sbx-1"); err == nil || !strings.Contains(err.Error(), "enviando o WIP") {

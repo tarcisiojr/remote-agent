@@ -6,6 +6,7 @@
 coverage/
 
 # Artefatos de ferramentas locais
+.pnpm-store/
 .playwright-mcp/
 .DS_Store
 
