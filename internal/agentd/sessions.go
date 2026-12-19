@@ -26,8 +26,11 @@ var ErrSessionExists = errors.New("sessão já existe")
 // SessionManager cria, lista e encerra as sessões de uma sandbox.
 type SessionManager interface {
 	List(ctx context.Context) ([]protocol.SessionInfo, error)
-	Create(ctx context.Context, name string) (string, error)
+	// Create abre uma sessão; command vazio usa o comando inicial padrão.
+	Create(ctx context.Context, name, command string) (string, error)
 	Kill(ctx context.Context, name string) error
+	// SendInput digita o texto na sessão e tecla Enter.
+	SendInput(ctx context.Context, name, text string) error
 	// AttachCommand devolve o comando que anexa um terminal à sessão.
 	AttachCommand(name string) []string
 }
@@ -100,7 +103,7 @@ func (t *TmuxSessions) previewLines() int {
 }
 
 // Create abre uma sessão desanexada. Sem nome, escolhe o próximo "sN" livre.
-func (t *TmuxSessions) Create(ctx context.Context, name string) (string, error) {
+func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string, error) {
 	existing, err := t.List(ctx)
 	if err != nil {
 		return "", err
@@ -123,12 +126,29 @@ func (t *TmuxSessions) Create(ctx context.Context, name string) (string, error) 
 	if _, err := t.run(ctx, args...); err != nil {
 		return "", err
 	}
-	if t.InitCommand != "" {
-		if _, err := t.run(ctx, "send-keys", "-t", "="+name+":", t.InitCommand, "Enter"); err != nil {
+	init := t.InitCommand
+	if command != "" {
+		init = command
+	}
+	if init != "" {
+		if err := t.SendInput(ctx, name, init); err != nil {
 			return name, fmt.Errorf("sessão criada, mas o comando inicial falhou: %w", err)
 		}
 	}
 	return name, nil
+}
+
+// SendInput digita o texto literal (sem interpretar nomes de teclas) e tecla Enter.
+func (t *TmuxSessions) SendInput(ctx context.Context, name, text string) error {
+	target := "=" + name + ":"
+	if _, err := t.run(ctx, "send-keys", "-t", target, "-l", text); err != nil {
+		if strings.Contains(err.Error(), "can't find") {
+			return fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+		}
+		return err
+	}
+	_, err := t.run(ctx, "send-keys", "-t", target, "Enter")
+	return err
 }
 
 // Kill encerra a sessão e todos os processos dela.

@@ -1,0 +1,120 @@
+package gitlab
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// IssueEvent é uma issue aberta ou alterada.
+type IssueEvent struct {
+	Project     string
+	IID         int
+	Title       string
+	Description string
+	URL         string
+	Action      string
+	Labels      []string
+	// AddedLabels são as labels incluídas nesta alteração (só em "update").
+	AddedLabels []string
+}
+
+// HasLabel informa se a issue tem a label (sem diferenciar maiúsculas).
+func (e IssueEvent) HasLabel(label string) bool { return containsFold(e.Labels, label) }
+
+// LabelJustAdded informa se a label entrou nesta alteração.
+func (e IssueEvent) LabelJustAdded(label string) bool { return containsFold(e.AddedLabels, label) }
+
+// NoteEvent é um comentário num merge request.
+type NoteEvent struct {
+	Project      string
+	MRIID        int
+	SourceBranch string
+	Author       string
+	Body         string
+	URL          string
+}
+
+func containsFold(list []string, s string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, s) {
+			return true
+		}
+	}
+	return false
+}
+
+type label struct {
+	Title string `json:"title"`
+}
+
+type payload struct {
+	ObjectKind string `json:"object_kind"`
+	Project    struct {
+		Path string `json:"path_with_namespace"`
+	} `json:"project"`
+	User struct {
+		Username string `json:"username"`
+	} `json:"user"`
+	ObjectAttributes struct {
+		IID          int    `json:"iid"`
+		Title        string `json:"title"`
+		Description  string `json:"description"`
+		URL          string `json:"url"`
+		Action       string `json:"action"`
+		Note         string `json:"note"`
+		NoteableType string `json:"noteable_type"`
+	} `json:"object_attributes"`
+	Labels  []label `json:"labels"`
+	Changes struct {
+		Labels struct {
+			Previous []label `json:"previous"`
+			Current  []label `json:"current"`
+		} `json:"labels"`
+	} `json:"changes"`
+	MergeRequest struct {
+		IID          int    `json:"iid"`
+		SourceBranch string `json:"source_branch"`
+	} `json:"merge_request"`
+}
+
+func titles(ls []label) []string {
+	out := make([]string, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, l.Title)
+	}
+	return out
+}
+
+// ParseWebhook interpreta o corpo de um webhook do GitLab. Devolve
+// *IssueEvent, *NoteEvent (só comentários em MR) ou nil para eventos ignorados.
+func ParseWebhook(body []byte) (any, error) {
+	var p payload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, fmt.Errorf("webhook do GitLab inválido: %w", err)
+	}
+	switch p.ObjectKind {
+	case "issue":
+		prev := titles(p.Changes.Labels.Previous)
+		var added []string
+		for _, cur := range titles(p.Changes.Labels.Current) {
+			if !containsFold(prev, cur) {
+				added = append(added, cur)
+			}
+		}
+		a := p.ObjectAttributes
+		return &IssueEvent{
+			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description,
+			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added,
+		}, nil
+	case "note":
+		if p.ObjectAttributes.NoteableType != "MergeRequest" {
+			return nil, nil
+		}
+		return &NoteEvent{
+			Project: p.Project.Path, MRIID: p.MergeRequest.IID, SourceBranch: p.MergeRequest.SourceBranch,
+			Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
+		}, nil
+	}
+	return nil, nil
+}

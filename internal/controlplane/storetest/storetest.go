@@ -19,6 +19,62 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
+	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
+}
+
+func testAutomation(t *testing.T, s cp.Store) {
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|9", Email: "e@x.com", Name: "Eva", Role: cp.RoleDev})
+	tr := cp.Trigger{ID: "trg-1", OwnerID: ana.ID, RepoURL: "https://gitlab.com/a/b", Label: "agent", Blueprint: "linux", PermissionMode: "bypassPermissions", SecretHash: "h"}
+	if err := s.CreateTrigger(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTrigger(ctx, tr); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("gatilho repetido: %v", err)
+	}
+	got, err := s.GetTrigger(ctx, "trg-1")
+	if err != nil || got.SecretHash != "h" || got.Label != "agent" {
+		t.Fatalf("GetTrigger: %+v %v", got, err)
+	}
+	if list, _ := s.ListTriggers(ctx, ana.ID); len(list) != 1 {
+		t.Fatalf("ListTriggers: %+v", list)
+	}
+
+	task := cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: ana.ID, Project: "a/b", IssueIID: 7, Title: "Bug", Branch: "agent/issue-7", State: cp.TaskStarting}
+	if err := s.CreateTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	task.ID = "tsk-2"
+	if err := s.CreateTask(ctx, task); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("mesma issue duas vezes: %v", err)
+	}
+	if err := s.UpdateTask(ctx, "tsk-1", "sbx-9", "issue-7", cp.TaskRunning, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTask(ctx, "tsk-1", "", "", cp.TaskFailed, "erro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTask(ctx, "nao-existe", "", "", cp.TaskFailed, ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("update inexistente: %v", err)
+	}
+	byBranch, err := s.FindTaskByBranch(ctx, "a/b", "agent/issue-7")
+	if err != nil || byBranch.SandboxID != "sbx-9" || byBranch.Session != "issue-7" || byBranch.State != cp.TaskFailed {
+		t.Fatalf("FindTaskByBranch: %+v %v", byBranch, err)
+	}
+	if _, err := s.FindTaskByIssue(ctx, "a/b", 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FindTaskByIssue(ctx, "a/b", 8); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("issue sem tarefa: %v", err)
+	}
+	if list, _ := s.ListTasks(ctx, ana.ID); len(list) != 1 {
+		t.Fatalf("ListTasks: %+v", list)
+	}
+	if err := s.DeleteTrigger(ctx, "trg-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTrigger(ctx, "trg-1"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("apagar de novo: %v", err)
+	}
 }
 
 var ctx = context.Background()

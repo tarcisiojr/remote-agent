@@ -110,10 +110,10 @@ func TestValidateNovasMensagens(t *testing.T) {
 		msg     ControlMessage
 		wantErr bool
 	}{
-		{"create sem nome", NewCreateSession("r1", ""), false},
-		{"create com nome", NewCreateSession("r1", "fix-auth"), false},
-		{"create com nome inválido", NewCreateSession("r1", "Fix"), true},
-		{"create sem requestId", NewCreateSession("", ""), true},
+		{"create sem nome", NewCreateSession("r1", "", ""), false},
+		{"create com nome", NewCreateSession("r1", "fix-auth", "claude"), false},
+		{"create com nome inválido", NewCreateSession("r1", "Fix", ""), true},
+		{"create sem requestId", NewCreateSession("", "", ""), true},
 		{"kill válido", NewKillSession("r1", "s1"), false},
 		{"kill sem sessão", NewKillSession("r1", ""), true},
 		{"kill sem requestId", NewKillSession("", "s1"), true},
@@ -129,6 +129,11 @@ func TestValidateNovasMensagens(t *testing.T) {
 		{"reply válido", NewReply("r1", "s1", ""), false},
 		{"reply sem requestId", NewReply("", "s1", "erro"), true},
 		{"open_terminal sem sessão", NewOpenTerminal("abc", "", 80, 24), true},
+		{"create com comando grande", NewCreateSession("r1", "", strings.Repeat("x", MaxCommandSize+1)), true},
+		{"send_input válido", NewSendInput("r1", "s1", "continue"), false},
+		{"send_input vazio", NewSendInput("r1", "s1", ""), true},
+		{"send_input sem sessão", NewSendInput("r1", "", "x"), true},
+		{"send_input sem requestId", NewSendInput("", "s1", "x"), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

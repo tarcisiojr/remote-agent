@@ -30,6 +30,14 @@ services:
       retries: 20
     networks: [platform]
 
+  openbao:
+    image: openbao/openbao:2.2.0
+    # Modo dev: em memória e já destrancado. Só para o ambiente local; os
+    # segredos somem quando o container reinicia.
+    command: ["server", "-dev", "-dev-root-token-id=${OPENBAO_TOKEN}", "-dev-listen-address=0.0.0.0:8200"]
+    cap_add: [IPC_LOCK]
+    networks: [platform]
+
   relay:
     build:
       context: ../..
@@ -61,6 +69,7 @@ services:
       args: { CMD: controlplane }
     depends_on:
       postgres: { condition: service_healthy }
+      openbao: { condition: service_started }
     <<: *secrets
     environment:
       CP_ADDR: ":8090"
@@ -74,6 +83,8 @@ services:
       CP_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8090
       CP_PUBLIC_URL: http://localhost:5173
       CP_AUTH_MODE: ${CP_AUTH_MODE:-dev}
+      CP_OPENBAO_URL: http://openbao:8200
+      CP_GITLAB_URL: https://gitlab.com
     # Só no ambiente local: o provider Docker precisa do socket, que exige root.
     # Em produção o provider é o Kubernetes e o control plane roda sem privilégios.
     user: "0:0"

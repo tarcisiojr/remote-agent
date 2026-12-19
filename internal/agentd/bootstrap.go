@@ -1,0 +1,187 @@
+package agentd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// DefaultContextPath é onde o Claude Code lê a memória gerenciada (instruções
+// da empresa) no Linux: carregada antes das instruções do usuário e do projeto.
+const DefaultContextPath = "/etc/claude-code/CLAUDE.md"
+
+// Git executa comandos git num diretório, com variáveis extras.
+type Git func(ctx context.Context, dir string, env []string, args ...string) (string, error)
+
+// ExecGit executa o git real, sem prompts interativos (falha em vez de travar).
+func ExecGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// Bootstrap prepara a sandbox antes de aceitar sessões.
+type Bootstrap struct {
+	Workdir     string
+	Context     string // instruções da empresa e do blueprint
+	ContextPath string
+	RepoURL     string
+	Branch      string
+	GitName     string
+	GitEmail    string
+	// GitHost recebe o helper de credencial que lê o token de $GITLAB_TOKEN.
+	GitHost string
+	Git     Git
+}
+
+// Prepare grava o contexto, configura o git e clona o repositório.
+// Cada etapa é independente: uma falha é devolvida, mas não impede as demais.
+func (b Bootstrap) Prepare(ctx context.Context) error {
+	if b.Git == nil {
+		b.Git = ExecGit
+	}
+	var errs []error
+	if err := b.writeContext(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := b.configureGit(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if err := b.clone(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func (b Bootstrap) writeContext() error {
+	if strings.TrimSpace(b.Context) == "" {
+		return nil
+	}
+	path := b.ContextPath
+	if path == "" {
+		path = DefaultContextPath
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("criando a pasta do contexto: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(b.Context+"\n"), 0o644); err != nil {
+		return fmt.Errorf("gravando o contexto: %w", err)
+	}
+	return nil
+}
+
+// credentialHelper entrega o token do ambiente ao git só quando ele pede
+// (o token não é gravado em .git/config nem na URL do remoto).
+const credentialHelper = `!f() { test "$1" = get && echo username=oauth2 && echo "password=$GITLAB_TOKEN"; }; f`
+
+func (b Bootstrap) configureGit(ctx context.Context) error {
+	settings := [][2]string{}
+	if b.GitName != "" {
+		settings = append(settings, [2]string{"user.name", b.GitName})
+	}
+	if b.GitEmail != "" {
+		settings = append(settings, [2]string{"user.email", b.GitEmail})
+	}
+	if b.GitHost != "" {
+		settings = append(settings, [2]string{"credential.https://" + b.GitHost + ".helper", credentialHelper})
+	}
+	for _, kv := range settings {
+		if _, err := b.Git(ctx, b.Workdir, nil, "config", "--global", kv[0], kv[1]); err != nil {
+			return fmt.Errorf("configurando o git (%s): %w", kv[0], err)
+		}
+	}
+	return nil
+}
+
+func (b Bootstrap) clone(ctx context.Context) error {
+	if b.RepoURL == "" || isRepo(b.Workdir) {
+		return nil
+	}
+	if !isEmptyDir(b.Workdir) {
+		return fmt.Errorf("workspace não está vazio e não é um repositório: clone ignorado")
+	}
+	args := []string{"clone"}
+	if b.Branch != "" {
+		args = append(args, "--branch", b.Branch)
+	}
+	args = append(args, b.RepoURL, ".")
+	if _, err := b.Git(ctx, b.Workdir, nil, args...); err != nil {
+		return fmt.Errorf("clonando %s: %w", b.RepoURL, err)
+	}
+	return nil
+}
+
+func isRepo(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func isEmptyDir(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) == 0
+}
+
+// WIPBranch é o branch onde fica o trabalho não commitado da sandbox.
+func WIPBranch(sandboxID string) string { return "agent/wip/" + sandboxID }
+
+// SaveWIP publica o estado atual da árvore de trabalho (inclusive arquivos
+// novos) num commit em agent/wip/<sandbox>, sem trocar de branch nem alterar
+// o índice do dev: usa um índice temporário. Devolve false quando não havia
+// nada a salvar ou o workspace não é um repositório.
+func SaveWIP(ctx context.Context, git Git, workdir, sandboxID string) (bool, error) {
+	if git == nil {
+		git = ExecGit
+	}
+	if !isRepo(workdir) {
+		return false, nil
+	}
+	status, err := git(ctx, workdir, nil, "status", "--porcelain")
+	if err != nil || status == "" {
+		return false, err
+	}
+	tmp, err := os.CreateTemp("", "ra-wip-index-*")
+	if err != nil {
+		return false, err
+	}
+	tmp.Close()
+	_ = os.Remove(tmp.Name()) // o git cria o índice do zero
+	defer os.Remove(tmp.Name())
+	env := []string{"GIT_INDEX_FILE=" + tmp.Name()}
+
+	parent, parentErr := git(ctx, workdir, nil, "rev-parse", "--verify", "HEAD")
+	if parentErr == nil {
+		if _, err := git(ctx, workdir, env, "read-tree", "HEAD"); err != nil {
+			return false, err
+		}
+	}
+	if _, err := git(ctx, workdir, env, "add", "-A"); err != nil {
+		return false, err
+	}
+	tree, err := git(ctx, workdir, env, "write-tree")
+	if err != nil {
+		return false, err
+	}
+	args := []string{"commit-tree", tree, "-m", "WIP automático da sandbox " + sandboxID}
+	if parentErr == nil {
+		args = append(args, "-p", parent)
+	}
+	commit, err := git(ctx, workdir, nil, args...)
+	if err != nil {
+		return false, err
+	}
+	if _, err := git(ctx, workdir, nil, "push", "--force", "origin", commit+":refs/heads/"+WIPBranch(sandboxID)); err != nil {
+		return false, fmt.Errorf("enviando o WIP: %w", err)
+	}
+	return true, nil
+}

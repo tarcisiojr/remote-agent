@@ -146,7 +146,7 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("terminal encerrado com erro", msg.StreamID, func() error { return a.serveTerminal(ctx, msg) })
 	case protocol.TypeOpenUpload:
 		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
-	case protocol.TypeCreateSession, protocol.TypeKillSession:
+	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 		go a.answerSessionCommand(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
@@ -164,9 +164,12 @@ func (a *Agent) answerSessionCommand(ctx context.Context, conn *websocket.Conn, 
 	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	name, err := msg.Session, error(nil)
-	if msg.Type == protocol.TypeCreateSession {
-		name, err = a.sessions.Create(cmdCtx, msg.Session)
-	} else {
+	switch msg.Type {
+	case protocol.TypeCreateSession:
+		name, err = a.sessions.Create(cmdCtx, msg.Session, msg.Command)
+	case protocol.TypeSendInput:
+		err = a.sessions.SendInput(cmdCtx, msg.Session, msg.Text)
+	default:
 		err = a.sessions.Kill(cmdCtx, msg.Session)
 	}
 	reply := protocol.NewReply(msg.RequestID, name, "")

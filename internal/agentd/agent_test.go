@@ -361,6 +361,8 @@ type fakeSessions struct {
 	names    []string
 	attach   []string
 	listErr  error
+	inputs   []string
+	commands []string
 	createFn func(name string) (string, error)
 }
 
@@ -381,7 +383,19 @@ func (f *fakeSessions) List(context.Context) ([]protocol.SessionInfo, error) {
 	return out, nil
 }
 
-func (f *fakeSessions) Create(_ context.Context, name string) (string, error) {
+func (f *fakeSessions) SendInput(_ context.Context, name, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, n := range f.names {
+		if n == name {
+			f.inputs = append(f.inputs, name+":"+text)
+			return nil
+		}
+	}
+	return ErrSessionNotFound
+}
+
+func (f *fakeSessions) Create(_ context.Context, name, command string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.createFn != nil {
@@ -396,6 +410,7 @@ func (f *fakeSessions) Create(_ context.Context, name string) (string, error) {
 		name = nextSessionName(nil)
 	}
 	f.names = append(f.names, name)
+	f.commands = append(f.commands, command)
 	return name, nil
 }
 

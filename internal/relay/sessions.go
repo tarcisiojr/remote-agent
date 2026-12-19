@@ -13,13 +13,14 @@ import (
 const maxSessionBody = 4 << 10
 
 type createSessionRequest struct {
-	Name string `json:"name"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
 }
 
 // handleCreateSession pede ao agentd uma nova sessão e devolve o nome criado.
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var req createSessionRequest
-	body := http.MaxBytesReader(w, r.Body, maxSessionBody)
+	body := http.MaxBytesReader(w, r.Body, protocol.MaxCommandSize+maxSessionBody)
 	if err := json.NewDecoder(body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "corpo JSON inválido")
 		return
@@ -30,7 +31,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
-		return protocol.NewCreateSession(requestID, req.Name)
+		return protocol.NewCreateSession(requestID, req.Name, req.Command)
 	})
 	if ok {
 		writeJSON(w, http.StatusCreated, map[string]string{"name": reply.Session})
@@ -46,6 +47,25 @@ func (s *Server) handleKillSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
 		return protocol.NewKillSession(requestID, name)
+	}); ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleSendInput digita um texto (seguido de Enter) numa sessão: é assim que
+// a plataforma entrega uma nova instrução a um agente que já está trabalhando.
+func (s *Server) handleSendInput(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Text string `json:"text"`
+	}
+	body := http.MaxBytesReader(w, r.Body, protocol.MaxInputSize+maxSessionBody)
+	if err := json.NewDecoder(body).Decode(&req); err != nil || !protocol.ValidID(name) || req.Text == "" {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "informe a sessão e o texto")
+		return
+	}
+	if _, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
+		return protocol.NewSendInput(requestID, name, req.Text)
 	}); ok {
 		w.WriteHeader(http.StatusNoContent)
 	}

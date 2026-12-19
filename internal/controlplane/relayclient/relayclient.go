@@ -3,6 +3,7 @@
 package relayclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -67,6 +68,56 @@ func (c *Client) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 		return nil, err
 	}
 	return body.Items, nil
+}
+
+// call faz uma requisição JSON autenticada à API do Relay.
+func (c *Client) call(ctx context.Context, method, path string, body, out any) error {
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base.String()+path, &buf)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("falando com o Relay: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		return fmt.Errorf("o Relay respondeu %d: %s", resp.StatusCode, e.Error.Message)
+	}
+	if out != nil {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+// CreateSession abre uma sessão na sandbox com o comando inicial informado.
+func (c *Client) CreateSession(ctx context.Context, sandboxID, name, command string) (string, error) {
+	var out struct {
+		Name string `json:"name"`
+	}
+	err := c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/sessions",
+		map[string]string{"name": name, "command": command}, &out)
+	return out.Name, err
+}
+
+// SendInput digita o texto na sessão (seguido de Enter).
+func (c *Client) SendInput(ctx context.Context, sandboxID, session, text string) error {
+	path := "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/sessions/" + url.PathEscape(session) + "/input"
+	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text}, nil)
 }
 
 // ServeHTTP repassa a requisição (inclusive WebSocket) ao Relay.

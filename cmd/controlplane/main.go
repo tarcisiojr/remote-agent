@@ -6,7 +6,7 @@
 //	CP_ADDR, CP_DATABASE_URL, CP_RELAY_URL, RELAY_API_TOKEN, AGENT_KEY,
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
 //	CP_BLUEPRINTS_FILE, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
-//	CP_DOCKER_SOCKET
+//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL
 package main
 
 import (
@@ -25,9 +25,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/api"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
+	"remote-agents/internal/controlplane/secrets"
 )
 
 func main() {
@@ -56,6 +58,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	vault := secretsKV(log)
+	userSecrets := secrets.NewStore(vault)
 	relayURL, _ := url.Parse(env("CP_AGENT_RELAY_URL", "ws://relay:8080"))
 	svc := cp.NewService(cp.Config{
 		AgentKey:      []byte(must("AGENT_KEY")),
@@ -65,7 +69,7 @@ func run(log *slog.Logger) error {
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
 		OrgContext:    catalog.OrgContext,
-	}, store, provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), relay, nil, catalog.Blueprints, log)
+	}, store, provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), relay, userSecrets, catalog.Blueprints, log)
 	if err := svc.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
@@ -74,11 +78,17 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	gl := gitlab.New()
+	automation := cp.NewAutomation(svc, store, relay, userSecrets, gl, log)
+	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
 	srv := api.New(api.Config{
-		PublicURL:      env("CP_PUBLIC_URL", "http://localhost:5173"),
+		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
-	}, svc, store, authn, relay, log)
+	}, svc, store, authn, relay, log,
+		&api.Integrations{Secrets: userSecrets, GitLab: gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com")},
+		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
+	)
 
 	httpSrv := &http.Server{Addr: env("CP_ADDR", ":8090"), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
@@ -97,7 +107,18 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	svc.Wait()
+	automation.Wait()
 	return nil
+}
+
+// secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória
+// (só para desenvolvimento: os segredos somem ao reiniciar).
+func secretsKV(log *slog.Logger) secrets.KV {
+	if addr := os.Getenv("CP_OPENBAO_URL"); addr != "" {
+		return secrets.NewVault(addr, must("OPENBAO_TOKEN"))
+	}
+	log.Warn("CP_OPENBAO_URL não definido: segredos em memória, apenas para desenvolvimento")
+	return secrets.NewMemory()
 }
 
 func authenticator(_ context.Context) (auth.Authenticator, error) {

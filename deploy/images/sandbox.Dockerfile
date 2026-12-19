@@ -15,7 +15,14 @@ RUN apt-get update \
  && sed -i 's/# pt_BR.UTF-8/pt_BR.UTF-8/; s/# en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \
  && locale-gen \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --shell /bin/bash dev
+ && useradd --create-home --shell /bin/bash dev \
+ && mkdir -p /etc/claude-code && chown dev:dev /etc/claude-code
+
+# glab: o agente abre merge requests com ele (usa GITLAB_TOKEN e GITLAB_HOST da sandbox).
+ARG GLAB_VERSION=1.124.0
+RUN arch="$(dpkg --print-architecture)" \
+ && curl -fsSL -o /tmp/glab.deb "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_${arch}.deb" \
+ && dpkg -i /tmp/glab.deb && rm /tmp/glab.deb
 
 COPY deploy/images/tmux.conf /etc/tmux.conf
 

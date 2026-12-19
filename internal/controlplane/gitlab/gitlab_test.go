@@ -1,0 +1,134 @@
+package gitlab
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func fakeGitLab(t *testing.T) (*httptest.Server, *map[string]any) {
+	t.Helper()
+	last := map[string]any{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("PRIVATE-TOKEN") != "bom" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.URL.Path == "/api/v4/user":
+			_ = json.NewEncoder(w).Encode(map[string]string{"username": "ana"})
+		case strings.HasSuffix(r.URL.RawPath, "/merge_requests") || strings.HasSuffix(r.URL.Path, "/merge_requests"):
+			_ = json.NewDecoder(r.Body).Decode(&last)
+			last["_path"] = r.URL.RawPath
+			if last["source_branch"] == "conflito" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"message":["Another open merge request already exists"]}`))
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 12, "web_url": "https://gitlab.com/g/p/-/merge_requests/12"})
+		case strings.HasSuffix(r.URL.Path, "/notes"):
+			_ = json.NewDecoder(r.Body).Decode(&last)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"404 Not Found"}`))
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts, &last
+}
+
+func TestClienteGitLab(t *testing.T) {
+	ts, last := fakeGitLab(t)
+	c := NewWithHTTP(ts.Client())
+	ctx := context.Background()
+
+	user, err := c.CurrentUser(ctx, ts.URL, "bom")
+	if err != nil || user != "ana" {
+		t.Fatalf("CurrentUser = %q, %v", user, err)
+	}
+	if _, err := c.CurrentUser(ctx, ts.URL, "ruim"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("token ruim: %v", err)
+	}
+
+	mr, err := c.CreateMergeRequest(ctx, ts.URL, "bom", "g/p", MergeRequest{SourceBranch: "agent/issue-1", TargetBranch: "main", Title: "Corrige login"})
+	if err != nil || mr.IID != 12 || !strings.HasSuffix(mr.WebURL, "/12") {
+		t.Fatalf("CreateMergeRequest = %+v, %v", mr, err)
+	}
+	if (*last)["title"] != "Draft: Corrige login" || (*last)["_path"] != "/api/v4/projects/g%2Fp/merge_requests" {
+		t.Fatalf("pedido: %v", *last)
+	}
+	_, _ = c.CreateMergeRequest(ctx, ts.URL, "bom", "g/p", MergeRequest{SourceBranch: "x", TargetBranch: "main", Title: "Draft: já é"})
+	if (*last)["title"] != "Draft: já é" {
+		t.Fatalf("não deveria duplicar o prefixo: %v", (*last)["title"])
+	}
+	if _, err := c.CreateMergeRequest(ctx, ts.URL, "bom", "g/p", MergeRequest{SourceBranch: "conflito", TargetBranch: "main", Title: "x"}); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("erro do GitLab deveria trazer a mensagem: %v", err)
+	}
+	if err := c.CommentMergeRequest(ctx, ts.URL, "bom", "g/p", 12, "oi"); err != nil || (*last)["body"] != "oi" {
+		t.Fatalf("CommentMergeRequest: %v %v", err, *last)
+	}
+	if err := New().CommentMergeRequest(ctx, "http://127.0.0.1:1", "bom", "g/p", 1, "x"); err == nil {
+		t.Fatal("GitLab fora do ar deveria falhar")
+	}
+	if err := c.do(ctx, ts.URL, "bom", http.MethodGet, "/nada", nil, nil); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("404: %v", err)
+	}
+}
+
+func TestProjectPath(t *testing.T) {
+	ok := map[string]string{
+		"https://gitlab.com/grupo/api.git":      "grupo/api",
+		"https://gitlab.com/grupo/sub/projeto/": "grupo/sub/projeto",
+		"https://GITLAB.com/grupo/api":          "grupo/api",
+	}
+	for in, want := range ok {
+		if got, err := ProjectPath(in, "https://gitlab.com"); err != nil || got != want {
+			t.Errorf("ProjectPath(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"https://github.com/a/b", "https://gitlab.com/sozinho", "::", ""} {
+		if _, err := ProjectPath(bad, "https://gitlab.com"); err == nil {
+			t.Errorf("%q deveria falhar", bad)
+		}
+	}
+}
+
+func TestParseWebhook(t *testing.T) {
+	issue := `{"object_kind":"issue","project":{"path_with_namespace":"g/p"},
+		"object_attributes":{"iid":5,"title":"Bug","description":"desc","url":"u","action":"update"},
+		"labels":[{"title":"agent"},{"title":"bug"}],
+		"changes":{"labels":{"previous":[{"title":"bug"}],"current":[{"title":"bug"},{"title":"Agent"}]}}}`
+	ev, err := ParseWebhook([]byte(issue))
+	ie, ok := ev.(*IssueEvent)
+	if err != nil || !ok || ie.IID != 5 || !ie.HasLabel("AGENT") || !ie.LabelJustAdded("agent") || ie.LabelJustAdded("bug") {
+		t.Fatalf("issue: %+v %v", ev, err)
+	}
+
+	note := `{"object_kind":"note","project":{"path_with_namespace":"g/p"},"user":{"username":"ana"},
+		"object_attributes":{"note":"/agent x","noteable_type":"MergeRequest","url":"u"},
+		"merge_request":{"iid":9,"source_branch":"agent/issue-5"}}`
+	ev, err = ParseWebhook([]byte(note))
+	ne, ok := ev.(*NoteEvent)
+	if err != nil || !ok || ne.MRIID != 9 || ne.Author != "ana" || ne.SourceBranch != "agent/issue-5" {
+		t.Fatalf("note: %+v %v", ev, err)
+	}
+
+	for _, ignored := range []string{
+		`{"object_kind":"note","object_attributes":{"noteable_type":"Issue"}}`,
+		`{"object_kind":"push"}`,
+	} {
+		if ev, err := ParseWebhook([]byte(ignored)); ev != nil || err != nil {
+			t.Errorf("%s deveria ser ignorado: %v %v", ignored, ev, err)
+		}
+	}
+	if _, err := ParseWebhook([]byte("{")); err == nil {
+		t.Fatal("JSON inválido deveria falhar")
+	}
+}

@@ -248,7 +248,7 @@ var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 func reservedEnv(name string) bool {
 	switch {
 	case strings.HasPrefix(name, "AGENTD_"), strings.HasPrefix(name, "CLAUDE_CONFIG"),
-		strings.Contains(name, "PROXY"), name == "GITLAB_TOKEN", name == "PATH", name == "HOME":
+		strings.Contains(name, "PROXY"), name == "GITLAB_TOKEN", name == "GITLAB_HOST", name == "PATH", name == "HOME":
 		return true
 	}
 	return false
@@ -280,6 +280,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		} else if ok {
 			env["GITLAB_TOKEN"] = cred.Token
 			env["AGENTD_GIT_HOST"] = hostOf(cred.BaseURL)
+			env["GITLAB_HOST"] = hostOf(cred.BaseURL) // usado pelo glab dentro da sandbox
 		}
 	}
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
@@ -401,6 +402,23 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 	return out, nil
 }
 
+// connected informa se o agentd da sandbox está conectado ao Relay.
+func (s *Service) connected(ctx context.Context, sandboxID string) bool {
+	if s.live == nil {
+		return false
+	}
+	list, err := s.live.List(ctx)
+	if err != nil {
+		return false
+	}
+	for _, l := range list {
+		if l.ID == sandboxID {
+			return true
+		}
+	}
+	return false
+}
+
 // changeState aplica o evento e roda a operação do provider em segundo plano.
 func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, action string, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, id)
@@ -482,6 +500,10 @@ func (s *Service) Delete(ctx context.Context, user User, id string) error {
 
 func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 	if sb.ProviderRef != "" {
+		// Parada ordenada primeiro: o agentd usa o SIGTERM para salvar o WIP.
+		if err := s.prov.Stop(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
+			s.log.Warn("parada ordenada falhou; removendo mesmo assim", "sandbox", sb.ID, "erro", err)
+		}
 		if err := s.prov.Delete(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			return err
 		}

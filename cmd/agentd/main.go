@@ -10,6 +10,11 @@
 //	AGENTD_SESSION_INIT     comando digitado ao criar uma sessão (ex.: "claude")
 //	AGENTD_TMUX_SOCKET      nome do socket tmux (padrão: "remote-agents")
 //	AGENTD_ATTACHMENTS_DIR  pasta dos anexos (padrão: ~/.remote-agents/anexos)
+//	AGENTD_CONTEXT          instruções da empresa (vão para /etc/claude-code/CLAUDE.md)
+//	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
+//	AGENTD_REPO_BRANCH      branch do clone (opcional)
+//	AGENTD_GIT_NAME/EMAIL   identidade dos commits
+//	AGENTD_GIT_HOST         host que recebe o helper de credencial ($GITLAB_TOKEN)
 package main
 
 import (
@@ -20,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"remote-agents/internal/agentd"
 )
@@ -67,7 +73,38 @@ func run(log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return agent.Run(ctx)
+
+	boot := agentd.Bootstrap{
+		Workdir:  workdir,
+		Context:  os.Getenv("AGENTD_CONTEXT"),
+		RepoURL:  os.Getenv("AGENTD_REPO_URL"),
+		Branch:   os.Getenv("AGENTD_REPO_BRANCH"),
+		GitName:  os.Getenv("AGENTD_GIT_NAME"),
+		GitEmail: os.Getenv("AGENTD_GIT_EMAIL"),
+		GitHost:  os.Getenv("AGENTD_GIT_HOST"),
+	}
+	if err := boot.Prepare(ctx); err != nil {
+		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.
+		log.Warn("preparação da sandbox incompleta", "erro", err)
+	}
+
+	runErr := agent.Run(ctx)
+	saveWIP(log, workdir, sandboxID)
+	return runErr
+}
+
+// saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um
+// contexto próprio: o da execução já foi cancelado pelo sinal de parada.
+func saveWIP(log *slog.Logger, workdir, sandboxID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	saved, err := agentd.SaveWIP(ctx, nil, workdir, sandboxID)
+	switch {
+	case err != nil:
+		log.Warn("não foi possível salvar o WIP", "erro", err)
+	case saved:
+		log.Info("WIP salvo", "branch", agentd.WIPBranch(sandboxID))
+	}
 }
 
 func sandboxID() (string, error) {

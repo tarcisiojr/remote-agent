@@ -1,0 +1,166 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// gitEnv isola o git do teste (HOME próprio, sem config global do usuário).
+func isolatedGit(t *testing.T) Git {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git não instalado")
+	}
+	home := t.TempDir()
+	base := []string{"HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_DATE=2026-12-19T12:00:00", "GIT_COMMITTER_DATE=2026-12-19T12:00:00"}
+	return func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		return ExecGit(ctx, dir, append(append([]string{}, base...), env...), args...)
+	}
+}
+
+// originRepo cria um repositório "remoto" (bare) com um commit em main e outro em dev.
+func originRepo(t *testing.T, git Git) string {
+	t.Helper()
+	ctx := context.Background()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	work := t.TempDir()
+	steps := [][]string{
+		{"init", "--bare", "--initial-branch=main", bare},
+	}
+	for _, s := range steps {
+		if _, err := git(ctx, t.TempDir(), nil, s...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) {
+		if _, err := git(ctx, work, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "--initial-branch=main")
+	run("config", "user.email", "t@x.com")
+	run("config", "user.name", "T")
+	_ = os.WriteFile(filepath.Join(work, "README.md"), []byte("oi\n"), 0o644)
+	run("add", ".")
+	run("commit", "-m", "inicial")
+	run("checkout", "-b", "dev")
+	_ = os.WriteFile(filepath.Join(work, "dev.txt"), []byte("dev\n"), 0o644)
+	run("add", ".")
+	run("commit", "-m", "dev")
+	run("remote", "add", "origin", bare)
+	run("push", "origin", "main", "dev")
+	return bare
+}
+
+func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
+	git := isolatedGit(t)
+	bare := originRepo(t, git)
+	workdir := t.TempDir()
+	ctxPath := filepath.Join(t.TempDir(), "claude-code", "CLAUDE.md")
+	b := Bootstrap{
+		Workdir: workdir, Context: "Use pt-BR.", ContextPath: ctxPath,
+		RepoURL: bare, Branch: "dev", GitName: "Ana", GitEmail: "ana@x.com", GitHost: "gitlab.com", Git: git,
+	}
+	if err := b.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(ctxPath); string(data) != "Use pt-BR.\n" {
+		t.Fatalf("contexto = %q", data)
+	}
+	if _, err := os.Stat(filepath.Join(workdir, "dev.txt")); err != nil {
+		t.Fatal("deveria ter clonado o branch dev")
+	}
+	email, _ := git(context.Background(), workdir, nil, "config", "--global", "user.email")
+	helper, _ := git(context.Background(), workdir, nil, "config", "--global", "credential.https://gitlab.com.helper")
+	if email != "ana@x.com" || !strings.Contains(helper, "$GITLAB_TOKEN") {
+		t.Fatalf("git config: email=%q helper=%q", email, helper)
+	}
+	// Segunda vez: já é repositório, não clona de novo.
+	if err := b.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPrepareReportaFalhasSemParar(t *testing.T) {
+	git := isolatedGit(t)
+	workdir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(workdir, "lixo.txt"), []byte("x"), 0o644)
+	b := Bootstrap{Workdir: workdir, RepoURL: "https://exemplo.invalid/a/b.git", GitName: "Ana", Git: git}
+	err := b.Prepare(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "não está vazio") {
+		t.Fatalf("workspace sujo deveria impedir o clone: %v", err)
+	}
+	empty := t.TempDir()
+	b = Bootstrap{Workdir: empty, RepoURL: filepath.Join(t.TempDir(), "nao-existe.git"), Git: git}
+	if err := b.Prepare(context.Background()); err == nil || !strings.Contains(err.Error(), "clonando") {
+		t.Fatalf("clone de repositório inexistente deveria falhar: %v", err)
+	}
+	bad := Bootstrap{Context: "x", ContextPath: filepath.Join(workdir, "lixo.txt", "sub", "CLAUDE.md"), Git: git}
+	if err := bad.Prepare(context.Background()); err == nil {
+		t.Fatal("caminho de contexto impossível deveria falhar")
+	}
+	failing := Bootstrap{GitName: "Ana", Git: func(context.Context, string, []string, ...string) (string, error) {
+		return "", errors.New("sem git")
+	}}
+	if err := failing.Prepare(context.Background()); err == nil {
+		t.Fatal("falha no git config deveria ser reportada")
+	}
+}
+
+func TestSaveWIPNaoMexeNaArvoreDoDev(t *testing.T) {
+	git := isolatedGit(t)
+	ctx := context.Background()
+	bare := originRepo(t, git)
+	workdir := t.TempDir()
+	if err := (Bootstrap{Workdir: workdir, RepoURL: bare, Branch: "main", GitName: "Ana", GitEmail: "a@x.com", Git: git}).Prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nada a salvar ainda.
+	if saved, err := SaveWIP(ctx, git, workdir, "sbx-1"); err != nil || saved {
+		t.Fatalf("sem mudanças: %v %v", saved, err)
+	}
+
+	_ = os.WriteFile(filepath.Join(workdir, "README.md"), []byte("alterado\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(workdir, "novo.txt"), []byte("novo\n"), 0o644)
+	saved, err := SaveWIP(ctx, git, workdir, "sbx-1")
+	if err != nil || !saved {
+		t.Fatalf("SaveWIP = %v, %v", saved, err)
+	}
+
+	branch, _ := git(ctx, workdir, nil, "rev-parse", "--abbrev-ref", "HEAD")
+	status, _ := git(ctx, workdir, nil, "status", "--porcelain")
+	if branch != "main" || !strings.Contains(status, "novo.txt") {
+		t.Fatalf("a árvore do dev deveria continuar igual: branch=%q status=%q", branch, status)
+	}
+	files, err := git(ctx, bare, nil, "ls-tree", "--name-only", WIPBranch("sbx-1"))
+	if err != nil || !strings.Contains(files, "novo.txt") {
+		t.Fatalf("o WIP no remoto deveria ter o arquivo novo: %q %v", files, err)
+	}
+	content, _ := git(ctx, bare, nil, "show", WIPBranch("sbx-1")+":README.md")
+	if content != "alterado" {
+		t.Fatalf("README no WIP = %q", content)
+	}
+}
+
+func TestSaveWIPSemRepositorioOuSemRemoto(t *testing.T) {
+	git := isolatedGit(t)
+	ctx := context.Background()
+	if saved, err := SaveWIP(ctx, git, t.TempDir(), "sbx-1"); saved || err != nil {
+		t.Fatalf("sem repositório: %v %v", saved, err)
+	}
+	// Repositório sem commits e sem remoto: salva a árvore, mas o push falha.
+	dir := t.TempDir()
+	if _, err := git(ctx, dir, nil, "init"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
+	if _, err := SaveWIP(ctx, git, dir, "sbx-1"); err == nil || !strings.Contains(err.Error(), "enviando o WIP") {
+		t.Fatalf("sem remoto o push deveria falhar: %v", err)
+	}
+}

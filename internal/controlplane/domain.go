@@ -88,6 +88,44 @@ type AuditEntry struct {
 	Detail  string    `json:"detail,omitempty"`
 }
 
+// Trigger liga eventos de um repositório (ex.: issue com label) a tarefas
+// autônomas executadas nas sandboxes do dono do gatilho.
+type Trigger struct {
+	ID             string    `json:"id"`
+	OwnerID        string    `json:"ownerId"`
+	RepoURL        string    `json:"repoUrl"`
+	Label          string    `json:"label"`
+	Blueprint      string    `json:"blueprint"`
+	PermissionMode string    `json:"permissionMode"`
+	SecretHash     string    `json:"-"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// Estados de uma tarefa autônoma.
+const (
+	TaskStarting = "starting" // criando a sandbox e a sessão
+	TaskRunning  = "running"  // o agente está trabalhando
+	TaskFailed   = "failed"
+)
+
+// Task é uma execução autônoma disparada por um evento.
+type Task struct {
+	ID        string    `json:"id"`
+	TriggerID string    `json:"triggerId"`
+	OwnerID   string    `json:"ownerId"`
+	SandboxID string    `json:"sandboxId"`
+	Session   string    `json:"session"`
+	Project   string    `json:"project"`
+	IssueIID  int       `json:"issueIid"`
+	IssueURL  string    `json:"issueUrl"`
+	Title     string    `json:"title"`
+	Branch    string    `json:"branch"`
+	State     string    `json:"state"`
+	Detail    string    `json:"detail,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 // Store é a persistência do control plane.
 type Store interface {
 	UpsertUser(ctx context.Context, u User) (User, error)
@@ -110,4 +148,17 @@ type Store interface {
 
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context, limit int) ([]AuditEntry, error)
+
+	CreateTrigger(ctx context.Context, t Trigger) error
+	GetTrigger(ctx context.Context, id string) (Trigger, error)
+	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
+	DeleteTrigger(ctx context.Context, id string) error
+
+	CreateTask(ctx context.Context, t Task) error
+	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
+	// FindTaskByBranch acha a tarefa de um projeto pelo branch de trabalho.
+	FindTaskByBranch(ctx context.Context, project, branch string) (Task, error)
+	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).
+	FindTaskByIssue(ctx context.Context, project string, issueIID int) (Task, error)
+	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 }

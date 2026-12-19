@@ -34,6 +34,7 @@ const (
 	TypeCreateSession = "create_session"
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
+	TypeSendInput     = "send_input"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -59,6 +60,8 @@ const (
 	MaxSessionsReport  = 200
 	MaxPreviewLines    = 5
 	MaxPreviewLineSize = 512
+	MaxCommandSize     = 16 << 10
+	MaxInputSize       = 16 << 10
 )
 
 // Limites de tamanho de terminal aceitos.
@@ -93,6 +96,8 @@ type ControlMessage struct {
 	StreamID  string        `json:"streamId,omitempty"`
 	RequestID string        `json:"requestId,omitempty"`
 	Session   string        `json:"session,omitempty"`
+	Command   string        `json:"command,omitempty"`
+	Text      string        `json:"text,omitempty"`
 	Sessions  []SessionInfo `json:"sessions,omitempty"`
 	Filename  string        `json:"filename,omitempty"`
 	Size      int64         `json:"size,omitempty"`
@@ -151,9 +156,15 @@ func NewOpenTerminal(streamID, session string, cols, rows uint16) ControlMessage
 	return ControlMessage{Type: TypeOpenTerminal, StreamID: streamID, Session: session, Cols: cols, Rows: rows}
 }
 
-// NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd escolher.
-func NewCreateSession(requestID, name string) ControlMessage {
-	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name}
+// NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd
+// escolher e command vazio usa o comando inicial padrão da sandbox.
+func NewCreateSession(requestID, name, command string) ControlMessage {
+	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name, Command: command}
+}
+
+// NewSendInput pede ao agentd que digite text (seguido de Enter) na sessão.
+func NewSendInput(requestID, session, text string) ControlMessage {
+	return ControlMessage{Type: TypeSendInput, RequestID: requestID, Session: session, Text: text}
 }
 
 // NewKillSession pede ao agentd que encerre uma sessão.
@@ -195,7 +206,18 @@ func (m ControlMessage) Validate() error {
 		if m.Session != "" && !ValidID(m.Session) {
 			return fmt.Errorf("%w: session %q", ErrInvalidMessage, m.Session)
 		}
+		if len(m.Command) > MaxCommandSize {
+			return fmt.Errorf("%w: comando grande demais", ErrInvalidMessage)
+		}
 		return requireID("requestId", m.RequestID)
+	case TypeSendInput:
+		if err := requireID("requestId", m.RequestID); err != nil {
+			return err
+		}
+		if m.Text == "" || len(m.Text) > MaxInputSize {
+			return fmt.Errorf("%w: texto vazio ou grande demais", ErrInvalidMessage)
+		}
+		return requireID("session", m.Session)
 	case TypeKillSession:
 		if err := requireID("requestId", m.RequestID); err != nil {
 			return err

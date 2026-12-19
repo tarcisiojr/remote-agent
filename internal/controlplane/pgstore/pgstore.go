@@ -278,3 +278,109 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, erro
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		t.ID, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash)
+	return mapErr(err)
+}
+
+const triggerCols = "id, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, created_at"
+
+func scanTrigger(row pgx.Row) (cp.Trigger, error) {
+	var t cp.Trigger
+	err := row.Scan(&t.ID, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.CreatedAt)
+	return t, mapErr(err)
+}
+
+func (s *Store) GetTrigger(ctx context.Context, id string) (cp.Trigger, error) {
+	return scanTrigger(s.pool.QueryRow(ctx, "SELECT "+triggerCols+" FROM triggers WHERE id = $1", id))
+}
+
+func (s *Store) ListTriggers(ctx context.Context, ownerID string) ([]cp.Trigger, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+triggerCols+" FROM triggers WHERE $1 = '' OR owner_id::text = $1 ORDER BY id", ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cp.Trigger{}
+	for rows.Next() {
+		t, err := scanTrigger(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM triggers WHERE id = $1", id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return nil
+}
+
+const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
+	branch, state, detail, created_at, updated_at`
+
+func scanTask(row pgx.Row) (cp.Task, error) {
+	var t cp.Task
+	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt)
+	return t, mapErr(err)
+}
+
+func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail)
+	return mapErr(err)
+}
+
+func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE tasks SET state = $4, detail = $5, updated_at = now(),
+		       sandbox_id = CASE WHEN $2 = '' THEN sandbox_id ELSE $2 END,
+		       session = CASE WHEN $3 = '' THEN session ELSE $3 END
+		WHERE id = $1`, id, sandboxID, session, state, detail)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) FindTaskByBranch(ctx context.Context, project, branch string) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE project = $1 AND branch = $2", project, branch))
+}
+
+func (s *Store) FindTaskByIssue(ctx context.Context, project string, iid int) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE project = $1 AND issue_iid = $2", project, iid))
+}
+
+func (s *Store) ListTasks(ctx context.Context, ownerID string) ([]cp.Task, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+taskCols+" FROM tasks WHERE $1 = '' OR owner_id::text = $1 ORDER BY created_at DESC, id DESC LIMIT 200", ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cp.Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

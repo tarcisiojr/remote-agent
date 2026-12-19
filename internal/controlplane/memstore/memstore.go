@@ -24,6 +24,8 @@ type Store struct {
 	sandboxes  map[string]cp.Sandbox
 	blueprints map[string]cp.Blueprint
 	audit      []cp.AuditEntry
+	triggers   map[string]cp.Trigger
+	tasks      map[string]cp.Task
 	nextUser   int
 }
 
@@ -34,6 +36,8 @@ func New() *Store {
 		sessions:   map[string]webSession{},
 		sandboxes:  map[string]cp.Sandbox{},
 		blueprints: map[string]cp.Blueprint{},
+		triggers:   map[string]cp.Trigger{},
+		tasks:      map[string]cp.Task{},
 	}
 }
 
@@ -204,5 +208,113 @@ func (s *Store) ListAudit(_ context.Context, limit int) ([]cp.AuditEntry, error)
 	for i := len(s.audit) - 1; i >= 0 && len(out) < limit; i-- {
 		out = append(out, s.audit[i])
 	}
+	return out, nil
+}
+
+func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.triggers[t.ID]; ok {
+		return cp.ErrConflict
+	}
+	t.CreatedAt = time.Now().UTC()
+	s.triggers[t.ID] = t
+	return nil
+}
+
+func (s *Store) GetTrigger(_ context.Context, id string) (cp.Trigger, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.Trigger{}, cp.ErrNotFound
+	}
+	return t, nil
+}
+
+func (s *Store) ListTriggers(_ context.Context, ownerID string) ([]cp.Trigger, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.Trigger{}
+	for _, t := range s.triggers {
+		if ownerID == "" || t.OwnerID == ownerID {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (s *Store) DeleteTrigger(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.triggers[id]; !ok {
+		return cp.ErrNotFound
+	}
+	delete(s.triggers, id)
+	return nil
+}
+
+func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.tasks {
+		if existing.Project == t.Project && existing.IssueIID == t.IssueIID {
+			return cp.ErrConflict
+		}
+	}
+	now := time.Now().UTC()
+	t.CreatedAt, t.UpdatedAt = now, now
+	s.tasks[t.ID] = t
+	return nil
+}
+
+func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, detail string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	if sandboxID != "" {
+		t.SandboxID = sandboxID
+	}
+	if session != "" {
+		t.Session = session
+	}
+	t.State, t.Detail, t.UpdatedAt = state, detail, time.Now().UTC()
+	s.tasks[id] = t
+	return nil
+}
+
+func (s *Store) findTask(match func(cp.Task) bool) (cp.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.tasks {
+		if match(t) {
+			return t, nil
+		}
+	}
+	return cp.Task{}, cp.ErrNotFound
+}
+
+func (s *Store) FindTaskByBranch(_ context.Context, project, branch string) (cp.Task, error) {
+	return s.findTask(func(t cp.Task) bool { return t.Project == project && t.Branch == branch })
+}
+
+func (s *Store) FindTaskByIssue(_ context.Context, project string, iid int) (cp.Task, error) {
+	return s.findTask(func(t cp.Task) bool { return t.Project == project && t.IssueIID == iid })
+}
+
+func (s *Store) ListTasks(_ context.Context, ownerID string) ([]cp.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.Task{}
+	for _, t := range s.tasks {
+		if ownerID == "" || t.OwnerID == ownerID {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) || out[i].ID > out[j].ID })
 	return out, nil
 }

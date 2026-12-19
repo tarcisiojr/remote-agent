@@ -42,13 +42,26 @@ func TestCriarEEncerrarSessaoPeloRelay(t *testing.T) {
 		t.Fatalf("criar repetido: %d %s", status, body)
 	}
 
+	// Texto digitado numa sessão existente e numa inexistente.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/sandboxes/sbx-1/sessions/fix-auth/input", strings.NewReader(`{"text":"continue"}`))
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("input: %v %v", resp, err)
+	}
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/v1/sandboxes/sbx-1/sessions/nao-existe/input", strings.NewReader(`{"text":"x"}`))
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("input em sessão inexistente: %v %v", resp, err)
+	}
+	if len(sessions.inputs) != 1 || sessions.inputs[0] != "fix-auth:continue" {
+		t.Fatalf("inputs = %v", sessions.inputs)
+	}
+
 	// O relatório periódico leva a sessão nova até a lista do Relay.
 	waitFor(t, func() bool {
 		list := srv.Hub().List()
 		return len(list) == 1 && len(list[0].Sessions) == 2
 	})
 
-	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/v1/sandboxes/sbx-1/sessions/fix-auth", nil)
+	req, _ = http.NewRequest(http.MethodDelete, ts.URL+"/v1/sandboxes/sbx-1/sessions/fix-auth", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
