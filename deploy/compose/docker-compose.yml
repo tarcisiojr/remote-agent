@@ -105,6 +105,9 @@ services:
       CP_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/remote-agents
       CP_OPENBAO_URL: http://openbao:8200
       CP_GITLAB_URL: https://gitlab.com
+      CP_MAX_SANDBOXES_PER_USER: ${CP_MAX_SANDBOXES_PER_USER:-5}
+      # Suspender encerra as sessões abertas; desligado no ambiente local.
+      CP_IDLE_TIMEOUT: ${CP_IDLE_TIMEOUT:-0}
     # Só no ambiente local: o provider Docker precisa do socket, que exige root.
     # Em produção o provider é o Kubernetes e o control plane roda sem privilégios.
     user: "0:0"

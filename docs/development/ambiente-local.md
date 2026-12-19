@@ -108,6 +108,13 @@ O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o cont
 
 Sandboxes usam a imagem que existia quando foram criadas. Depois de mudar o `agentd` ou a imagem, rode `make up` e crie uma sandbox nova.
 
+### Limites
+
+Defina em `deploy/compose/.env` e rode `make up`:
+
+- `CP_MAX_SANDBOXES_PER_USER` (padrão 5).
+- `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`): suspende sandboxes sem terminal aberto e sem atividade do agente. Suspender encerra as sessões; o workspace e o login ficam.
+
 ### GitLab e automação
 
 1. Em **Configurações → GitLab**, conecte com um token pessoal com o escopo `api`.

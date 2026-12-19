@@ -454,7 +454,11 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 
 // Suspend para a sandbox, mantendo os volumes. O agentd salva o WIP ao receber o sinal.
 func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, error) {
-	return s.changeState(ctx, user, id, EventSuspend, "sandbox.suspend", func(ctx context.Context, sb Sandbox) error {
+	return s.suspend(ctx, user, id, "sandbox.suspend")
+}
+
+func (s *Service) suspend(ctx context.Context, user User, id, action string) (Sandbox, error) {
+	return s.changeState(ctx, user, id, EventSuspend, action, func(ctx context.Context, sb Sandbox) error {
 		return s.prov.Stop(ctx, sb.ProviderRef)
 	})
 }

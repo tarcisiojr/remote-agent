@@ -6,7 +6,8 @@ Em 2026-12-19, tudo roda no ambiente local com Docker Compose.
 
 | Área | Situação | O que falta para produção |
 |---|---|---|
-| Sessões, terminal, anexos | ✅ Implementado | Suspensão automática por ociosidade |
+| Sessões, terminal, anexos | ✅ Implementado | Retomar a conversa do agente depois de suspender (hoje a sessão termina; o workspace fica) |
+| Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
 | Provider | 🟡 Docker (só local) | `K8sSandboxProvider` com isolamento de VM; hoje as sandboxes dividem o kernel do host |
 | Blueprints | ✅ De catálogo e salvos a partir de uma sandbox | Build no CI com scan e assinatura; script de setup versionado |
@@ -17,7 +18,7 @@ Em 2026-12-19, tudo roda no ambiente local com Docker Compose.
 | Agentes autônomos | 🟡 Issue → MR → `/agent`, testado com servidores simulados | Testar com webhook real; restringir quem dispara; Platform MCP |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
-| Quotas | ❌ | Limites de sandboxes, CPU e memória por usuário |
+| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e memória por blueprint | CPU, disco e limites por time |
 
 ## Princípio do MVP
 

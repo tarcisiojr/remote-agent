@@ -2,6 +2,7 @@ const ACTIONS: Record<string, string> = {
   "auth.login": "entrou",
   "sandbox.create": "criou a sandbox",
   "sandbox.suspend": "suspendeu a sandbox",
+  "sandbox.suspend_idle": "suspendeu por ociosidade a sandbox",
   "sandbox.resume": "retomou a sandbox",
   "sandbox.delete": "apagou a sandbox",
   "session.create": "abriu sessão em",

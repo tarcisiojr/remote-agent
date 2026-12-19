@@ -8,7 +8,7 @@
 //	CP_BLUEPRINTS_FILE, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
-//	CP_OIDC_ADMIN_ROLE
+//	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT
 package main
 
 import (
@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -62,6 +63,14 @@ func run(log *slog.Logger) error {
 	}
 	vault := secretsKV(log)
 	userSecrets := secrets.NewStore(vault)
+	maxPerUser, err := strconv.Atoi(env("CP_MAX_SANDBOXES_PER_USER", "5"))
+	if err != nil || maxPerUser < 1 {
+		return fmt.Errorf("CP_MAX_SANDBOXES_PER_USER precisa ser um número maior que zero")
+	}
+	idleTimeout, err := time.ParseDuration(env("CP_IDLE_TIMEOUT", "0"))
+	if err != nil || idleTimeout < 0 {
+		return fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
+	}
 	relayURL, _ := url.Parse(env("CP_AGENT_RELAY_URL", "ws://relay:8080"))
 	svc := cp.NewService(cp.Config{
 		AgentKey:      []byte(must("AGENT_KEY")),
@@ -71,9 +80,15 @@ func run(log *slog.Logger) error {
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
 		OrgContext:    catalog.OrgContext,
+		MaxPerUser:    maxPerUser,
 	}, store, provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), relay, userSecrets, catalog.Blueprints, log)
 	if err := svc.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
+	}
+
+	if idleTimeout > 0 {
+		log.Info("suspensão por ociosidade ligada", "apos", idleTimeout)
+		go svc.WatchIdle(ctx, idleTimeout, time.Minute)
 	}
 
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
