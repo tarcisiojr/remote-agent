@@ -99,6 +99,49 @@ func (s *Service) ProposeBlueprint(ctx context.Context, sandboxID string, req Pr
 	if err != nil {
 		return BlueprintProposal{}, err
 	}
+	return s.putProposal(ctx, owner, p)
+}
+
+// hiddenRune identifica caracteres que não aparecem para quem revisa um texto.
+func hiddenRune(r rune) bool {
+	return r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
+}
+
+// ProposeBlueprintChange registra uma mudança sugerida pelo agente nos arquivos
+// de um blueprint que já existe. Como no resto, só vale depois de aprovada.
+func (s *Service) ProposeBlueprintChange(ctx context.Context, sandboxID, id string, req UpdateBlueprintRequest) (BlueprintProposal, []string, error) {
+	_, owner, err := s.agentSandbox(ctx, sandboxID)
+	if err != nil {
+		return BlueprintProposal{}, nil, err
+	}
+	b, err := s.findBlueprint(ctx, id)
+	if err != nil {
+		return BlueprintProposal{}, nil, err
+	}
+	if !editable(b, owner) {
+		return BlueprintProposal{}, nil, fmt.Errorf("%w: a pessoa não pode editar %q; ela pode duplicá-lo em Configurações > Blueprints", ErrInvalidInput, b.Name)
+	}
+	_, warnings, err := s.checkVersion(ctx, owner, req)
+	if err != nil {
+		return BlueprintProposal{}, nil, err
+	}
+	p, err := s.putProposal(ctx, owner, BlueprintProposal{
+		SandboxID: sandboxID, Name: b.Name, BlueprintID: id, BaseVersion: req.BaseVersion,
+		Devcontainer: req.Devcontainer, Dockerfile: req.Dockerfile,
+	})
+	return p, warnings, err
+}
+
+// AgentBlueprint devolve ao agente os arquivos de um blueprint.
+func (s *Service) AgentBlueprint(ctx context.Context, sandboxID, id string) (BlueprintDetail, error) {
+	_, owner, err := s.agentSandbox(ctx, sandboxID)
+	if err != nil {
+		return BlueprintDetail{}, err
+	}
+	return s.BlueprintDetail(ctx, owner, id)
+}
+
+func (s *Service) putProposal(ctx context.Context, owner User, p BlueprintProposal) (BlueprintProposal, error) {
 	suffix, err := randomHex(8)
 	if err != nil {
 		return BlueprintProposal{}, err
@@ -107,7 +150,7 @@ func (s *Service) ProposeBlueprint(ctx context.Context, sandboxID string, req Pr
 	if err := s.store.PutProposal(ctx, p); err != nil {
 		return BlueprintProposal{}, err
 	}
-	s.Audit(ctx, owner, "blueprint.propose", sandboxID, p.Name)
+	s.Audit(ctx, owner, "blueprint.propose", p.SandboxID, p.Name)
 	return p, nil
 }
 
@@ -124,10 +167,7 @@ func validateBlueprintText(name, desc, context, setup string) error {
 	if utf8.RuneCountInString(setup) > maxBlueprintSetup {
 		return fmt.Errorf("%w: o script de preparação passa de %d caracteres", ErrInvalidInput, maxBlueprintSetup)
 	}
-	hidden := func(r rune) bool {
-		return r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
-	}
-	if strings.ContainsFunc(name+desc+context+setup, hidden) {
+	if strings.ContainsFunc(name+desc+context+setup, hiddenRune) {
 		return fmt.Errorf("%w: o texto tem caracteres invisíveis ou de controle", ErrInvalidInput)
 	}
 	return nil
@@ -151,16 +191,14 @@ func (s *Service) proposal(ctx context.Context, user User, id string) (Blueprint
 	return BlueprintProposal{}, ErrNotFound
 }
 
-// ApproveProposal cria o blueprint proposto com o workspace atual da sandbox.
-// Se a cópia falhar, a proposta continua esperando.
+// ApproveProposal cria o blueprint proposto com o workspace atual da sandbox,
+// ou aplica a mudança proposta. Se falhar, a proposta continua esperando.
 func (s *Service) ApproveProposal(ctx context.Context, user User, id string) (Blueprint, error) {
 	p, err := s.proposal(ctx, user, id)
 	if err != nil {
 		return Blueprint{}, err
 	}
-	bp, err := s.SaveBlueprint(ctx, user, p.SandboxID, SaveBlueprintRequest{
-		Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup,
-	})
+	bp, err := s.applyProposal(ctx, user, p)
 	if err != nil {
 		return Blueprint{}, err
 	}
@@ -169,6 +207,21 @@ func (s *Service) ApproveProposal(ctx context.Context, user User, id string) (Bl
 		s.log.Warn("proposta aprovada não removida", "proposta", id, "erro", err)
 	}
 	return bp, nil
+}
+
+func (s *Service) applyProposal(ctx context.Context, user User, p BlueprintProposal) (Blueprint, error) {
+	if p.BlueprintID == "" {
+		return s.SaveBlueprint(ctx, user, p.SandboxID, SaveBlueprintRequest{
+			Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup,
+		})
+	}
+	_, _, err := s.UpdateBlueprint(ctx, user, p.BlueprintID, UpdateBlueprintRequest{
+		Devcontainer: p.Devcontainer, Dockerfile: p.Dockerfile, BaseVersion: p.BaseVersion,
+	})
+	if err != nil {
+		return Blueprint{}, err
+	}
+	return s.findBlueprint(ctx, p.BlueprintID)
 }
 
 // RejectProposal descarta a proposta.

@@ -5,7 +5,7 @@
 //
 //	CP_ADDR, CP_DATABASE_URL, CP_RELAY_URL, RELAY_API_TOKEN, AGENT_KEY,
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
-//	CP_BLUEPRINTS_FILE, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
+//	CP_BLUEPRINTS_DIR, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
@@ -49,7 +49,7 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	catalog, err := cp.LoadCatalog(env("CP_BLUEPRINTS_FILE", "deploy/blueprints.yaml"))
+	catalog, err := cp.LoadCatalog(env("CP_BLUEPRINTS_DIR", "deploy/blueprints"))
 	if err != nil {
 		return err
 	}

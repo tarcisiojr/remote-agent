@@ -1,0 +1,13 @@
+// Formato Dev Container (https://containers.dev). Sem "image", usa a imagem
+// padrão da plataforma. "agent" é obrigatório: toda sessão é um agente, nunca um shell.
+{
+  "name": "Linux + Claude Code",
+  "hostRequirements": { "memory": "2gb" },
+  "customizations": {
+    "remote-agents": {
+      "description": "Debian com git, tmux e Claude Code. As sessões já abrem o Claude Code.",
+      "agent": "claude",
+      "instructions": "Ambiente Linux genérico. O código fica em ~/workspace."
+    }
+  }
+}

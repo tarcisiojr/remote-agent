@@ -1,0 +1,120 @@
+package provider
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// BuildRequest é a imagem de um blueprint a construir.
+type BuildRequest struct {
+	Tag        string
+	Dockerfile string
+	// Network e Proxy são os mesmos das sandboxes: o build não alcança nada além.
+	Network  string
+	Proxy    string
+	MemoryMB int
+}
+
+// ImageBuilder é implementado pelos providers que sabem construir imagens.
+type ImageBuilder interface {
+	// BuildImage constrói e confere a imagem, escrevendo o progresso em log.
+	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error
+}
+
+var _ ImageBuilder = (*Docker)(nil)
+
+// checkScript confere se a imagem ainda serve de sandbox.
+const checkScript = `test -x /usr/local/bin/agentd && command -v tmux && command -v git && test -d /home/dev && id -u dev`
+
+// BuildImage usa o construtor clássico da API do Docker, o único que aceita a
+// rede das sandboxes (sem saída direta) durante o RUN.
+func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error {
+	buildCtx, err := dockerfileTar(req.Dockerfile)
+	if err != nil {
+		return err
+	}
+	args, err := json.Marshal(map[string]string{
+		"HTTP_PROXY": req.Proxy, "HTTPS_PROXY": req.Proxy, "http_proxy": req.Proxy, "https_proxy": req.Proxy,
+	})
+	if err != nil {
+		return err
+	}
+	query := url.Values{
+		"t": {req.Tag}, "version": {"1"}, "networkmode": {req.Network}, "buildargs": {string(args)},
+		"rm": {"1"}, "forcerm": {"1"}, "memory": {strconv.Itoa(req.MemoryMB << 20)},
+		"labels": {`{"` + labelPrefix + `blueprint":"true"}`},
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, d.base+"/build?"+query.Encode(), buildCtx)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Content-Type", "application/x-tar")
+	resp, err := d.client.Do(r)
+	if err != nil {
+		return fmt.Errorf("construindo a imagem: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var de dockerError
+		_ = json.NewDecoder(resp.Body).Decode(&de)
+		return fmt.Errorf("construindo a imagem: %d %s", resp.StatusCode, de.Message)
+	}
+	if err := copyBuildLog(resp.Body, log); err != nil {
+		return err
+	}
+	code, err := d.runHelper(ctx, req.Tag, nil, checkScript)
+	if err != nil {
+		return fmt.Errorf("conferindo a imagem: %w", err)
+	}
+	if code != 0 {
+		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
+	}
+	return nil
+}
+
+func dockerfileTar(dockerfile string) (*bytes.Buffer, error) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile)), ModTime: time.Unix(0, 0)})
+	if err == nil {
+		_, err = tw.Write([]byte(dockerfile))
+	}
+	return &buf, errors.Join(err, tw.Close())
+}
+
+// copyBuildLog repassa a saída do build; um passo que falha vem no fluxo.
+func copyBuildLog(body io.Reader, log io.Writer) error {
+	dec := json.NewDecoder(body)
+	for {
+		var line struct {
+			Stream string `json:"stream"`
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		err := dec.Decode(&line)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lendo a saída do build: %w", err)
+		}
+		if line.Error != "" {
+			return errors.New(line.Error)
+		}
+		if line.Status != "" {
+			line.Stream = line.Status + "\n"
+		}
+		if _, err := io.WriteString(log, line.Stream); err != nil {
+			return err
+		}
+	}
+}

@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type BlueprintProposal } from "@/lib/api"
+import { diffLines, type DiffLine } from "@/lib/blueprint-files"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { useProposals } from "./use-proposals"
@@ -38,8 +39,12 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
   const approve = useMutation({
     mutationFn: () => api.approveProposal(proposal.id),
     onSuccess: (bp) =>
-      toast.success(`Blueprint "${bp.name}" criado`, { description: "Já pode ser escolhido em Nova sandbox." }),
-    onError: (err) => toast.error("Não foi possível criar o blueprint", { description: err.message }),
+      toast.success(proposal.blueprintId ? `Mudança em "${bp.name}" aprovada` : `Blueprint "${bp.name}" criado`, {
+        description: proposal.dockerfile
+          ? "Vale para sandboxes novas quando a imagem ficar pronta."
+          : "Já pode ser escolhido em Nova sandbox.",
+      }),
+    onError: (err) => toast.error("Não foi possível aprovar a proposta", { description: err.message }),
     onSettled: refresh,
   })
   const reject = useMutation({
@@ -51,7 +56,9 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
   return (
     <li className="flex flex-col gap-3 py-4">
       <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium break-words">{proposal.name}</span>
+        <span className="text-sm font-medium break-words">
+          {proposal.blueprintId ? `Mudança em ${proposal.name}` : proposal.name}
+        </span>
         {proposal.description && (
           <p className="max-w-[65ch] text-sm break-words text-muted-foreground">{proposal.description}</p>
         )}
@@ -65,13 +72,16 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
       {proposal.setup && (
         <ReviewText label="Script que roda sempre que uma sandbox deste blueprint inicia" text={proposal.setup} />
       )}
+      {proposal.blueprintId && <ChangeReview id={proposal.blueprintId} proposal={proposal} />}
       <p className="max-w-[65ch] text-xs text-muted-foreground">
-        Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a equipe.
+        {proposal.blueprintId
+          ? "Aprovar salva uma versão nova do blueprint, usada pelas próximas sandboxes de toda a equipe."
+          : "Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a equipe."}
       </p>
       <div className="flex gap-2">
         <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={() => approve.mutate()}>
           {approve.isPending && <Spinner data-icon="inline-start" />}
-          {approve.isPending ? "Copiando…" : "Aprovar e criar"}
+          {proposal.blueprintId ? "Aprovar mudança" : approve.isPending ? "Copiando…" : "Aprovar e criar"}
         </Button>
         <Button
           variant="ghost"
@@ -98,6 +108,52 @@ function ReviewText({ label, text }: { label: string; text: string }) {
         aria-label={label}
       >
         {text}
+      </pre>
+    </div>
+  )
+}
+
+/** O que muda nos arquivos do blueprint se a proposta for aprovada. */
+function ChangeReview({ id, proposal }: { id: string; proposal: BlueprintProposal }) {
+  const current = useQuery({ queryKey: ["blueprints", id], queryFn: () => api.getBlueprint(id) })
+  if (current.isError) {
+    return <LoadError what="o blueprint atual" error={current.error} onRetry={() => void current.refetch()} />
+  }
+  if (!current.data) {
+    return <Spinner />
+  }
+  return (
+    <>
+      <Diff name="devcontainer.json" before={current.data.devcontainer} after={proposal.devcontainer ?? ""} />
+      <Diff name="Dockerfile" before={current.data.dockerfile} after={proposal.dockerfile ?? ""} />
+    </>
+  )
+}
+
+const DIFF_STYLE: Record<DiffLine["kind"], { sign: string; className: string }> = {
+  same: { sign: " ", className: "" },
+  added: { sign: "+", className: "bg-success/15" },
+  removed: { sign: "-", className: "bg-destructive/15" },
+}
+
+function Diff({ name, before, after }: { name: string; before: string; after: string }) {
+  const lines = diffLines(before, after)
+  if (lines.every((l) => l.kind === "same")) {
+    return null
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="font-mono text-xs text-muted-foreground">{name}</p>
+      <pre
+        className="max-h-80 overflow-auto rounded-md bg-muted py-2 font-mono text-xs"
+        tabIndex={0}
+        aria-label={`Mudanças em ${name}`}
+      >
+        {lines.map((l, i) => (
+          <div key={i} className={`px-3 break-words whitespace-pre-wrap ${DIFF_STYLE[l.kind].className}`}>
+            {DIFF_STYLE[l.kind].sign} {l.text}
+          </div>
+        ))}
       </pre>
     </div>
   )

@@ -121,11 +121,13 @@ func NewService(cfg Config, store Store, prov provider.Provider, live LiveSource
 func (s *Service) Wait() { s.wg.Wait() }
 
 // go executa uma operação de ciclo de vida fora da requisição HTTP.
-func (s *Service) async(fn func(ctx context.Context)) {
+func (s *Service) async(fn func(ctx context.Context)) { s.asyncFor(10*time.Minute, fn) }
+
+func (s *Service) asyncFor(limit time.Duration, fn func(ctx context.Context)) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		ctx, cancel := context.WithTimeout(s.background, 10*time.Minute)
+		ctx, cancel := context.WithTimeout(s.background, limit)
 		defer cancel()
 		fn(ctx)
 	}()
@@ -139,13 +141,29 @@ func (s *Service) Audit(ctx context.Context, actor User, action, target, detail 
 	}
 }
 
-// Blueprints devolve os embutidos e os criados a partir de snapshots.
+// Blueprints devolve os embutidos e os salvos, com as edições em vigor.
 func (s *Service) Blueprints(ctx context.Context) ([]Blueprint, error) {
 	saved, err := s.store.ListBlueprints(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return append(append([]Blueprint{}, s.builtin...), saved...), nil
+	ready, err := s.store.ReadyBlueprintVersions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	edits := make(map[string]BlueprintVersion, len(ready))
+	for _, v := range ready {
+		edits[v.BlueprintID] = v
+	}
+	all := append(append([]Blueprint{}, s.builtin...), saved...)
+	for i, b := range all {
+		if v, ok := edits[b.ID]; ok {
+			if all[i], err = applyVersion(b, v); err != nil {
+				s.log.Error("versão de blueprint ilegível; valendo a original", "blueprint", b.ID, "versao", v.Version, "erro", err)
+			}
+		}
+	}
+	return all, nil
 }
 
 func (s *Service) blueprint(ctx context.Context, id string) (Blueprint, error) {
@@ -320,7 +338,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		image = s.cfg.SandboxImage
 	}
 	return provider.Spec{
-		SandboxID: sb.ID, OwnerID: user.ID, Image: image, Env: env, MemoryMB: mem, Network: s.cfg.Network,
+		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(user.ID), HomeMount: s.cfg.HomeMount,
 		TemplateVolume: bp.TemplateVolume,
@@ -587,6 +605,9 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 // Reconcile corrige sandboxes que ficaram em estado intermediário (ex.: o
 // control plane reiniciou no meio de uma operação).
 func (s *Service) Reconcile(ctx context.Context) error {
+	if err := s.store.FailBuildingVersions(ctx, "\nErro: a construção foi interrompida; salve de novo.\n"); err != nil {
+		return err
+	}
 	sbs, err := s.store.ListSandboxes(ctx, "")
 	if err != nil {
 		return err

@@ -2,6 +2,7 @@ import {
   ApiError,
   type Blueprint,
   type BlueprintProposal,
+  type BlueprintVersion,
   type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
@@ -153,6 +154,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   let gitlabUser = ""
   const blueprints = [...DEMO_BLUEPRINTS]
+  const versions = new Map<string, BlueprintVersion[]>()
+  const findBlueprint = (id: string) => {
+    const b = blueprints.find((x) => x.id === id)
+    if (!b) {
+      throw new ApiError(404, "not_found", "Blueprint não encontrado.")
+    }
+    return b
+  }
   let themes: OrgTheme[] = []
   const proposals: BlueprintProposal[] = [
     {
@@ -267,6 +276,49 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const saved: Blueprint = { ...base, id: `snap-demo${counter}`, name, description, source: "snapshot" }
       blueprints.push(saved)
       return saved
+    },
+    async getBlueprint(id) {
+      const b = findBlueprint(id)
+      const list = versions.get(id) ?? []
+      return {
+        ...b,
+        version: list[0]?.version,
+        latestVersion: list[0]?.version ?? 0,
+        devcontainer: list[0]?.devcontainer ?? JSON.stringify({ name: b.name }, null, 2) + "\n",
+        dockerfile: list[0]?.dockerfile ?? "",
+        versions: list,
+        editable: true,
+        canBuild: true,
+        baseImage: "remote-agents/sandbox:demo",
+      }
+    },
+    async updateBlueprint(id, req) {
+      findBlueprint(id)
+      const list = versions.get(id) ?? []
+      if (req.baseVersion !== (list[0]?.version ?? 0)) {
+        throw new ApiError(409, "conflict", "O blueprint mudou desde que você abriu.")
+      }
+      const version: BlueprintVersion = {
+        version: req.baseVersion + 1,
+        devcontainer: req.devcontainer,
+        dockerfile: req.dockerfile,
+        status: "ready",
+        author: "Demonstração",
+        createdAt: new Date(now()).toISOString(),
+      }
+      versions.set(id, [version, ...list])
+      return { version, warnings: [] }
+    },
+    async duplicateBlueprint(id) {
+      const b = findBlueprint(id)
+      counter += 1
+      const copy: Blueprint = { ...b, id: `bp-demo${counter}`, name: `${b.name} (cópia)`, source: "snapshot" }
+      blueprints.push(copy)
+      return copy
+    },
+    async restoreBlueprint(id) {
+      findBlueprint(id)
+      versions.delete(id)
     },
     async listProposals() {
       return [...proposals]

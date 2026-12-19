@@ -95,6 +95,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     saveBlueprint: (sandboxId, name, description) =>
       mutate(`${sbx(sandboxId)}/blueprint`, "POST", { name, description }, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getBlueprint: (id) => request(`/v1/blueprints/${encodeURIComponent(id)}`, undefined, fetcher),
+    updateBlueprint: (id, req) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "PUT", req, fetcher),
+    duplicateBlueprint: (id) =>
+      mutate(`/v1/blueprints/${encodeURIComponent(id)}/duplicate`, "POST", undefined, fetcher),
+    restoreBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions`, "DELETE", undefined, fetcher),
     async listProposals() {
       return (await request<{ items: BlueprintProposal[] }>("/v1/blueprint-proposals", undefined, fetcher)).items
     },

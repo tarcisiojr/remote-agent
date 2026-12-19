@@ -173,6 +173,25 @@ describe("blueprints salvos", () => {
   })
 })
 
+describe("edição de blueprints", () => {
+  it("lê, salva, duplica e restaura", async () => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => jsonResponse(200, {}))
+    const api = createHttpApi(fetcher as unknown as typeof fetch)
+    const req = { devcontainer: "{}", dockerfile: "", baseVersion: 2 }
+    await api.getBlueprint("a")
+    await api.updateBlueprint("a", req)
+    await api.duplicateBlueprint("a")
+    await api.restoreBlueprint("a")
+    expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+      "GET /api/v1/blueprints/a",
+      "PUT /api/v1/blueprints/a",
+      "POST /api/v1/blueprints/a/duplicate",
+      "DELETE /api/v1/blueprints/a/versions",
+    ])
+    expect(JSON.parse(fetcher.mock.calls[1][1]?.body as string)).toEqual(req)
+  })
+})
+
 describe("propostas do agente", () => {
   it("lista, aprova e recusa", async () => {
     const fetcher = vi

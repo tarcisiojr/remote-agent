@@ -1,0 +1,84 @@
+package memstore
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+func (s *Store) CreateBlueprintVersion(_ context.Context, v cp.BlueprintVersion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.version(v.BlueprintID, v.Version) != nil {
+		return cp.ErrConflict
+	}
+	v.CreatedAt = time.Now().UTC()
+	s.versions = append(s.versions, v)
+	return nil
+}
+
+func (s *Store) version(blueprintID string, n int) *cp.BlueprintVersion {
+	for i := range s.versions {
+		if s.versions[i].BlueprintID == blueprintID && s.versions[i].Version == n {
+			return &s.versions[i]
+		}
+	}
+	return nil
+}
+
+func (s *Store) ListBlueprintVersions(_ context.Context, blueprintID string) ([]cp.BlueprintVersion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.BlueprintVersion{}
+	for _, v := range slices.Backward(s.versions) {
+		if v.BlueprintID == blueprintID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) ReadyBlueprintVersions(_ context.Context) ([]cp.BlueprintVersion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out, seen := []cp.BlueprintVersion{}, map[string]bool{}
+	for _, v := range slices.Backward(s.versions) {
+		if v.Status == cp.VersionReady && !seen[v.BlueprintID] {
+			seen[v.BlueprintID] = true
+			v.Log = ""
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) UpdateBlueprintVersion(_ context.Context, blueprintID string, n int, status, log string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.version(blueprintID, n)
+	if v == nil {
+		return cp.ErrNotFound
+	}
+	v.Status, v.Log = status, log
+	return nil
+}
+
+func (s *Store) DeleteBlueprintVersions(_ context.Context, blueprintID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.versions = slices.DeleteFunc(s.versions, func(v cp.BlueprintVersion) bool { return v.BlueprintID == blueprintID })
+	return nil
+}
+
+func (s *Store) FailBuildingVersions(_ context.Context, log string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.versions {
+		if v := &s.versions[i]; v.Status == cp.VersionBuilding {
+			v.Status, v.Log = cp.VersionFailed, v.Log+log
+		}
+	}
+	return nil
+}

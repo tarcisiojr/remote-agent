@@ -17,6 +17,7 @@ const (
 	stopTimeoutSec = 30
 	labelPrefix    = "remote-agents."
 	pidsLimit      = 1024
+	agentdPath     = "/usr/local/bin/agentd"
 )
 
 // Docker implementa Provider sobre a API do Docker Engine (ambiente local).
@@ -107,7 +108,7 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 		return "", err
 	}
 	if spec.TemplateVolume != "" {
-		if err := d.CopyVolume(ctx, spec.Image, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+		if err := d.CopyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
@@ -115,7 +116,11 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 		return "", err
 	}
 	body := map[string]any{
-		"Image":       spec.Image,
+		"Image": spec.Image,
+		// Fixos: a imagem do blueprint não escolhe quem roda nem com qual usuário.
+		"User":        "dev",
+		"Entrypoint":  []string{agentdPath},
+		"Cmd":         []string{},
 		"Env":         envList(spec.Env),
 		"Labels":      labels,
 		"Hostname":    spec.SandboxID,
@@ -197,7 +202,7 @@ func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
 	if err := d.createVolume(ctx, to, nil); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, from, to, copyScript)
+	code, err := d.runHelper(ctx, image, copyBinds(from, to), copyScript)
 	if err != nil {
 		return err
 	}
@@ -213,7 +218,7 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 	if err := d.createVolume(ctx, to, map[string]string{labelPrefix + "template": "true"}); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, from, to, scanScript+copyScript)
+	code, err := d.runHelper(ctx, image, copyBinds(from, to), scanScript+copyScript)
 	switch {
 	case err != nil:
 	case code == credentialsExit:
@@ -227,17 +232,20 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 	return err
 }
 
+// copyBinds monta a origem em /from (somente leitura) e o destino em /to.
+func copyBinds(from, to string) []string { return []string{from + ":/from:ro", to + ":/to"} }
+
 // runHelper roda um script num container temporário, sem rede, com os volumes
-// montados em /from (somente leitura) e /to, e devolve o código de saída.
-func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
+// informados, e devolve o código de saída.
+func (d *Docker) runHelper(ctx context.Context, image string, binds []string, script string) (int, error) {
 	body := map[string]any{
 		"Image":      image,
 		"User":       "0:0",
 		"Entrypoint": []string{"sh", "-c"},
 		"Cmd":        []string{script},
-		"Labels":     map[string]string{labelPrefix + "helper": "copy-volume"},
+		"Labels":     map[string]string{labelPrefix + "helper": "true"},
 		"HostConfig": map[string]any{
-			"Binds":       []string{from + ":/from:ro", to + ":/to"},
+			"Binds":       binds,
 			"NetworkMode": "none",
 		},
 	}

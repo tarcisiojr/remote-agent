@@ -1,9 +1,11 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type Blueprint } from "@/lib/api"
+import { BlueprintEditor } from "./blueprint-editor"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { ProposalsBlock } from "./proposals-block"
@@ -12,6 +14,7 @@ import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 /** Blueprints salvos pela equipe e os do catálogo da empresa. */
 export function BlueprintsSection() {
   const queryClient = useQueryClient()
+  const [editing, setEditing] = useState<string | null>(null)
   const list = useQuery({
     queryKey: ["blueprints"],
     queryFn: () => api.listBlueprints(),
@@ -28,6 +31,9 @@ export function BlueprintsSection() {
   const catalog = all.filter((b) => b.source !== "snapshot")
   const saved = all.filter((b) => b.source === "snapshot")
 
+  if (editing) {
+    return <BlueprintEditor key={editing} id={editing} onClose={() => setEditing(null)} onOpen={setEditing} />
+  }
   return (
     <SettingsSection
       title="Blueprints"
@@ -47,6 +53,7 @@ export function BlueprintsSection() {
             ) : (
               <BlueprintList
                 items={saved}
+                onOpen={setEditing}
                 action={(b) => (
                   <ConfirmDeleteButton
                     label={`Apagar blueprint ${b.name}`}
@@ -61,10 +68,7 @@ export function BlueprintsSection() {
             )}
           </SettingsGroupBlock>
           <SettingsGroupBlock title="Catálogo da empresa">
-            <BlueprintList items={catalog} />
-            <p className="max-w-[65ch] text-xs text-muted-foreground">
-              Definidos em YAML na configuração da plataforma, por quem a administra.
-            </p>
+            <BlueprintList items={catalog} onOpen={setEditing} />
           </SettingsGroupBlock>
         </>
       )}
@@ -72,7 +76,15 @@ export function BlueprintsSection() {
   )
 }
 
-function BlueprintList({ items, action }: { items: Blueprint[]; action?: (b: Blueprint) => ReactNode }) {
+function BlueprintList({
+  items,
+  onOpen,
+  action,
+}: {
+  items: Blueprint[]
+  onOpen: (id: string) => void
+  action?: (b: Blueprint) => ReactNode
+}) {
   return (
     <ul className="flex flex-col divide-y divide-border border-y border-border">
       {items.map((b) => (
@@ -82,6 +94,15 @@ function BlueprintList({ items, action }: { items: Blueprint[]; action?: (b: Blu
             {b.description && <span className="text-xs text-muted-foreground">{b.description}</span>}
           </div>
           {b.sessionInit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{b.sessionInit}</span>}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`Abrir blueprint ${b.name}`}
+            onClick={() => onOpen(b.id)}
+          >
+            Abrir
+          </Button>
           {action?.(b)}
         </li>
       ))}

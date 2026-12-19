@@ -1,0 +1,85 @@
+package provider
+
+import (
+	"archive/tar"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("disco cheio") }
+
+func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
+	fake := newFakeDocker()
+	status, output := http.StatusOK, `{"stream":"Step 1/1\n"}{"status":"Pulling"}{"aux":{}}`
+	var query map[string][]string
+	var dockerfile string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/build" {
+			fake.ServeHTTP(w, r)
+			return
+		}
+		query = r.URL.Query()
+		tr := tar.NewReader(r.Body)
+		if h, err := tr.Next(); err == nil && h.Name == "Dockerfile" {
+			data, _ := io.ReadAll(tr)
+			dockerfile = string(data)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, output)
+	}))
+	t.Cleanup(ts.Close)
+	d := NewDockerHTTP(ts.URL, ts.Client())
+	req := BuildRequest{Tag: "bp:1", Dockerfile: "FROM base", Network: "sbx", Proxy: "http://egress:3128", MemoryMB: 1}
+	build := func(log io.Writer) error { return d.BuildImage(context.Background(), req, log) }
+
+	var log strings.Builder
+	if err := build(&log); err != nil || log.String() != "Step 1/1\nPulling\n" || dockerfile != "FROM base" {
+		t.Fatalf("build: %v %q %q", err, log.String(), dockerfile)
+	}
+	var args map[string]string
+	_ = json.Unmarshal([]byte(query["buildargs"][0]), &args)
+	if query["networkmode"][0] != "sbx" || query["t"][0] != "bp:1" || query["memory"][0] != "1048576" || args["https_proxy"] != req.Proxy {
+		t.Fatalf("opções: %v", query)
+	}
+	check := fake.bodies["POST /containers/create"]
+	if check["Image"] != "bp:1" || check["HostConfig"].(map[string]any)["NetworkMode"] != "none" {
+		t.Fatalf("conferência: %v", check)
+	}
+
+	if err := build(brokenWriter{}); err == nil {
+		t.Error("falha ao gravar o log")
+	}
+	fake.exitCode = 1
+	if err := build(io.Discard); err == nil || !strings.Contains(err.Error(), "imagem base") {
+		t.Errorf("imagem que não serve: %v", err)
+	}
+	fake.failPath = "POST /containers/create"
+	if err := build(io.Discard); err == nil {
+		t.Error("falha ao conferir")
+	}
+	for _, out := range []string{`{"error":"apt falhou"}`, `{`} {
+		output = out
+		if err := build(io.Discard); err == nil {
+			t.Errorf("saída %q deveria falhar", out)
+		}
+	}
+	status, output = http.StatusBadRequest, `{"message":"dockerfile parse error"}`
+	if err := build(io.Discard); err == nil || !strings.Contains(err.Error(), "parse error") {
+		t.Errorf("recusa do Docker: %v", err)
+	}
+	ts.Close()
+	if err := build(io.Discard); err == nil {
+		t.Error("Docker fora do ar")
+	}
+	if err := NewDockerHTTP("://", http.DefaultClient).BuildImage(context.Background(), req, io.Discard); err == nil {
+		t.Error("endereço inválido")
+	}
+}

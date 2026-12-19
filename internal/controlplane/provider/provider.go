@@ -18,9 +18,12 @@ type Spec struct {
 	SandboxID string
 	OwnerID   string
 	Image     string
-	Env       map[string]string
-	MemoryMB  int
-	Network   string
+	// HelperImage roda as cópias de volume: sempre a da plataforma, nunca a
+	// do blueprint, que a equipe pode alterar.
+	HelperImage string
+	Env         map[string]string
+	MemoryMB    int
+	Network     string
 	// WorkspaceVolume guarda o código da sandbox (um por sandbox).
 	WorkspaceVolume string
 	WorkspaceMount  string

@@ -108,7 +108,7 @@ services:
       CP_EGRESS_PROXY: http://egress:3128
       CP_SANDBOX_IMAGE: remote-agents/sandbox:dev
       CP_SANDBOX_NETWORK: remote-agents-sandboxes
-      CP_BLUEPRINTS_FILE: /etc/remote-agents/blueprints.yaml
+      CP_BLUEPRINTS_DIR: /etc/remote-agents/blueprints
       CP_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8090
       CP_PUBLIC_URL: http://localhost:5173
       CP_AUTH_MODE: ${CP_AUTH_MODE:-oidc}
@@ -125,7 +125,7 @@ services:
     volumes:
       # Só no ambiente local: o provider Docker cria as sandboxes por este socket.
       - /var/run/docker.sock:/var/run/docker.sock
-      - ../blueprints.yaml:/etc/remote-agents/blueprints.yaml:ro
+      - ../blueprints:/etc/remote-agents/blueprints:ro
     ports:
       - "127.0.0.1:8090:8090"
     networks: [platform]

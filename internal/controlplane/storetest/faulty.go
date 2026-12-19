@@ -98,6 +98,30 @@ func (f *Faulty) DeleteBlueprint(ctx context.Context, id string) error {
 	return run(f, "DeleteBlueprint", func() error { return f.Store.DeleteBlueprint(ctx, id) })
 }
 
+func (f *Faulty) CreateBlueprintVersion(ctx context.Context, v cp.BlueprintVersion) error {
+	return run(f, "CreateBlueprintVersion", func() error { return f.Store.CreateBlueprintVersion(ctx, v) })
+}
+
+func (f *Faulty) ListBlueprintVersions(ctx context.Context, id string) ([]cp.BlueprintVersion, error) {
+	return query(f, "ListBlueprintVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ListBlueprintVersions(ctx, id) })
+}
+
+func (f *Faulty) ReadyBlueprintVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
+	return query(f, "ReadyBlueprintVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ReadyBlueprintVersions(ctx) })
+}
+
+func (f *Faulty) UpdateBlueprintVersion(ctx context.Context, id string, n int, status, log string) error {
+	return run(f, "UpdateBlueprintVersion", func() error { return f.Store.UpdateBlueprintVersion(ctx, id, n, status, log) })
+}
+
+func (f *Faulty) DeleteBlueprintVersions(ctx context.Context, id string) error {
+	return run(f, "DeleteBlueprintVersions", func() error { return f.Store.DeleteBlueprintVersions(ctx, id) })
+}
+
+func (f *Faulty) FailBuildingVersions(ctx context.Context, log string) error {
+	return run(f, "FailBuildingVersions", func() error { return f.Store.FailBuildingVersions(ctx, log) })
+}
+
 func (f *Faulty) PutProposal(ctx context.Context, p cp.BlueprintProposal) error {
 	return run(f, "PutProposal", func() error { return f.Store.PutProposal(ctx, p) })
 }

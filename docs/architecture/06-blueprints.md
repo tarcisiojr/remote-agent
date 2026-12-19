@@ -8,7 +8,7 @@ Há dois tipos de blueprint, e nenhum usa linguagem própria:
 
 | Tipo | Onde é definido | Quem cria |
 |---|---|---|
-| Catálogo da empresa | YAML em `deploy/blueprints.yaml` (no Helm, `catalog` em `values.yaml`) | Quem administra a plataforma |
+| Catálogo da empresa | `deploy/blueprints/<id>.devcontainer.json` (no Helm, `catalog` em `values.yaml`); editável pela interface por administradores | Quem administra a plataforma |
 | Salvo pela equipe | Cópia do workspace de uma sandbox, com registro no banco | Qualquer pessoa, pelo menu da sandbox ou pedindo ao agente |
 
 Campos do catálogo:
@@ -150,3 +150,15 @@ Camadas de um blueprint:
 - Cada blueprint pode manter N sandboxes pré-iniciadas (`SandboxWarmPool` no Kubernetes).
 - Ao criar a sessão, o Provisioner faz claim de uma sandbox pronta e só então injeta usuário, contexto e credenciais. **Nada específico de usuário entra numa sandbox do pool antes do claim.**
 - Tamanho do pool configurável por horário (ex.: maior em horário comercial).
+
+## Edição pela interface
+
+Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisar, um `Dockerfile`, editados em Configurações > Blueprints.
+
+- Salvar cria uma versão. Vale a mais recente que estiver pronta; se a imagem não construir, a anterior continua.
+- O catálogo é editado por administradores; os demais, por quem os criou. Qualquer pessoa pode duplicar um blueprint.
+- `runArgs`, `mounts`, `privileged`, `features` e `initializeCommand` são recusados. O que não tem efeito vira aviso.
+- O build usa a rede e o proxy das sandboxes. `ADD` e `COPY` de arquivos locais são recusados, e só administradores usam imagens fora das já liberadas.
+- O agente lê com `read_blueprint` e sugere com `propose_blueprint_change`; a pessoa vê a diferença e aprova.
+
+**Ainda não:** construção de imagens no Kubernetes e limpeza automática de imagens antigas.

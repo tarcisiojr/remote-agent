@@ -22,7 +22,9 @@ Para criar um blueprint (ponto de partida pronto para novas sandboxes):
 2. Confira que o projeto compila ou que os testes rodam.
 3. Chame propose_blueprint. O blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
 
-Só a pasta do workspace é copiada para o blueprint. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) exigem uma imagem feita por quem administra a plataforma.`
+Só a pasta do workspace é copiada para o blueprint. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) vão no Dockerfile do blueprint.
+
+Para mudar um blueprint que já existe (pacotes de sistema, memória, instruções), leia-o com read_blueprint e envie os dois arquivos completos a propose_blueprint_change. Regras do Dockerfile: o FROM final é a imagem base informada, instale como root (USER root), termine com USER dev e não use ADD nem COPY de arquivos locais. Também depende de aprovação, e a imagem é construída depois dela.`
 
 // AgentTools é o servidor MCP da plataforma, usado pelos agentes das sandboxes.
 // Só o Relay o chama: ele confere o token do agente e informa a sandbox.
@@ -81,6 +83,26 @@ type proposeInput struct {
 	SetupScript  string `json:"setup_script,omitempty" jsonschema:"script bash que roda no workspace a cada início da sandbox, antes das sessões, por até 10 minutos. Para o que fica fora do workspace. Substitui o script do blueprint de origem; vazio o mantém. Até 8000 caracteres"`
 }
 
+type readBlueprintInput struct {
+	ID string `json:"id" jsonschema:"id do blueprint (veja list_blueprints)"`
+}
+
+type readBlueprintOutput struct {
+	Devcontainer string `json:"devcontainer" jsonschema:"conteúdo do devcontainer.json"`
+	Dockerfile   string `json:"dockerfile" jsonschema:"conteúdo do Dockerfile; vazio se a imagem é pronta"`
+	Version      int    `json:"version" jsonschema:"informe em base_version ao propor uma mudança"`
+	Editable     bool   `json:"editable" jsonschema:"se a pessoa desta sandbox pode editar o blueprint"`
+	BaseImage    string `json:"baseImage" jsonschema:"imagem para o FROM do Dockerfile"`
+	LastBuild    string `json:"lastBuild,omitempty" jsonschema:"fim do log da última construção, se ela falhou"`
+}
+
+type proposeChangeInput struct {
+	ID           string `json:"id" jsonschema:"id do blueprint"`
+	Devcontainer string `json:"devcontainer" jsonschema:"devcontainer.json completo, já com a mudança"`
+	Dockerfile   string `json:"dockerfile,omitempty" jsonschema:"Dockerfile completo; exige build.dockerfile = Dockerfile no devcontainer.json"`
+	BaseVersion  int    `json:"base_version" jsonschema:"version devolvida por read_blueprint"`
+}
+
 type openSessionInput struct {
 	Name   string `json:"name,omitempty" jsonschema:"nome curto: letras minúsculas, números e hífens (ex.: revisar-testes)"`
 	Prompt string `json:"prompt,omitempty" jsonschema:"primeira instrução da sessão nova; ela não vê esta conversa, então inclua o contexto necessário"`
@@ -91,8 +113,9 @@ type openSessionOutput struct {
 }
 
 type proposeOutput struct {
-	Status  string `json:"status"`
-	Message string `json:"message"`
+	Status   string   `json:"status"`
+	Message  string   `json:"message"`
+	Warnings []string `json:"warnings,omitempty" jsonschema:"o que foi ignorado no devcontainer.json"`
 }
 
 // agentServer monta as ferramentas para uma sandbox. O id é fixo no servidor:
@@ -153,6 +176,45 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 			Status: "pending_approval",
 			Message: "Proposta \"" + p.Name + "\" enviada. O blueprint será criado com o workspace como estiver " +
 				"quando a pessoa aprovar em Configurações > Blueprints.",
+		}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "read_blueprint",
+		Description: "Lê os arquivos que definem um blueprint: devcontainer.json e Dockerfile.",
+		Annotations: &mcp.ToolAnnotations{Title: "Ler blueprint", ReadOnlyHint: true, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readBlueprintInput) (*mcp.CallToolResult, readBlueprintOutput, error) {
+		d, err := s.svc.AgentBlueprint(ctx, sandboxID, in.ID)
+		if err != nil {
+			return nil, readBlueprintOutput{}, s.agentError(sandboxID, err)
+		}
+		out := readBlueprintOutput{
+			Devcontainer: d.Devcontainer, Dockerfile: d.Dockerfile, Version: d.LatestVersion,
+			Editable: d.Editable, BaseImage: d.BaseImage,
+		}
+		if len(d.Versions) > 0 && d.Versions[0].Status == cp.VersionFailed {
+			log := d.Versions[0].Log
+			out.LastBuild = strings.ToValidUTF8(log[max(0, len(log)-4000):], "")
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "propose_blueprint_change",
+		Description: "Propõe uma mudança no devcontainer.json e no Dockerfile de um blueprint existente. " +
+			"Não muda nada sozinho: a pessoa revisa e aprova na interface. Uma nova proposta substitui a anterior.",
+		Annotations: &mcp.ToolAnnotations{Title: "Propor mudança em blueprint", DestructiveHint: &additive, OpenWorldHint: &closed},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeChangeInput) (*mcp.CallToolResult, proposeOutput, error) {
+		p, warnings, err := s.svc.ProposeBlueprintChange(ctx, sandboxID, in.ID, cp.UpdateBlueprintRequest{
+			Devcontainer: in.Devcontainer, Dockerfile: in.Dockerfile, BaseVersion: in.BaseVersion,
+		})
+		if err != nil {
+			return nil, proposeOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, proposeOutput{
+			Status: "pending_approval", Warnings: warnings,
+			Message: "Mudança em \"" + p.Name + "\" enviada. Ela vale para sandboxes novas depois que a pessoa aprovar em " +
+				"Configurações > Blueprints e a imagem, se houver Dockerfile, for construída.",
 		}, nil
 	})
 

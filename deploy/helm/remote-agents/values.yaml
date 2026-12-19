@@ -83,11 +83,13 @@ catalog:
     - Trabalhe sempre num branch próprio; nunca faça push direto em main/master.
     - Ao terminar uma tarefa, rode lint e testes do projeto antes de propor o MR.
     - Não grave segredos em arquivos do repositório; use as variáveis de ambiente da sessão.
+  # Um devcontainer.json (https://containers.dev) por blueprint, pelo id.
   blueprints:
-    - id: linux-claude
+    linux-claude:
       name: Linux + Claude Code
-      description: Debian com git, tmux e Claude Code. As sessões já abrem o Claude Code.
-      sessionInit: claude
-      memoryMb: 2048
-      context: |
-        Ambiente Linux genérico. O código fica em ~/workspace.
+      hostRequirements: { memory: 2gb }
+      customizations:
+        remote-agents:
+          description: Debian com git, tmux e Claude Code. As sessões já abrem o Claude Code.
+          agent: claude
+          instructions: Ambiente Linux genérico. O código fica em ~/workspace.

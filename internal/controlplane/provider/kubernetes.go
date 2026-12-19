@@ -249,7 +249,7 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 		return "", err
 	}
 	if spec.TemplateVolume != "" {
-		if err := k.CopyVolume(ctx, spec.Image, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+		if err := k.CopyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}

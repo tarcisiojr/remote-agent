@@ -121,6 +121,8 @@ flowchart LR
 | `get_environment` | Descreve a sandbox: blueprint, repositório, nomes das variáveis, proposta pendente | ✅ |
 | `list_blueprints` | Lista os blueprints | ✅ |
 | `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
+| `read_blueprint` | Lê o devcontainer.json e o Dockerfile de um blueprint | ✅ |
+| `propose_blueprint_change` | Propõe mudança nesses arquivos; uma pessoa aprova | ✅ |
 | `open_session` | Abre outra sessão do agente na mesma sandbox (até 10), com registro na auditoria | ✅ |
 | `report_progress` | Atualiza o status da tarefa na UI | Planejada |
 | `ask_human` | Pede uma decisão ao dev, que recebe notificação | Planejada |

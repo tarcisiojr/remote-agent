@@ -53,10 +53,12 @@ type Blueprint struct {
 	Setup    string `json:"-"`
 	MemoryMB int    `json:"memoryMb"`
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
-	TemplateVolume string    `json:"-"`
-	Source         string    `json:"source"` // "builtin" ou "snapshot"
-	CreatedBy      string    `json:"createdBy,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
+	TemplateVolume string `json:"-"`
+	Source         string `json:"source"` // "builtin" ou "snapshot"
+	// Version é a versão editada em vigor; 0 se nunca foi editado.
+	Version   int       `json:"version,omitempty"`
+	CreatedBy string    `json:"createdBy,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Fontes de blueprint.
@@ -65,8 +67,30 @@ const (
 	BlueprintSnapshot = "snapshot"
 )
 
+// Estados de uma versão de blueprint.
+const (
+	VersionBuilding = "building"
+	VersionReady    = "ready"
+	VersionFailed   = "failed"
+)
+
+// BlueprintVersion é uma edição de um blueprint. Vale a mais recente que
+// estiver pronta: uma imagem que não constrói não afeta quem usa o blueprint.
+type BlueprintVersion struct {
+	BlueprintID  string    `json:"-"`
+	Version      int       `json:"version"`
+	Devcontainer string    `json:"devcontainer"`
+	Dockerfile   string    `json:"dockerfile"`
+	Image        string    `json:"-"`
+	Status       string    `json:"status"`
+	Log          string    `json:"log,omitempty"`
+	Author       string    `json:"author"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
 // BlueprintProposal é um blueprint sugerido pelo agente de uma sandbox, à
-// espera da aprovação do dono dela.
+// espera da aprovação do dono dela: um novo, a partir do workspace, ou, com
+// BlueprintID, uma mudança nos arquivos de um que já existe.
 type BlueprintProposal struct {
 	ID          string `json:"id"`
 	SandboxID   string `json:"sandboxId"`
@@ -75,7 +99,13 @@ type BlueprintProposal struct {
 	// Context são as instruções que todo agente do blueprint receberia.
 	Context string `json:"context"`
 	// Setup é o script de preparação; vazio mantém o do blueprint de origem.
-	Setup     string    `json:"setup"`
+	Setup string `json:"setup"`
+
+	BlueprintID  string `json:"blueprintId,omitempty"`
+	BaseVersion  int    `json:"baseVersion,omitempty"` // versão que o agente leu
+	Devcontainer string `json:"devcontainer,omitempty"`
+	Dockerfile   string `json:"dockerfile,omitempty"`
+
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -175,6 +205,19 @@ type Store interface {
 	CreateBlueprint(ctx context.Context, b Blueprint) error
 	ListBlueprints(ctx context.Context) ([]Blueprint, error)
 	DeleteBlueprint(ctx context.Context, id string) error
+
+	// CreateBlueprintVersion devolve ErrConflict se o número já existir.
+	CreateBlueprintVersion(ctx context.Context, v BlueprintVersion) error
+	// ListBlueprintVersions traz as mais recentes primeiro.
+	ListBlueprintVersions(ctx context.Context, blueprintID string) ([]BlueprintVersion, error)
+	// ReadyBlueprintVersions devolve a versão em vigor de cada blueprint
+	// editado, sem o log.
+	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)
+	UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error
+	// DeleteBlueprintVersions apaga todas as edições do blueprint.
+	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
+	// FailBuildingVersions marca como falhas as construções interrompidas.
+	FailBuildingVersions(ctx context.Context, log string) error
 
 	// PutProposal guarda a proposta da sandbox, no lugar da anterior.
 	PutProposal(ctx context.Context, p BlueprintProposal) error

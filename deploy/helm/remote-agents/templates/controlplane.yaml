@@ -7,8 +7,12 @@ apiVersion: v1
 kind: ConfigMap
 metadata: { name: controlplane-catalog }
 data:
-  blueprints.yaml: |
-    {{- toYaml .Values.catalog | nindent 4 }}
+  org-context.md: |
+    {{- .Values.catalog.orgContext | nindent 4 }}
+  {{- range $id, $blueprint := .Values.catalog.blueprints }}
+  {{ $id }}.devcontainer.json: |
+    {{- toPrettyJson $blueprint | nindent 4 }}
+  {{- end }}
 ---
 # Uma réplica só: as operações nas sandboxes rodam dentro do processo.
 apiVersion: apps/v1
@@ -48,7 +52,7 @@ spec:
             - { name: CP_PUBLIC_URL, value: {{ .Values.publicURL | quote }} }
             - { name: CP_ALLOWED_ORIGINS, value: {{ .Values.publicURL | quote }} }
             - { name: CP_GITLAB_URL, value: {{ .Values.gitlabURL | quote }} }
-            - { name: CP_BLUEPRINTS_FILE, value: /etc/remote-agents/blueprints.yaml }
+            - { name: CP_BLUEPRINTS_DIR, value: /etc/remote-agents }
             - { name: CP_RELAY_URL, value: "https://relay.{{ .Release.Namespace }}.svc:8080" }
             - { name: CP_AGENT_RELAY_URL, value: "wss://relay.{{ .Release.Namespace }}.svc:8080" }
             - { name: CP_RELAY_CA_FILE, value: /relay-ca/ca.crt }

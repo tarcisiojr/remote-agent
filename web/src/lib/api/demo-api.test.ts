@@ -93,6 +93,20 @@ describe("blueprints salvos na demonstração", () => {
   })
 })
 
+describe("edição de blueprints na demonstração", () => {
+  it("salva versões, recusa edição antiga e restaura", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const copy = await api.duplicateBlueprint("linux-claude")
+    const req = { devcontainer: '{"name": "Novo"}', dockerfile: "", baseVersion: 0 }
+    await expect(api.updateBlueprint(copy.id, req)).resolves.toMatchObject({ version: { version: 1 }, warnings: [] })
+    await expect(api.updateBlueprint(copy.id, req)).rejects.toMatchObject({ status: 409 })
+    await expect(api.getBlueprint(copy.id)).resolves.toMatchObject({ latestVersion: 1, devcontainer: req.devcontainer })
+    await api.restoreBlueprint(copy.id)
+    await expect(api.getBlueprint(copy.id)).resolves.toMatchObject({ latestVersion: 0, versions: [] })
+    await expect(api.getBlueprint("nada")).rejects.toMatchObject({ status: 404 })
+  })
+})
+
 describe("propostas do agente na demonstração", () => {
   it("aprova ou recusa uma única vez", async () => {
     const api = createDemoApi({ now: fixedNow })

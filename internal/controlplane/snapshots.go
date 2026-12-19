@@ -51,6 +51,7 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 		return Blueprint{}, err
 	}
 	bp := base
+	bp.Version = 0
 	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
 	bp.Context = joinContext(base.Context, req.Context)
 	if req.Setup != "" {
@@ -62,7 +63,7 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 		bp.Image = s.cfg.SandboxImage
 	}
 
-	err = s.prov.SnapshotVolume(ctx, bp.Image, WorkspaceVolume(sb.ID), bp.TemplateVolume)
+	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), bp.TemplateVolume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
 		return Blueprint{}, fmt.Errorf("%w: o workspace tem credenciais (chaves, .netrc, .env ou .npmrc com tokens); "+
 			"remova-as e use as variáveis de ambiente das Configurações", ErrInvalidInput)
@@ -118,12 +119,18 @@ func (s *Service) DeleteBlueprint(ctx context.Context, user User, id string) err
 	if err := s.store.DeleteBlueprint(ctx, id); err != nil {
 		return err
 	}
+	if err := s.store.DeleteBlueprintVersions(ctx, id); err != nil {
+		s.log.Warn("versões do blueprint não removidas", "blueprint", id, "erro", err)
+	}
 	s.dropTemplate(ctx, bp.TemplateVolume)
 	s.Audit(ctx, user, "blueprint.delete", id, bp.Name)
 	return nil
 }
 
 func (s *Service) dropTemplate(ctx context.Context, volume string) {
+	if volume == "" { // cópia de um blueprint sem workspace
+		return
+	}
 	err := s.prov.DeleteVolume(context.WithoutCancel(ctx), volume)
 	if err != nil && !errors.Is(err, provider.ErrNotFound) {
 		s.log.Warn("volume de blueprint não removido", "volume", volume, "erro", err)

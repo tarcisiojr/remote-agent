@@ -38,6 +38,40 @@ export interface Blueprint {
   sessionInit: string
   memoryMb: number
   source: "builtin" | "snapshot"
+  /** Versão editada em vigor; ausente se nunca foi editado. */
+  version?: number
+}
+
+/** Edição de um blueprint. Vale a mais recente que estiver pronta. */
+export interface BlueprintVersion {
+  version: number
+  devcontainer: string
+  dockerfile: string
+  status: "building" | "ready" | "failed"
+  /** Saída da construção; só vem na versão mais recente. */
+  log?: string
+  author: string
+  createdAt: string
+}
+
+/** Blueprint com os arquivos que o definem. */
+export interface BlueprintDetail extends Blueprint {
+  devcontainer: string
+  dockerfile: string
+  /** Última versão salva, que pode não estar em vigor; 0 se não houver. */
+  latestVersion: number
+  versions: BlueprintVersion[]
+  editable: boolean
+  /** A instalação constrói imagens a partir de Dockerfile. */
+  canBuild: boolean
+  baseImage: string
+}
+
+/** Pedido de edição; `baseVersion` é a versão aberta no editor. */
+export interface UpdateBlueprintRequest {
+  devcontainer: string
+  dockerfile: string
+  baseVersion: number
 }
 
 /** Blueprint sugerido pelo agente de uma sandbox, à espera de aprovação. */
@@ -50,6 +84,10 @@ export interface BlueprintProposal {
   context: string
   /** Script rodado a cada início das sandboxes; vazio mantém o de origem. */
   setup: string
+  /** Presente quando a proposta muda um blueprint que já existe. */
+  blueprintId?: string
+  devcontainer?: string
+  dockerfile?: string
   createdAt: string
 }
 
@@ -155,6 +193,12 @@ export interface PlatformApi {
   /** Copia o workspace da sandbox para um blueprint novo, visível a todos. */
   saveBlueprint(sandboxId: string, name: string, description: string): Promise<Blueprint>
   deleteBlueprint(id: string): Promise<void>
+  getBlueprint(id: string): Promise<BlueprintDetail>
+  /** Salva uma versão; com Dockerfile, a imagem é construída em seguida. */
+  updateBlueprint(id: string, req: UpdateBlueprintRequest): Promise<{ version: BlueprintVersion; warnings: string[] }>
+  duplicateBlueprint(id: string): Promise<Blueprint>
+  /** Apaga as versões editadas e volta ao original. */
+  restoreBlueprint(id: string): Promise<void>
   /** Propostas dos agentes nas sandboxes do usuário. */
   listProposals(): Promise<BlueprintProposal[]>
   /** Cria o blueprint proposto com o workspace atual da sandbox. */

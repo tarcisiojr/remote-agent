@@ -18,6 +18,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
+	t.Run("versoes", func(t *testing.T) { testVersions(t, newStore(t)) })
 	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })
 	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
@@ -181,6 +182,49 @@ func testBlueprints(t *testing.T, s cp.Store) {
 	}
 }
 
+func testVersions(t *testing.T, s cp.Store) {
+	for _, v := range []cp.BlueprintVersion{
+		{BlueprintID: "a", Version: 1, Devcontainer: "{}", Status: cp.VersionReady, Author: "Ana"},
+		{BlueprintID: "a", Version: 2, Dockerfile: "FROM x", Image: "img:2", Status: cp.VersionReady, Log: "ok"},
+		{BlueprintID: "a", Version: 3, Status: cp.VersionBuilding},
+		{BlueprintID: "b", Version: 1, Status: cp.VersionBuilding},
+	} {
+		if err := s.CreateBlueprintVersion(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateBlueprintVersion(ctx, cp.BlueprintVersion{BlueprintID: "a", Version: 3}); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("número repetido: %v", err)
+	}
+	ready, err := s.ReadyBlueprintVersions(ctx)
+	if err != nil || len(ready) != 1 || ready[0].Version != 2 || ready[0].Image != "img:2" || ready[0].Log != "" {
+		t.Fatalf("em vigor: %+v %v", ready, err)
+	}
+	if err := s.UpdateBlueprintVersion(ctx, "a", 3, cp.VersionBuilding, "passo 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateBlueprintVersion(ctx, "a", 9, cp.VersionReady, ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("versão inexistente: %v", err)
+	}
+	if err := s.FailBuildingVersions(ctx, "interrompido"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListBlueprintVersions(ctx, "a")
+	if err != nil || len(list) != 3 || list[0].Version != 3 || list[0].Status != cp.VersionFailed || list[0].Log != "passo 1\ninterrompido" ||
+		list[1].Status != cp.VersionReady || list[2].Author != "Ana" || list[2].CreatedAt.IsZero() {
+		t.Fatalf("versões: %+v %v", list, err)
+	}
+	if err := s.DeleteBlueprintVersions(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListBlueprintVersions(ctx, "a"); len(list) != 0 {
+		t.Fatalf("restaram versões: %+v", list)
+	}
+	if list, _ := s.ListBlueprintVersions(ctx, "b"); len(list) != 1 {
+		t.Fatalf("as de outro blueprint ficam: %+v", list)
+	}
+}
+
 func testProposals(t *testing.T, s cp.Store) {
 	eva, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|11", Email: "eva@x.com", Name: "Eva", Role: cp.RoleDev})
 	leo, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|12", Email: "leo@x.com", Name: "Léo", Role: cp.RoleDev})
@@ -189,7 +233,8 @@ func testProposals(t *testing.T, s cp.Store) {
 	}
 	for _, p := range []cp.BlueprintProposal{
 		{ID: "prp-1", SandboxID: "sbx-prop", Name: "Primeira"},
-		{ID: "prp-2", SandboxID: "sbx-prop", Name: "Segunda", Description: "d", Context: "c", Setup: "s"},
+		{ID: "prp-2", SandboxID: "sbx-prop", Name: "Segunda", Description: "d", Context: "c", Setup: "s",
+			BlueprintID: "linux", BaseVersion: 3, Devcontainer: "{}", Dockerfile: "FROM a"},
 	} {
 		if err := s.PutProposal(ctx, p); err != nil {
 			t.Fatal(err)
@@ -198,6 +243,9 @@ func testProposals(t *testing.T, s cp.Store) {
 	list, err := s.ListProposals(ctx, eva.ID)
 	if err != nil || len(list) != 1 || list[0].ID != "prp-2" || list[0].Context != "c" || list[0].Setup != "s" || list[0].CreatedAt.IsZero() {
 		t.Fatalf("a nova proposta substitui a anterior: %+v %v", list, err)
+	}
+	if p := list[0]; p.BlueprintID != "linux" || p.BaseVersion != 3 || p.Devcontainer != "{}" || p.Dockerfile != "FROM a" {
+		t.Fatalf("mudança proposta: %+v", p)
 	}
 	if list, err := s.ListProposals(ctx, leo.ID); err != nil || len(list) != 0 {
 		t.Fatalf("propostas de outra pessoa: %+v %v", list, err)
