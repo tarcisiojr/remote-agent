@@ -1,4 +1,5 @@
 import { AutomationSection } from "./automation-section"
+import { BlueprintsSection } from "./blueprints-section"
 import { GitLabSection } from "./gitlab-section"
 import { SecretsSection } from "./secrets-section"
 
@@ -8,6 +9,7 @@ export function SettingsPage({ onOpenSession }: { onOpenSession: (sandboxId: str
     <div className="flex flex-col">
       <GitLabSection />
       <SecretsSection />
+      <BlueprintsSection />
       <AutomationSection onOpenSession={onOpenSession} />
     </div>
   )

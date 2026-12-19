@@ -35,6 +35,8 @@ func (nopProvider) CopyVolume(context.Context, string, string, string) error {
 	return nil
 }
 
+func (nopProvider) SnapshotVolume(context.Context, string, string, string) error { return nil }
+
 // fakeRelay registra o que chegou "ao Relay".
 type fakeRelay struct {
 	mu      sync.Mutex
@@ -297,6 +299,36 @@ func TestPosseERepasseAoRelay(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(actions, ","), "attachment.upload") || !strings.Contains(strings.Join(actions, ","), "session.create") {
 		t.Fatalf("auditoria: %v", actions)
+	}
+}
+
+func TestBlueprintSalvoPelaAPI(t *testing.T) {
+	h := newHarness(t)
+	anaC := h.login(t, ana)
+	_, body := do(t, anaC, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait()
+
+	url := h.ts.URL + "/api/v1/sandboxes/" + sb.ID + "/blueprint"
+	if status, _ := do(t, anaC, http.MethodPost, url, `{"name":" "}`, csrf); status != http.StatusBadRequest {
+		t.Fatalf("sem nome: %d", status)
+	}
+	if status, _ := do(t, anaC, http.MethodPost, url, `{`, csrf); status != http.StatusBadRequest {
+		t.Fatalf("JSON inválido: %d", status)
+	}
+	status, body := do(t, anaC, http.MethodPost, url, `{"name":"API pronta"}`, csrf)
+	var bp cp.Blueprint
+	_ = json.Unmarshal([]byte(body), &bp)
+	if status != http.StatusCreated || bp.Source != cp.BlueprintSnapshot {
+		t.Fatalf("salvar: %d %s", status, body)
+	}
+	del := h.ts.URL + "/api/v1/blueprints/" + bp.ID
+	if status, _ := do(t, h.login(t, bia), http.MethodDelete, del, "", csrf); status != http.StatusForbidden {
+		t.Fatalf("quem não criou não apaga: %d", status)
+	}
+	if status, _ := do(t, anaC, http.MethodDelete, del, "", csrf); status != http.StatusNoContent {
+		t.Fatalf("apagar: %d", status)
 	}
 }
 

@@ -80,6 +80,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/sandboxes/{id}/suspend", s.User(s.handleSuspend))
 	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))
 	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
+	mux.Handle("POST /api/v1/sandboxes/{id}/blueprint", s.User(s.handleSaveBlueprint))
+	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
 	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
@@ -248,6 +250,28 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
+	var req cp.SaveBlueprintRequest
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	bp, err := s.svc.SaveBlueprint(r.Context(), UserFrom(r), r.PathValue("id"), req)
+	if err != nil {
+		s.log.Warn("blueprint não salvo", "sandbox", r.PathValue("id"), "erro", err)
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, bp)
+}
+
+func (s *Server) handleDeleteBlueprint(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.DeleteBlueprint(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {

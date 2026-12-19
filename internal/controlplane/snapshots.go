@@ -1,0 +1,125 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"remote-agents/internal/controlplane/provider"
+)
+
+// SaveBlueprintRequest transforma o workspace de uma sandbox em blueprint.
+type SaveBlueprintRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+const (
+	maxBlueprintName        = 60
+	maxBlueprintDescription = 300
+)
+
+// TemplateVolume é o volume com o workspace de um blueprint salvo.
+func TemplateVolume(blueprintID string) string { return "ra-tpl-" + blueprintID }
+
+// SaveBlueprint copia o workspace da sandbox para um blueprint novo, visível a
+// todos. Agente, imagem, memória e contexto vêm do blueprint de origem; a home
+// do usuário (login do Claude Code) nunca entra na cópia.
+func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string, req SaveBlueprintRequest) (Blueprint, error) {
+	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
+	if name == "" || utf8.RuneCountInString(name) > maxBlueprintName || utf8.RuneCountInString(desc) > maxBlueprintDescription {
+		return Blueprint{}, fmt.Errorf("%w: informe um nome de até %d caracteres e uma descrição de até %d",
+			ErrInvalidInput, maxBlueprintName, maxBlueprintDescription)
+	}
+	sb, err := s.Get(ctx, user, sandboxID)
+	if err != nil {
+		return Blueprint{}, err
+	}
+	if sb.State != StateRunning && sb.State != StateSuspended {
+		return Blueprint{}, fmt.Errorf("%w: a sandbox precisa estar rodando ou suspensa", ErrConflict)
+	}
+	base, err := s.blueprint(ctx, sb.Blueprint)
+	if err != nil {
+		return Blueprint{}, err
+	}
+	suffix, err := randomHex(4)
+	if err != nil {
+		return Blueprint{}, err
+	}
+	bp := base
+	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
+	bp.Source, bp.CreatedBy = BlueprintSnapshot, user.ID
+	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
+	if bp.Image == "" {
+		bp.Image = s.cfg.SandboxImage
+	}
+
+	err = s.prov.SnapshotVolume(ctx, bp.Image, WorkspaceVolume(sb.ID), bp.TemplateVolume)
+	if errors.Is(err, provider.ErrCredentialsFound) {
+		return Blueprint{}, fmt.Errorf("%w: o workspace tem credenciais (chaves, .netrc, .env ou .npmrc com tokens); "+
+			"remova-as e use as variáveis de ambiente das Configurações", ErrInvalidInput)
+	}
+	if err != nil {
+		return Blueprint{}, fmt.Errorf("copiando o workspace: %w", err)
+	}
+	if err := s.store.CreateBlueprint(ctx, bp); err != nil {
+		s.dropTemplate(ctx, bp.TemplateVolume)
+		return Blueprint{}, err
+	}
+	s.Audit(ctx, user, "blueprint.create", bp.ID, "sandbox="+sb.ID)
+	return bp, nil
+}
+
+// DeleteBlueprint remove um blueprint salvo (só quem criou ou um admin). É
+// recusado enquanto houver sandboxes ou gatilhos que dependam dele.
+func (s *Service) DeleteBlueprint(ctx context.Context, user User, id string) error {
+	saved, err := s.store.ListBlueprints(ctx)
+	if err != nil {
+		return err
+	}
+	var bp *Blueprint
+	for i := range saved {
+		if saved[i].ID == id {
+			bp = &saved[i]
+		}
+	}
+	if bp == nil {
+		return ErrNotFound
+	}
+	if bp.CreatedBy != user.ID && !user.IsAdmin() {
+		return ErrForbidden
+	}
+	sandboxes, err := s.store.ListSandboxes(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, sb := range sandboxes {
+		if sb.Blueprint == id {
+			return fmt.Errorf("%w: há sandboxes criadas a partir deste blueprint", ErrConflict)
+		}
+	}
+	triggers, err := s.store.ListTriggers(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, t := range triggers {
+		if t.Blueprint == id {
+			return fmt.Errorf("%w: há gatilhos que usam este blueprint", ErrConflict)
+		}
+	}
+	if err := s.store.DeleteBlueprint(ctx, id); err != nil {
+		return err
+	}
+	s.dropTemplate(ctx, bp.TemplateVolume)
+	s.Audit(ctx, user, "blueprint.delete", id, bp.Name)
+	return nil
+}
+
+func (s *Service) dropTemplate(ctx context.Context, volume string) {
+	err := s.prov.DeleteVolume(context.WithoutCancel(ctx), volume)
+	if err != nil && !errors.Is(err, provider.ErrNotFound) {
+		s.log.Warn("volume de blueprint não removido", "volume", volume, "erro", err)
+	}
+}

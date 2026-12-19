@@ -121,6 +121,9 @@ export interface PlatformApi {
   logout(): Promise<{ logoutUrl: string }>
   listBlueprints(): Promise<Blueprint[]>
   listSandboxes(): Promise<SandboxInfo[]>
+  /** Copia o workspace da sandbox para um blueprint novo, visível a todos. */
+  saveBlueprint(sandboxId: string, name: string, description: string): Promise<Blueprint>
+  deleteBlueprint(id: string): Promise<void>
   createSandbox(req: CreateSandboxRequest): Promise<SandboxInfo>
   suspendSandbox(id: string): Promise<SandboxInfo>
   resumeSandbox(id: string): Promise<SandboxInfo>

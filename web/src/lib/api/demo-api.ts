@@ -150,6 +150,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   ])
 
   let gitlabUser = ""
+  const blueprints = [...DEMO_BLUEPRINTS]
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
   const tasks: Task[] = [
@@ -193,7 +194,24 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { logoutUrl: "" }
     },
     async listBlueprints() {
-      return DEMO_BLUEPRINTS
+      return [...blueprints]
+    },
+    async saveBlueprint(sandboxId, name, description) {
+      const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]
+      counter += 1
+      const saved: Blueprint = { ...base, id: `snap-demo${counter}`, name, description, source: "snapshot" }
+      blueprints.push(saved)
+      return saved
+    },
+    async deleteBlueprint(id) {
+      if ([...sandboxes.values()].some((s) => s.blueprint === id)) {
+        throw new ApiError(409, "conflict", "Há sandboxes criadas a partir deste blueprint.")
+      }
+      const i = blueprints.findIndex((b) => b.id === id && b.source === "snapshot")
+      if (i < 0) {
+        throw new ApiError(404, "not_found", "Blueprint não encontrado.")
+      }
+      blueprints.splice(i, 1)
     },
     async listSandboxes() {
       const t = now()
@@ -212,7 +230,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       })
     },
     async createSandbox(req) {
-      if (!DEMO_BLUEPRINTS.some((b) => b.id === req.blueprint)) {
+      if (!blueprints.some((b) => b.id === req.blueprint)) {
         throw new ApiError(400, "invalid_request", "Blueprint inexistente.")
       }
       counter += 1

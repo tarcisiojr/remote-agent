@@ -62,6 +62,20 @@ describe("ciclo de vida na demonstração", () => {
   })
 })
 
+describe("blueprints salvos na demonstração", () => {
+  it("salva, usa e só apaga quando ninguém depende dele", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    const saved = await api.saveBlueprint("sbx-api", "API pronta", "")
+    expect(saved).toMatchObject({ source: "snapshot", sessionInit: "claude" })
+    const sbx = await api.createSandbox({ blueprint: saved.id })
+    await expect(api.deleteBlueprint(saved.id)).rejects.toMatchObject({ status: 409 })
+    await api.deleteSandbox(sbx.id)
+    await api.deleteBlueprint(saved.id)
+    await expect(api.deleteBlueprint("linux-claude")).rejects.toMatchObject({ status: 409 })
+    await expect(api.deleteBlueprint(saved.id)).rejects.toMatchObject({ status: 404 })
+  })
+})
+
 describe("configurações na demonstração", () => {
   it("simula GitLab, segredos, gatilhos, tarefas e MR", async () => {
     const api = createDemoApi({ now: fixedNow })

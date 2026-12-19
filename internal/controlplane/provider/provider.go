@@ -10,6 +10,9 @@ import (
 // ErrNotFound indica container ou volume inexistente.
 var ErrNotFound = errors.New("recurso não encontrado no provider")
 
+// ErrCredentialsFound indica credenciais no workspace que viraria blueprint.
+var ErrCredentialsFound = errors.New("o workspace contém arquivos de credencial")
+
 // Spec descreve uma sandbox a ser criada.
 type Spec struct {
 	SandboxID string
@@ -40,6 +43,9 @@ type Provider interface {
 	Delete(ctx context.Context, ref string) error
 	DeleteVolume(ctx context.Context, name string) error
 	Running(ctx context.Context, ref string) (bool, error)
-	// CopyVolume copia o conteúdo de um volume para outro (snapshot de workspace).
+	// CopyVolume copia o conteúdo de um volume para outro.
 	CopyVolume(ctx context.Context, image, from, to string) error
+	// SnapshotVolume copia um workspace para um volume de blueprint, recusando
+	// com ErrCredentialsFound se houver arquivos de credencial conhecidos.
+	SnapshotVolume(ctx context.Context, image, from, to string) error
 }

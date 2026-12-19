@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -209,5 +212,71 @@ func TestDockerForaDoAr(t *testing.T) {
 	d := NewDockerSocket("/tmp/nao-existe.sock")
 	if _, err := d.Running(context.Background(), "x"); err == nil {
 		t.Fatal("esperava erro de conexão")
+	}
+}
+
+func TestSnapshotVolume(t *testing.T) {
+	ctx := context.Background()
+	d, fake := setup(t)
+	if err := d.SnapshotVolume(ctx, "img", "ws", "tpl"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.has("DELETE /volumes/tpl") {
+		t.Fatal("o volume do blueprint deveria ficar")
+	}
+	for code, want := range map[int]string{credentialsExit: "credencial", 1: "código 1"} {
+		d, fake := setup(t)
+		fake.exitCode = code
+		err := d.SnapshotVolume(ctx, "img", "ws", "tpl")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("código %d: %v", code, err)
+		}
+		if errors.Is(err, ErrCredentialsFound) != (code == credentialsExit) || !fake.has("DELETE /volumes/tpl") {
+			t.Fatalf("código %d: %v, chamadas %v", code, err, fake.calls)
+		}
+	}
+	for _, path := range []string{"POST /volumes/create", "POST /containers/create", "POST /containers/c1/start", "POST /containers/c1/wait"} {
+		d, fake := setup(t)
+		fake.failPath = path
+		if err := d.SnapshotVolume(ctx, "img", "ws", "tpl"); err == nil {
+			t.Errorf("%s: a falha deveria propagar", path)
+		}
+	}
+}
+
+// TestScanScript roda o script real sobre diretórios de exemplo.
+func TestScanScript(t *testing.T) {
+	tests := []struct {
+		file, content string
+		blocked       bool
+	}{
+		{"src/main.go", "package main", false},
+		{".env.example", "API_TOKEN=troque", false},
+		{".env", "PORT=3000\nAPI_TOKEN=\n", false},
+		{"node_modules/x/.env", "API_TOKEN=abc", false},
+		{".env", "API_TOKEN=abc123", true},
+		{"app/.npmrc", "//registry.npmjs.org/:_authToken=npm_abc", true},
+		{"app/.npmrc", "//registry.npmjs.org/:_authToken=${NPM_TOKEN}", false},
+		{".ssh/id_ed25519", "x", true},
+		{".git-credentials", "x", true},
+		{"home/.claude/.credentials.json", "{}", true},
+		{"home/.aws/credentials", "x", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file+"="+tt.content, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tt.file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", "-c", strings.Replace(scanScript, "cd /from", "cd '"+dir+"'", 1)+"exit 0")
+			out, _ := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); (code == credentialsExit) != tt.blocked || (code != 0 && code != credentialsExit) {
+				t.Fatalf("código %d, bloquear=%v: %s", code, tt.blocked, out)
+			}
+		})
 	}
 }

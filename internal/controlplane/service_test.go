@@ -77,6 +77,10 @@ func (f *fakeProvider) CopyVolume(_ context.Context, _, from, to string) error {
 	return f.record("copy " + from + " " + to)
 }
 
+func (f *fakeProvider) SnapshotVolume(_ context.Context, _, from, to string) error {
+	return f.record("snapshot " + from + " " + to)
+}
+
 type fakeLive struct {
 	list []cp.LiveSandbox
 	err  error

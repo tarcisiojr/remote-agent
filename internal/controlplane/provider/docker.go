@@ -176,16 +176,65 @@ func (d *Docker) Running(ctx context.Context, ref string) (bool, error) {
 	return info.State.Running, nil
 }
 
-// CopyVolume roda um container temporário que copia from → to preservando donos e permissões.
+const copyScript = "cp -a /from/. /to/"
+
+// credentialsExit é o código de saída do script quando há credenciais.
+const credentialsExit = 3
+
+// scanScript procura credenciais que não podem ir para um blueprint, que é
+// compartilhado com toda a empresa: chaves privadas, credenciais do git, da
+// AWS e do Claude Code, e .env/.npmrc com valores sensíveis preenchidos.
+const scanScript = `cd /from || exit 1
+hits=$(find . -name node_modules -prune -o -type f \( -name id_rsa -o -name id_ecdsa -o -name id_ed25519 \
+  -o -name .netrc -o -name .git-credentials -o -name .credentials.json -o -path '*/.aws/credentials' \) -print)
+env=$(find . -name node_modules -prune -o -type f \( -name .env -o -name '.env.local' -o -name '.env.production' -o -name .npmrc \) \
+  -exec grep -lEi '(token|secret|password|passwd|api_?key|private_?key)[a-z0-9_]*[[:space:]]*=[[:space:]]*[^[:space:]$]' {} +)
+[ -z "$hits$env" ] || exit 3
+`
+
+// CopyVolume copia from → to preservando donos e permissões.
 func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
 	if err := d.createVolume(ctx, to, nil); err != nil {
 		return err
 	}
+	code, err := d.runHelper(ctx, image, from, to, copyScript)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("cópia do volume terminou com código %d", code)
+	}
+	return nil
+}
+
+// SnapshotVolume verifica credenciais e copia from → to. Em caso de falha, o
+// volume de destino é removido.
+func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) error {
+	if err := d.createVolume(ctx, to, map[string]string{labelPrefix + "template": "true"}); err != nil {
+		return err
+	}
+	code, err := d.runHelper(ctx, image, from, to, scanScript+copyScript)
+	switch {
+	case err != nil:
+	case code == credentialsExit:
+		err = ErrCredentialsFound
+	case code != 0:
+		err = fmt.Errorf("snapshot do workspace terminou com código %d", code)
+	default:
+		return nil
+	}
+	_ = d.DeleteVolume(context.WithoutCancel(ctx), to)
+	return err
+}
+
+// runHelper roda um script num container temporário, sem rede, com os volumes
+// montados em /from (somente leitura) e /to, e devolve o código de saída.
+func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
 	body := map[string]any{
 		"Image":      image,
 		"User":       "0:0",
 		"Entrypoint": []string{"sh", "-c"},
-		"Cmd":        []string{"cp -a /from/. /to/"},
+		"Cmd":        []string{script},
 		"Labels":     map[string]string{labelPrefix + "helper": "copy-volume"},
 		"HostConfig": map[string]any{
 			"Binds":       []string{from + ":/from:ro", to + ":/to"},
@@ -196,20 +245,15 @@ func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
 		ID string `json:"Id"`
 	}
 	if err := d.do(ctx, http.MethodPost, "/containers/create", body, &created); err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = d.Delete(context.WithoutCancel(ctx), created.ID) }()
 	if err := d.Start(ctx, created.ID); err != nil {
-		return err
+		return 0, err
 	}
 	var wait struct {
 		StatusCode int `json:"StatusCode"`
 	}
-	if err := d.do(ctx, http.MethodPost, "/containers/"+created.ID+"/wait", nil, &wait); err != nil {
-		return err
-	}
-	if wait.StatusCode != 0 {
-		return fmt.Errorf("cópia do volume terminou com código %d", wait.StatusCode)
-	}
-	return nil
+	err := d.do(ctx, http.MethodPost, "/containers/"+created.ID+"/wait", nil, &wait)
+	return wait.StatusCode, err
 }

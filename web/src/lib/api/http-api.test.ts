@@ -120,6 +120,23 @@ describe("operações do control plane", () => {
   })
 })
 
+describe("blueprints salvos", () => {
+  it("salva a partir de uma sandbox e apaga", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(201, { id: "snap-1" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const api = createHttpApi(fetcher)
+    await expect(api.saveBlueprint("sbx-1", "API", "com deps")).resolves.toEqual({ id: "snap-1" })
+    await expect(api.deleteBlueprint("snap-1")).resolves.toBeUndefined()
+    expect(fetcher.mock.calls.map((c) => `${c[1].method} ${c[0]}`)).toEqual([
+      "POST /api/v1/sandboxes/sbx-1/blueprint",
+      "DELETE /api/v1/blueprints/snap-1",
+    ])
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ name: "API", description: "com deps" })
+  })
+})
+
 describe("integrações, segredos e automação", () => {
   it("chama as rotas certas com o cabeçalho anti-CSRF nas mutações", async () => {
     const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {

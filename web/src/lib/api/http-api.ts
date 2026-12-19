@@ -71,6 +71,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     async listSandboxes() {
       return (await request<{ items: SandboxInfo[] }>("/v1/sandboxes", undefined, fetcher)).items
     },
+    saveBlueprint: (sandboxId, name, description) =>
+      mutate(`${sbx(sandboxId)}/blueprint`, "POST", { name, description }, fetcher),
+    deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     createSandbox: (req) => mutate("/v1/sandboxes", "POST", req, fetcher),
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
     resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),
