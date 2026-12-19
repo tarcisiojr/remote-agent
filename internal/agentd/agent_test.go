@@ -14,18 +14,28 @@ import (
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 	"remote-agents/internal/relay"
 )
 
-const testToken = "segredo-de-teste"
+var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
+
+// testToken é um token de agente válido para a sandbox "sbx-1".
+var testToken = func() string {
+	t, err := agenttoken.Issue(testKey, "sbx-1", time.Hour, time.Now())
+	if err != nil {
+		panic(err)
+	}
+	return t
+}()
 
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 // startRelay sobe um Relay real em memória.
 func startRelay(t *testing.T) (*relay.Server, *httptest.Server) {
 	t.Helper()
-	srv, err := relay.NewServer(relay.Config{AgentToken: testToken}, discardLog)
+	srv, err := relay.NewServer(relay.Config{AgentKey: testKey}, discardLog)
 	if err != nil {
 		t.Fatal(err)
 	}

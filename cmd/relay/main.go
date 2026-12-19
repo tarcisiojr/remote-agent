@@ -3,7 +3,8 @@
 // Variáveis de ambiente:
 //
 //	RELAY_ADDR             endereço de escuta (padrão ":8080")
-//	RELAY_AGENT_TOKEN      segredo compartilhado com os agentd (obrigatório)
+//	RELAY_AGENT_KEY        chave HMAC dos tokens de agente, 32+ bytes (obrigatório)
+//	RELAY_API_TOKEN        token interno exigido nas rotas do navegador (control plane)
 //	RELAY_ALLOWED_ORIGINS  padrões de Origin aceitos, separados por vírgula
 //	                       (ex.: "localhost:5173")
 package main
@@ -32,7 +33,8 @@ func main() {
 
 func run(log *slog.Logger) error {
 	srv, err := relay.NewServer(relay.Config{
-		AgentToken:     os.Getenv("RELAY_AGENT_TOKEN"),
+		AgentKey:       []byte(os.Getenv("RELAY_AGENT_KEY")),
+		APIToken:       os.Getenv("RELAY_API_TOKEN"),
 		AllowedOrigins: splitList(os.Getenv("RELAY_ALLOWED_ORIGINS")),
 	}, log)
 	if err != nil {

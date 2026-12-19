@@ -44,6 +44,7 @@ type streamHandoff struct {
 // Quem pediu fecha abandoned quando deixa de esperar, o que libera o
 // handler do agentd caso ele chegue tarde.
 type pendingStream struct {
+	sandboxID string
 	handoff   chan streamHandoff
 	abandoned chan struct{}
 }
@@ -131,7 +132,7 @@ func (h *Hub) requestStream(ctx context.Context, sandboxID string, msg protocol.
 	if err != nil {
 		return nil, err
 	}
-	ps := &pendingStream{handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
+	ps := &pendingStream{sandboxID: sandboxID, handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
 	h.mu.Lock()
 	h.pending[msg.StreamID] = ps
 	h.mu.Unlock()
@@ -143,12 +144,13 @@ func (h *Hub) requestStream(ctx context.Context, sandboxID string, msg protocol.
 	return ps, nil
 }
 
-// takeStream remove e devolve o fluxo pendente.
-func (h *Hub) takeStream(streamID string) (*pendingStream, error) {
+// takeStream remove e devolve o fluxo pendente, desde que ele tenha sido pedido
+// à sandbox informada (uma sandbox não pode pegar o fluxo de outra).
+func (h *Hub) takeStream(streamID, sandboxID string) (*pendingStream, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	ps, ok := h.pending[streamID]
-	if !ok {
+	if !ok || ps.sandboxID != sandboxID {
 		return nil, ErrStreamNotFound
 	}
 	delete(h.pending, streamID)

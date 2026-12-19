@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 )
 
@@ -30,8 +31,12 @@ const (
 
 // Config reúne as opções do Relay.
 type Config struct {
-	// AgentToken é o segredo compartilhado que os agentd apresentam (Fase 0).
-	AgentToken string
+	// AgentKey é a chave HMAC que valida os tokens dos agentd (ver agenttoken).
+	AgentKey []byte
+	// APIToken protege as rotas usadas pelo navegador: só o control plane,
+	// que autentica o usuário e confere a posse da sandbox, chama o Relay.
+	// Vazio desliga a verificação (apenas para testes e desenvolvimento).
+	APIToken string
 	// AllowedOrigins são os padrões de Origin aceitos nos WebSockets do navegador.
 	AllowedOrigins []string
 	// StreamTimeout é quanto o Relay espera o agentd abrir um fluxo.
@@ -51,8 +56,8 @@ type Server struct {
 
 // NewServer valida a configuração e cria o Server.
 func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
-	if strings.TrimSpace(cfg.AgentToken) == "" {
-		return nil, errors.New("relay: token dos agentes não configurado")
+	if len(cfg.AgentKey) < agenttoken.MinKeySize {
+		return nil, fmt.Errorf("relay: chave dos agentes precisa de ao menos %d bytes", agenttoken.MinKeySize)
 	}
 	if cfg.StreamTimeout <= 0 {
 		cfg.StreamTimeout = defaultStreamWait
@@ -73,11 +78,11 @@ func (s *Server) Hub() *Hub { return s.hub }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
-	mux.HandleFunc("GET /v1/sandboxes", s.handleListSandboxes)
-	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions", s.handleCreateSession)
-	mux.HandleFunc("DELETE /v1/sandboxes/{id}/sessions/{name}", s.handleKillSession)
-	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/terminal", s.handleTerminal)
-	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.handleUpload)
+	mux.HandleFunc("GET /v1/sandboxes", s.api(s.handleListSandboxes))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions", s.api(s.handleCreateSession))
+	mux.HandleFunc("DELETE /v1/sandboxes/{id}/sessions/{name}", s.api(s.handleKillSession))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/terminal", s.api(s.handleTerminal))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	return mux
@@ -92,17 +97,33 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": s.hub.List()})
 }
 
-// authorizedAgent confere o token Bearer do agentd em tempo constante.
-func (s *Server) authorizedAgent(r *http.Request) bool {
+// api exige o token interno do control plane nas rotas usadas pelo navegador.
+func (s *Server) api(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.APIToken != "" {
+			token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.APIToken)) != 1 {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+// agentSandbox valida o token Bearer do agentd e devolve a sandbox dele.
+func (s *Server) agentSandbox(r *http.Request) (string, bool) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		return false
+		return "", false
 	}
-	return subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AgentToken)) == 1
+	id, err := agenttoken.Verify(s.cfg.AgentKey, token, time.Now())
+	return id, err == nil
 }
 
 func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
-	if !s.authorizedAgent(r) {
+	tokenSandbox, ok := s.agentSandbox(r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 		return
 	}
@@ -115,6 +136,9 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(streamReadLimit)
 
 	session, err := s.readHello(r.Context(), conn)
+	if err == nil && session.info.ID != tokenSandbox {
+		err = fmt.Errorf("%w: o token é da sandbox %q", protocol.ErrInvalidMessage, tokenSandbox)
+	}
 	if err != nil {
 		s.log.Warn("apresentação do agentd inválida", "erro", err)
 		conn.Close(websocket.StatusPolicyViolation, "hello inválido")
@@ -205,11 +229,12 @@ func (s *Server) pingLoop(ctx context.Context, conn *websocket.Conn, onFail cont
 }
 
 func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
-	if !s.authorizedAgent(r) {
+	tokenSandbox, ok := s.agentSandbox(r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 		return
 	}
-	ps, err := s.hub.takeStream(r.PathValue("streamId"))
+	ps, err := s.hub.takeStream(r.PathValue("streamId"), tokenSandbox)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "stream_not_found", err.Error())
 		return

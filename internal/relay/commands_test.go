@@ -21,6 +21,7 @@ import (
 // fakeAgent responde aos comandos do Relay como o agentd faria.
 type fakeAgent struct {
 	t       *testing.T
+	id      string
 	ts      *httptest.Server
 	control *websocket.Conn
 	// reply decide a resposta para criar/encerrar sessão.
@@ -33,7 +34,7 @@ type fakeAgent struct {
 
 func startFakeAgent(t *testing.T, ctx context.Context, srv *Server, ts *httptest.Server, id string) *fakeAgent {
 	t.Helper()
-	fa := &fakeAgent{t: t, ts: ts, control: connectAgent(t, ctx, srv, ts, id), received: make(chan []byte, 4)}
+	fa := &fakeAgent{t: t, id: id, ts: ts, control: connectAgent(t, ctx, srv, ts, id), received: make(chan []byte, 4)}
 	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
 		name := m.Session
 		if name == "" {
@@ -63,7 +64,7 @@ func (fa *fakeAgent) loop(ctx context.Context) {
 }
 
 func (fa *fakeAgent) serveUpload(ctx context.Context, msg protocol.ControlMessage) {
-	conn, _, err := websocket.Dial(ctx, wsURL(fa.ts, "/v1/agent/streams/"+msg.StreamID), authHeader(testToken))
+	conn, _, err := websocket.Dial(ctx, wsURL(fa.ts, "/v1/agent/streams/"+msg.StreamID), authHeader(tok(fa.id)))
 	if err != nil {
 		return
 	}
@@ -194,7 +195,7 @@ func TestComandoParaSandboxInexistente(t *testing.T) {
 }
 
 func TestComandoSemRespostaExpira(t *testing.T) {
-	srv, err := NewServer(Config{AgentToken: testToken, CallTimeout: 100 * time.Millisecond},
+	srv, err := NewServer(Config{AgentKey: testKey, CallTimeout: 100 * time.Millisecond},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

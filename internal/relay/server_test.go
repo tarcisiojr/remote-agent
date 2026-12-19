@@ -15,14 +15,24 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 )
 
-const testToken = "segredo-de-teste"
+var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
+
+// tok emite um token de agente válido para a sandbox.
+func tok(id string) string {
+	t, err := agenttoken.Issue(testKey, id, time.Hour, time.Now())
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
 
 func newTestServer(t *testing.T, streamTimeout time.Duration) (*Server, *httptest.Server) {
 	t.Helper()
-	srv, err := NewServer(Config{AgentToken: testToken, StreamTimeout: streamTimeout},
+	srv, err := NewServer(Config{AgentKey: testKey, StreamTimeout: streamTimeout},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -50,7 +60,7 @@ func testCtx(t *testing.T) context.Context {
 // connectAgent simula um agentd: conecta, envia hello e espera o registro.
 func connectAgent(t *testing.T, ctx context.Context, srv *Server, ts *httptest.Server, id string) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(testToken))
+	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(tok(id)))
 	if err != nil {
 		t.Fatalf("dial do agente: %v", err)
 	}
@@ -74,7 +84,7 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func TestNewServerExigeToken(t *testing.T) {
-	if _, err := NewServer(Config{AgentToken: "  "}, slog.Default()); err == nil {
+	if _, err := NewServer(Config{AgentKey: []byte("curta")}, slog.Default()); err == nil {
 		t.Fatal("esperava erro com token vazio")
 	}
 }
@@ -107,7 +117,7 @@ func TestAgenteSemTokenEhRecusado(t *testing.T) {
 func TestAgenteComHelloInvalidoEhDesconectado(t *testing.T) {
 	srv, ts := newTestServer(t, 0)
 	ctx := testCtx(t)
-	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(testToken))
+	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(tok("sbx-1")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +213,7 @@ func fakeEchoAgent(ctx context.Context, ts *httptest.Server, control *websocket.
 	if msg.Type != protocol.TypeOpenTerminal || msg.Session != "s1" || msg.Cols != 100 || msg.Rows != 30 {
 		return errors.New("open_terminal inesperado")
 	}
-	stream, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(testToken))
+	stream, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(tok("sbx-1")))
 	if err != nil {
 		return err
 	}
@@ -278,10 +288,10 @@ func TestTerminalExpiraQuandoAgenteNaoResponde(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		_, err := srv.Hub().takeStream(msg.StreamID)
+		_, err := srv.Hub().takeStream(msg.StreamID, "sbx-1")
 		return errors.Is(err, ErrStreamNotFound)
 	})
-	_, resp, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(testToken))
+	_, resp, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(tok("sbx-1")))
 	if err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("esperava 404 para fluxo expirado, recebeu resp=%v err=%v", resp, err)
 	}
@@ -289,14 +299,14 @@ func TestTerminalExpiraQuandoAgenteNaoResponde(t *testing.T) {
 
 func TestFluxoAbandonadoLiberaAgente(t *testing.T) {
 	srv, ts := newTestServer(t, 0)
-	ps := &pendingStream{handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
+	ps := &pendingStream{sandboxID: "sbx-1", handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
 	close(ps.abandoned)
 	srv.Hub().mu.Lock()
 	srv.Hub().pending["abc"] = ps
 	srv.Hub().mu.Unlock()
 
 	ctx := testCtx(t)
-	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/abc"), authHeader(testToken))
+	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/abc"), authHeader(tok("sbx-1")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +335,7 @@ func TestIsNormalClose(t *testing.T) {
 }
 
 func TestAgenteSemRespostaAoPingEhRemovido(t *testing.T) {
-	srv, err := NewServer(Config{AgentToken: testToken, PingInterval: 50 * time.Millisecond},
+	srv, err := NewServer(Config{AgentKey: testKey, PingInterval: 50 * time.Millisecond},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +366,7 @@ func TestAgenteFechaOTerminalPrimeiro(t *testing.T) {
 		if err := wsjson.Read(ctx, control, &msg); err != nil {
 			return
 		}
-		stream, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(testToken))
+		stream, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/streams/"+msg.StreamID), authHeader(tok("sbx-1")))
 		if err != nil {
 			return
 		}
@@ -375,5 +385,64 @@ func TestAgenteFechaOTerminalPrimeiro(t *testing.T) {
 	_, _, err = browser.Read(ctx)
 	if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 		t.Fatalf("esperava fechamento normal, recebeu %v", err)
+	}
+}
+
+func TestAgenteNaoPodeSeApresentarComoOutraSandbox(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	ctx := testCtx(t)
+	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(tok("sbx-1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if err := wsjson.Write(ctx, conn, protocol.NewHello("sbx-2", "teste")); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = conn.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("esperava StatusPolicyViolation, recebeu %v", err)
+	}
+	if srv.Hub().Has("sbx-2") {
+		t.Fatal("sbx-2 não deveria ter sido registrada")
+	}
+}
+
+func TestSandboxNaoPegaFluxoDeOutra(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	ps := &pendingStream{sandboxID: "sbx-1", handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
+	srv.Hub().mu.Lock()
+	srv.Hub().pending["abc"] = ps
+	srv.Hub().mu.Unlock()
+	_, resp, err := websocket.Dial(testCtx(t), wsURL(ts, "/v1/agent/streams/abc"), authHeader(tok("sbx-2")))
+	if err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("esperava 404, recebeu resp=%v err=%v", resp, err)
+	}
+}
+
+func TestRotasDoNavegadorExigemTokenDeAPI(t *testing.T) {
+	srv, err := NewServer(Config{AgentKey: testKey, APIToken: "segredo-api"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/v1/sandboxes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("sem token: %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/sandboxes", nil)
+	req.Header.Set("Authorization", "Bearer segredo-api")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("com token: %d", resp.StatusCode)
 	}
 }
