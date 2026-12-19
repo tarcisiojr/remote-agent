@@ -8,11 +8,11 @@ O Docker Desktop roda os containers numa VM Linux leve. Essa VM **não oferece v
 
 | Item | Produção | Local |
 |---|---|---|
-| Cluster | `control` + `exec` separados | Um cluster **kind**, com namespaces `ra-control` e `ra-exec` |
-| Isolamento das sandboxes | Kata (RuntimeClass) | `runc` comum (RuntimeClass configurável; gVisor opcional) |
+| Execução | Kubernetes, clusters `control` + `exec` separados | Docker Compose; as sandboxes são containers criados pelo control plane |
+| Isolamento das sandboxes | Kata (RuntimeClass) | `runc` comum, em rede interna sem rota para fora |
 | Windows / macOS | KubeVirt / Orchard | Fora do escopo local |
-| SSO | IdP corporativo | Keycloak no cluster, com usuários de teste |
-| TLS | Certificados internos | `mkcert` (CA local) |
+| SSO | IdP corporativo | Keycloak no Compose, com usuários de teste |
+| TLS | Certificados internos | HTTP em `localhost` |
 | SCM | GitLab da empresa | gitlab.com, conta de testes |
 
 O isolamento local é mais fraco: **não use repositórios ou credenciais sensíveis no ambiente local**.
@@ -35,14 +35,14 @@ O isolamento local é mais fraco: **não use repositórios ou credenciais sensí
 ### A instalar
 
 ```bash
-# Obrigatórios
-brew install go kind helm mkcert
+# Obrigatório
+brew install go
 
 # pnpm via corepack (vem com o Node)
 corepack enable pnpm
 
-# Opcionais, recomendados para o ciclo de desenvolvimento
-brew install tilt k9s
+# Só para o futuro provider Kubernetes
+brew install kind helm mkcert tilt k9s
 ```
 
 | Ferramenta | Para quê |
@@ -63,26 +63,57 @@ Em **Settings → Resources**, reservar ao menos:
 - **Memória:** 12 GB (cada sandbox de teste usa 1–2 GB; Postgres, NATS, Keycloak e OpenBao somam cerca de 2–3 GB)
 - **Disco:** 100 GB
 
-O Docker Desktop precisa estar **em execução** antes de criar o cluster.
+O Docker Desktop precisa estar **em execução** antes do `make up`.
 
 ## GitLab para testes
 
 - Conta em gitlab.com já autenticada no `glab`.
 - Criar um **grupo de testes** com um ou dois repositórios de exemplo.
-- Para a plataforma, será criada uma **aplicação OAuth** no GitLab (login e autorização do usuário) e usados **tokens de curta duração** por projeto para o agente, conforme a [ADR 0004](../adr/0004-credenciais-e-licencas.md). As instruções detalhadas entram aqui quando o conector for implementado.
+- A plataforma usa hoje o **token pessoal** de cada usuário, guardado no OpenBao. O plano é trocá-lo por OAuth e tokens de curta duração ([ADR 0004](../adr/0004-credenciais-e-licencas.md)).
 
-## Subindo o ambiente (Fase 0: Docker Compose)
+## Subindo o ambiente
 
 ```bash
-make compose-up    # gera deploy/compose/.env (token dos agentes) e sobe Relay + sbx-api + sbx-web
-make web-dev       # interface em http://localhost:5173 (proxy /api → localhost:8080)
-make compose-logs  # logs do Relay e das sandboxes
-make compose-down  # para tudo (os volumes com o home de cada sandbox são mantidos)
+make up            # gera/completa deploy/compose/.env, constrói as imagens e sobe tudo
+make web-dev       # interface em http://localhost:5173 (proxy /api → localhost:8090)
+make logs          # logs dos serviços
+make down          # para os serviços (os volumes são mantidos)
+make sandboxes-rm  # remove os containers de sandbox
+make web-demo      # só a interface, com dados fictícios (pare o web-dev antes)
 ```
 
-- As sessões novas já abrem o Claude Code (`AGENTD_SESSION_INIT=claude`). No primeiro uso de cada sandbox, ele pede tema e login com a sua conta (pessoal ou Enterprise).
-- O login e o histórico ficam no volume do home da sandbox (`sbx-api-home`, `sbx-web-home`) e sobrevivem a `compose-down`/`compose-up`.
-- **Reconstruir as imagens (`make compose-up` após mudar o `agentd`) recria os containers e encerra as sessões abertas.** Os arquivos do workspace e o login continuam no volume.
-- Sem Relay, `make web-demo` mostra a interface com dados fictícios.
+| Serviço | Endereço local | Observação |
+|---|---|---|
+| Interface | http://localhost:5173 | `make web-dev` |
+| Control plane | http://localhost:8090 | única porta de entrada da interface |
+| Keycloak | http://localhost:8081 | realm `remote-agents` |
+| Postgres | localhost:5432 | usado também pelos testes do `pgstore` |
+| Relay, egress, OpenBao | só na rede interna | |
 
-O cluster kind (`make dev-up`) entra na Fase 1, junto com o provider Kubernetes.
+### Usuários de teste
+
+| Usuário | Senha | Papel |
+|---|---|---|
+| `admin` | `admin` | administrador: vê todas as sandboxes, temas e auditoria |
+| `dev` | `dev` | desenvolvedor |
+
+O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o container do Keycloak é recriado. Para usar outro IdP, ajuste `CP_OIDC_ISSUER_URL`, `CP_OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET`; o papel de administrador vem da claim `roles` do ID token. `CP_AUTH_MODE=dev` dispensa o SSO e entra direto como administrador: nunca use fora da sua máquina.
+
+### O que persiste
+
+- **Login e histórico do Claude Code:** volume `ra-home-<usuário>`, compartilhado por todas as suas sandboxes. O login é feito uma vez.
+- **Workspace:** volume `ra-ws-<sandbox>`, mantido ao suspender e removido ao apagar a sandbox.
+- **Blueprints salvos:** volume `ra-tpl-<blueprint>`.
+- **Segredos:** o OpenBao local roda em modo de desenvolvimento, **em memória**. Recriar o container apaga o token do GitLab e as variáveis; salve-os de novo nas Configurações.
+
+Sandboxes usam a imagem que existia quando foram criadas. Depois de mudar o `agentd` ou a imagem, rode `make up` e crie uma sandbox nova.
+
+### GitLab e automação
+
+1. Em **Configurações → GitLab**, conecte com um token pessoal com o escopo `api`.
+2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues e comentários).
+3. O gitlab.com não alcança `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
+
+### Atenção: acesso ao Docker
+
+O control plane local cria as sandboxes pelo socket do Docker e roda como root no container, o que equivale a acesso total à máquina. Isso vale **apenas** para o ambiente local; em produção o provider será Kubernetes, com permissões mínimas.

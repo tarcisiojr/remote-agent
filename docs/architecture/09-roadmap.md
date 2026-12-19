@@ -1,5 +1,24 @@
 # 09 — Roadmap
 
+## Situação atual
+
+Em 2026-12-19, tudo roda no ambiente local com Docker Compose.
+
+| Área | Situação | O que falta para produção |
+|---|---|---|
+| Sessões, terminal, anexos | ✅ Implementado | Suspensão automática por ociosidade |
+| Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
+| Provider | 🟡 Docker (só local) | `K8sSandboxProvider` com isolamento de VM; hoje as sandboxes dividem o kernel do host |
+| Blueprints | ✅ De catálogo e salvos a partir de uma sandbox | Build no CI com scan e assinatura; script de setup versionado |
+| Rede | ✅ Rede interna e proxy de saída com allowlist | Allowlist por blueprint, NetworkPolicy, teste de penetração |
+| Conexão do `agentd` | 🟡 Token HMAC por sandbox | mTLS, TLS no Relay e rotação |
+| Segredos | 🟡 OpenBao em modo de desenvolvimento | OpenBao persistente, com políticas e unseal; segredos por projeto |
+| GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
+| Agentes autônomos | 🟡 Issue → MR → `/agent`, testado com servidores simulados | Testar com webhook real; restringir quem dispara; Platform MCP |
+| Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
+| Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
+| Quotas | ❌ | Limites de sandboxes, CPU e memória por usuário |
+
 ## Princípio do MVP
 
 O MVP precisa provar **uma** coisa: *um dev consegue trabalhar com o Claude Code num ambiente remoto, só pelo navegador, e entregar o resultado como MR, sem colocar a rede da empresa em risco.*

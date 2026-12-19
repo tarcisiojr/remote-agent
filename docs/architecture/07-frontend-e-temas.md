@@ -47,6 +47,8 @@ O impeccable também entra na fase de desenho, para definir a direção visual e
 
 > **Tema é dado, não código.** Instalado em tempo de execução pela administração, sem rebuild nem deploy, e sem JS ou CSS livre. Decisão em [ADR 0007](../adr/0007-temas-como-dados.md).
 
+> **Implementado hoje:** manifesto JSON com cores, `radius` e `productName`; validação de valores e de contraste AA (abaixo do mínimo, a instalação é recusada); prévia só para o administrador, ativação para toda a organização e volta ao padrão. Variáveis que a plataforma não usa são ignoradas e listadas na instalação. **Ainda não:** pacote `.zip`, logo, favicon, fontes, cores de terminal e diff em `x-platform` (o terminal aceita os tokens `terminal-*` em `cssVars`) e tema por time.
+
 ### Formato do pacote
 
 O pacote é um `.zip` (manifesto + assets) ou só o manifesto JSON. O manifesto segue o formato `registry:theme` do shadcn, para que temas feitos em ferramentas compatíveis possam ser importados direto. A extensão `x-platform` cobre o que o shadcn não cobre.
@@ -92,12 +94,12 @@ flowchart LR
     val -->|aprovado| store[(Postgres + MinIO)]
     store --> prev[Prévia só na sessão do admin]
     prev --> act[Ativação<br/>org ou time]
-    act --> css[GET /v1/themes/active.css<br/>cache + ETag]
+    act --> css[GET /api/theme.css<br/>cache + ETag]
     css --> app[Web UI]
 ```
 
 - O backend gera o CSS final a partir dos tokens: `:root { ... }`, `.dark { ... }` e `@font-face { ... }`.
-- O frontend carrega o `active.css` antes de renderizar, para a tela não piscar com o tema padrão.
+- O frontend carrega o `theme.css` antes de renderizar, para a tela não piscar com o tema padrão.
 - **Escopo:** tema padrão da organização, com opção de sobrescrever por time. O usuário escolhe só o modo (claro, escuro ou do sistema).
 - **Ciclo de vida:** instalar → pré-visualizar → ativar → voltar à versão anterior com um clique.
 - O tema padrão da plataforma não pode ser removido e serve de fallback.

@@ -2,7 +2,7 @@
 
 Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de agentes de código existentes** (começando pelo Claude Code CLI) por uma interface web, sem que o desenvolvedor precise ter o ambiente de desenvolvimento na própria máquina.
 
-> Status: **rascunho de arquitetura** (2026-12-19). Nada foi implementado ainda. Itens marcados com 🔬 precisam de spike antes de virar decisão definitiva.
+> Status (2026-12-19): estes documentos descrevem a **arquitetura-alvo**. O que já está implementado, e onde a implementação local difere do alvo, está em [Situação atual](architecture/09-roadmap.md#situação-atual). Itens marcados com 🔬 precisam de spike antes de virar decisão definitiva.
 
 ## Arquitetura
 
@@ -22,7 +22,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 
 | Documento | Conteúdo |
 |---|---|
-| [Ambiente local](development/ambiente-local.md) | Ferramentas, perfil local (kind no Docker Desktop), GitLab de testes |
+| [Ambiente local](development/ambiente-local.md) | Ferramentas, Docker Compose, usuários de teste, GitLab e automação |
 
 ## Decisões (ADRs)
 

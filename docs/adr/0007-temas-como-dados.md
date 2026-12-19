@@ -10,7 +10,7 @@ A empresa precisa aplicar a própria identidade visual (cores, fontes, logos, no
 ## Decisão
 
 - Tema é um **pacote de dados**: manifesto no formato `registry:theme` do shadcn, com extensão `x-platform` (marca, fontes, cores do terminal e do diff) e assets embutidos.
-- Instalação em tempo de execução pela administração, sem rebuild, pelo **Theme Service**, que valida tokens e valores por tipo, rejeita CSS livre, scripts e SVG não sanitizado, e gera o CSS servido em `/v1/themes/active.css`.
+- Instalação em tempo de execução pela administração, sem rebuild, pelo **Theme Service**, que valida tokens e valores por tipo, rejeita CSS livre, scripts e SVG não sanitizado, e gera o CSS servido em `/api/theme.css`.
 - Checagem automática de contraste WCAG AA na instalação.
 - Versionamento, prévia, ativação por org ou time e rollback.
 

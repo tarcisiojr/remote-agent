@@ -2,23 +2,27 @@
 
 Plataforma para operar agentes de código (começando pelo Claude Code CLI) em ambientes remotos, pela web, sem ambiente de desenvolvimento na máquina do dev.
 
-> Status: **Fase 0** (esqueleto funcional). Sem autenticação de usuário: rode apenas localmente.
+> Status: **Fase 1 (MVP) funcionando no ambiente local**, com parte da Fase 2 (agentes autônomos e temas). Ainda não está pronta para produção: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).
 
 ## O que já funciona
 
-- **Relay** (Go): recebe as conexões de saída dos `agentd` e liga terminais, comandos e anexos ao navegador.
-- **agentd** (Go): roda na sandbox, gerencia sessões tmux (uma por agente), abre terminais e recebe anexos.
-- **Interface web** (React + shadcn/ui): visão geral de todas as sessões com status e preview, foco num terminal, criar/encerrar sessões, anexar arquivos (colar, arrastar ou botão), atalhos de teclado e tema claro/escuro.
-- **Ambiente local** em Docker Compose: Relay + duas sandboxes com o Claude Code instalado.
+- **Login por SSO (OIDC)**, com papéis `admin` e `dev`. Localmente, um Keycloak com usuários de teste.
+- **Sandboxes sob demanda** a partir de blueprints: criar, suspender, retomar e apagar, com workspace persistente e login do Claude Code feito uma única vez por usuário.
+- **Blueprints salvos**: o workspace de uma sandbox pronta vira ponto de partida para a equipe, sem credenciais.
+- **Várias sessões por sandbox**, com visão geral de status e preview, terminal, anexos (colar, arrastar ou botão) e atalhos de teclado. Cada sessão é o agente; não há shell para o usuário.
+- **GitLab**: clone com o token do usuário e abertura de MR draft.
+- **Agentes autônomos**: uma issue com a label do gatilho abre uma sandbox, o agente implementa e abre o MR; comentários `/agent …` no MR continuam o trabalho.
+- **Segurança**: rede de sandboxes sem rota para fora, proxy de saída com allowlist, segredos no OpenBao e auditoria.
+- **Temas da empresa** instaláveis em tempo de execução, com contraste AA verificado.
 
 ## Começando
 
 Pré-requisitos e detalhes em [docs/development/ambiente-local.md](docs/development/ambiente-local.md).
 
 ```bash
-make compose-up   # Relay + sandboxes (localhost:8080)
-make web-dev      # interface em http://localhost:5173
-make web-demo     # interface com dados de demonstração, sem Relay
+make up           # sobe a plataforma no Docker (control plane em localhost:8090)
+make web-dev      # interface em http://localhost:5173 (entre com admin/admin ou dev/dev)
+make web-demo     # interface com dados de demonstração, sem backend
 make check        # toda a validação (Go + frontend)
 make help         # lista os comandos
 ```
@@ -26,10 +30,10 @@ make help         # lista os comandos
 ## Estrutura
 
 ```
-cmd/            executáveis (relay, agentd)
-internal/       protocolo, Relay e agentd
+cmd/            executáveis (controlplane, relay, agentd, egress)
+internal/       control plane, Relay, agentd, proxy de saída e protocolo
 web/            interface (Vite + React + shadcn/ui)
-deploy/         imagens e Docker Compose
+deploy/         imagens, blueprints, Keycloak local e Docker Compose
 docs/           arquitetura, ADRs e guias
 PRODUCT.md      contexto de produto (usado pela skill impeccable)
 DESIGN.md       sistema visual
