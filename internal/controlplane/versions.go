@@ -268,7 +268,8 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v Bl
 
 // pruneImages apaga as imagens construídas para essas versões que nenhum
 // blueprint usa mais. Cópias e blueprints salvos reaproveitam a imagem do de
-// origem; as usadas por sandboxes ficam e são tentadas de novo no próximo build.
+// origem. Sandboxes existentes não são afetadas: conforme o armazenamento, o
+// Docker recusa a remoção (ErrInUse) ou guarda o conteúdo até o container sair.
 func (s *Service) pruneImages(ctx context.Context, versions []BlueprintVersion) {
 	builder, ok := s.prov.(provider.ImageBuilder)
 	if !ok {

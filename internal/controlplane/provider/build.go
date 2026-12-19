@@ -28,7 +28,8 @@ type BuildRequest struct {
 type ImageBuilder interface {
 	// BuildImage constrói e confere a imagem, escrevendo o progresso em log.
 	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error
-	// RemoveImage apaga a imagem; ErrInUse se uma sandbox ainda depende dela.
+	// RemoveImage apaga a imagem; pode devolver ErrInUse se uma
+	// sandbox ainda depende dela.
 	RemoveImage(ctx context.Context, tag string) error
 }
 
