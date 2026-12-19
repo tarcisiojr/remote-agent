@@ -91,6 +91,7 @@ func (f fakeLive) List(context.Context) ([]cp.LiveSandbox, error) { return f.lis
 type fakeSecrets struct {
 	env    map[string]string
 	gitlab *cp.GitCredential
+	github *cp.GitCredential
 	err    error
 }
 
@@ -100,6 +101,12 @@ func (f fakeSecrets) GitLab(context.Context, string) (cp.GitCredential, bool, er
 		return cp.GitCredential{}, false, nil
 	}
 	return *f.gitlab, true, nil
+}
+func (f fakeSecrets) GitHub(context.Context, string) (cp.GitCredential, bool, error) {
+	if f.github == nil {
+		return cp.GitCredential{}, false, nil
+	}
+	return *f.github, true, nil
 }
 
 var builtin = []cp.Blueprint{{ID: "linux-claude", Name: "Linux + Claude Code", SessionInit: "claude", Context: "Use pt-BR.", Source: cp.BlueprintBuiltin}}
@@ -147,7 +154,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	e := setup(t, nil, secrets)
 	ctx := context.Background()
 	sb, err := e.svc.CreateSandbox(ctx, e.ana, cp.CreateSandboxRequest{
-		Blueprint: "linux-claude", RepoURL: "https://gitlab.com/grupo/api.git", Branch: "main",
+		Blueprint: "linux-claude", RepoURL: "https://gitlab.empresa.com/grupo/api.git", Branch: "main",
 	})
 	if err != nil || sb.State != cp.StateProvisioning || !strings.HasPrefix(sb.ID, "sbx-") {
 		t.Fatalf("CreateSandbox = %+v, %v", sb, err)
@@ -169,10 +176,10 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 		t.Fatalf("o token deveria ser desta sandbox: %q %v", id, err)
 	}
 	checks := map[string]string{
-		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.com/grupo/api.git",
+		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.empresa.com/grupo/api.git",
 		"AGENTD_RELAY_CA": "ca-pem", "AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
 		"NO_PROXY": "relay,localhost,127.0.0.1", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",
-		"NPM_TOKEN": "x", "GITLAB_TOKEN": "glpat", "AGENTD_GIT_HOST": "gitlab.empresa.com",
+		"NPM_TOKEN": "x", "GITLAB_TOKEN": "glpat", "AGENTD_GIT_HOST": "gitlab.empresa.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN",
 		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.", "https_proxy": "http://egress:3128",
 	}
 	for k, want := range checks {
@@ -186,6 +193,52 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	audit, _ := e.store.ListAudit(ctx, 10)
 	if len(audit) != 1 || audit[0].Action != "sandbox.create" || audit[0].Actor != "Ana" {
 		t.Fatalf("auditoria: %+v", audit)
+	}
+}
+
+func TestSandboxSoRecebeACredencialDoHostDoRepositorio(t *testing.T) {
+	gitlab := &cp.GitCredential{BaseURL: "https://gitlab.com", Token: "tok-gitlab"}
+	github := &cp.GitCredential{BaseURL: "https://github.com", Token: "tok-github"}
+	enterprise := &cp.GitCredential{BaseURL: "https://git.empresa.com:8443", Token: "tok-ghes"}
+	own := map[string]string{"GITHUB_TOKEN": "do-usuario"}
+	for name, c := range map[string]struct {
+		secrets fakeSecrets
+		repo    string
+		want    map[string]string // variáveis de credencial esperadas; as demais não podem existir
+	}{
+		"GitHub": {fakeSecrets{gitlab: gitlab, github: github}, "https://GitHub.com:443/a/b",
+			map[string]string{"GITHUB_TOKEN": "tok-github", "AGENTD_GIT_HOST": "github.com", "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}},
+		"GitLab": {fakeSecrets{gitlab: gitlab, github: github}, "https://gitlab.com/a/b",
+			map[string]string{"GITLAB_TOKEN": "tok-gitlab", "GITLAB_HOST": "gitlab.com", "AGENTD_GIT_HOST": "gitlab.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN"}},
+		"Enterprise": {fakeSecrets{env: own, gitlab: gitlab, github: enterprise}, "https://git.empresa.com:8443/a/b",
+			map[string]string{"GITHUB_TOKEN": "do-usuario", "GH_ENTERPRISE_TOKEN": "tok-ghes", "GH_HOST": "git.empresa.com:8443",
+				"AGENTD_GIT_HOST": "git.empresa.com:8443", "AGENTD_GIT_TOKEN_ENV": "GH_ENTERPRISE_TOKEN"}},
+		"Enterprise em outra porta":  {fakeSecrets{github: enterprise}, "https://git.empresa.com/a/b", nil},
+		"outro host":                 {fakeSecrets{gitlab: gitlab, github: github}, "https://bitbucket.org/a/b", nil},
+		"host parecido":              {fakeSecrets{gitlab: gitlab, github: github}, "https://github.com.evil.com/a/b", nil},
+		"GitHub sem conta do GitHub": {fakeSecrets{gitlab: gitlab}, "https://github.com/a/b", nil},
+		"GitLab sem conta do GitLab": {fakeSecrets{github: github}, "https://gitlab.com/a/b", nil},
+		"variável própria é mantida": {fakeSecrets{env: own, gitlab: gitlab}, "https://github.com/a/b", own},
+		"conexão vence a do usuário": {fakeSecrets{env: own, github: github}, "https://github.com/a/b",
+			map[string]string{"GITHUB_TOKEN": "tok-github", "AGENTD_GIT_HOST": "github.com", "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}},
+		"sem repositório, só GitLab": {fakeSecrets{gitlab: gitlab, github: github}, "",
+			map[string]string{"GITLAB_TOKEN": "tok-gitlab", "GITLAB_HOST": "gitlab.com", "AGENTD_GIT_HOST": "gitlab.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN"}},
+		"sem repositório nem GitLab": {fakeSecrets{github: github}, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t, nil, c.secrets)
+			sb, err := e.svc.CreateSandbox(context.Background(), e.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: c.repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitState(t, e, sb.ID, cp.StateRunning)
+			got := e.prov.specs[0].Env
+			for _, k := range []string{"GITLAB_TOKEN", "GITLAB_HOST", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST", "AGENTD_GIT_HOST", "AGENTD_GIT_TOKEN_ENV"} {
+				if got[k] != c.want[k] {
+					t.Errorf("%s = %q, esperado %q", k, got[k], c.want[k])
+				}
+			}
+		})
 	}
 }
 

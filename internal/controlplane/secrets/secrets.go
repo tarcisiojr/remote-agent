@@ -182,8 +182,18 @@ func NewStore(kv KV) *Store { return &Store{kv: kv} }
 
 var _ cp.UserSecrets = (*Store)(nil)
 
-func envPath(userID string) string    { return "users/" + userID + "/env" }
-func gitlabPath(userID string) string { return "users/" + userID + "/gitlab" }
+func envPath(userID string) string { return "users/" + userID + "/env" }
+
+// Provider é o SCM de uma credencial; também é o nome dela no cofre.
+type Provider string
+
+// SCMs que podem ser conectados.
+const (
+	GitLab Provider = "gitlab"
+	GitHub Provider = "github"
+)
+
+func scmPath(userID string, p Provider) string { return "users/" + userID + "/" + string(p) }
 
 // Env devolve as variáveis de ambiente do usuário.
 func (s *Store) Env(ctx context.Context, userID string) (map[string]string, error) {
@@ -233,32 +243,41 @@ func (s *Store) DeleteEnv(ctx context.Context, userID, name string) error {
 	return s.kv.Write(ctx, envPath(userID), env)
 }
 
-// GitLab devolve a credencial do GitLab do usuário.
-func (s *Store) GitLab(ctx context.Context, userID string) (cp.GitCredential, bool, error) {
-	data, err := s.kv.Read(ctx, gitlabPath(userID))
+// Credential devolve a credencial do usuário no SCM e o nome de usuário dele lá.
+func (s *Store) Credential(ctx context.Context, p Provider, userID string) (cred cp.GitCredential, username string, ok bool, err error) {
+	data, err := s.kv.Read(ctx, scmPath(userID, p))
 	if err != nil || data["token"] == "" {
-		return cp.GitCredential{}, false, err
+		return cp.GitCredential{}, "", false, err
 	}
-	return cp.GitCredential{BaseURL: data["baseUrl"], Token: data["token"]}, true, nil
+	return cp.GitCredential{BaseURL: data["baseUrl"], Token: data["token"]}, data["username"], true, nil
 }
 
-// SetGitLab grava a credencial do GitLab do usuário.
-func (s *Store) SetGitLab(ctx context.Context, userID string, cred cp.GitCredential, username string) error {
-	return s.kv.Write(ctx, gitlabPath(userID), map[string]string{
+// SetCredential grava a credencial do usuário no SCM.
+func (s *Store) SetCredential(ctx context.Context, p Provider, userID string, cred cp.GitCredential, username string) error {
+	return s.kv.Write(ctx, scmPath(userID, p), map[string]string{
 		"baseUrl": cred.BaseURL, "token": cred.Token, "username": username,
 	})
 }
 
-// GitLabUsername devolve o usuário do GitLab registrado (sem o token).
-func (s *Store) GitLabUsername(ctx context.Context, userID string) (string, string, bool, error) {
-	data, err := s.kv.Read(ctx, gitlabPath(userID))
-	if err != nil || data["token"] == "" {
-		return "", "", false, err
-	}
-	return data["baseUrl"], data["username"], true, nil
+// DeleteCredential remove a credencial do usuário no SCM.
+func (s *Store) DeleteCredential(ctx context.Context, p Provider, userID string) error {
+	return s.kv.Delete(ctx, scmPath(userID, p))
 }
 
-// DeleteGitLab remove a credencial do GitLab do usuário.
-func (s *Store) DeleteGitLab(ctx context.Context, userID string) error {
-	return s.kv.Delete(ctx, gitlabPath(userID))
+// GitLab devolve a credencial do GitLab do usuário.
+func (s *Store) GitLab(ctx context.Context, userID string) (cp.GitCredential, bool, error) {
+	cred, _, ok, err := s.Credential(ctx, GitLab, userID)
+	return cred, ok, err
+}
+
+// GitHub devolve a credencial do GitHub do usuário.
+func (s *Store) GitHub(ctx context.Context, userID string) (cp.GitCredential, bool, error) {
+	cred, _, ok, err := s.Credential(ctx, GitHub, userID)
+	return cred, ok, err
+}
+
+// GitLabUsername devolve o usuário do GitLab registrado (sem o token).
+func (s *Store) GitLabUsername(ctx context.Context, userID string) (string, string, bool, error) {
+	cred, username, ok, err := s.Credential(ctx, GitLab, userID)
+	return cred.BaseURL, username, ok, err
 }

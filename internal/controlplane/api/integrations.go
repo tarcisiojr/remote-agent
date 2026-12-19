@@ -1,22 +1,50 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 )
 
-// Integrations expõe os segredos do usuário, a conexão com o GitLab e a
-// abertura de merge requests.
+// Integrations expõe os segredos do usuário, as conexões com GitLab e GitHub e
+// a abertura de merge requests e pull requests.
 type Integrations struct {
 	Secrets       *secrets.Store
 	GitLab        *gitlab.Client
 	DefaultGitLab string // ex.: https://gitlab.com
+	GitHub        *github.Client
+	DefaultGitHub string // ex.: https://github.com
+}
+
+// scmClient é o que a API usa de cada conector.
+type scmClient interface {
+	CurrentUser(ctx context.Context, base, token string) (string, error)
+	CreateMergeRequest(ctx context.Context, base, token, project string, mr scm.MergeRequest) (scm.CreatedMR, error)
+}
+
+// connector é um SCM que o usuário pode conectar. O id aparece nas rotas, nos
+// códigos de erro e na auditoria.
+type connector struct {
+	id          secrets.Provider
+	name        string
+	defaultURL  string
+	client      scmClient
+	createAudit string
+}
+
+func (in *Integrations) connectors() []connector {
+	return []connector{
+		{secrets.GitLab, "GitLab", in.DefaultGitLab, in.GitLab, "merge_request.create"},
+		{secrets.GitHub, "GitHub", in.DefaultGitHub, in.GitHub, "pull_request.create"},
+	}
 }
 
 // Register adiciona as rotas.
@@ -24,9 +52,12 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/secrets", s.User(in.listSecrets))
 	mux.Handle("PUT /api/v1/secrets/{name}", s.User(in.putSecret(s)))
 	mux.Handle("DELETE /api/v1/secrets/{name}", s.User(in.deleteSecret(s)))
-	mux.Handle("GET /api/v1/integrations/gitlab", s.User(in.getGitLab))
-	mux.Handle("PUT /api/v1/integrations/gitlab", s.User(in.putGitLab(s)))
-	mux.Handle("DELETE /api/v1/integrations/gitlab", s.User(in.deleteGitLab(s)))
+	for _, c := range in.connectors() {
+		path := "/api/v1/integrations/" + string(c.id)
+		mux.Handle("GET "+path, s.User(in.getConnection(c)))
+		mux.Handle("PUT "+path, s.User(in.putConnection(s, c)))
+		mux.Handle("DELETE "+path, s.User(in.deleteConnection(s, c)))
+	}
 	mux.Handle("POST /api/v1/sandboxes/{id}/merge-requests", s.User(in.createMR(s)))
 }
 
@@ -77,28 +108,22 @@ func (in *Integrations) deleteSecret(s *Server) http.HandlerFunc {
 	}
 }
 
-func (in *Integrations) getGitLab(w http.ResponseWriter, r *http.Request) {
-	base, username, ok, err := in.Secrets.GitLabUsername(r.Context(), UserFrom(r).ID)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
-		return
+func (in *Integrations) getConnection(c connector) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cred, username, ok, err := in.Secrets.Credential(r.Context(), c.id, UserFrom(r).ID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
+			return
+		}
+		base := cred.BaseURL
+		if !ok {
+			base = c.defaultURL
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"configured": ok, "baseUrl": base, "username": username})
 	}
-	if !ok {
-		base = in.DefaultGitLab
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"configured": ok, "baseUrl": base, "username": username})
 }
 
-// validBaseURL aceita só HTTPS (ou http://localhost para testes locais).
-func validBaseURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Path != "" && u.Path != "/" {
-		return false
-	}
-	return u.Scheme == "https" || u.Scheme == "http" && strings.HasPrefix(u.Host, "127.0.0.1")
-}
-
-func (in *Integrations) putGitLab(s *Server) http.HandlerFunc {
+func (in *Integrations) putConnection(s *Server, c connector) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			BaseURL string `json:"baseUrl"`
@@ -108,47 +133,77 @@ func (in *Integrations) putGitLab(s *Server) http.HandlerFunc {
 			return
 		}
 		if body.BaseURL == "" {
-			body.BaseURL = in.DefaultGitLab
+			body.BaseURL = c.defaultURL
 		}
 		body.BaseURL = strings.TrimRight(body.BaseURL, "/")
-		if !validBaseURL(body.BaseURL) || strings.TrimSpace(body.Token) == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "informe a URL HTTPS do GitLab e um token")
+		if !scm.ValidBaseURL(body.BaseURL) || strings.TrimSpace(body.Token) == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "informe a URL HTTPS do "+c.name+" e um token")
 			return
 		}
-		username, err := in.GitLab.CurrentUser(r.Context(), body.BaseURL, body.Token)
+		username, err := c.client.CurrentUser(r.Context(), body.BaseURL, body.Token)
 		if err != nil {
 			status := http.StatusBadGateway
-			if errors.Is(err, gitlab.ErrUnauthorized) {
+			if errors.Is(err, scm.ErrUnauthorized) {
 				status = http.StatusBadRequest
 			}
-			writeError(w, status, "gitlab_rejected", "o GitLab recusou o token: "+err.Error())
+			writeError(w, status, string(c.id)+"_rejected", "o "+c.name+" recusou o token: "+err.Error())
 			return
 		}
 		user := UserFrom(r)
-		if err := in.Secrets.SetGitLab(r.Context(), user.ID, cp.GitCredential{BaseURL: body.BaseURL, Token: body.Token}, username); err != nil {
+		if err := in.Secrets.SetCredential(r.Context(), c.id, user.ID, cp.GitCredential{BaseURL: body.BaseURL, Token: body.Token}, username); err != nil {
 			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 			return
 		}
-		s.svc.Audit(r.Context(), user, "integration.gitlab.connect", body.BaseURL, username)
+		s.svc.Audit(r.Context(), user, "integration."+string(c.id)+".connect", body.BaseURL, username)
 		writeJSON(w, http.StatusOK, map[string]any{"configured": true, "baseUrl": body.BaseURL, "username": username})
 	}
 }
 
-func (in *Integrations) deleteGitLab(s *Server) http.HandlerFunc {
+func (in *Integrations) deleteConnection(s *Server, c connector) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r)
-		if err := in.Secrets.DeleteGitLab(r.Context(), user.ID); err != nil {
+		if err := in.Secrets.DeleteCredential(r.Context(), c.id, user.ID); err != nil {
 			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 			return
 		}
-		s.svc.Audit(r.Context(), user, "integration.gitlab.disconnect", "", "")
+		s.svc.Audit(r.Context(), user, "integration."+string(c.id)+".disconnect", "", "")
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
+// connectorFor acha a conexão do usuário que fica no host do repositório.
+func (in *Integrations) connectorFor(ctx context.Context, userID, repoURL string) (connector, cp.GitCredential, bool, error) {
+	for _, c := range in.connectors() {
+		cred, _, ok, err := in.Secrets.Credential(ctx, c.id, userID)
+		if err != nil {
+			return connector{}, cp.GitCredential{}, false, err
+		}
+		if ok && scm.SameHost(repoURL, cred.BaseURL) {
+			return c, cred, true, nil
+		}
+	}
+	return connector{}, cp.GitCredential{}, false, nil
+}
+
+// writeNotConnected diz qual conta falta conectar para o repositório.
+func (in *Integrations) writeNotConnected(w http.ResponseWriter, repoURL string) {
+	for _, c := range in.connectors() {
+		if scm.SameHost(repoURL, c.defaultURL) {
+			writeError(w, http.StatusPreconditionFailed, string(c.id)+"_not_connected", "conecte sua conta do "+c.name+" em Configurações")
+			return
+		}
+	}
+	host := repoURL
+	if u, err := url.Parse(repoURL); err == nil {
+		host = u.Host
+	}
+	writeError(w, http.StatusPreconditionFailed, "scm_not_connected",
+		"nenhuma conta conectada é de "+host+"; conecte o GitLab ou o GitHub desse endereço em Configurações")
+}
+
 func (in *Integrations) createMR(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req gitlab.MergeRequest
+		var req scm.MergeRequest
 		if !DecodeJSON(w, r, &req) {
 			return
 		}
@@ -162,22 +217,30 @@ func (in *Integrations) createMR(s *Server) http.HandlerFunc {
 			writeDomainError(w, err)
 			return
 		}
-		cred, ok, err := in.Secrets.GitLab(r.Context(), user.ID)
-		if err != nil || !ok {
-			writeError(w, http.StatusPreconditionFailed, "gitlab_not_connected", "conecte sua conta do GitLab em Configurações")
+		if sb.RepoURL == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "a sandbox não tem repositório")
 			return
 		}
-		project, err := gitlab.ProjectPath(sb.RepoURL, cred.BaseURL)
+		c, cred, ok, err := in.connectorFor(r.Context(), user.ID, sb.RepoURL)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
+			return
+		}
+		if !ok {
+			in.writeNotConnected(w, sb.RepoURL)
+			return
+		}
+		project, err := scm.ProjectPath(sb.RepoURL, cred.BaseURL)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
-		mr, err := in.GitLab.CreateMergeRequest(r.Context(), cred.BaseURL, cred.Token, project, req)
+		mr, err := c.client.CreateMergeRequest(r.Context(), cred.BaseURL, cred.Token, project, req)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "gitlab_error", err.Error())
+			writeError(w, http.StatusBadGateway, string(c.id)+"_error", err.Error())
 			return
 		}
-		s.svc.Audit(r.Context(), user, "merge_request.create", sb.ID, mr.WebURL)
+		s.svc.Audit(r.Context(), user, c.createAudit, sb.ID, mr.WebURL)
 		writeJSON(w, http.StatusCreated, mr)
 	}
 }

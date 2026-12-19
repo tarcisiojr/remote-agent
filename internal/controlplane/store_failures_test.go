@@ -134,6 +134,21 @@ func TestCredencialIlegivelNaoCriaSandbox(t *testing.T) {
 	}
 }
 
+// githubError falha só ao ler a credencial do GitHub.
+type githubError struct{ fakeSecrets }
+
+func (githubError) GitHub(context.Context, string) (cp.GitCredential, bool, error) {
+	return cp.GitCredential{}, false, errors.New("cofre trancado")
+}
+
+func TestCredencialDoGitHubIlegivelNaoCriaSandbox(t *testing.T) {
+	a, _ := setupFaulty(t, githubError{})
+	sb, _ := a.svc.CreateSandbox(context.Background(), a.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://github.com/a/b"})
+	if got := waitState(t, a.env, sb.ID, cp.StateFailed); !strings.Contains(got.LastError, "credencial do GitHub") {
+		t.Fatalf("erro: %q", got.LastError)
+	}
+}
+
 func TestParadaQueFalhaNaoImpedeApagar(t *testing.T) {
 	ctx := context.Background()
 	a, db := setupFaulty(t, nil)

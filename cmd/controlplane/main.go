@@ -6,7 +6,8 @@
 //	CP_ADDR, CP_DATABASE_URL, CP_RELAY_URL, RELAY_API_TOKEN, AGENT_KEY,
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
 //	CP_BLUEPRINTS_DIR, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
-//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
+//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
+//	CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
@@ -30,6 +31,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/api"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
@@ -120,7 +122,11 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 	}, svc, store, authn, relay, log,
-		&api.Integrations{Secrets: userSecrets, GitLab: gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com")},
+		&api.Integrations{
+			Secrets: userSecrets,
+			GitLab:  gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com"),
+			GitHub: github.New(), DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
+		},
 		api.Themes{},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},

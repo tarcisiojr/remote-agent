@@ -16,6 +16,7 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
 
@@ -43,6 +44,8 @@ type UserSecrets interface {
 	Env(ctx context.Context, userID string) (map[string]string, error)
 	// GitLab devolve a credencial do GitLab do usuário, se configurada.
 	GitLab(ctx context.Context, userID string) (GitCredential, bool, error)
+	// GitHub devolve a credencial do GitHub do usuário, se configurada.
+	GitHub(ctx context.Context, userID string) (GitCredential, bool, error)
 }
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
@@ -295,12 +298,12 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 				env[k] = v
 			}
 		}
-		if cred, ok, err := s.secrets.GitLab(ctx, user.ID); err != nil {
-			return provider.Spec{}, fmt.Errorf("lendo a credencial do GitLab: %w", err)
-		} else if ok {
-			env["GITLAB_TOKEN"] = cred.Token
-			env["AGENTD_GIT_HOST"] = hostOf(cred.BaseURL)
-			env["GITLAB_HOST"] = hostOf(cred.BaseURL) // usado pelo glab dentro da sandbox
+		gitEnv, err := s.gitCredentialEnv(ctx, user.ID, sb.RepoURL)
+		if err != nil {
+			return provider.Spec{}, err
+		}
+		for k, v := range gitEnv {
+			env[k] = v
 		}
 	}
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
@@ -342,6 +345,45 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(user.ID), HomeMount: s.cfg.HomeMount,
 		TemplateVolume: bp.TemplateVolume,
+	}, nil
+}
+
+// gitCredentialEnv devolve as variáveis da credencial que a sandbox pode
+// receber: só a da conta que fica no mesmo host do repositório. Sem
+// repositório, vale a do GitLab, como antes de existir o conector do GitHub.
+func (s *Service) gitCredentialEnv(ctx context.Context, userID, repoURL string) (map[string]string, error) {
+	cred, ok, err := s.secrets.GitLab(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("lendo a credencial do GitLab: %w", err)
+	}
+	if ok && (repoURL == "" || scm.SameHost(repoURL, cred.BaseURL)) {
+		host := hostOf(cred.BaseURL)
+		return map[string]string{
+			"GITLAB_TOKEN":         cred.Token,
+			"GITLAB_HOST":          host, // usado pelo glab dentro da sandbox
+			"AGENTD_GIT_HOST":      host,
+			"AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN",
+		}, nil
+	}
+	if repoURL == "" {
+		return nil, nil
+	}
+	cred, ok, err = s.secrets.GitHub(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("lendo a credencial do GitHub: %w", err)
+	}
+	if !ok || !scm.SameHost(repoURL, cred.BaseURL) {
+		return nil, nil
+	}
+	host := hostOf(cred.BaseURL)
+	if scm.SameHost(cred.BaseURL, "https://github.com") {
+		return map[string]string{"GITHUB_TOKEN": cred.Token, "AGENTD_GIT_HOST": host, "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}, nil
+	}
+	// Ferramentas mandam GITHUB_TOKEN ao github.com: o token de um Enterprise
+	// Server vai na variável que o gh reserva para ele.
+	return map[string]string{
+		"GH_ENTERPRISE_TOKEN": cred.Token, "GH_HOST": host,
+		"AGENTD_GIT_HOST": host, "AGENTD_GIT_TOKEN_ENV": "GH_ENTERPRISE_TOKEN",
 	}, nil
 }
 

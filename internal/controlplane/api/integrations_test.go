@@ -15,6 +15,7 @@ import (
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/secrets"
@@ -43,6 +44,24 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{}`))
+	}
+}
+
+// fakeGitHubAPI imita um Enterprise Server que aceita só o token "gh-bom".
+func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer gh-bom" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/v3/user":
+		_ = json.NewEncoder(w).Encode(map[string]string{"login": "ana-gh"})
+	case "POST /api/v3/repos/empresa/api/pulls":
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "html_url": "https://github/pull/7"})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
 	}
 }
 
@@ -83,6 +102,7 @@ func (l liveStore) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 type fullHarness struct {
 	harness
 	gl       *httptest.Server
+	gh       *httptest.Server
 	sessions *fakeSessionCmds
 	auto     *cp.Automation
 }
@@ -97,18 +117,20 @@ func newFullHarness(t *testing.T) fullHarness {
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
+	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
+	t.Cleanup(ghServer.Close)
 	sessions := &fakeSessionCmds{}
 	auto := cp.NewAutomation(svc, store, sessions, sec, gl, log)
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log,
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL},
+		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 	)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, sessions: sessions, auto: auto}
+	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {
@@ -191,6 +213,85 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 		`{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`, csrf)
 	if status != http.StatusPreconditionFailed {
 		t.Fatalf("sem GitLab conectado: %d", status)
+	}
+}
+
+func TestConexaoComGitHubEPR(t *testing.T) {
+	h := newFullHarness(t)
+	c := h.login(t, ana)
+	conn := h.ts.URL + "/api/v1/integrations/github"
+	ctx := context.Background()
+
+	status, body := do(t, c, http.MethodGet, conn, "", nil)
+	if status != 200 || !strings.Contains(body, `"configured":false`) || !strings.Contains(body, h.gh.URL) {
+		t.Fatalf("antes: %d %s", status, body)
+	}
+	for _, bad := range []string{
+		`{"token":"ruim"}`, `{"token":" "}`, `{"baseUrl":"http://github.com","token":"gh-bom"}`,
+		`{"baseUrl":"http://127.0.0.1.evil.com","token":"gh-bom"}`, `{"baseUrl":"https://a:b@github.com","token":"gh-bom"}`,
+	} {
+		if status, body := do(t, c, http.MethodPut, conn, bad, csrf); status != http.StatusBadRequest || strings.Contains(body, "gh-bom") {
+			t.Errorf("%s: %d %s", bad, status, body)
+		}
+	}
+	// As duas contas ficam conectadas ao mesmo tempo.
+	_, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
+	status, body = do(t, c, http.MethodPut, conn, `{"token":"gh-bom"}`, csrf)
+	if status != 200 || !strings.Contains(body, `"username":"ana-gh"`) || strings.Contains(body, "gh-bom") {
+		t.Fatalf("conectar: %d %s", status, body)
+	}
+	if _, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/integrations/gitlab", "", nil); !strings.Contains(body, `"username":"ana"`) {
+		t.Fatalf("o GitLab deveria continuar conectado: %s", body)
+	}
+
+	_, body = do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	var me struct{ ID string }
+	_ = json.Unmarshal([]byte(body), &me)
+	for id, repo := range map[string]string{
+		"sbx-gh": h.gh.URL + "/empresa/api.git", "sbx-gl": h.gl.URL + "/grupo/api.git", "sbx-404": h.gh.URL + "/empresa/outro",
+		"sbx-sem-projeto": h.gh.URL + "/sozinho", "sbx-outro": "https://bitbucket.org/a/b",
+	} {
+		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning})
+	}
+	const pr = `{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`
+	open := func(id string) (int, string) {
+		return do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+id+"/merge-requests", pr, csrf)
+	}
+	for id, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		"sbx-gh":          {http.StatusCreated, "https://github/pull/7"},
+		"sbx-gl":          {http.StatusCreated, "https://gitlab/mr/3"},
+		"sbx-404":         {http.StatusBadGateway, "github_error"},
+		"sbx-sem-projeto": {http.StatusBadRequest, "sem grupo/projeto"},
+		"sbx-outro":       {http.StatusPreconditionFailed, "bitbucket.org"},
+	} {
+		if status, body := open(id); status != want.status || !strings.Contains(body, want.body) {
+			t.Errorf("%s: %d %s", id, status, body)
+		}
+	}
+
+	if status, _ := do(t, c, http.MethodDelete, conn, "", csrf); status != http.StatusNoContent {
+		t.Fatalf("desconectar: %d", status)
+	}
+	// Com só o GitLab conectado, o PR não pode sair com a credencial dele.
+	if status, body := open("sbx-gh"); status != http.StatusPreconditionFailed || !strings.Contains(body, "github_not_connected") {
+		t.Fatalf("sem GitHub conectado: %d %s", status, body)
+	}
+
+	audit, _ := h.store.ListAudit(ctx, 50)
+	actions := map[string]bool{}
+	for _, e := range audit {
+		actions[e.Action] = true
+		if strings.Contains(e.Target+e.Detail, "gh-bom") {
+			t.Fatalf("o token vazou na auditoria: %+v", e)
+		}
+	}
+	for _, want := range []string{"integration.github.connect", "integration.github.disconnect", "pull_request.create", "merge_request.create"} {
+		if !actions[want] {
+			t.Errorf("faltou %s na auditoria: %v", want, actions)
+		}
 	}
 }
 

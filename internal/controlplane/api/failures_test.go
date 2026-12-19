@@ -15,6 +15,7 @@ import (
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/secrets"
@@ -81,12 +82,14 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
+	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
+	t.Cleanup(ghServer.Close)
 	relay := &brokenSessions{}
 	auto := cp.NewAutomation(svc, db, relay, sec, gl, log)
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL}, &AutomationRoutes{Automation: auto})
+		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL}, &AutomationRoutes{Automation: auto})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
@@ -144,6 +147,7 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 		{"POST", "/api/v1/triggers", `{"repoUrl":"x"}`, 400},
 		{"PUT", "/api/v1/secrets/A", `{`, 400},
 		{"PUT", "/api/v1/integrations/gitlab", `{`, 400},
+		{"PUT", "/api/v1/integrations/github", `{`, 400},
 		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{`, 400},
 		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`, 404},
 		{"POST", "/api/v1/sandboxes/sbx-x/sessions", `{"name":"a"}`, 404},
@@ -158,6 +162,9 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 func TestCofreForaDoAr(t *testing.T) {
 	h := newFaultyHarness(t)
 	c := h.login(t, ana)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude","repoUrl":"https://github.com/a/b"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
 	h.vault.down = true
 	for _, rc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/secrets", ""},
@@ -165,6 +172,10 @@ func TestCofreForaDoAr(t *testing.T) {
 		{"GET", "/api/v1/integrations/gitlab", ""},
 		{"PUT", "/api/v1/integrations/gitlab", `{"token":"bom"}`},
 		{"DELETE", "/api/v1/integrations/gitlab", ""},
+		{"GET", "/api/v1/integrations/github", ""},
+		{"PUT", "/api/v1/integrations/github", `{"token":"gh-bom"}`},
+		{"DELETE", "/api/v1/integrations/github", ""},
+		{"POST", "/api/v1/sandboxes/" + sb.ID + "/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`},
 	} {
 		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != http.StatusBadGateway {
 			t.Errorf("%s %s: %d %s", rc.method, rc.path, status, body)
