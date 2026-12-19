@@ -24,7 +24,10 @@ export function validateSecretName(name: string): string | null {
 /** Variáveis de ambiente do usuário, injetadas em todas as suas sandboxes novas. */
 export function SecretsSection() {
   const queryClient = useQueryClient()
-  const list = useQuery({ queryKey: ["secrets"], queryFn: () => api.listSecrets() })
+  const list = useQuery({
+    queryKey: ["secrets"],
+    queryFn: () => api.listSecrets(),
+  })
   const [name, setName] = useState("")
   const [value, setValue] = useState("")
   const nameError = validateSecretName(name)
@@ -48,13 +51,11 @@ export function SecretsSection() {
   return (
     <SettingsSection
       title="Variáveis de ambiente"
-      description="Tokens e configurações que o agente precisa (ex.: NPM_TOKEN). Entram nas sandboxes criadas depois de salvas. Os valores ficam no cofre e não são mostrados de novo."
+      description="Tokens e configurações de que o agente precisa. Valem para as sandboxes criadas depois de salvar. Os valores ficam no cofre e não são mostrados de novo."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-md" />}
       {list.isError && <LoadError what="as variáveis" error={list.error} onRetry={() => void list.refetch()} />}
-      {list.data?.length === 0 && (
-        <p className="text-sm text-muted-foreground">Nenhuma variável ainda. As que você salvar valem para as próximas sandboxes.</p>
-      )}
+      {list.data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma variável salva.</p>}
       {!!list.data?.length && (
         <ul className="flex max-w-md flex-col divide-y divide-border border-y border-border">
           {list.data.map((n) => (
@@ -104,7 +105,11 @@ export function SecretsSection() {
               onChange={(e) => setValue(e.target.value)}
             />
           </Field>
-          <Button type="submit" className="self-start pointer-coarse:h-11 sm:mt-7" disabled={!name || !value || !!nameError || save.isPending}>
+          <Button
+            type="submit"
+            className="self-start sm:mt-7 pointer-coarse:h-11"
+            disabled={!name || !value || !!nameError || save.isPending}
+          >
             Salvar
           </Button>
         </FieldGroup>

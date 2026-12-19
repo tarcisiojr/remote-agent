@@ -15,7 +15,10 @@ import { SettingsSection } from "./settings-section"
 /** Conexão da conta do usuário com o GitLab (clone, MRs e automação). */
 export function GitLabSection() {
   const queryClient = useQueryClient()
-  const status = useQuery({ queryKey: ["gitlab"], queryFn: () => api.getGitLab() })
+  const status = useQuery({
+    queryKey: ["gitlab"],
+    queryFn: () => api.getGitLab(),
+  })
   const [baseUrl, setBaseUrl] = useState("")
   const [token, setToken] = useState("")
 
@@ -37,7 +40,7 @@ export function GitLabSection() {
   return (
     <SettingsSection
       title="GitLab"
-      description="Seu token é usado para clonar repositórios nas suas sandboxes, abrir merge requests e responder aos comentários do agente. Ele fica no cofre da plataforma e nunca volta para a interface."
+      description="Usado para clonar repositórios nas suas sandboxes, abrir merge requests e responder comentários. O token fica no cofre e não é mostrado de novo."
     >
       {status.isPending && <Skeleton className="h-8 w-64" />}
       {status.isError && <LoadError what="a conexão" error={status.error} onRetry={() => void status.refetch()} />}
@@ -48,7 +51,13 @@ export function GitLabSection() {
             Conectado como <strong className="font-medium">@{status.data.username}</strong> em{" "}
             <span className="font-mono text-muted-foreground">{status.data.baseUrl}</span>
           </span>
-          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            onClick={() => disconnect.mutate()}
+            disabled={disconnect.isPending}
+          >
             <UnplugIcon data-icon="inline-start" />
             Desconectar
           </Button>

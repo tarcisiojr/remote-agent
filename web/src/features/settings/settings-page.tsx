@@ -1,26 +1,110 @@
+import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { useMe } from "@/features/auth/auth-gate"
+import { cn } from "@/lib/utils"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
 import { GitLabSection } from "./gitlab-section"
 import { SecretsSection } from "./secrets-section"
+import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { ThemesSection } from "./themes-section"
 
-/** Configurações do usuário e, para administradores, as da plataforma. */
-export function SettingsPage({ onOpenSession }: { onOpenSession: (sandboxId: string, session: string) => void }) {
-  const isAdmin = useMe().role === "admin"
+interface SettingsPageProps {
+  section: SettingsSectionId
+  onSectionChange: (section: SettingsSectionId) => void
+  onOpenSession: (sandboxId: string, session: string) => void
+}
+
+/** Configurações, um assunto por vez: menu ao lado no desktop, seletor no tablet. */
+export function SettingsPage({ section, onSectionChange, onOpenSession }: SettingsPageProps) {
+  const groups = settingsGroups(useMe().role === "admin")
+  const current = visibleSection(groups, section)
   return (
-    <div className="flex flex-col">
-      <GitLabSection />
-      <SecretsSection />
-      <BlueprintsSection />
-      <AutomationSection onOpenSession={onOpenSession} />
-      {isAdmin && (
-        <>
-          <ThemesSection />
-          <AuditSection />
-        </>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <SectionNav groups={groups} current={current} onChange={onSectionChange} />
+      <SectionSelect groups={groups} current={current} onChange={onSectionChange} />
+      {/* A chave recomeça a rolagem do topo a cada troca de assunto. */}
+      <div key={current} className="min-h-0 min-w-0 flex-1 overflow-auto">
+        {current === "gitlab" && <GitLabSection />}
+        {current === "secrets" && <SecretsSection />}
+        {current === "blueprints" && <BlueprintsSection />}
+        {current === "automation" && (
+          <AutomationSection onOpenSession={onOpenSession} onOpenGitLab={() => onSectionChange("gitlab")} />
+        )}
+        {current === "theme" && <ThemesSection />}
+        {current === "audit" && <AuditSection />}
+      </div>
+    </div>
+  )
+}
+
+interface SectionPickerProps {
+  groups: SettingsGroup[]
+  current: SettingsSectionId
+  onChange: (section: SettingsSectionId) => void
+}
+
+function SectionNav({ groups, current, onChange }: SectionPickerProps) {
+  return (
+    <nav
+      aria-label="Seções das configurações"
+      className="hidden w-52 shrink-0 flex-col gap-5 overflow-auto border-r border-border px-3 py-5 lg:flex"
+    >
+      {groups.map((g) => (
+        <div key={g.label} className="flex flex-col gap-0.5">
+          <h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.label}</h2>
+          {g.items.map((i) => (
+            <Button
+              key={i.id}
+              variant="ghost"
+              size="sm"
+              aria-current={i.id === current ? "page" : undefined}
+              className={cn(
+                "h-8 justify-start px-2 font-normal pointer-coarse:h-11",
+                i.id === current &&
+                  "bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-accent"
+              )}
+              onClick={() => onChange(i.id)}
+            >
+              {i.label}
+            </Button>
+          ))}
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+function SectionSelect({ groups, current, onChange }: SectionPickerProps) {
+  const items = groups.flatMap((g) => g.items.map((i) => ({ value: i.id, label: i.label })))
+  return (
+    <div className="shrink-0 border-b border-border px-6 py-3 lg:hidden">
+      <Select items={items} value={current} onValueChange={(v) => v && onChange(v as SettingsSectionId)}>
+        <SelectTrigger aria-label="Seção das configurações" className="w-full max-w-xs pointer-coarse:h-11">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {groups.map((g) => (
+            <SelectGroup key={g.label}>
+              <SelectLabel>{g.label}</SelectLabel>
+              {g.items.map((i) => (
+                <SelectItem key={i.id} value={i.id}>
+                  {i.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   )
 }

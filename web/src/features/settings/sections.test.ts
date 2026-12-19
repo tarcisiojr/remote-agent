@@ -1,0 +1,15 @@
+import { describe, expect, it } from "vitest"
+
+import { settingsGroups, visibleSection } from "./sections"
+
+describe("seções das configurações", () => {
+  it("mostra o grupo da empresa só para administradores", () => {
+    expect(settingsGroups(true).map((g) => g.label)).toEqual(["Sua conta", "Agentes", "Empresa"])
+    expect(settingsGroups(false).map((g) => g.label)).toEqual(["Sua conta", "Agentes"])
+  })
+
+  it("volta para a primeira seção quando a pedida não é visível", () => {
+    expect(visibleSection(settingsGroups(true), "audit")).toBe("audit")
+    expect(visibleSection(settingsGroups(false), "audit")).toBe("gitlab")
+  })
+})

@@ -15,6 +15,7 @@ import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import type { FocusHandle } from "@/features/terminal/focus-view"
 import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
 import { SessionMenu } from "@/features/terminal/session-menu"
+import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { isDemo, MAX_UPLOAD_BYTES } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
@@ -36,6 +37,7 @@ const transportFactory = isDemo ? createDemoTransport : createWebSocketTransport
 export function App() {
   const { query, sandboxes, now, markSeen } = useSessionViews()
   const [mode, setMode] = useState<Mode>("overview")
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("gitlab")
   const [selection, setSelection] = useState<Selection | null>(null)
   const focusRef = useRef<FocusHandle>(null)
 
@@ -141,7 +143,11 @@ export function App() {
 
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           {mode === "settings" ? (
-            <SettingsPage onOpenSession={(sandboxId, name) => open({ sandboxId, name })} />
+            <SettingsPage
+              section={settingsSection}
+              onSectionChange={setSettingsSection}
+              onOpenSession={(sandboxId, name) => open({ sandboxId, name })}
+            />
           ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>
               <FocusView ref={focusRef} session={selected} requested={selection} transportFactory={transportFactory} />

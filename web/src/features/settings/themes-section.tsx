@@ -18,7 +18,10 @@ import { SettingsSection } from "./settings-section"
 export function ThemesSection() {
   const queryClient = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
-  const list = useQuery({ queryKey: ["themes"], queryFn: () => api.listThemes() })
+  const list = useQuery({
+    queryKey: ["themes"],
+    queryFn: () => api.listThemes(),
+  })
   const [previewing, setPreviewingState] = useState<string | null>(null)
   const previewingRef = useRef(false)
   const active = list.data?.find((t) => t.active)
@@ -28,7 +31,7 @@ export function ThemesSection() {
     setPreviewingState(id)
   }
 
-  // Sair das configurações encerra a prévia. Só ao desmontar: limpar a cada
+  // Sair desta seção encerra a prévia. Só ao desmontar: limpar a cada
   // troca reaplicaria o tema ativo por cima da prévia seguinte.
   useEffect(
     () => () => {
@@ -58,12 +61,18 @@ export function ThemesSection() {
         queryClient.invalidateQueries({ queryKey: ["product-name"] }),
       ])
     },
-    onError: (err) => toast.error("Não foi possível trocar o tema", { description: err.message }),
+    onError: (err) =>
+      toast.error("Não foi possível trocar o tema", {
+        description: err.message,
+      }),
   })
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteTheme(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["themes"] }),
-    onError: (err) => toast.error("Não foi possível remover o tema", { description: err.message }),
+    onError: (err) =>
+      toast.error("Não foi possível remover o tema", {
+        description: err.message,
+      }),
   })
 
   const togglePreview = async (theme: OrgTheme) => {
@@ -79,8 +88,8 @@ export function ThemesSection() {
 
   return (
     <SettingsSection
-      title="Tema da empresa"
-      description="Cores, cantos e nome do produto, no formato de tema do shadcn (JSON). A plataforma confere o contraste nos modos claro e escuro antes de aceitar."
+      title="Tema"
+      description="Cores, cantos e nome do produto para toda a empresa, no formato de tema do shadcn (JSON). Temas com contraste insuficiente são recusados."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-xl" />}
       {list.isError && <LoadError what="os temas" error={list.error} onRetry={() => void list.refetch()} />}

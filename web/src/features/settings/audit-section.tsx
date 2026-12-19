@@ -10,7 +10,10 @@ import { auditLabel } from "@/lib/audit"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
-const WHEN = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium" })
+const WHEN = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "medium",
+})
 
 function matches(e: AuditEntry, filter: string): boolean {
   return [e.actor, auditLabel(e.action), e.target, e.detail ?? ""].join(" ").toLowerCase().includes(filter)
@@ -18,7 +21,11 @@ function matches(e: AuditEntry, filter: string): boolean {
 
 /** Últimas ações registradas na plataforma (só administradores). */
 export function AuditSection() {
-  const list = useQuery({ queryKey: ["audit"], queryFn: () => api.listAudit(), refetchInterval: 15_000 })
+  const list = useQuery({
+    queryKey: ["audit"],
+    queryFn: () => api.listAudit(),
+    refetchInterval: 15_000,
+  })
   const [filter, setFilter] = useState("")
   const shown = (list.data ?? []).filter((e) => matches(e, filter.trim().toLowerCase()))
 
@@ -43,7 +50,7 @@ export function AuditSection() {
               {filter ? "Nenhuma ação corresponde ao filtro." : "Nenhuma ação registrada ainda."}
             </p>
           ) : (
-            <div className="max-h-96 overflow-y-auto" role="region" aria-label="Registros de auditoria" tabIndex={0}>
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
