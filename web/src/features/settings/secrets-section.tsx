@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -8,6 +7,8 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/lib/api"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
 const NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
@@ -50,6 +51,7 @@ export function SecretsSection() {
       description="Tokens e configurações que o agente precisa (ex.: NPM_TOKEN). Entram nas sandboxes criadas depois de salvas. Os valores ficam no cofre e não são mostrados de novo."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-md" />}
+      {list.isError && <LoadError what="as variáveis" error={list.error} onRetry={() => void list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">Nenhuma variável ainda. As que você salvar valem para as próximas sandboxes.</p>
       )}
@@ -59,16 +61,14 @@ export function SecretsSection() {
             <li key={n} className="flex items-center gap-3 py-1.5">
               <span className="font-mono text-sm">{n}</span>
               <span className="text-xs text-muted-foreground">valor oculto</span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="ml-auto pointer-coarse:size-11"
-                aria-label={`Remover ${n}`}
-                title="Remover"
-                onClick={() => remove.mutate(n)}
-              >
-                <Trash2Icon />
-              </Button>
+              <ConfirmDeleteButton
+                label={`Remover ${n}`}
+                title={`Remover ${n}?`}
+                description="O valor é apagado do cofre. As próximas sandboxes nascem sem esta variável."
+                confirmLabel="Remover"
+                disabled={remove.isPending}
+                onConfirm={() => remove.mutate(n)}
+              />
             </li>
           ))}
         </ul>
@@ -77,10 +77,10 @@ export function SecretsSection() {
         className="max-w-md"
         onSubmit={(e) => {
           e.preventDefault()
-          if (name && !nameError) save.mutate()
+          if (name && value && !nameError) save.mutate()
         }}
       >
-        <FieldGroup className="sm:flex-row sm:items-end">
+        <FieldGroup className="sm:flex-row sm:items-start">
           <Field data-invalid={nameError ? true : undefined}>
             <FieldLabel htmlFor="secret-name">Nome</FieldLabel>
             <Input
@@ -104,7 +104,7 @@ export function SecretsSection() {
               onChange={(e) => setValue(e.target.value)}
             />
           </Field>
-          <Button type="submit" size="sm" disabled={!name || !!nameError || save.isPending}>
+          <Button type="submit" className="self-start pointer-coarse:h-11 sm:mt-7" disabled={!name || !value || !!nameError || save.isPending}>
             Salvar
           </Button>
         </FieldGroup>

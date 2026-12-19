@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
+import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
 /** Conexão da conta do usuário com o GitLab (clone, MRs e automação). */
@@ -30,6 +31,7 @@ export function GitLabSection() {
   const disconnect = useMutation({
     mutationFn: () => api.disconnectGitLab(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gitlab"] }),
+    onError: (err) => toast.error("Não foi possível desconectar", { description: err.message }),
   })
 
   return (
@@ -38,6 +40,7 @@ export function GitLabSection() {
       description="Seu token é usado para clonar repositórios nas suas sandboxes, abrir merge requests e responder aos comentários do agente. Ele fica no cofre da plataforma e nunca volta para a interface."
     >
       {status.isPending && <Skeleton className="h-8 w-64" />}
+      {status.isError && <LoadError what="a conexão" error={status.error} onRetry={() => void status.refetch()} />}
       {status.data?.configured ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <CheckCircle2Icon aria-hidden className="size-4 text-success" />
@@ -45,7 +48,7 @@ export function GitLabSection() {
             Conectado como <strong className="font-medium">@{status.data.username}</strong> em{" "}
             <span className="font-mono text-muted-foreground">{status.data.baseUrl}</span>
           </span>
-          <Button variant="outline" size="sm" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
             <UnplugIcon data-icon="inline-start" />
             Desconectar
           </Button>
@@ -85,7 +88,7 @@ export function GitLabSection() {
                   Crie em GitLab → Preferências → Tokens de acesso, com o escopo <code className="font-mono">api</code>.
                 </FieldDescription>
               </Field>
-              <Button type="submit" size="sm" className="self-start" disabled={!token.trim() || connect.isPending}>
+              <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={!token.trim() || connect.isPending}>
                 {connect.isPending && <Spinner data-icon="inline-start" />}
                 Conectar
               </Button>

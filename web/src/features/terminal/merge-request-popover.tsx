@@ -72,7 +72,7 @@ export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: s
               <Textarea id="mr-description" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
               <FieldDescription>O branch precisa ter sido enviado (git push). O MR abre como draft.</FieldDescription>
             </Field>
-            <Button type="submit" size="sm" disabled={!ready || create.isPending}>
+            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Abrir merge request
             </Button>

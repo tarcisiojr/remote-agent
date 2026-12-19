@@ -135,7 +135,7 @@ function SandboxGroup({
             <SidebarGroupAction
               aria-label={`Ações de ${sandbox.id}`}
               title="Ações da sandbox"
-              className="right-9 pointer-coarse:after:-inset-3"
+              className="top-2.5 right-9 pointer-coarse:after:-inset-3"
             >
               <MoreHorizontalIcon />
             </SidebarGroupAction>
@@ -149,7 +149,7 @@ function SandboxGroup({
               <SidebarGroupAction
                 aria-label={`Nova sessão em ${sandbox.id}`}
                 title="Nova sessão"
-                className="pointer-coarse:after:-inset-3"
+                className="top-2.5 pointer-coarse:after:-inset-3"
               >
                 <PlusIcon />
               </SidebarGroupAction>

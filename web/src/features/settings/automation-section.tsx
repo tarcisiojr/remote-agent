@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { BotIcon, CopyIcon, ExternalLinkIcon, Trash2Icon, WebhookIcon } from "lucide-react"
+import { BotIcon, CopyIcon, ExternalLinkIcon, WebhookIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -10,16 +10,19 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type Task, type Trigger } from "@/lib/api"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
 export const PERMISSION_MODES = [
-  { value: "bypassPermissions", label: "Autônomo (sem pedir aprovação)" },
-  { value: "acceptEdits", label: "Aceita edições, pede para comandos" },
-  { value: "auto", label: "Automático (classificador decide)" },
+  { value: "bypassPermissions", label: "Autônomo (sem pedir aprovação)", short: "Autônomo" },
+  { value: "acceptEdits", label: "Aceita edições, pede para comandos", short: "Aceita edições" },
+  { value: "auto", label: "Automático (classificador decide)", short: "Automático" },
 ] as const
 
 const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "secondary" | "destructive" }> = {
@@ -58,11 +61,13 @@ function NewTriggerForm() {
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints() })
   const [repoUrl, setRepoUrl] = useState("")
+  const [repoTouched, setRepoTouched] = useState(false)
   const [label, setLabel] = useState("agent")
   const [mode, setMode] = useState<string | null>("bypassPermissions")
   const [blueprint, setBlueprint] = useState<string | null>(null)
   const [created, setCreated] = useState<Trigger | null>(null)
   const repoError = validateRepoUrl(repoUrl.trim())
+  const shownRepoError = repoTouched ? repoError : null
   const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
 
   const create = useMutation({
@@ -71,6 +76,7 @@ function NewTriggerForm() {
     onSuccess: async (t) => {
       setCreated(t)
       setRepoUrl("")
+      setRepoTouched(false)
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
     },
     onError: (err) => toast.error("Não foi possível criar o gatilho", { description: err.message }),
@@ -87,7 +93,7 @@ function NewTriggerForm() {
         }}
       >
         <FieldGroup>
-          <Field data-invalid={repoError ? true : undefined}>
+          <Field data-invalid={shownRepoError ? true : undefined}>
             <FieldLabel htmlFor="trigger-repo">Repositório</FieldLabel>
             <Input
               id="trigger-repo"
@@ -95,11 +101,12 @@ function NewTriggerForm() {
               placeholder="https://gitlab.com/grupo/projeto.git"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-              aria-invalid={repoError ? true : undefined}
+              onBlur={() => setRepoTouched(true)}
+              aria-invalid={shownRepoError ? true : undefined}
             />
-            {repoError && <FieldError>{repoError}</FieldError>}
+            {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
           </Field>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="trigger-label">Label da issue</FieldLabel>
               <Input id="trigger-label" value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -121,7 +128,7 @@ function NewTriggerForm() {
                 </SelectContent>
               </Select>
             </Field>
-            <Field>
+            <Field className="sm:col-span-2">
               <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>
               <Select items={[...PERMISSION_MODES]} value={mode} onValueChange={(v) => setMode(v as string | null)}>
                 <SelectTrigger id="trigger-mode" className="w-full">
@@ -142,7 +149,7 @@ function NewTriggerForm() {
           <FieldDescription>
             A sandbox é isolada e só acessa os domínios liberados; o agente nunca faz merge: o MR sempre espera revisão.
           </FieldDescription>
-          <Button type="submit" size="sm" className="self-start" disabled={!repoUrl || !!repoError || !chosen || create.isPending}>
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={!repoUrl || !!repoError || !chosen || create.isPending}>
             <WebhookIcon data-icon="inline-start" />
             Criar gatilho
           </Button>
@@ -158,7 +165,7 @@ function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: ()
     <Alert className="max-w-xl">
       <WebhookIcon />
       <AlertTitle>Configure o webhook no GitLab</AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription className="flex min-w-0 flex-col gap-3">
         <p>
           No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
           <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>. O
@@ -166,7 +173,7 @@ function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: ()
         </p>
         <CopyRow label="URL" value={trigger.webhookUrl} />
         <CopyRow label="Token secreto" value={trigger.secret ?? ""} />
-        <Button size="sm" variant="outline" className="self-start" onClick={onDone}>
+        <Button size="sm" variant="outline" className="self-start pointer-coarse:h-11" onClick={onDone}>
           Já configurei
         </Button>
       </AlertDescription>
@@ -177,9 +184,9 @@ function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: ()
 function CopyRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="w-28 shrink-0 text-xs text-muted-foreground">{label}</span>
+      <span className="w-24 shrink-0 text-xs text-muted-foreground">{label}</span>
       <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{value}</code>
-      <Button variant="ghost" size="icon-sm" aria-label={`Copiar ${label}`} onClick={() => void copy(value, label)}>
+      <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" aria-label={`Copiar ${label}`} onClick={() => void copy(value, label)}>
         <CopyIcon />
       </Button>
     </div>
@@ -192,7 +199,11 @@ function TriggerList() {
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteTrigger(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["triggers"] }),
+    onError: (err) => toast.error("Não foi possível remover o gatilho", { description: err.message }),
   })
+  if (list.isError) {
+    return <LoadError what="os gatilhos" error={list.error} onRetry={() => void list.refetch()} />
+  }
   if (!list.data?.length) {
     return null
   }
@@ -214,26 +225,28 @@ function TriggerList() {
         <TableBody>
           {list.data.map((t) => (
             <TableRow key={t.id}>
-              <TableCell className="font-mono text-xs">{t.repoUrl.replace(/^https:\/\//, "")}</TableCell>
+              <TableCell className="w-full max-w-0 truncate font-mono text-xs" title={t.repoUrl}>
+                {t.repoUrl.replace(/^https:\/\//, "")}
+              </TableCell>
               <TableCell>
                 <Badge variant="outline">{t.label}</Badge>
               </TableCell>
-              <TableCell className="text-xs">{PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.label ?? t.permissionMode}</TableCell>
+              <TableCell className="text-xs">{PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.short ?? t.permissionMode}</TableCell>
               <TableCell>
-                <Button variant="ghost" size="sm" onClick={() => void copy(t.webhookUrl, "URL do webhook")}>
+                <Button variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={() => void copy(t.webhookUrl, "URL do webhook")}>
                   <CopyIcon data-icon="inline-start" />
                   Copiar URL
                 </Button>
               </TableCell>
               <TableCell>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remover gatilho de ${t.repoUrl}`}
-                  onClick={() => remove.mutate(t.id)}
-                >
-                  <Trash2Icon />
-                </Button>
+                <ConfirmDeleteButton
+                  label={`Remover gatilho de ${t.repoUrl}`}
+                  title="Remover este gatilho?"
+                  description="Novas issues e comentários deste repositório deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
+                  confirmLabel="Remover"
+                  disabled={remove.isPending}
+                  onConfirm={() => remove.mutate(t.id)}
+                />
               </TableCell>
             </TableRow>
           ))}
@@ -249,6 +262,8 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-muted-foreground">Tarefas autônomas</h3>
+      {list.isPending && <Skeleton className="h-8 w-full max-w-xl" />}
+      {list.isError && <LoadError what="as tarefas" error={list.error} onRetry={() => void list.refetch()} />}
       {list.data?.length === 0 && (
         <Empty className="items-start border-0 p-0">
           <EmptyHeader className="items-start text-left">
@@ -266,7 +281,7 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
             <TableRow>
               <TableHead>Issue</TableHead>
               <TableHead>Estado</TableHead>
-              <TableHead>Branch</TableHead>
+              <TableHead className="hidden xl:table-cell">Branch</TableHead>
               <TableHead>Atualizada</TableHead>
               <TableHead className="w-32">
                 <span className="sr-only">Ações</span>
@@ -276,7 +291,7 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
           <TableBody>
             {list.data.map((t) => (
               <TableRow key={t.id}>
-                <TableCell className="max-w-72">
+                <TableCell className="w-full max-w-0">
                   <a href={t.issueUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate hover:underline">
                     <span className="font-mono text-xs text-muted-foreground">
                       {t.project}#{t.issueIid}
@@ -289,11 +304,11 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
                 <TableCell>
                   <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>
                 </TableCell>
-                <TableCell className="font-mono text-xs">{t.branch}</TableCell>
+                <TableCell className="hidden font-mono text-xs xl:table-cell">{t.branch}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">{formatRelative(new Date(t.updatedAt), now)}</TableCell>
                 <TableCell>
                   {t.session && t.state === "running" && (
-                    <Button variant="outline" size="sm" onClick={() => onOpenSession(t.sandboxId, t.session)}>
+                    <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => onOpenSession(t.sandboxId, t.session)}>
                       Acompanhar
                     </Button>
                   )}

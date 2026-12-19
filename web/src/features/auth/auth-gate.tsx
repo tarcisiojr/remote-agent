@@ -46,7 +46,7 @@ function LoginScreen() {
             Seus agentes de código rodando em ambientes da empresa. Entre com a conta corporativa para continuar.
           </p>
         </div>
-        <Button render={<a href={`${API_BASE}/auth/login`} />} className="self-start">
+        <Button render={<a href={`${API_BASE}/auth/login`} />} className="self-start pointer-coarse:h-11">
           <LogInIcon data-icon="inline-start" />
           Entrar com SSO
         </Button>
@@ -64,7 +64,13 @@ function Unavailable({ onRetry }: { onRetry: () => void }) {
         </EmptyMedia>
         <EmptyTitle>Plataforma indisponível</EmptyTitle>
         <EmptyDescription>
-          Não foi possível falar com o control plane. Confira se o ambiente está de pé (<code className="font-mono">make up</code>).
+          O servidor não respondeu. Suas sandboxes continuam rodando; tente de novo em instantes.
+          {import.meta.env.DEV && (
+            <>
+              {" "}
+              No ambiente local, confira se ele está de pé (<code className="font-mono">make up</code>).
+            </>
+          )}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

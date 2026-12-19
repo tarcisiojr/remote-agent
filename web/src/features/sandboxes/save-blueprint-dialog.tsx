@@ -44,13 +44,16 @@ export function SaveBlueprintDialog({
       toast.success(`Blueprint "${bp.name}" salvo`, { description: "Já pode ser escolhido em Nova sandbox." })
       await queryClient.invalidateQueries({ queryKey: ["blueprints"] })
     },
+    onError: (err) => {
+      if (!open) toast.error("Não foi possível salvar o blueprint", { description: err.message })
+    },
   })
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        save.reset()
+        if (!save.isPending) save.reset()
         onOpenChange(next)
       }}
     >

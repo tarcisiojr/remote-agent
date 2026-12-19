@@ -139,7 +139,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           {mode === "settings" ? (
             <SettingsPage onOpenSession={(sandboxId, name) => open({ sandboxId, name })} />
           ) : focused ? (
@@ -156,7 +156,7 @@ export function App() {
               onRetry={() => void query.refetch()}
             />
           )}
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   )

@@ -19,7 +19,7 @@ createRoot(document.getElementById("root")!).render(
           <AuthGate>
             <App />
           </AuthGate>
-          <Toaster position="bottom-right" />
+          <Toaster position="bottom-right" containerAriaLabel="Avisos" />
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

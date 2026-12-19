@@ -36,10 +36,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [open, setOpen] = useState(false)
   const [blueprint, setBlueprint] = useState<string | null>(null)
   const [repoUrl, setRepoUrl] = useState("")
+  const [repoTouched, setRepoTouched] = useState(false)
   const [branch, setBranch] = useState("")
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
+  const shownRepoError = repoTouched ? repoError : null
   const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
 
   const create = useMutation({
@@ -50,6 +52,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       toast.success(`Criando ${sbx.id}`, { description: "A sandbox aparece na lista assim que estiver pronta." })
       setOpen(false)
       setRepoUrl("")
+      setRepoTouched(false)
       setBranch("")
       onCreated?.(sbx.id)
     },
@@ -95,9 +98,10 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                   </SelectGroup>
                 </SelectContent>
               </Select>
+              {blueprints.isError && <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>}
               {description && <FieldDescription>{description}</FieldDescription>}
             </Field>
-            <Field data-invalid={repoError ? true : undefined}>
+            <Field data-invalid={shownRepoError ? true : undefined}>
               <FieldLabel htmlFor="new-sandbox-repo">Repositório</FieldLabel>
               <Input
                 id="new-sandbox-repo"
@@ -105,10 +109,11 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 className="font-mono"
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
-                aria-invalid={repoError ? true : undefined}
+                onBlur={() => setRepoTouched(true)}
+                aria-invalid={shownRepoError ? true : undefined}
               />
-              {repoError ? (
-                <FieldError>{repoError}</FieldError>
+              {shownRepoError ? (
+                <FieldError>{shownRepoError}</FieldError>
               ) : (
                 <FieldDescription>Opcional. É clonado em ~/workspace com o seu token do GitLab.</FieldDescription>
               )}
@@ -123,7 +128,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 onChange={(e) => setBranch(e.target.value)}
               />
             </Field>
-            <Button type="submit" size="sm" disabled={!chosen || !!repoError || create.isPending}>
+            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!chosen || !!repoError || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox
             </Button>

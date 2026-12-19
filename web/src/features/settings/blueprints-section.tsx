@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/lib/api"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
 
 /** Blueprints criados a partir de sandboxes. */
@@ -24,7 +24,7 @@ export function BlueprintsSection() {
       description="Ambientes prontos, com repositório e dependências, compartilhados com a equipe."
     >
       {list.isPending && <Skeleton className="h-8 w-full max-w-xl" />}
-      {list.isError && <p className="text-sm text-destructive">{list.error.message}</p>}
+      {list.isError && <LoadError what="os blueprints" error={list.error} onRetry={() => void list.refetch()} />}
       {list.isSuccess && saved.length === 0 && (
         <p className="max-w-2xl text-sm text-muted-foreground">
           Nenhum ainda. Prepare uma sandbox e use “Salvar como blueprint” no menu dela, na barra lateral.
@@ -38,17 +38,14 @@ export function BlueprintsSection() {
                 <span className="truncate text-sm">{b.name}</span>
                 {b.description && <span className="truncate text-xs text-muted-foreground">{b.description}</span>}
               </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="ml-auto pointer-coarse:size-11"
-                aria-label={`Apagar blueprint ${b.name}`}
-                title="Apagar"
+              <ConfirmDeleteButton
+                label={`Apagar blueprint ${b.name}`}
+                title={`Apagar ${b.name}?`}
+                description="O blueprint deixa de existir para toda a equipe. As sandboxes em uso precisam ser apagadas antes."
+                confirmLabel="Apagar"
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(b.id)}
-              >
-                <Trash2Icon />
-              </Button>
+                onConfirm={() => remove.mutate(b.id)}
+              />
             </li>
           ))}
         </ul>
