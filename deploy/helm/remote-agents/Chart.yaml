@@ -1,0 +1,6 @@
+apiVersion: v2
+name: remote-agents
+description: Plataforma de agentes de código em sandboxes remotas
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

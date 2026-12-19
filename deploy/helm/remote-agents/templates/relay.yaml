@@ -1,0 +1,33 @@
+# Uma réplica só: o Relay guarda as conexões em memória. Ao reiniciar, os agentd
+# reconectam sozinhos e as sessões continuam.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: relay }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: relay } }
+  template:
+    metadata: { labels: { app: relay } }
+    spec:
+      automountServiceAccountToken: false
+      {{- include "ra.podSecurity" . | nindent 6 }}
+      containers:
+        - name: relay
+          image: {{ .Values.images.relay }}
+          {{- include "ra.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "ra.secretEnv" (dict "name" "RELAY_AGENT_KEY" "key" "AGENT_KEY" "secret" (include "ra.secret" .)) | nindent 12 }}
+            {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
+            - { name: RELAY_ALLOWED_ORIGINS, value: {{ (urlParse (required "publicURL é obrigatório" .Values.publicURL)).host | quote }} }
+            - { name: RELAY_TLS_CERT_FILE, value: /tls/tls.crt }
+            - { name: RELAY_TLS_KEY_FILE, value: /tls/tls.key }
+          readinessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS } }
+          volumeMounts: [{ name: tls, mountPath: /tls, readOnly: true }]
+      volumes: [{ name: tls, secret: { secretName: {{ required "relay.tlsSecret é obrigatório" .Values.relay.tlsSecret }} } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: relay }
+spec:
+  selector: { app: relay }
+  ports: [{ port: 8080 }]

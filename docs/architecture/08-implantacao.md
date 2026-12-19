@@ -52,7 +52,7 @@ flowchart TB
 
 ## Provider Kubernetes (implementado)
 
-`CP_PROVIDER=kubernetes` faz o control plane criar as sandboxes pela API do cluster, com a service account do próprio pod. `deploy/k8s/sandboxes.yaml` cria o namespace de execução, as políticas de rede e o RBAC.
+`CP_PROVIDER=kubernetes` faz o control plane criar as sandboxes pela API do cluster, com a service account do próprio pod. O chart `deploy/helm/remote-agents` instala a plataforma e cria o namespace de execução, as políticas de rede e o RBAC.
 
 | Conceito | No cluster |
 |---|---|
@@ -77,7 +77,45 @@ Pontos de atenção:
 - O DNS do cluster continua acessível e pode ser usado para vazar dados em consultas. Restrinja no CNI (ex.: política de DNS do Cilium) aos nomes do Relay e do proxy.
 - Usamos StatefulSet em vez do `agent-sandbox` para não depender de um controlador extra; a interface `Provider` permite trocar depois.
 
-`make kube-check` sobe um cluster kind descartável e testa o ciclo de vida, o RBAC, as políticas de rede e os snapshots.
+`make kube-check` instala o chart num cluster kind descartável. Ele entra pela interface, cria, suspende, retoma e apaga uma sandbox, e testa o RBAC, as políticas de rede e os snapshots.
+
+### Instalação com Helm
+
+Pré-requisitos no cluster:
+
+- Um CNI que aplique NetworkPolicy (ex.: Cilium, Calico).
+- PostgreSQL, OpenBao (com o motor KV v2 em `secret/`) e um provedor OIDC. O chart não instala nenhum deles. O cliente OIDC precisa aceitar o retorno em `<publicURL>/api/auth/callback`.
+- As imagens publicadas no registry da empresa: `deploy/images/go.Dockerfile` (com `CMD` = `controlplane`, `relay` ou `egress`), `web.Dockerfile` e `sandbox.Dockerfile`.
+
+```bash
+kubectl create namespace ra-control
+
+# Certificado do Relay com tls.crt, tls.key e ca.crt, para relay.ra-control.svc.
+# Com o cert-manager, basta um Certificate que grave no Secret relay-tls.
+
+kubectl -n ra-control create secret generic remote-agents \
+  --from-literal AGENT_KEY="$(openssl rand -hex 32)" \
+  --from-literal RELAY_API_TOKEN="$(openssl rand -hex 32)" \
+  --from-literal CP_DATABASE_URL='postgres://…' \
+  --from-literal OIDC_CLIENT_SECRET='…' \
+  --from-literal OPENBAO_TOKEN='…'
+
+helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control \
+  --set publicURL=https://agents.empresa.com \
+  --set existingSecret=remote-agents --set relay.tlsSecret=relay-tls \
+  --set oidc.issuerURL=https://sso.empresa.com/realms/empresa \
+  --set openbaoURL=https://openbao.empresa.com \
+  --set sandboxes.runtimeClass=kata \
+  --set ingress.enabled=true --set ingress.host=agents.empresa.com --set ingress.tlsSecret=agents-tls
+```
+
+O que saber antes de usar:
+
+- **Trocar a `AGENT_KEY` desconecta todas as sandboxes existentes**, que precisam ser recriadas.
+- Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
+- Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.
+- O proxy de saída não alcança IPs internos. Para um GitLab na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`.
+- O ingress precisa aceitar WebSocket de longa duração e uploads de 30 MB.
 
 ## Por que dois clusters
 

@@ -170,13 +170,14 @@ func computeProvider() (provider.Provider, error) {
 		return provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), nil
 	case "kubernetes":
 		return provider.NewKubernetesInCluster(provider.KubernetesConfig{
-			URL:            os.Getenv("CP_KUBE_URL"),
-			Namespace:      env("CP_KUBE_NAMESPACE", "ra-exec"),
-			RuntimeClass:   os.Getenv("CP_KUBE_RUNTIME_CLASS"),
-			StorageClass:   os.Getenv("CP_KUBE_STORAGE_CLASS"),
-			WorkspaceSize:  os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
-			HomeSize:       os.Getenv("CP_KUBE_HOME_SIZE"),
-			HomeAccessMode: os.Getenv("CP_KUBE_HOME_ACCESS_MODE"),
+			URL:             os.Getenv("CP_KUBE_URL"),
+			Namespace:       env("CP_KUBE_NAMESPACE", "ra-exec"),
+			RuntimeClass:    os.Getenv("CP_KUBE_RUNTIME_CLASS"),
+			StorageClass:    os.Getenv("CP_KUBE_STORAGE_CLASS"),
+			WorkspaceSize:   os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
+			HomeSize:        os.Getenv("CP_KUBE_HOME_SIZE"),
+			HomeAccessMode:  os.Getenv("CP_KUBE_HOME_ACCESS_MODE"),
+			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
 		})
 	default:
 		return nil, fmt.Errorf("CP_PROVIDER precisa ser \"docker\" ou \"kubernetes\", veio %q", name)

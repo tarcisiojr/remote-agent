@@ -31,10 +31,12 @@ type KubernetesConfig struct {
 	// TokenFile é relido a cada chamada, porque o token do cluster é rotativo.
 	TokenFile string
 	// RuntimeClass isola o pod numa VM (ex.: "kata"). Vazio usa o padrão do cluster.
-	RuntimeClass  string
-	StorageClass  string
-	WorkspaceSize string
-	HomeSize      string
+	RuntimeClass string
+	StorageClass string
+	// ImagePullSecret dá acesso a um registry privado; fica no mesmo namespace.
+	ImagePullSecret string
+	WorkspaceSize   string
+	HomeSize        string
 	// HomeAccessMode precisa ser ReadWriteMany para um usuário ter sandboxes em
 	// nós diferentes, porque a home é a mesma em todas.
 	HomeAccessMode string
@@ -197,6 +199,9 @@ func (k *Kubernetes) podSpec(container object, volumes []object) object {
 			"fsGroupChangePolicy": "OnRootMismatch",
 			"seccompProfile":      object{"type": "RuntimeDefault"},
 		},
+	}
+	if k.cfg.ImagePullSecret != "" {
+		spec["imagePullSecrets"] = []object{{"name": k.cfg.ImagePullSecret}}
 	}
 	if k.cfg.RuntimeClass != "" {
 		spec["runtimeClassName"] = k.cfg.RuntimeClass

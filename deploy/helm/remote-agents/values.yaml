@@ -1,0 +1,93 @@
+# Obrigatórios: publicURL, existingSecret, relay.tlsSecret e oidc.issuerURL.
+
+# Endereço da interface no navegador (ex.: https://agents.empresa.com).
+publicURL: ""
+
+# Secret no namespace da instalação com as chaves AGENT_KEY e RELAY_API_TOKEN
+# (32 bytes ou mais), CP_DATABASE_URL, OIDC_CLIENT_SECRET e OPENBAO_TOKEN.
+existingSecret: ""
+
+images:
+  controlplane: remote-agents/controlplane:0.1.0
+  relay: remote-agents/relay:0.1.0
+  egress: remote-agents/egress:0.1.0
+  web: remote-agents/web:0.1.0
+  sandbox: remote-agents/sandbox:0.1.0
+  pullPolicy: IfNotPresent
+  # Secret de acesso ao registry, criado nos DOIS namespaces.
+  pullSecret: ""
+
+auth:
+  # "dev" deixa qualquer pessoa entrar como administradora: só para testes.
+  mode: oidc
+  secureCookies: true
+oidc:
+  issuerURL: ""
+  clientID: remote-agents
+  adminRole: admin
+
+openbaoURL: ""
+gitlabURL: https://gitlab.com
+
+sandboxes:
+  # Criado pelo chart e mantido ao desinstalar, porque guarda os workspaces.
+  namespace: ra-exec
+  maxPerUser: 5
+  idleTimeout: "0" # ex.: 4h; suspender encerra as sessões abertas
+  # Isolamento por VM (ex.: kata). Vazio = container comum, inadequado em produção.
+  runtimeClass: ""
+  storageClass: ""
+  workspaceSize: 20Gi
+  homeSize: 5Gi
+  homeAccessMode: ReadWriteOnce # use ReadWriteMany com mais de um nó
+
+relay:
+  # Secret com tls.crt, tls.key e ca.crt (formato do cert-manager), válido para
+  # relay.<namespace>.svc.
+  tlsSecret: ""
+
+egress:
+  # Domínios que as sandboxes alcançam; ".dominio.com" inclui os subdomínios.
+  allow:
+    - .anthropic.com
+    - .claude.ai
+    - .claude.com
+    - gitlab.com
+    - .gitlab.com
+    - registry.npmjs.org
+    - proxy.golang.org
+    - sum.golang.org
+    - pypi.org
+    - files.pythonhosted.org
+  # O proxy não alcança a rede interna, mesmo que um domínio liberado aponte para ela.
+  blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+  # Exceções, ex.: ["10.1.2.3/32"] para um GitLab interno.
+  allowedCIDRs: []
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 512Mi }
+
+catalog:
+  orgContext: |
+    # Instruções da empresa (Remote Agents)
+
+    - Responda e escreva commits, comentários e documentação em português brasileiro.
+    - Trabalhe sempre num branch próprio; nunca faça push direto em main/master.
+    - Ao terminar uma tarefa, rode lint e testes do projeto antes de propor o MR.
+    - Não grave segredos em arquivos do repositório; use as variáveis de ambiente da sessão.
+  blueprints:
+    - id: linux-claude
+      name: Linux + Claude Code
+      description: Debian com git, tmux e Claude Code. As sessões já abrem o Claude Code.
+      sessionInit: claude
+      memoryMb: 2048
+      context: |
+        Ambiente Linux genérico. O código fica em ~/workspace.

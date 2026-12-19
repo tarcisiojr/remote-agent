@@ -41,15 +41,15 @@ brew install go
 # pnpm via corepack (vem com o Node)
 corepack enable pnpm
 
-# Só para testar o provider Kubernetes (make kube-check)
-brew install kind kubectl
+# Só para testar a instalação no Kubernetes (make kube-check, ~6 GB livres no disco do Docker)
+brew install kind kubectl helm
 ```
 
 | Ferramenta | Para quê |
 |---|---|
 | `go` | `agentd`, Relay e serviços do control plane |
 | `kind` | Cluster Kubernetes local dentro do Docker |
-| `helm` | Instalar dependências no cluster (Postgres, NATS, OpenBao, Keycloak...) |
+| `helm` | Instalar a plataforma no cluster (`deploy/helm/remote-agents`) |
 | `mkcert` | Certificados TLS locais confiáveis pelo navegador |
 | `pnpm` | Gerenciador de pacotes do frontend |
 | `tilt` (opcional) | Rebuild e redeploy automáticos no cluster a cada mudança |

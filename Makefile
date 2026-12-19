@@ -53,7 +53,10 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -cover ./...
 
 .PHONY: kube-check
-kube-check: ## Testa o provider Kubernetes num cluster kind descartável (exige as imagens de make up)
+kube-check: ## Instala o chart num cluster kind descartável e testa tudo
+	helm lint deploy/helm/remote-agents -f deploy/k8s/test-values.yaml
+	$(COMPOSE) --profile build build -q sandbox-image relay egress controlplane
+	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 
 .PHONY: web-check

@@ -2,14 +2,14 @@
 
 ## Situação atual
 
-Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. O provider Kubernetes foi testado à parte, num cluster kind.
+Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. O chart Helm foi testado à parte, num cluster kind.
 
 | Área | Situação | O que falta para produção |
 |---|---|---|
 | Sessões, terminal, anexos | ✅ Implementado | Retomar a conversa do agente depois de suspender (hoje a sessão termina; o workspace fica) |
 | Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
-| Provider | 🟡 Docker (local) e Kubernetes (`CP_PROVIDER=kubernetes`), este testado em kind com `make kube-check` | Testar com Kata (`CP_KUBE_RUNTIME_CLASS`) num cluster da empresa; Helm chart do control plane, Relay e proxy |
+| Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check` | Testar com Kata (`sandboxes.runtimeClass`) num cluster da empresa; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo e salvos a partir de uma sandbox | Build no CI com scan e assinatura; script de setup versionado |
 | Rede | ✅ Rede interna e proxy de saída com allowlist | Allowlist por blueprint, teste de penetração, avaliar exfiltração por DNS |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |

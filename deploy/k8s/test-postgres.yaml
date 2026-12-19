@@ -1,0 +1,26 @@
+# Banco descartável do teste de integração (make kube-check).
+apiVersion: v1
+kind: Namespace
+metadata: { name: ra-test }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: ra-test }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          env: [{ name: POSTGRES_PASSWORD, value: teste }]
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: ra-test }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]

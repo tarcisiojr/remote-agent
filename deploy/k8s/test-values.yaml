@@ -1,0 +1,12 @@
+# Valores do teste de integração (make kube-check). Nunca use em produção.
+publicURL: http://localhost:18080
+existingSecret: remote-agents
+images:
+  controlplane: remote-agents-controlplane:latest
+  relay: remote-agents-relay:latest
+  egress: remote-agents-egress:latest
+  web: remote-agents/web:dev
+  sandbox: remote-agents/sandbox:dev
+auth: { mode: dev, secureCookies: false }
+relay: { tlsSecret: relay-tls }
+sandboxes: { workspaceSize: 1Gi, homeSize: 1Gi }

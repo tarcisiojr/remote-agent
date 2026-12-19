@@ -11,7 +11,6 @@ add() {
 add AGENT_KEY "$(openssl rand -hex 32)"
 add RELAY_API_TOKEN "$(openssl rand -hex 32)"
 add PG_PASSWORD "$(openssl rand -hex 16)"
-add SESSION_SECRET "$(openssl rand -hex 32)"
 add OIDC_CLIENT_SECRET "$(openssl rand -hex 24)"
 add OPENBAO_TOKEN "$(openssl rand -hex 16)"
 add OPENBAO_SEAL_KEY "$(openssl rand -hex 32)"

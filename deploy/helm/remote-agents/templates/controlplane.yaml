@@ -1,0 +1,82 @@
+{{- $secret := include "ra.secret" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: controlplane }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: controlplane-catalog }
+data:
+  blueprints.yaml: |
+    {{- toYaml .Values.catalog | nindent 4 }}
+---
+# Uma réplica só: as operações nas sandboxes rodam dentro do processo.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: controlplane }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: controlplane } }
+  template:
+    metadata:
+      labels: { app: controlplane }
+      annotations: { checksum/catalog: {{ toYaml .Values.catalog | sha256sum }} }
+    spec:
+      serviceAccountName: controlplane
+      {{- include "ra.podSecurity" . | nindent 6 }}
+      containers:
+        - name: controlplane
+          image: {{ .Values.images.controlplane }}
+          {{- include "ra.containerSecurity" . | nindent 10 }}
+          env:
+            {{- range list "AGENT_KEY" "RELAY_API_TOKEN" "CP_DATABASE_URL" }}
+            {{- include "ra.secretEnv" (dict "name" . "secret" $secret) | nindent 12 }}
+            {{- end }}
+            {{- with .Values.openbaoURL }}
+            {{- include "ra.secretEnv" (dict "name" "OPENBAO_TOKEN" "secret" $secret) | nindent 12 }}
+            - { name: CP_OPENBAO_URL, value: {{ . | quote }} }
+            {{- end }}
+            - { name: CP_AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
+            {{- if eq .Values.auth.mode "oidc" }}
+            {{- $_ := required "openbaoURL é obrigatório fora do modo dev" .Values.openbaoURL }}
+            {{- include "ra.secretEnv" (dict "name" "OIDC_CLIENT_SECRET" "secret" $secret) | nindent 12 }}
+            - { name: CP_OIDC_ISSUER_URL, value: {{ required "oidc.issuerURL é obrigatório" .Values.oidc.issuerURL | quote }} }
+            - { name: CP_OIDC_CLIENT_ID, value: {{ .Values.oidc.clientID | quote }} }
+            - { name: CP_OIDC_ADMIN_ROLE, value: {{ .Values.oidc.adminRole | quote }} }
+            {{- end }}
+            - { name: CP_SECURE_COOKIES, value: {{ .Values.auth.secureCookies | quote }} }
+            - { name: CP_PUBLIC_URL, value: {{ .Values.publicURL | quote }} }
+            - { name: CP_ALLOWED_ORIGINS, value: {{ .Values.publicURL | quote }} }
+            - { name: CP_GITLAB_URL, value: {{ .Values.gitlabURL | quote }} }
+            - { name: CP_BLUEPRINTS_FILE, value: /etc/remote-agents/blueprints.yaml }
+            - { name: CP_RELAY_URL, value: "https://relay.{{ .Release.Namespace }}.svc:8080" }
+            - { name: CP_AGENT_RELAY_URL, value: "wss://relay.{{ .Release.Namespace }}.svc:8080" }
+            - { name: CP_RELAY_CA_FILE, value: /relay-ca/ca.crt }
+            - { name: CP_EGRESS_PROXY, value: "http://egress.{{ .Release.Namespace }}.svc:3128" }
+            - { name: CP_SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }} }
+            - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
+            - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
+            - { name: CP_PROVIDER, value: kubernetes }
+            - { name: CP_KUBE_NAMESPACE, value: {{ .Values.sandboxes.namespace | quote }} }
+            - { name: CP_KUBE_RUNTIME_CLASS, value: {{ .Values.sandboxes.runtimeClass | quote }} }
+            - { name: CP_KUBE_STORAGE_CLASS, value: {{ .Values.sandboxes.storageClass | quote }} }
+            - { name: CP_KUBE_WORKSPACE_SIZE, value: {{ .Values.sandboxes.workspaceSize | quote }} }
+            - { name: CP_KUBE_HOME_SIZE, value: {{ .Values.sandboxes.homeSize | quote }} }
+            - { name: CP_KUBE_HOME_ACCESS_MODE, value: {{ .Values.sandboxes.homeAccessMode | quote }} }
+            - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
+          readinessProbe: { httpGet: { path: /api/healthz, port: 8090 } }
+          volumeMounts:
+            - { name: catalog, mountPath: /etc/remote-agents, readOnly: true }
+            - { name: relay-ca, mountPath: /relay-ca, readOnly: true }
+      volumes:
+        - { name: catalog, configMap: { name: controlplane-catalog } }
+        # Só a CA: a chave do Relay não é montada aqui.
+        - name: relay-ca
+          secret: { secretName: {{ .Values.relay.tlsSecret }}, items: [{ key: ca.crt, path: ca.crt }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: controlplane }
+spec:
+  selector: { app: controlplane }
+  ports: [{ port: 8090 }]

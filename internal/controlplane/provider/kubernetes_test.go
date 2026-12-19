@@ -120,7 +120,7 @@ func setupKube(t *testing.T) (*Kubernetes, *fakeKube) {
 	if err := os.WriteFile(token, []byte("segredo\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	k := NewKubernetes(KubernetesConfig{URL: ts.URL + "/", Namespace: "ns", TokenFile: token, RuntimeClass: "kata", StorageClass: "rapido", StartTimeout: 5 * time.Second}, ts.Client())
+	k := NewKubernetes(KubernetesConfig{URL: ts.URL + "/", Namespace: "ns", TokenFile: token, RuntimeClass: "kata", ImagePullSecret: "registry", StorageClass: "rapido", StartTimeout: 5 * time.Second}, ts.Client())
 	k.poll = time.Millisecond
 	return k, fake
 }
@@ -144,7 +144,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	set := string(raw)
 	for _, want := range []string{
 		`"runAsNonRoot":true`, `"drop":["ALL"]`, `"allowPrivilegeEscalation":false`, `"type":"RuntimeDefault"`,
-		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
+		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"imagePullSecrets":[{"name":"registry"}]`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
 		`"secretRef":{"name":"ra-sbx-1"}`,
 	} {
 		if !strings.Contains(set, want) {
