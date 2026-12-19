@@ -3,68 +3,52 @@
 package gitlab
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
+
+	"remote-agents/internal/controlplane/scm"
 )
 
 // ErrUnauthorized indica token inválido ou sem permissão.
-var ErrUnauthorized = errors.New("token do GitLab recusado")
+var ErrUnauthorized = scm.ErrUnauthorized
+
+// MergeRequest é o pedido de abertura de MR.
+type MergeRequest = scm.MergeRequest
+
+// CreatedMR é o MR aberto.
+type CreatedMR = scm.CreatedMR
 
 // Client acessa a API v4 do GitLab.
-type Client struct {
-	http *http.Client
-}
+type Client struct{ api *scm.Caller }
 
 // New cria o cliente.
-func New() *Client { return &Client{http: &http.Client{Timeout: 15 * time.Second}} }
+func New() *Client { return NewWithHTTP(nil) }
 
 // NewWithHTTP usa um http.Client específico (testes).
-func NewWithHTTP(c *http.Client) *Client { return &Client{http: c} }
+func NewWithHTTP(c *http.Client) *Client {
+	return &Client{api: scm.NewCaller("GitLab", c, errorMessage)}
+}
+
+func errorMessage(body []byte) string {
+	var e struct {
+		Message any    `json:"message"`
+		Error   string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &e)
+	if e.Message != nil {
+		return fmt.Sprint(e.Message)
+	}
+	return e.Error
+}
 
 func (c *Client) do(ctx context.Context, base, token, method, path string, body, out any) error {
-	var buf bytes.Buffer
-	if body != nil {
-		if err := json.NewEncoder(&buf).Encode(body); err != nil {
-			return err
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(base, "/")+"/api/v4"+path, &buf)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("PRIVATE-TOKEN", token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("GitLab indisponível: %w", err)
-	}
-	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ErrUnauthorized
-	case resp.StatusCode >= 300:
-		var e struct {
-			Message any    `json:"message"`
-			Error   string `json:"error"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&e)
-		msg := e.Error
-		if e.Message != nil {
-			msg = fmt.Sprint(e.Message)
-		}
-		return fmt.Errorf("GitLab respondeu %d: %s", resp.StatusCode, msg)
-	}
-	if out != nil {
-		return json.NewDecoder(resp.Body).Decode(out)
-	}
-	return nil
+	header := http.Header{}
+	header.Set("PRIVATE-TOKEN", token)
+	return c.api.Do(ctx, method, strings.TrimRight(base, "/")+"/api/v4"+path, header, body, out)
 }
 
 // CurrentUser devolve o usuário dono do token (valida o token).
@@ -76,20 +60,6 @@ func (c *Client) CurrentUser(ctx context.Context, base, token string) (string, e
 		return "", err
 	}
 	return u.Username, nil
-}
-
-// MergeRequest é o pedido de abertura de MR.
-type MergeRequest struct {
-	SourceBranch string `json:"sourceBranch"`
-	TargetBranch string `json:"targetBranch"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-}
-
-// CreatedMR é o MR aberto.
-type CreatedMR struct {
-	IID    int    `json:"iid"`
-	WebURL string `json:"webUrl"`
 }
 
 // CreateMergeRequest abre o MR como draft: a revisão humana é obrigatória.
@@ -122,20 +92,5 @@ func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project s
 	return c.do(ctx, base, token, http.MethodPost, path, map[string]string{"body": text}, nil)
 }
 
-// ProjectPath extrai "grupo/projeto" de uma URL de repositório HTTPS,
-// conferindo que ela é do mesmo GitLab da credencial.
-func ProjectPath(repoURL, base string) (string, error) {
-	r, err1 := url.Parse(repoURL)
-	b, err2 := url.Parse(base)
-	if err1 != nil || err2 != nil || r.Host == "" {
-		return "", fmt.Errorf("URL de repositório inválida: %q", repoURL)
-	}
-	if !strings.EqualFold(r.Host, b.Host) {
-		return "", fmt.Errorf("o repositório (%s) não é do GitLab configurado (%s)", r.Host, b.Host)
-	}
-	path := strings.TrimSuffix(strings.Trim(r.Path, "/"), ".git")
-	if strings.Count(path, "/") < 1 {
-		return "", fmt.Errorf("URL de repositório sem grupo/projeto: %q", repoURL)
-	}
-	return path, nil
-}
+// ProjectPath extrai "grupo/projeto" da URL de um repositório deste GitLab.
+func ProjectPath(repoURL, base string) (string, error) { return scm.ProjectPath(repoURL, base) }
