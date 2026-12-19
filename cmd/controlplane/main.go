@@ -9,6 +9,7 @@
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
+//	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE
 package main
 
@@ -58,7 +59,12 @@ func run(log *slog.Logger) error {
 	}
 	defer store.Close()
 
-	relay, err := relayclient.New(env("CP_RELAY_URL", "http://relay:8080"), must("RELAY_API_TOKEN"))
+	relayCA, err := readOptional(os.Getenv("CP_RELAY_CA_FILE"))
+	if err != nil {
+		return fmt.Errorf("lendo a CA do Relay: %w", err)
+	}
+	relayAPI := env("CP_RELAY_URL", "http://relay:8080")
+	relay, err := relayclient.New(relayAPI, must("RELAY_API_TOKEN"), relayCA)
 	if err != nil {
 		return err
 	}
@@ -77,9 +83,15 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	relayURL, _ := url.Parse(env("CP_AGENT_RELAY_URL", "ws://relay:8080"))
+	if _, local := prov.(*provider.Docker); !local {
+		if err := requireRelayTLS(relayURL.String(), relayAPI); err != nil {
+			return err
+		}
+	}
 	svc := cp.NewService(cp.Config{
 		AgentKey:      []byte(must("AGENT_KEY")),
 		AgentRelayURL: relayURL.String(),
+		RelayCA:       relayCA,
 		RelayHost:     relayURL.Hostname(),
 		EgressProxy:   os.Getenv("CP_EGRESS_PROXY"),
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
@@ -132,6 +144,23 @@ func run(log *slog.Logger) error {
 	svc.Wait()
 	automation.Wait()
 	return nil
+}
+
+// requireRelayTLS recusa endereços do Relay que exporiam tokens e terminais na rede.
+func requireRelayTLS(agentURL, apiURL string) error {
+	if !strings.HasPrefix(agentURL, "wss://") || !strings.HasPrefix(apiURL, "https://") {
+		return errors.New("fora do ambiente local, CP_AGENT_RELAY_URL precisa ser wss:// e CP_RELAY_URL https://")
+	}
+	return nil
+}
+
+// readOptional lê o arquivo, ou devolve vazio se nenhum foi informado.
+func readOptional(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	data, err := os.ReadFile(path)
+	return string(data), err
 }
 
 // computeProvider escolhe onde as sandboxes rodam: "docker" (só local) ou "kubernetes".

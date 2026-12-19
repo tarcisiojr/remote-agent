@@ -118,7 +118,7 @@ func setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) env {
 	store := memstore.New()
 	prov := newFakeProvider()
 	cfg := cp.Config{
-		AgentKey: key, AgentRelayURL: "ws://relay:8080", RelayHost: "relay", EgressProxy: "http://egress:3128",
+		AgentKey: key, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
 		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
 	}
 	svc := cp.NewService(cfg, store, prov, live, secrets, builtin, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -170,7 +170,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	}
 	checks := map[string]string{
 		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.com/grupo/api.git",
-		"AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
+		"AGENTD_RELAY_CA": "ca-pem", "AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
 		"NO_PROXY": "relay,localhost,127.0.0.1", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",
 		"NPM_TOKEN": "x", "GITLAB_TOKEN": "glpat", "AGENTD_GIT_HOST": "gitlab.empresa.com",
 		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.", "https_proxy": "http://egress:3128",

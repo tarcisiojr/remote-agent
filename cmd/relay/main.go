@@ -7,6 +7,8 @@
 //	RELAY_API_TOKEN        token interno exigido nas rotas do navegador (control plane)
 //	RELAY_ALLOWED_ORIGINS  padrões de Origin aceitos, separados por vírgula
 //	                       (ex.: "localhost:5173")
+//	RELAY_TLS_CERT_FILE    certificado TLS (PEM); relido quando o arquivo muda
+//	RELAY_TLS_KEY_FILE     chave do certificado; sem os dois, o relay fala HTTP puro
 package main
 
 import (
@@ -21,6 +23,7 @@ import (
 	"time"
 
 	"remote-agents/internal/relay"
+	"remote-agents/internal/tlsconf"
 )
 
 func main() {
@@ -47,12 +50,24 @@ func run(log *slog.Logger) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	certFile, keyFile := os.Getenv("RELAY_TLS_CERT_FILE"), os.Getenv("RELAY_TLS_KEY_FILE")
+	useTLS := certFile != "" || keyFile != ""
+	if useTLS {
+		if httpSrv.TLSConfig, err = tlsconf.Server(certFile, keyFile); err != nil {
+			return err
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	errc := make(chan error, 1)
 	go func() {
-		log.Info("relay ouvindo", "endereco", httpSrv.Addr)
+		log.Info("relay ouvindo", "endereco", httpSrv.Addr, "tls", useTLS)
+		if useTLS {
+			errc <- httpSrv.ListenAndServeTLS("", "")
+			return
+		}
 		errc <- httpSrv.ListenAndServe()
 	}()
 

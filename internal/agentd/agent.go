@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/tlsconf"
 )
 
 const (
@@ -32,7 +33,8 @@ const (
 
 // Config reúne as opções do agentd.
 type Config struct {
-	RelayURL  string // ex.: ws://relay:8080
+	RelayURL  string // ex.: wss://relay:8080
+	RelayCA   string // CA do Relay em PEM; vazio usa as CAs do sistema
 	Token     string
 	SandboxID string
 	Version   string
@@ -67,6 +69,7 @@ type Agent struct {
 	sessions SessionManager
 	spawner  Spawner
 	log      *slog.Logger
+	client   *http.Client
 	backoff  Backoff
 	// refresh pede um relatório de sessões imediato (após criar ou encerrar).
 	refresh chan struct{}
@@ -80,7 +83,12 @@ func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger)
 	if cfg.ReportInterval <= 0 {
 		cfg.ReportInterval = defaultReportInterval
 	}
+	transport, err := tlsconf.Transport(cfg.RelayCA)
+	if err != nil {
+		return nil, err
+	}
 	return &Agent{
+		client:   &http.Client{Transport: transport},
 		cfg:      cfg,
 		sessions: sessions,
 		spawner:  spawner,
@@ -350,7 +358,7 @@ func (a *Agent) dial(ctx context.Context, path string) (*websocket.Conn, error) 
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}}
-	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header, HTTPClient: a.client})
 	if err != nil {
 		return nil, fmt.Errorf("conectando a %s: %w", path, err)
 	}

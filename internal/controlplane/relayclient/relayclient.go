@@ -14,24 +14,31 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/tlsconf"
 )
 
 // Client acessa a API interna do Relay com o token do control plane.
 type Client struct {
 	base   *url.URL
 	token  string
-	client *http.Client
+	client *http.Client // sem limite de tempo: cada chamada define o seu
 	proxy  *httputil.ReverseProxy
 }
 
-// New cria o cliente para o Relay em base (ex.: http://relay:8080).
-func New(base, token string) (*Client, error) {
+// New cria o cliente para o Relay em base (ex.: https://relay:8080). caPEM é a
+// CA do Relay; vazio usa as CAs do sistema.
+func New(base, token, caPEM string) (*Client, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("URL do Relay inválida: %q", base)
 	}
-	c := &Client{base: u, token: token, client: &http.Client{Timeout: 5 * time.Second}}
+	tr, err := tlsconf.Transport(caPEM)
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{base: u, token: token, client: &http.Client{Transport: tr}}
 	c.proxy = &httputil.ReverseProxy{
+		Transport: tr,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(u)
 			// A UI chama /api/v1/...; o Relay atende em /v1/...
@@ -48,6 +55,8 @@ func New(base, token string) (*Client, error) {
 
 // List devolve as sandboxes conectadas ao Relay.
 func (c *Client) List(ctx context.Context) ([]cp.LiveSandbox, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.String()+"/v1/sandboxes", nil)
 	if err != nil {
 		return nil, err
@@ -72,6 +81,8 @@ func (c *Client) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 
 // call faz uma requisição JSON autenticada à API do Relay.
 func (c *Client) call(ctx context.Context, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	var buf bytes.Buffer
 	if body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
@@ -84,7 +95,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("falando com o Relay: %w", err)
 	}

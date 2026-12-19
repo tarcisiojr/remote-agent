@@ -4,6 +4,7 @@
 // Variáveis de ambiente:
 //
 //	AGENTD_RELAY_URL        URL do relay (ex.: ws://relay:8080) — obrigatório
+//	AGENTD_RELAY_CA         CA do relay em PEM (padrão: CAs do sistema)
 //	AGENTD_TOKEN            segredo compartilhado com o relay — obrigatório
 //	AGENTD_SANDBOX_ID       id da sandbox (padrão: hostname em minúsculas)
 //	AGENTD_WORKDIR          diretório inicial das sessões (padrão: diretório atual)
@@ -59,6 +60,7 @@ func run(log *slog.Logger) error {
 	}
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
+		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
 		Token:          os.Getenv("AGENTD_TOKEN"),
 		SandboxID:      sandboxID,
 		Version:        version,

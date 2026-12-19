@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -427,3 +428,27 @@ func (f *fakeSessions) Kill(_ context.Context, name string) error {
 }
 
 func (f *fakeSessions) AttachCommand(string) []string { return f.attach }
+
+func TestConexaoTLSComRelay(t *testing.T) {
+	srv, err := relay.NewServer(relay.Config{AgentKey: testKey}, discardLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewTLSServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	cfg := testConfig(t, ts)
+
+	untrusted, err := New(cfg, newFakeSessions(), newFakeSpawner(), discardLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := untrusted.dial(context.Background(), "/v1/agent"); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("sem a CA o token não pode ser enviado: %v", err)
+	}
+	cfg.RelayCA = "não é PEM"
+	if _, err := New(cfg, newFakeSessions(), newFakeSpawner(), discardLog); err == nil {
+		t.Fatal("CA inválida deveria falhar")
+	}
+	cfg.RelayCA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}))
+	startAgentWith(t, srv, cfg, newFakeSessions("s1"), newFakeSpawner())
+}

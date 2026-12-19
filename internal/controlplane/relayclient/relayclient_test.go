@@ -3,6 +3,7 @@ package relayclient
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,7 +23,7 @@ func TestListEProxy(t *testing.T) {
 	}))
 	defer relay.Close()
 
-	c, err := New(relay.URL+"/", "tok")
+	c, err := New(relay.URL+"/", "tok", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,24 +42,24 @@ func TestListEProxy(t *testing.T) {
 }
 
 func TestErros(t *testing.T) {
-	if _, err := New("sem-esquema", "t"); err == nil {
+	if _, err := New("sem-esquema", "t", ""); err == nil {
 		t.Fatal("URL inválida deveria falhar")
 	}
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer down.Close()
-	c, _ := New(down.URL, "t")
+	c, _ := New(down.URL, "t", "")
 	if _, err := c.List(context.Background()); err == nil {
 		t.Fatal("status de erro deveria falhar")
 	}
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{")) }))
 	defer bad.Close()
-	c, _ = New(bad.URL, "t")
+	c, _ = New(bad.URL, "t", "")
 	if _, err := c.List(context.Background()); err == nil {
 		t.Fatal("JSON inválido deveria falhar")
 	}
-	c, _ = New("http://127.0.0.1:1", "t")
+	c, _ = New("http://127.0.0.1:1", "t", "")
 	if _, err := c.List(context.Background()); err == nil {
 		t.Fatal("Relay fora do ar deveria falhar")
 	}
@@ -82,7 +83,7 @@ func TestComandosDeSessao(t *testing.T) {
 		}
 	}))
 	defer relay.Close()
-	c, _ := New(relay.URL, "tok")
+	c, _ := New(relay.URL, "tok", "")
 	ctx := context.Background()
 	if name, err := c.CreateSession(ctx, "sbx-1", "", "claude"); err != nil || name != "s1" {
 		t.Fatalf("CreateSession = %q, %v", name, err)
@@ -96,8 +97,35 @@ func TestComandosDeSessao(t *testing.T) {
 	if got[0] != "POST /v1/sandboxes/sbx-1/sessions claude" || got[1] != "POST /v1/sandboxes/sbx-1/sessions/s1/input continue" {
 		t.Fatalf("chamadas: %v", got)
 	}
-	down, _ := New("http://127.0.0.1:1", "t")
+	down, _ := New("http://127.0.0.1:1", "t", "")
 	if _, err := down.CreateSession(ctx, "x", "", "claude"); err == nil {
 		t.Fatal("Relay fora do ar deveria falhar")
+	}
+}
+
+func TestRelayComCAInterna(t *testing.T) {
+	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[{"id":"sbx-1"}]}`))
+	}))
+	defer relay.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.Certificate().Raw}))
+	trusted, err := New(relay.URL, "t", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := trusted.List(context.Background()); err != nil || len(list) != 1 {
+		t.Fatalf("com a CA: %v %v", list, err)
+	}
+	rec := httptest.NewRecorder()
+	trusted.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sandboxes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proxy com a CA: %d", rec.Code)
+	}
+	untrusted, _ := New(relay.URL, "t", "")
+	if _, err := untrusted.List(context.Background()); err == nil {
+		t.Fatal("sem a CA a conexão deveria ser recusada")
+	}
+	if _, err := New(relay.URL, "t", "não é PEM"); err == nil {
+		t.Fatal("CA inválida deveria falhar")
 	}
 }

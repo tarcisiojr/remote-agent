@@ -1,5 +1,5 @@
 # Relay e proxy de saída para o teste de integração (make kube-check).
-# Não é um manifesto de produção: chaves fixas, sem TLS e sem réplicas.
+# Não é um manifesto de produção: chaves fixas e sem réplicas.
 apiVersion: v1
 kind: Secret
 metadata: { name: relay-test, namespace: ra-control }
@@ -20,6 +20,11 @@ spec:
           image: remote-agents-relay:latest
           imagePullPolicy: Never
           envFrom: [{ secretRef: { name: relay-test } }]
+          env:
+            - { name: RELAY_TLS_CERT_FILE, value: /tls/tls.crt }
+            - { name: RELAY_TLS_KEY_FILE, value: /tls/tls.key }
+          volumeMounts: [{ name: tls, mountPath: /tls, readOnly: true }]
+      volumes: [{ name: tls, secret: { secretName: relay-tls } }]
 ---
 apiVersion: v1
 kind: Service

@@ -64,6 +64,12 @@ flowchart TB
 
 Configuração: `CP_KUBE_NAMESPACE` (`ra-exec`), `CP_KUBE_RUNTIME_CLASS` (ex.: `kata`), `CP_KUBE_STORAGE_CLASS`, `CP_KUBE_WORKSPACE_SIZE` (20Gi), `CP_KUBE_HOME_SIZE` (5Gi) e `CP_KUBE_HOME_ACCESS_MODE`.
 
+Conexão com o Relay:
+
+- **Relay:** `RELAY_TLS_CERT_FILE` e `RELAY_TLS_KEY_FILE`. O certificado renovado (ex.: pelo cert-manager) vale sem reiniciar.
+- **Control plane:** `CP_RELAY_URL` com `https://`, `CP_AGENT_RELAY_URL` com `wss://` e `CP_RELAY_CA_FILE` com a CA. Sem TLS, ele não inicia neste modo.
+- A CA é gravada na sandbox quando ela é criada. Se a CA mudar, as sandboxes existentes precisam ser recriadas; mantenha a CA estável e renove só o certificado.
+
 Pontos de atenção:
 
 - **Sem `CP_KUBE_RUNTIME_CLASS`, o isolamento é o de container comum**, que divide o kernel com o nó. Não use assim em produção.

@@ -25,6 +25,10 @@ func TestKubernetesReal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayCA, err := os.ReadFile(os.Getenv("RA_TEST_RELAY_CA"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(ca)
 	k := NewKubernetes(KubernetesConfig{
@@ -64,7 +68,7 @@ func TestKubernetesReal(t *testing.T) {
 		return Spec{
 			SandboxID: id, OwnerID: "u1", Image: "remote-agents/sandbox:dev", MemoryMB: 512,
 			Env: map[string]string{
-				"AGENTD_RELAY_URL": "ws://relay.ra-control:8080", "AGENTD_TOKEN": token, "AGENTD_SANDBOX_ID": id,
+				"AGENTD_RELAY_URL": "wss://relay.ra-control:8080", "AGENTD_RELAY_CA": string(relayCA), "AGENTD_TOKEN": token, "AGENTD_SANDBOX_ID": id,
 				"AGENTD_WORKDIR": "/home/dev/workspace", "AGENTD_CONTEXT": "contexto da empresa", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",
 			},
 			WorkspaceVolume: "ra-ws-" + id, WorkspaceMount: "/home/dev/workspace", HomeVolume: "ra-home-u1", HomeMount: "/home/dev/.agent-home",

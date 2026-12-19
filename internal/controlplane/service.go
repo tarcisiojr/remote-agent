@@ -48,7 +48,8 @@ type UserSecrets interface {
 type Config struct {
 	AgentKey       []byte
 	AgentTokenTTL  time.Duration
-	AgentRelayURL  string // como o agentd alcança o Relay (ex.: ws://relay:8080)
+	AgentRelayURL  string // como o agentd alcança o Relay (ex.: wss://relay:8080)
+	RelayCA        string // CA do Relay em PEM, entregue às sandboxes
 	RelayHost      string // host do Relay, que não passa pelo proxy
 	EgressProxy    string // proxy de saída das sandboxes
 	Network        string
@@ -286,6 +287,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
 	for k, v := range map[string]string{
 		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
+		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
 		"AGENTD_TOKEN":        token,
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
