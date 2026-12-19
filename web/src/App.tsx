@@ -13,7 +13,9 @@ import { Overview } from "@/features/sessions/overview"
 import { StatusIcon } from "@/features/sessions/status-icon"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import type { FocusHandle } from "@/features/terminal/focus-view"
+import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
 import { SessionMenu } from "@/features/terminal/session-menu"
+import { SettingsPage } from "@/features/settings/settings-page"
 import { isDemo, MAX_UPLOAD_BYTES } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
 import { formatRelative, sessionKey, STATUS_LABEL } from "@/lib/session-status"
@@ -23,7 +25,7 @@ import { createDemoTransport, createWebSocketTransport } from "@/lib/terminal-tr
 // O terminal (xterm) é o maior pedaço do bundle: só carrega ao abrir uma sessão.
 const FocusView = lazy(() => import("@/features/terminal/focus-view"))
 
-type Mode = "overview" | "focus"
+type Mode = "overview" | "focus" | "settings"
 interface Selection {
   sandboxId: string
   name: string
@@ -94,6 +96,8 @@ export function App() {
         selectedKey={focused ? selectedKey : null}
         onSelect={open}
         onCreated={(sandboxId, name) => open({ sandboxId, name })}
+        onOpenSettings={() => setMode("settings")}
+        settingsActive={mode === "settings"}
       />
       <SidebarInset className="flex h-svh min-w-0 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 pointer-coarse:h-14">
@@ -101,13 +105,14 @@ export function App() {
           {focused ? (
             <SessionTitle session={selected} requested={selection} now={now} />
           ) : (
-            <h1 className="text-sm font-semibold">Visão geral</h1>
+            <h1 className="text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
           )}
 
           <div className="ml-auto flex items-center gap-1">
             {focused && selected && (
               <>
                 <AttachButton onAttach={() => focusRef.current?.attach()} />
+                {sandboxRepo(sandboxes, selected.sandboxId) && <MergeRequestPopover sandboxId={selected.sandboxId} />}
                 <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
               </>
             )}
@@ -135,7 +140,9 @@ export function App() {
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-auto">
-          {focused ? (
+          {mode === "settings" ? (
+            <SettingsPage onOpenSession={(sandboxId, name) => open({ sandboxId, name })} />
+          ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>
               <FocusView ref={focusRef} session={selected} requested={selection} transportFactory={transportFactory} />
             </Suspense>
@@ -153,6 +160,11 @@ export function App() {
       </SidebarInset>
     </SidebarProvider>
   )
+}
+
+/** Repositório da sandbox, se houver (o MR só faz sentido com repositório). */
+function sandboxRepo(sandboxes: { id: string; repoUrl?: string }[], id: string): string | undefined {
+  return sandboxes.find((s) => s.id === id)?.repoUrl || undefined
 }
 
 /** Identificação da sessão em foco, no cabeçalho único. */

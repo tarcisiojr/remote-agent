@@ -1,0 +1,84 @@
+import { useState } from "react"
+import { useMutation } from "@tanstack/react-query"
+import { GitPullRequestIcon } from "lucide-react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/lib/api"
+
+/**
+ * Abre um merge request (sempre draft) a partir do branch que o agente enviou.
+ * Usa o token do GitLab do próprio usuário.
+ */
+export function MergeRequestPopover({ sandboxId, defaultTarget }: { sandboxId: string; defaultTarget?: string }) {
+  const [open, setOpen] = useState(false)
+  const [source, setSource] = useState("")
+  const [target, setTarget] = useState(defaultTarget || "main")
+  const [title, setTitle] = useState("")
+  const [description, setDescription] = useState("")
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.createMergeRequest(sandboxId, { sourceBranch: source.trim(), targetBranch: target.trim(), title: title.trim(), description }),
+    onSuccess: (mr) => {
+      setOpen(false)
+      toast.success(`MR !${mr.iid} aberto como draft`, {
+        action: { label: "Abrir", onClick: () => window.open(mr.webUrl, "_blank", "noopener") },
+      })
+    },
+    onError: (err) => toast.error("Não foi possível abrir o MR", { description: err.message }),
+  })
+  const ready = source.trim() && target.trim() && title.trim()
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" size="sm" className="pointer-coarse:h-11">
+            <GitPullRequestIcon data-icon="inline-start" />
+            Abrir MR
+          </Button>
+        }
+      />
+      <PopoverContent align="end" className="w-96">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (ready) create.mutate()
+          }}
+        >
+          <FieldGroup>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="mr-source">Branch de origem</FieldLabel>
+                <Input id="mr-source" className="font-mono" placeholder="feature/…" value={source} onChange={(e) => setSource(e.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="mr-target">Destino</FieldLabel>
+                <Input id="mr-target" className="font-mono" value={target} onChange={(e) => setTarget(e.target.value)} />
+              </Field>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="mr-title">Título</FieldLabel>
+              <Input id="mr-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="mr-description">Descrição</FieldLabel>
+              <Textarea id="mr-description" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <FieldDescription>O branch precisa ter sido enviado (git push). O MR abre como draft.</FieldDescription>
+            </Field>
+            <Button type="submit" size="sm" disabled={!ready || create.isPending}>
+              {create.isPending && <Spinner data-icon="inline-start" />}
+              Abrir merge request
+            </Button>
+          </FieldGroup>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}

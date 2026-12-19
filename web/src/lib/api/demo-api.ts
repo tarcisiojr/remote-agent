@@ -5,6 +5,8 @@ import {
   type SandboxInfo,
   type SandboxState,
   type SessionInfo,
+  type Task,
+  type Trigger,
 } from "./types"
 
 /**
@@ -147,6 +149,25 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ],
   ])
 
+  let gitlabUser = ""
+  const secrets = new Set<string>(["NPM_TOKEN"])
+  const triggers: Trigger[] = []
+  const tasks: Task[] = [
+    {
+      id: "tsk-demo1",
+      sandboxId: "sbx-api",
+      session: "fix-auth",
+      project: "empresa/api",
+      issueIid: 128,
+      issueUrl: "https://gitlab.com/empresa/api/-/issues/128",
+      title: "Login falha com senha expirada",
+      branch: "agent/issue-128",
+      state: "running",
+      createdAt: new Date(t0 - 2_400_000).toISOString(),
+      updatedAt: new Date(t0 - 60_000).toISOString(),
+    },
+  ]
+
   const find = (id: string) => {
     const sbx = sandboxes.get(id)
     if (!sbx) {
@@ -233,6 +254,59 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async killSession(sandboxId, name) {
       const sbx = find(sandboxId)
       sbx.sessions = sbx.sessions.filter((s) => s.name !== name)
+    },
+    async getGitLab() {
+      return { configured: gitlabUser !== "", baseUrl: "https://gitlab.com", username: gitlabUser }
+    },
+    async connectGitLab(baseUrl, token) {
+      if (!token.startsWith("glpat-")) {
+        throw new ApiError(400, "gitlab_rejected", "O GitLab recusou o token.")
+      }
+      gitlabUser = "dev.demonstracao"
+      return { configured: true, baseUrl, username: gitlabUser }
+    },
+    async disconnectGitLab() {
+      gitlabUser = ""
+    },
+    async listSecrets() {
+      return [...secrets].sort()
+    },
+    async putSecret(name) {
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) {
+        throw new ApiError(400, "invalid_request", "Use MAIÚSCULAS, números e _.")
+      }
+      secrets.add(name)
+    },
+    async deleteSecret(name) {
+      secrets.delete(name)
+    },
+    async listTriggers() {
+      return triggers.map((t) => ({ ...t, secret: undefined }))
+    },
+    async createTrigger(req) {
+      counter += 1
+      const trigger: Trigger = {
+        id: `trg-demo${counter}`,
+        repoUrl: req.repoUrl,
+        label: req.label || "agent",
+        blueprint: req.blueprint,
+        permissionMode: req.permissionMode || "bypassPermissions",
+        webhookUrl: `https://agents.empresa/api/hooks/gitlab/trg-demo${counter}`,
+        createdAt: new Date(now()).toISOString(),
+      }
+      triggers.push(trigger)
+      return { ...trigger, secret: "segredo-de-demonstracao" }
+    },
+    async deleteTrigger(id) {
+      const i = triggers.findIndex((t) => t.id === id)
+      if (i >= 0) triggers.splice(i, 1)
+    },
+    async listTasks() {
+      return tasks
+    },
+    async createMergeRequest(sandboxId) {
+      find(sandboxId)
+      return { iid: 42, webUrl: "https://gitlab.com/empresa/api/-/merge_requests/42" }
     },
     async uploadAttachment(sandboxId, file) {
       find(sandboxId)

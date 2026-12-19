@@ -58,6 +58,58 @@ export interface CreateSandboxRequest {
   branch?: string
 }
 
+/** Conexão do usuário com o GitLab (o token nunca volta para a interface). */
+export interface GitLabStatus {
+  configured: boolean
+  baseUrl: string
+  username: string
+}
+
+/** Gatilho de automação: eventos de um repositório viram tarefas do agente. */
+export interface Trigger {
+  id: string
+  repoUrl: string
+  label: string
+  blueprint: string
+  permissionMode: string
+  webhookUrl: string
+  createdAt: string
+  /** Só presente na resposta da criação: não é recuperável depois. */
+  secret?: string
+}
+
+/** Pedido de novo gatilho. */
+export interface CreateTriggerRequest {
+  repoUrl: string
+  label?: string
+  blueprint: string
+  permissionMode?: string
+}
+
+/** Tarefa autônoma disparada por um evento. */
+export interface Task {
+  id: string
+  sandboxId: string
+  session: string
+  project: string
+  issueIid: number
+  issueUrl: string
+  title: string
+  branch: string
+  state: "starting" | "running" | "failed"
+  detail?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** Pedido de merge request a partir de uma sandbox. */
+export interface MergeRequestRequest {
+  sourceBranch: string
+  targetBranch: string
+  title: string
+  description: string
+}
+
 /** Resultado do envio de um anexo: caminho do arquivo dentro da sandbox. */
 export interface UploadResult {
   path: string
@@ -76,6 +128,17 @@ export interface PlatformApi {
   createSession(sandboxId: string, name?: string): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
+  getGitLab(): Promise<GitLabStatus>
+  connectGitLab(baseUrl: string, token: string): Promise<GitLabStatus>
+  disconnectGitLab(): Promise<void>
+  listSecrets(): Promise<string[]>
+  putSecret(name: string, value: string): Promise<void>
+  deleteSecret(name: string): Promise<void>
+  listTriggers(): Promise<Trigger[]>
+  createTrigger(req: CreateTriggerRequest): Promise<Trigger>
+  deleteTrigger(id: string): Promise<void>
+  listTasks(): Promise<Task[]>
+  createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
 }
 
 /** Erro devolvido pela API, com código estável para a interface decidir o que mostrar. */

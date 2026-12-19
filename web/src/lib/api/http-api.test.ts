@@ -119,3 +119,47 @@ describe("operações do control plane", () => {
     expect(isUnauthenticated(new Error("x"))).toBe(false)
   })
 })
+
+describe("integrações, segredos e automação", () => {
+  it("chama as rotas certas com o cabeçalho anti-CSRF nas mutações", async () => {
+    const fetcher = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE" || (init?.method === "PUT" && url.includes("/secrets/"))) {
+        return new Response(null, { status: 204 })
+      }
+      if (url.endsWith("/v1/secrets")) return jsonResponse(200, { items: [{ name: "A" }, { name: "B" }] })
+      if (url.endsWith("/v1/triggers") && !init) return jsonResponse(200, { items: [{ id: "trg-1" }] })
+      if (url.endsWith("/v1/tasks")) return jsonResponse(200, { items: [{ id: "tsk-1" }] })
+      return jsonResponse(200, { ok: true })
+    })
+    const api = createHttpApi(fetcher)
+    await api.getGitLab()
+    await api.connectGitLab("https://gitlab.com", "glpat")
+    await api.disconnectGitLab()
+    await expect(api.listSecrets()).resolves.toEqual(["A", "B"])
+    await api.putSecret("NPM_TOKEN", "x")
+    await api.deleteSecret("NPM_TOKEN")
+    await expect(api.listTriggers()).resolves.toEqual([{ id: "trg-1" }])
+    await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
+    await api.deleteTrigger("trg-1")
+    await expect(api.listTasks()).resolves.toEqual([{ id: "tsk-1" }])
+    await api.createMergeRequest("sbx-1", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
+
+    const calls = fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)
+    expect(calls).toEqual([
+      "GET /api/v1/integrations/gitlab",
+      "PUT /api/v1/integrations/gitlab",
+      "DELETE /api/v1/integrations/gitlab",
+      "GET /api/v1/secrets",
+      "PUT /api/v1/secrets/NPM_TOKEN",
+      "DELETE /api/v1/secrets/NPM_TOKEN",
+      "GET /api/v1/triggers",
+      "POST /api/v1/triggers",
+      "DELETE /api/v1/triggers/trg-1",
+      "GET /api/v1/tasks",
+      "POST /api/v1/sandboxes/sbx-1/merge-requests",
+    ])
+    for (const c of fetcher.mock.calls.filter((c) => c[1]?.method && c[1].method !== "GET")) {
+      expect(c[1].headers["X-Requested-With"]).toBe("remote-agents")
+    }
+  })
+})

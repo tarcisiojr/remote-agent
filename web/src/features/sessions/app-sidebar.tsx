@@ -1,4 +1,13 @@
-import { ChevronRightIcon, LogOutIcon, MonitorIcon, MoonIcon, MoreHorizontalIcon, PlusIcon, SunIcon } from "lucide-react"
+import {
+  ChevronRightIcon,
+  LogOutIcon,
+  MonitorIcon,
+  MoonIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  SettingsIcon,
+  SunIcon,
+} from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 
 import { useTheme } from "@/components/theme-provider"
@@ -38,10 +47,12 @@ interface AppSidebarProps {
   selectedKey: string | null
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
+  onOpenSettings: () => void
+  settingsActive: boolean
 }
 
 export function AppSidebar(props: AppSidebarProps) {
-  const { sandboxes, loading, now, selectedKey, onSelect, onCreated } = props
+  const { sandboxes, loading, now, selectedKey, onSelect, onCreated, onOpenSettings, settingsActive } = props
   return (
     <Sidebar>
       <SidebarHeader className="gap-3 px-4 pt-3 pb-2">
@@ -70,6 +81,14 @@ export function AppSidebar(props: AppSidebarProps) {
       </SidebarContent>
 
       <SidebarFooter className="gap-2 px-4 pb-3">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton isActive={settingsActive} onClick={onOpenSettings} className="pointer-coarse:h-11">
+              <SettingsIcon />
+              Configurações
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <UserRow />
         <ThemeSwitch />
       </SidebarFooter>

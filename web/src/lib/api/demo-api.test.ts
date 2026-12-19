@@ -61,3 +61,31 @@ describe("ciclo de vida na demonstração", () => {
     expect((await api.listSandboxes()).some((s) => s.id === created.id)).toBe(false)
   })
 })
+
+describe("configurações na demonstração", () => {
+  it("simula GitLab, segredos, gatilhos, tarefas e MR", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
+    await expect(api.connectGitLab("https://gitlab.com", "ruim")).rejects.toMatchObject({ status: 400 })
+    await expect(api.connectGitLab("https://gitlab.com", "glpat-x")).resolves.toMatchObject({ configured: true })
+    await api.disconnectGitLab()
+    await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
+
+    await expect(api.putSecret("minusculo", "x")).rejects.toMatchObject({ status: 400 })
+    await api.putSecret("API_KEY", "x")
+    await expect(api.listSecrets()).resolves.toEqual(["API_KEY", "NPM_TOKEN"])
+    await api.deleteSecret("API_KEY")
+
+    const trigger = await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
+    expect(trigger.secret).toBeTruthy()
+    const listed = await api.listTriggers()
+    expect(listed).toHaveLength(1)
+    expect(listed[0].secret).toBeUndefined()
+    await api.deleteTrigger(trigger.id)
+    await api.deleteTrigger("nao-existe")
+    expect(await api.listTriggers()).toHaveLength(0)
+
+    expect((await api.listTasks()).length).toBeGreaterThan(0)
+    await expect(api.createMergeRequest("sbx-api", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })).resolves.toMatchObject({ iid: 42 })
+  })
+})

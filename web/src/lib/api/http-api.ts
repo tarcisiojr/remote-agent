@@ -1,4 +1,12 @@
-import { ApiError, type Blueprint, type PlatformApi, type SandboxInfo, type UploadResult } from "./types"
+import {
+  ApiError,
+  type Blueprint,
+  type PlatformApi,
+  type SandboxInfo,
+  type Task,
+  type Trigger,
+  type UploadResult,
+} from "./types"
 
 /** Prefixo das chamadas ao control plane; o servidor de desenvolvimento faz o proxy. */
 export const API_BASE = "/api"
@@ -70,6 +78,24 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     createSession: (sandboxId, name) => mutate(`${sbx(sandboxId)}/sessions`, "POST", name ? { name } : {}, fetcher),
     killSession: (sandboxId, name) =>
       mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
+    getGitLab: () => request("/v1/integrations/gitlab", undefined, fetcher),
+    connectGitLab: (baseUrl, token) => mutate("/v1/integrations/gitlab", "PUT", { baseUrl, token }, fetcher),
+    disconnectGitLab: () => mutate("/v1/integrations/gitlab", "DELETE", undefined, fetcher),
+    async listSecrets() {
+      const body = await request<{ items: { name: string }[] }>("/v1/secrets", undefined, fetcher)
+      return body.items.map((i) => i.name)
+    },
+    putSecret: (name, value) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "PUT", { value }, fetcher),
+    deleteSecret: (name) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
+    async listTriggers() {
+      return (await request<{ items: Trigger[] }>("/v1/triggers", undefined, fetcher)).items
+    },
+    createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
+    deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    async listTasks() {
+      return (await request<{ items: Task[] }>("/v1/tasks", undefined, fetcher)).items
+    },
+    createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
     uploadAttachment(sandboxId, file) {
       if (file.size > MAX_UPLOAD_BYTES) {
         return Promise.reject(new ApiError(413, "too_large", "O arquivo passa do limite de 25 MB."))
