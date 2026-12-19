@@ -60,16 +60,10 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
         </p>
       </div>
       {proposal.context && (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-muted-foreground">Instruções que todo agente deste blueprint vai receber:</p>
-          <pre
-            className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap"
-            tabIndex={0}
-            aria-label={`Instruções de ${proposal.name}`}
-          >
-            {proposal.context}
-          </pre>
-        </div>
+        <ReviewText label="Instruções que todo agente deste blueprint vai receber" text={proposal.context} />
+      )}
+      {proposal.setup && (
+        <ReviewText label="Script que roda sempre que uma sandbox deste blueprint inicia" text={proposal.setup} />
       )}
       <p className="max-w-[65ch] text-xs text-muted-foreground">
         Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a equipe.
@@ -90,5 +84,21 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
         </Button>
       </div>
     </li>
+  )
+}
+
+/** Texto do agente mostrado por inteiro: é o que a pessoa está aprovando. */
+function ReviewText({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-xs text-muted-foreground">{label}:</p>
+      <pre
+        className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap"
+        tabIndex={0}
+        aria-label={label}
+      >
+        {text}
+      </pre>
+    </div>
   )
 }

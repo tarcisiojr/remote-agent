@@ -14,11 +14,12 @@ blueprints:
     name: Linux + Claude
     sessionInit: claude
     memoryMb: 2048
+    setup: npm ci
 `))
 	if err != nil || c.OrgContext != "Use pt-BR." || len(c.Blueprints) != 1 {
 		t.Fatalf("ParseCatalog = %+v, %v", c, err)
 	}
-	if b := c.Blueprints[0]; b.Source != BlueprintBuiltin || b.SessionInit != "claude" || b.MemoryMB != 2048 {
+	if b := c.Blueprints[0]; b.Source != BlueprintBuiltin || b.SessionInit != "claude" || b.MemoryMB != 2048 || b.Setup != "npm ci" {
 		t.Fatalf("blueprint: %+v", b)
 	}
 }

@@ -69,7 +69,7 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 	if out, failed := callTool(t, tools, "propose_blueprint", map[string]any{"name": ""}); !failed || !strings.Contains(out, "nome") {
 		t.Fatalf("sem nome: %s", out)
 	}
-	out, failed := callTool(t, tools, "propose_blueprint", map[string]any{"name": "API pronta", "instructions": "Rode make test."})
+	out, failed := callTool(t, tools, "propose_blueprint", map[string]any{"name": "API pronta", "instructions": "Rode make test.", "setup_script": "npm ci"})
 	if failed || !strings.Contains(out, "pending_approval") {
 		t.Fatalf("propor: %s", out)
 	}
@@ -81,7 +81,7 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 	_, body := do(t, c, http.MethodGet, url, "", nil)
 	var list struct{ Items []cp.BlueprintProposal }
 	_ = json.Unmarshal([]byte(body), &list)
-	if len(list.Items) != 1 || list.Items[0].Context != "Rode make test." {
+	if len(list.Items) != 1 || list.Items[0].Context != "Rode make test." || list.Items[0].Setup != "npm ci" {
 		t.Fatalf("quem aprova precisa ver as instruções: %s", body)
 	}
 	one := url + "/" + list.Items[0].ID

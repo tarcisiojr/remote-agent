@@ -162,7 +162,7 @@ func testSandboxes(t *testing.T, s cp.Store) {
 }
 
 func testBlueprints(t *testing.T, s cp.Store) {
-	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CreatedBy: "Ana"}
+	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, Setup: "npm ci", CreatedBy: "Ana"}
 	if err := s.CreateBlueprint(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func testBlueprints(t *testing.T, s cp.Store) {
 		t.Fatalf("repetido: %v", err)
 	}
 	list, err := s.ListBlueprints(ctx)
-	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].CreatedAt.IsZero() {
+	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].Setup != "npm ci" || list[0].CreatedAt.IsZero() {
 		t.Fatalf("ListBlueprints: %+v %v", list, err)
 	}
 	if err := s.DeleteBlueprint(ctx, b.ID); err != nil {
@@ -189,14 +189,14 @@ func testProposals(t *testing.T, s cp.Store) {
 	}
 	for _, p := range []cp.BlueprintProposal{
 		{ID: "prp-1", SandboxID: "sbx-prop", Name: "Primeira"},
-		{ID: "prp-2", SandboxID: "sbx-prop", Name: "Segunda", Description: "d", Context: "c"},
+		{ID: "prp-2", SandboxID: "sbx-prop", Name: "Segunda", Description: "d", Context: "c", Setup: "s"},
 	} {
 		if err := s.PutProposal(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
 	list, err := s.ListProposals(ctx, eva.ID)
-	if err != nil || len(list) != 1 || list[0].ID != "prp-2" || list[0].Context != "c" || list[0].CreatedAt.IsZero() {
+	if err != nil || len(list) != 1 || list[0].ID != "prp-2" || list[0].Context != "c" || list[0].Setup != "s" || list[0].CreatedAt.IsZero() {
 		t.Fatalf("a nova proposta substitui a anterior: %+v %v", list, err)
 	}
 	if list, err := s.ListProposals(ctx, leo.ID); err != nil || len(list) != 0 {

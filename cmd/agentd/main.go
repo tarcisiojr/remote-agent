@@ -12,6 +12,7 @@
 //	AGENTD_TMUX_SOCKET      nome do socket tmux (padrão: "remote-agents")
 //	AGENTD_ATTACHMENTS_DIR  pasta dos anexos (padrão: ~/.remote-agents/anexos)
 //	AGENTD_CONTEXT          instruções da empresa (vão para /etc/claude-code/CLAUDE.md)
+//	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
@@ -91,6 +92,8 @@ func run(log *slog.Logger) error {
 		GitName:  os.Getenv("AGENTD_GIT_NAME"),
 		GitEmail: os.Getenv("AGENTD_GIT_EMAIL"),
 		GitHost:  os.Getenv("AGENTD_GIT_HOST"),
+		Setup:    os.Getenv("AGENTD_SETUP"),
+		SetupLog: filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}
 	if err := boot.Prepare(ctx); err != nil {
 		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.

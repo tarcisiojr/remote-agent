@@ -44,6 +44,8 @@ export interface BlueprintProposal {
   description: string
   /** Instruções que todo agente do blueprint receberia. */
   context: string
+  /** Script rodado a cada início das sandboxes; vazio mantém o de origem. */
+  setup: string
   createdAt: string
 }
 

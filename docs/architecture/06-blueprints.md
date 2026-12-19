@@ -25,15 +25,19 @@ blueprints:
     memoryMb: 2048
     context: |           # instruções só deste blueprint
       O código fica em ~/workspace.
+    setup: |             # opcional: script bash rodado a cada início da sandbox
+      command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Um blueprint salvo herda imagem, agente, memória e instruções do blueprint de origem.
+O `setup` roda no workspace, sem root, antes de as sessões abrirem, por até 10 minutos. Ele repete a cada início porque só o workspace e o login do agente persistem; escreva-o para poder rodar de novo. Enquanto roda, a sandbox aparece como "conectando". A saída fica em `~/.remote-agents/setup.log` e, se falhar, a sandbox abre assim mesmo e o agente é avisado. Os downloads passam pelo proxy de saída: o domínio precisa estar liberado.
+
+Um blueprint salvo herda imagem, agente, memória, instruções e script do blueprint de origem.
 
 ### Criado pelo agente
 
 Numa sessão, a pessoa pede algo como "prepare este projeto e proponha um blueprint". O agente clona, instala, testa e chama `propose_blueprint` ([Platform MCP](05-adaptadores-e-contexto.md#platform-mcp)). A proposta aparece em Configurações > Blueprints, e o blueprint só é criado quando o dono da sandbox aprova.
 
-- A cópia é do workspace **no momento da aprovação** e só inclui essa pasta: pacotes do sistema exigem uma imagem própria.
+- A cópia é do workspace **no momento da aprovação** e só inclui essa pasta. O que fica fora dela vai no script de preparação, que o agente também propõe; pacotes do sistema (apt) exigem uma imagem própria.
 - A cópia é recusada se houver arquivos de credencial.
 
 ## Formato planejado

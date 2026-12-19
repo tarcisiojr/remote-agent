@@ -56,7 +56,7 @@ type Automation struct {
 func NewAutomation(svc *Service, store Store, sessions SessionCommands, accounts GitLabAccounts, commenter MRCommenter, log *slog.Logger) *Automation {
 	return &Automation{
 		svc: svc, store: store, sessions: sessions, accounts: accounts, commenter: commenter, log: log,
-		ReadyTimeout: 5 * time.Minute, PollInterval: 2 * time.Second,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second,
 	}
 }
 

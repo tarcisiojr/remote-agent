@@ -161,6 +161,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       name: "API de pagamentos",
       description: "Repositório clonado, dependências instaladas e testes passando.",
       context: "Rode `make test` antes de propor o MR.\nO banco de testes sobe com `make db`.",
+      setup: "curl -LsSf https://astral.sh/uv/install.sh | sh\nuv sync",
       createdAt: new Date(t0 - 180_000).toISOString(),
     },
   ]

@@ -15,6 +15,8 @@ type SaveBlueprintRequest struct {
 	Description string `json:"description"`
 	// Context são instruções extras; só chegam por uma proposta aprovada.
 	Context string `json:"-"`
+	// Setup substitui o script de preparação; vazio mantém o de origem.
+	Setup string `json:"-"`
 }
 
 const (
@@ -30,7 +32,7 @@ func TemplateVolume(blueprintID string) string { return "ra-tpl-" + blueprintID 
 // do usuário (login do Claude Code) nunca entra na cópia.
 func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string, req SaveBlueprintRequest) (Blueprint, error) {
 	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
-	if err := validateBlueprintText(name, desc, req.Context); err != nil {
+	if err := validateBlueprintText(name, desc, req.Context, req.Setup); err != nil {
 		return Blueprint{}, err
 	}
 	sb, err := s.Get(ctx, user, sandboxID)
@@ -51,6 +53,9 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 	bp := base
 	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
 	bp.Context = joinContext(base.Context, req.Context)
+	if req.Setup != "" {
+		bp.Setup = req.Setup
+	}
 	bp.Source, bp.CreatedBy = BlueprintSnapshot, user.ID
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {

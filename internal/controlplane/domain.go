@@ -49,7 +49,9 @@ type Blueprint struct {
 	Image       string `json:"image"`
 	SessionInit string `json:"sessionInit"`
 	Context     string `json:"-"`
-	MemoryMB    int    `json:"memoryMb"`
+	// Setup é o script rodado a cada início da sandbox, antes das sessões.
+	Setup    string `json:"-"`
+	MemoryMB int    `json:"memoryMb"`
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
 	TemplateVolume string    `json:"-"`
 	Source         string    `json:"source"` // "builtin" ou "snapshot"
@@ -71,7 +73,9 @@ type BlueprintProposal struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Context são as instruções que todo agente do blueprint receberia.
-	Context   string    `json:"context"`
+	Context string `json:"context"`
+	// Setup é o script de preparação; vazio mantém o do blueprint de origem.
+	Setup     string    `json:"setup"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 

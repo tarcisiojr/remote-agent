@@ -10,7 +10,7 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check` | Testar com Kata (`sandboxes.runtimeClass`) num cluster da empresa; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
-| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox ou propostos pelo agente | Build no CI com scan e assinatura; script de setup versionado |
+| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox ou propostos pelo agente | Build no CI com scan e assinatura |
 | Rede | ✅ Rede interna e proxy de saída com allowlist | Allowlist por blueprint, teste de penetração, avaliar exfiltração por DNS |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |

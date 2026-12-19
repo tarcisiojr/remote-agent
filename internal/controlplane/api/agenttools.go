@@ -20,7 +20,7 @@ Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Par
 2. Confira que o projeto compila ou que os testes rodam.
 3. Chame propose_blueprint. O blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
 
-Só a pasta do workspace entra no blueprint. Pacotes instalados no sistema, fora dela, não são levados: registre-os nas instruções.`
+Só a pasta do workspace é copiada para o blueprint. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) exigem uma imagem feita por quem administra a plataforma.`
 
 // AgentTools é o servidor MCP da plataforma, usado pelos agentes das sandboxes.
 // Só o Relay o chama: ele confere o token do agente e informa a sandbox.
@@ -63,6 +63,7 @@ type environmentOutput struct {
 	Repository      string        `json:"repository,omitempty"`
 	Branch          string        `json:"branch,omitempty"`
 	Blueprint       blueprintInfo `json:"blueprint"`
+	SetupScript     string        `json:"setupScript,omitempty" jsonschema:"script de preparação do blueprint de origem"`
 	Variables       []string      `json:"variables" jsonschema:"nomes das variáveis que a pessoa salvou; valem para sandboxes novas"`
 	PendingProposal string        `json:"pendingProposal,omitempty" jsonschema:"nome do blueprint proposto que ainda espera aprovação"`
 }
@@ -75,6 +76,7 @@ type proposeInput struct {
 	Name         string `json:"name" jsonschema:"nome curto, até 60 caracteres (ex.: API de pagamentos)"`
 	Description  string `json:"description,omitempty" jsonschema:"o que já vem pronto, até 300 caracteres"`
 	Instructions string `json:"instructions,omitempty" jsonschema:"instruções em Markdown que todo agente das sandboxes deste blueprint receberá: como rodar, testar e o que evitar. Até 4000 caracteres"`
+	SetupScript  string `json:"setup_script,omitempty" jsonschema:"script bash que roda no workspace a cada início da sandbox, antes das sessões, por até 10 minutos. Para o que fica fora do workspace. Substitui o script do blueprint de origem; vazio o mantém. Até 8000 caracteres"`
 }
 
 type proposeOutput struct {
@@ -100,7 +102,7 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 		}
 		out := environmentOutput{
 			SandboxID: env.SandboxID, Repository: env.RepoURL, Branch: env.Branch,
-			Blueprint: toBlueprintInfo(env.Blueprint), Variables: env.Variables,
+			Blueprint: toBlueprintInfo(env.Blueprint), Variables: env.Variables, SetupScript: env.Blueprint.Setup,
 		}
 		if env.Pending != nil {
 			out.PendingProposal = env.Pending.Name
@@ -131,7 +133,7 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{Title: "Propor blueprint", DestructiveHint: &additive, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeInput) (*mcp.CallToolResult, proposeOutput, error) {
 		p, err := s.svc.ProposeBlueprint(ctx, sandboxID, cp.ProposeBlueprintRequest{
-			Name: in.Name, Description: in.Description, Context: in.Instructions,
+			Name: in.Name, Description: in.Description, Context: in.Instructions, Setup: in.SetupScript,
 		})
 		if err != nil {
 			return nil, proposeOutput{}, s.agentError(sandboxID, err)

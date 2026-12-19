@@ -293,6 +293,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
 		"AGENTD_CONTEXT":      joinContext(s.cfg.OrgContext, bp.Context),
+		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
 		"AGENTD_REPO_BRANCH":  sb.Branch,
 		"AGENTD_GIT_NAME":     user.Name,

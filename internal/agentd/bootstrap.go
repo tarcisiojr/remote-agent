@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // DefaultContextPath é onde o Claude Code lê a memória gerenciada (instruções
@@ -43,9 +44,14 @@ type Bootstrap struct {
 	// GitHost recebe o helper de credencial que lê o token de $GITLAB_TOKEN.
 	GitHost string
 	Git     Git
+	// Setup é o script de preparação do blueprint; a saída vai para SetupLog.
+	Setup        string
+	SetupLog     string
+	SetupTimeout time.Duration
 }
 
-// Prepare grava o contexto, configura o git e clona o repositório.
+// Prepare grava o contexto, configura o git, clona o repositório e roda a
+// preparação do blueprint.
 // Cada etapa é independente: uma falha é devolvida, mas não impede as demais.
 func (b Bootstrap) Prepare(ctx context.Context) error {
 	if b.Git == nil {
@@ -60,6 +66,13 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	}
 	if err := b.clone(ctx); err != nil {
 		errs = append(errs, err)
+	}
+	if err := b.runSetup(ctx); err != nil {
+		errs = append(errs, err)
+		b.Context += "\n\n" + b.setupFailureNote(err)
+		if err := b.writeContext(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }

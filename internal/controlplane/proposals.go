@@ -10,7 +10,10 @@ import (
 	"unicode/utf8"
 )
 
-const maxBlueprintContext = 4000
+const (
+	maxBlueprintContext = 4000
+	maxBlueprintSetup   = 8000
+)
 
 // ProposeBlueprintRequest é o blueprint que o agente sugere criar a partir da
 // sandbox em que ele roda.
@@ -18,6 +21,8 @@ type ProposeBlueprintRequest struct {
 	Name        string
 	Description string
 	Context     string
+	// Setup é o script rodado a cada início das sandboxes do blueprint.
+	Setup string
 }
 
 // AgentEnvironment é o que o agente pode saber sobre a sandbox em que roda.
@@ -85,8 +90,9 @@ func (s *Service) ProposeBlueprint(ctx context.Context, sandboxID string, req Pr
 	p := BlueprintProposal{
 		SandboxID: sandboxID, Name: strings.TrimSpace(req.Name),
 		Description: strings.TrimSpace(req.Description), Context: strings.TrimSpace(req.Context),
+		Setup: strings.TrimSpace(req.Setup),
 	}
-	if err := validateBlueprintText(p.Name, p.Description, p.Context); err != nil {
+	if err := validateBlueprintText(p.Name, p.Description, p.Context, p.Setup); err != nil {
 		return BlueprintProposal{}, err
 	}
 	_, owner, err := s.agentSandbox(ctx, sandboxID)
@@ -107,7 +113,7 @@ func (s *Service) ProposeBlueprint(ctx context.Context, sandboxID string, req Pr
 
 // validateBlueprintText limita os textos e recusa caracteres invisíveis: quem
 // aprova uma proposta precisa enxergar tudo o que está aprovando.
-func validateBlueprintText(name, desc, context string) error {
+func validateBlueprintText(name, desc, context, setup string) error {
 	if name == "" || utf8.RuneCountInString(name) > maxBlueprintName || utf8.RuneCountInString(desc) > maxBlueprintDescription {
 		return fmt.Errorf("%w: informe um nome de até %d caracteres e uma descrição de até %d",
 			ErrInvalidInput, maxBlueprintName, maxBlueprintDescription)
@@ -115,10 +121,13 @@ func validateBlueprintText(name, desc, context string) error {
 	if utf8.RuneCountInString(context) > maxBlueprintContext {
 		return fmt.Errorf("%w: as instruções passam de %d caracteres", ErrInvalidInput, maxBlueprintContext)
 	}
+	if utf8.RuneCountInString(setup) > maxBlueprintSetup {
+		return fmt.Errorf("%w: o script de preparação passa de %d caracteres", ErrInvalidInput, maxBlueprintSetup)
+	}
 	hidden := func(r rune) bool {
 		return r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
 	}
-	if strings.ContainsFunc(name+desc+context, hidden) {
+	if strings.ContainsFunc(name+desc+context+setup, hidden) {
 		return fmt.Errorf("%w: o texto tem caracteres invisíveis ou de controle", ErrInvalidInput)
 	}
 	return nil
@@ -150,7 +159,7 @@ func (s *Service) ApproveProposal(ctx context.Context, user User, id string) (Bl
 		return Blueprint{}, err
 	}
 	bp, err := s.SaveBlueprint(ctx, user, p.SandboxID, SaveBlueprintRequest{
-		Name: p.Name, Description: p.Description, Context: p.Context,
+		Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup,
 	})
 	if err != nil {
 		return Blueprint{}, err

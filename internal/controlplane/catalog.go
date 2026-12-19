@@ -25,6 +25,7 @@ type catalogFile struct {
 		Image       string `yaml:"image"`
 		SessionInit string `yaml:"sessionInit"`
 		Context     string `yaml:"context"`
+		Setup       string `yaml:"setup"`
 		MemoryMB    int    `yaml:"memoryMb"`
 	} `yaml:"blueprints"`
 }
@@ -57,7 +58,7 @@ func ParseCatalog(data []byte) (Catalog, error) {
 		seen[b.ID] = true
 		c.Blueprints = append(c.Blueprints, Blueprint{
 			ID: b.ID, Name: b.Name, Description: b.Description, Image: b.Image,
-			SessionInit: b.SessionInit, Context: b.Context, MemoryMB: b.MemoryMB, Source: BlueprintBuiltin,
+			SessionInit: b.SessionInit, Context: b.Context, Setup: b.Setup, MemoryMB: b.MemoryMB, Source: BlueprintBuiltin,
 		})
 	}
 	if len(c.Blueprints) == 0 {

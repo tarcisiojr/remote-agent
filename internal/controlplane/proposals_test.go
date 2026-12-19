@@ -19,7 +19,7 @@ func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := e.svc.ProposeBlueprint(ctx, sb.ID, cp.ProposeBlueprintRequest{Name: " API ", Description: "com deps", Context: "Rode make test."})
+	p, err := e.svc.ProposeBlueprint(ctx, sb.ID, cp.ProposeBlueprintRequest{Name: " API ", Description: "com deps", Context: "Rode make test.", Setup: "npm ci"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +58,25 @@ func TestPropostaDoAgenteSoViraBlueprintComAprovacao(t *testing.T) {
 	delete(e.prov.fail, "snapshot")
 
 	bp, err := e.svc.ApproveProposal(ctx, e.ana, p.ID)
-	if err != nil || bp.Name != "API" || bp.Context != "Use pt-BR.\n\nRode make test." || bp.Source != cp.BlueprintSnapshot {
+	if err != nil || bp.Name != "API" || bp.Context != "Use pt-BR.\n\nRode make test." || bp.Setup != "npm ci" || bp.Source != cp.BlueprintSnapshot {
 		t.Fatalf("aprovar: %+v %v", bp, err)
 	}
 	if list, _ := e.svc.Proposals(ctx, e.ana); len(list) != 0 {
 		t.Fatalf("sobrou proposta: %+v", list)
+	}
+
+	// A sandbox nova recebe o script; salvar a partir dela o mantém.
+	next, err := e.svc.CreateSandbox(ctx, e.bia, cp.CreateSandboxRequest{Blueprint: bp.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, next.ID, cp.StateRunning)
+	if got := e.prov.specs[len(e.prov.specs)-1].Env["AGENTD_SETUP"]; got != "npm ci" {
+		t.Fatalf("script na sandbox: %q", got)
+	}
+	again, err := e.svc.SaveBlueprint(ctx, e.bia, next.ID, cp.SaveBlueprintRequest{Name: "Cópia"})
+	if err != nil || again.Setup != "npm ci" {
+		t.Fatalf("script herdado: %+v %v", again, err)
 	}
 }
 
@@ -76,6 +90,8 @@ func TestPropostaRecusadaENaoPermitida(t *testing.T) {
 		"nome longo":          {Name: strings.Repeat("a", 61)},
 		"descrição longa":     {Name: "a", Description: strings.Repeat("a", 301)},
 		"instruções longas":   {Name: "a", Context: strings.Repeat("a", 4001)},
+		"script longo":        {Name: "a", Setup: strings.Repeat("a", 8001)},
+		"script com retorno":  {Name: "a", Setup: "rm x\recho ok"},
 		"caractere invisível": {Name: "a", Context: "rode\u200b isto"},
 		"texto invertido":     {Name: "a\u202eb"},
 		"controle":            {Name: "a", Description: "\x1b[2J"},
