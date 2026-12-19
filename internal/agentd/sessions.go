@@ -1,0 +1,243 @@
+package agentd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"remote-agents/internal/protocol"
+)
+
+// ErrSessionNotFound indica que a sessão pedida não existe.
+var ErrSessionNotFound = errors.New("sessão não encontrada")
+
+// ErrInvalidSessionName indica um nome de sessão fora do formato aceito.
+var ErrInvalidSessionName = errors.New("nome de sessão inválido")
+
+// ErrSessionExists indica que já existe uma sessão com o nome pedido.
+var ErrSessionExists = errors.New("sessão já existe")
+
+// SessionManager cria, lista e encerra as sessões de uma sandbox.
+type SessionManager interface {
+	List(ctx context.Context) ([]protocol.SessionInfo, error)
+	Create(ctx context.Context, name string) (string, error)
+	Kill(ctx context.Context, name string) error
+	// AttachCommand devolve o comando que anexa um terminal à sessão.
+	AttachCommand(name string) []string
+}
+
+// Runner executa o tmux com os argumentos dados e devolve a saída padrão.
+type Runner func(ctx context.Context, args ...string) ([]byte, error)
+
+// TmuxSessions implementa SessionManager com sessões tmux num socket próprio,
+// isolado de qualquer tmux que o usuário rode por conta própria.
+type TmuxSessions struct {
+	// Socket é o nome do socket tmux (tmux -L).
+	Socket string
+	// Dir é o diretório inicial das sessões novas.
+	Dir string
+	// InitCommand é digitado na sessão logo após criá-la (ex.: "claude").
+	InitCommand string
+	// PreviewLines é quantas linhas não vazias o preview traz.
+	PreviewLines int
+	// Run substitui a execução do tmux (testes); nil usa o binário real.
+	Run Runner
+}
+
+const listFormat = "#{session_name}\t#{session_created}\t#{session_activity}\t#{session_attached}"
+
+func (t *TmuxSessions) run(ctx context.Context, args ...string) ([]byte, error) {
+	full := append([]string{"-L", t.Socket}, args...)
+	if t.Run != nil {
+		return t.Run(ctx, full...)
+	}
+	cmd := exec.CommandContext(ctx, "tmux", full...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("tmux %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+// List devolve as sessões com atividade e preview. Sem servidor tmux, não há sessões.
+func (t *TmuxSessions) List(ctx context.Context) ([]protocol.SessionInfo, error) {
+	out, err := t.run(ctx, "list-sessions", "-F", listFormat)
+	if err != nil {
+		if noServer(err) {
+			return []protocol.SessionInfo{}, nil
+		}
+		return nil, err
+	}
+	sessions := parseSessionList(out)
+	for i := range sessions {
+		sessions[i].Preview = t.preview(ctx, sessions[i].Name)
+	}
+	return sessions, nil
+}
+
+// preview captura a tela da sessão; falhas viram preview vazio (a sessão pode ter acabado).
+func (t *TmuxSessions) preview(ctx context.Context, name string) []string {
+	out, err := t.run(ctx, "capture-pane", "-p", "-J", "-t", "="+name+":")
+	if err != nil {
+		return []string{}
+	}
+	return lastLines(string(out), t.previewLines())
+}
+
+func (t *TmuxSessions) previewLines() int {
+	if t.PreviewLines <= 0 || t.PreviewLines > protocol.MaxPreviewLines {
+		return 3
+	}
+	return t.PreviewLines
+}
+
+// Create abre uma sessão desanexada. Sem nome, escolhe o próximo "sN" livre.
+func (t *TmuxSessions) Create(ctx context.Context, name string) (string, error) {
+	existing, err := t.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	if name == "" {
+		name = nextSessionName(existing)
+	}
+	if !protocol.ValidID(name) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidSessionName, name)
+	}
+	for _, s := range existing {
+		if s.Name == name {
+			return "", fmt.Errorf("%w: %s", ErrSessionExists, name)
+		}
+	}
+	args := []string{"new-session", "-d", "-s", name, "-x", "200", "-y", "50"}
+	if t.Dir != "" {
+		args = append(args, "-c", t.Dir)
+	}
+	if _, err := t.run(ctx, args...); err != nil {
+		return "", err
+	}
+	if t.InitCommand != "" {
+		if _, err := t.run(ctx, "send-keys", "-t", "="+name+":", t.InitCommand, "Enter"); err != nil {
+			return name, fmt.Errorf("sessão criada, mas o comando inicial falhou: %w", err)
+		}
+	}
+	return name, nil
+}
+
+// Kill encerra a sessão e todos os processos dela.
+func (t *TmuxSessions) Kill(ctx context.Context, name string) error {
+	if _, err := t.run(ctx, "kill-session", "-t", "="+name); err != nil {
+		if strings.Contains(err.Error(), "can't find session") || noServer(err) {
+			return fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+		}
+		return err
+	}
+	return nil
+}
+
+// AttachCommand anexa um cliente tmux à sessão (correspondência exata do nome).
+func (t *TmuxSessions) AttachCommand(name string) []string {
+	return []string{"tmux", "-L", t.Socket, "attach-session", "-t", "=" + name}
+}
+
+// parseSessionList interpreta a saída de list-sessions no formato listFormat.
+func parseSessionList(out []byte) []protocol.SessionInfo {
+	sessions := []protocol.SessionInfo{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 || !protocol.ValidID(fields[0]) {
+			continue
+		}
+		attached, _ := strconv.Atoi(fields[3])
+		sessions = append(sessions, protocol.SessionInfo{
+			Name:         fields[0],
+			CreatedAt:    unixTime(fields[1]),
+			LastActivity: unixTime(fields[2]),
+			Attached:     attached,
+		})
+	}
+	return sessions
+}
+
+func unixTime(raw string) time.Time {
+	secs, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(secs, 0).UTC()
+}
+
+// lastLines devolve as últimas n linhas com conteúdo legível, sem espaços à
+// direita e truncadas. Linhas de decoração (bordas, separadores, barras de
+// progresso, prompts vazios) são descartadas: no preview, só ocupam espaço.
+func lastLines(screen string, n int) []string {
+	lines := strings.Split(screen, "\n")
+	out := make([]string, 0, n)
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		line := strings.TrimRight(lines[i], " \t\r")
+		if !meaningfulLine(line) {
+			continue
+		}
+		if len(line) > protocol.MaxPreviewLineSize {
+			line = truncateUTF8(line, protocol.MaxPreviewLineSize)
+		}
+		out = append(out, line)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+// meaningfulLine exige ao menos 3 letras ou dígitos e que eles sejam pelo menos
+// 30% dos caracteres visíveis da linha.
+func meaningfulLine(line string) bool {
+	var visible, alnum int
+	for _, r := range line {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		visible++
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			alnum++
+		}
+	}
+	return alnum >= 3 && alnum*10 >= visible*3
+}
+
+// truncateUTF8 corta s em até max bytes sem quebrar um caractere multibyte.
+func truncateUTF8(s string, max int) string {
+	for max > 0 && max < len(s) && !isRuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
+}
+
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+// nextSessionName escolhe "s1", "s2"… o primeiro que não estiver em uso.
+func nextSessionName(existing []protocol.SessionInfo) string {
+	used := make(map[string]bool, len(existing))
+	for _, s := range existing {
+		used[s.Name] = true
+	}
+	for i := 1; ; i++ {
+		name := "s" + strconv.Itoa(i)
+		if !used[name] {
+			return name
+		}
+	}
+}
+
+// noServer reconhece o erro do tmux quando ainda não há servidor no socket.
+func noServer(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "no server running") || strings.Contains(msg, "error connecting to")
+}

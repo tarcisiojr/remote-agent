@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest"
+
+import type { SandboxInfo } from "@/lib/api"
+import { baselineSeen, markSeen, navigationOrder, neighborSession, sessionsByActivity, toSandboxViews } from "./model"
+
+const now = new Date("2026-12-19T12:00:00Z")
+const iso = (msAgo: number) => new Date(now.getTime() - msAgo).toISOString()
+
+const sandboxes: SandboxInfo[] = [
+  {
+    id: "sbx-web",
+    version: "dev",
+    connectedAt: iso(0),
+    sessions: [{ name: "ui-form", createdAt: iso(0), lastActivity: iso(2_000), attached: 1, preview: ["ok"] }],
+  },
+  {
+    id: "sbx-api",
+    version: "dev",
+    connectedAt: iso(0),
+    sessions: [
+      { name: "testes", createdAt: iso(0), lastActivity: iso(240_000), attached: 0, preview: null },
+      { name: "fix-auth", createdAt: iso(0), lastActivity: iso(1_000), attached: 0, preview: [] },
+    ],
+  },
+  { id: "sbx-vazia", version: "dev", connectedAt: iso(0), sessions: null },
+]
+
+describe("toSandboxViews", () => {
+  const views = toSandboxViews(sandboxes, { "sbx-api/fix-auth": iso(60_000) }, now)
+
+  it("ordena sandboxes e sessões por nome", () => {
+    expect(views.map((v) => v.id)).toEqual(["sbx-api", "sbx-vazia", "sbx-web"])
+    expect(views[0].sessions.map((s) => s.name)).toEqual(["fix-auth", "testes"])
+    expect(views[1].sessions).toEqual([])
+  })
+
+  it("calcula status, preview e saída não vista", () => {
+    const [fixAuth, testes] = views[0].sessions
+    expect(fixAuth).toMatchObject({ key: "sbx-api/fix-auth", status: "active", unseen: true })
+    expect(testes).toMatchObject({ status: "idle", unseen: false, preview: [] })
+  })
+})
+
+describe("ordens de exibição e navegação", () => {
+  const views = toSandboxViews(sandboxes, {}, now)
+
+  it("visão geral começa pela atividade mais recente", () => {
+    expect(sessionsByActivity(views).map((s) => s.name)).toEqual(["fix-auth", "ui-form", "testes"])
+  })
+
+  it("navega em ordem circular a partir da sessão atual", () => {
+    const order = navigationOrder(views)
+    expect(order.map((s) => s.name)).toEqual(["fix-auth", "testes", "ui-form"])
+    expect(neighborSession(order, "sbx-api/fix-auth", 1)?.name).toBe("testes")
+    expect(neighborSession(order, "sbx-web/ui-form", 1)?.name).toBe("fix-auth")
+    expect(neighborSession(order, "sbx-api/fix-auth", -1)?.name).toBe("ui-form")
+    expect(neighborSession(order, null, 1)?.name).toBe("fix-auth")
+    expect(neighborSession(order, null, -1)?.name).toBe("ui-form")
+    expect(neighborSession([], null, 1)).toBeNull()
+  })
+})
+
+describe("markSeen", () => {
+  it("registra o instante sem alterar o mapa original", () => {
+    const seen = {}
+    const next = markSeen(seen, "sbx-api/fix-auth", now)
+    expect(next).toEqual({ "sbx-api/fix-auth": now.toISOString() })
+    expect(seen).toEqual({})
+  })
+})
+
+describe("baselineSeen", () => {
+  it("registra a primeira observação das sessões sem referência", () => {
+    const next = baselineSeen({ "sbx-api/fix-auth": iso(5) }, sandboxes)
+    expect(next).toEqual({
+      "sbx-api/fix-auth": iso(5),
+      "sbx-api/testes": iso(240_000),
+      "sbx-web/ui-form": iso(2_000),
+    })
+  })
+
+  it("devolve null quando todas as sessões já têm referência", () => {
+    const all = baselineSeen({}, sandboxes)!
+    expect(baselineSeen(all, sandboxes)).toBeNull()
+  })
+})

@@ -1,0 +1,42 @@
+/**
+ * Protocolo do fluxo de terminal entre navegador e Relay (ver internal/protocol).
+ * Frames binários carregam bytes do terminal; frames de texto carregam controle.
+ */
+
+import { API_BASE } from "./api/relay-api"
+
+/** Código de fechamento usado pelo Relay quando a sandbox não responde a tempo. */
+export const CLOSE_TRY_AGAIN_LATER = 1013
+/** Fechamento normal: o processo do terminal terminou. */
+export const CLOSE_NORMAL = 1000
+
+/** Mensagem de redimensionamento do terminal. */
+export function resizeMessage(cols: number, rows: number): string {
+  return JSON.stringify({ type: "resize", cols, rows })
+}
+
+/** Monta a URL WebSocket do terminal de uma sessão, relativa à página atual. */
+export function terminalUrl(
+  location: Pick<Location, "protocol" | "host">,
+  sandboxId: string,
+  session: string,
+  cols: number,
+  rows: number
+): string {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:"
+  const path = `${API_BASE}/v1/sandboxes/${encodeURIComponent(sandboxId)}/sessions/${encodeURIComponent(session)}/terminal`
+  return `${scheme}//${location.host}${path}?cols=${cols}&rows=${rows}`
+}
+
+/**
+ * Coloca um caminho entre aspas simples para digitá-lo no shell com segurança.
+ * Aspas simples internas viram '\'' (fecha, aspa escapada, reabre).
+ */
+export function quoteForShell(path: string): string {
+  return `'${path.replaceAll("'", `'\\''`)}'`
+}
+
+/** Espera de reconexão: 1 s, 2 s, 4 s… até 15 s. */
+export function reconnectDelay(attempt: number): number {
+  return Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
+}

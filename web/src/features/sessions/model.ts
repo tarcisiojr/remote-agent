@@ -1,0 +1,101 @@
+import type { SandboxInfo } from "@/lib/api"
+import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
+
+/** Sessão pronta para exibição: status calculado e marca de saída não vista. */
+export interface SessionView {
+  key: string
+  sandboxId: string
+  name: string
+  lastActivity: Date
+  status: SessionStatus
+  preview: string[]
+  attached: number
+  unseen: boolean
+}
+
+/** Sandbox com suas sessões já preparadas para exibição. */
+export interface SandboxView {
+  id: string
+  version: string
+  sessions: SessionView[]
+}
+
+export type SeenMap = Record<string, string>
+
+/** Converte a resposta do Relay no modelo de exibição, ordenando sessões por nome. */
+export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Date): SandboxView[] {
+  return [...sandboxes]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((sbx) => ({
+      id: sbx.id,
+      version: sbx.version,
+      sessions: (sbx.sessions ?? [])
+        .map((s) => {
+          const key = sessionKey(sbx.id, s.name)
+          const lastActivity = new Date(s.lastActivity)
+          const seenAt = seen[key] ? new Date(seen[key]) : undefined
+          return {
+            key,
+            sandboxId: sbx.id,
+            name: s.name,
+            lastActivity,
+            status: sessionStatus(lastActivity, now),
+            preview: s.preview ?? [],
+            attached: s.attached,
+            unseen: hasUnseenOutput(lastActivity, seenAt),
+          }
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+}
+
+/** Todas as sessões, das mais recentemente ativas para as menos. */
+export function sessionsByActivity(sandboxes: SandboxView[]): SessionView[] {
+  return sandboxes
+    .flatMap((s) => s.sessions)
+    .sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())
+}
+
+/** Ordem de navegação por teclado: a mesma da barra lateral. */
+export function navigationOrder(sandboxes: SandboxView[]): SessionView[] {
+  return sandboxes.flatMap((s) => s.sessions)
+}
+
+/** Devolve a sessão vizinha (delta = +1 próxima, -1 anterior), com volta circular. */
+export function neighborSession(order: SessionView[], currentKey: string | null, delta: 1 | -1): SessionView | null {
+  if (order.length === 0) {
+    return null
+  }
+  const index = order.findIndex((s) => s.key === currentKey)
+  if (index === -1) {
+    return delta === 1 ? order[0] : order[order.length - 1]
+  }
+  return order[(index + delta + order.length) % order.length]
+}
+
+/**
+ * Marca uma sessão como vista no instante dado. Quando o dev está olhando a
+ * sessão, a última atividade dela também conta como vista.
+ */
+export function markSeen(seen: SeenMap, key: string, at: Date): SeenMap {
+  return { ...seen, [key]: at.toISOString() }
+}
+
+/**
+ * Registra como "vista" a primeira observação de cada sessão desconhecida, para
+ * que saídas posteriores apareçam como novas mesmo em sessões nunca abertas.
+ * Devolve null quando não há sessão nova (evita gravações desnecessárias).
+ */
+export function baselineSeen(seen: SeenMap, sandboxes: SandboxInfo[]): SeenMap | null {
+  let next: SeenMap | null = null
+  for (const sbx of sandboxes) {
+    for (const s of sbx.sessions ?? []) {
+      const key = sessionKey(sbx.id, s.name)
+      if (!(key in seen)) {
+        next ??= { ...seen }
+        next[key] = s.lastActivity
+      }
+    }
+  }
+  return next
+}

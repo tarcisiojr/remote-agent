@@ -1,0 +1,367 @@
+// Package agentd implementa o daemon que roda dentro da sandbox: mantém a conexão
+// de saída com o Relay e abre terminais quando o navegador pede.
+package agentd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"remote-agents/internal/protocol"
+)
+
+const (
+	readBufferSize  = 16 * 1024
+	streamReadLimit = 1 << 20
+	dialTimeout     = 10 * time.Second
+)
+
+const (
+	defaultReportInterval = 2 * time.Second
+	commandTimeout        = 10 * time.Second
+)
+
+// Config reúne as opções do agentd.
+type Config struct {
+	RelayURL  string // ex.: ws://relay:8080
+	Token     string
+	SandboxID string
+	Version   string
+	// AttachmentsDir é onde os anexos enviados pelo navegador são gravados.
+	AttachmentsDir string
+	// ReportInterval é o intervalo do relatório de sessões (padrão 2 s).
+	ReportInterval time.Duration
+}
+
+// Validate confere se a configuração está completa.
+func (c Config) Validate() error {
+	u, err := url.Parse(c.RelayURL)
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" {
+		return fmt.Errorf("agentd: RelayURL inválida: %q", c.RelayURL)
+	}
+	if c.Token == "" {
+		return errors.New("agentd: token não configurado")
+	}
+	if !protocol.ValidID(c.SandboxID) {
+		return fmt.Errorf("agentd: id de sandbox inválido: %q", c.SandboxID)
+	}
+	if c.AttachmentsDir == "" {
+		return errors.New("agentd: diretório de anexos não configurado")
+	}
+	return nil
+}
+
+// Agent mantém a conexão com o Relay, atende pedidos de terminal, sessões e
+// anexos, e informa periodicamente o estado das sessões.
+type Agent struct {
+	cfg      Config
+	sessions SessionManager
+	spawner  Spawner
+	log      *slog.Logger
+	backoff  Backoff
+	// refresh pede um relatório de sessões imediato (após criar ou encerrar).
+	refresh chan struct{}
+}
+
+// New valida a configuração e cria o Agent.
+func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger) (*Agent, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	if cfg.ReportInterval <= 0 {
+		cfg.ReportInterval = defaultReportInterval
+	}
+	return &Agent{
+		cfg:      cfg,
+		sessions: sessions,
+		spawner:  spawner,
+		log:      log,
+		backoff:  Backoff{Min: 500 * time.Millisecond, Max: 30 * time.Second},
+		refresh:  make(chan struct{}, 1),
+	}, nil
+}
+
+// Run conecta ao Relay e reconecta com backoff até ctx ser cancelado.
+func (a *Agent) Run(ctx context.Context) error {
+	for {
+		err := a.connectOnce(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		wait := a.backoff.Next()
+		a.log.Warn("conexão com o relay perdida; tentando de novo", "erro", err, "espera", wait)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// connectOnce abre a conexão de controle, apresenta-se e atende mensagens até cair.
+func (a *Agent) connectOnce(ctx context.Context) error {
+	conn, err := a.dial(ctx, "/v1/agent/connect")
+	if err != nil {
+		return err
+	}
+	defer conn.CloseNow()
+
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version)); err != nil {
+		return fmt.Errorf("enviando hello: %w", err)
+	}
+	a.backoff.Reset()
+	a.log.Info("conectado ao relay", "sandbox", a.cfg.SandboxID)
+
+	connCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go a.reportSessions(connCtx, conn)
+
+	for {
+		var msg protocol.ControlMessage
+		if err := wsjson.Read(ctx, conn, &msg); err != nil {
+			return err
+		}
+		a.handleControl(connCtx, conn, msg)
+	}
+}
+
+// handleControl despacha cada pedido do Relay numa goroutine própria, para que
+// um pedido lento (ex.: anexo grande) não trave o canal de controle.
+func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	if err := msg.Validate(); err != nil {
+		a.log.Warn("mensagem de controle ignorada", "erro", err)
+		return
+	}
+	switch msg.Type {
+	case protocol.TypeOpenTerminal:
+		go a.logErr("terminal encerrado com erro", msg.StreamID, func() error { return a.serveTerminal(ctx, msg) })
+	case protocol.TypeOpenUpload:
+		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
+	case protocol.TypeCreateSession, protocol.TypeKillSession:
+		go a.answerSessionCommand(ctx, conn, msg)
+	default:
+		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
+	}
+}
+
+func (a *Agent) logErr(what, id string, fn func() error) {
+	if err := fn(); err != nil {
+		a.log.Warn(what, "id", id, "erro", err)
+	}
+}
+
+// answerSessionCommand executa criar/encerrar sessão e responde ao Relay.
+func (a *Agent) answerSessionCommand(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	name, err := msg.Session, error(nil)
+	if msg.Type == protocol.TypeCreateSession {
+		name, err = a.sessions.Create(cmdCtx, msg.Session)
+	} else {
+		err = a.sessions.Kill(cmdCtx, msg.Session)
+	}
+	reply := protocol.NewReply(msg.RequestID, name, "")
+	if err != nil {
+		reply.Error = err.Error()
+		reply.ErrorCode = errorCode(err)
+		a.log.Warn("comando de sessão falhou", "tipo", msg.Type, "sessao", msg.Session, "erro", err)
+	}
+	if werr := wsjson.Write(ctx, conn, reply); werr != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", werr)
+	}
+	a.requestReport()
+}
+
+// errorCode traduz erros de sessão em códigos estáveis para o Relay.
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrSessionExists):
+		return protocol.ErrCodeSessionExists
+	case errors.Is(err, ErrSessionNotFound):
+		return protocol.ErrCodeSessionNotFound
+	case errors.Is(err, ErrInvalidSessionName):
+		return protocol.ErrCodeInvalid
+	default:
+		return protocol.ErrCodeInternal
+	}
+}
+
+// requestReport pede um relatório de sessões sem esperar o próximo ciclo.
+func (a *Agent) requestReport() {
+	select {
+	case a.refresh <- struct{}{}:
+	default:
+	}
+}
+
+// reportSessions envia o estado das sessões a cada ciclo, apenas quando muda.
+func (a *Agent) reportSessions(ctx context.Context, conn *websocket.Conn) {
+	ticker := time.NewTicker(a.cfg.ReportInterval)
+	defer ticker.Stop()
+	var last []byte
+	for {
+		last = a.sendReportIfChanged(ctx, conn, last)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-a.refresh:
+		}
+	}
+}
+
+func (a *Agent) sendReportIfChanged(ctx context.Context, conn *websocket.Conn, last []byte) []byte {
+	listCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	sessions, err := a.sessions.List(listCtx)
+	cancel()
+	if err != nil {
+		a.log.Warn("falha ao listar sessões", "erro", err)
+		return last
+	}
+	encoded, err := json.Marshal(sessions)
+	if err != nil || bytes.Equal(encoded, last) {
+		return last
+	}
+	if err := wsjson.Write(ctx, conn, protocol.NewSessions(sessions)); err != nil {
+		return last
+	}
+	return encoded
+}
+
+// serveTerminal abre o fluxo de dados com o Relay e o liga a um novo terminal.
+func (a *Agent) serveTerminal(ctx context.Context, msg protocol.ControlMessage) error {
+	conn, err := a.dial(ctx, "/v1/agent/streams/"+msg.StreamID)
+	if err != nil {
+		return err
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(streamReadLimit)
+
+	if !a.sessionExists(ctx, msg.Session) {
+		conn.Close(StatusSessionNotFound, "sessão não encontrada")
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, msg.Session)
+	}
+	term, err := a.spawner.Spawn(a.sessions.AttachCommand(msg.Session), msg.Cols, msg.Rows)
+	if err != nil {
+		conn.Close(websocket.StatusInternalError, "falha ao iniciar o terminal")
+		return err
+	}
+	defer term.Close()
+
+	// Quando o processo do terminal termina, fecha o fluxo de forma ordenada; isso
+	// encerra a leitura abaixo. Cancelar o contexto derrubaria a conexão sem aviso.
+	go func() {
+		_ = copyTerminalToConn(ctx, term, conn)
+		conn.Close(websocket.StatusNormalClosure, "")
+	}()
+	err = a.copyConnToTerminal(ctx, conn, term)
+	if isExpectedEnd(err) {
+		return nil
+	}
+	return err
+}
+
+// StatusSessionNotFound fecha o fluxo quando a sessão pedida não existe.
+// O navegador trata como falha temporária: a sessão pode ter acabado de ser criada.
+const StatusSessionNotFound websocket.StatusCode = 4404
+
+func (a *Agent) sessionExists(ctx context.Context, name string) bool {
+	listCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	sessions, err := a.sessions.List(listCtx)
+	if err != nil {
+		return false
+	}
+	for _, s := range sessions {
+		if s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// copyTerminalToConn envia a saída do terminal em frames binários.
+func copyTerminalToConn(ctx context.Context, term Terminal, conn *websocket.Conn) error {
+	buf := make([]byte, readBufferSize)
+	for {
+		n, err := term.Read(buf)
+		if n > 0 {
+			if werr := conn.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
+				return werr
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// copyConnToTerminal aplica a entrada do navegador: frames binários viram
+// teclas; frames de texto são mensagens de controle (redimensionamento).
+func (a *Agent) copyConnToTerminal(ctx context.Context, conn *websocket.Conn, term Terminal) error {
+	for {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			return err
+		}
+		if typ == websocket.MessageBinary {
+			if _, err := term.Write(data); err != nil {
+				return err
+			}
+			continue
+		}
+		a.applyControl(data, term)
+	}
+}
+
+func (a *Agent) applyControl(data []byte, term Terminal) {
+	var ctl protocol.TerminalControl
+	if err := json.Unmarshal(data, &ctl); err != nil {
+		a.log.Warn("controle de terminal malformado", "erro", err)
+		return
+	}
+	if err := ctl.Validate(); err != nil {
+		a.log.Warn("controle de terminal inválido", "erro", err)
+		return
+	}
+	if err := term.Resize(ctl.Cols, ctl.Rows); err != nil {
+		a.log.Warn("falha ao redimensionar terminal", "erro", err)
+	}
+}
+
+// dial abre um WebSocket autenticado com o Relay no caminho indicado.
+func (a *Agent) dial(ctx context.Context, path string) (*websocket.Conn, error) {
+	target, err := url.JoinPath(a.cfg.RelayURL, path)
+	if err != nil {
+		return nil, err
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}}
+	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		return nil, fmt.Errorf("conectando a %s: %w", path, err)
+	}
+	return conn, nil
+}
+
+// isExpectedEnd informa se o erro representa o fim normal de um terminal.
+func isExpectedEnd(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return true
+	}
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusNormalClosure, websocket.StatusGoingAway:
+		return true
+	}
+	return false
+}

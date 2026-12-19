@@ -1,0 +1,19 @@
+# Binários e saídas de build
+/bin/
+/dist/
+*.test
+*.out
+coverage/
+
+# Artefatos de ferramentas locais
+.playwright-mcp/
+.DS_Store
+
+# Segredos locais
+.env
+.env.*
+!.env.example
+
+# Estado local do modo live da impeccable
+.impeccable/live/
+web/.impeccable/live/

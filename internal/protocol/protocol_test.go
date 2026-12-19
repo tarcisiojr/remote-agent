@@ -1,0 +1,140 @@
+package protocol
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestValidID(t *testing.T) {
+	tests := []struct {
+		name string
+		id   string
+		want bool
+	}{
+		{"simples", "sandbox-1", true},
+		{"um caractere", "a", true},
+		{"63 caracteres", strings.Repeat("a", 63), true},
+		{"vazio", "", false},
+		{"maiúsculas", "Sandbox", false},
+		{"hífen no início", "-abc", false},
+		{"hífen no fim", "abc-", false},
+		{"64 caracteres", strings.Repeat("a", 64), false},
+		{"caractere especial", "abc/def", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ValidID(tt.id); got != tt.want {
+				t.Errorf("ValidID(%q) = %v, esperado %v", tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestControlMessageValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		msg     ControlMessage
+		wantErr bool
+	}{
+		{"hello válido", NewHello("sbx-1", "dev"), false},
+		{"hello sem id", NewHello("", "dev"), true},
+		{"open_terminal válido", NewOpenTerminal("abc123", "s1", 80, 24), false},
+		{"open_terminal com stream inválido", NewOpenTerminal("ABC", "s1", 80, 24), true},
+		{"open_terminal com tamanho zero", NewOpenTerminal("abc", "s1", 0, 24), true},
+		{"open_terminal grande demais", NewOpenTerminal("abc", "s1", 80, 1001), true},
+		{"tipo desconhecido", ControlMessage{Type: "xyz"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.msg.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() erro = %v, esperava erro = %v", err, tt.wantErr)
+			}
+			if err != nil && !errors.Is(err, ErrInvalidMessage) {
+				t.Errorf("erro deveria envolver ErrInvalidMessage: %v", err)
+			}
+		})
+	}
+}
+
+func TestTerminalControlValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		ctl     TerminalControl
+		wantErr bool
+	}{
+		{"resize válido", TerminalControl{Type: TypeResize, Cols: 120, Rows: 40}, false},
+		{"resize inválido", TerminalControl{Type: TypeResize, Cols: 0, Rows: 40}, true},
+		{"tipo desconhecido", TerminalControl{Type: "paste"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.ctl.Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() erro = %v, esperava erro = %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidFilename(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"print.png", true},
+		{"relatório final.pdf", true},
+		{"", false},
+		{".", false},
+		{"..", false},
+		{"   ", false},
+		{"a/b.png", false},
+		{`a\b.png`, false},
+		{"tab\there", false},
+		{strings.Repeat("a", 256), false},
+	}
+	for _, tt := range tests {
+		if got := ValidFilename(tt.name); got != tt.want {
+			t.Errorf("ValidFilename(%q) = %v, esperado %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestValidateNovasMensagens(t *testing.T) {
+	many := make([]SessionInfo, MaxSessionsReport+1)
+	for i := range many {
+		many[i].Name = "s"
+	}
+	tests := []struct {
+		name    string
+		msg     ControlMessage
+		wantErr bool
+	}{
+		{"create sem nome", NewCreateSession("r1", ""), false},
+		{"create com nome", NewCreateSession("r1", "fix-auth"), false},
+		{"create com nome inválido", NewCreateSession("r1", "Fix"), true},
+		{"create sem requestId", NewCreateSession("", ""), true},
+		{"kill válido", NewKillSession("r1", "s1"), false},
+		{"kill sem sessão", NewKillSession("r1", ""), true},
+		{"kill sem requestId", NewKillSession("", "s1"), true},
+		{"upload válido", NewOpenUpload("abc", "print.png", 10), false},
+		{"upload sem stream", NewOpenUpload("", "print.png", 10), true},
+		{"upload com nome inválido", NewOpenUpload("abc", "../x", 10), true},
+		{"upload vazio", NewOpenUpload("abc", "a.png", 0), true},
+		{"upload grande demais", NewOpenUpload("abc", "a.png", MaxUploadSize+1), true},
+		{"sessions válido", NewSessions([]SessionInfo{{Name: "s1", Preview: []string{"x"}}}), false},
+		{"sessions com nome inválido", NewSessions([]SessionInfo{{Name: "S1"}}), true},
+		{"sessions demais", NewSessions(many), true},
+		{"sessions com preview grande", NewSessions([]SessionInfo{{Name: "s1", Preview: make([]string, MaxPreviewLines+1)}}), true},
+		{"reply válido", NewReply("r1", "s1", ""), false},
+		{"reply sem requestId", NewReply("", "s1", "erro"), true},
+		{"open_terminal sem sessão", NewOpenTerminal("abc", "", 80, 24), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.msg.Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() erro = %v, esperava erro = %v", err, tt.wantErr)
+			}
+		})
+	}
+}

@@ -1,0 +1,207 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"remote-agents/internal/protocol"
+)
+
+// ErrSandboxNotFound indica que não há agentd conectado com o id pedido.
+var ErrSandboxNotFound = errors.New("sandbox não conectada")
+
+// ErrStreamNotFound indica que não há fluxo pendente com o id pedido.
+var ErrStreamNotFound = errors.New("fluxo não encontrado")
+
+// SandboxInfo descreve uma sandbox com agentd conectado e suas sessões.
+type SandboxInfo struct {
+	ID          string                 `json:"id"`
+	Version     string                 `json:"version"`
+	ConnectedAt time.Time              `json:"connectedAt"`
+	Sessions    []protocol.SessionInfo `json:"sessions"`
+}
+
+// agentSession é a conexão de controle de um agentd.
+type agentSession struct {
+	info SandboxInfo
+	conn *websocket.Conn
+}
+
+// streamHandoff entrega a conexão de dados do agentd ao handler que pediu o fluxo.
+// O handler do agentd espera em done até o uso do fluxo terminar.
+type streamHandoff struct {
+	conn *websocket.Conn
+	done chan struct{}
+}
+
+// pendingStream é um fluxo pedido ao agentd e ainda não conectado.
+// Quem pediu fecha abandoned quando deixa de esperar, o que libera o
+// handler do agentd caso ele chegue tarde.
+type pendingStream struct {
+	handoff   chan streamHandoff
+	abandoned chan struct{}
+}
+
+// Hub guarda as sandboxes conectadas, os fluxos à espera do agentd e as
+// respostas pendentes de comandos. É seguro para uso concorrente.
+type Hub struct {
+	mu      sync.Mutex
+	agents  map[string]*agentSession
+	pending map[string]*pendingStream
+	replies map[string]chan protocol.ControlMessage
+}
+
+// NewHub cria um Hub vazio.
+func NewHub() *Hub {
+	return &Hub{
+		agents:  make(map[string]*agentSession),
+		pending: make(map[string]*pendingStream),
+		replies: make(map[string]chan protocol.ControlMessage),
+	}
+}
+
+// register adiciona a sessão; se já existir uma com o mesmo id, a antiga é devolvida
+// para que o chamador a encerre (o agentd reconectou).
+func (h *Hub) register(s *agentSession) (replaced *agentSession) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	replaced = h.agents[s.info.ID]
+	h.agents[s.info.ID] = s
+	return replaced
+}
+
+// unregister remove a sessão apenas se ela ainda for a registrada para o id.
+func (h *Hub) unregister(s *agentSession) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.agents[s.info.ID] == s {
+		delete(h.agents, s.info.ID)
+	}
+}
+
+// updateSessions guarda o último relatório de sessões do agentd.
+func (h *Hub) updateSessions(s *agentSession, sessions []protocol.SessionInfo) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s.info.Sessions = sessions
+}
+
+// List devolve as sandboxes conectadas, ordenadas por id.
+func (h *Hub) List() []SandboxInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]SandboxInfo, 0, len(h.agents))
+	for _, s := range h.agents {
+		info := s.info
+		info.Sessions = append([]protocol.SessionInfo{}, s.info.Sessions...)
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Has informa se há agentd conectado para a sandbox.
+func (h *Hub) Has(sandboxID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.agents[sandboxID]
+	return ok
+}
+
+func (h *Hub) agent(sandboxID string) (*agentSession, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a, ok := h.agents[sandboxID]
+	if !ok {
+		return nil, ErrSandboxNotFound
+	}
+	return a, nil
+}
+
+// requestStream reserva o fluxo msg.StreamID e envia o pedido ao agentd.
+// O chamador deve fechar abandoned do fluxo devolvido quando parar de esperar.
+func (h *Hub) requestStream(ctx context.Context, sandboxID string, msg protocol.ControlMessage) (*pendingStream, error) {
+	agent, err := h.agent(sandboxID)
+	if err != nil {
+		return nil, err
+	}
+	ps := &pendingStream{handoff: make(chan streamHandoff), abandoned: make(chan struct{})}
+	h.mu.Lock()
+	h.pending[msg.StreamID] = ps
+	h.mu.Unlock()
+
+	if err := wsjson.Write(ctx, agent.conn, msg); err != nil {
+		h.cancelStream(msg.StreamID)
+		return nil, err
+	}
+	return ps, nil
+}
+
+// takeStream remove e devolve o fluxo pendente.
+func (h *Hub) takeStream(streamID string) (*pendingStream, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ps, ok := h.pending[streamID]
+	if !ok {
+		return nil, ErrStreamNotFound
+	}
+	delete(h.pending, streamID)
+	return ps, nil
+}
+
+// cancelStream descarta um fluxo pendente que não será mais usado.
+func (h *Hub) cancelStream(streamID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.pending, streamID)
+}
+
+// call envia um comando ao agentd e espera a resposta com o mesmo RequestID.
+func (h *Hub) call(ctx context.Context, sandboxID string, msg protocol.ControlMessage) (protocol.ControlMessage, error) {
+	agent, err := h.agent(sandboxID)
+	if err != nil {
+		return protocol.ControlMessage{}, err
+	}
+	ch := make(chan protocol.ControlMessage, 1)
+	h.mu.Lock()
+	h.replies[msg.RequestID] = ch
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.replies, msg.RequestID)
+		h.mu.Unlock()
+	}()
+
+	if err := wsjson.Write(ctx, agent.conn, msg); err != nil {
+		return protocol.ControlMessage{}, err
+	}
+	select {
+	case reply := <-ch:
+		return reply, nil
+	case <-ctx.Done():
+		return protocol.ControlMessage{}, ctx.Err()
+	}
+}
+
+// deliverReply entrega uma resposta do agentd a quem a espera.
+// Devolve false se ninguém espera (resposta atrasada ou desconhecida).
+func (h *Hub) deliverReply(msg protocol.ControlMessage) bool {
+	h.mu.Lock()
+	ch, ok := h.replies[msg.RequestID]
+	h.mu.Unlock()
+	if !ok {
+		return false
+	}
+	select {
+	case ch <- msg:
+		return true
+	default:
+		return false
+	}
+}

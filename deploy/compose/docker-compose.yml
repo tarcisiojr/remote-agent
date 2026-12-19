@@ -1,0 +1,43 @@
+# Ambiente local rápido (Fase 0): Relay + duas sandboxes em containers.
+# Uso: make compose-up (gera o token em deploy/compose/.env na primeira vez).
+name: remote-agents
+
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/images/relay.Dockerfile
+    environment:
+      RELAY_AGENT_TOKEN: ${AGENT_TOKEN:?defina AGENT_TOKEN em deploy/compose/.env}
+      RELAY_ALLOWED_ORIGINS: localhost:5173
+    ports:
+      # Só na interface local: a Fase 0 não tem autenticação de usuário.
+      - "127.0.0.1:8080:8080"
+
+  sandbox-api: &sandbox
+    build:
+      context: ../..
+      dockerfile: deploy/images/sandbox.Dockerfile
+    depends_on: [relay]
+    environment:
+      AGENTD_RELAY_URL: ws://relay:8080
+      AGENTD_TOKEN: ${AGENT_TOKEN}
+      AGENTD_SANDBOX_ID: sbx-api
+      AGENTD_SESSION_INIT: claude
+    volumes:
+      - sbx-api-home:/home/dev
+    mem_limit: 2g
+
+  sandbox-web:
+    <<: *sandbox
+    environment:
+      AGENTD_RELAY_URL: ws://relay:8080
+      AGENTD_TOKEN: ${AGENT_TOKEN}
+      AGENTD_SANDBOX_ID: sbx-web
+      AGENTD_SESSION_INIT: claude
+    volumes:
+      - sbx-web-home:/home/dev
+
+volumes:
+  sbx-api-home:
+  sbx-web-home:

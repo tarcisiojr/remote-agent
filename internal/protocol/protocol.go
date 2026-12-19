@@ -1,0 +1,260 @@
+// Package protocol define as mensagens trocadas entre o agentd, o Relay e o navegador.
+//
+// Há dois tipos de conexão WebSocket:
+//
+//   - Controle (agentd → Relay): mensagens JSON de texto, como Hello e OpenTerminal.
+//   - Fluxo de terminal (agentd → Relay ← navegador): frames binários carregam os bytes
+//     brutos do terminal nos dois sentidos; frames de texto carregam TerminalControl
+//     (por exemplo, redimensionamento) do navegador para o agentd.
+//
+// O Relay não interpreta o fluxo de terminal: ele só repassa os frames preservando o tipo.
+//
+// Um fluxo de upload usa o mesmo mecanismo: o Relay envia o conteúdo em frames
+// binários, termina com UploadControl{Type: TypeEOF} e o agentd responde com
+// TypeUploadDone (caminho gravado) ou TypeUploadError.
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Tipos de mensagem do canal de controle.
+const (
+	// agentd → Relay
+	TypeHello    = "hello"
+	TypeSessions = "sessions"
+	TypeReply    = "reply"
+
+	// Relay → agentd
+	TypeOpenTerminal  = "open_terminal"
+	TypeCreateSession = "create_session"
+	TypeKillSession   = "kill_session"
+	TypeOpenUpload    = "open_upload"
+)
+
+// Tipos de mensagem de controle dos fluxos de terminal e upload.
+const (
+	TypeResize      = "resize"
+	TypeEOF         = "eof"
+	TypeUploadDone  = "upload_done"
+	TypeUploadError = "upload_error"
+)
+
+// Códigos de erro das respostas do agentd (ControlMessage.ErrorCode).
+const (
+	ErrCodeSessionExists   = "session_exists"
+	ErrCodeSessionNotFound = "session_not_found"
+	ErrCodeInvalid         = "invalid"
+	ErrCodeInternal        = "internal"
+)
+
+// Limites de anexos e sessões.
+const (
+	MaxUploadSize      = 25 << 20 // 25 MiB
+	MaxFilenameLength  = 255
+	MaxSessionsReport  = 200
+	MaxPreviewLines    = 5
+	MaxPreviewLineSize = 512
+)
+
+// Limites de tamanho de terminal aceitos.
+const (
+	MinTerminalSize     = 1
+	MaxTerminalSize     = 1000
+	DefaultTerminalCols = 80
+	DefaultTerminalRows = 24
+)
+
+// ErrInvalidMessage indica uma mensagem malformada ou com campos inválidos.
+var ErrInvalidMessage = errors.New("mensagem inválida")
+
+var idPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// SessionInfo descreve uma sessão (tmux) dentro de uma sandbox.
+type SessionInfo struct {
+	Name         string    `json:"name"`
+	CreatedAt    time.Time `json:"createdAt"`
+	LastActivity time.Time `json:"lastActivity"`
+	// Attached é o número de terminais conectados à sessão.
+	Attached int `json:"attached"`
+	// Preview traz as últimas linhas não vazias da tela da sessão.
+	Preview []string `json:"preview"`
+}
+
+// ControlMessage é a mensagem JSON do canal de controle entre agentd e Relay.
+type ControlMessage struct {
+	Type      string        `json:"type"`
+	SandboxID string        `json:"sandboxId,omitempty"`
+	Version   string        `json:"version,omitempty"`
+	StreamID  string        `json:"streamId,omitempty"`
+	RequestID string        `json:"requestId,omitempty"`
+	Session   string        `json:"session,omitempty"`
+	Sessions  []SessionInfo `json:"sessions,omitempty"`
+	Filename  string        `json:"filename,omitempty"`
+	Size      int64         `json:"size,omitempty"`
+	Error     string        `json:"error,omitempty"`
+	ErrorCode string        `json:"errorCode,omitempty"`
+	Cols      uint16        `json:"cols,omitempty"`
+	Rows      uint16        `json:"rows,omitempty"`
+}
+
+// UploadControl é a mensagem JSON de controle dentro de um fluxo de upload.
+type UploadControl struct {
+	Type    string `json:"type"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// TerminalControl é a mensagem JSON de controle dentro de um fluxo de terminal.
+type TerminalControl struct {
+	Type string `json:"type"`
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+}
+
+// ValidID informa se id é um identificador aceito (formato de rótulo DNS, até 63 caracteres).
+func ValidID(id string) bool {
+	return idPattern.MatchString(id)
+}
+
+// ValidSize informa se cols e rows estão dentro dos limites aceitos.
+func ValidSize(cols, rows uint16) bool {
+	return cols >= MinTerminalSize && cols <= MaxTerminalSize &&
+		rows >= MinTerminalSize && rows <= MaxTerminalSize
+}
+
+// NewHello cria a mensagem de apresentação enviada pelo agentd ao conectar.
+func NewHello(sandboxID, version string) ControlMessage {
+	return ControlMessage{Type: TypeHello, SandboxID: sandboxID, Version: version}
+}
+
+// ValidFilename informa se name é um nome de arquivo simples aceito para anexos
+// (sem separadores de caminho, sem caracteres de controle, sem "." ou "..").
+func ValidFilename(name string) bool {
+	if name == "" || name == "." || name == ".." || len(name) > MaxFilenameLength {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return false
+		}
+	}
+	return strings.TrimSpace(name) != ""
+}
+
+// NewOpenTerminal cria o pedido do Relay para o agentd abrir um terminal na sessão.
+func NewOpenTerminal(streamID, session string, cols, rows uint16) ControlMessage {
+	return ControlMessage{Type: TypeOpenTerminal, StreamID: streamID, Session: session, Cols: cols, Rows: rows}
+}
+
+// NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd escolher.
+func NewCreateSession(requestID, name string) ControlMessage {
+	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name}
+}
+
+// NewKillSession pede ao agentd que encerre uma sessão.
+func NewKillSession(requestID, name string) ControlMessage {
+	return ControlMessage{Type: TypeKillSession, RequestID: requestID, Session: name}
+}
+
+// NewOpenUpload pede ao agentd que abra um fluxo para receber um anexo.
+func NewOpenUpload(streamID, filename string, size int64) ControlMessage {
+	return ControlMessage{Type: TypeOpenUpload, StreamID: streamID, Filename: filename, Size: size}
+}
+
+// NewSessions cria o relatório de sessões enviado pelo agentd.
+func NewSessions(sessions []SessionInfo) ControlMessage {
+	return ControlMessage{Type: TypeSessions, Sessions: sessions}
+}
+
+// NewReply cria a resposta do agentd a um pedido; errMsg vazio indica sucesso.
+func NewReply(requestID, session, errMsg string) ControlMessage {
+	return ControlMessage{Type: TypeReply, RequestID: requestID, Session: session, Error: errMsg}
+}
+
+// Validate verifica se a mensagem de controle é coerente com o seu tipo.
+func (m ControlMessage) Validate() error {
+	switch m.Type {
+	case TypeHello:
+		return requireID("sandboxId", m.SandboxID)
+	case TypeOpenTerminal:
+		if err := requireID("streamId", m.StreamID); err != nil {
+			return err
+		}
+		if err := requireID("session", m.Session); err != nil {
+			return err
+		}
+		if !ValidSize(m.Cols, m.Rows) {
+			return fmt.Errorf("%w: tamanho %dx%d", ErrInvalidMessage, m.Cols, m.Rows)
+		}
+	case TypeCreateSession:
+		if m.Session != "" && !ValidID(m.Session) {
+			return fmt.Errorf("%w: session %q", ErrInvalidMessage, m.Session)
+		}
+		return requireID("requestId", m.RequestID)
+	case TypeKillSession:
+		if err := requireID("requestId", m.RequestID); err != nil {
+			return err
+		}
+		return requireID("session", m.Session)
+	case TypeOpenUpload:
+		return validateUpload(m)
+	case TypeSessions:
+		return validateSessions(m.Sessions)
+	case TypeReply:
+		return requireID("requestId", m.RequestID)
+	default:
+		return fmt.Errorf("%w: tipo %q desconhecido", ErrInvalidMessage, m.Type)
+	}
+	return nil
+}
+
+func requireID(field, value string) error {
+	if !ValidID(value) {
+		return fmt.Errorf("%w: %s %q", ErrInvalidMessage, field, value)
+	}
+	return nil
+}
+
+func validateUpload(m ControlMessage) error {
+	if err := requireID("streamId", m.StreamID); err != nil {
+		return err
+	}
+	if !ValidFilename(m.Filename) {
+		return fmt.Errorf("%w: filename %q", ErrInvalidMessage, m.Filename)
+	}
+	if m.Size <= 0 || m.Size > MaxUploadSize {
+		return fmt.Errorf("%w: tamanho de anexo %d", ErrInvalidMessage, m.Size)
+	}
+	return nil
+}
+
+func validateSessions(sessions []SessionInfo) error {
+	if len(sessions) > MaxSessionsReport {
+		return fmt.Errorf("%w: %d sessões excede o limite", ErrInvalidMessage, len(sessions))
+	}
+	for _, s := range sessions {
+		if err := requireID("session", s.Name); err != nil {
+			return err
+		}
+		if len(s.Preview) > MaxPreviewLines {
+			return fmt.Errorf("%w: preview de %q grande demais", ErrInvalidMessage, s.Name)
+		}
+	}
+	return nil
+}
+
+// Validate verifica se a mensagem de controle do terminal é suportada e coerente.
+func (c TerminalControl) Validate() error {
+	if c.Type != TypeResize {
+		return fmt.Errorf("%w: tipo %q desconhecido", ErrInvalidMessage, c.Type)
+	}
+	if !ValidSize(c.Cols, c.Rows) {
+		return fmt.Errorf("%w: tamanho %dx%d", ErrInvalidMessage, c.Cols, c.Rows)
+	}
+	return nil
+}

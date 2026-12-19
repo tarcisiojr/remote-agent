@@ -1,0 +1,225 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
+import { PaperclipIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { AppSidebar } from "@/features/sessions/app-sidebar"
+import { useSessionViews } from "@/features/sessions/hooks"
+import { navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
+import { Overview } from "@/features/sessions/overview"
+import { StatusIcon } from "@/features/sessions/status-icon"
+import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
+import type { FocusHandle } from "@/features/terminal/focus-view"
+import { SessionMenu } from "@/features/terminal/session-menu"
+import { isDemo, MAX_UPLOAD_BYTES } from "@/lib/api"
+import { formatBytes } from "@/lib/attachments"
+import { formatRelative, sessionKey, STATUS_LABEL } from "@/lib/session-status"
+import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
+import { createDemoTransport, createWebSocketTransport } from "@/lib/terminal-transport"
+
+// O terminal (xterm) é o maior pedaço do bundle: só carrega ao abrir uma sessão.
+const FocusView = lazy(() => import("@/features/terminal/focus-view"))
+
+type Mode = "overview" | "focus"
+interface Selection {
+  sandboxId: string
+  name: string
+}
+
+const transportFactory = isDemo ? createDemoTransport : createWebSocketTransport
+
+export function App() {
+  const { query, sandboxes, now, markSeen } = useSessionViews()
+  const [mode, setMode] = useState<Mode>("overview")
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const focusRef = useRef<FocusHandle>(null)
+
+  const selectedKey = selection ? sessionKey(selection.sandboxId, selection.name) : null
+  const order = navigationOrder(sandboxes)
+  const selected = order.find((s) => s.key === selectedKey) ?? null
+  const focused = mode === "focus" && selection !== null
+
+  // Enquanto a sessão está em foco, a saída dela conta como vista.
+  const selectedActivity = selected?.lastActivity.getTime()
+  useEffect(() => {
+    if (mode === "focus" && selectedKey && selectedActivity !== undefined) {
+      markSeen(selectedKey, new Date(Math.max(Date.now(), selectedActivity)))
+    }
+  }, [mode, selectedKey, selectedActivity, markSeen])
+
+  const open = useCallback((s: Pick<SessionView, "sandboxId" | "name">) => {
+    setSelection({ sandboxId: s.sandboxId, name: s.name })
+    setMode("focus")
+  }, [])
+
+  const backToOverview = useCallback(() => {
+    setSelection(null)
+    setMode("overview")
+  }, [])
+
+  useShortcuts((action) => {
+    switch (action) {
+      case "next-session":
+      case "previous-session": {
+        const next = neighborSession(order, selectedKey, action === "next-session" ? 1 : -1)
+        if (next) {
+          open(next)
+        }
+        break
+      }
+      case "overview":
+        setMode("overview")
+        break
+      case "focus":
+        if (selection) {
+          setMode("focus")
+          focusRef.current?.focusTerminal()
+        }
+        break
+      case "attach":
+        focusRef.current?.attach()
+        break
+    }
+  })
+
+  return (
+    <SidebarProvider>
+      <AppSidebar
+        sandboxes={sandboxes}
+        loading={query.isPending}
+        relayError={query.isError}
+        now={now}
+        selectedKey={focused ? selectedKey : null}
+        onSelect={open}
+        onCreated={(sandboxId, name) => open({ sandboxId, name })}
+      />
+      <SidebarInset className="flex h-svh min-w-0 flex-col">
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 pointer-coarse:h-14">
+          <SidebarTrigger aria-label="Mostrar ou esconder a barra lateral" className="pointer-coarse:size-11" />
+          {focused ? (
+            <SessionTitle session={selected} requested={selection} now={now} />
+          ) : (
+            <h1 className="text-sm font-semibold">Visão geral</h1>
+          )}
+
+          <div className="ml-auto flex items-center gap-1">
+            {focused && selected && (
+              <>
+                <AttachButton onAttach={() => focusRef.current?.attach()} />
+                <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
+              </>
+            )}
+            <ToggleGroup
+              className="ml-2"
+              size="sm"
+              variant="outline"
+              value={[mode]}
+              onValueChange={(value: string[]) => {
+                if (value[0] === "overview" || (value[0] === "focus" && selection)) {
+                  setMode(value[0])
+                }
+              }}
+              aria-label="Modo de exibição"
+            >
+              <ToggleGroupItem value="overview" className="pointer-coarse:h-11">
+                Visão geral
+              </ToggleGroupItem>
+              <ToggleGroupItem value="focus" disabled={!selection} className="pointer-coarse:h-11">
+                Foco
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <ShortcutsPopover />
+          </div>
+        </header>
+
+        <main className="flex min-h-0 flex-1 flex-col overflow-auto">
+          {focused ? (
+            <Suspense fallback={<TerminalSkeleton />}>
+              <FocusView ref={focusRef} session={selected} requested={selection} transportFactory={transportFactory} />
+            </Suspense>
+          ) : (
+            <Overview
+              sandboxes={sandboxes}
+              loading={query.isPending}
+              error={query.error}
+              now={now}
+              onOpen={open}
+              onRetry={() => void query.refetch()}
+            />
+          )}
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+
+/** Identificação da sessão em foco, no cabeçalho único. */
+function SessionTitle({ session, requested, now }: { session: SessionView | null; requested: Selection; now: Date }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      {session && <StatusIcon status={session.status} />}
+      <h1 className="truncate font-mono text-sm font-semibold">{requested.name}</h1>
+      <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">{requested.sandboxId}</span>
+      <span className="hidden text-xs whitespace-nowrap text-muted-foreground md:inline">
+        {session ? `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}` : "encerrada"}
+      </span>
+    </div>
+  )
+}
+
+function AttachButton({ onAttach }: { onAttach: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="sm" onClick={onAttach} className="pointer-coarse:h-11">
+            <PaperclipIcon data-icon="inline-start" />
+            Anexar
+          </Button>
+        }
+      />
+      <TooltipContent>
+        Envia para a sandbox e digita o caminho no terminal. Também dá para colar ou arrastar. Até{" "}
+        {formatBytes(MAX_UPLOAD_BYTES)}.
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function TerminalSkeleton() {
+  return (
+    <div className="flex flex-1 flex-col gap-2 bg-terminal p-4" aria-busy="true" aria-label="Carregando o terminal">
+      <Skeleton className="h-3 w-64" />
+      <Skeleton className="h-3 w-96 max-w-full" />
+      <Skeleton className="h-3 w-48" />
+    </div>
+  )
+}
+
+/**
+ * Escuta os atalhos na fase de captura, antes do terminal: assim Ctrl+Shift+…
+ * funciona mesmo com o foco no xterm, e nenhuma outra tecla é interceptada.
+ */
+function useShortcuts(handler: (action: ShortcutAction) => void) {
+  const handlerRef = useRef(handler)
+  useEffect(() => {
+    handlerRef.current = handler
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = matchShortcut(event)
+      if (action) {
+        event.preventDefault()
+        event.stopPropagation()
+        handlerRef.current(action)
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, { capture: true })
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true })
+  }, [])
+}
+
+export default App

@@ -1,0 +1,182 @@
+---
+name: Remote Agents
+description: Plataforma para operar agentes de código em ambientes remotos pelo navegador.
+colors:
+  burnt-amber: "oklch(0.52 0.14 48)"
+  burnt-amber-dark: "oklch(0.76 0.14 62)"
+  warm-paper: "oklch(0.985 0.003 75)"
+  warm-paper-raised: "oklch(0.995 0.002 75)"
+  warm-ink: "oklch(0.21 0.008 60)"
+  quiet-ink: "oklch(0.48 0.012 60)"
+  console-shelf: "oklch(0.965 0.005 72)"
+  shelf-selected: "oklch(0.925 0.009 70)"
+  hairline: "oklch(0.905 0.006 70)"
+  night-room: "oklch(0.175 0.005 60)"
+  night-shelf: "oklch(0.155 0.005 60)"
+  night-ink: "oklch(0.93 0.005 75)"
+  signal-green: "oklch(0.52 0.13 150)"
+  signal-yellow: "oklch(0.6 0.14 70)"
+  alarm-red: "oklch(0.53 0.2 27)"
+typography:
+  title:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.4
+  body:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  label:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 500
+    lineHeight: 1.3
+  mono:
+    fontFamily: "Geist Mono Variable, ui-monospace, monospace"
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: 1.4
+rounded:
+  sm: "4.8px"
+  md: "6.4px"
+  lg: "8px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.burnt-amber}"
+    textColor: "{colors.warm-paper}"
+    rounded: "{rounded.md}"
+    height: "32px"
+    padding: "0 12px"
+  session-row:
+    backgroundColor: "{colors.console-shelf}"
+    textColor: "{colors.warm-ink}"
+    rounded: "{rounded.md}"
+    height: "32px"
+    padding: "0 8px"
+  session-row-selected:
+    backgroundColor: "{colors.shelf-selected}"
+    textColor: "{colors.warm-ink}"
+---
+
+# Design System: Remote Agents
+
+## 1. Overview
+
+**Creative North Star: "A Sala de Controle Silenciosa"**
+
+Uma sala de controle onde vários processos correm ao mesmo tempo e ninguém precisa gritar. A interface acompanha muitas sessões de agentes com calma: o estado de cada uma é legível de relance, e a cor só aparece quando algo merece atenção. O terminal e a saída dos agentes são o trabalho; todo o resto é moldura silenciosa.
+
+A densidade é média-compacta: linhas de 32px, espaçamento contido (4–16px na maior parte da tela) e hierarquia por peso e tom, não por tamanho. Deve funcionar num monitor de 27" e num tablet sem obrigar o dev a rolar para achar o que importa. O sistema rejeita explicitamente o template de dashboard SaaS, o painel corporativo pesado, a estética "neon hacker" e o visual de "brinquedo de IA".
+
+O tema segue o sistema operacional. Claro e escuro são igualmente cuidados: o claro é papel morno, o escuro é uma sala à noite, nunca preto puro.
+
+**Key Characteristics:**
+- Neutros levemente aquecidos (matiz 60–75) em vez de cinza neutro.
+- Um único acento, âmbar queimado, reservado a seleção, foco, ação principal e "saída nova".
+- Status sempre com ícone + texto; a cor reforça, nunca carrega sozinha.
+- Tipografia de uma família (Geist) com a variante mono para tudo que é máquina.
+- Plano por padrão: profundidade por camadas de tom, não por sombra.
+
+## 2. Colors
+
+Neutros quentes e silenciosos, com um âmbar que só aparece quando há algo para ver.
+
+### Primary
+- **Âmbar Queimado** (`oklch(0.52 0.14 48)`; no escuro `oklch(0.76 0.14 62)`): ação principal, item selecionado, anel de foco, cursor do terminal e o marcador de "saída nova não vista".
+
+### Neutral
+- **Papel Morno** (`oklch(0.985 0.003 75)`): fundo da área de trabalho no tema claro.
+- **Papel Elevado** (`oklch(0.995 0.002 75)`): popovers e terminal no tema claro.
+- **Prateleira do Console** (`oklch(0.965 0.005 72)`): barra lateral, a segunda camada neutra.
+- **Prateleira Selecionada** (`oklch(0.925 0.009 70)`): fundo do item de sessão ativo ou em hover.
+- **Tinta Morna** (`oklch(0.21 0.008 60)`): texto principal.
+- **Tinta Quieta** (`oklch(0.48 0.012 60)`): metadados, tempos relativos, texto secundário.
+- **Fio de Cabelo** (`oklch(0.905 0.006 70)`): divisores e bordas.
+- **Sala à Noite** (`oklch(0.175 0.005 60)`), **Prateleira Noturna** (`oklch(0.155 0.005 60)`), **Tinta Noturna** (`oklch(0.93 0.005 75)`): os equivalentes do tema escuro.
+
+### Status
+- **Sinal Verde** (`oklch(0.52 0.13 150)`): sessão ativa (saída recente).
+- **Sinal Amarelo** (`oklch(0.6 0.14 70)`): conectando, reconectando.
+- **Alarme** (`oklch(0.53 0.2 27)`): erro, sandbox offline, ação destrutiva.
+
+### Named Rules
+**The Quiet Room Rule.** O âmbar ocupa menos de 10% de qualquer tela. Se dá para ver âmbar sem nada pedir atenção, há âmbar demais.
+
+**The Never Alone Rule.** Nenhum status é comunicado só por cor: sempre ícone com forma distinta e texto ao lado.
+
+**The Token Only Rule.** Nenhum componente usa cor fixa. Tudo sai das variáveis do tema, porque a empresa pode instalar o próprio tema. O contraste AA de todos os pares é verificado em `web/src/lib/theme-tokens.test.ts`.
+
+## 3. Typography
+
+**Body Font:** Geist Variable (com ui-sans-serif, system-ui)
+**Mono Font:** Geist Mono Variable (com ui-monospace)
+
+**Character:** Uma família técnica e neutra, que some atrás do conteúdo. A mono marca o que vem da máquina: nomes de sessão, previews de saída, caminhos, o terminal.
+
+### Hierarchy
+- **Title** (600, 1rem, 1.4): título da área principal e nome da sessão em foco.
+- **Body** (400, 0.875rem, 1.45): textos de interface, mensagens, descrições.
+- **Label** (500, 0.75rem, 1.3): metadados, tempos relativos, rótulos de status, títulos de grupo na lateral.
+- **Mono** (400, 0.8125rem, 1.4): previews de saída, nomes de sessão e sandbox, caminhos; o terminal usa a mesma família.
+
+### Named Rules
+**The Machine Voice Rule.** Texto produzido por máquina (saída, ids, caminhos) é sempre mono; texto escrito para pessoas é sempre sans.
+
+## 4. Elevation
+
+Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma prateleira levemente mais escura que a área de trabalho, e o item selecionado escurece mais um passo. Sombras só aparecem em superfícies que flutuam sobre o conteúdo (popover, menu, painel lateral no tablet), e sempre suaves.
+
+### Named Rules
+**The Flat Desk Rule.** Nada repousa sobre cartões com sombra. Se um bloco precisa de sombra para se separar, falta contraste de tom.
+
+## 5. Components
+
+### Buttons
+- **Shape:** cantos levemente curvos (6,4px).
+- **Primary:** âmbar queimado com texto papel morno, 32px de altura. Uma ação principal por área.
+- **Ghost / Outline:** para ações secundárias no cabeçalho da sessão (anexar, reconectar, menu).
+- **Hover / Focus:** troca de tom em 150ms; foco visível com anel âmbar.
+
+### Session Row (lateral)
+- **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador âmbar quando há saída não vista.
+- **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.
+- **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel âmbar).
+
+### Overview Row (visão geral)
+- **Estrutura:** linha de cabeçalho (status, nome, sandbox, tempo) e até 3 linhas de preview em mono, Tinta Quieta.
+- **Separação:** divisores Fio de Cabelo, sem cartões.
+- **Interação:** clicar ou Enter abre a sessão em modo foco.
+
+### Terminal
+- Ocupa toda a área restante; fundo e texto vêm dos tokens `--terminal-*`, cursor âmbar.
+- Área de soltar arquivos aparece só durante o arraste, com borda tracejada âmbar e texto curto.
+
+### Navigation
+- Lateral de cerca de 256px no desktop; no tablet vira painel deslizante.
+- Rodapé da lateral mostra o estado do Relay com ícone + texto.
+
+## 6. Do's and Don'ts
+
+### Do:
+- **Do** manter linhas de lista em 32px e espaçamentos entre 4 e 16px; densidade é requisito.
+- **Do** usar âmbar apenas para seleção, foco, ação principal e "saída nova".
+- **Do** acompanhar todo status com ícone de forma distinta e texto.
+- **Do** usar mono para tudo que vem da máquina.
+- **Do** derivar toda cor dos tokens e validar contraste AA em claro e escuro.
+
+### Don't:
+- **Don't** parecer **template de dashboard SaaS**: nada de cards de métricas grandes, gradientes ou gráficos decorativos.
+- **Don't** parecer **painel corporativo pesado**: nada de cinza sem hierarquia ou menus enormes.
+- **Don't** cair no **neon hacker**: nada de verde sobre preto ou efeitos de "terminal de filme".
+- **Don't** parecer **brinquedo de IA**: nada de brilhos, ícones de estrela ou faísca, ou o roxo genérico de produto de IA.
+- **Don't** usar `#000` ou `#fff`; os neutros são sempre aquecidos.
+- **Don't** usar bordas laterais coloridas como destaque de item, cartões aninhados ou modais como primeira opção.
+- **Don't** animar mais do que mudanças de estado (150–250ms, ease-out).
