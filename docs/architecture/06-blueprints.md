@@ -13,23 +13,25 @@ Há dois tipos de blueprint, e nenhum usa linguagem própria:
 
 Campos do catálogo:
 
-```yaml
-orgContext: |            # instruções da empresa, entregues a todo agente
-  Responda em português.
-blueprints:
-  - id: linux-claude     # obrigatório e único
-    name: Linux + Claude Code
-    description: Debian com git, tmux e Claude Code.
-    image: registry.empresa/sandbox:1.0   # opcional; feita com um Dockerfile
-    sessionInit: claude  # obrigatório: o agente que as sessões abrem
-    memoryMb: 2048
-    context: |           # instruções só deste blueprint
-      O código fica em ~/workspace.
-    setup: |             # opcional: script bash rodado a cada início da sandbox
-      command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+```jsonc
+{
+  "name": "Linux + Claude Code",
+  "image": "registry.empresa/sandbox:1.0",   // opcional; sem ela, a imagem padrão
+  "hostRequirements": { "memory": "2gb" },
+  "postStartCommand": "command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh",
+  "customizations": {
+    "remote-agents": {
+      "description": "Debian com git, tmux e Claude Code.",
+      "agent": "claude",                      // obrigatório no catálogo
+      "instructions": ["O código fica em ~/workspace."]
+    }
+  }
+}
 ```
 
-O `setup` roda no workspace, sem root, antes de as sessões abrirem, por até 10 minutos. Ele repete a cada início porque só o workspace e o login do agente persistem; escreva-o para poder rodar de novo. Enquanto roda, a sandbox aparece como "conectando". A saída fica em `~/.remote-agents/setup.log` e, se falhar, a sandbox abre assim mesmo e o agente é avisado. Os downloads passam pelo proxy de saída: o domínio precisa estar liberado.
+As instruções da empresa, entregues a todo agente, ficam em `org-context.md`, na mesma pasta.
+
+O `postStartCommand` roda no workspace, sem root, antes de as sessões abrirem, por até 10 minutos. Ele repete a cada início porque só o workspace e o login do agente persistem; escreva-o para poder rodar de novo. Enquanto roda, a sandbox aparece como "conectando". A saída fica em `~/.remote-agents/setup.log` e, se falhar, a sandbox abre assim mesmo e o agente é avisado. Os downloads passam pelo proxy de saída: o domínio precisa estar liberado.
 
 Um blueprint salvo herda imagem, agente, memória, instruções e script do blueprint de origem.
 

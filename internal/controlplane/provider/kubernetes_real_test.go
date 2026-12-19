@@ -66,7 +66,7 @@ func TestKubernetesReal(t *testing.T) {
 			t.Fatal(err)
 		}
 		return Spec{
-			SandboxID: id, OwnerID: "u1", Image: "remote-agents/sandbox:dev", MemoryMB: 512,
+			SandboxID: id, OwnerID: "u1", Image: "remote-agents/sandbox:dev", HelperImage: "remote-agents/sandbox:dev", MemoryMB: 512,
 			Env: map[string]string{
 				"AGENTD_RELAY_URL": "wss://relay.ra-control.svc:8080", "AGENTD_RELAY_CA": string(relayCA), "AGENTD_TOKEN": token, "AGENTD_SANDBOX_ID": id,
 				"AGENTD_WORKDIR": "/home/dev/workspace", "AGENTD_CONTEXT": "contexto da empresa", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",

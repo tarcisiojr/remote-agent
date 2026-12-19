@@ -112,6 +112,50 @@ func TestSessaoSemAgenteERecusadaEAgenteQueSaiEncerraASessao(t *testing.T) {
 	})
 }
 
+func TestSessoesFeitasPorForaNaoAparecem(t *testing.T) {
+	tmux := realTmux(t)
+	ctx := context.Background()
+	raw := func(args ...string) {
+		t.Helper()
+		if _, err := tmux.run(ctx, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func() string {
+		list, err := tmux.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range list {
+			out = append(out, s.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, name := range []string{"dividida", "janela", "normal", "trocada"} {
+		if _, err := tmux.Create(ctx, name, "cat"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw("new-session", "-d", "-s", "shell", "sh")
+	if got := names(); got != "dividida janela normal trocada" {
+		t.Fatalf("sessão feita por fora: %q", got)
+	}
+	if _, err := tmux.Create(ctx, "shell", "cat"); !errors.Is(err, ErrSessionExists) {
+		t.Fatalf("nome ocupado por fora: %v", err)
+	}
+	if err := tmux.SendInput(ctx, "shell", "x"); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("digitar numa sessão de fora: %v", err)
+	}
+	// Trocar o agente por um shell dentro de uma sessão nossa também a esconde.
+	raw("respawn-pane", "-k", "-t", "=trocada:", "sh")
+	raw("split-window", "-t", "=dividida:", "sh")
+	raw("new-window", "-t", "=janela:", "sh")
+	if got := names(); got != "normal" {
+		t.Fatalf("sessões adulteradas: %q", got)
+	}
+}
+
 func TestTmuxPropagaErrosInesperados(t *testing.T) {
 	boom := errors.New("tmux quebrado")
 	tmux := &TmuxSessions{Socket: "x", InitCommand: "claude", Run: func(context.Context, ...string) ([]byte, error) { return nil, boom }}
@@ -122,14 +166,17 @@ func TestTmuxPropagaErrosInesperados(t *testing.T) {
 	if _, err := tmux.Create(ctx, "a", ""); !errors.Is(err, boom) {
 		t.Fatalf("Create: %v", err)
 	}
+	if err := tmux.SendInput(ctx, "a", "x"); !errors.Is(err, boom) {
+		t.Fatalf("SendInput: %v", err)
+	}
 	if err := tmux.Kill(ctx, "a"); !errors.Is(err, boom) {
 		t.Fatalf("Kill: %v", err)
 	}
 }
 
 func TestParseSessionList(t *testing.T) {
-	out := []byte("fix-auth\t1700000000\t1700000100\t1\nInvalido\t1\t2\t0\nlinha quebrada\ns2\tx\ty\tz\n")
-	got := parseSessionList(out)
+	out := []byte("fix-auth\t1700000000\t1700000100\t1\tp\nInvalido\t1\t2\t0\tp\nlinha quebrada\ns2\tx\ty\tz\tp\npor-fora\t1\t2\t0\tq\n")
+	got := parseSessionList(out, func(_, pane string) bool { return pane == "p" })
 	if len(got) != 2 {
 		t.Fatalf("esperava 2 sessões, veio %+v", got)
 	}

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -58,9 +60,17 @@ type TmuxSessions struct {
 	PreviewLines int
 	// Run substitui a execução do tmux (testes); nil usa o binário real.
 	Run Runner
+
+	mu sync.Mutex
+	// created guarda, por nome, o terminal de cada sessão aberta por Create.
+	created map[string]string
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{session_activity}\t#{session_attached}"
+// paneFormat identifica o terminal de uma sessão. O pid entra porque o tmux
+// pode trocar o programa de um terminal mantendo os ids.
+const paneFormat = "#{session_id},#{pane_id},#{pane_pid}"
+
+const listFormat = "#{session_name}\t#{session_created}\t#{session_activity}\t#{session_attached}\t" + paneFormat
 
 func (t *TmuxSessions) run(ctx context.Context, args ...string) ([]byte, error) {
 	full := append([]string{"-L", t.Socket}, args...)
@@ -77,7 +87,9 @@ func (t *TmuxSessions) run(ctx context.Context, args ...string) ([]byte, error) 
 	return out, nil
 }
 
-// List devolve as sessões com atividade e preview. Sem servidor tmux, não há sessões.
+// List devolve as sessões com atividade e preview. Sem servidor tmux, não há
+// sessões. Só entram as abertas por Create e que ainda mostram o agente: uma
+// sessão feita direto no tmux poderia dar um shell a quem a abrisse.
 func (t *TmuxSessions) List(ctx context.Context) ([]protocol.SessionInfo, error) {
 	out, err := t.run(ctx, "list-sessions", "-F", listFormat)
 	if err != nil {
@@ -86,7 +98,11 @@ func (t *TmuxSessions) List(ctx context.Context) ([]protocol.SessionInfo, error)
 		}
 		return nil, err
 	}
-	sessions := parseSessionList(out)
+	sessions := parseSessionList(out, func(name, pane string) bool {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return pane != "" && t.created[name] == pane
+	})
 	for i := range sessions {
 		sessions[i].Preview = t.preview(ctx, sessions[i].Name)
 	}
@@ -135,29 +151,43 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 			return "", fmt.Errorf("%w: %s", ErrSessionExists, name)
 		}
 	}
-	args := []string{"new-session", "-d", "-s", name, "-x", "200", "-y", "50"}
+	args := []string{"new-session", "-d", "-P", "-F", paneFormat, "-s", name, "-x", "200", "-y", "50"}
 	if t.Dir != "" {
 		args = append(args, "-c", t.Dir)
 	}
 	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
 	// linha; quando o agente termina, a janela e a sessão fecham.
 	args = append(args, withTools(program, t.MCPConfig))
-	if _, err := t.run(ctx, args...); err != nil {
+	pane, err := t.run(ctx, args...)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate session") { // feita por fora: não aparece na lista
+			err = fmt.Errorf("%w: %s", ErrSessionExists, name)
+		}
 		return "", err
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.created == nil {
+		t.created = map[string]string{}
+	}
+	t.created[name] = strings.TrimSpace(string(pane))
 	return name, nil
 }
 
 // SendInput digita o texto literal (sem interpretar nomes de teclas) e tecla Enter.
 func (t *TmuxSessions) SendInput(ctx context.Context, name, text string) error {
-	target := "=" + name + ":"
-	if _, err := t.run(ctx, "send-keys", "-t", target, "-l", text); err != nil {
-		if strings.Contains(err.Error(), "can't find") {
-			return fmt.Errorf("%w: %s", ErrSessionNotFound, name)
-		}
+	sessions, err := t.List(ctx)
+	if err != nil {
 		return err
 	}
-	_, err := t.run(ctx, "send-keys", "-t", target, "Enter")
+	if !slices.ContainsFunc(sessions, func(s protocol.SessionInfo) bool { return s.Name == name }) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+	}
+	target := "=" + name + ":"
+	if _, err := t.run(ctx, "send-keys", "-t", target, "-l", text); err != nil {
+		return err
+	}
+	_, err = t.run(ctx, "send-keys", "-t", target, "Enter")
 	return err
 }
 
@@ -177,12 +207,13 @@ func (t *TmuxSessions) AttachCommand(name string) []string {
 	return []string{"tmux", "-L", t.Socket, "attach-session", "-t", "=" + name}
 }
 
-// parseSessionList interpreta a saída de list-sessions no formato listFormat.
-func parseSessionList(out []byte) []protocol.SessionInfo {
+// parseSessionList interpreta a saída de list-sessions no formato listFormat,
+// mantendo só as sessões aceitas por ours.
+func parseSessionList(out []byte, ours func(name, pane string) bool) []protocol.SessionInfo {
 	sessions := []protocol.SessionInfo{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) != 4 || !protocol.ValidID(fields[0]) {
+		if len(fields) != 5 || !protocol.ValidID(fields[0]) || !ours(fields[0], fields[4]) {
 			continue
 		}
 		attached, _ := strconv.Atoi(fields[3])

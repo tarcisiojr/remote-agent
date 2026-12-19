@@ -103,7 +103,7 @@ func setup(t *testing.T) (*Docker, *fakeDocker) {
 
 func spec() Spec {
 	return Spec{
-		SandboxID: "sbx-abc", OwnerID: "u1", Image: "img:dev", MemoryMB: 1024, Network: "net",
+		SandboxID: "sbx-abc", OwnerID: "u1", Image: "img:dev", HelperImage: "img:dev", MemoryMB: 1024, Network: "net",
 		Env:             map[string]string{"B": "2", "A": "1"},
 		WorkspaceVolume: "ra-ws-sbx-abc", WorkspaceMount: "/home/dev/workspace",
 		HomeVolume: "ra-home-u1", HomeMount: "/home/dev/.agent-home",

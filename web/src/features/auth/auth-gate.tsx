@@ -52,7 +52,11 @@ function LoginScreen() {
             Seus agentes de código rodando em ambientes da empresa. Entre com a conta corporativa para continuar.
           </p>
         </div>
-        <Button render={<a href={`${API_BASE}/auth/login`} />} className="self-start pointer-coarse:h-11">
+        <Button
+          nativeButton={false}
+          render={<a href={`${API_BASE}/auth/login`} />}
+          className="self-start pointer-coarse:h-11"
+        >
           <LogInIcon data-icon="inline-start" />
           Entrar com SSO
         </Button>
