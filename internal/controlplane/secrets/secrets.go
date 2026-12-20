@@ -276,8 +276,7 @@ func (s *Store) GitHub(ctx context.Context, userID string) (cp.GitCredential, bo
 	return cred, ok, err
 }
 
-// GitLabUsername devolve o usuário do GitLab registrado (sem o token).
-func (s *Store) GitLabUsername(ctx context.Context, userID string) (string, string, bool, error) {
-	cred, username, ok, err := s.Credential(ctx, GitLab, userID)
-	return cred.BaseURL, username, ok, err
+// Account devolve a credencial e o nome de usuário da pessoa num SCM.
+func (s *Store) Account(ctx context.Context, provider, userID string) (cp.GitCredential, string, bool, error) {
+	return s.Credential(ctx, Provider(provider), userID)
 }

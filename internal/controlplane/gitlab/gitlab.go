@@ -86,6 +86,20 @@ func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project st
 	return CreatedMR{IID: out.IID, WebURL: out.WebURL}, nil
 }
 
+// MergeRequestBranch devolve o branch de origem do MR, ou vazio se ele vem de um fork.
+func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error) {
+	var mr struct {
+		SourceBranch    string `json:"source_branch"`
+		SourceProjectID int    `json:"source_project_id"`
+		TargetProjectID int    `json:"target_project_id"`
+	}
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
+	if err := c.do(ctx, base, token, http.MethodGet, path, nil, &mr); err != nil || mr.SourceProjectID != mr.TargetProjectID {
+		return "", err
+	}
+	return mr.SourceBranch, nil
+}
+
 // CommentMergeRequest publica um comentário no MR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error {
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", url.PathEscape(project), iid)

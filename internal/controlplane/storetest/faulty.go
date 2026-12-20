@@ -173,3 +173,7 @@ func (f *Faulty) CreateTask(ctx context.Context, t cp.Task) error {
 func (f *Faulty) ListTasks(ctx context.Context, owner string) ([]cp.Task, error) {
 	return query(f, "ListTasks", func() ([]cp.Task, error) { return f.Store.ListTasks(ctx, owner) })
 }
+
+func (f *Faulty) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {
+	return query(f, "FindTaskByBranch", func() (cp.Task, error) { return f.Store.FindTaskByBranch(ctx, triggerID, branch) })
+}

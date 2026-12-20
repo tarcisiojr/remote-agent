@@ -132,3 +132,26 @@ func TestParseWebhook(t *testing.T) {
 		t.Fatal("JSON inválido deveria falhar")
 	}
 }
+
+func TestBranchDoMR(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/api/v4/projects/g%2Fp/merge_requests/1":
+			_, _ = w.Write([]byte(`{"source_branch":"agent/issue-1","source_project_id":5,"target_project_id":5}`))
+		case "/api/v4/projects/g%2Fp/merge_requests/2":
+			_, _ = w.Write([]byte(`{"source_branch":"agent/issue-1","source_project_id":6,"target_project_id":5}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+	c := NewWithHTTP(ts.Client())
+	for iid, want := range map[int]string{1: "agent/issue-1", 2: ""} {
+		if got, err := c.MergeRequestBranch(context.Background(), ts.URL, "bom", "g/p", iid); err != nil || got != want {
+			t.Errorf("MR %d: %q %v", iid, got, err)
+		}
+	}
+	if _, err := c.MergeRequestBranch(context.Background(), ts.URL, "bom", "g/p", 3); err == nil {
+		t.Error("MR inexistente deveria falhar")
+	}
+}

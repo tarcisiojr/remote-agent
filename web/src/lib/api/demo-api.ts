@@ -448,13 +448,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async createTrigger(req) {
       counter += 1
+      const provider = repoProvider(req.repoUrl)
       const trigger: Trigger = {
         id: `trg-demo${counter}`,
+        provider,
         repoUrl: req.repoUrl,
         label: req.label || "agent",
         blueprint: req.blueprint,
         permissionMode: req.permissionMode || "bypassPermissions",
-        webhookUrl: `https://agents.empresa/api/hooks/gitlab/trg-demo${counter}`,
+        webhookUrl: `https://agents.empresa/api/hooks/${provider}/trg-demo${counter}`,
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)

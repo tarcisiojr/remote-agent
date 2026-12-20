@@ -27,7 +27,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 
 func testAutomation(t *testing.T, s cp.Store) {
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|9", Email: "e@x.com", Name: "Eva", Role: cp.RoleDev})
-	tr := cp.Trigger{ID: "trg-1", OwnerID: ana.ID, RepoURL: "https://gitlab.com/a/b", Label: "agent", Blueprint: "linux", PermissionMode: "bypassPermissions", SecretHash: "h"}
+	tr := cp.Trigger{ID: "trg-1", Provider: cp.ProviderGitHub, OwnerID: ana.ID, RepoURL: "https://gitlab.com/a/b", Label: "agent", Blueprint: "linux", PermissionMode: "bypassPermissions", SecretHash: "h"}
 	if err := s.CreateTrigger(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 		t.Fatalf("gatilho repetido: %v", err)
 	}
 	got, err := s.GetTrigger(ctx, "trg-1")
-	if err != nil || got.SecretHash != "h" || got.Label != "agent" {
+	if err != nil || got.SecretHash != "h" || got.Provider != cp.ProviderGitHub || got.Label != "agent" {
 		t.Fatalf("GetTrigger: %+v %v", got, err)
 	}
 	if list, _ := s.ListTriggers(ctx, ana.ID); len(list) != 1 {
@@ -59,14 +59,14 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err := s.UpdateTask(ctx, "nao-existe", "", "", cp.TaskFailed, ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("update inexistente: %v", err)
 	}
-	byBranch, err := s.FindTaskByBranch(ctx, "a/b", "agent/issue-7")
+	byBranch, err := s.FindTaskByBranch(ctx, "trg-1", "agent/issue-7")
 	if err != nil || byBranch.SandboxID != "sbx-9" || byBranch.Session != "issue-7" || byBranch.State != cp.TaskFailed {
 		t.Fatalf("FindTaskByBranch: %+v %v", byBranch, err)
 	}
-	if _, err := s.FindTaskByIssue(ctx, "a/b", 7); err != nil {
+	if _, err := s.FindTaskByIssue(ctx, "trg-1", 7); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.FindTaskByIssue(ctx, "a/b", 8); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := s.FindTaskByIssue(ctx, "trg-1", 8); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("issue sem tarefa: %v", err)
 	}
 	if list, _ := s.ListTasks(ctx, ana.ID); len(list) != 1 {

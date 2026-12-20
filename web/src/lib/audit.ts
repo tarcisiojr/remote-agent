@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   "integration.gitlab.disconnect": "desconectou o GitLab",
   "integration.github.connect": "conectou o GitHub",
   "integration.github.disconnect": "desconectou o GitHub",
+  "git.push": "teve um push feito a partir de",
   "merge_request.create": "abriu MR a partir de",
   "pull_request.create": "abriu PR a partir de",
   "trigger.create": "criou o gatilho",

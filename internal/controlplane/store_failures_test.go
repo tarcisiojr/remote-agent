@@ -18,7 +18,7 @@ func setupFaulty(t *testing.T, secrets cp.UserSecrets) (autoEnv, *storetest.Faul
 	db := storetest.NewFaulty(a.store)
 	// MaxPerUser zerado usa o padrão.
 	a.svc = cp.NewService(cp.Config{AgentKey: key}, db, a.prov, liveAll{store: a.store}, secrets, builtin, quietLog())
-	a.auto = cp.NewAutomation(a.svc, db, a.sessions, fakeAccounts{username: "ana"}, a.commenter, quietLog())
+	a.auto = cp.NewAutomation(a.svc, db, a.sessions, fakeAccounts{username: "ana"}, clients(a.commenter), quietLog())
 	a.auto.PollInterval, a.auto.ReadyTimeout = time.Millisecond, 50*time.Millisecond
 	return a, db
 }
@@ -41,7 +41,7 @@ func TestFalhaDoBancoChegaAQuemPediu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr, _ := newTrigger(t, a)
-	issue := cp.IssueInput{Project: "g/p", IID: 1}
+	issue := cp.IssueInput{Project: "g/p", IID: 1, Author: "ana"}
 	save := func() error {
 		_, err := a.svc.SaveBlueprint(ctx, a.ana, sb.ID, cp.SaveBlueprintRequest{Name: "Outra"})
 		return err
@@ -181,12 +181,12 @@ func TestTarefaRegistraPorQueFalhou(t *testing.T) {
 		a, db := setupFaulty(t, nil)
 		tr, _ := newTrigger(t, a)
 		c.prepare(a, db)
-		if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "g/p", IID: 1}); err != nil {
+		if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "g/p", IID: 1, Author: "ana"}); err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
 		a.auto.Wait()
 		a.svc.Wait()
-		task, _ := a.store.FindTaskByIssue(ctx, "g/p", 1)
+		task, _ := a.store.FindTaskByIssue(ctx, tr.ID, 1)
 		if task.State != cp.TaskFailed || !strings.Contains(task.Detail, c.want) {
 			t.Errorf("%s: %+v", what, task)
 		}
@@ -199,7 +199,7 @@ func TestInstrucaoQueNaoPodeSerEntregue(t *testing.T) {
 	tr := startedTask(t, a)
 	note := cp.NoteInput{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "/agent continue"}
 	a.sessions.inputErr = errors.New("sessão encerrada")
-	for _, method := range []string{"GetUser", "GetSandbox"} {
+	for _, method := range []string{"FindTaskByBranch", "GetUser", "GetSandbox"} {
 		db.Fail(method)
 		if err := a.auto.HandleNote(ctx, tr, note); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("%s: %v", method, err)

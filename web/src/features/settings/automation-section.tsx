@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type Task, type Trigger } from "@/lib/api"
+import { repoProvider, SCM, type ScmProvider } from "@/lib/scm"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -59,34 +60,42 @@ async function copy(text: string, what: string) {
  */
 export function AutomationSection({
   onOpenSession,
-  onOpenGitLab,
+  onOpenScm,
 }: {
   onOpenSession: (sandboxId: string, session: string) => void
-  onOpenGitLab: () => void
+  onOpenScm: (provider: ScmProvider) => void
 }) {
-  const gitlab = useQuery({
-    queryKey: ["gitlab"],
-    queryFn: () => api.getGitLab(),
-  })
+  const accounts = useScmAccounts()
   return (
     <SettingsSection
       title="Automação"
       description={
         <>
-          Uma issue com a label do gatilho abre uma sandbox, e o agente trabalha até abrir um MR em rascunho. Comente{" "}
-          <code className="font-mono">/agent</code> e a instrução no MR para ele continuar.
+          Uma issue com a label do gatilho abre uma sandbox, e o agente trabalha até abrir um MR ou PR em rascunho.
+          Comente <code className="font-mono">/agent</code> e a instrução nele para o trabalho continuar. Só a sua conta
+          aciona os seus gatilhos.
         </>
       }
     >
-      {gitlab.data?.configured === false && (
+      {accounts.gitlab === false && accounts.github === false && (
         <Alert>
           <UnplugIcon />
-          <AlertTitle>Conecte o GitLab primeiro</AlertTitle>
+          <AlertTitle>Conecte o GitLab ou o GitHub primeiro</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2 [&_p]:mb-0">
-            <p>Sem a sua conta, o agente não consegue enviar o branch nem abrir o MR.</p>
-            <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onOpenGitLab}>
-              Ir para GitLab
-            </Button>
+            <p>Sem a sua conta, o agente não consegue enviar o branch nem abrir o MR ou PR.</p>
+            <div className="flex flex-wrap gap-2">
+              {(["gitlab", "github"] as const).map((provider) => (
+                <Button
+                  key={provider}
+                  variant="outline"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  onClick={() => onOpenScm(provider)}
+                >
+                  Conectar {SCM[provider].name}
+                </Button>
+              ))}
+            </div>
           </AlertDescription>
         </Alert>
       )}
@@ -94,6 +103,13 @@ export function AutomationSection({
       <TaskList onOpenSession={onOpenSession} />
     </SettingsSection>
   )
+}
+
+/** Contas conectadas; undefined enquanto não se sabe. */
+function useScmAccounts(): Record<ScmProvider, boolean | undefined> & { githubURL?: string } {
+  const gitlab = useQuery({ queryKey: ["gitlab"], queryFn: () => api.getGitLab() })
+  const github = useQuery({ queryKey: ["github"], queryFn: () => api.getGitHub() })
+  return { gitlab: gitlab.data?.configured, github: github.data?.configured, githubURL: github.data?.baseUrl }
 }
 
 /** Lista de gatilhos; o formulário só aparece quando alguém vai criar um. */
@@ -139,6 +155,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const [label, setLabel] = useState("agent")
   const [mode, setMode] = useState<string | null>("bypassPermissions")
   const [blueprint, setBlueprint] = useState<string | null>(null)
+  const accounts = useScmAccounts()
+  const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
@@ -181,13 +199,18 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
             id="trigger-repo"
             autoFocus
             className="font-mono"
-            placeholder="https://gitlab.com/grupo/projeto.git"
+            placeholder="https://github.com/grupo/projeto"
             value={repoUrl}
             onChange={(e) => setRepoUrl(e.target.value)}
             onBlur={() => setRepoTouched(true)}
             aria-invalid={shownRepoError ? true : undefined}
           />
           {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
+          {repoUrl && !repoError && accounts[provider] === false && (
+            <FieldDescription>
+              Sua conta do {SCM[provider].name} ainda não está conectada. O gatilho só funciona depois disso.
+            </FieldDescription>
+          )}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
@@ -230,10 +253,15 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           </Field>
         </div>
         <FieldDescription>
-          A sandbox é isolada e só acessa os domínios liberados; o agente nunca faz merge: o MR sempre espera revisão.
+          A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão.
         </FieldDescription>
         <div className="flex gap-2">
-          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!repoUrl || !!repoError || !chosen || create.isPending}>
+          <Button
+            type="submit"
+            size="sm"
+            className="pointer-coarse:h-11"
+            disabled={!repoUrl || !!repoError || !chosen || create.isPending}
+          >
             Criar gatilho
           </Button>
           <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onCancel}>
@@ -246,17 +274,29 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 }
 
 function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: () => void }) {
+  const github = trigger.provider === "github"
+  const secretLabel = github ? "Secret" : "Token secreto"
   return (
     <Alert className="max-w-xl">
       <WebhookIcon />
-      <AlertTitle>Configure o webhook no GitLab</AlertTitle>
+      <AlertTitle>Configure o webhook no {SCM[trigger.provider].name}</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-3">
-        <p>
-          No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
-          <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>. O token aparece só agora.
-        </p>
+        {github ? (
+          <p>
+            No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret e escolha o content type{" "}
+            <strong className="font-medium">application/json</strong>. Em eventos individuais, marque{" "}
+            <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong> e{" "}
+            <strong className="font-medium">Pull request review comments</strong>. O secret aparece só agora.
+          </p>
+        ) : (
+          <p>
+            No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
+            <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>. O
+            token aparece só agora.
+          </p>
+        )}
         <CopyRow label="URL" value={trigger.webhookUrl} />
-        <CopyRow label="Token secreto" value={trigger.secret ?? ""} />
+        <CopyRow label={secretLabel} value={trigger.secret ?? ""} />
         <Button size="sm" variant="outline" className="self-start pointer-coarse:h-11" onClick={onDone}>
           Já configurei
         </Button>
@@ -336,7 +376,12 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               {PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.short ?? t.permissionMode}
             </TableCell>
             <TableCell>
-              <Button variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={() => void copy(t.webhookUrl, "URL do webhook")}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => void copy(t.webhookUrl, "URL do webhook")}
+              >
                 <CopyIcon data-icon="inline-start" />
                 Copiar URL
               </Button>
@@ -391,7 +436,12 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
             {list.data.map((t) => (
               <TableRow key={t.id}>
                 <TableCell className="w-full max-w-0">
-                  <a href={t.issueUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate hover:underline">
+                  <a
+                    href={t.issueUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1 truncate hover:underline"
+                  >
                     <span className="font-mono text-xs text-muted-foreground">
                       {t.project}#{t.issueIid}
                     </span>
@@ -404,7 +454,9 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
                   <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>
                 </TableCell>
                 <TableCell className="hidden font-mono text-xs xl:table-cell">{t.branch}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{formatRelative(new Date(t.updatedAt), now)}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {formatRelative(new Date(t.updatedAt), now)}
+                </TableCell>
                 <TableCell>
                   {t.session && t.state === "running" && (
                     <Button

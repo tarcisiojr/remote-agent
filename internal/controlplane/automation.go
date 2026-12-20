@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"remote-agents/internal/controlplane/scm"
 )
 
 // SessionCommands cria sessões e digita nelas (implementado pelo cliente do Relay).
@@ -21,15 +24,16 @@ type SessionCommands interface {
 	SendInput(ctx context.Context, sandboxID, session, text string) error
 }
 
-// MRCommenter responde nos merge requests, com o token do dono do gatilho.
-type MRCommenter interface {
+// MRClient fala com os merge requests de um servidor, com o token do dono do gatilho.
+type MRClient interface {
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
+	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
+	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
 }
 
-// GitLabAccounts traz a credencial e o usuário do GitLab de cada pessoa.
-type GitLabAccounts interface {
-	GitLab(ctx context.Context, userID string) (GitCredential, bool, error)
-	GitLabUsername(ctx context.Context, userID string) (baseURL, username string, ok bool, err error)
+// GitAccounts traz a credencial e o usuário de cada pessoa num servidor.
+type GitAccounts interface {
+	Account(ctx context.Context, provider, userID string) (cred GitCredential, username string, ok bool, err error)
 }
 
 // Modos de permissão aceitos para tarefas autônomas.
@@ -40,12 +44,12 @@ const AgentCommandPrefix = "/agent"
 
 // Automation executa tarefas autônomas disparadas por eventos externos.
 type Automation struct {
-	svc       *Service
-	store     Store
-	sessions  SessionCommands
-	accounts  GitLabAccounts
-	commenter MRCommenter
-	log       *slog.Logger
+	svc      *Service
+	store    Store
+	sessions SessionCommands
+	accounts GitAccounts
+	clients  map[string]MRClient // por servidor (ProviderGitLab, ProviderGitHub)
+	log      *slog.Logger
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
@@ -53,9 +57,9 @@ type Automation struct {
 }
 
 // NewAutomation cria o executor de tarefas.
-func NewAutomation(svc *Service, store Store, sessions SessionCommands, accounts GitLabAccounts, commenter MRCommenter, log *slog.Logger) *Automation {
+func NewAutomation(svc *Service, store Store, sessions SessionCommands, accounts GitAccounts, clients map[string]MRClient, log *slog.Logger) *Automation {
 	return &Automation{
-		svc: svc, store: store, sessions: sessions, accounts: accounts, commenter: commenter, log: log,
+		svc: svc, store: store, sessions: sessions, accounts: accounts, clients: clients, log: log,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second,
 	}
 }
@@ -86,6 +90,27 @@ func hashSecret(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// hookSecret deriva o segredo do webhook da chave do servidor. Conferir a
+// assinatura do GitHub exige o segredo, e assim ele não fica no banco.
+func (a *Automation) hookSecret(triggerID string) string {
+	mac := hmac.New(sha256.New, a.svc.cfg.AgentKey)
+	mac.Write([]byte("webhook:" + triggerID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// providerOf diz de qual servidor é o repositório. Um GitHub Enterprise só é
+// reconhecido pela conta conectada; na dúvida, vale GitLab.
+func (a *Automation) providerOf(ctx context.Context, userID, repoURL string) (string, error) {
+	cred, _, ok, err := a.accounts.Account(ctx, ProviderGitHub, userID)
+	if err != nil {
+		return "", fmt.Errorf("lendo a conta do GitHub: %w", err)
+	}
+	if scm.SameHost(repoURL, "https://github.com") || ok && scm.SameHost(repoURL, cred.BaseURL) {
+		return ProviderGitHub, nil
+	}
+	return ProviderGitLab, nil
+}
+
 // CreateTrigger registra o gatilho e devolve o segredo do webhook (mostrado uma vez só).
 func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTriggerRequest) (Trigger, string, error) {
 	if req.Label == "" {
@@ -103,13 +128,18 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if _, err := a.svc.blueprint(ctx, req.Blueprint); err != nil {
 		return Trigger{}, "", err
 	}
-	id, err1 := randomHex(8)
-	secret, err2 := randomHex(24)
-	if err := errors.Join(err1, err2); err != nil {
+	provider, err := a.providerOf(ctx, user.ID, req.RepoURL)
+	if err != nil {
 		return Trigger{}, "", err
 	}
+	id, err := randomHex(8)
+	if err != nil {
+		return Trigger{}, "", err
+	}
+	id = "trg-" + id
+	secret := a.hookSecret(id)
 	t := Trigger{
-		ID: "trg-" + id, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
+		ID: id, Provider: provider, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
 		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret),
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
@@ -142,10 +172,40 @@ func (a *Automation) VerifyHook(ctx context.Context, triggerID, secret string) (
 	if err != nil {
 		return Trigger{}, ErrNotFound
 	}
-	if subtle.ConstantTimeCompare([]byte(hashSecret(secret)), []byte(t.SecretHash)) != 1 {
+	if t.Provider != ProviderGitLab || subtle.ConstantTimeCompare([]byte(hashSecret(secret)), []byte(t.SecretHash)) != 1 {
 		return Trigger{}, ErrForbidden
 	}
 	return t, nil
+}
+
+// VerifySignature confere a assinatura do GitHub (X-Hub-Signature-256) sobre o corpo.
+func (a *Automation) VerifySignature(ctx context.Context, triggerID string, body []byte, signature string) (Trigger, error) {
+	t, err := a.store.GetTrigger(ctx, triggerID)
+	if err != nil || t.Provider != ProviderGitHub {
+		return Trigger{}, ErrNotFound
+	}
+	got, err := hex.DecodeString(strings.TrimPrefix(signature, "sha256="))
+	mac := hmac.New(sha256.New, []byte(a.hookSecret(t.ID)))
+	mac.Write(body)
+	if err != nil || !hmac.Equal(got, mac.Sum(nil)) {
+		return Trigger{}, ErrForbidden
+	}
+	return t, nil
+}
+
+// ownerAccount devolve a conta do dono do gatilho se author for ele. Só o dono
+// comanda o agente, que age com a conta dele: num repositório público, qualquer
+// pessoa abre uma issue já com label, por um modelo.
+func (a *Automation) ownerAccount(ctx context.Context, t Trigger, author string) (GitCredential, error) {
+	cred, username, ok, err := a.accounts.Account(ctx, t.Provider, t.OwnerID)
+	if err != nil {
+		return GitCredential{}, err
+	}
+	if !ok || username == "" || !strings.EqualFold(username, author) {
+		a.log.Warn("evento de autor não autorizado ignorado", "autor", author, "gatilho", t.ID)
+		return GitCredential{}, ErrForbidden
+	}
+	return cred, nil
 }
 
 // IssueInput é o que a automação precisa de uma issue.
@@ -155,6 +215,7 @@ type IssueInput struct {
 	Title       string
 	Description string
 	URL         string
+	Author      string // quem abriu a issue ou pôs a label
 }
 
 // TaskBranch é o branch de trabalho de uma issue.
@@ -164,7 +225,10 @@ func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
 // sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
 // Uma mesma issue só dispara uma vez.
 func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInput) (Task, error) {
-	if _, err := a.store.FindTaskByIssue(ctx, in.Project, in.IID); err == nil {
+	if _, err := a.ownerAccount(ctx, t, in.Author); err != nil {
+		return Task{}, err
+	}
+	if _, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
 		return Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", ErrConflict, in.IID)
 	}
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
@@ -245,9 +309,10 @@ func (a *Automation) waitReady(ctx context.Context, sandboxID string) error {
 type NoteInput struct {
 	Project      string
 	MRIID        int
-	SourceBranch string
+	SourceBranch string // vazio se o evento não traz; aí é consultado
 	Author       string
 	Body         string
+	Location     string // arquivo e linha comentados, se houver
 }
 
 // AgentInstruction extrai o texto depois de "/agent"; ok=false se não for para o agente.
@@ -262,23 +327,31 @@ func AgentInstruction(body string) (string, bool) {
 }
 
 // HandleNote entrega ao agente uma instrução comentada no MR da tarefa.
-// Só o dono do gatilho (pelo usuário do GitLab) pode comandar o agente.
+// Só o dono do gatilho pode comandar o agente.
 func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
 	text, ok := AgentInstruction(in.Body)
 	if !ok {
 		return nil
 	}
-	task, err := a.store.FindTaskByBranch(ctx, in.Project, in.SourceBranch)
-	if err != nil || task.TriggerID != t.ID {
-		return nil // MR que não é de uma tarefa deste gatilho: ignora
-	}
-	base, username, ok, err := a.accounts.GitLabUsername(ctx, t.OwnerID)
+	cred, err := a.ownerAccount(ctx, t, in.Author)
 	if err != nil {
 		return err
 	}
-	if !ok || !strings.EqualFold(username, in.Author) {
-		a.log.Warn("comando de agente de autor não autorizado ignorado", "autor", in.Author, "tarefa", task.ID)
-		return ErrForbidden
+	client := a.clients[t.Provider]
+	if in.SourceBranch == "" {
+		if in.SourceBranch, err = client.MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
+			return fmt.Errorf("lendo o branch do MR: %w", err)
+		}
+	}
+	task, err := a.store.FindTaskByBranch(ctx, t.ID, in.SourceBranch)
+	if errors.Is(err, ErrNotFound) {
+		return nil // MR que não é de uma tarefa deste gatilho: ignora
+	}
+	if err != nil {
+		return err
+	}
+	if in.Location != "" {
+		text += " (sobre " + in.Location + ")"
 	}
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
 	if err != nil {
@@ -288,11 +361,9 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 		return err
 	}
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, text)
-	if cred, ok, _ := a.accounts.GitLab(ctx, t.OwnerID); ok {
-		reply := "Instrução recebida. O agente vai continuar a partir dela; acompanhe ao vivo no Remote Agents (sessão `" + task.Session + "`)."
-		if err := a.commenter.CommentMergeRequest(ctx, base, cred.Token, in.Project, in.MRIID, reply); err != nil {
-			a.log.Warn("não foi possível responder no MR", "erro", err)
-		}
+	reply := "Instrução recebida. O agente vai continuar a partir dela; acompanhe ao vivo no Remote Agents (sessão `" + task.Session + "`)."
+	if err := client.CommentMergeRequest(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID, reply); err != nil {
+		a.log.Warn("não foi possível responder no MR", "erro", err)
 	}
 	return nil
 }

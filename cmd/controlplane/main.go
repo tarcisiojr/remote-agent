@@ -116,8 +116,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	gl := gitlab.New()
-	automation := cp.NewAutomation(svc, store, relay, userSecrets, gl, log)
+	gl, gh := gitlab.New(), github.New()
+	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
@@ -126,7 +126,7 @@ func run(log *slog.Logger) error {
 		&api.Integrations{
 			Secrets: userSecrets,
 			GitLab:  gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com"),
-			GitHub: github.New(), DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
+			GitHub: gh, DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
 		},
 		api.Themes{},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},

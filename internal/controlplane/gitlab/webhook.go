@@ -17,6 +17,7 @@ type IssueEvent struct {
 	Labels      []string
 	// AddedLabels são as labels incluídas nesta alteração (só em "update").
 	AddedLabels []string
+	Author      string // quem fez a alteração
 }
 
 // HasLabel informa se a issue tem a label (sem diferenciar maiúsculas).
@@ -105,7 +106,7 @@ func ParseWebhook(body []byte) (any, error) {
 		a := p.ObjectAttributes
 		return &IssueEvent{
 			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description,
-			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added,
+			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username,
 		}, nil
 	case "note":
 		if p.ObjectAttributes.NoteableType != "MergeRequest" {

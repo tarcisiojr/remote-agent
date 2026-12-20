@@ -39,7 +39,7 @@ const CONNECTIONS: Record<ScmProvider, Connection> = {
   },
   github: {
     description:
-      "Usado para clonar repositórios nas suas sandboxes, enviar branches e abrir pull requests. O token fica no cofre e não é mostrado de novo.",
+      "Usado para clonar repositórios nas suas sandboxes, enviar branches, abrir pull requests e responder comentários. O token fica no cofre e não é mostrado de novo.",
     tokenPlaceholder: "github_pat_…",
     tokenHelp: (
       <>

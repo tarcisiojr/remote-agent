@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/scm"
 )
 
 // maxWebhookBody limita o corpo dos webhooks recebidos.
@@ -28,10 +30,12 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
 	// Chamado pelo GitLab: autenticado pelo segredo do gatilho, não por sessão.
 	mux.HandleFunc("POST /api/hooks/gitlab/{id}", a.gitlabHook(s))
+	// Chamado pelo GitHub: autenticado pela assinatura do corpo.
+	mux.HandleFunc("POST /api/hooks/github/{id}", a.githubHook(s))
 }
 
-func (a *AutomationRoutes) hookURL(id string) string {
-	return strings.TrimRight(a.HookBaseURL, "/") + "/api/hooks/gitlab/" + id
+func (a *AutomationRoutes) hookURL(t cp.Trigger) string {
+	return strings.TrimRight(a.HookBaseURL, "/") + "/api/hooks/" + t.Provider + "/" + t.ID
 }
 
 type triggerView struct {
@@ -49,7 +53,7 @@ func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) 
 	}
 	items := make([]triggerView, 0, len(list))
 	for _, t := range list {
-		items = append(items, triggerView{Trigger: t, WebhookURL: a.hookURL(t.ID)})
+		items = append(items, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -64,7 +68,7 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, triggerView{Trigger: t, WebhookURL: a.hookURL(t.ID), Secret: secret})
+	writeJSON(w, http.StatusCreated, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
 }
 
 func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request) {
@@ -94,9 +98,8 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "segredo do webhook inválido")
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
-		if err != nil {
-			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "corpo do webhook grande demais")
+		body, ok := readHook(w, r)
+		if !ok {
 			return
 		}
 		event, err := gitlab.ParseWebhook(body)
@@ -106,41 +109,107 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 		}
 		switch ev := event.(type) {
 		case *gitlab.IssueEvent:
-			a.onIssue(w, r, s, t, ev)
+			if !ev.HasLabel(t.Label) || (ev.Action != "open" && ev.Action != "reopen" && !ev.LabelJustAdded(t.Label)) {
+				ignoreHook(w)
+				return
+			}
+			a.onIssue(w, r, s, t, cp.IssueInput{
+				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author,
+			})
 		case *gitlab.NoteEvent:
-			a.onNote(w, r, s, t, ev)
+			a.onNote(w, r, s, t, cp.NoteInput{
+				Project: ev.Project, MRIID: ev.MRIID, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
+			})
 		default:
-			writeJSON(w, http.StatusAccepted, map[string]string{"result": "ignorado"})
+			ignoreHook(w)
 		}
 	}
 }
 
-func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, ev *gitlab.IssueEvent) {
-	project, err := gitlab.ProjectPath(t.RepoURL, t.RepoURL)
-	wanted := ev.HasLabel(t.Label) && (ev.Action == "open" || ev.Action == "reopen" || ev.LabelJustAdded(t.Label))
-	if err != nil || !strings.EqualFold(project, ev.Project) || !wanted {
-		writeJSON(w, http.StatusAccepted, map[string]string{"result": "ignorado"})
-		return
+// githubHook recebe os eventos de issues e de comentários do GitHub.
+func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := readHook(w, r)
+		if !ok {
+			return
+		}
+		t, err := a.Automation.VerifySignature(r.Context(), r.PathValue("id"), body, r.Header.Get("X-Hub-Signature-256"))
+		if err != nil {
+			s.log.Warn("webhook recusado", "gatilho", r.PathValue("id"), "erro", err)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "assinatura do webhook inválida")
+			return
+		}
+		event, err := github.ParseWebhook(r.Header.Get("X-GitHub-Event"), body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error()+"; use o content type application/json")
+			return
+		}
+		switch ev := event.(type) {
+		case *github.IssueEvent:
+			if !strings.EqualFold(ev.Label, t.Label) {
+				ignoreHook(w)
+				return
+			}
+			a.onIssue(w, r, s, t, cp.IssueInput{
+				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender,
+			})
+		case *github.CommentEvent:
+			if ev.Fork {
+				ignoreHook(w)
+				return
+			}
+			a.onNote(w, r, s, t, cp.NoteInput{
+				Project: ev.Project, MRIID: ev.Number, SourceBranch: ev.Branch, Author: ev.Author, Body: ev.Body, Location: ev.Location,
+			})
+		default:
+			ignoreHook(w)
+		}
 	}
-	task, err := a.Automation.StartIssueTask(r.Context(), t, cp.IssueInput{
-		Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL,
-	})
-	if errors.Is(err, cp.ErrConflict) {
-		writeJSON(w, http.StatusAccepted, map[string]string{"result": "já em andamento"})
-		return
-	}
-	if err != nil {
-		s.log.Error("não foi possível iniciar a tarefa", "erro", err)
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"result": "tarefa iniciada", "task": task.ID})
 }
 
-func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, ev *gitlab.NoteEvent) {
-	err := a.Automation.HandleNote(r.Context(), t, cp.NoteInput{
-		Project: ev.Project, MRIID: ev.MRIID, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
-	})
+func readHook(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "corpo do webhook grande demais")
+	}
+	return body, err == nil
+}
+
+func ignoreHook(w http.ResponseWriter) {
+	writeJSON(w, http.StatusAccepted, map[string]string{"result": "ignorado"})
+}
+
+// sameProject confere se o evento é do repositório do gatilho.
+func sameProject(t cp.Trigger, project string) bool {
+	own, err := scm.ProjectPath(t.RepoURL, t.RepoURL)
+	return err == nil && strings.EqualFold(own, project)
+}
+
+func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.IssueInput) {
+	if !sameProject(t, in.Project) {
+		ignoreHook(w)
+		return
+	}
+	task, err := a.Automation.StartIssueTask(r.Context(), t, in)
+	switch {
+	case errors.Is(err, cp.ErrConflict):
+		writeJSON(w, http.StatusAccepted, map[string]string{"result": "já em andamento"})
+	case errors.Is(err, cp.ErrForbidden):
+		writeJSON(w, http.StatusAccepted, map[string]string{"result": "autor não autorizado"})
+	case err != nil:
+		s.log.Error("não foi possível iniciar a tarefa", "erro", err)
+		writeDomainError(w, err)
+	default:
+		writeJSON(w, http.StatusAccepted, map[string]string{"result": "tarefa iniciada", "task": task.ID})
+	}
+}
+
+func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.NoteInput) {
+	if !sameProject(t, in.Project) {
+		ignoreHook(w)
+		return
+	}
+	err := a.Automation.HandleNote(r.Context(), t, in)
 	switch {
 	case errors.Is(err, cp.ErrForbidden):
 		writeJSON(w, http.StatusAccepted, map[string]string{"result": "autor não autorizado"})

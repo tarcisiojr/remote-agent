@@ -85,7 +85,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
 	relay := &brokenSessions{}
-	auto := cp.NewAutomation(svc, db, relay, sec, gl, log)
+	auto := cp.NewAutomation(svc, db, relay, sec, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, log)
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
@@ -195,7 +195,7 @@ func TestWebhookComFalhas(t *testing.T) {
 	if status, _ := hook(t, url, tr.Secret, strings.Repeat("x", maxWebhookBody+1)); status != http.StatusRequestEntityTooLarge {
 		t.Errorf("corpo grande demais: %d", status)
 	}
-	issue := `{"object_kind":"issue","project":{"path_with_namespace":"grupo/api"},"labels":[{"title":"agent"}],
+	issue := `{"object_kind":"issue","user":{"username":"ana"},"project":{"path_with_namespace":"grupo/api"},"labels":[{"title":"agent"}],
 		"object_attributes":{"iid":7,"title":"x","action":"open"}}`
 	h.db.Fail("CreateTask")
 	if status, _ := hook(t, url, tr.Secret, issue); status != http.StatusInternalServerError {

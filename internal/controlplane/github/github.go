@@ -81,13 +81,22 @@ func (c *Client) CurrentUser(ctx context.Context, base, token string) (string, e
 	return u.Login, nil
 }
 
+// repoPath monta o caminho da API de um repositório "dono/nome".
+func repoPath(project string) (string, error) {
+	owner, repo, ok := strings.Cut(project, "/")
+	if !ok || strings.Contains(repo, "/") {
+		return "", fmt.Errorf("repositório do GitHub inválido: %q (use dono/repositório)", project)
+	}
+	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo), nil
+}
+
 // CreateMergeRequest abre o pull request como draft: a revisão humana é
 // obrigatória. Se o repositório não aceita drafts, o erro do GitHub é devolvido
 // em vez de abrir um PR já pronto para merge.
 func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project string, mr scm.MergeRequest) (scm.CreatedMR, error) {
-	owner, repo, ok := strings.Cut(project, "/")
-	if !ok || strings.Contains(repo, "/") {
-		return scm.CreatedMR{}, fmt.Errorf("repositório do GitHub inválido: %q (use dono/repositório)", project)
+	repo, err := repoPath(project)
+	if err != nil {
+		return scm.CreatedMR{}, err
 	}
 	body := map[string]any{
 		"head":  mr.SourceBranch,
@@ -100,9 +109,49 @@ func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project st
 		Number  int    `json:"number"`
 		HTMLURL string `json:"html_url"`
 	}
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/pulls"
-	if err := c.do(ctx, base, token, http.MethodPost, path, body, &out); err != nil {
+	if err := c.do(ctx, base, token, http.MethodPost, repo+"/pulls", body, &out); err != nil {
 		return scm.CreatedMR{}, err
 	}
 	return scm.CreatedMR{IID: out.Number, WebURL: out.HTMLURL}, nil
+}
+
+// pullHead é a origem de um pull request.
+type pullHead struct {
+	Ref  string `json:"ref"`
+	Repo struct {
+		FullName string `json:"full_name"`
+	} `json:"repo"`
+}
+
+// branchIn devolve o branch se ele fica no próprio projeto: um fork pode ter um
+// branch com o mesmo nome do de uma tarefa.
+func (h pullHead) branchIn(project string) string {
+	if !strings.EqualFold(h.Repo.FullName, project) {
+		return ""
+	}
+	return h.Ref
+}
+
+// MergeRequestBranch devolve o branch de origem do PR, ou vazio se ele vem de um fork.
+func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project string, number int) (string, error) {
+	repo, err := repoPath(project)
+	if err != nil {
+		return "", err
+	}
+	var pr struct {
+		Head pullHead `json:"head"`
+	}
+	if err := c.do(ctx, base, token, http.MethodGet, fmt.Sprintf("%s/pulls/%d", repo, number), nil, &pr); err != nil {
+		return "", err
+	}
+	return pr.Head.branchIn(project), nil
+}
+
+// CommentMergeRequest publica um comentário no PR.
+func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, number int, text string) error {
+	repo, err := repoPath(project)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, base, token, http.MethodPost, fmt.Sprintf("%s/issues/%d/comments", repo, number), map[string]string{"body": text}, nil)
 }

@@ -119,6 +119,8 @@ export interface ScmStatus {
 /** Gatilho de automação: eventos de um repositório viram tarefas do agente. */
 export interface Trigger {
   id: string
+  /** Servidor do repositório, que envia o webhook. */
+  provider: "gitlab" | "github"
   repoUrl: string
   label: string
   blueprint: string

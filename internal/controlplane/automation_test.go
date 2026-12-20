@@ -2,7 +2,11 @@ package controlplane_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -45,12 +49,8 @@ type fakeAccounts struct {
 	err      error
 }
 
-func (f fakeAccounts) GitLab(context.Context, string) (cp.GitCredential, bool, error) {
-	return cp.GitCredential{BaseURL: "https://gitlab.com", Token: "glpat"}, f.username != "", f.err
-}
-
-func (f fakeAccounts) GitLabUsername(context.Context, string) (string, string, bool, error) {
-	return "https://gitlab.com", f.username, f.username != "", f.err
+func (f fakeAccounts) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
+	return cp.GitCredential{BaseURL: "https://" + provider + ".com", Token: "tok"}, f.username, f.username != "", f.err
 }
 
 type fakeCommenter struct {
@@ -63,6 +63,17 @@ func (f *fakeCommenter) CommentMergeRequest(_ context.Context, _, token, project
 	defer f.mu.Unlock()
 	f.comments = append(f.comments, project+"!"+text)
 	return nil
+}
+
+func (f *fakeCommenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid int) (string, error) {
+	if iid == 404 {
+		return "", errors.New("PR não encontrado")
+	}
+	return fmt.Sprintf("agent/issue-%d", iid), nil
+}
+
+func clients(c cp.MRClient) map[string]cp.MRClient {
+	return map[string]cp.MRClient{cp.ProviderGitLab: c, cp.ProviderGitHub: c}
 }
 
 // liveAll considera conectada qualquer sandbox que o store diga estar rodando.
@@ -92,7 +103,7 @@ func setupAuto(t *testing.T, accounts fakeAccounts) autoEnv {
 	// O serviço da automação enxerga como conectada toda sandbox rodando.
 	e.svc = cp.NewService(cp.Config{AgentKey: key, MaxPerUser: 5}, e.store, e.prov, liveAll{store: e.store}, nil, builtin, quietLog())
 	sessions, commenter := &fakeSessions{}, &fakeCommenter{}
-	auto := cp.NewAutomation(e.svc, e.store, sessions, accounts, commenter, quietLog())
+	auto := cp.NewAutomation(e.svc, e.store, sessions, accounts, clients(commenter), quietLog())
 	auto.PollInterval = 5 * time.Millisecond
 	auto.ReadyTimeout = 2 * time.Second
 	return autoEnv{env: e, auto: auto, sessions: sessions, commenter: commenter}
@@ -154,7 +165,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 	ctx := context.Background()
 	tr, _ := newTrigger(t, a)
 	task, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{
-		Project: "grupo/api", IID: 42, Title: "Corrigir login", Description: "O login falha com 'senha'.\nPasso a passo.", URL: "https://gitlab.com/grupo/api/-/issues/42",
+		Project: "grupo/api", IID: 42, Author: "Ana", Title: "Corrigir login", Description: "O login falha com 'senha'.\nPasso a passo.", URL: "https://gitlab.com/grupo/api/-/issues/42",
 	})
 	if err != nil || task.State != cp.TaskStarting || task.Branch != "agent/issue-42" {
 		t.Fatalf("StartIssueTask = %+v, %v", task, err)
@@ -162,7 +173,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 	a.auto.Wait()
 	a.svc.Wait()
 
-	got, _ := a.store.FindTaskByIssue(ctx, "grupo/api", 42)
+	got, _ := a.store.FindTaskByIssue(ctx, tr.ID, 42)
 	if got.State != cp.TaskRunning || got.Session != "issue-42" || got.SandboxID == "" {
 		t.Fatalf("tarefa: %+v", got)
 	}
@@ -175,7 +186,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 			t.Errorf("comando sem %q: %s", want, cmd)
 		}
 	}
-	if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "grupo/api", IID: 42}); !errors.Is(err, cp.ErrConflict) {
+	if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "grupo/api", IID: 42, Author: "ana"}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("a mesma issue não pode disparar duas vezes: %v", err)
 	}
 	tasks, _ := a.auto.ListTasks(ctx, a.ana)
@@ -185,24 +196,24 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 }
 
 func TestTarefaFalhaQuandoASandboxFalha(t *testing.T) {
-	a := setupAuto(t, fakeAccounts{})
+	a := setupAuto(t, fakeAccounts{username: "ana"})
 	a.prov.fail["create"] = errors.New("sem imagem")
 	tr, _ := newTrigger(t, a)
-	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 1})
+	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 1, Author: "ana"})
 	a.auto.Wait()
-	got, _ := a.store.FindTaskByIssue(context.Background(), "grupo/api", 1)
+	got, _ := a.store.FindTaskByIssue(context.Background(), tr.ID, 1)
 	if got.State != cp.TaskFailed || !strings.Contains(got.Detail, "sem imagem") {
 		t.Fatalf("tarefa: %+v", got)
 	}
 }
 
 func TestTarefaFalhaAoAbrirSessao(t *testing.T) {
-	a := setupAuto(t, fakeAccounts{})
+	a := setupAuto(t, fakeAccounts{username: "ana"})
 	a.sessions.createErr = errors.New("relay fora")
 	tr, _ := newTrigger(t, a)
-	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 2})
+	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 2, Author: "ana"})
 	a.auto.Wait()
-	got, _ := a.store.FindTaskByIssue(context.Background(), "grupo/api", 2)
+	got, _ := a.store.FindTaskByIssue(context.Background(), tr.ID, 2)
 	if got.State != cp.TaskFailed || !strings.Contains(got.Detail, "relay fora") {
 		t.Fatalf("tarefa: %+v", got)
 	}
@@ -211,7 +222,7 @@ func TestTarefaFalhaAoAbrirSessao(t *testing.T) {
 func startedTask(t *testing.T, a autoEnv) cp.Trigger {
 	t.Helper()
 	tr, _ := newTrigger(t, a)
-	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 7, Title: "x"})
+	_, _ = a.auto.StartIssueTask(context.Background(), tr, cp.IssueInput{Project: "grupo/api", IID: 7, Title: "x", Author: "ana"})
 	a.auto.Wait()
 	a.svc.Wait()
 	return tr
@@ -262,7 +273,7 @@ func TestComentarioReabreSessaoQueSumiu(t *testing.T) {
 	a := setupAuto(t, fakeAccounts{username: "ana"})
 	tr := startedTask(t, a)
 	ctx := context.Background()
-	task, _ := a.store.FindTaskByIssue(ctx, "grupo/api", 7)
+	task, _ := a.store.FindTaskByIssue(ctx, tr.ID, 7)
 	// A sessão sumiu e a sandbox foi suspensa.
 	a.sessions.inputErr = errors.New("sessão não encontrada")
 	if _, err := a.svc.Suspend(ctx, a.ana, task.SandboxID); err != nil {
@@ -301,5 +312,74 @@ func TestAuxiliares(t *testing.T) {
 	}
 	if cp.TaskBranch(9) != "agent/issue-9" {
 		t.Fatal("TaskBranch")
+	}
+}
+
+func TestGatilhoDoGitHub(t *testing.T) {
+	a := setupAuto(t, fakeAccounts{username: "ana"})
+	ctx := context.Background()
+	tr, secret, err := a.auto.CreateTrigger(ctx, a.ana, cp.CreateTriggerRequest{RepoURL: "https://github.com/grupo/api", Blueprint: "linux-claude"})
+	if err != nil || tr.Provider != cp.ProviderGitHub {
+		t.Fatalf("%+v %v", tr, err)
+	}
+	other, _ := newTrigger(t, a)
+	body := []byte(`{"a":1}`)
+	sign := func(secret string, body []byte) string {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(body)
+		return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	}
+	if _, err := a.auto.VerifySignature(ctx, tr.ID, body, sign(secret, body)); err != nil {
+		t.Fatal(err)
+	}
+	for name, signature := range map[string]string{
+		"vazia": "", "torta": "sha256=zz", "outro corpo": sign(secret, []byte("{}")), "outro segredo": sign("x", body),
+	} {
+		if _, err := a.auto.VerifySignature(ctx, tr.ID, body, signature); !errors.Is(err, cp.ErrForbidden) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Cada rota só atende os gatilhos do próprio servidor.
+	if _, err := a.auto.VerifySignature(ctx, other.ID, body, sign(secret, body)); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("gatilho do GitLab na rota do GitHub: %v", err)
+	}
+	if _, err := a.auto.VerifyHook(ctx, tr.ID, secret); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("gatilho do GitHub na rota do GitLab: %v", err)
+	}
+
+	issue := cp.IssueInput{Project: "grupo/api", IID: 7, Title: "x", Author: "visitante"}
+	if _, err := a.auto.StartIssueTask(ctx, tr, issue); !errors.Is(err, cp.ErrForbidden) {
+		t.Fatalf("label posta por outra pessoa: %v", err)
+	}
+	issue.Author = "ana"
+	for _, trigger := range []cp.Trigger{tr, other} { // o mesmo grupo/projeto existe nos dois
+		if _, err := a.auto.StartIssueTask(ctx, trigger, issue); err != nil {
+			t.Fatalf("%s: %v", trigger.Provider, err)
+		}
+	}
+	a.auto.Wait()
+	a.svc.Wait()
+
+	note := cp.NoteInput{Project: "grupo/api", MRIID: 7, Author: "ana", Body: "/agent renomeie", Location: "main.go:10"}
+	if err := a.auto.HandleNote(ctx, tr, note); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sessions.inputs) != 1 || !strings.HasSuffix(a.sessions.inputs[0], "|issue-7|renomeie (sobre main.go:10)") {
+		t.Fatalf("inputs: %v", a.sessions.inputs)
+	}
+	note.MRIID = 404
+	if err := a.auto.HandleNote(ctx, tr, note); err == nil || !strings.Contains(err.Error(), "PR não encontrado") {
+		t.Fatalf("PR ilegível: %v", err)
+	}
+}
+
+func TestContaIlegivelNaoCriaGatilhoNemTarefa(t *testing.T) {
+	a := setupAuto(t, fakeAccounts{username: "ana", err: errors.New("cofre trancado")})
+	ctx := context.Background()
+	if _, _, err := a.auto.CreateTrigger(ctx, a.ana, cp.CreateTriggerRequest{RepoURL: "https://gitlab.com/a/b", Blueprint: "linux-claude"}); err == nil {
+		t.Error("gatilho criado sem saber o servidor")
+	}
+	if _, err := a.auto.StartIssueTask(ctx, cp.Trigger{ID: "t", OwnerID: a.ana.ID}, cp.IssueInput{Author: "ana"}); err == nil || errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("tarefa: %v", err)
 	}
 }

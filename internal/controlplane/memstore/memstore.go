@@ -334,7 +334,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, existing := range s.tasks {
-		if existing.Project == t.Project && existing.IssueIID == t.IssueIID {
+		if existing.TriggerID == t.TriggerID && existing.IssueIID == t.IssueIID {
 			return cp.ErrConflict
 		}
 	}
@@ -373,12 +373,12 @@ func (s *Store) findTask(match func(cp.Task) bool) (cp.Task, error) {
 	return cp.Task{}, cp.ErrNotFound
 }
 
-func (s *Store) FindTaskByBranch(_ context.Context, project, branch string) (cp.Task, error) {
-	return s.findTask(func(t cp.Task) bool { return t.Project == project && t.Branch == branch })
+func (s *Store) FindTaskByBranch(_ context.Context, triggerID, branch string) (cp.Task, error) {
+	return s.findTask(func(t cp.Task) bool { return t.TriggerID == triggerID && t.Branch == branch })
 }
 
-func (s *Store) FindTaskByIssue(_ context.Context, project string, iid int) (cp.Task, error) {
-	return s.findTask(func(t cp.Task) bool { return t.Project == project && t.IssueIID == iid })
+func (s *Store) FindTaskByIssue(_ context.Context, triggerID string, iid int) (cp.Task, error) {
+	return s.findTask(func(t cp.Task) bool { return t.TriggerID == triggerID && t.IssueIID == iid })
 }
 
 func (s *Store) ListTasks(_ context.Context, ownerID string) ([]cp.Task, error) {

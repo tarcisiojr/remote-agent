@@ -157,6 +157,7 @@ type AuditEntry struct {
 // autônomas executadas nas sandboxes do dono do gatilho.
 type Trigger struct {
 	ID             string    `json:"id"`
+	Provider       string    `json:"provider"` // ProviderGitLab ou ProviderGitHub
 	OwnerID        string    `json:"ownerId"`
 	RepoURL        string    `json:"repoUrl"`
 	Label          string    `json:"label"`
@@ -165,6 +166,12 @@ type Trigger struct {
 	SecretHash     string    `json:"-"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
+
+// Servidores que disparam tarefas.
+const (
+	ProviderGitLab = "gitlab"
+	ProviderGitHub = "github"
+)
 
 // Estados de uma tarefa autônoma.
 const (
@@ -251,9 +258,9 @@ type Store interface {
 
 	CreateTask(ctx context.Context, t Task) error
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
-	// FindTaskByBranch acha a tarefa de um projeto pelo branch de trabalho.
-	FindTaskByBranch(ctx context.Context, project, branch string) (Task, error)
+	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
+	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
 	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).
-	FindTaskByIssue(ctx context.Context, project string, issueIID int) (Task, error)
+	FindTaskByIssue(ctx context.Context, triggerID string, issueIID int) (Task, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 }

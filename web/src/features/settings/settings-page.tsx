@@ -38,7 +38,7 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
         {current === "secrets" && <SecretsSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && (
-          <AutomationSection onOpenSession={onOpenSession} onOpenGitLab={() => onSectionChange("gitlab")} />
+          <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />
         )}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}

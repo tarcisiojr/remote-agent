@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -121,7 +124,7 @@ func newFullHarness(t *testing.T) fullHarness {
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
 	sessions := &fakeSessionCmds{}
-	auto := cp.NewAutomation(svc, store, sessions, sec, gl, log)
+	auto := cp.NewAutomation(svc, store, sessions, sec, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, log)
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
@@ -348,7 +351,7 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 
 	project := strings.TrimPrefix(strings.Replace(repo, "http://", "", 1), strings.TrimPrefix(h.gl.URL, "http://")+"/")
 	project = strings.TrimSuffix(project, ".git")
-	issue := `{"object_kind":"issue","project":{"path_with_namespace":"` + project + `"},
+	issue := `{"object_kind":"issue","user":{"username":"ana"},"project":{"path_with_namespace":"` + project + `"},
 		"object_attributes":{"iid":11,"title":"Bug","description":"d","url":"u","action":"open"},"labels":[{"title":"agent"}]}`
 	s, b := hook(t, hookURL, created.Secret, issue)
 	if s != http.StatusAccepted || !strings.Contains(b, "tarefa iniciada") {
@@ -393,5 +396,69 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"blueprint":"linux-claude"}`, csrf)
 	if status != http.StatusBadRequest {
 		t.Fatalf("gatilho inválido: %d", status)
+	}
+}
+
+func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
+	h := newFullHarness(t)
+	c := h.login(t, ana)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"https://github.com/dono/api","blueprint":"linux-claude"}`, csrf)
+	var tr struct{ ID, OwnerID, Provider, Secret, WebhookURL string }
+	_ = json.Unmarshal([]byte(body), &tr)
+	if tr.Provider != "github" || tr.WebhookURL != "https://agents.empresa/api/hooks/github/"+tr.ID {
+		t.Fatalf("gatilho: %s", body)
+	}
+	if err := h.secrets.SetCredential(context.Background(), secrets.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
+		t.Fatal(err)
+	}
+	send := func(event, body, secret string) (int, string) {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(body))
+		req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/hooks/github/"+tr.ID, strings.NewReader(body))
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	issue := func(project, label, sender string) string {
+		return `{"action":"labeled","repository":{"full_name":"` + project + `"},"sender":{"login":"` + sender + `"},"label":{"name":"` + label + `"},"issue":{"number":5,"title":"Bug"}}`
+	}
+	review := func(project, fork string) string {
+		return `{"action":"created","repository":{"full_name":"` + project + `"},"pull_request":{"number":8,"head":{"ref":"agent/issue-5","repo":{"full_name":"` + fork + `"}}},
+			"comment":{"body":"/agent corrija","path":"a.go","line":2,"user":{"login":"ana-gh"}}}`
+	}
+	for _, s := range []struct {
+		name, event, body string
+		status            int
+		want              string
+	}{
+		{"ping", "ping", `{}`, 202, "ignorado"},
+		{"corpo inválido", "issues", `payload=x`, 400, "application/json"},
+		{"grande demais", "issues", strings.Repeat("x", maxWebhookBody+1), 413, "too_large"},
+		{"outra label", "issues", issue("dono/api", "bug", "ana-gh"), 202, "ignorado"},
+		{"outro repositório", "issues", issue("dono/outro", "agent", "ana-gh"), 202, "ignorado"},
+		{"label de visitante", "issues", issue("dono/api", "agent", "visitante"), 202, "não autorizado"},
+		{"label do dono", "issues", issue("dono/api", "Agent", "ana-gh"), 202, "tarefa iniciada"},
+		{"revisão em fork", "pull_request_review_comment", review("dono/api", "visitante/api"), 202, "ignorado"},
+		{"revisão em outro", "pull_request_review_comment", review("dono/outro", "dono/outro"), 202, "ignorado"},
+		{"revisão do dono", "pull_request_review_comment", review("dono/api", "dono/api"), 202, "ok"},
+	} {
+		status, got := send(s.event, s.body, tr.Secret)
+		if status != s.status || !strings.Contains(got, s.want) {
+			t.Errorf("%s: %d %s", s.name, status, got)
+		}
+		h.auto.Wait()
+		h.svc.Wait()
+	}
+	if status, _ := send("ping", `{}`, "errado"); status != http.StatusUnauthorized {
+		t.Errorf("assinatura errada: %d", status)
+	}
+	if len(h.sessions.inputs) != 1 || !strings.HasSuffix(h.sessions.inputs[0], "issue-5:corrija (sobre a.go:2)") {
+		t.Fatalf("instruções: %v", h.sessions.inputs)
 	}
 }

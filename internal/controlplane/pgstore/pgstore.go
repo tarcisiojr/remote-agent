@@ -281,17 +281,17 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, erro
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		t.ID, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash)
 	return mapErr(err)
 }
 
-const triggerCols = "id, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, created_at"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, created_at"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
-	err := row.Scan(&t.ID, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.CreatedAt)
 	return t, mapErr(err)
 }
 
@@ -360,12 +360,12 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 	return nil
 }
 
-func (s *Store) FindTaskByBranch(ctx context.Context, project, branch string) (cp.Task, error) {
-	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE project = $1 AND branch = $2", project, branch))
+func (s *Store) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE trigger_id = $1 AND branch = $2", triggerID, branch))
 }
 
-func (s *Store) FindTaskByIssue(ctx context.Context, project string, iid int) (cp.Task, error) {
-	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE project = $1 AND issue_iid = $2", project, iid))
+func (s *Store) FindTaskByIssue(ctx context.Context, triggerID string, iid int) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "SELECT "+taskCols+" FROM tasks WHERE trigger_id = $1 AND issue_iid = $2", triggerID, iid))
 }
 
 func (s *Store) ListTasks(ctx context.Context, ownerID string) ([]cp.Task, error) {
