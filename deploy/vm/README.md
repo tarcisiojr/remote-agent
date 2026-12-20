@@ -4,7 +4,7 @@ Uma VM Linux na Magalu Cloud (`BV4-16-100`, Ubuntu 24.04 LTS, `br-se1`) para tes
 
 ## Uso
 
-Requer o `mgc` autenticado (`mgc auth login`) e uma VM chamada `remote-agents-teste` (ou `VM_NAME=...`).
+Requer o `mgc` autenticado (`mgc auth login`) e uma VM chamada `poc-remote-agent` (ou `VM_NAME=...`).
 
 ```sh
 deploy/vm/vm.sh install   # uma vez: instala o desligamento automático na VM
@@ -27,7 +27,7 @@ A cada 5 minutos, a própria VM decide se continua ligada:
 
 A VM não recebe chave da Magalu: ela desliga o próprio sistema operacional. Assim, quem escapar de uma sandbox não ganha acesso à conta.
 
-**Pendente de confirmação na VM real:** se esse desligamento por dentro leva o estado a `stopped`, o único que a Magalu documenta como sem cobrança. Confira com `vm.sh status` depois do primeiro desligamento automático.
+Confirmado na VM real: cerca de um minuto depois do desligamento por dentro, o estado na Magalu vira `stopped`, que a documentação deles lista como sem cobrança. O IP público foi mantido ao religar.
 
 ## Testes
 

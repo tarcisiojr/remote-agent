@@ -52,7 +52,7 @@ idle_case "pedido inválido é ignorado"            off 90  3600  ""  "abc"
 
 check() { [ "$2" = "$3" ] || { echo "FALHOU: $1 (esperado '$3', veio '$2')"; exit 1; }; echo "ok: $1"; }
 vm() { sh "$HERE/vm.sh" "$@"; }
-echo remote-agents-teste > "$T/name"; echo stopped > "$T/state"
+echo poc-remote-agent > "$T/name"; echo stopped > "$T/state"
 check "up liga"              "$(vm up)" ligada
 check "up repetido não liga" "$(vm up; cat "$T/calls")" "ligada
 start abc"

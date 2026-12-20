@@ -2,7 +2,7 @@
 # Liga, desliga e acessa a VM de teste na Magalu Cloud. Requer mgc autenticado.
 # Variáveis: VM_NAME, VM_REGION, VM_USER, VM_PORTS (portas do túnel).
 set -eu
-VM_NAME="${VM_NAME:-remote-agents-teste}"
+VM_NAME="${VM_NAME:-poc-remote-agent}"
 VM_REGION="${VM_REGION:-br-se1}"
 VM_USER="${VM_USER:-ubuntu}"
 VM_PORTS="${VM_PORTS:-8443}"
