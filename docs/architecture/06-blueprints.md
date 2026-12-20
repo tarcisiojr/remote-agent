@@ -17,7 +17,7 @@ Campos do catálogo:
 {
   "name": "Linux + Claude Code",
   "image": "registry.empresa/sandbox:1.0",   // opcional; sem ela, a imagem padrão
-  "hostRequirements": { "memory": "2gb" },
+  "hostRequirements": { "cpus": 2, "memory": "2gb" },
   "postStartCommand": "command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh",
   "customizations": {
     "remote-agents": {
@@ -33,7 +33,9 @@ As instruções da empresa, entregues a todo agente, ficam em `org-context.md`, 
 
 O `postStartCommand` roda no workspace, sem root, antes de as sessões abrirem, por até 10 minutos. Ele repete a cada início porque só o workspace e o login do agente persistem; escreva-o para poder rodar de novo. Enquanto roda, a sandbox aparece como "conectando". A saída fica em `~/.remote-agents/setup.log` e, se falhar, a sandbox abre assim mesmo e o agente é avisado. Os downloads passam pelo proxy de saída: o domínio precisa estar liberado.
 
-Um blueprint salvo herda imagem, agente, memória, instruções e script do blueprint de origem.
+`hostRequirements` é o **limite** da sandbox, não o mínimo: até 16 processadores e de 512 MB a 16 GB. Sem ele, valem 2 processadores e 2 GB, ou o dobro com Docker. No Kubernetes, o agente e o Docker da sandbox ficam com metade cada um.
+
+Um blueprint salvo herda imagem, agente, recursos, instruções e script do blueprint de origem.
 
 ### Criado pelo agente
 

@@ -30,6 +30,8 @@ type Spec struct {
 	HelperImage string
 	Env         map[string]string
 	MemoryMB    int
+	// CPUs é o máximo de processadores que a sandbox ocupa.
+	CPUs int
 	// Docker pede um Docker próprio da sandbox, na mesma microVM.
 	Docker  bool
 	Network string

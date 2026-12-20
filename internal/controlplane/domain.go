@@ -52,6 +52,8 @@ type Blueprint struct {
 	// Setup é o script rodado a cada início da sandbox, antes das sessões.
 	Setup    string `json:"-"`
 	MemoryMB int    `json:"memoryMb"`
+	// CPUs e MemoryMB em zero usam o padrão da plataforma.
+	CPUs int `json:"cpus"`
 	// Docker dá à sandbox um Docker só dela; exige isolamento por microVM.
 	Docker bool `json:"docker,omitempty"`
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).

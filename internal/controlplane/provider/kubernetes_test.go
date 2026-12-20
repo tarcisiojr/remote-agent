@@ -133,7 +133,7 @@ func setupKube(t *testing.T) (*Kubernetes, *fakeKube) {
 }
 
 var kubeSpec = Spec{
-	SandboxID: "sbx-1", OwnerID: "u1", Image: "img", MemoryMB: 2048, Env: map[string]string{"AGENTD_TOKEN": "tok-secreto"},
+	SandboxID: "sbx-1", OwnerID: "u1", Image: "img", MemoryMB: 2048, CPUs: 3, Env: map[string]string{"AGENTD_TOKEN": "tok-secreto"},
 	WorkspaceVolume: "ra-ws-sbx-1", WorkspaceMount: "/ws", HomeVolume: "ra-cfg-sbx-1", HomeMount: "/home", LoginVolume: "ra-home-u1", LoginMount: "/login",
 }
 
@@ -151,7 +151,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	set := string(raw)
 	for _, want := range []string{
 		`"runAsNonRoot":true`, `"drop":["ALL"]`, `"allowPrivilegeEscalation":false`, `"type":"RuntimeDefault"`,
-		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"imagePullSecrets":[{"name":"registry"}]`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
+		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"imagePullSecrets":[{"name":"registry"}]`, `"cpu":"3"`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
 		`"secretRef":{"name":"ra-sbx-1"}`, `"dnsPolicy":"None"`, `"hostAliases":[{"hostnames":["relay.ra.svc"],"ip":"10.43.0.7"}]`,
 	} {
 		if !strings.Contains(set, want) {
@@ -253,7 +253,7 @@ func TestKubernetesComDocker(t *testing.T) {
 	text := func(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 	containers := pod["containers"].([]any)
 	agent, dockerd := text(containers[0]), text(containers[1])
-	for _, want := range []string{`"allowPrivilegeEscalation":false`, `"drop":["ALL"]`, `"value":"unix:///run/docker/docker.sock"`, `"memory":"1024Mi"`} {
+	for _, want := range []string{`"allowPrivilegeEscalation":false`, `"drop":["ALL"]`, `"value":"unix:///run/docker/docker.sock"`, `"cpu":"1500m"`, `"memory":"1024Mi"`} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("agente sem %s: %s", want, agent)
 		}

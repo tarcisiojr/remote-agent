@@ -219,15 +219,15 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker)
+		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs)
 	return mapErr(err)
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

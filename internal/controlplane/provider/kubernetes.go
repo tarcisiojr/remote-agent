@@ -249,7 +249,7 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": fmt.Sprintf("%dMi", spec.MemoryMB/2)},
-			"limits":   object{"cpu": "2", "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": "10Gi"},
+			"limits":   object{"cpu": fmt.Sprint(spec.CPUs), "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": "10Gi"},
 		},
 	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
 	pod["hostname"] = spec.SandboxID
@@ -290,7 +290,9 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 	agent["env"] = []object{{"name": "DOCKER_HOST", "value": "unix://" + dockerSocketDir + "/docker.sock"}}
 	half := fmt.Sprintf("%dMi", spec.MemoryMB/2)
 	request := fmt.Sprintf("%dMi", spec.MemoryMB/4)
+	halfCPU := fmt.Sprintf("%dm", spec.CPUs*500)
 	agent["resources"].(object)["limits"].(object)["memory"] = half
+	agent["resources"].(object)["limits"].(object)["cpu"] = halfCPU
 	agent["resources"].(object)["requests"].(object)["memory"] = request
 
 	// Só o proxy: as credenciais da sandbox não vão para o dockerd.
@@ -315,7 +317,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": request},
-			"limits":   object{"cpu": "2", "memory": half},
+			"limits":   object{"cpu": halfCPU, "memory": half},
 		},
 	}}
 	// Em memória, o soquete existe só dentro da microVM; num volume comum ele

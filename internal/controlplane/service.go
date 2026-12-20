@@ -351,19 +351,23 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 			env[k] = v
 		}
 	}
-	mem := bp.MemoryMB
-	if mem == 0 {
-		mem = 2048
-		if bp.Docker {
-			mem = 4096
-		}
+	// Com Docker, agente e serviços dividem os recursos: o padrão é o dobro.
+	mem, cpus := 2048, 2
+	if bp.Docker {
+		mem, cpus = 2*mem, 2*cpus
+	}
+	if bp.MemoryMB > 0 {
+		mem = bp.MemoryMB
+	}
+	if bp.CPUs > 0 {
+		cpus = bp.CPUs
 	}
 	image := bp.Image
 	if image == "" {
 		image = s.cfg.SandboxImage
 	}
 	return provider.Spec{
-		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, Docker: bp.Docker, Network: s.cfg.Network,
+		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, CPUs: cpus, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,

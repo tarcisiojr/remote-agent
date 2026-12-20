@@ -19,6 +19,7 @@ import (
 const (
 	minBlueprintMemoryMB = 512
 	maxBlueprintMemoryMB = 16384
+	maxBlueprintCPUs     = 16
 	maxBlueprintFile     = 24 << 10
 	maxVersionsShown     = 20
 
@@ -61,7 +62,7 @@ func applyVersion(b Blueprint, v BlueprintVersion) (Blueprint, error) {
 		return b, err
 	}
 	b.Name, b.Description, b.Image, b.Version = f.Name, f.Description, v.Image, v.Version
-	b.Context, b.Setup, b.MemoryMB, b.Docker = f.Instructions, f.Setup, f.MemoryMB, f.Docker
+	b.Context, b.Setup, b.MemoryMB, b.CPUs, b.Docker = f.Instructions, f.Setup, f.MemoryMB, f.CPUs, f.Docker
 	if f.Agent != "" {
 		b.SessionInit = f.Agent
 	}
@@ -108,7 +109,7 @@ func (s *Service) render(b Blueprint) string {
 		image = ""
 	}
 	return devcontainer.Render(devcontainer.File{
-		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, Docker: b.Docker,
+		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, CPUs: b.CPUs, Docker: b.Docker,
 		Agent: b.SessionInit, Instructions: b.Context,
 	})
 }
@@ -130,6 +131,9 @@ func (s *Service) checkVersion(ctx context.Context, user User, req UpdateBluepri
 	}
 	if err := validateBlueprintText(f.Name, f.Description, f.Instructions, f.Setup); err != nil {
 		return devcontainer.File{}, nil, err
+	}
+	if f.CPUs > maxBlueprintCPUs {
+		return invalid("o blueprint pode pedir até %d processadores", maxBlueprintCPUs)
 	}
 	if f.MemoryMB != 0 && (f.MemoryMB < minBlueprintMemoryMB || f.MemoryMB > maxBlueprintMemoryMB) {
 		return invalid("a memória precisa ficar entre %d MB e %d GB", minBlueprintMemoryMB, maxBlueprintMemoryMB>>10)

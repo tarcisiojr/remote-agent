@@ -17,6 +17,7 @@ const (
 	stopTimeoutSec = 30
 	labelPrefix    = "remote-agents."
 	pidsLimit      = 1024
+	cpuPeriod      = 100_000 // em microssegundos, o padrão do kernel
 	agentdPath     = "/usr/local/bin/agentd"
 )
 
@@ -139,7 +140,10 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 				spec.HomeVolume + ":" + spec.HomeMount,
 				spec.LoginVolume + ":" + spec.LoginMount,
 			},
-			"Memory":        int64(spec.MemoryMB) << 20,
+			"Memory": int64(spec.MemoryMB) << 20,
+			// NanoCpus recusaria um limite acima dos processadores da máquina.
+			"CpuPeriod":     cpuPeriod,
+			"CpuQuota":      spec.CPUs * cpuPeriod,
 			"NetworkMode":   spec.Network,
 			"RestartPolicy": map[string]string{"Name": "unless-stopped"},
 			"SecurityOpt":   []string{"no-new-privileges:true"},

@@ -32,6 +32,7 @@ type File struct {
 	// Setup é o script rodado a cada início da sandbox (postStartCommand).
 	Setup    string
 	MemoryMB int
+	CPUs     int
 	// Docker pede um Docker próprio da sandbox (feature docker-in-docker).
 	Docker bool
 	// Agent é o programa das sessões; vazio mantém o atual.
@@ -208,6 +209,13 @@ func (p *parser) requirements(raw json.RawMessage) {
 	var o object
 	p.decode("hostRequirements", raw, &o, "um objeto")
 	for _, key := range slices.Sorted(maps.Keys(o)) {
+		if key == "cpus" {
+			p.decode("hostRequirements.cpus", o[key], &p.file.CPUs, "um número inteiro")
+			if p.file.CPUs < 1 {
+				p.fail(`"hostRequirements.cpus" precisa ser um número inteiro maior que zero`)
+			}
+			continue
+		}
 		if key != "memory" {
 			p.ignored("hostRequirements."+key, "")
 			continue
@@ -265,7 +273,8 @@ func Render(f File) string {
 		Dockerfile string `json:"dockerfile"`
 	}
 	type requirements struct {
-		Memory string `json:"memory"`
+		CPUs   int    `json:"cpus,omitempty"`
+		Memory string `json:"memory,omitempty"`
 	}
 	type custom struct {
 		Description  string `json:"description,omitempty"`
@@ -287,12 +296,14 @@ func Render(f File) string {
 	if f.Docker {
 		out.Features = map[string]object{DockerFeature + ":2": {}}
 	}
+	if f.MemoryMB > 0 || f.CPUs > 0 {
+		out.Requirements = &requirements{CPUs: f.CPUs}
+	}
 	if f.MemoryMB > 0 {
-		size := strconv.Itoa(f.MemoryMB) + "mb"
+		out.Requirements.Memory = strconv.Itoa(f.MemoryMB) + "mb"
 		if f.MemoryMB%1024 == 0 {
-			size = strconv.Itoa(f.MemoryMB/1024) + "gb"
+			out.Requirements.Memory = strconv.Itoa(f.MemoryMB/1024) + "gb"
 		}
-		out.Requirements = &requirements{size}
 	}
 	c := custom{Description: f.Description, Agent: f.Agent}
 	if text := strings.TrimSpace(f.Instructions); strings.Contains(text, "\n") {

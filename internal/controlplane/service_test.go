@@ -165,7 +165,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	}
 
 	spec := e.prov.specs[0]
-	if spec.Image != "img:dev" || spec.Network != "sbx-net" || spec.MemoryMB != 2048 {
+	if spec.Image != "img:dev" || spec.Network != "sbx-net" || spec.MemoryMB != 2048 || spec.CPUs != 2 {
 		t.Fatalf("spec: %+v", spec)
 	}
 	if spec.LoginVolume != cp.LoginVolume(e.ana.ID) || spec.HomeVolume != cp.HomeVolume(sb.ID) || spec.WorkspaceVolume != cp.WorkspaceVolume(sb.ID) {

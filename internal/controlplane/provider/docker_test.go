@@ -103,7 +103,7 @@ func setup(t *testing.T) (*Docker, *fakeDocker) {
 
 func spec() Spec {
 	return Spec{
-		SandboxID: "sbx-abc", OwnerID: "u1", Image: "img:dev", HelperImage: "img:dev", MemoryMB: 1024, Network: "net",
+		SandboxID: "sbx-abc", OwnerID: "u1", Image: "img:dev", HelperImage: "img:dev", MemoryMB: 1024, CPUs: 3, Network: "net",
 		Env:             map[string]string{"B": "2", "A": "1"},
 		WorkspaceVolume: "ra-ws-sbx-abc", WorkspaceMount: "/home/dev/workspace",
 		HomeVolume: "ra-cfg-sbx-abc", HomeMount: "/home/dev/.agent-home", LoginVolume: "ra-home-u1", LoginMount: "/home/dev/.agent-login",
@@ -125,7 +125,7 @@ func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 		t.Fatalf("env deveria vir ordenado: %v", env)
 	}
 	hc := body["HostConfig"].(map[string]any)
-	if hc["NetworkMode"] != "net" || hc["Memory"].(float64) != 1024<<20 || hc["Init"] != true {
+	if hc["NetworkMode"] != "net" || hc["Memory"].(float64) != 1024<<20 || hc["CpuQuota"].(float64) != 3*hc["CpuPeriod"].(float64) || hc["Init"] != true {
 		t.Fatalf("host config: %v", hc)
 	}
 	if caps := hc["CapDrop"].([]any); caps[0] != "ALL" {
