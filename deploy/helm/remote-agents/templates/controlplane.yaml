@@ -45,6 +45,7 @@ spec:
             {{- $_ := required "openbaoURL é obrigatório fora do modo dev" .Values.openbaoURL }}
             {{- include "ra.secretEnv" (dict "name" "OIDC_CLIENT_SECRET" "secret" $secret) | nindent 12 }}
             - { name: CP_OIDC_ISSUER_URL, value: {{ required "oidc.issuerURL é obrigatório" .Values.oidc.issuerURL | quote }} }
+            - { name: CP_OIDC_DISCOVERY_URL, value: {{ .Values.oidc.discoveryURL | quote }} }
             - { name: CP_OIDC_CLIENT_ID, value: {{ .Values.oidc.clientID | quote }} }
             - { name: CP_OIDC_ADMIN_ROLE, value: {{ .Values.oidc.adminRole | quote }} }
             {{- end }}

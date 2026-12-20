@@ -1,7 +1,8 @@
 #!/bin/sh
 # Desliga a VM de teste quando ninguém a usa. Roda a cada 5 minutos (systemd timer).
-# "Em uso" = há sessão SSH autenticada; o túnel (ssh -N) conta.
-# O limite de horas ligada protege contra um túnel esquecido aberto.
+# "Em uso" = há sessão SSH autenticada (o túnel conta) ou a interface aberta no
+# navegador, se a VM é pública. O limite de horas ligada protege contra um túnel
+# ou uma aba esquecidos.
 set -eu
 IDLE_MIN="${IDLE_MIN:-30}"
 MAX_HOURS="${MAX_HOURS:-10}"
@@ -24,6 +25,9 @@ has_ssh_session() {
   return 1
 }
 
+# A interface aberta mantém a conexão; varreduras da internet duram segundos.
+has_browser() { [ -n "$(ss -Htn state established "( sport = :443 )" 2>/dev/null)" ]; }
+
 power_off() {
   echo "desligando: $1"
   systemctl poweroff
@@ -40,7 +44,7 @@ fi
 uptime_s="$(cut -d. -f1 "$UPTIME_FILE")"
 [ "$uptime_s" -lt $((MAX_HOURS * 3600)) ] || power_off "ligada há mais de ${MAX_HOURS}h"
 
-if has_ssh_session || [ ! -f "$ACTIVE_FILE" ]; then
+if has_ssh_session || has_browser || [ ! -f "$ACTIVE_FILE" ]; then
   echo "$now" > "$ACTIVE_FILE"
   exit 0
 fi

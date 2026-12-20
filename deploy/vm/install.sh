@@ -52,6 +52,8 @@ fi
 kubectl apply -f deploy/vm/postgres.yaml >/dev/null
 kubectl -n ra-data rollout status deploy/postgres --timeout 180s
 set --
+# Deixado pelo public.sh: endereço, login e cofre.
+[ ! -f /var/lib/remote-agents/values.yaml ] || set -- -f /var/lib/remote-agents/values.yaml
 for i in controlplane relay egress web sandbox dockerd; do set -- "$@" --set "images.$i=remote-agents/$i:$TAG"; done
 helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
 

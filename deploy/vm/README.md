@@ -14,7 +14,20 @@ python3 deploy/vm/test-isolation.py                # prova o isolamento (~3 min)
 
 As imagens são construídas num Docker dentro de uma microVM, não no host. Depois, `vm.sh tunnel` abre a interface em <http://localhost:8443>. **O login é o de desenvolvimento**: quem chega à interface entra como administrador, por isso ela só escuta em localhost.
 
-Nesta instalação não há OpenBao, então as configurações que guardam segredos ficam indisponíveis.
+Nesta instalação não há OpenBao, então as configurações que guardam segredos ficam indisponíveis até rodar o `public.sh`.
+
+## Acesso pelo navegador, sem túnel
+
+```sh
+sudo sh deploy/vm/public.sh 203-0-113-9.sslip.io   # o IP público da VM, com hifens
+```
+
+Instala login (Keycloak), cofre (OpenBao) e um proxy HTTPS com certificado do Let's Encrypt. Libere antes a entrada TCP 443 no grupo de segurança da VM.
+
+- Um usuário, `ra-admin`. A senha inicial fica em `/var/lib/remote-agents/senha-inicial` e precisa ser trocada no primeiro acesso. Dez erros seguidos bloqueiam a conta por um tempo.
+- Só a interface, os webhooks e as páginas de login ficam expostos. O console do Keycloak, o cofre, o banco e o cluster não.
+- O endereço contém o IP e aparece nos registros públicos de certificados: conte com varreduras.
+- É uma VM de teste, com um nó só e sem cópia de segurança: não guarde nela o que não possa perder.
 
 ## Uso
 
@@ -34,7 +47,7 @@ A cada 5 minutos, a própria VM decide se continua ligada:
 
 | Situação | Resultado |
 |---|---|
-| SSH ou túnel aberto | Continua ligada |
+| SSH, túnel ou interface aberta no navegador | Continua ligada |
 | 30 minutos sem conexão | Desliga |
 | 10 horas ligada, mesmo com conexão | Desliga |
 | Dentro do prazo de `keep` (até 24 h) | Continua ligada |

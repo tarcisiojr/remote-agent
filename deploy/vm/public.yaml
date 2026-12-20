@@ -1,0 +1,93 @@
+# Login (Keycloak) e cofre (OpenBao) da VM de teste quando ela é pública.
+# Só o control plane e o proxy HTTPS do host chegam a eles.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: keycloak, namespace: ra-data }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: openbao, namespace: ra-data }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: keycloak, namespace: ra-data }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # KEYCLOAK_PORT e afins confundem a imagem
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.4
+          args: [start, --import-realm]
+          envFrom: [{ configMapRef: { name: keycloak } }] # KC_HOSTNAME
+          env:
+            - { name: KC_HTTP_ENABLED, value: "true" } # o TLS termina no proxy do host
+            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_DB, value: dev-file } # um usuário: não compensa outro banco
+            - { name: KC_CACHE, value: local }
+            - { name: JAVA_OPTS_KC_HEAP, value: -Xms128m -Xmx512m }
+          resources: { requests: { memory: 700Mi }, limits: { memory: 1Gi } }
+          readinessProbe: { httpGet: { path: /auth/realms/remote-agents, port: 8080 }, periodSeconds: 3, failureThreshold: 80 }
+          volumeMounts:
+            - { name: data, mountPath: /opt/keycloak/data }
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: keycloak } }
+        - { name: realm, secret: { secretName: keycloak-realm } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: openbao, namespace: ra-data }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: openbao } }
+  template:
+    metadata: { labels: { app: openbao } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 100, runAsGroup: 1000, fsGroup: 1000 }
+      containers:
+        - name: openbao
+          image: openbao/openbao:2.7.4
+          # Sem o script de entrada da imagem, que exige root para ajustar donos.
+          command: [bao, server, -config=/openbao/config/openbao.hcl]
+          envFrom: [{ secretRef: { name: openbao } }] # OPENBAO_TOKEN e OPENBAO_SEAL_KEY
+          env: [{ name: BAO_ADDR, value: "http://127.0.0.1:8200" }]
+          readinessProbe: { exec: { command: [bao, status] }, periodSeconds: 3, failureThreshold: 40 }
+          volumeMounts:
+            - { name: data, mountPath: /openbao/file }
+            - { name: config, mountPath: /openbao/config, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: openbao } }
+        - { name: config, configMap: { name: openbao } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak, namespace: ra-data }
+spec: { selector: { app: keycloak }, ports: [{ port: 8080 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: openbao, namespace: ra-data }
+spec: { selector: { app: openbao }, ports: [{ port: 8200 }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: login-e-cofre, namespace: ra-data }
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [keycloak, openbao] }] }
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ra-control } }
+          podSelector: { matchLabels: { app: controlplane } }
+      ports: [{ protocol: TCP, port: 8080 }, { protocol: TCP, port: 8200 }]

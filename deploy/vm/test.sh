@@ -14,6 +14,7 @@ case "$1" in
   show-session) cat "$T/session" ;;
 esac
 F
+printf '#!/bin/sh\ncat "$T/web" 2>/dev/null || true\n' > "$T/bin/ss"
 printf '#!/bin/sh\necho "$*" >> "$T/power"\n' > "$T/bin/systemctl"
 cat > "$T/bin/mgc" <<'F'
 #!/bin/sh
@@ -45,6 +46,10 @@ idle_case "sem uso há 31 min"                     off 31  3600  ""  ""
 idle_case "SSH ou túnel aberto"                   on  90  3600  "$live" ""
 idle_case "sessão SSH encerrando não conta"       off 90  3600  "Remote=yes State=closing" ""
 idle_case "sessão local não conta"                off 90  3600  "Remote=no State=active" ""
+echo "0 0 10.0.0.2:443 198.51.100.7:5000" > "$T/web"
+idle_case "interface aberta no navegador"         on  90  3600  ""  ""
+idle_case "aba esquecida além do limite"          off 0   36001 ""  ""
+rm "$T/web"
 idle_case "túnel esquecido além do limite"        off 0   36001 "$live" ""
 idle_case "mantida a pedido, mesmo no limite"     on  90  99999 ""  $((now + 600))
 idle_case "pedido vencido"                        off 90  3600  ""  $((now - 600))

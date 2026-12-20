@@ -24,6 +24,7 @@ auth:
   secureCookies: true
 oidc:
   issuerURL: ""
+  discoveryURL: "" # se o control plane alcança o provedor por outro endereço
   clientID: remote-agents
   adminRole: admin
 
