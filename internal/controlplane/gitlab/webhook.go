@@ -31,7 +31,9 @@ type NoteEvent struct {
 	Project      string
 	MRIID        int
 	IssueIID     int
-	Description  string // da issue
+	Title        string // da issue, como os dois seguintes
+	Description  string
+	IssueURL     string
 	SourceBranch string
 	Author       string
 	Body         string
@@ -77,7 +79,9 @@ type payload struct {
 	} `json:"changes"`
 	Issue struct {
 		IID         int    `json:"iid"`
+		Title       string `json:"title"`
 		Description string `json:"description"`
+		URL         string `json:"url"`
 	} `json:"issue"`
 	MergeRequest struct {
 		IID          int    `json:"iid"`
@@ -117,7 +121,7 @@ func ParseWebhook(body []byte) (any, error) {
 	case "note":
 		if p.ObjectAttributes.NoteableType == "Issue" {
 			return &NoteEvent{
-				Project: p.Project.Path, IssueIID: p.Issue.IID, Description: p.Issue.Description,
+				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, IssueURL: p.Issue.URL,
 				Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
 			}, nil
 		}

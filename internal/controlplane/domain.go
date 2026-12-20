@@ -172,12 +172,23 @@ type Trigger struct {
 	// agente age sempre com a conta do dono, que é quem as escolhe.
 	AllowedUsers []string `json:"allowedUsers"`
 	// Instructions dizem ao agente o que fazer ao receber um evento.
-	Instructions string    `json:"instructions"`
-	CreatedAt    time.Time `json:"createdAt"`
+	Instructions string `json:"instructions"`
+	// Listen diz o que aciona o agente: ListenMention, ListenTask ou ListenAll.
+	Listen string `json:"listen"`
+	// Mention é a marca dos comentários, só com ListenMention.
+	Mention   string    `json:"mention"`
+	CreatedAt time.Time `json:"createdAt"`
 	// LastEvent diz o que aconteceu com o último evento recebido.
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
 }
+
+// O que aciona o agente num gatilho de repositório.
+const (
+	ListenMention = "mention" // a label e os comentários que começam com a marca
+	ListenTask    = "task"    // a label e todo comentário da tarefa
+	ListenAll     = "all"     // toda issue e todo comentário: o agente decide se age
+)
 
 // Servidores que disparam tarefas.
 const (
@@ -282,6 +293,7 @@ type Store interface {
 	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	SetTriggerInstructions(ctx context.Context, id, text string) error
+	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error

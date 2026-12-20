@@ -166,6 +166,10 @@ func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string)
 	return run(f, "SetTriggerUsers", func() error { return f.Store.SetTriggerUsers(ctx, id, users) })
 }
 
+func (f *Faulty) SetTriggerListen(ctx context.Context, id, listen, mention string) error {
+	return run(f, "SetTriggerListen", func() error { return f.Store.SetTriggerListen(ctx, id, listen, mention) })
+}
+
 func (f *Faulty) SetTriggerInstructions(ctx context.Context, id, text string) error {
 	return run(f, "SetTriggerInstructions", func() error { return f.Store.SetTriggerInstructions(ctx, id, text) })
 }

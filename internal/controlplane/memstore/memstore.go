@@ -348,6 +348,18 @@ func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error
 	return nil
 }
 
+func (s *Store) SetTriggerListen(_ context.Context, id, listen, mention string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.Listen, t.Mention = listen, mention
+	s.triggers[id] = t
+	return nil
+}
+
 func (s *Store) SetTriggerEvent(_ context.Context, id, result string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

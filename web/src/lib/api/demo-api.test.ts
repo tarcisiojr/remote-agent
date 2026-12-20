@@ -151,7 +151,12 @@ describe("configurações na demonstração", () => {
     expect((await api.listTriggers())[0].instructions).toBe("Só analise.")
     await expect(api.setTriggerInstructions("x", "")).rejects.toMatchObject({ status: 404 })
 
-    const note = await api.createMemory({ title: "T", summary: "S", content: "C", repoUrl: "https://gitlab.com/a/b.git" })
+    const note = await api.createMemory({
+      title: "T",
+      summary: "S",
+      content: "C",
+      repoUrl: "https://gitlab.com/a/b.git",
+    })
     expect(note).toMatchObject({ repo: "gitlab.com/a/b", byAgent: false })
     await api.updateMemory(note.id, { title: "T2", summary: "S", content: "C2" })
     await expect(api.getMemory(note.id)).resolves.toMatchObject({ title: "T2", content: "C2" })

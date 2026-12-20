@@ -30,6 +30,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
 	mux.Handle("GET /api/v1/triggers/{id}/webhook", s.User(a.triggerWebhook))
 	mux.Handle("PUT /api/v1/triggers/{id}/users", s.User(a.setTriggerUsers))
+	mux.Handle("PUT /api/v1/triggers/{id}/listen", s.User(a.setTriggerListen))
 	mux.Handle("PUT /api/v1/triggers/{id}/instructions", s.User(a.setTriggerInstructions))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
@@ -108,6 +109,22 @@ func (a *AutomationRoutes) setTriggerUsers(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
 }
 
+func (a *AutomationRoutes) setTriggerListen(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Listen  string `json:"listen"`
+		Mention string `json:"mention"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	t, err := a.Automation.SetTriggerListen(r.Context(), UserFrom(r), r.PathValue("id"), req.Listen, req.Mention)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
+}
+
 func (a *AutomationRoutes) setTriggerInstructions(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Instructions string `json:"instructions"`
@@ -160,7 +177,8 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 		}
 		switch ev := event.(type) {
 		case *gitlab.IssueEvent:
-			if !ev.HasLabel(t.Label) || (ev.Action != "open" && ev.Action != "reopen" && !ev.LabelJustAdded(t.Label)) {
+			opened := ev.Action == "open" || ev.Action == "reopen"
+			if !(opened && t.Listen == cp.ListenAll) && (!ev.HasLabel(t.Label) || !opened && !ev.LabelJustAdded(t.Label)) {
 				a.accept(w, r, t.ID, noLabel(t))
 				return
 			}
@@ -169,7 +187,7 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 			})
 		case *gitlab.NoteEvent:
 			a.onNote(w, r, s, t, cp.NoteInput{
-				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Description: ev.Description, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
+				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
 			})
 		default:
 			a.accept(w, r, t.ID, otherEvent)
@@ -196,7 +214,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 		}
 		switch ev := event.(type) {
 		case *github.IssueEvent:
-			if !strings.EqualFold(ev.Label, t.Label) {
+			if !(ev.Opened && t.Listen == cp.ListenAll) && !strings.EqualFold(ev.Label, t.Label) {
 				a.accept(w, r, t.ID, noLabel(t))
 				return
 			}
@@ -212,7 +230,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, MRIID: ev.Number, SourceBranch: ev.Branch, Author: ev.Author, Body: ev.Body, Location: ev.Location,
 			}
 			if ev.Issue {
-				note.MRIID, note.IssueIID, note.Description = 0, ev.Number, ev.Description
+				note.MRIID, note.IssueIID, note.Title, note.Description, note.URL = 0, ev.Number, ev.Title, ev.Description, ev.URL
 			}
 			a.onNote(w, r, s, t, note)
 		default:

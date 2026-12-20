@@ -156,7 +156,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           demoSession("ui-form", t0, 900_000, 6_000),
           {
             ...demoSession("migracao", t0, 9_000_000, 3_000_000),
-            alert: { kind: "question", text: "Posso apagar a coluna antiga?", at: new Date(t0 - 3_000_000).toISOString() },
+            alert: {
+              kind: "question",
+              text: "Posso apagar a coluna antiga?",
+              at: new Date(t0 - 3_000_000).toISOString(),
+            },
           },
         ],
       },
@@ -487,6 +491,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         permissionMode: req.permissionMode || "bypassPermissions",
         allowedUsers: req.allowedUsers ?? [],
         instructions: req.instructions ?? "",
+        listen: req.listen ?? "task",
+        mention: req.listen === "mention" ? req.mention || "/agent" : "",
         webhookUrl: `https://agents.empresa/api/hooks/${req.source ? "events" : provider}/trg-demo${counter}`,
         lastEvent: "",
         lastEventAt: null,
@@ -504,6 +510,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const trigger = triggers.find((t) => t.id === id)
       if (!trigger) throw new Error("gatilho não encontrado")
       trigger.allowedUsers = users
+      return { ...trigger }
+    },
+    async setTriggerListen(id, listen, mention) {
+      const trigger = triggers.find((t) => t.id === id)
+      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+      Object.assign(trigger, { listen, mention: listen === "mention" ? mention || "/agent" : "" })
       return { ...trigger }
     },
     async setTriggerInstructions(id, instructions) {

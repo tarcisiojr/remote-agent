@@ -119,6 +119,12 @@ export interface ScmStatus {
   username: string
 }
 
+/**
+ * O que aciona o agente: comentários com a marca ("mention"), todo comentário da
+ * tarefa ("task") ou toda issue e todo comentário ("all").
+ */
+export type TriggerListen = "mention" | "task" | "all"
+
 /** Gatilho de automação: eventos de um repositório viram tarefas do agente. */
 export interface Trigger {
   id: string
@@ -135,6 +141,9 @@ export interface Trigger {
   allowedUsers: string[]
   /** O que o agente deve fazer ao receber um evento; vazio usa os passos padrão. */
   instructions: string
+  listen: TriggerListen
+  /** Marca dos comentários, só com "mention". */
+  mention: string
   webhookUrl: string
   createdAt: string
   /** O que aconteceu com o último evento recebido. */
@@ -155,6 +164,8 @@ export interface CreateTriggerRequest {
   permissionMode?: string
   allowedUsers?: string[]
   instructions?: string
+  listen?: TriggerListen
+  mention?: string
 }
 
 /** Nota de aprendizado dos agentes da pessoa. */
@@ -271,6 +282,7 @@ export interface PlatformApi {
   /** URL e segredo para configurar o webhook; só o dono consulta. */
   getTriggerWebhook(id: string): Promise<Trigger>
   setTriggerUsers(id: string, users: string[]): Promise<Trigger>
+  setTriggerListen(id: string, listen: TriggerListen, mention: string): Promise<Trigger>
   setTriggerInstructions(id: string, instructions: string): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
   /** Notas sem o conteúdo, e se os agentes usam a memória. */

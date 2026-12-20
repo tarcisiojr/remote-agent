@@ -402,6 +402,17 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 		t.Fatalf("instruções entregues: %v", inputs)
 	}
 
+	listen := h.ts.URL + "/api/v1/triggers/" + created.ID + "/listen"
+	if s, b := do(t, c, http.MethodPut, listen, `{"listen":"mention","mention":"@agente"}`, csrf); s != http.StatusOK || !strings.Contains(b, `"mention":"@agente"`) {
+		t.Fatalf("o que aciona: %d %s", s, b)
+	}
+	if s, _ := do(t, c, http.MethodPut, listen, `{"listen":"x"}`, csrf); s != http.StatusBadRequest {
+		t.Fatalf("opção desconhecida: %d", s)
+	}
+	if _, b := hook(t, hookURL, created.Secret, note); !strings.Contains(b, "não começa com @agente") {
+		t.Fatalf("sem a marca: %s", b)
+	}
+
 	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/triggers/"+created.ID, "", csrf)
 	if status != http.StatusNoContent {
 		t.Fatalf("apagar gatilho: %d", status)

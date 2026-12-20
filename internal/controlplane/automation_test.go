@@ -22,6 +22,7 @@ type fakeSessions struct {
 	created   []string
 	inputs    []string
 	inputErr  error
+	inputErrs int // quantas das próximas entregas falham
 	createErr error
 }
 
@@ -38,6 +39,10 @@ func (f *fakeSessions) CreateSession(_ context.Context, sandboxID, name, command
 func (f *fakeSessions) SendInput(_ context.Context, sandboxID, session, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.inputErrs > 0 {
+		f.inputErrs--
+		return errors.New("sessão não encontrada")
+	}
 	if f.inputErr != nil {
 		return f.inputErr
 	}
@@ -124,6 +129,7 @@ func setupAuto(t *testing.T, accounts fakeAccounts) autoEnv {
 	auto := cp.NewAutomation(e.svc, e.store, sessions, accounts, clients(commenter), quietLog())
 	auto.PollInterval = 5 * time.Millisecond
 	auto.ReadyTimeout = 2 * time.Second
+	auto.SettleTime = 0
 	return autoEnv{env: e, auto: auto, sessions: sessions, commenter: commenter}
 }
 
@@ -310,7 +316,7 @@ func TestComentarioReabreSessaoQueSumiu(t *testing.T) {
 	last := a.sessions.created[len(a.sessions.created)-1]
 	first := a.sessions.created[0]
 	id := first[strings.Index(first, "--session-id=")+len("--session-id="):][:36]
-	if !strings.Contains(last, "claude --resume="+id+" --permission-mode bypassPermissions $'Novo comentário de ana") {
+	if !strings.Contains(last, "|issue-7|claude --resume="+id+" --permission-mode bypassPermissions $'Novo comentário de ana") {
 		t.Fatalf("deveria abrir sessão continuando a conversa: %s", last)
 	}
 	sb, _ := a.store.GetSandbox(ctx, task.SandboxID)
@@ -329,11 +335,11 @@ func TestAuxiliares(t *testing.T) {
 	for body, want := range map[string]string{
 		"  /agent faça isso  ": "faça isso", "/agent\r\nfaça": "faça", "?": "?", "/agentes são legais": "/agentes são legais",
 	} {
-		if text, err := cp.NoteText(body); err != nil || text != want {
+		if text, err := cp.NoteText(cp.Trigger{}, body); err != nil || text != want {
 			t.Fatalf("NoteText(%q) = %q %v", body, text, err)
 		}
 	}
-	if text, _ := cp.NoteText(strings.Repeat("ç", 3000)); !strings.Contains(text, "truncado") {
+	if text, _ := cp.NoteText(cp.Trigger{}, strings.Repeat("ç", 3000)); !strings.Contains(text, "truncado") {
 		t.Fatal("comentário longo deveria ser truncado")
 	}
 	long := cp.IssuePrompt(cp.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b", "")

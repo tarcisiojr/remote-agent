@@ -151,6 +151,15 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err := s.SetTriggerInstructions(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("instruções de gatilho inexistente: %v", err)
 	}
+	if err := s.SetTriggerListen(ctx, "trg-1", cp.ListenMention, "@agente"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Listen != cp.ListenMention || got.Mention != "@agente" {
+		t.Fatalf("SetTriggerListen: %+v", got)
+	}
+	if err := s.SetTriggerListen(ctx, "trg-404", cp.ListenAll, ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("gatilho inexistente: %v", err)
+	}
 	if err := s.SetTriggerEvent(ctx, "trg-1", "ignorado"); err != nil {
 		t.Fatal(err)
 	}

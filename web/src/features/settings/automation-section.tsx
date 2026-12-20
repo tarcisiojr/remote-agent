@@ -13,12 +13,14 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { api, type Task, type Trigger } from "@/lib/api"
+import { api, type Task, type Trigger, type TriggerListen } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
 import { authHeader, curlExample, DATADOG_PAYLOAD, isTool, sourceName, type ToolSource } from "@/lib/trigger-source"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { DEFAULT_MENTION } from "./listen"
+import { ListenEditor, ListenField } from "./listen-field"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
@@ -184,6 +186,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const [blueprint, setBlueprint] = useState<string | null>(null)
   const [users, setUsers] = useState("")
   const [instructions, setInstructions] = useState("")
+  const [listen, setListen] = useState<TriggerListen>("task")
+  const [mention, setMention] = useState(DEFAULT_MENTION)
   const accounts = useScmAccounts()
   const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -196,7 +200,9 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const create = useMutation({
     mutationFn: () =>
       api.createTrigger({
-        ...(tool ? { source: tool, name: name.trim() } : { label: label.trim(), allowedUsers: parseUsernames(users) }),
+        ...(tool
+          ? { source: tool, name: name.trim() }
+          : { label: label.trim(), allowedUsers: parseUsernames(users), listen, mention: mention.trim() }),
         repoUrl: repoUrl.trim(),
         blueprint: chosen ?? "",
         permissionMode: mode ?? undefined,
@@ -283,7 +289,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         <div className="grid gap-4 sm:grid-cols-2">
           {!tool && (
             <Field>
-              <FieldLabel htmlFor="trigger-label">Label da issue</FieldLabel>
+              <FieldLabel htmlFor="trigger-label">Label que inicia a tarefa</FieldLabel>
               <Input id="trigger-label" value={label} onChange={(e) => setLabel(e.target.value)} />
             </Field>
           )}
@@ -321,6 +327,16 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
               </SelectContent>
             </Select>
           </Field>
+          {!tool && (
+            <ListenField
+              id="trigger-listen"
+              className="sm:col-span-2"
+              listen={listen}
+              mention={mention}
+              onListen={setListen}
+              onMention={setMention}
+            />
+          )}
           <InstructionsField
             id="trigger-instructions"
             className="sm:col-span-2"
@@ -747,6 +763,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
                 </p>
               )}
               <InstructionsEditor trigger={t} />
+              {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
               {!isTool(t.provider) && (
                 <div className="-ml-2 sm:hidden">
                   <AllowedUsersEditor trigger={t} provider={t.provider} />

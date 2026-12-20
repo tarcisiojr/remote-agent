@@ -129,7 +129,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 
 O PR abre sempre como draft. Se o plano do repositório não aceita drafts, o GitHub recusa e a interface mostra o motivo.
 
-**Gatilhos:** crie em **Configurações → Automação** com a URL do repositório e siga as instruções para o webhook (qualquer content type; eventos *Issues*, *Issue comments* e *Pull request review comments*). Pôr a label na issue inicia a tarefa; comentar na issue, no PR ou numa linha do código continua o trabalho (comentários que começam com `@alguém` não vão ao agente). Se a sandbox foi apagada, um comentário ou a label posta de novo recomeça a tarefa. PRs vindos de forks são ignorados. O secret é derivado da `AGENT_KEY`: se ela mudar, copie o novo secret em **URL e secret**, na lista de gatilhos, e cole no GitHub.
+**Gatilhos:** crie em **Configurações → Automação** com a URL do repositório e siga as instruções para o webhook (qualquer content type; eventos *Issues*, *Issue comments* e *Pull request review comments*). Pôr a label na issue inicia a tarefa; comentar na issue, no PR ou numa linha do código continua o trabalho. Em **O que chega ao agente** dá para exigir uma marca no comentário ou entregar tudo, com o agente decidindo se responde. Se a sandbox foi apagada, um comentário ou a label posta de novo recomeça a tarefa. PRs vindos de forks são ignorados. O secret é derivado da `AGENT_KEY`: se ela mudar, copie o novo secret em **URL e secret**, na lista de gatilhos, e cole no GitHub.
 
 ### O token fica fora da sandbox
 

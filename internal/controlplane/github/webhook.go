@@ -5,15 +5,16 @@ import (
 	"fmt"
 )
 
-// IssueEvent é uma issue que recebeu uma label.
+// IssueEvent é uma issue que foi aberta ou recebeu uma label.
 type IssueEvent struct {
 	Project     string
 	Number      int
 	Title       string
 	Description string
 	URL         string
-	Label       string
-	Sender      string // quem pôs a label
+	Opened      bool
+	Label       string // vazia quando a issue foi aberta
+	Sender      string // quem abriu a issue ou pôs a label
 }
 
 // CommentEvent é um comentário novo num pull request ou numa issue.
@@ -22,8 +23,8 @@ type CommentEvent struct {
 	Number  int
 	// Issue indica que o comentário é numa issue.
 	Issue bool
-	// Description é a da issue; vazia nos pull requests.
-	Description string
+	// Title, Description e URL são os da issue; vazios nos pull requests.
+	Title, Description, URL string
 	// Branch é a origem do PR; vazio nos comentários gerais, que não a trazem.
 	Branch string
 	// Fork indica que a origem é outro repositório.
@@ -74,16 +75,16 @@ func ParseWebhook(event string, body []byte) (any, error) {
 	}
 	comment := &CommentEvent{Project: p.Repository.FullName, Author: p.Comment.User.Login, Body: p.Comment.Body}
 	switch event + "." + p.Action {
-	case "issues.labeled":
+	case "issues.labeled", "issues.opened":
 		return &IssueEvent{
 			Project: p.Repository.FullName, Number: p.Issue.Number, Title: p.Issue.Title, Description: p.Issue.Body,
-			URL: p.Issue.HTMLURL, Label: p.Label.Name, Sender: p.Sender.Login,
+			URL: p.Issue.HTMLURL, Opened: p.Action == "opened", Label: p.Label.Name, Sender: p.Sender.Login,
 		}, nil
 	case "issue_comment.created":
 		comment.Issue = p.Issue.PullRequest == nil
 		comment.Number = p.Issue.Number
 		if comment.Issue {
-			comment.Description = p.Issue.Body
+			comment.Title, comment.Description, comment.URL = p.Issue.Title, p.Issue.Body, p.Issue.HTMLURL
 		}
 		return comment, nil
 	case "pull_request_review_comment.created":

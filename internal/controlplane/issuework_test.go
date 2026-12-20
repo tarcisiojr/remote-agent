@@ -148,3 +148,85 @@ func TestRecomecoDeTarefaDeFerramenta(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOQueAcionaOAgente(t *testing.T) {
+	ctx := context.Background()
+	a := setupAuto(t, fakeAccounts{username: "ana"})
+	tr, _ := newTrigger(t, a)
+	if tr.Listen != cp.ListenTask {
+		t.Fatalf("padrão: %+v", tr)
+	}
+	for _, bad := range [][2]string{{"sempre", ""}, {cp.ListenMention, "duas palavras"}} {
+		if _, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, bad[0], bad[1]); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%v: %v", bad, err)
+		}
+	}
+	if _, err := a.auto.SetTriggerListen(ctx, a.bia, tr.ID, cp.ListenAll, ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("só o dono muda: %v", err)
+	}
+	if got, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenMention, ""); err != nil || got.Mention != "/agent" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	tr, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenMention, "@agente")
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := cp.NoteInput{Project: "grupo/api", IssueIID: 3, Title: "Dúvida", Author: "ana", Body: "o que acha?"}
+	if err := a.auto.HandleNote(ctx, tr, note); !errors.Is(err, cp.ErrNoteIgnored) || !strings.Contains(err.Error(), "@agente") {
+		t.Fatalf("sem a marca: %v", err)
+	}
+	note.Body = "@Agente, o que acha?"
+	if err := a.auto.HandleNote(ctx, tr, note); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	if len(a.sessions.created) != 1 || !strings.Contains(a.sessions.created[0], "na issue #3: o que acha?") || strings.Contains(a.sessions.created[0], "todas as issues") {
+		t.Fatalf("a marca abre a tarefa numa issue sem label: %v", a.sessions.created)
+	}
+
+	tr, _ = a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenAll, "ignorada")
+	if tr.Mention != "" {
+		t.Errorf("a marca só vale com mention: %+v", tr)
+	}
+	note.Body = "@bia viu isso?"
+	if err := a.auto.HandleNote(ctx, tr, note); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	if len(a.sessions.inputs) != 1 || !strings.Contains(a.sessions.inputs[0], "|issue-3|") || !strings.Contains(a.sessions.inputs[0], "Avalie primeiro") || len(a.commenter.comments) != 0 {
+		t.Fatalf("recebe tudo, na mesma sessão e sem aviso automático: %v %v", a.sessions.inputs, a.commenter.comments)
+	}
+	if err := a.auto.HandleNote(ctx, tr, cp.NoteInput{Project: "grupo/api", MRIID: 9, Author: "ana", Body: "oi"}); !errors.Is(err, cp.ErrNoteIgnored) {
+		t.Errorf("MR que não é do agente: %v", err)
+	}
+	if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "grupo/api", IID: 4, Title: "Nova", Author: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	if last := a.sessions.created[len(a.sessions.created)-1]; !strings.Contains(last, "Avalie primeiro") {
+		t.Errorf("issue nova: %s", last)
+	}
+	tool, _, err := a.auto.CreateTrigger(ctx, a.ana, cp.CreateTriggerRequest{Source: "grafana", Name: "Alertas", Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.auto.SetTriggerListen(ctx, a.ana, tool.ID, cp.ListenAll, ""); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("ferramenta: %v", err)
+	}
+}
+
+// Retomar a sandbox pode trazer a sessão de volta: não se abre uma segunda.
+func TestSessaoQueVoltouRecebeOComentario(t *testing.T) {
+	ctx := context.Background()
+	a := setupAuto(t, fakeAccounts{username: "ana"})
+	tr := startedTask(t, a)
+	a.sessions.createErr, a.sessions.inputErrs = errors.New("sessão já existe"), 1
+	if err := a.auto.HandleNote(ctx, tr, cp.NoteInput{Project: "grupo/api", IssueIID: 7, Author: "ana", Body: "oi"}); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	task, _ := a.store.FindTaskByIssue(ctx, tr.ID, 7)
+	if len(a.sessions.inputs) != 1 || len(a.sessions.created) != 1 || task.State != cp.TaskRunning || task.Session != "issue-7" {
+		t.Fatalf("%v %+v", a.sessions.inputs, task)
+	}
+}

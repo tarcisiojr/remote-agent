@@ -27,6 +27,7 @@ const ACTIONS: Record<string, string> = {
   "pull_request.create": "abriu PR a partir de",
   "trigger.create": "criou o gatilho",
   "trigger.users": "mudou quem aciona o gatilho",
+  "trigger.listen": "mudou o que aciona o gatilho",
   "trigger.instructions": "mudou as instruções do gatilho",
   "trigger.secret": "consultou o secret do webhook",
   "memory.enable": "ligou a memória dos agentes de",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -32,25 +33,82 @@ type NoteInput struct {
 	Project      string
 	MRIID        int
 	IssueIID     int
-	Description  string // da issue, para recomeçar a tarefa se a sandbox sumiu
+	Title        string // da issue, para abrir ou recomeçar a tarefa
+	Description  string
+	URL          string
 	SourceBranch string // vazio se o evento não traz; aí é consultado
 	Author       string
 	Body         string
 	Location     string // arquivo e linha comentados, se houver
 }
 
-// NoteText tira do comentário o texto para o agente. Numa tarefa, todo
-// comentário é para ele, menos os que começam citando alguém; "/agent" é opcional.
-func NoteText(body string) (string, error) {
+// mentionPattern aceita marcas como "/agent", "@agente" e "#ia".
+var mentionPattern = regexp.MustCompile(`^[@/#!]?[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$`)
+
+func cleanListen(listen, mention string) (string, string, error) {
+	mention = strings.TrimSpace(mention)
+	switch listen {
+	case "", ListenTask:
+		return ListenTask, "", nil
+	case ListenAll:
+		return ListenAll, "", nil
+	case ListenMention:
+		if mention == "" {
+			mention = AgentCommandPrefix
+		}
+		if mentionPattern.MatchString(mention) {
+			return ListenMention, mention, nil
+		}
+		return "", "", fmt.Errorf("%w: a marca é uma palavra só, como %s ou @agente", ErrInvalidInput, AgentCommandPrefix)
+	}
+	return "", "", fmt.Errorf("%w: não sei o que é acionar com %q", ErrInvalidInput, listen)
+}
+
+// SetTriggerListen troca o que aciona o agente. Só o dono pode.
+func (a *Automation) SetTriggerListen(ctx context.Context, user User, id, listen, mention string) (Trigger, error) {
+	t, err := a.ownTrigger(ctx, user, id)
+	if err != nil {
+		return Trigger{}, err
+	}
+	if t.IsTool() {
+		return Trigger{}, fmt.Errorf("%w: gatilhos de ferramentas recebem todos os eventos", ErrInvalidInput)
+	}
+	if t.Listen, t.Mention, err = cleanListen(listen, mention); err != nil {
+		return Trigger{}, err
+	}
+	if err := a.store.SetTriggerListen(ctx, id, t.Listen, t.Mention); err != nil {
+		return Trigger{}, err
+	}
+	a.svc.Audit(ctx, user, "trigger.listen", id, strings.TrimSpace(t.Listen+" "+t.Mention))
+	return t, nil
+}
+
+// cutMention tira a marca do começo do comentário.
+func cutMention(body, mention string) (string, bool) {
+	words := strings.Fields(body)
+	if len(words) == 0 || !strings.EqualFold(strings.TrimRight(words[0], ":,"), mention) {
+		return body, false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(body, words[0])), true
+}
+
+// NoteText tira do comentário o texto para o agente, conforme o que o gatilho
+// escuta. Fora de ListenAll, quem começa citando outra pessoa não fala com ele.
+func NoteText(t Trigger, body string) (string, error) {
 	body = strings.TrimSpace(body)
 	if strings.HasSuffix(body, agentMark) {
 		return "", ErrAgentNote
 	}
-	if strings.HasPrefix(body, "@") {
-		return "", fmt.Errorf("%w: começa citando outra pessoa", ErrNoteIgnored)
+	mention := t.Mention
+	if mention == "" {
+		mention = AgentCommandPrefix
 	}
-	if words := strings.Fields(body); len(words) > 0 && words[0] == AgentCommandPrefix {
-		body = strings.TrimSpace(strings.TrimPrefix(body, AgentCommandPrefix))
+	body, marked := cutMention(body, mention)
+	if t.Listen == ListenMention && !marked {
+		return "", fmt.Errorf("%w: não começa com %s", ErrNoteIgnored, mention)
+	}
+	if t.Listen != ListenAll && !marked && strings.HasPrefix(body, "@") {
+		return "", fmt.Errorf("%w: começa citando outra pessoa", ErrNoteIgnored)
 	}
 	if body == "" {
 		return "", fmt.Errorf("%w: está vazio", ErrNoteIgnored)
@@ -64,7 +122,7 @@ func NoteText(body string) (string, error) {
 // HandleNote leva ao agente, em segundo plano, um comentário na issue ou no MR
 // da tarefa. Só o dono do gatilho e quem ele liberou comandam o agente.
 func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
-	text, err := NoteText(in.Body)
+	text, err := NoteText(t, in.Body)
 	if err != nil {
 		return err
 	}
@@ -73,15 +131,27 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 		return err
 	}
 	task, err := a.noteTask(ctx, t, cred, in)
-	if errors.Is(err, ErrNotFound) {
+	newTask := errors.Is(err, ErrNotFound)
+	if newTask && (in.IssueIID == 0 || t.Listen != ListenMention && t.Listen != ListenAll) {
 		return fmt.Errorf("%w: a conversa não é de uma tarefa deste gatilho", ErrNoteIgnored)
 	}
-	if err != nil {
+	if err != nil && !newTask {
 		return err
 	}
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
 	if err != nil {
 		return err
+	}
+	if newTask {
+		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author}
+		task, err = a.startIssue(ctx, owner, t, issue, notePrompt(t, in, Task{IssueIID: in.IssueIID}, text))
+		if !errors.Is(err, ErrConflict) {
+			return err
+		}
+		// Outro evento da mesma issue abriu a tarefa primeiro: o comentário vai para ela.
+		if task, err = a.noteTask(ctx, t, cred, in); err != nil {
+			return err
+		}
 	}
 	if !a.countNote(task.ID) {
 		return fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, maxNotesPerHour)
@@ -130,12 +200,17 @@ func (a *Automation) lockTask(id string) (unlock func()) {
 
 // answer conta, na mesma conversa, o que aconteceu com o comentário.
 func (a *Automation) answer(ctx context.Context, t Trigger, cred GitCredential, in NoteInput, err error) {
+	if err != nil {
+		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
+	}
+	if t.Listen == ListenAll {
+		return // nem todo comentário é para o agente: ele fala se tiver o que dizer
+	}
 	reply := "Recebido. O agente está cuidando disso e responde na issue."
 	if in.IssueIID == 0 {
 		reply = "Recebido. O agente está cuidando disso."
 	}
 	if err != nil {
-		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
 		// O motivo pode ter dados do ambiente, e a issue pode ser pública.
 		reply = "Não consegui levar este comentário ao agente. O motivo está no Remote Agents, em Configurações > Automação."
 	}
@@ -166,11 +241,14 @@ func (a *Automation) noteTask(ctx context.Context, t Trigger, cred GitCredential
 	return a.store.FindTaskByBranch(ctx, t.ID, branch)
 }
 
+// judge deixa com o agente a decisão de agir, quando ele recebe tudo.
+const judge = "Você recebe todas as issues e todos os comentários deste repositório, também os que não são para você. Avalie primeiro se há algo útil a dizer ou fazer. Se não houver, termine sem comentar nem mudar nada."
+
 // notePrompt diz ao agente de onde veio o texto. Nunca começa por "/" ou "!",
 // que o Claude Code leria como comando.
-func notePrompt(provider string, in NoteInput, task Task, text string) string {
+func notePrompt(t Trigger, in NoteInput, task Task, text string) string {
 	where := fmt.Sprintf("no MR !%d", in.MRIID)
-	if provider == ProviderGitHub {
+	if t.Provider == ProviderGitHub {
 		where = fmt.Sprintf("no PR #%d", in.MRIID)
 	}
 	if in.IssueIID > 0 {
@@ -183,11 +261,14 @@ func notePrompt(provider string, in NoteInput, task Task, text string) string {
 	if task.IssueIID > 0 {
 		end = fmt.Sprintf("Quem comentou não vê este terminal: ao terminar, responda na issue #%d com a ferramenta comment_issue.", task.IssueIID)
 	}
+	if t.Listen == ListenAll {
+		end = judge + " " + end
+	}
 	return fmt.Sprintf("Novo comentário de %s %s: %s\n\n%s", in.Author, where, text, end)
 }
 
-// deliver digita o comentário na sessão da tarefa. Se ela terminou, abre outra
-// com a mesma conversa; se a sandbox foi apagada, recomeça em outra.
+// deliver digita o comentário na sessão da tarefa. Se ela terminou, reabre a
+// mesma, com a mesma conversa; se a sandbox foi apagada, recomeça em outra.
 func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Task, in NoteInput, text string) error {
 	defer a.lockTask(task.ID)()
 	// A tarefa pode ter mudado de sessão enquanto esperava a vez.
@@ -195,19 +276,19 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 	if err != nil {
 		return err
 	}
-	prompt := notePrompt(t.Provider, in, task, text)
+	prompt := notePrompt(t, in, task, text)
 	if task.Session != "" {
 		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
 			return nil
 		}
-		a.log.Info("sessão da tarefa indisponível; abrindo outra", "tarefa", task.ID, "erro", err)
+		a.log.Info("sessão da tarefa indisponível; reabrindo", "tarefa", task.ID, "erro", err)
 	}
 	gone, err := a.sandboxGone(ctx, task)
 	if err != nil {
 		return a.fail(ctx, task, "", err)
 	}
-	session := fmt.Sprintf("%s-%d", sessionPrefix(task), time.Now().Unix()%100000)
+	session := sessionName(task)
 	if gone {
 		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL}
 		return a.run(ctx, owner, t, task, session, RestartPrompt(t, task, issue, prompt))
@@ -218,11 +299,15 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 	return nil
 }
 
-func sessionPrefix(task Task) string {
+// sessionName é sempre o mesmo para a tarefa: uma conversa, uma sessão.
+func sessionName(task Task) string {
+	if task.Session != "" {
+		return task.Session
+	}
 	if task.IssueIID > 0 {
 		return fmt.Sprintf("issue-%d", task.IssueIID)
 	}
-	return "evento"
+	return strings.TrimPrefix(task.Branch, "agent/")
 }
 
 func (a *Automation) currentTask(ctx context.Context, task Task) (Task, error) {
@@ -259,9 +344,21 @@ func (a *Automation) reopen(ctx context.Context, owner User, t Trigger, task Tas
 		return err
 	}
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, "--resume="+taskConversation(task.ID), prompt)); err != nil {
-		return err
+		// Retomar a sandbox pode ter trazido a sessão de volta, e a entrega pode ter
+		// falhado só por um instante: o nome repetido impede uma segunda.
+		if a.settle(ctx); a.sessions.SendInput(ctx, sb.ID, session, strings.Join(strings.Fields(prompt), " ")) != nil {
+			return err
+		}
 	}
 	return a.store.UpdateTask(ctx, task.ID, "", session, TaskRunning, "")
+}
+
+// settle espera o agente de uma sessão recém-aberta começar a ler o teclado.
+func (a *Automation) settle(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(a.SettleTime):
+	}
 }
 
 // restart recomeça a tarefa que falhou ou perdeu a sandbox, quando a label é
@@ -283,11 +380,23 @@ func (a *Automation) restart(ctx context.Context, owner User, t Trigger, task Ta
 	return task, nil
 }
 
+// startPrompt monta a primeira mensagem da tarefa de uma issue.
+func startPrompt(t Trigger, task Task, in IssueInput, note string) string {
+	prompt := IssuePrompt(in, task.Branch, t.Instructions)
+	if t.Listen == ListenAll {
+		prompt += "\n\n" + judge
+	}
+	if note != "" {
+		prompt += "\n\nQuem acionou você foi este comentário, que vale mais que os passos acima:\n\n" + note
+	}
+	return prompt
+}
+
 // RestartPrompt recomeça uma tarefa cuja conversa se perdeu com a sandbox.
 func RestartPrompt(t Trigger, task Task, issue IssueInput, note string) string {
 	prompt := fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. %s", task.Title, task.Project, unattended)
 	if task.IssueIID > 0 {
-		prompt = IssuePrompt(issue, task.Branch, t.Instructions)
+		prompt = startPrompt(t, task, issue, "")
 	}
 	prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
 	if task.Branch != "" {

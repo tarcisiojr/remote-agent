@@ -42,7 +42,7 @@ type GitAccounts interface {
 // Modos de permissão aceitos para tarefas autônomas.
 var permissionModes = map[string]bool{"bypassPermissions": true, "acceptEdits": true, "auto": true, "default": true}
 
-// AgentCommandPrefix é opcional no começo de um comentário para o agente.
+// AgentCommandPrefix é a marca padrão de um comentário para o agente.
 const AgentCommandPrefix = "/agent"
 
 // Automation executa tarefas autônomas disparadas por eventos externos.
@@ -56,6 +56,8 @@ type Automation struct {
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
+	// SettleTime é quanto o agente leva para ler o teclado depois de abrir.
+	SettleTime   time.Duration
 	wg           sync.WaitGroup
 	events       sync.Mutex             // evita duas tarefas do mesmo evento
 	issueActions map[string]int         // o que o agente já fez na issue desde a última instrução
@@ -67,7 +69,7 @@ type Automation struct {
 func NewAutomation(svc *Service, store Store, sessions SessionCommands, accounts GitAccounts, clients map[string]MRClient, log *slog.Logger) *Automation {
 	return &Automation{
 		svc: svc, store: store, sessions: sessions, accounts: accounts, clients: clients, log: log,
-		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
 	}
 }
 
@@ -87,6 +89,9 @@ type CreateTriggerRequest struct {
 	AllowedUsers []string `json:"allowedUsers"`
 	// Instructions dizem ao agente o que fazer com os eventos.
 	Instructions string `json:"instructions"`
+	// Listen e Mention dizem o que aciona o agente; ver Trigger.
+	Listen  string `json:"listen"`
+	Mention string `json:"mention"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -177,7 +182,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 		if err := checkTool(req.Source, req.Name, req.Instructions); err != nil {
 			return Trigger{}, "", err
 		}
-		req.Label, req.AllowedUsers = "", nil
+		req.Label, req.AllowedUsers, req.Listen = "", nil, ""
 	} else {
 		req.Name = ""
 	}
@@ -198,6 +203,10 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if err != nil {
 		return Trigger{}, "", err
 	}
+	listen, mention, err := cleanListen(req.Listen, req.Mention)
+	if err != nil {
+		return Trigger{}, "", err
+	}
 	provider := req.Source
 	if provider == "" {
 		if provider, err = a.providerOf(ctx, user.ID, req.RepoURL); err != nil {
@@ -213,7 +222,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	t := Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
 		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
-		Instructions: instructions,
+		Instructions: instructions, Listen: listen, Mention: mention,
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, "", err
@@ -354,6 +363,12 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 	if old, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
 		return a.restart(ctx, owner, t, old, in)
 	}
+	return a.startIssue(ctx, owner, t, in, "")
+}
+
+// startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
+// comentário que a acionou, se foi um.
+func (a *Automation) startIssue(ctx context.Context, owner User, t Trigger, in IssueInput, note string) (Task, error) {
 	id, err := randomHex(8)
 	if err != nil {
 		return Task{}, err
@@ -366,7 +381,7 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 		return Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
-	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), IssuePrompt(in, task.Branch, t.Instructions))
+	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), startPrompt(t, task, in, note))
 	return task, nil
 }
 
