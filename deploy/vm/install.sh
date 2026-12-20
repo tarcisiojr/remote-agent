@@ -27,8 +27,24 @@ build sandbox sandbox.Dockerfile
 build dockerd dockerd.Dockerfile
 builder docker save $(for i in controlplane relay egress web sandbox dockerd; do echo "remote-agents/$i:$TAG"; done) \
   | k3s ctr -n k8s.io images import - >/dev/null
+# O disco do construtor cresceria a cada versão. O fstrim devolve o espaço ao host.
+builder sh -c 'docker image prune -af && docker builder prune -f --max-used-space 5GB && fstrim /var/lib/docker' >"$DIR/prune.log" 2>&1 \
+  || { echo "aviso: não foi possível limpar o disco do construtor" >&2; tail -3 "$DIR/prune.log" >&2; }
 kubectl -n ra-build delete pod builder --grace-period=20 >/dev/null   # libera a memória
 fi
+
+# As imagens só existem aqui: com o disco cheio, o kubelet apagaria as que nenhum
+# pod usa no momento, e a próxima sandbox não iniciaria. "pinned" impede isso.
+# Sandboxes suspensas continuam precisando da imagem com que nasceram.
+keep_images() {
+  for i in controlplane relay egress web sandbox dockerd; do echo "docker.io/remote-agents/$i:$TAG"; done
+  kubectl get statefulsets -A -o jsonpath='{range .items[*]}{range .spec.template.spec.initContainers[*]}{.image}{"\n"}{end}{range .spec.template.spec.containers[*]}{.image}{"\n"}{end}{end}' \
+    | sed -n 's#^\(docker.io/\)\{0,1\}remote-agents/#docker.io/remote-agents/#p'
+}
+keep_images | sort -u > "$DIR/keep"
+while read -r image; do
+  k3s ctr -n k8s.io images label "$image" io.cri-containerd.pinned=pinned >/dev/null || echo "aviso: falta a imagem $image" >&2
+done < "$DIR/keep"
 
 # --- segredos, gerados uma vez só e guardados no cluster
 for ns in ra-control ra-data; do kubectl create namespace "$ns" --dry-run=client -o yaml | apply; done
@@ -56,6 +72,11 @@ set --
 [ ! -f /var/lib/remote-agents/values.yaml ] || set -- -f /var/lib/remote-agents/values.yaml
 for i in controlplane relay egress web sandbox dockerd; do set -- "$@" --set "images.$i=remote-agents/$i:$TAG"; done
 helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
+
+# Só depois da troca: até aqui, a versão anterior ainda estava no ar.
+k3s ctr -n k8s.io images ls -q 'name~=^docker.io/remote-agents/' | grep -vxFf "$DIR/keep" | while read -r image; do
+  k3s ctr -n k8s.io images rm "$image" >/dev/null
+done
 
 # A interface só escuta em localhost: chega-se a ela pelo túnel (vm.sh tunnel).
 cat > /etc/systemd/system/ra-web.service <<'U'
