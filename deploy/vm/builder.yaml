@@ -26,7 +26,8 @@ spec:
         - { name: script, mountPath: /script }
       env: [{ name: DOCKER_HOST, value: unix:///run/docker/docker.sock }]
       readinessProbe: { exec: { command: [docker, version] }, periodSeconds: 2, failureThreshold: 60 }
-      resources: { limits: { cpu: "3", memory: 3Gi } }
+      # Reserva pouca CPU para caber ao lado das sandboxes em uso.
+      resources: { requests: { cpu: 500m, memory: 3Gi }, limits: { cpu: "3", memory: 3Gi } }
   volumes:
     - { name: disk, persistentVolumeClaim: { claimName: docker } }
     - { name: socket, emptyDir: { medium: Memory } }
