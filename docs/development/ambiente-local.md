@@ -113,7 +113,7 @@ Sandboxes usam a imagem que existia quando foram criadas. Depois de mudar o `age
 Defina em `deploy/compose/.env` e rode `make up`:
 
 - `CP_MAX_SANDBOXES_PER_USER` (padrão 5).
-- `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`): suspende sandboxes sem terminal aberto e sem atividade do agente. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Depois de um `/clear` ou `/resume` dentro do agente, volta a conversa que abriu a sessão.
+- `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`): suspende sandboxes sem terminal aberto e sem atividade do agente. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Vale a conversa atual, mesmo depois de um `/clear` ou `/resume` dentro do agente.
 
 ### GitLab e automação
 

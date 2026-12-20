@@ -2,11 +2,14 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,12 +20,20 @@ import (
 type commandSessions struct {
 	SessionManager
 	open map[string]string
+	hook string // opção --settings da última sessão aberta
 	err  error
 }
+
+var settingsPattern = regexp.MustCompile(`'--settings=.*\}\]\}\]\}\}' `)
 
 func (f *commandSessions) Create(_ context.Context, name, command string) (string, error) {
 	if f.err != nil {
 		return "", f.err
+	}
+	// O hook tem teste próprio; aqui ele só atrapalharia a leitura.
+	if hook := settingsPattern.FindString(command); hook != "" {
+		f.hook = hook
+		command = strings.Replace(command, hook, "", 1)
 	}
 	f.open[name] = command
 	return name, nil
@@ -126,5 +137,68 @@ func TestFalhasNaoImpedemAsSessoes(t *testing.T) {
 	c.Restore(context.Background())
 	if _, err := c.List(context.Background()); err == nil || len(c.known) != 0 {
 		t.Fatalf("%v %v", err, c.known)
+	}
+}
+
+// notify roda o hook da última sessão aberta, como o Claude Code faria.
+func notify(t *testing.T, f *commandSessions, input string) {
+	t.Helper()
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Type, Command string }
+		}
+	}
+	out, err := exec.Command("bash", "-c", "printf %s "+f.hook).Output() // o shell desfaz as aspas, como no tmux
+	if err == nil {
+		err = json.Unmarshal([]byte(strings.TrimPrefix(string(out), "--settings=")), &settings)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", f.hook, err)
+	}
+	cmd := exec.Command("sh", "-c", settings.Hooks["SessionStart"][0].Hooks[0].Command)
+	cmd.Stdin = strings.NewReader(input)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
+	const other = "99999999-2222-4333-8444-555555555555"
+	ctx, dir := context.Background(), filepath.Join(t.TempDir(), "d'agua")
+	_ = os.MkdirAll(dir, 0o700)
+	c, fake := resumeIn(dir)
+	if _, err := c.Create(ctx, "a", ""); err != nil {
+		t.Fatal(err)
+	}
+	first := c.known[0].Conversation
+	for _, ignored := range []string{"x", `{"session_id":"x;bash"}`, `{"session_id":"` + other + `","agent_id":"sub"}`} {
+		notify(t, fake, ignored)
+		_, _ = c.List(ctx)
+		if got := c.known[0].Conversation; got != first {
+			t.Fatalf("%s: %s", ignored, got)
+		}
+	}
+	notify(t, fake, `{"session_id":"`+other+`","source":"clear"}`)
+	_, _ = c.List(ctx)
+
+	c, fake = resumeIn(dir)
+	c.Restore(ctx)
+	if got := fake.open["a"]; got != "claude --session-id="+other+" --model opus" {
+		t.Fatalf("retomada: %s", got)
+	}
+	// Depois de retomada, a sessão continua sendo acompanhada.
+	notify(t, fake, `{"session_id":"`+first+`","source":"resume"}`)
+	_, _ = c.List(ctx)
+	if got := c.known[0].Conversation; got != first {
+		t.Fatalf("segunda mudança: %s", got)
+	}
+	delete(fake.open, "a")
+	_, _ = c.List(ctx)
+	if left, _ := os.ReadDir(c.noticeDir()); len(left) != 0 {
+		t.Fatalf("avisos de sessões encerradas: %v", left)
+	}
+	// Um --settings do blueprint não pode ser trocado pelo nosso.
+	if got := c.command("claude --settings=x", "--resume=", other); got != "claude --resume="+other+" --settings=x" {
+		t.Fatalf("%s", got)
 	}
 }
