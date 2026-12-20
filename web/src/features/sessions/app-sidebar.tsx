@@ -29,6 +29,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { AlertIcon } from "@/features/alerts/alert-icon"
 import { useMe } from "@/features/auth/auth-gate"
@@ -55,7 +56,18 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar(props: AppSidebarProps) {
-  const { sandboxes, loading, now, selectedKey, onSelect, onCreated, onOpenSettings, settingsActive } = props
+  const { sandboxes, loading, now, selectedKey, settingsActive } = props
+  const { setOpenMobile } = useSidebar()
+  // No celular a barra cobre a tela: escolher algo nela também a fecha.
+  const closing =
+    <A extends unknown[]>(action: (...args: A) => void) =>
+    (...args: A) => {
+      setOpenMobile(false)
+      action(...args)
+    }
+  const onSelect = closing(props.onSelect)
+  const onCreated = closing(props.onCreated)
+  const onOpenSettings = closing(props.onOpenSettings)
   const productName = useProductName()
   const proposals = useProposals().data?.length ?? 0
   return (

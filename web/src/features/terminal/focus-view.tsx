@@ -2,10 +2,12 @@ import { useImperativeHandle, useRef, useState, type DragEvent, type Ref } from 
 import { TerminalSquareIcon } from "lucide-react"
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { useIsTouch } from "@/hooks/use-touch"
 import { filesFrom } from "@/lib/attachments"
 import type { TransportFactory } from "@/lib/terminal-transport"
 import type { SessionView } from "../sessions/model"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
+import { TouchControls } from "./touch-controls"
 import { useAttachments } from "./use-attachments"
 
 /** Ações que o restante da aplicação pode disparar na visão de foco. */
@@ -53,6 +55,7 @@ function FocusSession({
 }: Omit<FocusViewProps, "session" | "requested"> & { session: SessionView }) {
   const terminalRef = useRef<TerminalHandle>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const touch = useIsTouch()
   const [dragging, setDragging] = useState(false)
   const upload = useAttachments(session.sandboxId, terminalRef)
 
@@ -108,6 +111,7 @@ function FocusSession({
         session={session.name}
         transportFactory={transportFactory}
       />
+      {touch && <TouchControls terminal={terminalRef} onAttach={() => fileInputRef.current?.click()} />}
       {dragging && (
         <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-sm font-medium">
           Solte para anexar em {session.name}

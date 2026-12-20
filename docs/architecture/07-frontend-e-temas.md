@@ -44,6 +44,16 @@ O impeccable também entra na fase de desenho, para definir a direção visual e
 | Regras | Gatilhos de webhook e suas ações |
 | Administração | Usuários, times, clients habilitados, temas, auditoria |
 
+## Celular e tablet
+
+Com o dedo como apontador, a sessão ganha um campo para escrever ao agente e as teclas que o teclado virtual não tem (Esc, Enter, setas, Tab, Ctrl+C, colar). A altura da tela acompanha o teclado virtual, para ele não cobrir o prompt.
+
+## Login do agente
+
+Quando aparece no terminal um endereço que parece de autenticação, a interface mostra de qual site ele é, com os botões de abrir e copiar. Vale para qualquer agente e em qualquer tela. Os demais endereços são clicáveis no terminal.
+
+Limite conhecido: agentes cujo login volta para `http://localhost:<porta>` não concluem, porque a volta acontece no aparelho da pessoa, e não na sandbox. Para eles, o adaptador precisa usar o login por código de dispositivo.
+
 ## Temas instaláveis
 
 > **Tema é dado, não código.** Instalado em tempo de execução pela administração, sem rebuild nem deploy, e sem JS ou CSS livre. Decisão em [ADR 0007](../adr/0007-temas-como-dados.md).

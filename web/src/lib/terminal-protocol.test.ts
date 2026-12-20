@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { quoteForShell, reconnectDelay, resizeMessage, terminalUrl } from "./terminal-protocol"
+import { decodeClipboard, quoteForShell, reconnectDelay, resizeMessage, terminalUrl } from "./terminal-protocol"
 
 describe("terminalUrl", () => {
   it("usa ws em http e wss em https, com nomes codificados", () => {
@@ -30,5 +30,17 @@ describe("reconnectDelay", () => {
   it("cresce exponencialmente até 15 s", () => {
     expect([0, 1, 2, 3, 4, 10].map(reconnectDelay)).toEqual([1000, 2000, 4000, 8000, 15000, 15000])
     expect(reconnectDelay(-1)).toBe(1000)
+  })
+})
+
+describe("decodeClipboard", () => {
+  it("lê o texto copiado pelo agente, com acentos", () => {
+    expect(decodeClipboard("c;Y8OzZGlnbw==")).toBe("código")
+  })
+
+  it("ignora pedidos de leitura e conteúdo inválido", () => {
+    expect(decodeClipboard("c;?")).toBeNull()
+    expect(decodeClipboard("c;")).toBeNull()
+    expect(decodeClipboard("c;%%%")).toBeNull()
   })
 })

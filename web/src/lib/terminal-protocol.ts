@@ -40,3 +40,16 @@ export function quoteForShell(path: string): string {
 export function reconnectDelay(attempt: number): number {
   return Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
 }
+
+/** Texto de um pedido de cópia (OSC 52: "alvo;base64"), ou null se não for um. */
+export function decodeClipboard(payload: string): string | null {
+  const data = payload.slice(payload.indexOf(";") + 1)
+  if (!data || data === "?") {
+    return null
+  }
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))
+  } catch {
+    return null
+  }
+}

@@ -9,7 +9,7 @@ import { useAttachments } from "./use-attachments"
 afterEach(() => vi.restoreAllMocks())
 
 function setup() {
-  const terminal = { current: { focus: vi.fn(), type: vi.fn() } satisfies TerminalHandle }
+  const terminal = { current: { focus: vi.fn(), type: vi.fn() } satisfies Pick<TerminalHandle, "focus" | "type"> }
   const { result } = renderHook(() => useAttachments("sbx-api", terminal))
   return { upload: result.current, terminal }
 }

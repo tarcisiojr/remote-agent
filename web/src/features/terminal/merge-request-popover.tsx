@@ -55,13 +55,13 @@ export function MergeRequestPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="sm" className="pointer-coarse:h-11">
+          <Button variant="ghost" size="sm" className="pointer-coarse:h-11 pointer-coarse:min-w-11">
             <GitPullRequestIcon data-icon="inline-start" />
-            Abrir {terms.short}
+            <span className="sr-only md:not-sr-only">Abrir {terms.short}</span>
           </Button>
         }
       />
-      <PopoverContent align="end" className="w-96">
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)]">
         <form
           onSubmit={(e) => {
             e.preventDefault()

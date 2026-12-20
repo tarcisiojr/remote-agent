@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
-import { PaperclipIcon } from "lucide-react"
+import { LayoutListIcon, PaperclipIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AlertsPopover } from "@/features/alerts/alerts-popover"
 import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
+import { useVisibleHeight } from "@/hooks/use-touch"
 import { useSessionViews } from "@/features/sessions/hooks"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
@@ -39,6 +40,7 @@ interface Selection {
 const transportFactory = isDemo ? createDemoTransport : createWebSocketTransport
 
 export function App() {
+  useVisibleHeight()
   const { query, sandboxes, now, markSeen } = useSessionViews()
   const [mode, setMode] = useState<Mode>("overview")
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("gitlab")
@@ -127,7 +129,7 @@ export function App() {
   })
 
   return (
-    <SidebarProvider>
+    <SidebarProvider className="h-(--app-height,100svh) min-h-0">
       <AppSidebar
         sandboxes={sandboxes}
         loading={query.isPending}
@@ -138,16 +140,16 @@ export function App() {
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
       />
-      <SidebarInset className="flex h-svh min-w-0 flex-col">
+      <SidebarInset className="flex h-full min-w-0 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 pointer-coarse:h-14">
           <SidebarTrigger aria-label="Mostrar ou esconder a barra lateral" className="pointer-coarse:size-11" />
           {focused ? (
             <SessionTitle session={selected} requested={selection} now={now} />
           ) : (
-            <h1 className="text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
+            <h1 className="truncate text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
           )}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             {focused && selected && (
               <>
                 <AttachButton onAttach={() => focusRef.current?.attach()} />
@@ -156,8 +158,19 @@ export function App() {
               </>
             )}
             <AlertsPopover sessions={order} now={now} onOpen={(s) => void open(s)} notices={notices} />
+            {mode !== "overview" && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Voltar à visão geral"
+                className="md:hidden pointer-coarse:size-11"
+                onClick={() => setMode("overview")}
+              >
+                <LayoutListIcon />
+              </Button>
+            )}
             <ToggleGroup
-              className="ml-1"
+              className="ml-1 hidden md:flex"
               size="sm"
               variant="outline"
               value={[mode]}
@@ -175,7 +188,9 @@ export function App() {
                 Foco
               </ToggleGroupItem>
             </ToggleGroup>
-            <ShortcutsPopover />
+            <span className="hidden md:contents">
+              <ShortcutsPopover />
+            </span>
           </div>
         </header>
 
@@ -217,8 +232,8 @@ function SessionTitle({ session, requested, now }: { session: SessionView | null
     <div className="flex min-w-0 items-center gap-2.5">
       {session && <StatusIcon status={session.status} />}
       <h1 className="truncate font-mono text-sm font-semibold">{session?.label ?? requested.name}</h1>
-      <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">{requested.sandboxId}</span>
-      <span className="hidden text-xs whitespace-nowrap text-muted-foreground md:inline">
+      <span className="hidden truncate font-mono text-xs text-muted-foreground lg:inline">{requested.sandboxId}</span>
+      <span className="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline">
         {session ? `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}` : "encerrada"}
       </span>
     </div>
@@ -230,7 +245,7 @@ function AttachButton({ onAttach }: { onAttach: () => void }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button variant="ghost" size="sm" onClick={onAttach} className="pointer-coarse:h-11">
+          <Button variant="ghost" size="sm" onClick={onAttach} className="pointer-coarse:hidden">
             <PaperclipIcon data-icon="inline-start" />
             Anexar
           </Button>

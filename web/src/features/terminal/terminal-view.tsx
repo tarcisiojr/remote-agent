@@ -1,13 +1,16 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
 import { FitAddon } from "@xterm/addon-fit"
-import { Terminal } from "@xterm/xterm"
+import { Terminal, type ILinkProvider } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { RotateCwIcon, TerminalSquareIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { CLOSE_NORMAL, CLOSE_TRY_AGAIN_LATER, reconnectDelay } from "@/lib/terminal-protocol"
+import { authLink, findLinks, recentUrls, type TerminalLink } from "@/lib/terminal-links"
+import { CLOSE_NORMAL, CLOSE_TRY_AGAIN_LATER, decodeClipboard, reconnectDelay } from "@/lib/terminal-protocol"
 import type { TerminalTransport, TransportFactory } from "@/lib/terminal-transport"
+import { AuthStrip } from "./auth-strip"
 import { readTerminalTheme } from "./terminal-theme"
 
 /** O que o componente pai pode fazer com o terminal. */
@@ -15,6 +18,14 @@ export interface TerminalHandle {
   focus(): void
   /** Digita texto no terminal como se o dev tivesse digitado. */
   type(text: string): void
+  /** Cola texto, sem que quebras de linha o enviem pela metade. */
+  paste(text: string): void
+  /** Cola o texto e confirma com Enter. */
+  submit(text: string): void
+  /** Envia uma tecla, sem mudar o foco. */
+  key(data: string): void
+  /** Endereços visíveis na tela. */
+  links(): string[]
 }
 
 type ConnectionState =
@@ -24,6 +35,42 @@ type ConnectionState =
   | { kind: "ended" }
 
 const FONT = '"Geist Mono Variable", ui-monospace, monospace'
+
+const SUBMIT_DELAY_MS = 150
+
+/** No toque, focar o terminal abriria o teclado virtual sem ninguém pedir. */
+function focusUnlessTouch(term: Terminal | null) {
+  if (!window.matchMedia("(pointer: coarse)").matches) {
+    term?.focus()
+  }
+}
+
+function visibleLinks(term: Terminal): TerminalLink[] {
+  const buffer = term.buffer.active
+  const rows = Array.from({ length: term.rows }, (_, i) => buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? "")
+  return findLinks(rows, term.cols)
+}
+
+/** Deixa os endereços clicáveis, inclusive os que ocupam várias linhas. */
+function linkProvider(term: Terminal): ILinkProvider {
+  return {
+    provideLinks(line, callback) {
+      const top = term.buffer.active.viewportY
+      const row = line - 1 - top
+      const links = visibleLinks(term).filter((l) => l.start.row <= row && row <= l.end.row)
+      callback(
+        links.map((l) => ({
+          text: l.url,
+          range: {
+            start: { x: l.start.col + 1, y: l.start.row + top + 1 },
+            end: { x: l.end.col + 1, y: l.end.row + top + 1 },
+          },
+          activate: (_event, url) => void window.open(url, "_blank", "noopener,noreferrer"),
+        }))
+      )
+    },
+  }
+}
 
 interface TerminalViewProps {
   sandboxId: string
@@ -38,14 +85,23 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
   const termRef = useRef<Terminal | null>(null)
   const transportRef = useRef<TerminalTransport | null>(null)
   const [state, setState] = useState<ConnectionState>({ kind: "connecting" })
+  const [login, setLogin] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
 
   useImperativeHandle(ref, () => ({
     focus: () => termRef.current?.focus(),
     type: (text) => {
       transportRef.current?.send(text)
-      termRef.current?.focus()
+      focusUnlessTouch(termRef.current)
     },
+    paste: (text) => termRef.current?.paste(text),
+    submit: (text) => {
+      termRef.current?.paste(text)
+      // Junto do texto, o Enter seria lido como parte do que foi colado.
+      window.setTimeout(() => transportRef.current?.send("\r"), SUBMIT_DELAY_MS)
+    },
+    key: (data) => transportRef.current?.send(data),
+    links: () => (termRef.current ? recentUrls(visibleLinks(termRef.current)) : []),
   }))
 
   useEffect(() => {
@@ -67,6 +123,25 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       // Garante leitura se o tema da empresa clarear o fundo do terminal.
       minimumContrastRatio: 4.5,
       theme: readTerminalTheme(),
+    })
+    // "Copiar" dentro do agente chega como OSC 52. Ler a área de transferência
+    // pelo mesmo caminho ("?") não é atendido.
+    term.parser.registerOscHandler(52, (payload) => {
+      const text = decodeClipboard(payload)
+      if (text) {
+        navigator.clipboard?.writeText(text).then(
+          () => toast.success("Copiado do terminal"),
+          () => toast.error("O navegador não deixou copiar do terminal")
+        )
+      }
+      return true
+    })
+    term.registerLinkProvider(linkProvider(term))
+    let scan: number | undefined
+    term.onWriteParsed(() => {
+      // O agente redesenha a tela aos pedaços: espera ela assentar.
+      window.clearTimeout(scan)
+      scan = window.setTimeout(() => setLogin(authLink(visibleLinks(term))), 300)
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -132,13 +207,15 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       resizeObserver.observe(container)
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
       connect()
-      term.focus()
+      focusUnlessTouch(term)
     })
 
     return () => {
       disposed = true
       window.clearTimeout(retryTimer)
       window.clearInterval(countdown)
+      window.clearTimeout(scan)
+      setLogin(null)
       resizeObserver.disconnect()
       themeObserver.disconnect()
       transportRef.current?.close()
@@ -151,6 +228,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ConnectionStrip state={state} onReconnect={() => setGeneration((g) => g + 1)} />
+      {login && <AuthStrip url={login} />}
       <div className="min-h-0 flex-1 bg-terminal px-3 py-2">
         <div ref={containerRef} className="size-full" />
       </div>
