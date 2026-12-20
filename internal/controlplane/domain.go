@@ -207,6 +207,7 @@ const (
 	TaskStarting = "starting" // criando a sandbox e a sessão
 	TaskRunning  = "running"  // o agente está trabalhando
 	TaskFailed   = "failed"
+	TaskDone     = "done" // o MR foi aceito
 	// TaskStopped não é gravado: a sandbox da tarefa foi apagada.
 	TaskStopped = "stopped"
 )
@@ -331,4 +332,6 @@ type Store interface {
 	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
 	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
+	DoneTasks(ctx context.Context) ([]Task, error)
 }

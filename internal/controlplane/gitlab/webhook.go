@@ -42,6 +42,15 @@ type NoteEvent struct {
 	URL          string
 }
 
+// CloseEvent é um merge request fechado, com ou sem merge.
+type CloseEvent struct {
+	Project string
+	MRIID   int
+	Branch  string // vazio quando a origem é outro projeto
+	Merged  bool
+	Author  string // quem fechou
+}
+
 func containsFold(list []string, s string) bool {
 	for _, v := range list {
 		if strings.EqualFold(v, s) {
@@ -73,6 +82,10 @@ type payload struct {
 		Action       string `json:"action"`
 		Note         string `json:"note"`
 		NoteableType string `json:"noteable_type"`
+		// Os três seguintes só vêm nos merge requests.
+		SourceBranch    string `json:"source_branch"`
+		SourceProjectID int    `json:"source_project_id"`
+		TargetProjectID int    `json:"target_project_id"`
 	} `json:"object_attributes"`
 	Labels  []label `json:"labels"`
 	Changes struct {
@@ -112,7 +125,7 @@ func titles(ls []label) []string {
 }
 
 // ParseWebhook interpreta o corpo de um webhook do GitLab. Devolve
-// *IssueEvent, *NoteEvent (comentários em MR e issue) ou nil para eventos ignorados.
+// *IssueEvent, *NoteEvent (comentários em MR e issue), *CloseEvent ou nil para eventos ignorados.
 func ParseWebhook(body []byte) (any, error) {
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -132,6 +145,16 @@ func ParseWebhook(body []byte) (any, error) {
 			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description,
 			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username, Opener: p.opener(a.AuthorID),
 		}, nil
+	case "merge_request":
+		a := p.ObjectAttributes
+		if a.Action != "merge" && a.Action != "close" {
+			return nil, nil
+		}
+		ev := &CloseEvent{Project: p.Project.Path, MRIID: a.IID, Merged: a.Action == "merge", Author: p.User.Username}
+		if a.SourceProjectID == a.TargetProjectID {
+			ev.Branch = a.SourceBranch
+		}
+		return ev, nil
 	case "note":
 		if p.ObjectAttributes.NoteableType == "Issue" {
 			return &NoteEvent{

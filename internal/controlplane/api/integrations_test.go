@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -460,6 +461,10 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		return `{"action":"created","repository":{"full_name":"` + project + `"},"pull_request":{"number":8,"head":{"ref":"agent/issue-5","repo":{"full_name":"` + fork + `"}}},
 			"comment":{"body":"/agent corrija","path":"a.go","line":2,"user":{"login":"ana-gh"}}}`
 	}
+	closePR := func(project, branch, sender string, merged bool) string {
+		return fmt.Sprintf(`{"action":"closed","repository":{"full_name":%[1]q},"sender":{"login":%[3]q},"pull_request":{"number":8,"merged":%[4]t,"head":{"ref":%[2]q,"repo":{"full_name":"dono/api"}}}}`,
+			project, branch, sender, merged)
+	}
 	for _, s := range []struct {
 		name, event, body string
 		status            int
@@ -477,6 +482,10 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		{"revisão em fork", "pull_request_review_comment", review("dono/api", "visitante/api"), 202, "ignorado"},
 		{"revisão em outro", "pull_request_review_comment", review("dono/outro", "dono/outro"), 202, "ignorado"},
 		{"revisão do dono", "pull_request_review_comment", review("dono/api", "dono/api"), 202, "ok"},
+		{"merge de outro branch", "pull_request", closePR("dono/api", "x", "ana-gh", true), 202, "ignorado"},
+		{"merge em outro repositório", "pull_request", closePR("dono/outro", "agent/issue-5", "ana-gh", true), 202, "ignorado"},
+		{"recusa de visitante", "pull_request", closePR("dono/api", "agent/issue-5", "visitante", false), 202, "não pode acionar"},
+		{"merge", "pull_request", closePR("dono/api", "agent/issue-5", "bia", true), 202, "tarefa concluída"},
 	} {
 		status, got := send(s.event, s.body, tr.Secret)
 		if status != s.status || !strings.Contains(got, s.want) {

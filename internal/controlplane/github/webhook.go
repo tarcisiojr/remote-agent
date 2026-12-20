@@ -35,6 +35,15 @@ type CommentEvent struct {
 	Location string // "arquivo:linha" nos comentários de revisão
 }
 
+// CloseEvent é um pull request fechado, com ou sem merge.
+type CloseEvent struct {
+	Project string
+	Number  int
+	Branch  string // vazio quando a origem é outro repositório
+	Merged  bool
+	Sender  string // quem fechou
+}
+
 type payload struct {
 	Action     string `json:"action"`
 	Repository struct {
@@ -66,12 +75,13 @@ type payload struct {
 	} `json:"comment"`
 	PullRequest struct {
 		Number int      `json:"number"`
+		Merged bool     `json:"merged"`
 		Head   pullHead `json:"head"`
 	} `json:"pull_request"`
 }
 
 // ParseWebhook interpreta um webhook do GitHub; event vem do cabeçalho
-// X-GitHub-Event. Devolve *IssueEvent, *CommentEvent ou nil para os ignorados.
+// X-GitHub-Event. Devolve *IssueEvent, *CommentEvent, *CloseEvent ou nil para os ignorados.
 func ParseWebhook(event string, body []byte) (any, error) {
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -83,6 +93,11 @@ func ParseWebhook(event string, body []byte) (any, error) {
 		return &IssueEvent{
 			Project: p.Repository.FullName, Number: p.Issue.Number, Title: p.Issue.Title, Description: p.Issue.Body,
 			URL: p.Issue.HTMLURL, Opened: p.Action == "opened", Label: p.Label.Name, Sender: p.Sender.Login, Opener: p.Issue.User.Login,
+		}, nil
+	case "pull_request.closed":
+		return &CloseEvent{
+			Project: p.Repository.FullName, Number: p.PullRequest.Number, Merged: p.PullRequest.Merged,
+			Branch: p.PullRequest.Head.branchIn(p.Repository.FullName), Sender: p.Sender.Login,
 		}, nil
 	case "issue_comment.created":
 		comment.Issue = p.Issue.PullRequest == nil

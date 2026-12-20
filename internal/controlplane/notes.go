@@ -172,7 +172,7 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), a.ReadyTimeout+time.Minute)
 		defer cancel()
-		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, text))
+		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, notePrompt(t, in, task, text)))
 	}()
 	return nil
 }
@@ -279,20 +279,22 @@ func notePrompt(t Trigger, in NoteInput, task Task, text string) string {
 	return fmt.Sprintf("Novo comentário de %s %s: %s\n\n%s", in.Author, where, text, end)
 }
 
-// deliver digita o comentário na sessão da tarefa. Se ela terminou, reabre a
+// deliver digita a mensagem na sessão da tarefa. Se ela terminou, reabre a
 // mesma, com a mesma conversa; se a sandbox foi apagada, recomeça em outra.
-func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Task, in NoteInput, text string) error {
+func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Task, in NoteInput, prompt string) error {
 	defer a.lockTask(task.ID)()
 	// A tarefa pode ter mudado de sessão enquanto esperava a vez.
 	task, err := a.currentTask(ctx, task)
 	if err != nil {
 		return err
 	}
-	prompt := notePrompt(t, in, task, text)
 	if task.Session != "" {
 		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
-			return nil
+			if task.State == TaskRunning {
+				return nil
+			}
+			return a.store.UpdateTask(ctx, task.ID, "", "", TaskRunning, "")
 		}
 		a.log.Info("sessão da tarefa indisponível; reabrindo", "tarefa", task.ID, "erro", err)
 	}

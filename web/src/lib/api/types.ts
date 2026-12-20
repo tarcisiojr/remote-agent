@@ -256,8 +256,8 @@ export interface Task {
   issueUrl: string
   title: string
   branch: string
-  /** "stopped": a sandbox da tarefa foi apagada. */
-  state: "starting" | "running" | "failed" | "stopped"
+  /** "done": o MR foi aceito. "stopped": a sandbox da tarefa foi apagada. */
+  state: "starting" | "running" | "failed" | "stopped" | "done"
   detail?: string
   createdAt: string
   updatedAt: string

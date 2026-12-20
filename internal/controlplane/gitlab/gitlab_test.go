@@ -134,6 +134,21 @@ func TestParseWebhook(t *testing.T) {
 	if ne, ok := ev.(*NoteEvent); err != nil || !ok || ne.IssueIID != 5 || ne.MRIID != 0 {
 		t.Fatalf("comentário na issue: %+v %v", ev, err)
 	}
+	for _, c := range []struct {
+		action, source string
+		want           *CloseEvent
+	}{
+		{"merge", "1", &CloseEvent{Project: "g/p", MRIID: 4, Branch: "agent/issue-5", Merged: true, Author: "ana"}},
+		{"close", "2", &CloseEvent{Project: "g/p", MRIID: 4, Author: "ana"}}, // fork
+		{"open", "1", nil},
+	} {
+		ev, err := ParseWebhook(fmt.Appendf(nil, `{"object_kind":"merge_request","project":{"path_with_namespace":"g/p"},"user":{"username":"ana"},
+			"object_attributes":{"iid":4,"action":%q,"source_branch":"agent/issue-5","source_project_id":%s,"target_project_id":1}}`, c.action, c.source))
+		got, _ := ev.(*CloseEvent)
+		if err != nil || (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: %+v %v", c.action, ev, err)
+		}
+	}
 	for author, want := range map[int]string{1: "ana", 2: ""} { // o GitLab só dá o nome de quem causou o evento
 		ev, _ := ParseWebhook(fmt.Appendf(nil, `{"object_kind":"issue","user":{"id":1,"username":"ana"},"object_attributes":{"author_id":%d}}`, author))
 		if ie, ok := ev.(*IssueEvent); !ok || ie.Opener != want {

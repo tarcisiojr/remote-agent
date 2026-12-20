@@ -453,6 +453,13 @@ func (s *Store) ListTasks(_ context.Context, ownerID string) ([]cp.Task, error) 
 	return s.listTasks(func(t cp.Task) bool { return ownerID == "" || t.OwnerID == ownerID })
 }
 
+func (s *Store) DoneTasks(context.Context) ([]cp.Task, error) {
+	return s.listTasks(func(t cp.Task) bool {
+		_, alive := s.sandboxes[t.SandboxID]
+		return t.State == cp.TaskDone && alive
+	})
+}
+
 func (s *Store) TriggerTasksSince(_ context.Context, triggerID string, since time.Time) ([]cp.Task, error) {
 	return s.listTasks(func(t cp.Task) bool { return t.TriggerID == triggerID && t.CreatedAt.After(since) })
 }

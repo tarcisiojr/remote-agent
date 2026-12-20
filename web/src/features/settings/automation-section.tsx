@@ -56,6 +56,7 @@ const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "s
   running: { label: "trabalhando", variant: "default" },
   failed: { label: "falhou", variant: "destructive" },
   stopped: { label: "sandbox apagada", variant: "secondary" },
+  done: { label: "concluída", variant: "secondary" },
 }
 
 /**
@@ -581,13 +582,15 @@ function WebhookSteps({ trigger }: { trigger: Trigger }) {
       {github ? (
         <p>
           No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret. Em eventos individuais, marque{" "}
-          <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong> e{" "}
+          <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong>,{" "}
+          <strong className="font-medium">Pull requests</strong> e{" "}
           <strong className="font-medium">Pull request review comments</strong>.
         </p>
       ) : (
         <p>
           No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
-          <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>.
+          <strong className="font-medium">Issues</strong>, <strong className="font-medium">Comentários</strong> e{" "}
+          <strong className="font-medium">Merge requests</strong>.
         </p>
       )}
       <CopyRow label="URL" value={trigger.webhookUrl} />

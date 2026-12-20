@@ -126,6 +126,7 @@ func run(log *slog.Logger) error {
 	}
 	gl, gh := gitlab.New(), github.New()
 	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
+	go automation.Watch(ctx, time.Minute)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),

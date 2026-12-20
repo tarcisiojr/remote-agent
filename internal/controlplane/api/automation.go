@@ -185,6 +185,8 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 			a.onIssue(w, r, s, t, cp.IssueInput{
 				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
 			})
+		case *gitlab.CloseEvent:
+			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.MRIID, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author})
 		case *gitlab.NoteEvent:
 			a.onNote(w, r, s, t, cp.NoteInput{
 				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, Opener: ev.Opener, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
@@ -221,6 +223,8 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 			a.onIssue(w, r, s, t, cp.IssueInput{
 				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender, Opener: ev.Opener,
 			})
+		case *github.CloseEvent:
+			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.Number, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Sender})
 		case *github.CommentEvent:
 			if ev.Fork {
 				a.accept(w, r, t.ID, "ignorado: o PR vem de um fork")
@@ -318,5 +322,28 @@ func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Ser
 		writeError(w, http.StatusBadGateway, "delivery_failed", err.Error())
 	default:
 		a.accept(w, r, t.ID, "ok: comentário entregue ao agente")
+	}
+}
+
+func (a *AutomationRoutes) onClose(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.CloseInput) {
+	if !sameProject(t, in.Project) {
+		a.unrelated(w, r, t)
+		return
+	}
+	err := a.Automation.HandleClose(r.Context(), t, in)
+	switch {
+	case errors.Is(err, cp.ErrNotFound): // não é de uma tarefa
+		a.unrelated(w, r, t)
+	case errors.Is(err, cp.ErrForbidden):
+		a.accept(w, r, t.ID, "ignorado: "+in.Author+" fechou o MR, mas não pode acionar o agente")
+	case errors.Is(err, cp.ErrNoteIgnored):
+		a.accept(w, r, t.ID, err.Error())
+	case err != nil:
+		s.log.Error("não foi possível encerrar a tarefa", "erro", err)
+		writeDomainError(w, err)
+	case in.Merged:
+		a.accept(w, r, t.ID, "ok: merge feito, tarefa concluída")
+	default:
+		a.accept(w, r, t.ID, "ok: agente avisado de que o MR foi recusado")
 	}
 }

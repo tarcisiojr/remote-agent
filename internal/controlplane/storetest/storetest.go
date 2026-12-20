@@ -196,6 +196,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if list, _ := s.ListTasks(ctx, ana.ID); len(list) != 1 {
 		t.Fatalf("ListTasks: %+v", list)
 	}
+	testDoneTasks(t, s, ana.ID)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
 	}
@@ -509,5 +510,24 @@ func testAudit(t *testing.T, s cp.Store) {
 	got, err := s.ListAudit(ctx, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
 		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+}
+
+func testDoneTasks(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-feita", OwnerID: owner, Blueprint: "linux", State: cp.StateRunning}); err != nil {
+		t.Fatal(err)
+	}
+	for id, sandbox := range map[string]string{"tsk-feita": "sbx-feita", "tsk-sem-sandbox": "sbx-apagada"} {
+		if err := s.CreateTask(ctx, cp.Task{ID: id, TriggerID: "trg-1", OwnerID: owner, SandboxID: sandbox, State: cp.TaskDone}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, err := s.DoneTasks(ctx); err != nil || len(list) != 1 || list[0].ID != "tsk-feita" {
+		t.Fatalf("DoneTasks: %+v %v", list, err)
+	}
+	if err := s.DeleteSandbox(ctx, "sbx-feita"); err != nil {
+		t.Fatal(err)
 	}
 }

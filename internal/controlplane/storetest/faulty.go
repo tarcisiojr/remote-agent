@@ -54,6 +54,10 @@ func query[T any](f *Faulty, method string, op func() (T, error)) (T, error) {
 	return op()
 }
 
+func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
+	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
+}
+
 func (f *Faulty) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
 	return query(f, "UpsertUser", func() (cp.User, error) { return f.Store.UpsertUser(ctx, u) })
 }

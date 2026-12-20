@@ -118,7 +118,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 ### GitLab e automação
 
 1. Em **Configurações → GitLab**, conecte com um token pessoal com o escopo `api`.
-2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues e comentários). Quem põe a label ou comenta precisa ser o dono do gatilho ou alguém que ele liberou em **Quem aciona**. O agente age sempre com a conta do dono, então libere só quem poderia usá-la.
+2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues, comentários e merge requests). Quem põe a label ou comenta precisa ser o dono do gatilho ou alguém que ele liberou em **Quem aciona**. O agente age sempre com a conta do dono, então libere só quem poderia usá-la.
 3. O gitlab.com e o github.com não alcançam `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
 
 ### GitHub
@@ -129,7 +129,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 
 O PR abre sempre como draft. Se o plano do repositório não aceita drafts, o GitHub recusa e a interface mostra o motivo.
 
-**Gatilhos:** crie em **Configurações → Automação** com a URL do repositório e siga as instruções para o webhook (qualquer content type; eventos *Issues*, *Issue comments* e *Pull request review comments*). Pôr a label na issue inicia a tarefa; comentar na issue, no PR ou numa linha do código continua o trabalho. Em **O que chega ao agente** dá para exigir uma marca no comentário ou entregar tudo, com o agente decidindo se responde. Se a sandbox foi apagada, um comentário ou a label posta de novo recomeça a tarefa. PRs vindos de forks são ignorados. O secret é derivado da `AGENT_KEY`: se ela mudar, copie o novo secret em **URL e secret**, na lista de gatilhos, e cole no GitHub.
+**Gatilhos:** crie em **Configurações → Automação** com a URL do repositório e siga as instruções para o webhook (qualquer content type; eventos *Issues*, *Issue comments*, *Pull requests* e *Pull request review comments*). Pôr a label na issue inicia a tarefa; comentar na issue, no PR ou numa linha do código continua o trabalho. Em **O que chega ao agente** dá para exigir uma marca no comentário ou entregar tudo, com o agente decidindo se responde. Se a sandbox foi apagada, um comentário ou a label posta de novo recomeça a tarefa. PRs vindos de forks são ignorados. O secret é derivado da `AGENT_KEY`: se ela mudar, copie o novo secret em **URL e secret**, na lista de gatilhos, e cole no GitHub.
 
 ### O token fica fora da sandbox
 

@@ -389,6 +389,10 @@ func (s *Store) ListTasks(ctx context.Context, ownerID string) ([]cp.Task, error
 	return s.tasks(ctx, "$1 = '' OR owner_id::text = $1", ownerID)
 }
 
+func (s *Store) DoneTasks(ctx context.Context) ([]cp.Task, error) {
+	return s.tasks(ctx, "state = 'done' AND sandbox_id IN (SELECT id FROM sandboxes)")
+}
+
 func (s *Store) TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]cp.Task, error) {
 	return s.tasks(ctx, "trigger_id = $1 AND created_at > $2", triggerID, since)
 }
