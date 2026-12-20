@@ -10,13 +10,27 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 
 FROM docker:29-cli AS docker
 
+# mise instala, sem root, as linguagens que cada repositório pedir: a imagem não
+# tenta adivinhar quais.
+FROM debian:bookworm-slim AS mise
+ARG MISE_VERSION=v2026.12.14
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+ && arch="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')" \
+ && cd /tmp && curl -fsSLO "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-${arch}" \
+ && curl -fsSL "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/SHASUMS256.txt" \
+    | grep -E "[ /]mise-${MISE_VERSION}-linux-${arch}$" | sha256sum -c - \
+ && install -m 0755 "mise-${MISE_VERSION}-linux-${arch}" /usr/local/bin/mise
+
 FROM debian:bookworm-slim
 # Só o cliente: o dockerd, quando o blueprint pede, roda ao lado, na mesma microVM.
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tmux git curl ca-certificates less procps openssh-client locales \
+      unzip zip xz-utils zstd bzip2 file patch jq ripgrep python3 python3-venv \
+      build-essential pkg-config \
  && sed -i 's/# pt_BR.UTF-8/pt_BR.UTF-8/; s/# en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \
  && locale-gen \
  && rm -rf /var/lib/apt/lists/* \
@@ -27,6 +41,8 @@ RUN apt-get update \
 # sandbox consegue criar ou apagar um managed-settings.json posto pela empresa.
 
 COPY deploy/images/tmux.conf /etc/tmux.conf
+# O shell de login refaz o PATH: devolve o das ferramentas instaladas.
+RUN echo '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' > /etc/profile.d/remote-agents.sh
 
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \

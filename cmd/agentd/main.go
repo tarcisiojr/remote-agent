@@ -115,6 +115,7 @@ func run(log *slog.Logger) error {
 		DockerConfig:    dockerConfig,
 		DockerProxy:     os.Getenv("HTTPS_PROXY"),
 		DockerNoProxy:   os.Getenv("NO_PROXY"),
+		Toolchain:       agentd.UseToolchain,
 		Setup:           os.Getenv("AGENTD_SETUP"),
 		SetupLog:        filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}

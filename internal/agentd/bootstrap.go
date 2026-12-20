@@ -63,6 +63,8 @@ type Bootstrap struct {
 	DockerConfig  string
 	DockerProxy   string
 	DockerNoProxy string
+	// Toolchain prepara o ambiente das ferramentas, depois do clone e antes do Setup.
+	Toolchain func(workdir string) error
 	// Setup é o script de preparação do blueprint; a saída vai para SetupLog.
 	Setup        string
 	SetupLog     string
@@ -91,6 +93,11 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	}
 	if err := b.clone(ctx); err != nil {
 		errs = append(errs, err)
+	}
+	if b.Toolchain != nil {
+		if err := b.Toolchain(b.Workdir); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := b.runSetup(ctx); err != nil {
 		errs = append(errs, err)

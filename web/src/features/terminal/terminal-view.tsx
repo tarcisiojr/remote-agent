@@ -30,25 +30,27 @@ export interface TerminalHandle {
 }
 
 type ConnectionState =
-  | { kind: "connecting" }
-  | { kind: "open" }
-  | { kind: "reconnecting"; seconds: number }
-  | { kind: "ended" }
+  { kind: "connecting" } | { kind: "open" } | { kind: "reconnecting"; seconds: number } | { kind: "ended" }
 
 const FONT = '"Geist Mono Variable", ui-monospace, monospace'
 
 const SUBMIT_DELAY_MS = 150
 
+const isTouch = () => window.matchMedia("(pointer: coarse)").matches
+
 /** No toque, focar o terminal abriria o teclado virtual sem ninguém pedir. */
 function focusUnlessTouch(term: Terminal | null) {
-  if (!window.matchMedia("(pointer: coarse)").matches) {
+  if (!isTouch()) {
     term?.focus()
   }
 }
 
 function visibleLinks(term: Terminal): TerminalLink[] {
   const buffer = term.buffer.active
-  const rows = Array.from({ length: term.rows }, (_, i) => buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? "")
+  const rows = Array.from(
+    { length: term.rows },
+    (_, i) => buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? ""
+  )
   return findLinks(rows, term.cols)
 }
 
@@ -136,6 +138,8 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       macOptionIsMeta: true,
       // Garante leitura se o tema da empresa clarear o fundo do terminal.
       minimumContrastRatio: 4.5,
+      // No toque rola-se com o dedo: a faixa da barra de rolagem vira colunas.
+      overviewRuler: isTouch() ? { width: 1 } : undefined,
       theme: readTerminalTheme(),
     })
     // "Copiar" dentro do agente chega como OSC 52. Ler a área de transferência
@@ -248,7 +252,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     <div className="flex min-h-0 flex-1 flex-col">
       <ConnectionStrip state={state} onReconnect={() => setGeneration((g) => g + 1)} />
       {login && <AuthStrip url={login} />}
-      <div className="min-h-0 flex-1 bg-terminal px-3 py-2">
+      <div className="min-h-0 flex-1 bg-terminal px-3 py-2 pointer-coarse:px-1.5">
         <div ref={containerRef} className="size-full touch-none" />
       </div>
     </div>
@@ -260,7 +264,10 @@ function ConnectionStrip({ state, onReconnect }: { state: ConnectionState; onRec
     return null
   }
   return (
-    <div role="status" className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
+    <div
+      role="status"
+      className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
+    >
       {state.kind === "connecting" && (
         <>
           <Spinner />
@@ -279,8 +286,7 @@ function ConnectionStrip({ state, onReconnect }: { state: ConnectionState; onRec
       )}
       {state.kind === "ended" && (
         <>
-          <TerminalSquareIcon aria-hidden className="size-3.5" />
-          O terminal foi fechado.
+          <TerminalSquareIcon aria-hidden className="size-3.5" />O terminal foi fechado.
           <Button size="xs" variant="ghost" onClick={onReconnect}>
             <RotateCwIcon data-icon="inline-start" />
             Abrir de novo

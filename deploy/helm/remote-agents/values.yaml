@@ -87,6 +87,21 @@ egress:
     - repo1.maven.org
     - repo.maven.apache.org
     - api.nuget.org
+    # Linguagens e ferramentas que o agente instala com o mise.
+    - go.dev
+    - dl.google.com
+    - mise.jdx.dev
+    - mise-versions.jdx.dev
+    - mise-java.jdx.dev
+    - api.adoptium.net
+    - sh.rustup.rs
+    - security.debian.org
+    - registry.yarnpkg.com
+    - services.gradle.org
+    - plugins.gradle.org
+    - releases.astral.sh
+    - dl.deno.land
+    - pub.dev
     - repo.packagist.org
     # Não inclua armazenamento genérico (storage.googleapis.com, S3) nem registros
     # que publicam pelo mesmo endereço (rubygems.org): servem para vazar dados.

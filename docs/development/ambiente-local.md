@@ -104,6 +104,11 @@ O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o cont
 - **Login e histórico do Claude Code:** volume `ra-home-<usuário>`, compartilhado por todas as suas sandboxes. O login é feito uma vez.
 - **Workspace:** volume `ra-ws-<sandbox>`, mantido ao suspender e removido ao apagar a sandbox.
 - **Blueprints salvos:** volume `ra-tpl-<blueprint>`.
+- **Ferramentas do projeto:** a imagem traz só o que serve a qualquer projeto
+  (compilador C, Python, `jq`, `rg`) e o `mise`, com que o agente instala, sem
+  root, as linguagens que o repositório declara. Elas e os caches ficam em
+  `.git/remote-agents/tools`, no volume do workspace: sobrevivem à suspensão e vão
+  junto no blueprint. Pacotes do sistema (apt) continuam no Dockerfile do blueprint.
 - **Blueprint automático:** com **Automático**, a sandbox nasce do blueprint que o
   agente definiu para o repositório (`create_blueprint` ou `use_blueprint`) ou, sem
   um, do primeiro do catálogo. O que o agente cria sozinho só aparece para o dono

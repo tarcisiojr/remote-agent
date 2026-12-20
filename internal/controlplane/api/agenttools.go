@@ -25,6 +25,8 @@ Assim que entender o trabalho, dê um título curto à sandbox com set_title: a 
 
 Se o trabalho envolver algo de outra ferramenta (cartão do Jira, documento, outra issue), registre com add_link: a pessoa vê na sessão a que ela está ligada. A issue de origem e os MRs abertos por open_merge_request já entram sozinhos.
 
+Se faltar uma linguagem ou ferramenta, instale com o mise, que não precisa de root: "mise install" lê as versões do projeto (go.mod, .nvmrc, .python-version, .tool-versions) e "mise use -g go@1.27 node@24" instala as que você disser. O que vem do mise e os caches de npm, pnpm, Go, pip, uv, Cargo, Maven e Gradle ficam no volume do workspace: sobrevivem à suspensão e vão junto no blueprint. Não monte instalações improvisadas por outros caminhos. Se um download for recusado pela rede ("fora da allowlist"), diga qual domínio falta: o administrador libera em Configurações > Rede.
+
 Um blueprint é o ponto de partida das sandboxes. Cuide do deste repositório sem esperar que peçam:
 - Se preparar o ambiente deu trabalho (dependências, ferramentas), ao terminar a tarefa chame create_blueprint: as próximas sandboxes automáticas deste repositório já nascem prontas. Ele vale só para a pessoa e para este repositório, sem aprovação.
 - Se outro blueprint da lista serve melhor (ex.: o projeto precisa de Docker), chame use_blueprint. Também vale a partir da próxima sandbox.
@@ -34,7 +36,7 @@ Para compartilhar um blueprint com a equipe, quando a pessoa pedir:
 2. Confira que o projeto compila ou que os testes rodam.
 3. Chame propose_blueprint. Esse blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
 
-Só a pasta do workspace é copiada para o blueprint. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) vão no Dockerfile do blueprint.
+Só a pasta do workspace é copiada para o blueprint, com o que veio do mise. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) vão no Dockerfile do blueprint.
 
 Para mudar um blueprint que já existe (pacotes de sistema, memória, instruções), leia-o com read_blueprint e envie os dois arquivos completos a propose_blueprint_change. Regras do Dockerfile: o FROM final é a imagem base informada, instale como root (USER root), termine com USER dev e não use ADD nem COPY de arquivos locais. Também depende de aprovação, e a imagem é construída depois dela.`
 
