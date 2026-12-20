@@ -100,11 +100,13 @@ func (c *Caller) Do(ctx context.Context, method, endpoint string, header http.He
 	}
 	defer resp.Body.Close()
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ErrUnauthorized
 	case resp.StatusCode >= 300:
 		var raw bytes.Buffer
 		_, _ = raw.ReadFrom(io.LimitReader(resp.Body, maxErrorBody))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			// O motivo separa token vencido, permissão que falta e limite de uso.
+			return fmt.Errorf("%w (%s respondeu %d: %s)", ErrUnauthorized, c.name, resp.StatusCode, c.errorMessage(raw.Bytes()))
+		}
 		return fmt.Errorf("%s respondeu %d: %s", c.name, resp.StatusCode, c.errorMessage(raw.Bytes()))
 	}
 	if out != nil {

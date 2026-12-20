@@ -87,6 +87,9 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 	if email != "ana@x.com" {
 		t.Fatalf("git config: email=%q", email)
 	}
+	if safe, _ := git(context.Background(), workdir, nil, "config", "--global", "safe.directory"); safe != workdir {
+		t.Fatalf("safe.directory = %q: o git recusaria o volume, que é do root", safe)
+	}
 	// Segunda vez: já é repositório, não clona de novo.
 	if err := b.Prepare(context.Background()); err != nil {
 		t.Fatal(err)

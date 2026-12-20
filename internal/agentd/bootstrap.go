@@ -216,7 +216,9 @@ func (b Bootstrap) gitViaRelay() ([][2]string, error) {
 }
 
 func (b Bootstrap) configureGit(ctx context.Context) error {
-	settings := [][2]string{}
+	// No Kubernetes, a raiz do volume é do root, e o git recusaria o repositório
+	// inteiro por causa do dono da pasta.
+	settings := [][2]string{{"safe.directory", b.Workdir}}
 	if b.GitName != "" {
 		settings = append(settings, [2]string{"user.name", b.GitName})
 	}
