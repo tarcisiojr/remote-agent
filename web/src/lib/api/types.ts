@@ -22,6 +22,8 @@ export type SandboxState = "provisioning" | "running" | "suspending" | "suspende
 /** Sandbox como o control plane a descreve: registro + estado ao vivo. */
 export interface SandboxInfo {
   id: string
+  /** Do que se trata, escolhido pela pessoa, pelo agente ou pela tarefa. */
+  title?: string
   version?: string
   sessions: SessionInfo[] | null
   state?: SandboxState
@@ -162,6 +164,7 @@ export interface Access {
 
 /** Pedido de criação de sandbox. */
 export interface CreateSandboxRequest {
+  title?: string
   blueprint: string
   repoUrl?: string
   branch?: string
@@ -432,6 +435,8 @@ export interface PlatformApi {
   updateMemory(id: string, req: MemoryText): Promise<Memory>
   deleteMemory(id: string): Promise<void>
   listTasks(): Promise<Task[]>
+  /** Vazio devolve a escolha do título ao agente. */
+  renameSandbox(id: string, title: string): Promise<void>
   getWork(sandboxId: string): Promise<Work>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>

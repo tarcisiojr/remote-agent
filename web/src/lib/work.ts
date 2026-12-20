@@ -42,6 +42,7 @@ const ACTIVITY: Record<string, string> = {
   "sandbox.suspend_idle": "Sandbox suspensa por inatividade",
   "sandbox.suspend_done": "Sandbox suspensa com a tarefa concluída",
   "sandbox.resume": "Sandbox retomada",
+  "sandbox.rename": "Título alterado",
   "session.create": "Sessão aberta",
   "session.create_by_agent": "Sessão aberta pelo agente",
   "session.kill": "Sessão encerrada",

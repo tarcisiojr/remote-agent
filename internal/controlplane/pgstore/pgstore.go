@@ -151,12 +151,12 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 	return err
 }
 
-const sandboxCols = "id, owner_id::text, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at"
+const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at"
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state string
-	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
+	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
 		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt)
 	sb.State = cp.SandboxState(state)
 	return sb, mapErr(err)
@@ -164,10 +164,14 @@ func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 
 func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser)
 	return mapErr(err)
+}
+
+func (s *Store) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET title = $2, title_by_user = $3 WHERE id = $1", id, title, byUser)
 }
 
 func (s *Store) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {

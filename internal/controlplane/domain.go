@@ -124,9 +124,12 @@ type BlueprintProposal struct {
 type Sandbox struct {
 	ID        string `json:"id"`
 	OwnerID   string `json:"ownerId"`
+	Title     string `json:"title,omitempty"` // do que se trata, para reconhecer na lista
 	Blueprint string `json:"blueprint"`
 	RepoURL   string `json:"repoUrl,omitempty"`
 	Branch    string `json:"branch,omitempty"`
+	// TitleByUser impede o agente de trocar o título que a pessoa escolheu.
+	TitleByUser bool `json:"-"`
 	// SaveWIP envia o trabalho não commitado a um branch do repositório quando
 	// a sandbox para. Desligado por padrão: o repositório pode ser público.
 	SaveWIP     bool         `json:"saveWip,omitempty"`
@@ -318,6 +321,7 @@ type Store interface {
 	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
 	DeleteTheme(ctx context.Context, id string) error
 
+	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
 	// ListLinks traz os vínculos da sandbox; PutLink cria ou atualiza pelo
 	// endereço, e SetLinkState vale para todas as sandboxes da pessoa.
 	ListLinks(ctx context.Context, sandboxID string) ([]Link, error)

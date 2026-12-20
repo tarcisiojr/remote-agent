@@ -90,6 +90,8 @@ O nome da sessão, no cabeçalho, abre os vínculos e a atividade da sandbox.
 - **Estado** do MR ou PR muda quando o webhook do repositório avisa o merge ou o fechamento. Sem gatilho no repositório, ele continua como estava.
 - **Atividade** é a auditoria da sandbox e das tarefas dela.
 
+Cada sandbox tem um **título**, que aparece nas listas no lugar do ID. Ele nasce da issue, do alerta ou do agendamento; numa sandbox aberta à mão, o agente dá um com `set_title` quando entende o trabalho. O que uma pessoa escolhe o agente não troca. Sem título, aparece o nome do repositório.
+
 Uma integração nova só precisa chamar `Service.AddLink`; a interface mostra o nome da ferramenta como veio.
 
 ## D) Ciclo de vida da sessão

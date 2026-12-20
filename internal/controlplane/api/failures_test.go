@@ -126,6 +126,7 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"SetMemoryEnabled", "PUT", "/api/v1/memories/enabled", `{"enabled":true}`},
 		{"DeleteMemory", "DELETE", "/api/v1/memories/mem-1", ""},
 		{"ListTriggers", "GET", "/api/v1/schedules", ""},
+		{"SetSandboxTitle", "PUT", "/api/v1/sandboxes/" + sb.ID + "/title", `{"title":"x"}`},
 		{"ListTasks", "GET", "/api/v1/sandboxes/" + sb.ID + "/work", ""},
 		{"ListLinks", "GET", "/api/v1/sandboxes/" + sb.ID + "/work", ""},
 		{"TargetAudit", "GET", "/api/v1/sandboxes/" + sb.ID + "/work", ""},

@@ -51,7 +51,6 @@ export function SessionTitle({
     refetchInterval: open ? 5000 : 30_000,
     enabled: session !== null,
   })
-  const origin = work.data?.links.find((l) => l.origin && l.session === requested.name)
   const name = session?.label ?? requested.name
   if (!session) {
     return <h1 className="truncate font-mono text-sm font-semibold">{name}</h1>
@@ -70,8 +69,10 @@ export function SessionTitle({
                 aria-label={`${name}: vínculos e atividade`}
               >
                 <span className="truncate font-mono font-semibold lg:shrink-0">{name}</span>
-                {origin && (
-                  <span className="hidden truncate font-normal text-muted-foreground lg:inline">{origin.title}</span>
+                {session.sandboxLabel !== requested.sandboxId && (
+                  <span className="hidden truncate font-normal text-muted-foreground lg:inline">
+                    {session.sandboxLabel}
+                  </span>
                 )}
                 <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" />
               </Button>

@@ -246,3 +246,9 @@ it("mostra a que a sandbox está ligada", async () => {
   expect((await api.getWork("sbx-api")).links.map((l) => l.ref)).toEqual(["empresa/api#128", "!42", "AUTH-45"])
   expect((await api.getWork("sbx-web")).links).toEqual([])
 })
+
+it("renomeia a sandbox", async () => {
+  const api = createDemoApi()
+  await api.renameSandbox("sbx-web", "Novo menu")
+  expect((await api.listSandboxes()).find((s) => s.id === "sbx-web")?.title).toBe("Novo menu")
+})

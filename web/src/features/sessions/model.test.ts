@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest"
 
 import type { SandboxInfo } from "@/lib/api"
-import { alertedSessions, baselineSeen, markSeen, navigationOrder, neighborSession, sessionsByActivity, toSandboxViews } from "./model"
+import {
+  alertedSessions,
+  baselineSeen,
+  markSeen,
+  navigationOrder,
+  neighborSession,
+  sandboxLabel,
+  sessionsByActivity,
+  toSandboxViews,
+} from "./model"
 
 const now = new Date("2026-12-19T12:00:00Z")
 const iso = (msAgo: number) => new Date(now.getTime() - msAgo).toISOString()
@@ -136,4 +145,10 @@ describe("baselineSeen", () => {
     const all = baselineSeen({}, sandboxes)!
     expect(baselineSeen(all, sandboxes)).toBeNull()
   })
+})
+
+it("identifica a sandbox pelo título, pelo repositório ou pelo ID", () => {
+  expect(sandboxLabel({ id: "sbx-1", title: "Login", repoUrl: "https://x/g/api.git" })).toBe("Login")
+  expect(sandboxLabel({ id: "sbx-1", repoUrl: "https://x/g/api.git" })).toBe("api")
+  expect(sandboxLabel({ id: "sbx-1", repoUrl: "" })).toBe("sbx-1")
 })

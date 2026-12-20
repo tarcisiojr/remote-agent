@@ -170,6 +170,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     updateMemory: (id, req) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "PUT", req, fetcher),
     deleteMemory: (id) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    renameSandbox: (id, title) => mutate(`${sbx(id)}/title`, "PUT", { title }, fetcher),
     getWork: (sandboxId) => request(`${sbx(sandboxId)}/work`, undefined, fetcher),
     async listTasks() {
       return (await request<{ items: Task[] }>("/v1/tasks", undefined, fetcher)).items

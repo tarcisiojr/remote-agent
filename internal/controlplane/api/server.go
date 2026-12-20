@@ -96,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
+	mux.Handle("PUT /api/v1/sandboxes/{id}/title", s.User(s.handleRename))
 	mux.Handle("GET /api/v1/sandboxes/{id}/work", s.User(s.handleWork))
 	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
 

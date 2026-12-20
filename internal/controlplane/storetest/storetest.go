@@ -527,6 +527,15 @@ func testLinks(t *testing.T, s cp.Store, owner string) {
 	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-vinculos", OwnerID: owner, Blueprint: "x", State: cp.StateRunning}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetSandboxTitle(ctx, "sbx-vinculos", "Login", true); err != nil {
+		t.Fatal(err)
+	}
+	if sb, _ := s.GetSandbox(ctx, "sbx-vinculos"); sb.Title != "Login" || !sb.TitleByUser {
+		t.Fatalf("título: %+v", sb)
+	}
+	if err := s.SetSandboxTitle(ctx, "sbx-nenhuma", "x", false); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("título em sandbox inexistente: %v", err)
+	}
 	mr := cp.Link{Kind: cp.LinkChange, Source: "gitlab", Ref: "!3", Title: "Corrige", URL: "https://gl/3", State: cp.LinkOpen}
 	again := mr
 	again.Title, again.State = "Corrige o login", "" // sem estado novo, fica o atual

@@ -13,6 +13,7 @@ const ACTIONS: Record<string, string> = {
   "sandbox.suspend": "suspendeu a sandbox",
   "sandbox.suspend_idle": "suspendeu por ociosidade a sandbox",
   "sandbox.resume": "retomou a sandbox",
+  "sandbox.rename": "renomeou a sandbox",
   "sandbox.delete": "apagou a sandbox",
   "session.create": "abriu sessão em",
   "session.create_by_agent": "teve uma sessão aberta pelo agente em",

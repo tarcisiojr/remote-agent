@@ -214,6 +214,28 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/sbx-nada/work", "", csrf); status != http.StatusNotFound {
 		t.Fatalf("sandbox inexistente: %d", status)
 	}
+	title := func(want string) {
+		t.Helper()
+		if sb, _ := h.store.GetSandbox(ctx, "sbx-mr"); sb.Title != want {
+			t.Fatalf("título %q, esperado %q", sb.Title, want)
+		}
+	}
+	tools := connectTools(t, h.ts.URL, "sbx-mr")
+	if out, failed := callTool(t, tools, "set_title", map[string]any{"title": "Login  quebrado"}); failed {
+		t.Fatalf("título do agente: %s", out)
+	}
+	title("Login quebrado")
+	rename := func(body string) int {
+		status, _ := do(t, c, http.MethodPut, h.ts.URL+"/api/v1/sandboxes/sbx-mr/title", body, csrf)
+		return status
+	}
+	if rename(`{`) != http.StatusBadRequest || rename(`{"title":"`+strings.Repeat("a", 81)+`"}`) != http.StatusBadRequest || rename(`{"title":"Meu"}`) != http.StatusNoContent {
+		t.Fatal("renomear")
+	}
+	if out, failed := callTool(t, tools, "set_title", map[string]any{"title": "Outro"}); !failed || !strings.Contains(out, "já escolheu") {
+		t.Fatalf("o título da pessoa fica: %s", out)
+	}
+	title("Meu")
 	link := map[string]any{"url": "https://jira/PROJ-45", "kind": "issue", "title": "Login", "source": "Jira", "ref": "PROJ-45"}
 	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-mr"), "add_link", link); failed {
 		t.Fatalf("vínculo de outra ferramenta: %s", out)
@@ -225,7 +247,7 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	if _, body := do(t, c, http.MethodGet, work, "", csrf); !strings.Contains(body, "PROJ-45") || strings.Contains(body, "javascript") {
 		t.Fatalf("vínculos: %s", body)
 	}
-	if audit, _ := h.store.ListAudit(ctx, 1); len(audit) != 1 || audit[0].Action != "merge_request.create" {
+	if audit, _ := h.store.ListAudit(ctx, 2); len(audit) != 2 || audit[1].Action != "merge_request.create" {
 		t.Fatalf("auditoria: %+v", audit)
 	}
 }

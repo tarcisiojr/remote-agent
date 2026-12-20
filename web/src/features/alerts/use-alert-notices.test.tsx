@@ -14,6 +14,7 @@ function session(name: string, kind?: AlertKind): SessionView {
   return {
     key: `sbx/${name}`,
     sandboxId: "sbx",
+    sandboxLabel: "Título",
     name,
     label: name,
     background: false,

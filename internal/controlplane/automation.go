@@ -435,7 +435,7 @@ func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err 
 }
 
 func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) error {
-	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Blueprint: t.Blueprint, RepoURL: t.RepoURL})
+	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Title: taskTitle(task.Title), auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL})
 	if err != nil {
 		return a.fail(ctx, task, "", fmt.Errorf("criando a sandbox: %w", err))
 	}

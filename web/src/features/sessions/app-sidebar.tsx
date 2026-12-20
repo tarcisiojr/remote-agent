@@ -40,6 +40,7 @@ import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { api, isDemo } from "@/lib/api"
 import { isBusy, sandboxStatusText } from "@/lib/sandbox-state"
 import { formatRelative } from "@/lib/session-status"
+import { cn } from "@/lib/utils"
 import { canOpenSessions, type SandboxView, type SessionView } from "./model"
 import { NewSessionPopover } from "./new-session-popover"
 import { StatusIcon, UnseenMark } from "./status-icon"
@@ -143,10 +144,11 @@ function SandboxGroup({
       <SidebarGroup className="py-1">
         <SidebarGroupLabel
           render={<CollapsibleTrigger />}
-          className="gap-1.5 pr-14 font-mono text-xs text-sidebar-foreground"
+          className="gap-1.5 pr-14 text-xs text-sidebar-foreground"
+          title={`${sandbox.label} (${sandbox.id})`}
         >
           <ChevronRightIcon className="transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
-          <span className="truncate">{sandbox.id}</span>
+          <span className={cn("truncate", sandbox.label === sandbox.id && "font-mono")}>{sandbox.label}</span>
           {status ? (
             <span className="flex shrink-0 items-center gap-1 font-sans text-muted-foreground">
               {(isBusy(sandbox.state) || status === "conectando") && <Spinner className="size-3" />}
@@ -160,7 +162,7 @@ function SandboxGroup({
           sandbox={sandbox}
           trigger={
             <SidebarGroupAction
-              aria-label={`Ações de ${sandbox.id}`}
+              aria-label={`Ações de ${sandbox.label}`}
               title="Ações da sandbox"
               className="top-2.5 right-9 pointer-coarse:after:-inset-3"
             >
@@ -174,7 +176,7 @@ function SandboxGroup({
             onCreated={onCreated}
             trigger={
               <SidebarGroupAction
-                aria-label={`Nova sessão em ${sandbox.id}`}
+                aria-label={`Nova sessão em ${sandbox.label}`}
                 title="Nova sessão"
                 className="top-2.5 pointer-coarse:after:-inset-3"
               >

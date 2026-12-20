@@ -29,6 +29,7 @@ interface DemoSession extends SessionInfo {
 
 interface DemoSandbox {
   id: string
+  title?: string
   blueprint: string
   repoUrl: string
   branch: string
@@ -102,6 +103,7 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
   const running = sbx.state === "running"
   return {
     id: sbx.id,
+    title: sbx.title,
     version: "dev",
     blueprint: sbx.blueprint,
     repoUrl: sbx.repoUrl,
@@ -140,6 +142,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       "sbx-api",
       {
         id: "sbx-api",
+        title: "Login falha com senha expirada",
         blueprint: "linux-claude",
         repoUrl: "https://gitlab.com/empresa/api.git",
         branch: "main",
@@ -482,6 +485,7 @@ let limits = { ...DEFAULT_LIMITS }
       const id = `sbx-demo${counter}`
       sandboxes.set(id, {
         id,
+        title: req.title,
         blueprint: req.blueprint,
         repoUrl: req.repoUrl ?? "",
         branch: req.branch ?? "",
@@ -657,6 +661,9 @@ let limits = { ...DEFAULT_LIMITS }
     async deleteTrigger(id) {
       const i = triggers.findIndex((t) => t.id === id)
       if (i >= 0) triggers.splice(i, 1)
+    },
+    async renameSandbox(id, title) {
+      find(id).title = title
     },
     async getWork(sandboxId) {
       const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()

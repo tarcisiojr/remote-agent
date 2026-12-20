@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CopyPlusIcon, PauseIcon, PlayIcon, Trash2Icon } from "lucide-react"
+import { CopyPlusIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -25,12 +25,14 @@ import {
 import { api } from "@/lib/api"
 import { availableActions } from "@/lib/sandbox-state"
 import type { SandboxView } from "../sessions/model"
+import { RenameDialog } from "./rename-dialog"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
 
 /** Ações de uma sandbox: suspender, retomar, salvar como blueprint e apagar. */
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [renaming, setRenaming] = useState(false)
   const queryClient = useQueryClient()
   const actions = availableActions(sandbox.state)
 
@@ -76,6 +78,10 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
                 Retomar
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem onClick={() => setRenaming(true)}>
+              <PencilIcon />
+              Renomear
+            </DropdownMenuItem>
             {(sandbox.state === "running" || sandbox.state === "suspended") && (
               <DropdownMenuItem onClick={() => setSaving(true)}>
                 <CopyPlusIcon />
@@ -93,12 +99,13 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
       <SaveBlueprintDialog sandboxId={sandbox.id} open={saving} onOpenChange={setSaving} />
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Apagar {sandbox.id}?</AlertDialogTitle>
+            <AlertDialogTitle>Apagar {sandbox.label}?</AlertDialogTitle>
             <AlertDialogDescription>
               As sessões e o workspace desta sandbox serão apagados.{" "}
               {sandbox.saveWip

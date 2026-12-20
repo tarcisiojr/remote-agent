@@ -6,6 +6,8 @@ import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "
 export interface SessionView {
   key: string
   sandboxId: string
+  /** Como reconhecer a sandbox: veja sandboxLabel. */
+  sandboxLabel: string
   name: string
   /** Nome exibido: o assunto informado pelo agente ou o nome da sessão. */
   label: string
@@ -22,6 +24,8 @@ export interface SessionView {
 /** Sandbox com suas sessões já preparadas para exibição. */
 export interface SandboxView {
   id: string
+  title: string
+  label: string
   version?: string
   state: SandboxState
   /** O agentd está conectado ao Relay (terminal e sessões disponíveis). */
@@ -40,6 +44,16 @@ export function canOpenSessions(s: Pick<SandboxView, "state" | "connected">): bo
   return s.state === "running" && s.connected
 }
 
+/** O título; sem ele, o repositório; sem os dois, o ID. */
+export function sandboxLabel(s: Pick<SandboxInfo, "id" | "title" | "repoUrl">): string {
+  const repo = s.repoUrl
+    ?.replace(/\/+$/, "")
+    .split("/")
+    .pop()
+    ?.replace(/\.git$/, "")
+  return s.title || repo || s.id
+}
+
 export type SeenMap = Record<string, string>
 
 /** Converte a resposta do Relay no modelo de exibição, ordenando sessões por nome. */
@@ -48,6 +62,8 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((sbx) => ({
       id: sbx.id,
+      title: sbx.title ?? "",
+      label: sandboxLabel(sbx),
       version: sbx.version,
       // Sem estado explícito (Relay direto, Fase 0), a sandbox conectada está rodando.
       state: sbx.state ?? "running",
@@ -65,6 +81,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
           return {
             key,
             sandboxId: sbx.id,
+            sandboxLabel: sandboxLabel(sbx),
             name: s.name,
             label: s.title || s.name,
             background: s.background ?? false,

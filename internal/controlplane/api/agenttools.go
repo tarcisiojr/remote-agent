@@ -21,6 +21,8 @@ Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Par
 
 O git desta sandbox já funciona com a conta da pessoa, só para o repositório dela; não há token aqui. Para abrir um merge request ou pull request, use git push e depois open_merge_request, em vez de glab ou gh.
 
+Assim que entender o trabalho, dê um título curto à sandbox com set_title: a pessoa tem várias abertas e reconhece cada uma por ele. Troque só se o assunto mudar.
+
 Se o trabalho envolver algo de outra ferramenta (cartão do Jira, documento, outra issue), registre com add_link: a pessoa vê na sessão a que ela está ligada. A issue de origem e os MRs abertos por open_merge_request já entram sozinhos.
 
 Para criar um blueprint (ponto de partida pronto para novas sandboxes):
@@ -270,6 +272,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 	if remembers {
 		s.addMemoryTools(srv, sandboxID)
 	}
+	s.addTitleTool(srv, sandboxID)
 	s.addLinkTool(srv, sandboxID)
 	if s.integrations != nil {
 		s.addMergeRequestTool(srv, sandboxID)

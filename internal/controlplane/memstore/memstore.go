@@ -137,6 +137,18 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox) error {
 	return nil
 }
 
+func (s *Store) SetSandboxTitle(_ context.Context, id, title string, byUser bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sb, ok := s.sandboxes[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	sb.Title, sb.TitleByUser = title, byUser
+	s.sandboxes[id] = sb
+	return nil
+}
+
 func (s *Store) GetSandbox(_ context.Context, id string) (cp.Sandbox, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

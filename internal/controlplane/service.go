@@ -85,10 +85,13 @@ type SandboxView struct {
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
 type CreateSandboxRequest struct {
+	Title     string `json:"title"`
 	Blueprint string `json:"blueprint"`
 	RepoURL   string `json:"repoUrl"`
 	Branch    string `json:"branch"`
 	SaveWIP   bool   `json:"saveWip"`
+	// auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
+	auto bool
 }
 
 // Service orquestra o ciclo de vida das sandboxes.
@@ -227,6 +230,10 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := validateRepo(req); err != nil {
 		return Sandbox{}, err
 	}
+	title, err := cleanTitle(req.Title)
+	if err != nil {
+		return Sandbox{}, err
+	}
 	mine, err := s.store.ListSandboxes(ctx, user.ID)
 	if err != nil {
 		return Sandbox{}, err
@@ -242,7 +249,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	sb := Sandbox{ID: id, OwnerID: user.ID, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb); err != nil {
 		return Sandbox{}, err
 	}

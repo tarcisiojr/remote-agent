@@ -36,6 +36,7 @@ export function validateRepoUrl(url: string): string | null {
 export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const [blueprint, setBlueprint] = useState<string | null>(null)
+  const [title, setTitle] = useState("")
   const [repoUrl, setRepoUrl] = useState("")
   const [repoTouched, setRepoTouched] = useState(false)
   const [branch, setBranch] = useState("")
@@ -49,6 +50,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const create = useMutation({
     mutationFn: () =>
       api.createSandbox({
+        title: title.trim() || undefined,
         blueprint: chosen ?? "",
         repoUrl: repoUrl.trim() || undefined,
         branch: branch.trim() || undefined,
@@ -58,6 +60,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
       toast.success(`Criando ${sbx.id}`, { description: "A sandbox aparece na lista assim que estiver pronta." })
       setOpen(false)
+      setTitle("")
       setRepoUrl("")
       setRepoTouched(false)
       setBranch("")
@@ -90,6 +93,19 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
           }}
         >
           <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="new-sandbox-title">Do que se trata</FieldLabel>
+              <Input
+                id="new-sandbox-title"
+                placeholder="Corrigir o login"
+                maxLength={80}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <FieldDescription>
+                Opcional. Em branco, o agente dá um título quando entender o trabalho.
+              </FieldDescription>
+            </Field>
             <Field>
               <FieldLabel htmlFor="new-sandbox-blueprint">Blueprint</FieldLabel>
               <Select items={items} value={chosen} onValueChange={(v) => setBlueprint(v as string | null)}>

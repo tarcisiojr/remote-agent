@@ -94,6 +94,10 @@ func (f *Faulty) TargetAudit(ctx context.Context, targets []string, limit int) (
 	return query(f, "TargetAudit", func() ([]cp.AuditEntry, error) { return f.Store.TargetAudit(ctx, targets, limit) })
 }
 
+func (f *Faulty) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {
+	return run(f, "SetSandboxTitle", func() error { return f.Store.SetSandboxTitle(ctx, id, title, byUser) })
+}
+
 func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
 }
