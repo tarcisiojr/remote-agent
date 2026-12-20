@@ -65,6 +65,15 @@ type LinkStore interface {
 	SetLinkState(ctx context.Context, ownerID, url, state string) error
 }
 
+// RepoBaseStore guarda os workspaces prontos de cada repositório.
+type RepoBaseStore interface {
+	// ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
+	ListRepoBases(ctx context.Context) ([]RepoBase, error)
+	// SaveRepoBase cria a base ou atualiza o uso dela.
+	SaveRepoBase(ctx context.Context, b RepoBase) error
+	DeleteRepoBase(ctx context.Context, volume string) error
+}
+
 // BlueprintStore guarda os blueprints salvos, as edições e as propostas.
 type BlueprintStore interface {
 	CreateBlueprint(ctx context.Context, b Blueprint) error
@@ -191,6 +200,7 @@ type Store interface {
 	WebSessionStore
 	SandboxStore
 	LinkStore
+	RepoBaseStore
 	BlueprintStore
 	MemoryStore
 	AuditStore

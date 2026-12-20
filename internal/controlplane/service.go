@@ -70,6 +70,7 @@ type Config struct {
 	WorkspaceMount string
 	HomeMount      string
 	LoginMount     string
+	LivePoll       time.Duration // intervalo ao esperar uma sandbox se conectar
 }
 
 // Valores padrão das montagens dentro da sandbox.
@@ -102,6 +103,7 @@ type CreateSandboxRequest struct {
 // ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
 type ServiceStore interface {
 	SandboxStore
+	RepoBaseStore
 	LinkStore
 	LimitStore
 	AuditStore
@@ -143,6 +145,9 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	if cfg.AgentTokenTTL == 0 {
 		cfg.AgentTokenTTL = 30 * 24 * time.Hour
+	}
+	if cfg.LivePoll == 0 {
+		cfg.LivePoll = 2 * time.Second
 	}
 	if cfg.MaxPerUser == 0 {
 		cfg.MaxPerUser = 5
@@ -198,11 +203,28 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
 	spec, err := s.buildSpec(ctx, user, sb, bp)
+	var base RepoBase
+	known, fresh := false, false
+	if err == nil && s.wantsRepoBase(sb, bp) {
+		if base, known = s.repoBase(ctx, sb); known {
+			spec.TemplateVolume, spec.Env["AGENTD_REPO_BASE"] = base.Volume, "true"
+			fresh = s.now().Sub(base.CreatedAt) < repoBaseAge
+		}
+	}
 	var ref string
 	if err == nil {
 		ref, err = s.prov.Create(ctx, spec)
 	}
 	s.finish(ctx, sb.ID, StateProvisioning, ref, err)
+	switch {
+	case err != nil && known:
+		// Na dúvida, a próxima tentativa clona de novo.
+		if dropErr := s.store.DeleteRepoBase(ctx, base.Volume); dropErr == nil {
+			DropVolume(ctx, s.prov, s.log, base.Volume)
+		}
+	case err == nil && !fresh && s.wantsRepoBase(sb, bp):
+		s.saveRepoBase(ctx, sb)
+	}
 }
 
 // finish aplica o resultado de uma operação assíncrona na máquina de estados.

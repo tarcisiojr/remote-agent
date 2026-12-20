@@ -398,12 +398,12 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {
-			s.dropTemplate(ctx, b.TemplateVolume)
+			cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
 			return cp.Blueprint{}, fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
 	if err := s.store.CreateBlueprint(ctx, b); err != nil {
-		s.dropTemplate(ctx, b.TemplateVolume)
+		cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
 		return cp.Blueprint{}, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.duplicate", b.ID, "origem="+id)

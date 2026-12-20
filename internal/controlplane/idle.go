@@ -75,6 +75,9 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 			if err != nil && ctx.Err() == nil {
 				s.log.Warn("verificação de ociosidade falhou", "erro", err)
 			}
+			if err := s.PruneRepoBases(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("limpeza das bases de repositório falhou", "erro", err)
+			}
 		}
 	}
 }

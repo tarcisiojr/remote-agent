@@ -100,8 +100,9 @@ if ! helm version --short 2>/dev/null | grep -qF "$HELM_VERSION"; then
 fi
 
 # O disco padrão do k3s é uma pasta do host, sem limite: uma sandbox encheria o
-# disco de todas. Aqui cada volume é um disco LVM do tamanho pedido, tirado de um
-# espaço já reservado.
+# disco de todas. Aqui cada volume é um disco LVM limitado ao tamanho pedido, que
+# só ocupa o que for gravado, dentro de um espaço já reservado. A soma dos limites
+# pode passar do espaço; sem folga para mais um volume, o cluster não o cria.
 mkdir -p /var/lib/ra-disks
 if [ ! -f /var/lib/ra-disks/sandboxes.img ]; then
   fallocate -l "${SANDBOX_DISK_GB}G" /var/lib/ra-disks/sandboxes.img.new
@@ -110,6 +111,8 @@ fi
 cat > /usr/local/sbin/ra-disks <<'U'
 #!/bin/sh
 set -eu
+# O driver roda num container sem acesso aos módulos do kernel.
+modprobe -a dm_thin_pool dm_snapshot
 img=/var/lib/ra-disks/sandboxes.img
 dev="$(losetup -j "$img" | cut -d: -f1 | head -1)"
 [ -n "$dev" ] || dev="$(losetup -f --show --direct-io=on "$img")"
@@ -118,6 +121,11 @@ echo 0 > "/sys/block/$(basename "$dev")/queue/discard_max_bytes"
 fallocate -l "$(stat -c %s "$img")" "$img"
 vgs ra-sandboxes >/dev/null 2>&1 || { [ -z "$(blkid -p -o value -s TYPE "$dev")" ] && vgcreate -q ra-sandboxes "$dev"; }
 vgchange -q -ay ra-sandboxes
+# O driver apaga o espaço quando o último volume sai, e recriaria um menor: um
+# volume mínimo, que nunca sai, impede isso.
+lvs ra-sandboxes/ra-sandboxes_thinpool >/dev/null 2>&1 || lvcreate -y -q -l 95%FREE \
+  --chunksize 64k -T ra-sandboxes/ra-sandboxes_thinpool
+lvs ra-sandboxes/ra-keep >/dev/null 2>&1 || lvcreate -y -q -V 4M --thinpool ra-sandboxes_thinpool -n ra-keep ra-sandboxes
 U
 chmod 755 /usr/local/sbin/ra-disks
 cat > /etc/systemd/system/ra-disks.service <<'U'
@@ -139,13 +147,22 @@ helm upgrade --install lvm-localpv lvm-localpv --repo https://openebs.github.io/
   --version "$LVM_CSI_VERSION" -n kube-system --wait --timeout 5m \
   --set lvmNode.kubeletDir=/var/lib/kubelet/ --set analytics.enabled=false
 # "shared": o volume do login é usado por todas as sandboxes da pessoa.
+# Os parâmetros não podem mudar numa classe existente; recriá-la não mexe nos volumes.
+[ "$(kubectl get storageclass ra-sandboxes -o jsonpath='{.parameters.thinProvision}' 2>/dev/null)" = yes ] \
+  || kubectl delete storageclass ra-sandboxes --ignore-not-found
 kubectl apply -f - <<'Y'
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata: { name: ra-sandboxes }
+driver: local.csi.openebs.io
+deletionPolicy: Delete
+---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata: { name: ra-sandboxes }
 provisioner: local.csi.openebs.io
 volumeBindingMode: WaitForFirstConsumer
-parameters: { storage: lvm, volgroup: ra-sandboxes, fsType: ext4, shared: "yes" }
+parameters: { storage: lvm, volgroup: ra-sandboxes, fsType: ext4, shared: "yes", thinProvision: "yes" }
 Y
 
 # Só o QEMU; o chart cria a RuntimeClass "kata", usada pelas sandboxes.

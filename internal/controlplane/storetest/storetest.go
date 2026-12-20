@@ -375,6 +375,20 @@ func testSandboxes(t *testing.T, s cp.Store) {
 			t.Fatal(err)
 		}
 	}
+	day := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i, volume := range []string{"base-1", "base-2", "base-1"} {
+		b := cp.RepoBase{Volume: volume, OwnerID: owner.ID, Repo: "g/api", BlueprintID: "a", CreatedAt: day.AddDate(0, 0, i%2), UsedAt: day.AddDate(0, 0, i)}
+		if err := s.SaveRepoBase(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := s.ListRepoBases(ctx)
+	if err != nil || len(saved) != 2 || saved[0].Volume != "base-2" || !saved[1].UsedAt.Equal(day.AddDate(0, 0, 2)) || !saved[1].CreatedAt.Equal(day) || saved[1].OwnerID != owner.ID {
+		t.Fatalf("ListRepoBases: %+v %v", saved, err)
+	}
+	if err := s.DeleteRepoBase(ctx, "base-1"); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := s.RepoBlueprint(ctx, owner.ID, "g/api"); err != nil || got != "b" {
 		t.Fatalf("vale a última escolha: %q %v", got, err)
 	}

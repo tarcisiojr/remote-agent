@@ -105,6 +105,7 @@ func run(log *slog.Logger) error {
 		Context:         os.Getenv("AGENTD_CONTEXT"),
 		SandboxID:       os.Getenv("AGENTD_SANDBOX_ID"),
 		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
+		RepoBase:        os.Getenv("AGENTD_REPO_BASE") == "true",
 		Branch:          os.Getenv("AGENTD_REPO_BRANCH"),
 		GitName:         os.Getenv("AGENTD_GIT_NAME"),
 		GitEmail:        os.Getenv("AGENTD_GIT_EMAIL"),
@@ -116,6 +117,7 @@ func run(log *slog.Logger) error {
 		DockerConfig:    dockerConfig,
 		DockerProxy:     os.Getenv("HTTPS_PROXY"),
 		DockerNoProxy:   os.Getenv("NO_PROXY"),
+		Toolchain:       agentd.UseToolchain,
 		Setup:           os.Getenv("AGENTD_SETUP"),
 		SetupLog:        filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}

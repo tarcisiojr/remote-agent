@@ -28,6 +28,8 @@ import (
 
 type nopProvider struct{}
 
+func (nopProvider) InstantCopy() bool { return false }
+
 func (nopProvider) Create(_ context.Context, s provider.Spec) (string, error) {
 	return "ref-" + s.SandboxID, nil
 }

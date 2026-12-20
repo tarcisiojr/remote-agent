@@ -203,12 +203,16 @@ const credentialsExit = 3
 // compartilhado com toda a empresa: chaves privadas, credenciais do git, da
 // AWS e do Claude Code, e .env/.npmrc com valores sensíveis preenchidos.
 const scanScript = `cd /from || exit 1
-hits=$(find . -name node_modules -prune -o -type f \( -name id_rsa -o -name id_ecdsa -o -name id_ed25519 \
+tools="-path ./.git/remote-agents -o -path ./.remote-agents" # caches trazem chaves de exemplo
+hits=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -name id_rsa -o -name id_ecdsa -o -name id_ed25519 \
   -o -name .netrc -o -name .git-credentials -o -name .credentials.json -o -path '*/.aws/credentials' \) -print)
-env=$(find . -name node_modules -prune -o -type f \( -name .env -o -name '.env.local' -o -name '.env.production' -o -name .npmrc \) \
+env=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -name .env -o -name '.env.local' -o -name '.env.production' -o -name .npmrc \) \
   -exec grep -lEi '(token|secret|password|passwd|api_?key|private_?key)[a-z0-9_]*[[:space:]]*=[[:space:]]*[^[:space:]$]' {} +)
 [ -z "$hits$env" ] || exit 3
 `
+
+// InstantCopy: no Docker, a cópia é arquivo a arquivo.
+func (d *Docker) InstantCopy() bool { return false }
 
 // CopyVolume copia from → to preservando donos e permissões.
 func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {

@@ -185,6 +185,18 @@ func (f *Faulty) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 	return run(f, "CreateBlueprint", func() error { return f.Store.CreateBlueprint(ctx, b) })
 }
 
+func (f *Faulty) ListRepoBases(ctx context.Context) ([]cp.RepoBase, error) {
+	return query(f, "ListRepoBases", func() ([]cp.RepoBase, error) { return f.Store.ListRepoBases(ctx) })
+}
+
+func (f *Faulty) SaveRepoBase(ctx context.Context, b cp.RepoBase) error {
+	return run(f, "SaveRepoBase", func() error { return f.Store.SaveRepoBase(ctx, b) })
+}
+
+func (f *Faulty) DeleteRepoBase(ctx context.Context, volume string) error {
+	return run(f, "DeleteRepoBase", func() error { return f.Store.DeleteRepoBase(ctx, volume) })
+}
+
 func (f *Faulty) RepoBlueprint(ctx context.Context, owner, repo string) (string, error) {
 	return query(f, "RepoBlueprint", func() (string, error) { return f.Store.RepoBlueprint(ctx, owner, repo) })
 }

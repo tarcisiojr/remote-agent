@@ -7,6 +7,7 @@ relay: { tlsSecret: relay-tls }
 sandboxes:
   runtimeClass: kata
   storageClass: ra-sandboxes # criada pelo setup.sh; limita cada volume
+  snapshotClass: ra-sandboxes
   workspaceSize: 10Gi
   homeSize: 2Gi
   docker: { enabled: true, size: 10Gi }

@@ -74,7 +74,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 		return cp.Blueprint{}, fmt.Errorf("copiando o workspace: %w", err)
 	}
 	if err := s.store.CreateBlueprint(ctx, bp); err != nil {
-		s.dropTemplate(ctx, bp.TemplateVolume)
+		cp.DropVolume(ctx, s.prov, s.log, bp.TemplateVolume)
 		return cp.Blueprint{}, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.create", bp.ID, "sandbox="+sb.ID)
@@ -124,17 +124,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err := s.dropVersions(ctx, id); err != nil {
 		s.log.Warn("versões do blueprint não removidas", "blueprint", id, "erro", err)
 	}
-	s.dropTemplate(ctx, bp.TemplateVolume)
+	cp.DropVolume(ctx, s.prov, s.log, bp.TemplateVolume)
 	s.sandboxes.Audit(ctx, user, "blueprint.delete", id, bp.Name)
 	return nil
-}
-
-func (s *Service) dropTemplate(ctx context.Context, volume string) {
-	if volume == "" { // cópia de um blueprint sem workspace
-		return
-	}
-	err := s.prov.DeleteVolume(context.WithoutCancel(ctx), volume)
-	if err != nil && !errors.Is(err, provider.ErrNotFound) {
-		s.log.Warn("volume de blueprint não removido", "volume", volume, "erro", err)
-	}
 }

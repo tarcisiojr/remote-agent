@@ -277,6 +277,28 @@ func (s *Store) SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID
 	return mapErr(err)
 }
 
+// ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
+func (s *Store) ListRepoBases(ctx context.Context) ([]cp.RepoBase, error) {
+	rows, err := s.pool.Query(ctx, "SELECT volume, owner_id::text, repo, blueprint_id, created_at, used_at FROM repo_bases ORDER BY created_at DESC, volume")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.RepoBase])
+}
+
+// SaveRepoBase cria a base ou atualiza o uso dela.
+func (s *Store) SaveRepoBase(ctx context.Context, b cp.RepoBase) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO repo_bases (volume, owner_id, repo, blueprint_id, created_at, used_at) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (volume) DO UPDATE SET used_at = $6`, b.Volume, b.OwnerID, b.Repo, b.BlueprintID, b.CreatedAt, b.UsedAt)
+	return mapErr(err)
+}
+
+// DeleteRepoBase esquece uma base; o volume é de quem chama.
+func (s *Store) DeleteRepoBase(ctx context.Context, volume string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM repo_bases WHERE volume = $1", volume)
+	return err
+}
+
 func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, "DELETE FROM blueprints WHERE id = $1", id)
 	if err != nil {

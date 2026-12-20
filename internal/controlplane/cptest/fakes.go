@@ -14,11 +14,12 @@ import (
 
 // Provider registra as chamadas e pode falhar sob demanda.
 type Provider struct {
-	mu    sync.Mutex
-	Specs []provider.Spec
-	Calls []string
-	Fail  map[string]error // pela primeira palavra da chamada
-	Up    map[string]bool  // containers rodando
+	mu      sync.Mutex
+	Specs   []provider.Spec
+	Calls   []string
+	Fail    map[string]error // pela primeira palavra da chamada
+	Up      map[string]bool  // containers rodando
+	Instant bool             // copia volumes sem gastar disco
 }
 
 // NewProvider cria um provider em que tudo funciona.
@@ -79,6 +80,9 @@ func (f *Provider) Running(_ context.Context, ref string) (bool, error) {
 	defer f.mu.Unlock()
 	return f.Up[ref], f.Fail["running"]
 }
+
+// InstantCopy diz se a cópia é instantânea.
+func (f *Provider) InstantCopy() bool { return f.Instant }
 
 func (f *Provider) CopyVolume(_ context.Context, _, from, to string) error {
 	return f.Record("copy " + from + " " + to)

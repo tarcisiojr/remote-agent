@@ -72,6 +72,7 @@ spec:
             - { name: CP_KUBE_NAMESPACE, value: {{ .Values.sandboxes.namespace | quote }} }
             - { name: CP_KUBE_RUNTIME_CLASS, value: {{ .Values.sandboxes.runtimeClass | quote }} }
             - { name: CP_KUBE_STORAGE_CLASS, value: {{ .Values.sandboxes.storageClass | quote }} }
+            - { name: CP_KUBE_SNAPSHOT_CLASS, value: {{ .Values.sandboxes.snapshotClass | quote }} }
             - { name: CP_KUBE_WORKSPACE_SIZE, value: {{ .Values.sandboxes.workspaceSize | quote }} }
             - { name: CP_KUBE_HOME_SIZE, value: {{ .Values.sandboxes.homeSize | quote }} }
             - { name: CP_KUBE_LOGIN_ACCESS_MODE, value: {{ .Values.sandboxes.loginAccessMode | quote }} }
