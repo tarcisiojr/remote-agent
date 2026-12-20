@@ -172,6 +172,12 @@ func (f Accounts) Account(_ context.Context, provider, _ string) (cp.GitCredenti
 	return cp.GitCredential{BaseURL: "https://" + provider + ".com", Token: "tok"}, f.Username, f.Username != "", f.Err
 }
 
+func (f *Commenter) CurrentUser(context.Context, string, string) (string, error) { return "ana", nil }
+
+func (f *Commenter) CreateMergeRequest(context.Context, string, string, string, scm.MergeRequest) (scm.CreatedMR, error) {
+	return scm.CreatedMR{}, f.Err
+}
+
 // Commenter é um servidor de código que guarda os comentários.
 type Commenter struct {
 	mu       sync.Mutex

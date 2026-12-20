@@ -42,7 +42,9 @@ import (
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/themes"
 )
 
 func main() {
@@ -98,6 +100,11 @@ func run(log *slog.Logger) error {
 		}
 	}
 	cfg := cp.Config{
+		// O primeiro vale quando não se sabe de qual servidor é um repositório.
+		SCM: scm.Registry{
+			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.New()),
+			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.New()),
+		},
 		AgentKey:      []byte(must("AGENT_KEY")),
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
@@ -130,22 +137,17 @@ func run(log *slog.Logger) error {
 			return fmt.Errorf("criando a conta do administrador: %w", err)
 		}
 	}
-	gl, gh := gitlab.New(), github.New()
 	automation := automation.New(automation.Deps{
 		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
-		Clients: map[string]automation.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, Log: log,
+		SCM: cfg.SCM, Log: log,
 	})
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Store: store}, authn, relay, log,
-		&api.Integrations{
-			Secrets: userSecrets,
-			GitLab:  gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com"),
-			GitHub: gh, DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
-		},
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
+		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},

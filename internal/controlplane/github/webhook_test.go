@@ -19,27 +19,27 @@ func TestParseWebhook(t *testing.T) {
 		want        any
 	}{
 		"label": {"issues", `{"action":"labeled",` + repo + `,"label":{"name":"agent"},"issue":{"number":3,"title":"Bug","body":null,"html_url":"u","user":{"login":"visitante"}}}`,
-			&IssueEvent{Project: "dono/api", Number: 3, Title: "Bug", URL: "u", Label: "agent", Sender: "ana", Opener: "visitante"}},
-		"issue aberta": {"issues", `{"action":"opened",` + repo + `,"issue":{"number":3}}`, &IssueEvent{Project: "dono/api", Number: 3, Opened: true, Sender: "ana"}},
+			&scm.IssueEvent{Project: "dono/api", IID: 3, Title: "Bug", URL: "u", Labels: []string{"agent"}, Author: "ana", Opener: "visitante"}},
+		"issue aberta": {"issues", `{"action":"opened",` + repo + `,"issue":{"number":3}}`, &scm.IssueEvent{Project: "dono/api", IID: 3, Opened: true, Author: "ana"}},
 		"ping":         {"ping", `{"zen":"x"}`, nil},
 		"comentário em issue": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":3,"title":"T","body":"D","html_url":"u"}}`,
-			&CommentEvent{Project: "dono/api", Number: 3, Issue: true, Title: "T", Description: "D", URL: "u"}},
+			&scm.NoteEvent{Project: "dono/api", IssueIID: 3, Title: "T", Description: "D", URL: "u"}},
 		"comentário editado": {"issue_comment", `{"action":"edited",` + repo + `,"issue":{"number":3,"pull_request":{}}}`, nil},
 		"comentário em PR": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":9,"pull_request":{}},"comment":{"body":"/agent x","user":{"login":"ana"}}}`,
-			&CommentEvent{Project: "dono/api", Number: 9, Author: "ana", Body: "/agent x"}},
+			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Author: "ana", Body: "/agent x"}},
 		"revisão": {"pull_request_review_comment", `{"action":"created",` + repo + `,"pull_request":{"number":9,"head":{"ref":"agent/issue-3","repo":{"full_name":"dono/api"}}},
 			"comment":{"body":"/agent x","path":"a.go","line":4,"user":{"login":"ana"}}}`,
-			&CommentEvent{Project: "dono/api", Number: 9, Branch: "agent/issue-3", Author: "ana", Body: "/agent x", Location: "a.go:4"}},
+			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Branch: "agent/issue-3", Author: "ana", Body: "/agent x", Location: "a.go:4"}},
 		"revisão de fork": {"pull_request_review_comment", `{"action":"created",` + repo + `,"pull_request":{"number":9,"head":{"ref":"agent/issue-3","repo":{"full_name":"intruso/api"}}},
 			"comment":{"body":"/agent x","path":"a.go","user":{"login":"ana"}}}`,
-			&CommentEvent{Project: "dono/api", Number: 9, Fork: true, Author: "ana", Body: "/agent x", Location: "a.go"}},
+			&scm.NoteEvent{Project: "dono/api", MRIID: 9, Fork: true, Author: "ana", Body: "/agent x", Location: "a.go"}},
 	} {
-		got, err := ParseWebhook(c.event, []byte(c.body))
+		got, err := parseHook(http.Header{"X-Github-Event": {c.event}}, []byte(c.body))
 		if err != nil || (c.want == nil) != (got == nil) || c.want != nil && !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
-	if _, err := ParseWebhook("issues", []byte("payload=%7B")); err == nil {
+	if _, err := parseHook(http.Header{"X-Github-Event": {"issues"}}, []byte("payload=%7B")); err == nil {
 		t.Error("corpo que não é JSON deveria falhar")
 	}
 }

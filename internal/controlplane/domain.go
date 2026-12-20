@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/toolhook"
 )
 
@@ -251,8 +252,8 @@ const (
 
 // Servidores que disparam tarefas.
 const (
-	ProviderGitLab = "gitlab"
-	ProviderGitHub = "github"
+	ProviderGitLab = scm.GitLab
+	ProviderGitHub = scm.GitHub
 	// ProviderSchedule marca os gatilhos acionados pelo relógio.
 	ProviderSchedule = "schedule"
 )

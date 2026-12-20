@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -17,6 +18,8 @@ import (
 	"remote-agents/internal/controlplane/scm"
 )
 
+func gitlabHeader(secret string) http.Header { return http.Header{"X-Gitlab-Token": {secret}} }
+
 func TestGatilhoCriaSegredoQueSoVerificaPorHash(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	ctx := context.Background()
@@ -24,13 +27,13 @@ func TestGatilhoCriaSegredoQueSoVerificaPorHash(t *testing.T) {
 	if tr.Label != "agent" || tr.PermissionMode != "bypassPermissions" || tr.SecretHash == secret || secret == "" {
 		t.Fatalf("gatilho: %+v", tr)
 	}
-	if _, err := a.Auto.VerifyHook(ctx, tr.ID, secret); err != nil {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader(secret), []byte(`{"object_kind":"push"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Auto.VerifyHook(ctx, tr.ID, "errado"); !errors.Is(err, cp.ErrForbidden) {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader("errado"), []byte(`{"object_kind":"push"}`)); !errors.Is(err, automation.ErrUnauthorizedHook) {
 		t.Fatalf("segredo errado: %v", err)
 	}
-	if _, err := a.Auto.VerifyHook(ctx, "trg-nao-existe", secret); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, "trg-nao-existe", gitlabHeader(secret), []byte(`{"object_kind":"push"}`)); !errors.Is(err, automation.ErrUnauthorizedHook) {
 		t.Fatalf("gatilho inexistente: %v", err)
 	}
 	bad := []automation.CreateTriggerRequest{
@@ -240,21 +243,21 @@ func TestGatilhoDoGitHub(t *testing.T) {
 		mac.Write(body)
 		return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	}
-	if _, err := a.Auto.VerifySignature(ctx, tr.ID, body, sign(secret, body)); err != nil {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitHub, tr.ID, http.Header{"X-Hub-Signature-256": {sign(secret, body)}}, body); err != nil {
 		t.Fatal(err)
 	}
 	for name, signature := range map[string]string{
 		"vazia": "", "torta": "sha256=zz", "outro corpo": sign(secret, []byte("{}")), "outro segredo": sign("x", body),
 	} {
-		if _, err := a.Auto.VerifySignature(ctx, tr.ID, body, signature); !errors.Is(err, cp.ErrForbidden) {
+		if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitHub, tr.ID, http.Header{"X-Hub-Signature-256": {signature}}, body); !errors.Is(err, automation.ErrUnauthorizedHook) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// Cada rota só atende os gatilhos do próprio servidor.
-	if _, err := a.Auto.VerifySignature(ctx, other.ID, body, sign(secret, body)); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitHub, other.ID, http.Header{"X-Hub-Signature-256": {sign(secret, body)}}, body); !errors.Is(err, automation.ErrUnauthorizedHook) {
 		t.Errorf("gatilho do GitLab na rota do GitHub: %v", err)
 	}
-	if _, err := a.Auto.VerifyHook(ctx, tr.ID, secret); !errors.Is(err, cp.ErrForbidden) {
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader(secret), []byte(`{"object_kind":"push"}`)); !errors.Is(err, automation.ErrUnauthorizedHook) {
 		t.Errorf("gatilho do GitHub na rota do GitLab: %v", err)
 	}
 

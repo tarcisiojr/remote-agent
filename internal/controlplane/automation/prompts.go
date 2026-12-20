@@ -62,11 +62,9 @@ Link da issue: %s
 
 // notePrompt diz ao agente de onde veio o texto. Nunca começa por "/" ou "!",
 // que o Claude Code leria como comando.
-func notePrompt(t cp.Trigger, in NoteInput, task cp.Task, text string) string {
-	where := fmt.Sprintf("no MR !%d", in.MRIID)
-	if t.Provider == cp.ProviderGitHub {
-		where = fmt.Sprintf("no PR #%d", in.MRIID)
-	}
+func (a *Service) notePrompt(t cp.Trigger, in NoteInput, task cp.Task, text string) string {
+	p, _ := a.scm.ByID(t.Provider)
+	where := fmt.Sprintf("no %s %s%d", p.Change, p.Mark, in.MRIID)
 	if in.IssueIID > 0 {
 		where = fmt.Sprintf("na issue #%d", in.IssueIID)
 	}

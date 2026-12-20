@@ -89,17 +89,22 @@ func (a *Service) hookSecret(triggerID string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// providerOf diz de qual servidor é o repositório. Um GitHub Enterprise só é
-// reconhecido pela conta conectada; na dúvida, vale GitLab.
+// providerOf diz de qual servidor é o repositório. Um servidor próprio só é
+// reconhecido pela conta conectada; na dúvida, vale o primeiro do registro.
 func (a *Service) providerOf(ctx context.Context, userID, repoURL string) (string, error) {
-	cred, _, ok, err := a.accounts.Account(ctx, cp.ProviderGitHub, userID)
-	if err != nil {
-		return "", fmt.Errorf("lendo a conta do GitHub: %w", err)
+	for _, p := range a.scm {
+		cred, _, ok, err := a.accounts.Account(ctx, p.ID, userID)
+		if err != nil {
+			return "", fmt.Errorf("lendo a conta do %s: %w", p.Name, err)
+		}
+		if p.Hosts(repoURL) || ok && scm.SameHost(repoURL, cred.BaseURL) {
+			return p.ID, nil
+		}
 	}
-	if scm.SameHost(repoURL, "https://github.com") || ok && scm.SameHost(repoURL, cred.BaseURL) {
-		return cp.ProviderGitHub, nil
+	if len(a.scm) == 0 {
+		return "", fmt.Errorf("%w: a instalação não tem servidores de código", cp.ErrInvalidInput)
 	}
-	return cp.ProviderGitLab, nil
+	return a.scm[0].ID, nil
 }
 
 // CreateTrigger registra o gatilho e devolve o segredo do webhook (mostrado uma vez só).

@@ -23,6 +23,7 @@ import (
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/themes"
 )
 
 type nopProvider struct{}
@@ -87,7 +88,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.Use
 	svc := cp.NewService(cfg, db, nopProvider{}, live, secrets, library, log)
 	return Services{
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, secrets, log),
-		Memories: memory.New(db, svc, secrets), Store: db,
+		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc), Themes: themes.New(db, svc, log),
 	}
 }
 

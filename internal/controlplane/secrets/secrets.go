@@ -184,16 +184,7 @@ var _ cp.UserSecrets = (*Store)(nil)
 
 func envPath(userID string) string { return "users/" + userID + "/env" }
 
-// Provider é o SCM de uma credencial; também é o nome dela no cofre.
-type Provider string
-
-// SCMs que podem ser conectados.
-const (
-	GitLab Provider = "gitlab"
-	GitHub Provider = "github"
-)
-
-func scmPath(userID string, p Provider) string { return "users/" + userID + "/" + string(p) }
+func scmPath(userID, provider string) string { return "users/" + userID + "/" + provider }
 
 // Env devolve as variáveis de ambiente do usuário.
 func (s *Store) Env(ctx context.Context, userID string) (map[string]string, error) {
@@ -261,9 +252,9 @@ func (s *Store) DeleteLoginSecret(ctx context.Context, providerID string) error 
 	return s.kv.Delete(ctx, loginPath(providerID))
 }
 
-// Credential devolve a credencial do usuário no SCM e o nome de usuário dele lá.
-func (s *Store) Credential(ctx context.Context, p Provider, userID string) (cred cp.GitCredential, username string, ok bool, err error) {
-	data, err := s.kv.Read(ctx, scmPath(userID, p))
+// Account devolve a credencial da pessoa num servidor de código e o nome de usuário dele lá.
+func (s *Store) Account(ctx context.Context, provider, userID string) (cred cp.GitCredential, username string, ok bool, err error) {
+	data, err := s.kv.Read(ctx, scmPath(userID, provider))
 	if err != nil || data["token"] == "" {
 		return cp.GitCredential{}, "", false, err
 	}
@@ -271,18 +262,13 @@ func (s *Store) Credential(ctx context.Context, p Provider, userID string) (cred
 }
 
 // SetCredential grava a credencial do usuário no SCM.
-func (s *Store) SetCredential(ctx context.Context, p Provider, userID string, cred cp.GitCredential, username string) error {
-	return s.kv.Write(ctx, scmPath(userID, p), map[string]string{
+func (s *Store) SetCredential(ctx context.Context, provider, userID string, cred cp.GitCredential, username string) error {
+	return s.kv.Write(ctx, scmPath(userID, provider), map[string]string{
 		"baseUrl": cred.BaseURL, "token": cred.Token, "username": username,
 	})
 }
 
 // DeleteCredential remove a credencial do usuário no SCM.
-func (s *Store) DeleteCredential(ctx context.Context, p Provider, userID string) error {
-	return s.kv.Delete(ctx, scmPath(userID, p))
-}
-
-// Account devolve a credencial e o nome de usuário da pessoa num SCM.
-func (s *Store) Account(ctx context.Context, provider, userID string) (cp.GitCredential, string, bool, error) {
-	return s.Credential(ctx, Provider(provider), userID)
+func (s *Store) DeleteCredential(ctx context.Context, provider, userID string) error {
+	return s.kv.Delete(ctx, scmPath(userID, provider))
 }

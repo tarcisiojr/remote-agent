@@ -12,6 +12,7 @@ import (
 
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
@@ -54,6 +55,7 @@ type UserSecrets interface {
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
 type Config struct {
+	SCM            scm.Registry // servidores de código em que as pessoas conectam contas
 	AgentKey       []byte
 	AgentTokenTTL  time.Duration
 	AgentRelayURL  string // como o agentd alcança o Relay (ex.: wss://relay:8080)

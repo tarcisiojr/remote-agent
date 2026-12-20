@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
 
@@ -87,7 +87,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 		t.Fatal(err)
 	}
 	connect := func(token string) {
-		if err := h.secrets.SetCredential(ctx, secrets.GitLab, users.ID, cp.GitCredential{BaseURL: server.URL, Token: token}, "ana"); err != nil {
+		if err := h.secrets.SetCredential(ctx, scm.GitLab, users.ID, cp.GitCredential{BaseURL: server.URL, Token: token}, "ana"); err != nil {
 			t.Fatal(err)
 		}
 	}

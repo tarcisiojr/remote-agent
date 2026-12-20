@@ -2,12 +2,7 @@ package automation
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"fmt"
-	"strings"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -27,31 +22,4 @@ func (a *Service) WebhookSecret(ctx context.Context, user cp.User, id string) (c
 	}
 	a.svc.Audit(ctx, user, "trigger.secret", id, "")
 	return t, secret, nil
-}
-
-// VerifyHook confere o segredo enviado pelo GitLab em tempo constante.
-func (a *Service) VerifyHook(ctx context.Context, triggerID, secret string) (cp.Trigger, error) {
-	t, err := a.store.GetTrigger(ctx, triggerID)
-	if err != nil {
-		return cp.Trigger{}, cp.ErrNotFound
-	}
-	if t.Provider != cp.ProviderGitLab || subtle.ConstantTimeCompare([]byte(hashSecret(secret)), []byte(t.SecretHash)) != 1 {
-		return cp.Trigger{}, cp.ErrForbidden
-	}
-	return t, nil
-}
-
-// VerifySignature confere a assinatura do GitHub (X-Hub-Signature-256) sobre o corpo.
-func (a *Service) VerifySignature(ctx context.Context, triggerID string, body []byte, signature string) (cp.Trigger, error) {
-	t, err := a.store.GetTrigger(ctx, triggerID)
-	if err != nil || t.Provider != cp.ProviderGitHub {
-		return cp.Trigger{}, cp.ErrNotFound
-	}
-	got, err := hex.DecodeString(strings.TrimPrefix(signature, "sha256="))
-	mac := hmac.New(sha256.New, []byte(a.hookSecret(t.ID)))
-	mac.Write(body)
-	if err != nil || !hmac.Equal(got, mac.Sum(nil)) {
-		return cp.Trigger{}, cp.ErrForbidden
-	}
-	return t, nil
 }

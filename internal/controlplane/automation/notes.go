@@ -151,7 +151,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	}
 	if newTask {
 		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider}
-		task, err = a.startIssue(ctx, owner, t, issue, notePrompt(t, in, cp.Task{IssueIID: in.IssueIID}, text))
+		task, err = a.startIssue(ctx, owner, t, issue, a.notePrompt(t, in, cp.Task{IssueIID: in.IssueIID}, text))
 		if !errors.Is(err, cp.ErrConflict) {
 			return err
 		}
@@ -166,7 +166,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	// Reabrir a sandbox leva mais do que o servidor espera pela resposta do webhook.
 	a.inBackground(func(ctx context.Context) {
-		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, notePrompt(t, in, task, text)))
+		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
 	})
 	return nil
 }
@@ -222,9 +222,9 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, cred cp.GitCredentia
 		// O motivo pode ter dados do ambiente, e a issue pode ser pública.
 		reply = "Não consegui levar este comentário ao agente. O motivo está no Remote Agents, em Configurações > Automação."
 	}
-	comment, number := a.clients[t.Provider].CommentMergeRequest, in.MRIID
+	comment, number := a.client(t).CommentMergeRequest, in.MRIID
 	if in.IssueIID > 0 {
-		comment, number = a.clients[t.Provider].CommentIssue, in.IssueIID
+		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
 	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)); err != nil {
 		a.log.Warn("não foi possível responder ao comentário", "erro", err)
@@ -245,7 +245,7 @@ func (a *Service) noteTask(ctx context.Context, t cp.Trigger, cred cp.GitCredent
 	branch := in.SourceBranch
 	if branch == "" {
 		var err error
-		if branch, err = a.clients[t.Provider].MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
+		if branch, err = a.client(t).MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
 			return cp.Task{}, fmt.Errorf("lendo o branch do MR: %w", err)
 		}
 	}

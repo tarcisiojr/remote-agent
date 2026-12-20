@@ -55,6 +55,7 @@ func Setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) Env {
 
 // Build troca os serviços por outros com estas dependências; os dados ficam.
 func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.LiveSource, secrets cp.UserSecrets) {
+	cfg.SCM = SCM(&Commenter{})
 	library := blueprints.NewLibrary(db, Builtin, QuietLog())
 	e.Svc = cp.NewService(cfg, db, prov, live, secrets, library, QuietLog())
 	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, secrets, QuietLog())

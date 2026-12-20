@@ -7,12 +7,17 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/github"
+	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/storetest"
 )
 
-// Clients usa c como cliente de todos os servidores.
-func Clients(c automation.MRClient) map[string]automation.MRClient {
-	return map[string]automation.MRClient{cp.ProviderGitLab: c, cp.ProviderGitHub: c}
+// SCM são os servidores de código dos testes, todos com o cliente c.
+func SCM(c scm.Client) scm.Registry {
+	gl, gh := gitlab.Provider(gitlab.PublicURL, nil), github.Provider(github.PublicURL, nil)
+	gl.Client, gh.Client = c, c
+	return scm.Registry{gl, gh}
 }
 
 // AutoEnv é o ambiente com a automação ligada.
@@ -36,7 +41,7 @@ func SetupAuto(t *testing.T, accounts Accounts) AutoEnv {
 func (a *AutoEnv) BuildAuto(db cp.Store, accounts cp.GitAccounts) {
 	a.Auto = automation.New(automation.Deps{
 		Key: Key, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions,
-		Accounts: accounts, Clients: Clients(a.Commenter), Log: QuietLog(),
+		Accounts: accounts, SCM: SCM(a.Commenter), Log: QuietLog(),
 	})
 	a.Auto.PollInterval, a.Auto.ReadyTimeout, a.Auto.SettleTime = 5*time.Millisecond, 2*time.Second, 0
 }

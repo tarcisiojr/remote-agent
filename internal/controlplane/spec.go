@@ -77,7 +77,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 		}
 	}
 	// Só o endereço: o token fica no control plane, que o usa pela sandbox.
-	cred, _, ok, err := s.gitCredential(ctx, user.ID, sb.RepoURL)
+	_, cred, ok, err := s.repoAccount(ctx, user.ID, sb.RepoURL)
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ import (
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
 )
@@ -77,21 +78,22 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	db := storetest.NewFaulty(store)
 	vault := &faultyKV{KV: secrets.NewMemory()}
 	sec := secrets.NewStore(vault)
-	services := testServices(cp.Config{AgentKey: testKey, MaxPerUser: 50}, db, liveStore{store: store}, nil)
-	svc := services.Sandboxes
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
+	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
+	services := testServices(cp.Config{AgentKey: testKey, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
+	svc := services.Sandboxes
 	relay := &brokenSessions{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: sec, Clients: map[string]automation.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, Log: log,
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: sec, SCM: registry, Log: log,
 	})
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL}, &AutomationRoutes{Automation: auto})
+		&Integrations{Secrets: sec, SCM: registry}, &AutomationRoutes{Automation: auto})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}

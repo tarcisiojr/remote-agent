@@ -281,9 +281,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 	}
 	s.addTitleTool(srv, sandboxID)
 	s.addLinkTool(srv, sandboxID)
-	if s.integrations != nil {
-		s.addMergeRequestTool(srv, sandboxID)
-	}
+	s.addMergeRequestTool(srv, sandboxID)
 	if s.automation != nil {
 		if task, err := s.automation.IssueTask(ctx, sandboxID); err == nil {
 			s.addIssueTools(srv, sandboxID, task)
@@ -348,20 +346,21 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(sandboxID, err)
 		}
-		mr, err := s.integrations.openMR(ctx, s, owner, sb, scm.MergeRequest{
+		mr, err := s.svc.OpenMergeRequest(ctx, owner, sb, scm.MergeRequest{
 			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: in.Description,
 		})
-		var refused *mrError
-		if errors.As(err, &refused) && refused.code == "secrets_unavailable" {
-			err = s.agentError(sandboxID, err) // o detalhe é da infraestrutura
+		if err != nil {
+			return nil, openMROutput{}, s.agentError(sandboxID, err)
 		}
-		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, err
+		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, nil
 	})
 }
 
 // agentError devolve ao agente só erros de domínio; os internos vão para o log.
 func (s *Server) agentError(sandboxID string, err error) error {
-	if errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+	var missing *cp.AccountMissingError
+	var rejected *cp.SCMError
+	if errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
 		return err
 	}
 	s.log.Error("ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)

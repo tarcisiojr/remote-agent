@@ -23,6 +23,7 @@ import (
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 )
 
@@ -120,22 +121,23 @@ func newFullHarness(t *testing.T) fullHarness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	sec := secrets.NewStore(secrets.NewMemory())
-	services := testServices(cp.Config{AgentKey: testKey}, store, liveStore{store: store}, sec)
-	svc := services.Sandboxes
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
+	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
+	services := testServices(cp.Config{AgentKey: testKey, SCM: registry}, store, liveStore{store: store}, sec)
+	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: sec, Clients: map[string]automation.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, Log: log,
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: sec, SCM: registry, Log: log,
 	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL},
+		&Integrations{Secrets: sec, SCM: registry},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken},
 	)
@@ -435,7 +437,7 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if tr.Provider != "github" || tr.WebhookURL != "https://agents.empresa/api/hooks/github/"+tr.ID {
 		t.Fatalf("gatilho: %s", body)
 	}
-	if err := h.secrets.SetCredential(context.Background(), secrets.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
+	if err := h.secrets.SetCredential(context.Background(), scm.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
 		t.Fatal(err)
 	}
 	send := func(event, body, secret string) (int, string) {

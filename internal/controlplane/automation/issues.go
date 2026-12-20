@@ -18,6 +18,12 @@ const (
 	maxIssueActions = 30
 )
 
+// client é a API do servidor do gatilho.
+func (a *Service) client(t cp.Trigger) scm.Client {
+	p, _ := a.scm.ByID(t.Provider)
+	return p.Client
+}
+
 // IssueTask devolve a tarefa de issue que abriu a sandbox.
 func (a *Service) IssueTask(ctx context.Context, sandboxID string) (cp.Task, error) {
 	sb, err := a.store.GetSandbox(ctx, sandboxID)
@@ -43,7 +49,7 @@ func (a *Service) CommentIssue(ctx context.Context, sandboxID, text string) (cp.
 	if text == "" || utf8.RuneCountInString(text) > maxIssueComment {
 		return cp.Task{}, fmt.Errorf("%w: o comentário deve ter até %d caracteres", cp.ErrInvalidInput, maxIssueComment)
 	}
-	return a.onIssue(ctx, sandboxID, "task.comment", "", func(c MRClient, cred cp.GitCredential, task cp.Task) error {
+	return a.onIssue(ctx, sandboxID, "task.comment", "", func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
 		return c.CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
 	})
 }
@@ -62,13 +68,13 @@ func (a *Service) UpdateIssue(ctx context.Context, sandboxID string, change scm.
 		}
 	}
 	detail := fmt.Sprintf(" estado=%s +%v -%v", change.State, change.AddLabels, change.RemoveLabels)
-	return a.onIssue(ctx, sandboxID, "task.issue", detail, func(c MRClient, cred cp.GitCredential, task cp.Task) error {
+	return a.onIssue(ctx, sandboxID, "task.issue", detail, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
 		return c.UpdateIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, change)
 	})
 }
 
 // onIssue age na issue da tarefa com a conta do dono e registra na auditoria.
-func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string, do func(MRClient, cp.GitCredential, cp.Task) error) (cp.Task, error) {
+func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string, do func(scm.Client, cp.GitCredential, cp.Task) error) (cp.Task, error) {
 	task, err := a.IssueTask(ctx, sandboxID)
 	if err != nil {
 		return cp.Task{}, err
@@ -87,7 +93,7 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string,
 	if !a.countIssueAction(task.ID) {
 		return cp.Task{}, fmt.Errorf("%w: limite de %d ações na issue por tarefa", cp.ErrConflict, maxIssueActions)
 	}
-	err = do(a.clients[t.Provider], cred, task)
+	err = do(a.client(t), cred, task)
 	if errors.Is(err, scm.ErrUnauthorized) {
 		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite mexer em issues; peça a ela para incluir a permissão Issues (leitura e escrita) e conectar de novo em Configurações", cp.ErrConflict)
 	}

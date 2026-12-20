@@ -1,56 +1,16 @@
 package gitlab
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
+
+	"remote-agents/internal/controlplane/scm"
 )
-
-// IssueEvent é uma issue aberta ou alterada.
-type IssueEvent struct {
-	Project     string
-	IID         int
-	Title       string
-	Description string
-	URL         string
-	Action      string
-	Labels      []string
-	// AddedLabels são as labels incluídas nesta alteração (só em "update").
-	AddedLabels []string
-	Author      string // quem fez a alteração
-	Opener      string // quem escreveu a issue; vazio quando não é o Author
-}
-
-// HasLabel informa se a issue tem a label (sem diferenciar maiúsculas).
-func (e IssueEvent) HasLabel(label string) bool { return containsFold(e.Labels, label) }
-
-// LabelJustAdded informa se a label entrou nesta alteração.
-func (e IssueEvent) LabelJustAdded(label string) bool { return containsFold(e.AddedLabels, label) }
-
-// NoteEvent é um comentário num merge request ou, com IssueIID, numa issue.
-type NoteEvent struct {
-	Project      string
-	MRIID        int
-	IssueIID     int
-	Title        string // da issue, como os dois seguintes
-	Description  string
-	IssueURL     string
-	Opener       string // quem escreveu a issue; vazio quando não é o Author
-	SourceBranch string
-	Author       string
-	Body         string
-	URL          string
-}
-
-// CloseEvent é um merge request fechado, com ou sem merge.
-type CloseEvent struct {
-	Project string
-	MRIID   int
-	URL     string
-	Branch  string // vazio quando a origem é outro projeto
-	Merged  bool
-	Author  string // quem fechou
-}
 
 func containsFold(list []string, s string) bool {
 	for _, v := range list {
@@ -125,50 +85,56 @@ func titles(ls []label) []string {
 	return out
 }
 
-// ParseWebhook interpreta o corpo de um webhook do GitLab. Devolve
-// *IssueEvent, *NoteEvent (comentários em MR e issue), *CloseEvent ou nil para eventos ignorados.
-func ParseWebhook(body []byte) (any, error) {
+// verifyHook confere, em tempo constante, o segredo que o GitLab envia.
+func verifyHook(secret scm.HookSecret, header http.Header, _ []byte) bool {
+	sum := sha256.Sum256([]byte(header.Get("X-Gitlab-Token")))
+	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(secret.Hash)) == 1
+}
+
+// parseHook interpreta o corpo de um webhook do GitLab (ver scm.Provider).
+func parseHook(_ http.Header, body []byte) (any, error) {
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, fmt.Errorf("webhook do GitLab inválido: %w", err)
 	}
 	switch p.ObjectKind {
 	case "issue":
+		a := p.ObjectAttributes
+		ev := &scm.IssueEvent{
+			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description, URL: a.URL,
+			Opened: a.Action == "open" || a.Action == "reopen", Author: p.User.Username, Opener: p.opener(a.AuthorID),
+		}
+		// "update" também vem quando muda o título: só as labels novas contam.
 		prev := titles(p.Changes.Labels.Previous)
-		var added []string
-		for _, cur := range titles(p.Changes.Labels.Current) {
-			if !containsFold(prev, cur) {
-				added = append(added, cur)
+		for _, label := range titles(p.Labels) {
+			if ev.Opened || containsFold(titles(p.Changes.Labels.Current), label) && !containsFold(prev, label) {
+				ev.Labels = append(ev.Labels, label)
 			}
 		}
-		a := p.ObjectAttributes
-		return &IssueEvent{
-			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description,
-			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username, Opener: p.opener(a.AuthorID),
-		}, nil
+		return ev, nil
 	case "merge_request":
 		a := p.ObjectAttributes
 		if a.Action != "merge" && a.Action != "close" {
 			return nil, nil
 		}
-		ev := &CloseEvent{Project: p.Project.Path, MRIID: a.IID, URL: a.URL, Merged: a.Action == "merge", Author: p.User.Username}
+		ev := &scm.CloseEvent{Project: p.Project.Path, MRIID: a.IID, URL: a.URL, Merged: a.Action == "merge", Author: p.User.Username}
 		if a.SourceProjectID == a.TargetProjectID {
 			ev.Branch = a.SourceBranch
 		}
 		return ev, nil
 	case "note":
 		if p.ObjectAttributes.NoteableType == "Issue" {
-			return &NoteEvent{
-				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, IssueURL: p.Issue.URL, Opener: p.opener(p.Issue.AuthorID),
-				Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
+			return &scm.NoteEvent{
+				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, URL: p.Issue.URL, Opener: p.opener(p.Issue.AuthorID),
+				Author: p.User.Username, Body: p.ObjectAttributes.Note,
 			}, nil
 		}
 		if p.ObjectAttributes.NoteableType != "MergeRequest" {
 			return nil, nil
 		}
-		return &NoteEvent{
-			Project: p.Project.Path, MRIID: p.MergeRequest.IID, SourceBranch: p.MergeRequest.SourceBranch,
-			Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
+		return &scm.NoteEvent{
+			Project: p.Project.Path, MRIID: p.MergeRequest.IID, Branch: p.MergeRequest.SourceBranch,
+			Author: p.User.Username, Body: p.ObjectAttributes.Note,
 		}, nil
 	}
 	return nil, nil

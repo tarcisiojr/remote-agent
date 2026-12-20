@@ -18,15 +18,6 @@ import (
 	"remote-agents/internal/ids"
 )
 
-// MRClient fala com as issues e os merge requests de um servidor, com o token do dono do gatilho.
-type MRClient interface {
-	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
-	UpdateIssue(ctx context.Context, base, token, project string, iid int, change scm.IssueChange) error
-	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
-	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
-	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
-}
-
 // AgentCommandPrefix é a marca padrão de um comentário para o agente.
 const AgentCommandPrefix = "/agent"
 
@@ -48,7 +39,7 @@ type Deps struct {
 	Store      Store
 	Sessions   cp.SessionCommands
 	Accounts   cp.GitAccounts
-	Clients    map[string]MRClient // por servidor (ProviderGitLab, ProviderGitHub)
+	SCM        scm.Registry
 	Log        *slog.Logger
 }
 
@@ -61,7 +52,7 @@ type Service struct {
 	store      Store
 	sessions   cp.SessionCommands
 	accounts   cp.GitAccounts
-	clients    map[string]MRClient
+	scm        scm.Registry
 	log        *slog.Logger
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
@@ -77,7 +68,7 @@ type Service struct {
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, clients: d.Clients, log: d.Log,
+		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, log: d.Log,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
 	}
 }

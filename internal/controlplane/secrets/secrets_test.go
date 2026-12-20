@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
 )
 
 // fakeBao imita o KV v2 do OpenBao.
@@ -96,7 +97,7 @@ func TestStoreDeSegredos(t *testing.T) {
 			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {
 				t.Fatal("sem credencial ainda")
 			}
-			if err := s.SetCredential(ctx, GitLab, "u1", cp.GitCredential{BaseURL: "https://gitlab.com", Token: "glpat"}, "ana"); err != nil {
+			if err := s.SetCredential(ctx, scm.GitLab, "u1", cp.GitCredential{BaseURL: "https://gitlab.com", Token: "glpat"}, "ana"); err != nil {
 				t.Fatal(err)
 			}
 			cred, user, ok, err := s.Account(ctx, cp.ProviderGitLab, "u1")
@@ -107,10 +108,10 @@ func TestStoreDeSegredos(t *testing.T) {
 			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitHub, "u1"); ok {
 				t.Fatal("conectar o GitLab não conecta o GitHub")
 			}
-			if err := s.SetCredential(ctx, GitHub, "u1", cp.GitCredential{BaseURL: "https://github.com", Token: "ghp"}, "ana-gh"); err != nil {
+			if err := s.SetCredential(ctx, scm.GitHub, "u1", cp.GitCredential{BaseURL: "https://github.com", Token: "ghp"}, "ana-gh"); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.DeleteCredential(ctx, GitLab, "u1"); err != nil {
+			if err := s.DeleteCredential(ctx, scm.GitLab, "u1"); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {

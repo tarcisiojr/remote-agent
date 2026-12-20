@@ -1,0 +1,213 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/toolhook"
+)
+
+// Recusas de um webhook, antes de o evento ser tratado.
+var (
+	// ErrUnauthorizedHook indica um segredo ou assinatura que não confere.
+	ErrUnauthorizedHook = errors.New("segredo, assinatura ou token do webhook inválido")
+	// ErrMalformedHook indica um corpo que não dá para interpretar.
+	ErrMalformedHook = errors.New("corpo do webhook inválido")
+	// ErrDelivery indica uma instrução que não chegou ao agente.
+	ErrDelivery = errors.New("não foi possível entregar a instrução")
+)
+
+// Outcome é o que aconteceu com um evento recebido.
+type Outcome struct {
+	// Result é contado a quem chamou; vazio não diz nada.
+	Result string
+	// TaskID é a tarefa que o evento abriu, se abriu.
+	TaskID string
+	// quiet não mostra o resultado ao dono, para não esconder o anterior.
+	quiet bool
+}
+
+func done(format string, args ...any) (Outcome, error) {
+	return Outcome{Result: fmt.Sprintf(format, args...)}, nil
+}
+
+func started(task cp.Task) (Outcome, error) {
+	return Outcome{Result: "tarefa iniciada", TaskID: task.ID}, nil
+}
+
+// ReceiveRepo trata o webhook de um servidor de código: confere quem chamou,
+// interpreta o evento e aciona o agente. O dono do gatilho vê o resultado.
+func (a *Service) ReceiveRepo(ctx context.Context, providerID, triggerID string, header http.Header, body []byte) (Outcome, error) {
+	t, p, err := a.verifyRepoHook(ctx, providerID, triggerID, header, body)
+	if err != nil {
+		return Outcome{}, a.refused(ctx, triggerID, err)
+	}
+	event, err := p.ParseHook(header, body)
+	if err != nil {
+		return Outcome{}, a.refused(ctx, t.ID, fmt.Errorf("%w: %w", ErrMalformedHook, err))
+	}
+	return a.record(ctx, t, func() (Outcome, error) {
+		switch ev := event.(type) {
+		case *scm.IssueEvent:
+			return a.receiveIssue(ctx, t, *ev)
+		case *scm.NoteEvent:
+			return a.receiveNote(ctx, t, *ev)
+		case *scm.CloseEvent:
+			return a.receiveClose(ctx, t, *ev)
+		}
+		return unrelated(t), nil
+	})
+}
+
+// ReceiveTool trata o evento de uma ferramenta (Grafana, Datadog e outras).
+func (a *Service) ReceiveTool(ctx context.Context, triggerID string, body []byte, token, signature string) (Outcome, error) {
+	t, err := a.VerifyTool(ctx, triggerID, body, token, signature)
+	if err != nil {
+		return Outcome{}, a.refused(ctx, triggerID, fmt.Errorf("%w: %w", ErrUnauthorizedHook, err))
+	}
+	ev, err := toolhook.Parse(t.Provider, body)
+	if err != nil {
+		return Outcome{}, a.refused(ctx, t.ID, fmt.Errorf("%w: %w", ErrMalformedHook, err))
+	}
+	return a.record(ctx, t, func() (Outcome, error) {
+		if ev.Resolved {
+			return done("ignorado: aviso de que o problema foi resolvido")
+		}
+		task, err := a.StartEventTask(ctx, t, ev)
+		switch {
+		case errors.Is(err, cp.ErrConflict):
+			return done("ignorado: este evento já abriu uma tarefa")
+		case errors.Is(err, ErrTooManyEvents):
+			return done("ignorado: o gatilho chegou ao limite de tarefas por hora")
+		case err != nil:
+			return Outcome{}, err
+		}
+		return started(task)
+	})
+}
+
+// verifyRepoHook confere o webhook. O provedor é o do gatilho: um segredo do
+// GitLab não serve na rota do GitHub.
+func (a *Service) verifyRepoHook(ctx context.Context, providerID, triggerID string, header http.Header, body []byte) (cp.Trigger, scm.Provider, error) {
+	t, err := a.store.GetTrigger(ctx, triggerID)
+	p, ok := a.scm.ByID(providerID)
+	if err != nil || !ok || t.Provider != providerID {
+		return cp.Trigger{}, scm.Provider{}, fmt.Errorf("%w: %w", ErrUnauthorizedHook, cp.ErrNotFound)
+	}
+	if !p.VerifyHook(scm.HookSecret{Value: a.hookSecret(t.ID), Hash: t.SecretHash}, header, body) {
+		return cp.Trigger{}, scm.Provider{}, ErrUnauthorizedHook
+	}
+	return t, p, nil
+}
+
+// refused mostra a recusa ao dono: quase sempre é o segredo colado errado.
+func (a *Service) refused(ctx context.Context, triggerID string, err error) error {
+	a.log.Warn("webhook recusado", "gatilho", triggerID, "erro", err)
+	if errors.Is(err, ErrUnauthorizedHook) {
+		err = ErrUnauthorizedHook // o detalhe só interessa ao registro
+	}
+	a.RecordEvent(ctx, triggerID, "recusado: "+err.Error())
+	return err
+}
+
+// record executa handle e guarda o resultado para o dono ver.
+func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outcome, error)) (Outcome, error) {
+	out, err := handle()
+	if err != nil {
+		a.log.Error("evento não tratado", "gatilho", t.ID, "erro", err)
+		return out, err
+	}
+	if !out.quiet {
+		a.RecordEvent(ctx, t.ID, out.Result)
+	}
+	return out, nil
+}
+
+// unrelated responde aos eventos que o gatilho não usa, como pushes. Eles só
+// aparecem para o dono enquanto nada mais chegou: mostram que o webhook funciona.
+func unrelated(t cp.Trigger) Outcome {
+	return Outcome{Result: "ignorado: só issues com a label e comentários acionam o agente", quiet: t.LastEventAt != nil}
+}
+
+// sameProject confere se o evento é do repositório do gatilho.
+func sameProject(t cp.Trigger, project string) bool {
+	own, err := scm.ProjectPath(t.RepoURL, t.RepoURL)
+	return err == nil && strings.EqualFold(own, project)
+}
+
+const (
+	otherRepo  = "ignorado: o evento é de outro repositório"
+	notAllowed = "ignorado: %s não pode acionar, autor não autorizado"
+)
+
+func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEvent) (Outcome, error) {
+	if !(ev.Opened && t.Listen == cp.ListenAll) && !ev.HasLabel(t.Label) {
+		return done("ignorado: a issue não recebeu a label %s", t.Label)
+	}
+	if !sameProject(t, ev.Project) {
+		return done(otherRepo)
+	}
+	task, err := a.StartIssueTask(ctx, t, IssueInput{
+		Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
+	})
+	switch {
+	case errors.Is(err, cp.ErrConflict):
+		return done("ignorado: a issue já tem uma tarefa; comente nela para falar com o agente")
+	case errors.Is(err, cp.ErrForbidden):
+		return done(notAllowed, ev.Author)
+	case err != nil:
+		return Outcome{}, err
+	}
+	return started(task)
+}
+
+func (a *Service) receiveNote(ctx context.Context, t cp.Trigger, ev scm.NoteEvent) (Outcome, error) {
+	if ev.Fork {
+		return done("ignorado: o pedido de revisão vem de um fork")
+	}
+	if !sameProject(t, ev.Project) {
+		return done(otherRepo)
+	}
+	err := a.HandleNote(ctx, t, NoteInput{
+		Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.URL,
+		SourceBranch: ev.Branch, Author: ev.Author, Opener: ev.Opener, Body: ev.Body, Location: ev.Location,
+	})
+	switch {
+	case errors.Is(err, ErrAgentNote):
+		return Outcome{quiet: true}, nil
+	case errors.Is(err, ErrNoteIgnored):
+		return done("%s", err)
+	case errors.Is(err, cp.ErrForbidden):
+		return done(notAllowed, ev.Author)
+	case err != nil:
+		return Outcome{}, fmt.Errorf("%w: %w", ErrDelivery, err)
+	}
+	return done("ok: comentário entregue ao agente")
+}
+
+func (a *Service) receiveClose(ctx context.Context, t cp.Trigger, ev scm.CloseEvent) (Outcome, error) {
+	if !sameProject(t, ev.Project) {
+		return unrelated(t), nil
+	}
+	err := a.HandleClose(ctx, t, CloseInput{
+		Project: ev.Project, MRIID: ev.MRIID, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author,
+	})
+	switch {
+	case errors.Is(err, cp.ErrNotFound): // não é de uma tarefa
+		return unrelated(t), nil
+	case errors.Is(err, cp.ErrForbidden):
+		return done("ignorado: %s fechou o MR, mas não pode acionar o agente", ev.Author)
+	case errors.Is(err, ErrNoteIgnored):
+		return done("%s", err)
+	case err != nil:
+		return Outcome{}, err
+	case ev.Merged:
+		return done("ok: merge feito, tarefa concluída")
+	}
+	return done("ok: agente avisado de que o MR foi recusado")
+}

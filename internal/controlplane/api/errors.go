@@ -1,12 +1,14 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/themes"
 )
 
 type errorBody struct {
@@ -61,7 +63,17 @@ func writeErrorDetails(w http.ResponseWriter, e *apiError) {
 // writeDomainError traduz erros de domínio em status HTTP e códigos estáveis.
 func writeDomainError(w http.ResponseWriter, err error) {
 	var refused *apiError
+	var missing *cp.AccountMissingError
+	var rejected *cp.SCMError
 	switch {
+	case errors.As(err, &missing):
+		writeError(w, http.StatusPreconditionFailed, cmp.Or(missing.Provider, "scm")+"_not_connected", err.Error())
+	case errors.As(err, &rejected):
+		writeError(w, http.StatusBadGateway, rejected.Provider+"_error", err.Error())
+	case errors.Is(err, cp.ErrSecretsUnavailable):
+		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
+	case errors.Is(err, themes.ErrInvalid):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_theme", err.Error())
 	case errors.As(err, &refused):
 		writeErrorDetails(w, refused)
 	case errors.Is(err, cp.ErrNotFound):
