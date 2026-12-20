@@ -12,7 +12,7 @@
 //	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
-//	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE,
+//	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_SNAPSHOT_CLASS, CP_KUBE_*_SIZE,
 //	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
 package main
 
@@ -198,6 +198,7 @@ func computeProvider() (provider.Provider, error) {
 			Namespace:       env("CP_KUBE_NAMESPACE", "ra-exec"),
 			RuntimeClass:    os.Getenv("CP_KUBE_RUNTIME_CLASS"),
 			StorageClass:    os.Getenv("CP_KUBE_STORAGE_CLASS"),
+			SnapshotClass:   os.Getenv("CP_KUBE_SNAPSHOT_CLASS"),
 			WorkspaceSize:   os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
 			HomeSize:        os.Getenv("CP_KUBE_HOME_SIZE"),
 			LoginAccessMode: os.Getenv("CP_KUBE_LOGIN_ACCESS_MODE"),

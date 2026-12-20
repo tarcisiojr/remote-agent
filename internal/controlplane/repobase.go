@@ -1,0 +1,135 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"remote-agents/internal/controlplane/provider"
+)
+
+const (
+	// repoBaseAge é quando vale trocar a base: até lá, buscar só os commits novos
+	// é barato.
+	repoBaseAge = 3 * 24 * time.Hour
+	// repoBaseUnused é quanto uma base sem uso continua guardada.
+	repoBaseUnused = 14 * 24 * time.Hour
+	// repoBaseGrace dá tempo a uma sandbox que ainda copia a base anterior.
+	repoBaseGrace = time.Hour
+)
+
+// RepoBase é o workspace de um repositório como ficou logo depois do clone e da
+// preparação do blueprint, antes de qualquer sessão.
+type RepoBase struct {
+	Volume      string
+	OwnerID     string
+	Repo        string
+	BlueprintID string
+	CreatedAt   time.Time
+	UsedAt      time.Time
+}
+
+func (b RepoBase) serves(o RepoBase) bool {
+	return b.OwnerID == o.OwnerID && b.Repo == o.Repo && b.BlueprintID == o.BlueprintID
+}
+
+// wantsRepoBase: sem cópia instantânea, a base gastaria o disco que se quer
+// poupar; e um blueprint salvo já traz o repositório.
+func (s *Service) wantsRepoBase(sb Sandbox, bp Blueprint) bool {
+	return sb.RepoURL != "" && bp.TemplateVolume == "" && s.prov.InstantCopy()
+}
+
+// repoBase acha a base mais nova que serve à sandbox.
+func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
+	all, err := s.store.ListRepoBases(ctx)
+	if err != nil {
+		s.log.Warn("bases de repositório indisponíveis", "erro", err)
+		return RepoBase{}, false
+	}
+	want := RepoBase{OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint}
+	for _, b := range all { // da mais nova para a mais antiga
+		if b.serves(want) {
+			b.UsedAt = s.now().UTC()
+			if err := s.store.SaveRepoBase(ctx, b); err != nil {
+				s.log.Warn("uso da base não registrado", "volume", b.Volume, "erro", err)
+			}
+			return b, true
+		}
+	}
+	return RepoBase{}, false
+}
+
+// saveRepoBase guarda o workspace da sandbox recém-criada. O agentd só se
+// conecta depois de clonar e preparar, então é isso que se espera. Se uma sessão
+// começar no meio, a próxima sandbox desfaz o que veio a mais.
+func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
+	if !s.waitConnected(ctx, sb.ID) {
+		return
+	}
+	suffix, err := randomHex(6)
+	if err != nil {
+		return
+	}
+	now := s.now().UTC()
+	base := RepoBase{Volume: "ra-base-" + suffix, OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
+	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
+	if errors.Is(err, provider.ErrCredentialsFound) {
+		s.log.Info("repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
+		return
+	}
+	if err == nil {
+		if err = s.store.SaveRepoBase(ctx, base); err != nil {
+			s.dropTemplate(ctx, base.Volume)
+		}
+	}
+	if err != nil {
+		s.log.Warn("base do repositório não guardada", "sandbox", sb.ID, "erro", err)
+	}
+}
+
+// waitConnected espera a sandbox se conectar ao Relay.
+func (s *Service) waitConnected(ctx context.Context, id string) bool {
+	ticker := time.NewTicker(s.cfg.LivePoll)
+	defer ticker.Stop()
+	for {
+		if live, err := s.live.List(ctx); err == nil {
+			for _, l := range live {
+				if l.ID == id {
+					return true
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
+}
+
+// PruneRepoBases apaga as bases substituídas e as que ninguém usa mais.
+func (s *Service) PruneRepoBases(ctx context.Context) error {
+	all, err := s.store.ListRepoBases(ctx)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	var newest []RepoBase
+	var errs []error
+	for _, b := range all {
+		replaced := false
+		for _, n := range newest {
+			replaced = replaced || n.serves(b) && now.Sub(n.CreatedAt) > repoBaseGrace
+		}
+		if !replaced && now.Sub(b.UsedAt) < repoBaseUnused {
+			newest = append(newest, b)
+			continue
+		}
+		if err := s.store.DeleteRepoBase(ctx, b.Volume); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.dropTemplate(ctx, b.Volume)
+	}
+	return errors.Join(errs...)
+}

@@ -45,9 +45,12 @@ type Bootstrap struct {
 	// SandboxID distingue o workspace próprio do que veio copiado de outra.
 	SandboxID string
 	RepoURL   string
-	Branch    string
-	GitName   string
-	GitEmail  string
+	// RepoBase indica que o workspace é uma cópia feita pela plataforma logo
+	// depois do clone: nada do que veio a mais nela precisa ser mantido.
+	RepoBase bool
+	Branch   string
+	GitName  string
+	GitEmail string
 	// GitHost é o servidor cujo git passa pela plataforma, que tem a credencial.
 	// Vazio, o git vai direto. RelayCAFile é a CA do Relay, se não for pública.
 	GitHost     string
@@ -259,7 +262,8 @@ func (b Bootstrap) clone(ctx context.Context) error {
 	if !isEmptyDir(b.Workdir) {
 		return fmt.Errorf("workspace não está vazio e não é um repositório: clone ignorado")
 	}
-	args := []string{"clone"}
+	// Arquivos grandes de versões antigas só descem se alguém precisar deles.
+	args := []string{"clone", "--filter=blob:limit=1m"}
 	if b.Branch != "" {
 		args = append(args, "--branch", b.Branch)
 	}
@@ -294,8 +298,11 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 		return b.markWorkspace()
 	}
 	origin, err := b.Git(ctx, b.Workdir, nil, "config", "--get", "remote.origin.url")
-	if err != nil || origin != b.RepoURL {
+	if err != nil || !b.RepoBase && repoName(origin) != repoName(b.RepoURL) {
 		return b.markWorkspace()
+	}
+	if _, err := b.Git(ctx, b.Workdir, nil, "remote", "set-url", "origin", b.RepoURL); err != nil {
+		return err
 	}
 	if _, err := b.Git(ctx, b.Workdir, nil, "fetch", "--prune", "origin"); err != nil {
 		return fmt.Errorf("atualizando o workspace do blueprint: %w", err)
@@ -304,7 +311,13 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	if err := b.markWorkspace(); err != nil {
 		return err
 	}
-	if changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no"); err != nil || changed != "" {
+	if b.RepoBase {
+		for _, args := range [][]string{{"reset", "--hard"}, {"clean", "-fd"}} {
+			if _, err := b.Git(ctx, b.Workdir, nil, args...); err != nil {
+				return err
+			}
+		}
+	} else if changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no"); err != nil || changed != "" {
 		return errors.Join(err, errors.New("o workspace do blueprint tem mudanças não commitadas: o branch dele foi mantido"))
 	}
 	branch := b.Branch
@@ -319,6 +332,11 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 		return fmt.Errorf("trocando o workspace do blueprint para %s: %w", branch, err)
 	}
 	return nil
+}
+
+// repoName iguala as formas de escrever a mesma URL.
+func repoName(u string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimRight(u, "/"), ".git"))
 }
 
 func isRepo(dir string) bool {

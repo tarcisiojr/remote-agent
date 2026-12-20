@@ -25,6 +25,7 @@ type fakeProvider struct {
 	specs   []provider.Spec
 	calls   []string
 	fail    map[string]error
+	instant bool
 	running map[string]bool
 	nextRef int
 }
@@ -76,6 +77,7 @@ func (f *fakeProvider) Running(_ context.Context, ref string) (bool, error) {
 	defer f.mu.Unlock()
 	return f.running[ref], f.fail["running"]
 }
+func (f *fakeProvider) InstantCopy() bool { return f.instant }
 func (f *fakeProvider) CopyVolume(_ context.Context, _, from, to string) error {
 	return f.record("copy " + from + " " + to)
 }

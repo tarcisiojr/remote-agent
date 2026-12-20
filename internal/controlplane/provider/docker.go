@@ -211,6 +211,9 @@ env=$(find . \( -name node_modules -o $tools \) -prune -o -type f \( -name .env 
 [ -z "$hits$env" ] || exit 3
 `
 
+// InstantCopy: no Docker, a cópia é arquivo a arquivo.
+func (d *Docker) InstantCopy() bool { return false }
+
 // CopyVolume copia from → to preservando donos e permissões.
 func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
 	if err := d.createVolume(ctx, to, nil); err != nil {

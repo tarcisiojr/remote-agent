@@ -64,6 +64,9 @@ type Provider interface {
 	Delete(ctx context.Context, ref string) error
 	DeleteVolume(ctx context.Context, name string) error
 	Running(ctx context.Context, ref string) (bool, error)
+	// InstantCopy informa se CopyVolume e SnapshotVolume são instantâneas e não
+	// duplicam os dados no disco.
+	InstantCopy() bool
 	// CopyVolume copia o conteúdo de um volume para outro.
 	CopyVolume(ctx context.Context, image, from, to string) error
 	// SnapshotVolume copia um workspace para um volume de blueprint, recusando

@@ -44,6 +44,9 @@ sandboxes:
   # Isolamento por VM (ex.: kata). Vazio = container comum, inadequado em produção.
   runtimeClass: ""
   storageClass: ""
+  # VolumeSnapshotClass do mesmo disco. Com ela, blueprints e repositórios já
+  # conhecidos são copiados na hora, sem ocupar espaço de novo.
+  snapshotClass: ""
   workspaceSize: 20Gi
   homeSize: 5Gi
   # Volume com o login do agente, o mesmo em todas as sandboxes da pessoa.

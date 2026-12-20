@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -29,6 +31,8 @@ const (
 	// host: acima disso o cluster reinicia a sandbox.
 	agentScratch  = "10Gi"
 	dockerScratch = "1Gi"
+	cloneTimeout  = 90 * time.Second
+	snapshotLabel = labelPrefix + "snapshots"
 )
 
 // KubernetesConfig descreve onde e como criar as sandboxes.
@@ -40,6 +44,9 @@ type KubernetesConfig struct {
 	// RuntimeClass isola o pod numa VM (ex.: "kata"). Vazio usa o padrão do cluster.
 	RuntimeClass string
 	StorageClass string
+	// SnapshotClass copia volumes na hora, sem duplicar os dados; exige um disco
+	// que restaure snapshots. Vazia, a cópia é feita arquivo a arquivo.
+	SnapshotClass string
 	// ImagePullSecret dá acesso a um registry privado; fica no mesmo namespace.
 	ImagePullSecret string
 	WorkspaceSize   string
@@ -186,9 +193,25 @@ func (k *Kubernetes) waitFor(ctx context.Context, what string, check func() (boo
 
 // ensureClaim cria o PVC; se já existir, usa o que está lá.
 func (k *Kubernetes) ensureClaim(ctx context.Context, name, size, mode string, labels map[string]string) error {
+	return k.createClaim(ctx, name, size, mode, labels, nil)
+}
+
+// createClaim cria o PVC, vazio ou a partir de source.
+func (k *Kubernetes) createClaim(ctx context.Context, name, size, mode string, labels map[string]string, source object) error {
+	if k.cfg.SnapshotClass != "" {
+		// Só os volumes desta classe de disco aceitam a cópia instantânea.
+		labels = maps.Clone(labels)
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[snapshotLabel] = k.cfg.SnapshotClass
+	}
 	spec := object{"accessModes": []string{mode}, "resources": object{"requests": object{"storage": size}}}
 	if k.cfg.StorageClass != "" {
 		spec["storageClassName"] = k.cfg.StorageClass
+	}
+	if source != nil {
+		spec["dataSource"] = source
 	}
 	err := k.do(ctx, http.MethodPost, k.core("persistentvolumeclaims", ""), object{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
@@ -200,15 +223,18 @@ func (k *Kubernetes) ensureClaim(ctx context.Context, name, size, mode string, l
 	return err
 }
 
-// claimSize é o tamanho pedido por um volume: a cópia precisa caber no destino.
-func (k *Kubernetes) claimSize(ctx context.Context, name string) (string, error) {
+// claim lê o tamanho de um volume, porque a cópia precisa caber no destino, e se
+// ele aceita a cópia instantânea.
+func (k *Kubernetes) claim(ctx context.Context, name string) (size string, snapshots bool, err error) {
 	var claim struct {
-		Spec struct {
+		Metadata struct{ Labels map[string]string }
+		Spec     struct {
 			Resources struct{ Requests struct{ Storage string } }
 		}
 	}
-	err := k.do(ctx, http.MethodGet, k.core("persistentvolumeclaims", name), nil, &claim)
-	return claim.Spec.Resources.Requests.Storage, err
+	err = k.do(ctx, http.MethodGet, k.core("persistentvolumeclaims", name), nil, &claim)
+	snapshots = k.cfg.SnapshotClass != "" && claim.Metadata.Labels[snapshotLabel] == k.cfg.SnapshotClass
+	return claim.Spec.Resources.Requests.Storage, snapshots, err
 }
 
 // podSpec é a base endurecida (perfil "restricted") de todo pod da plataforma.
@@ -388,13 +414,12 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 	if spec.DiskGB > 0 {
 		size = diskSize(spec)
 	}
-	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, size, "ReadWriteOnce", labels); err != nil {
-		return "", err
-	}
 	if spec.TemplateVolume != "" {
-		if err := k.CopyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume); err != nil {
+		if err := k.copyVolume(ctx, spec.HelperImage, spec.TemplateVolume, spec.WorkspaceVolume, size, labels, ""); err != nil {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
+	} else if err := k.ensureClaim(ctx, spec.WorkspaceVolume, size, "ReadWriteOnce", labels); err != nil {
+		return "", err
 	}
 	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
 	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, "ReadWriteOnce", labels); err != nil {
@@ -533,68 +558,134 @@ func (k *Kubernetes) Running(ctx context.Context, ref string) (bool, error) {
 // atributos da raiz do volume, que pertence ao cluster.
 const kubeCopyScript = `cd /from && find . -mindepth 1 -maxdepth 1 ! -name lost+found -exec cp -a -t /to {} +`
 
-// CopyVolume copia from → to com um pod temporário.
+// InstantCopy informa se copiar um volume não gasta tempo nem disco.
+func (k *Kubernetes) InstantCopy() bool { return k.cfg.SnapshotClass != "" }
+
+// CopyVolume copia from → to.
 func (k *Kubernetes) CopyVolume(ctx context.Context, image, from, to string) error {
-	size, err := k.claimSize(ctx, from)
-	if err != nil {
-		return err
-	}
-	if err := k.ensureClaim(ctx, to, size, "ReadWriteOnce", nil); err != nil {
-		return err
-	}
-	code, err := k.runHelper(ctx, image, from, to, kubeCopyScript)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("cópia do volume terminou com código %d", code)
-	}
-	return err
+	return k.copyVolume(ctx, image, from, to, "", nil, "")
 }
 
 // SnapshotVolume verifica credenciais e copia from → to. Em caso de falha, o
 // volume de destino é removido.
 func (k *Kubernetes) SnapshotVolume(ctx context.Context, image, from, to string) error {
-	labels := map[string]string{labelPrefix + "template": "true"}
-	size, err := k.claimSize(ctx, from)
+	err := k.copyVolume(ctx, image, from, to, "", map[string]string{labelPrefix + "template": "true"}, scanScript)
+	if err != nil {
+		_ = k.DeleteVolume(context.WithoutCancel(ctx), to)
+	}
+	return err
+}
+
+// copyVolume copia from → to, com size (vazio, o da origem), depois que check
+// aprova o conteúdo. Usa a cópia instantânea quando o disco aceita e, se ela
+// falhar, copia os arquivos.
+func (k *Kubernetes) copyVolume(ctx context.Context, image, from, to, size string, labels map[string]string, check string) error {
+	fromSize, snapshots, err := k.claim(ctx, from)
 	if err != nil {
 		return err
+	}
+	if size == "" {
+		size = fromSize
+	}
+	if snapshots && size == fromSize {
+		code, err := k.cloneVolume(ctx, image, from, to, size, labels, check)
+		if err == nil {
+			return copyResult(code)
+		}
+		slog.Warn("cópia instantânea falhou; copiando os arquivos", "origem", from, "erro", err)
+		if err := k.dropClaim(ctx, to); err != nil {
+			return err
+		}
 	}
 	if err := k.ensureClaim(ctx, to, size, "ReadWriteOnce", labels); err != nil {
 		return err
 	}
-	code, err := k.runHelper(ctx, image, from, to, scanScript+kubeCopyScript)
-	switch {
-	case err != nil:
-	case code == credentialsExit:
-		err = ErrCredentialsFound
-	case code != 0:
-		err = fmt.Errorf("snapshot do workspace terminou com código %d", code)
-	default:
-		return nil
+	code, err := k.runHelper(ctx, image, check+kubeCopyScript, from, to)
+	if err != nil {
+		return err
 	}
-	_ = k.DeleteVolume(context.WithoutCancel(ctx), to)
-	return err
+	return copyResult(code)
+}
+
+func copyResult(code int) error {
+	switch code {
+	case 0:
+		return nil
+	case credentialsExit:
+		return ErrCredentialsFound
+	}
+	return fmt.Errorf("cópia do volume terminou com código %d", code)
+}
+
+// cloneVolume cria to a partir de um snapshot de from: os dois dividem os mesmos
+// blocos no disco, e só o que mudar depois ocupa espaço novo.
+func (k *Kubernetes) cloneVolume(ctx context.Context, image, from, to, size string, labels map[string]string, check string) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
+	defer cancel()
+	snapshot := "ra-copy-" + to
+	err := k.do(ctx, http.MethodPost, k.snapshots(""), object{
+		"apiVersion": "snapshot.storage.k8s.io/v1", "kind": "VolumeSnapshot", "metadata": object{"name": snapshot},
+		"spec": object{"volumeSnapshotClassName": k.cfg.SnapshotClass, "source": object{"persistentVolumeClaimName": from}},
+	}, nil)
+	if err != nil && !errors.Is(err, errAlreadyExists) {
+		return 0, err
+	}
+	defer func() { _ = k.do(context.WithoutCancel(ctx), http.MethodDelete, k.snapshots(snapshot), nil, nil) }()
+	err = k.waitFor(ctx, "o snapshot do volume", func() (bool, error) {
+		var s struct{ Status struct{ ReadyToUse bool } }
+		err := k.do(ctx, http.MethodGet, k.snapshots(snapshot), nil, &s)
+		return s.Status.ReadyToUse, err
+	})
+	if err != nil {
+		return 0, err
+	}
+	source := object{"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": snapshot}
+	if err := k.createClaim(ctx, to, size, "ReadWriteOnce", labels, source); err != nil {
+		return 0, err
+	}
+	// O disco só é criado quando um pod o usa. Aproveita para conferir a cópia.
+	return k.runHelper(ctx, image, check+"true", to, "")
+}
+
+// dropClaim apaga um volume e espera ele sumir, para o nome poder ser usado.
+func (k *Kubernetes) dropClaim(ctx context.Context, name string) error {
+	if err := k.DeleteVolume(ctx, name); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return k.waitFor(ctx, "o volume ser removido", func() (bool, error) {
+		_, _, err := k.claim(ctx, name)
+		if errors.Is(err, ErrNotFound) {
+			return true, nil
+		}
+		return false, err
+	})
+}
+
+func (k *Kubernetes) snapshots(name string) string {
+	return "/apis/snapshot.storage.k8s.io/v1/namespaces/" + url.PathEscape(k.cfg.Namespace) + "/volumesnapshots" + suffix(name)
 }
 
 // runHelper roda um script num pod temporário com os volumes em /from (somente
-// leitura) e /to. Sem o rótulo de sandbox, a política de rede o deixa isolado.
-func (k *Kubernetes) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
+// leitura) e /to, se houver. Sem o rótulo de sandbox, a política de rede o deixa isolado.
+func (k *Kubernetes) runHelper(ctx context.Context, image, script, from, to string) (int, error) {
 	id := make([]byte, 5)
 	if _, err := rand.Read(id); err != nil {
 		return 0, err
 	}
 	name := "ra-helper-" + hex.EncodeToString(id)
-	source := claimVolume("from", from)
+	volumes, mounts := []object{claimVolume("from", from)}, []object{{"name": "from", "mountPath": "/from", "readOnly": true}}
+	if to != "" {
+		volumes, mounts = append(volumes, claimVolume("to", to)), append(mounts, object{"name": "to", "mountPath": "/to"})
+	}
 	pod := k.podSpec(object{
 		"name": "helper", "image": image, "imagePullPolicy": "IfNotPresent",
-		"command": []string{"sh", "-c", script},
-		"volumeMounts": []object{
-			{"name": "from", "mountPath": "/from", "readOnly": true},
-			{"name": "to", "mountPath": "/to"},
-		},
+		"command":      []string{"sh", "-c", script},
+		"volumeMounts": mounts,
 		"resources": object{
 			"requests": object{"cpu": "100m", "memory": "64Mi"},
 			"limits":   object{"cpu": "1", "memory": "512Mi"},
 		},
-	}, []object{source, claimVolume("to", to)})
+	}, volumes)
 	pod["restartPolicy"] = "Never"
 	pod["activeDeadlineSeconds"] = helperTimeoutSec
 	err := k.do(ctx, http.MethodPost, k.core("pods", ""), object{

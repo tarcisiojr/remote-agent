@@ -283,6 +283,14 @@ func TestWorkspaceDeBlueprintNasceAtualizado(t *testing.T) {
 	if err := prepare(dirty, "sbx-nova", ""); err == nil || run(dirty, "branch", "--show-current") != "agent/issue-1" {
 		t.Fatalf("mudanças não commitadas ficam como estão: %v", err)
 	}
+	// A cópia feita pela plataforma volta ao commit, mesmo com algo a mais.
+	base := copyOf()
+	_ = os.WriteFile(filepath.Join(base, "README.md"), []byte("mudou\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(base, "sobra.txt"), nil, 0o644)
+	err := Bootstrap{Workdir: base, SandboxID: "sbx-nova", RepoURL: bare, RepoBase: true, GitName: "Ana", GitEmail: "a@x.com", Git: git}.Prepare(ctx)
+	if err != nil || run(base, "branch", "--show-current") != "main" || run(base, "status", "--porcelain") != "" {
+		t.Fatalf("base do repositório: %v %q", err, run(base, "status", "--porcelain"))
+	}
 	if err := prepare(copyOf(), "sbx-nova", "nao-existe"); err == nil {
 		t.Fatal("branch inexistente")
 	}

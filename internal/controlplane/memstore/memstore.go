@@ -20,6 +20,7 @@ type webSession struct {
 // Store guarda tudo em mapas protegidos por mutex.
 type Store struct {
 	repoBlueprints map[string]string
+	repoBases      []cp.RepoBase
 	mu             sync.Mutex
 	users          map[string]cp.User
 	sessions       map[string]webSession
@@ -241,6 +242,35 @@ func (s *Store) SetRepoBlueprint(_ context.Context, ownerID, repo, blueprintID s
 		s.repoBlueprints = map[string]string{}
 	}
 	s.repoBlueprints[ownerID+"|"+repo] = blueprintID
+	return nil
+}
+
+// ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
+func (s *Store) ListRepoBases(context.Context) ([]cp.RepoBase, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(s.repoBases)
+	slices.SortStableFunc(out, func(a, b cp.RepoBase) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out, nil
+}
+
+// SaveRepoBase cria a base ou atualiza o uso dela.
+func (s *Store) SaveRepoBase(_ context.Context, b cp.RepoBase) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.repoBases, func(x cp.RepoBase) bool { return x.Volume == b.Volume }); i >= 0 {
+		s.repoBases[i].UsedAt = b.UsedAt
+		return nil
+	}
+	s.repoBases = append(s.repoBases, b)
+	return nil
+}
+
+// DeleteRepoBase esquece uma base; o volume é de quem chama.
+func (s *Store) DeleteRepoBase(_ context.Context, volume string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.repoBases = slices.DeleteFunc(s.repoBases, func(x cp.RepoBase) bool { return x.Volume == volume })
 	return nil
 }
 

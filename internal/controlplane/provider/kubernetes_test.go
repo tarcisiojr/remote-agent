@@ -19,13 +19,14 @@ import (
 
 // fakeKube imita as rotas da API do Kubernetes usadas pelo provider.
 type fakeKube struct {
-	mu       sync.Mutex
-	objects  map[string]map[string]any
-	calls    []string
-	auth     string
-	failCall string
-	noRoom   bool
-	exitCode int
+	mu         sync.Mutex
+	objects    map[string]map[string]any
+	calls      []string
+	auth       string
+	failCall   string
+	noRoom     bool
+	noSnapshot bool
+	exitCode   int
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
 	patched any // último corpo de PATCH
@@ -82,6 +83,9 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // sync faz o papel dos controladores: pods acompanham os StatefulSets.
 func (f *fakeKube) sync() {
 	for path, obj := range f.objects {
+		if strings.HasPrefix(path, "volumesnapshots/") {
+			obj["status"] = map[string]any{"readyToUse": !f.noSnapshot}
+		}
 		name, isPod := strings.CutPrefix(path, "pods/")
 		if isPod && strings.HasPrefix(name, "ra-helper-") {
 			phase := "Succeeded"
@@ -309,7 +313,7 @@ func TestKubernetesLimitaODisco(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if size, err := k.claimSize(ctx, "ra-ws-sbx-1"); err != nil || size != tc.workspace {
+		if size, _, err := k.claim(ctx, "ra-ws-sbx-1"); err != nil || size != tc.workspace {
 			t.Errorf("%+v: workspace com %q %v", tc, size, err)
 		}
 		set, _ := json.Marshal(fake.objects["statefulsets/"+ref])
@@ -323,7 +327,7 @@ func TestKubernetesLimitaODisco(t *testing.T) {
 		if err := k.SnapshotVolume(ctx, "img", "ra-ws-sbx-1", "tpl"); err != nil {
 			t.Fatal(err)
 		}
-		if size, _ := k.claimSize(ctx, "tpl"); size != tc.workspace {
+		if size, _, _ := k.claim(ctx, "tpl"); size != tc.workspace {
 			t.Errorf("%+v: snapshot com %q", tc, size)
 		}
 	}
@@ -409,5 +413,73 @@ func TestKubernetesSnapshot(t *testing.T) {
 	fake.failCall = "POST persistentvolumeclaims"
 	if k.CopyVolume(ctx, "img", "a", "c") == nil || k.SnapshotVolume(ctx, "img", "a", "c") == nil {
 		t.Fatal("sem volume não há cópia")
+	}
+}
+
+func TestKubernetesCopiaInstantanea(t *testing.T) {
+	ctx := context.Background()
+	count := func(f *fakeKube, prefix string) (n int) {
+		for _, c := range f.calls {
+			if strings.HasPrefix(c, prefix) {
+				n++
+			}
+		}
+		return n
+	}
+	k, fake := setupKube(t)
+	k.cfg.SnapshotClass = "rapida"
+	if !k.InstantCopy() {
+		t.Fatal("a classe de snapshot liga a cópia instantânea")
+	}
+	if err := k.ensureClaim(ctx, "ws", k.cfg.WorkspaceSize, "ReadWriteOnce", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.SnapshotVolume(ctx, "img", "ws", "tpl"); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := json.Marshal(fake.objects["persistentvolumeclaims/tpl"])
+	if !strings.Contains(string(spec), `"name":"ra-copy-tpl"`) || !strings.Contains(string(spec), "template") || fake.has("volumesnapshots/ra-copy-tpl") {
+		t.Fatalf("deveria nascer do snapshot, que sai no fim: %s", spec)
+	}
+	from := kubeSpec
+	from.TemplateVolume = "tpl"
+	if _, err := k.Create(ctx, from); err != nil || count(fake, "POST volumesnapshots") != 2 {
+		t.Fatalf("a sandbox também: %v %v", err, fake.calls)
+	}
+
+	// Outro tamanho, ou um volume de antes da classe: copia os arquivos.
+	from.DiskGB, from.SandboxID, from.WorkspaceVolume = 7, "sbx-2", "ws-2"
+	if _, err := k.Create(ctx, from); err != nil || count(fake, "POST volumesnapshots") != 2 {
+		t.Fatalf("tamanho diferente: %v", err)
+	}
+	fake.objects["persistentvolumeclaims/antigo"] = map[string]any{}
+	if err := k.CopyVolume(ctx, "img", "antigo", "novo"); err != nil || count(fake, "POST volumesnapshots") != 2 {
+		t.Fatalf("volume antigo: %v", err)
+	}
+
+	// Credencial achada na cópia: nada fica.
+	fake.exitCode = credentialsExit
+	if err := k.SnapshotVolume(ctx, "img", "ws", "tpl-2"); !errors.Is(err, ErrCredentialsFound) || fake.has("persistentvolumeclaims/tpl-2") {
+		t.Fatalf("credencial: %v", err)
+	}
+	fake.exitCode = 0
+
+	// Se a cópia instantânea falhar, os arquivos são copiados.
+	pods := count(fake, "POST pods")
+	fake.failCall = "POST volumesnapshots"
+	if err := k.CopyVolume(ctx, "img", "ws", "reserva"); err != nil || count(fake, "POST pods") != pods+1 {
+		t.Fatalf("reserva: %v", err)
+	}
+	fake.failCall = "GET volumesnapshots"
+	if err := k.CopyVolume(ctx, "img", "ws", "reserva-2"); err != nil {
+		t.Fatalf("snapshot que não fica pronto: %v", err)
+	}
+	fake.failCall = "DELETE persistentvolumeclaims"
+	fake.objects["persistentvolumeclaims/preso"] = map[string]any{}
+	fake.noSnapshot = true
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if err := k.CopyVolume(short, "img", "ws", "preso"); err == nil {
+		t.Fatal("sem conseguir limpar, não dá para copiar")
 	}
 }

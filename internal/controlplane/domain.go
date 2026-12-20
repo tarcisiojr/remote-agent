@@ -283,6 +283,11 @@ type Store interface {
 	// RepoBlueprint é o que o modo automático usa no repositório da pessoa;
 	// ErrNotFound se nada foi definido.
 	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
+	// ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
+	ListRepoBases(ctx context.Context) ([]RepoBase, error)
+	// SaveRepoBase cria a base ou atualiza o uso dela.
+	SaveRepoBase(ctx context.Context, b RepoBase) error
+	DeleteRepoBase(ctx context.Context, volume string) error
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	DeleteBlueprint(ctx context.Context, id string) error
 
