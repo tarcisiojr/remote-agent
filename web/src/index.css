@@ -148,10 +148,11 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply overscroll-none bg-background text-foreground;
     }
   html {
-    @apply font-sans;
+    /* O aplicativo ocupa a tela toda: puxar não deve recarregar nem quicar a página. */
+    @apply overscroll-none font-sans;
     }
 }
 /* O iPhone amplia a página ao focar um campo com letra menor que 16 px. */

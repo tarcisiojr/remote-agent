@@ -12,6 +12,7 @@ import { CLOSE_NORMAL, CLOSE_TRY_AGAIN_LATER, decodeClipboard, reconnectDelay } 
 import type { TerminalTransport, TransportFactory } from "@/lib/terminal-transport"
 import { AuthStrip } from "./auth-strip"
 import { readTerminalTheme } from "./terminal-theme"
+import { attachTouchScroll } from "./touch-scroll"
 
 /** O que o componente pai pode fazer com o terminal. */
 export interface TerminalHandle {
@@ -70,6 +71,19 @@ function linkProvider(term: Terminal): ILinkProvider {
       )
     },
   }
+}
+
+/** Rola como a roda do mouse: quem pediu os eventos dela é o agente, que tem o próprio histórico. */
+function scrollTerminal(term: Terminal, lines: number, at: { x: number; y: number }) {
+  if (term.modes.mouseTrackingMode !== "none") {
+    const wheel = { deltaY: Math.sign(lines), deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: at.x, clientY: at.y }
+    for (let i = 0; i < Math.abs(lines); i++) {
+      term.element?.dispatchEvent(new WheelEvent("wheel", { ...wheel, cancelable: true }))
+    }
+  } else if (term.buffer.active.type === "normal") {
+    term.scrollLines(lines)
+  }
+  // Na tela alternativa sem mouse, a roda viraria setas, que mexem no que está escrito.
 }
 
 interface TerminalViewProps {
@@ -142,6 +156,10 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       // O agente redesenha a tela aos pedaços: espera ela assentar.
       window.clearTimeout(scan)
       scan = window.setTimeout(() => setLogin(authLink(visibleLinks(term))), 300)
+    })
+    const detachTouch = attachTouchScroll(container, {
+      rowHeight: () => (term.element?.querySelector(".xterm-screen")?.clientHeight ?? 0) / term.rows,
+      scroll: (lines, at) => scrollTerminal(term, lines, at),
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -216,6 +234,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       window.clearInterval(countdown)
       window.clearTimeout(scan)
       setLogin(null)
+      detachTouch()
       resizeObserver.disconnect()
       themeObserver.disconnect()
       transportRef.current?.close()
@@ -230,7 +249,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       <ConnectionStrip state={state} onReconnect={() => setGeneration((g) => g + 1)} />
       {login && <AuthStrip url={login} />}
       <div className="min-h-0 flex-1 bg-terminal px-3 py-2">
-        <div ref={containerRef} className="size-full" />
+        <div ref={containerRef} className="size-full touch-none" />
       </div>
     </div>
   )
