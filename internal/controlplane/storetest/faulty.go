@@ -149,8 +149,8 @@ func (f *Faulty) CreateWebSession(ctx context.Context, token, userID string, exp
 	return run(f, "CreateWebSession", func() error { return f.Store.CreateWebSession(ctx, token, userID, expires) })
 }
 
-func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox) error {
-	return run(f, "CreateSandbox", func() error { return f.Store.CreateSandbox(ctx, s) })
+func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox, limit int) error {
+	return run(f, "CreateSandbox", func() error { return f.Store.CreateSandbox(ctx, s, limit) })
 }
 
 func (f *Faulty) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {
@@ -161,8 +161,8 @@ func (f *Faulty) ListSandboxes(ctx context.Context, owner string) ([]cp.Sandbox,
 	return query(f, "ListSandboxes", func() ([]cp.Sandbox, error) { return f.Store.ListSandboxes(ctx, owner) })
 }
 
-func (f *Faulty) UpdateSandbox(ctx context.Context, id string, st cp.SandboxState, ref, msg string) error {
-	return run(f, "UpdateSandbox", func() error { return f.Store.UpdateSandbox(ctx, id, st, ref, msg) })
+func (f *Faulty) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, ref, msg string) error {
+	return run(f, "UpdateSandbox", func() error { return f.Store.UpdateSandbox(ctx, id, from, to, ref, msg) })
 }
 
 func (f *Faulty) DeleteSandbox(ctx context.Context, id string) error {

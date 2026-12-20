@@ -162,12 +162,27 @@ func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	return sb, mapErr(err)
 }
 
-func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox) error {
-	_, err := s.pool.Exec(ctx, `
+func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if limit > 0 {
+			// A trava na pessoa põe em fila as criações simultâneas dela.
+			if _, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id::text = $1 FOR UPDATE", sb.OwnerID); err != nil {
+				return err
+			}
+			var owned int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM sandboxes WHERE owner_id::text = $1", sb.OwnerID).Scan(&owned); err != nil {
+				return err
+			}
+			if owned >= limit {
+				return cp.SandboxLimitError(limit)
+			}
+		}
+		_, err := tx.Exec(ctx, `
 		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser)
-	return mapErr(err)
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser)
+		return mapErr(err)
+	})
 }
 
 func (s *Store) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {
@@ -196,18 +211,18 @@ func (s *Store) ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox
 	return out, rows.Err()
 }
 
-func (s *Store) UpdateSandbox(ctx context.Context, id string, state cp.SandboxState, providerRef, lastError string) error {
+func (s *Store) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
 		       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END
-		WHERE id = $1`, id, string(state), providerRef, lastError)
-	if err != nil {
+		WHERE id = $1 AND state = $5`, id, string(to), providerRef, lastError, string(from))
+	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
+	if _, err := s.GetSandbox(ctx, id); err != nil {
+		return err
 	}
-	return nil
+	return cp.StaleStateError(from)
 }
 
 func (s *Store) DeleteSandbox(ctx context.Context, id string) error {

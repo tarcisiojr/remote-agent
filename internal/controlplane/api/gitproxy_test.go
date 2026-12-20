@@ -98,7 +98,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 		"sbx-sem-repo": {State: cp.StateRunning},
 	} {
 		sb.ID, sb.OwnerID, sb.Blueprint = id, users.ID, "linux-claude"
-		_ = h.store.CreateSandbox(ctx, sb)
+		_ = h.store.CreateSandbox(ctx, sb, 0)
 	}
 	host := strings.TrimPrefix(server.URL, "http://")
 	git := func(sandbox, dir string, args ...string) (string, error) {
@@ -195,7 +195,7 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	}
 	sb := newSandbox(t, h.harness, c)
 	ctx := context.Background()
-	_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-mr", OwnerID: sb.OwnerID, Blueprint: "linux-claude", RepoURL: h.gl.URL + "/grupo/api.git", State: cp.StateRunning})
+	_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-mr", OwnerID: sb.OwnerID, Blueprint: "linux-claude", RepoURL: h.gl.URL + "/grupo/api.git", State: cp.StateRunning}, 0)
 
 	args := map[string]any{"source_branch": "agent/x", "target_branch": "main", "title": "Corrige", "description": "Closes #1"}
 	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-mr"), "open_merge_request", args); failed || !strings.Contains(out, "https://gitlab/mr/3") {

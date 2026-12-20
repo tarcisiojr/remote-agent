@@ -126,11 +126,20 @@ func (s *Store) DeleteWebSession(_ context.Context, token string) error {
 	return nil
 }
 
-func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox) error {
+func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[sb.ID]; ok {
 		return cp.ErrConflict
+	}
+	owned := 0
+	for _, o := range s.sandboxes {
+		if o.OwnerID == sb.OwnerID {
+			owned++
+		}
+	}
+	if limit > 0 && owned >= limit {
+		return cp.SandboxLimitError(limit)
 	}
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
@@ -173,14 +182,17 @@ func (s *Store) ListSandboxes(_ context.Context, ownerID string) ([]cp.Sandbox, 
 	return out, nil
 }
 
-func (s *Store) UpdateSandbox(_ context.Context, id string, state cp.SandboxState, providerRef, lastError string) error {
+func (s *Store) UpdateSandbox(_ context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sb, ok := s.sandboxes[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
-	sb.State, sb.LastError, sb.UpdatedAt = state, lastError, time.Now().UTC()
+	if sb.State != from {
+		return cp.StaleStateError(from)
+	}
+	sb.State, sb.LastError, sb.UpdatedAt = to, lastError, time.Now().UTC()
 	if providerRef != "" {
 		sb.ProviderRef = providerRef
 	}

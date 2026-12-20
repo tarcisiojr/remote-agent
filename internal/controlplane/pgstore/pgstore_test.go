@@ -87,7 +87,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"UpsertUser":             query(s.UpsertUser(ctx, cp.User{})),
 		"GetSandbox":             query(s.GetSandbox(ctx, "x")),
 		"ListSandboxes":          query(s.ListSandboxes(ctx, "")),
-		"UpdateSandbox":          s.UpdateSandbox(ctx, "x", cp.StateRunning, "", ""),
+		"UpdateSandbox":          s.UpdateSandbox(ctx, "x", cp.StateRunning, cp.StateRunning, "", ""),
 		"DeleteSandbox":          s.DeleteSandbox(ctx, "x"),
 		"CreateBlueprint":        s.CreateBlueprint(ctx, cp.Blueprint{}),
 		"ListBlueprints":         query(s.ListBlueprints(ctx)),

@@ -94,7 +94,7 @@ func TestSalvarBlueprintRecusado(t *testing.T) {
 	if _, err := e.svc.SaveBlueprint(ctx, e.ana, sb.ID, ok); err == nil || !strings.Contains(err.Error(), "disco cheio") {
 		t.Fatalf("falha da cópia: %v", err)
 	}
-	if err := e.store.UpdateSandbox(ctx, sb.ID, cp.StateFailed, "", "x"); err != nil {
+	if err := e.store.UpdateSandbox(ctx, sb.ID, cp.StateRunning, cp.StateFailed, "", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.SaveBlueprint(ctx, e.ana, sb.ID, ok); !errors.Is(err, cp.ErrConflict) {

@@ -271,11 +271,15 @@ type Store interface {
 	WebSessionUser(ctx context.Context, token string, now time.Time) (User, error)
 	DeleteWebSession(ctx context.Context, token string) error
 
-	CreateSandbox(ctx context.Context, s Sandbox) error
+	// CreateSandbox devolve ErrConflict se o dono já tiver limit sandboxes. A
+	// conferência e a criação são uma coisa só; limit 0 não limita.
+	CreateSandbox(ctx context.Context, s Sandbox, limit int) error
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
 	// ListSandboxes devolve as sandboxes do dono; ownerID vazio devolve todas.
 	ListSandboxes(ctx context.Context, ownerID string) ([]Sandbox, error)
-	UpdateSandbox(ctx context.Context, id string, state SandboxState, providerRef, lastError string) error
+	// UpdateSandbox passa a sandbox de from para to. Devolve ErrConflict se ela
+	// não estiver mais em from: outra operação chegou antes.
+	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
 	DeleteSandbox(ctx context.Context, id string) error
 
 	CreateBlueprint(ctx context.Context, b Blueprint) error

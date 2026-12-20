@@ -234,23 +234,16 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	mine, err := s.store.ListSandboxes(ctx, user.ID)
-	if err != nil {
-		return Sandbox{}, err
-	}
 	limits, err := s.Limits(ctx)
 	if err != nil {
 		return Sandbox{}, err
-	}
-	if len(mine) >= limits.SandboxesPerUser {
-		return Sandbox{}, fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limits.SandboxesPerUser)
 	}
 	id, err := newSandboxID()
 	if err != nil {
 		return Sandbox{}, err
 	}
 	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
-	if err := s.store.CreateSandbox(ctx, sb); err != nil {
+	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
@@ -279,7 +272,7 @@ func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref 
 		s.log.Error("transição inesperada", "sandbox", id, "erro", err)
 		return
 	}
-	if err := s.store.UpdateSandbox(ctx, id, next, ref, msg); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, from, next, ref, msg); err != nil {
 		s.log.Error("falha ao atualizar sandbox", "sandbox", id, "erro", err)
 	}
 }
@@ -643,7 +636,7 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, next, "", ""); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, sb.State, next, "", ""); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, action, id, "")
@@ -684,7 +677,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			}
 			ref, err := s.prov.Create(ctx, spec)
 			if err == nil {
-				return s.store.UpdateSandbox(ctx, sb.ID, StateResuming, ref, "")
+				return s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, ref, "")
 			}
 			return err
 		}
@@ -701,7 +694,7 @@ func (s *Service) Delete(ctx context.Context, user User, id string) error {
 	if _, err := Transition(sb.State, EventDelete); err != nil {
 		return err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, StateDeleting, "", ""); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", ""); err != nil {
 		return err
 	}
 	s.Audit(ctx, user, "sandbox.delete", id, "")
@@ -766,7 +759,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		case sb.State == StateSuspending && sb.ProviderRef != "":
 			state, msg = StateSuspended, ""
 		}
-		if err := s.store.UpdateSandbox(ctx, sb.ID, state, "", msg); err != nil {
+		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, "", msg); err != nil {
 			return err
 		}
 		s.log.Info("sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)

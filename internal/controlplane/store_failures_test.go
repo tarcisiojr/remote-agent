@@ -56,7 +56,6 @@ func TestFalhaDoBancoChegaAQuemPediu(t *testing.T) {
 		op     func() error
 	}{
 		{"ListBlueprints", create},
-		{"ListSandboxes", create},
 		{"CreateSandbox", create},
 		{"ListSandboxes", func() error { _, err := a.svc.List(ctx, a.ana); return err }},
 		{"ListSandboxes", func() error { return a.svc.Reconcile(ctx) }},

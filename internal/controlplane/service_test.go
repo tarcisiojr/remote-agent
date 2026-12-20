@@ -457,9 +457,9 @@ func TestReconcile(t *testing.T) {
 	e := setup(t, nil, nil)
 	ctx := context.Background()
 	mk := func(id string, state cp.SandboxState, ref string, running bool) {
-		_ = e.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.ana.ID, Blueprint: "linux-claude", State: state, ProviderRef: ref})
+		_ = e.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.ana.ID, Blueprint: "linux-claude", State: state, ProviderRef: ref}, 0)
 		if ref != "" {
-			_ = e.store.UpdateSandbox(ctx, id, state, ref, "")
+			_ = e.store.UpdateSandbox(ctx, id, state, state, ref, "")
 			e.prov.running[ref] = running
 		}
 	}
@@ -495,3 +495,35 @@ func TestValidEnvName(t *testing.T) {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// staleStore devolve a sandbox como estava antes, como leria quem chegou no
+// mesmo instante que outra pessoa.
+type staleStore struct {
+	cp.Store
+	stale cp.Sandbox
+}
+
+func (s staleStore) GetSandbox(context.Context, string) (cp.Sandbox, error) { return s.stale, nil }
+
+func TestOperacoesSimultaneasNaoPassamAsDuas(t *testing.T) {
+	e := setup(t, nil, nil)
+	ctx := context.Background()
+	sb, _ := e.svc.CreateSandbox(ctx, e.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	before := waitState(t, e, sb.ID, cp.StateRunning)
+	late := cp.NewService(cp.Config{AgentKey: key}, staleStore{e.store, before}, e.prov, nil, nil, builtin, quietLog())
+	if _, err := e.svc.Suspend(ctx, e.ana, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, sb.ID, cp.StateSuspended)
+	calls := len(e.prov.calls)
+	if _, err := late.Suspend(ctx, e.ana, sb.ID); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("segunda suspensão: %v", err)
+	}
+	if err := late.Delete(ctx, e.ana, sb.ID); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("remoção a partir de um estado antigo: %v", err)
+	}
+	late.Wait()
+	if len(e.prov.calls) != calls {
+		t.Errorf("o provider não deveria ser chamado: %v", e.prov.calls[calls:])
+	}
+}
