@@ -66,6 +66,9 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 	git := isolatedGit(t)
 	bare := originRepo(t, git)
 	workdir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(workdir, "lost+found"), 0o700); err != nil { // disco ext4 novo
+		t.Fatal(err)
+	}
 	ctxPath := filepath.Join(t.TempDir(), "claude-code", "CLAUDE.md")
 	b := Bootstrap{
 		Workdir: workdir, Context: "Use pt-BR.", ContextPath: ctxPath,

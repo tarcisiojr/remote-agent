@@ -60,6 +60,7 @@ func (f fakeAccounts) Account(_ context.Context, provider, _ string) (cp.GitCred
 }
 
 type fakeCommenter struct {
+	err      error
 	mu       sync.Mutex
 	comments []string
 }
@@ -74,6 +75,9 @@ func (f *fakeCommenter) CommentMergeRequest(_ context.Context, _, token, project
 func (f *fakeCommenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
 	if strings.HasPrefix(text, "recusado") {
 		return errors.New("sem permissão")
 	}
@@ -240,6 +244,23 @@ func TestTarefaFalhaAoAbrirSessao(t *testing.T) {
 	got, _ := a.store.FindTaskByIssue(context.Background(), tr.ID, 2)
 	if got.State != cp.TaskFailed || !strings.Contains(got.Detail, "relay fora") {
 		t.Fatalf("tarefa: %+v", got)
+	}
+	// A sandbox em que o agente nem começou sai, e o próximo comentário abre outra.
+	a.svc.Wait()
+	if _, err := a.store.GetSandbox(context.Background(), got.SandboxID); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sandbox que falhou: %v", err)
+	}
+	a.sessions.createErr = nil
+	a.commenter.err = scm.ErrUnauthorized
+	if err := a.auto.HandleNote(context.Background(), tr, cp.NoteInput{Project: "grupo/api", IssueIID: 2, Author: "ana", Body: "oi"}); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	if again, _ := a.store.FindTaskByIssue(context.Background(), tr.ID, 2); again.State != cp.TaskRunning || again.SandboxID == got.SandboxID {
+		t.Fatalf("recomeço: %+v", again)
+	}
+	if tr, _ := a.store.GetTrigger(context.Background(), tr.ID); !strings.Contains(tr.LastEvent, "permissão Issues") {
+		t.Fatalf("o dono precisa saber que o token não comenta: %q", tr.LastEvent)
 	}
 }
 

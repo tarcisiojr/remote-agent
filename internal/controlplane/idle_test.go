@@ -16,6 +16,7 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 	session := func(last time.Time, attached int) []protocol.SessionInfo {
 		return []protocol.SessionInfo{{Name: "velha", LastActivity: old}, {Name: "s", LastActivity: last, Attached: attached}}
 	}
+	// O limite negativo põe tudo no passado, sem depender da precisão do relógio.
 	tests := []struct {
 		name     string
 		sessions []protocol.SessionInfo
@@ -23,12 +24,12 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 		timeout  time.Duration
 		want     cp.SandboxState
 	}{
-		{"agente parado e ninguém olhando", session(old, 0), false, time.Nanosecond, cp.StateSuspended},
-		{"sem sessões", nil, false, time.Nanosecond, cp.StateSuspended},
-		{"terminal aberto", session(old, 1), false, time.Nanosecond, cp.StateRunning},
-		{"agente trabalhando", session(recent.Add(time.Hour), 0), false, time.Nanosecond, cp.StateRunning},
+		{"agente parado e ninguém olhando", session(old, 0), false, -time.Second, cp.StateSuspended},
+		{"sem sessões", nil, false, -time.Second, cp.StateSuspended},
+		{"terminal aberto", session(old, 1), false, -time.Second, cp.StateRunning},
+		{"agente trabalhando", session(recent.Add(time.Hour), 0), false, -time.Second, cp.StateRunning},
 		{"recém-criada", nil, false, time.Hour, cp.StateRunning},
-		{"desconectada do Relay", nil, true, time.Nanosecond, cp.StateRunning},
+		{"desconectada do Relay", nil, true, -time.Second, cp.StateRunning},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

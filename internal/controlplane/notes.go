@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"remote-agents/internal/controlplane/scm"
 )
 
 const (
@@ -220,6 +222,9 @@ func (a *Automation) answer(ctx context.Context, t Trigger, cred GitCredential, 
 	}
 	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)); err != nil {
 		a.log.Warn("não foi possível responder ao comentário", "erro", err)
+		if errors.Is(err, scm.ErrUnauthorized) {
+			a.RecordEvent(ctx, t.ID, "atenção: o seu token não deixa o agente comentar; inclua a permissão Issues (leitura e escrita) e conecte de novo em Configurações")
+		}
 	}
 }
 

@@ -419,13 +419,23 @@ func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, 
 	}
 	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", TaskStarting, "")
 	if err := a.waitReady(ctx, sb.ID); err != nil {
+		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, err)
 	}
 	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), prompt)
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
+		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
 	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, "")
+}
+
+// discard apaga a sandbox em que o agente nem começou: ela não tem trabalho a
+// perder, ocuparia o limite da pessoa e impediria a tarefa de recomeçar.
+func (a *Automation) discard(ctx context.Context, owner User, sandboxID string) {
+	if err := a.svc.Delete(ctx, owner, sandboxID); err != nil {
+		a.log.Warn("não foi possível apagar a sandbox que falhou", "sandbox", sandboxID, "erro", err)
+	}
 }
 
 // waitReady espera a sandbox rodar e o agentd conectar ao Relay.

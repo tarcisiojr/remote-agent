@@ -240,6 +240,8 @@ func (b Bootstrap) clone(ctx context.Context) error {
 	if b.RepoURL == "" || isRepo(b.Workdir) {
 		return nil
 	}
+	// Discos formatados em ext4 nascem com esta pasta. Só sai se estiver vazia.
+	_ = os.Remove(filepath.Join(b.Workdir, "lost+found"))
 	if !isEmptyDir(b.Workdir) {
 		return fmt.Errorf("workspace não está vazio e não é um repositório: clone ignorado")
 	}

@@ -190,7 +190,7 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
 			})
 		default:
-			a.accept(w, r, t.ID, otherEvent)
+			a.unrelated(w, r, t)
 		}
 	}
 }
@@ -234,7 +234,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 			}
 			a.onNote(w, r, s, t, note)
 		default:
-			a.accept(w, r, t.ID, otherEvent)
+			a.unrelated(w, r, t)
 		}
 	}
 }
@@ -264,6 +264,16 @@ func githubPayload(r *http.Request, body []byte) []byte {
 func noLabel(t cp.Trigger) string { return "ignorado: a issue não recebeu a label " + t.Label }
 
 const otherEvent = "ignorado: só issues com a label e comentários acionam o agente"
+
+// unrelated responde aos eventos que o gatilho não usa, como pushes. Eles só
+// aparecem para o dono enquanto nada mais chegou: mostram que o webhook funciona.
+func (a *AutomationRoutes) unrelated(w http.ResponseWriter, r *http.Request, t cp.Trigger) {
+	if t.LastEventAt == nil {
+		a.accept(w, r, t.ID, otherEvent)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"result": otherEvent})
+}
 
 // sameProject confere se o evento é do repositório do gatilho.
 func sameProject(t cp.Trigger, project string) bool {
