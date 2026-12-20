@@ -181,7 +181,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 		t.Fatalf("sessões: %v", a.sessions.created)
 	}
 	cmd := a.sessions.created[0]
-	for _, want := range []string{"|issue-42|claude --permission-mode bypassPermissions $'", "agent/issue-42", "open_merge_request", `com \'senha\'.\nPasso`} {
+	for _, want := range []string{"|issue-42|claude --session-id=", " --permission-mode bypassPermissions $'", "agent/issue-42", "open_merge_request", `com \'senha\'.\nPasso`} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("comando sem %q: %s", want, cmd)
 		}
@@ -287,7 +287,9 @@ func TestComentarioReabreSessaoQueSumiu(t *testing.T) {
 	}
 	a.svc.Wait()
 	last := a.sessions.created[len(a.sessions.created)-1]
-	if !strings.Contains(last, "claude --continue --permission-mode bypassPermissions $'continue'") {
+	first := a.sessions.created[0]
+	id := first[strings.Index(first, "--session-id=")+len("--session-id="):][:36]
+	if !strings.Contains(last, "claude --resume="+id+" --permission-mode bypassPermissions $'continue'") {
 		t.Fatalf("deveria abrir sessão continuando a conversa: %s", last)
 	}
 	sb, _ := a.store.GetSandbox(ctx, task.SandboxID)
@@ -300,7 +302,7 @@ func TestAuxiliares(t *testing.T) {
 	if got := cp.AnsiCQuote("a'b\\c\nd\te"); got != `$'a\'b\\c\nd\te'` {
 		t.Fatalf("AnsiCQuote = %s", got)
 	}
-	if got := cp.ClaudeCommand("default", false, "x"); got != "claude $'x'" {
+	if got := cp.ClaudeCommand("default", "", "x"); got != "claude $'x'" {
 		t.Fatalf("modo default não passa flag: %s", got)
 	}
 	if text, ok := cp.AgentInstruction("  /agent faça isso  "); !ok || text != "faça isso" {

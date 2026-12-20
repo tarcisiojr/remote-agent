@@ -274,7 +274,7 @@ func (a *Automation) runIssueTask(ctx context.Context, owner User, t Trigger, ta
 		return
 	}
 	session := fmt.Sprintf("issue-%d", in.IID)
-	cmd := ClaudeCommand(t.PermissionMode, false, IssuePrompt(in, TaskBranch(in.IID)))
+	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), IssuePrompt(in, TaskBranch(in.IID)))
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
 		a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 		return
@@ -390,7 +390,7 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 		return err
 	}
 	session := fmt.Sprintf("issue-%d-%d", task.IssueIID, time.Now().Unix()%100000)
-	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, true, text)); err != nil {
+	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, "--resume="+taskConversation(task.ID), text)); err != nil {
 		return err
 	}
 	return a.store.UpdateTask(ctx, task.ID, "", session, TaskRunning, "")
@@ -421,12 +421,22 @@ Siga estes passos:
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)
 }
 
-// ClaudeCommand monta a linha que abre o Claude Code com o prompt.
+// taskConversation é o id (UUID) da conversa da tarefa no Claude Code. Com ele,
+// uma instrução nova continua a conversa certa, mesmo com outras na sandbox.
+func taskConversation(taskID string) string {
+	sum := sha256.Sum256([]byte("conversa:" + taskID))
+	b := sum[:16]
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// ClaudeCommand monta a linha que abre o Claude Code com o prompt. conversation
+// é a opção que escolhe a conversa; vazia, ele cria uma.
 // O prompt vai entre aspas ANSI-C ($'...') para caber numa linha do shell.
-func ClaudeCommand(permissionMode string, continueConversation bool, prompt string) string {
+func ClaudeCommand(permissionMode, conversation, prompt string) string {
 	parts := []string{"claude"}
-	if continueConversation {
-		parts = append(parts, "--continue")
+	if conversation != "" {
+		parts = append(parts, conversation)
 	}
 	if permissionModes[permissionMode] && permissionMode != "default" {
 		parts = append(parts, "--permission-mode", permissionMode)

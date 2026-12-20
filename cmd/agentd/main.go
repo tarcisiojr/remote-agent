@@ -67,6 +67,7 @@ func run(log *slog.Logger) error {
 		// As sessões funcionam sem as ferramentas da plataforma.
 		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
 	}
+	manager, resume := claudeSessions(sessions, log)
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
@@ -74,7 +75,7 @@ func run(log *slog.Logger) error {
 		SandboxID:      sandboxID,
 		Version:        version,
 		AttachmentsDir: attachments,
-	}, withBackground(sessions, log), agentd.PTYSpawner{
+	}, manager, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
 	}, log)
@@ -112,6 +113,9 @@ func run(log *slog.Logger) error {
 		log.Warn("preparação da sandbox incompleta", "erro", err)
 	}
 
+	if resume != nil {
+		resume.Restore(ctx)
+	}
 	runErr := agent.Run(ctx)
 	if os.Getenv("AGENTD_SAVE_WIP") == "true" {
 		saveWIP(log, workdir, sandboxID)
@@ -119,12 +123,21 @@ func run(log *slog.Logger) error {
 	return runErr
 }
 
-// withBackground inclui as sessões em segundo plano quando o agente é o Claude Code.
-func withBackground(sessions *agentd.TmuxSessions, log *slog.Logger) agentd.SessionManager {
+// claudeSessions, quando o agente é o Claude Code, inclui as sessões em segundo
+// plano e retoma as conversas depois de suspender (nil nos demais agentes).
+func claudeSessions(sessions *agentd.TmuxSessions, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume) {
 	if fields := strings.Fields(sessions.InitCommand); len(fields) == 0 || fields[0] != "claude" {
-		return sessions
+		return sessions, nil
 	}
-	return &agentd.ClaudeBackground{SessionManager: sessions, Log: log}
+	config := os.Getenv("CLAUDE_CONFIG_DIR")
+	if config == "" {
+		return &agentd.ClaudeBackground{SessionManager: sessions, Log: log}, nil
+	}
+	resume := &agentd.ClaudeResume{
+		SessionManager: sessions, InitCommand: sessions.InitCommand, ConfigDir: config, Log: log,
+		StatePath: filepath.Join(filepath.Dir(config), "sessoes.json"),
+	}
+	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um
