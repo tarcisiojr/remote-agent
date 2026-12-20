@@ -1,0 +1,95 @@
+// Package cptest monta um control plane em memória, com dependências
+// simuladas, para os testes dos pacotes do domínio.
+package cptest
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/memory"
+	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/provider"
+)
+
+// Key é a chave do servidor nos testes.
+var Key = []byte(strings.Repeat("k", agenttoken.MinKeySize))
+
+// Builtin é o catálogo da empresa nos testes.
+var Builtin = []cp.Blueprint{{ID: "linux-claude", Name: "Linux + Claude Code", SessionInit: "claude", Context: "Use pt-BR.", Source: cp.BlueprintBuiltin}}
+
+// QuietLog descarta os registros.
+func QuietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// Env é um control plane com três pessoas.
+type Env struct {
+	Svc        *cp.Service
+	Blueprints *blueprints.Service
+	Memories   *memory.Service
+	Store      *memstore.Store
+	Prov       *Provider
+	Ana        cp.User
+	Bia        cp.User
+	Admin      cp.User
+}
+
+// Setup monta o ambiente. live e secrets podem ser nil.
+func Setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) Env {
+	t.Helper()
+	e := Env{Store: memstore.New(), Prov: NewProvider()}
+	e.Build(cp.Config{
+		AgentKey: Key, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
+		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
+	}, e.Store, e.Prov, live, secrets)
+	ctx := context.Background()
+	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
+	e.Bia, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "b", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev})
+	e.Admin, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "c", Email: "ops@x.com", Name: "Ops", Role: cp.RoleAdmin})
+	return e
+}
+
+// Build troca os serviços por outros com estas dependências; os dados ficam.
+func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.LiveSource, secrets cp.UserSecrets) {
+	cfg.SCM = SCM(&Commenter{})
+	library := blueprints.NewLibrary(db, Builtin, QuietLog())
+	e.Svc = cp.NewService(cfg, db, prov, live, secrets, library, QuietLog())
+	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, secrets, QuietLog())
+	e.Memories = memory.New(db, e.Svc, secrets)
+}
+
+// WaitState espera as operações em andamento e confere o estado da sandbox.
+func WaitState(t *testing.T, e Env, id string, want cp.SandboxState) cp.Sandbox {
+	t.Helper()
+	e.Svc.Wait()
+	sb, err := e.Store.GetSandbox(context.Background(), id)
+	if err != nil || sb.State != want {
+		t.Fatalf("estado de %s = %s (%v), esperado %s; erro=%q", id, sb.State, err, want, sb.LastError)
+	}
+	return sb
+}
+
+// RunningSandbox cria uma sandbox da Ana e espera por ela.
+func RunningSandbox(t *testing.T, e Env) cp.Sandbox {
+	t.Helper()
+	sb, err := e.Svc.CreateSandbox(context.Background(), e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return WaitState(t, e, sb.ID, cp.StateRunning)
+}
+
+// RunningSandboxOn cria uma sandbox da pessoa no repositório, com o blueprint
+// automático, e espera por ela.
+func RunningSandboxOn(t *testing.T, e Env, user cp.User, repo string) cp.Sandbox {
+	t.Helper()
+	sb, err := e.Svc.CreateSandbox(context.Background(), user, cp.CreateSandboxRequest{Blueprint: cp.AutoBlueprint, RepoURL: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return WaitState(t, e, sb.ID, cp.StateRunning)
+}

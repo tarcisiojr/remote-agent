@@ -4,9 +4,7 @@ package relay
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -288,13 +286,4 @@ func (s *Server) awaitStream(ctx context.Context, ps *pendingStream) (streamHand
 	case <-ctx.Done():
 		return streamHandoff{}, ctx.Err()
 	}
-}
-
-// newID gera um identificador aleatório de 128 bits em hexadecimal.
-func newID() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
 }

@@ -7,29 +7,16 @@ import (
 	"unicode/utf8"
 )
 
-const maxSandboxTitle = 80
+// MaxSandboxTitle limita o título, em caracteres.
+const MaxSandboxTitle = 80
 
 // cleanTitle confere um título escrito por uma pessoa ou pelo agente.
 func cleanTitle(title string) (string, error) {
 	title = strings.Join(strings.Fields(title), " ")
-	if utf8.RuneCountInString(title) > maxSandboxTitle || strings.ContainsFunc(title, hiddenRune) {
-		return "", fmt.Errorf("%w: o título aceita até %d caracteres", ErrInvalidInput, maxSandboxTitle)
+	if utf8.RuneCountInString(title) > MaxSandboxTitle || strings.ContainsFunc(title, HiddenRune) {
+		return "", fmt.Errorf("%w: o título aceita até %d caracteres", ErrInvalidInput, MaxSandboxTitle)
 	}
 	return title, nil
-}
-
-// taskTitle adapta o título de uma issue ou evento, que pode ter qualquer texto.
-func taskTitle(title string) string {
-	title = strings.Map(func(r rune) rune {
-		if hiddenRune(r) {
-			return -1
-		}
-		return r
-	}, strings.Join(strings.Fields(title), " "))
-	if r := []rune(title); len(r) > maxSandboxTitle {
-		return strings.TrimSpace(string(r[:maxSandboxTitle-1])) + "…"
-	}
-	return title
 }
 
 // RenameSandbox muda o título. Vazio devolve a escolha ao agente.

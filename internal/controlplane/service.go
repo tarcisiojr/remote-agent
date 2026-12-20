@@ -5,18 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
-	"remote-agents/internal/agenttoken"
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
-	"remote-agents/internal/egress"
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -38,18 +35,27 @@ type GitCredential struct {
 	Token   string
 }
 
+// GitAccounts traz a credencial e o usuário de cada pessoa num servidor.
+type GitAccounts interface {
+	Account(ctx context.Context, provider, userID string) (cred GitCredential, username string, ok bool, err error)
+}
+
+// SessionCommands cria sessões e digita nelas (implementado pelo cliente do Relay).
+type SessionCommands interface {
+	CreateSession(ctx context.Context, sandboxID, name, command string) (string, error)
+	SendInput(ctx context.Context, sandboxID, session, text string) error
+}
+
 // UserSecrets fornece o que é injetado nas sandboxes de um usuário.
 type UserSecrets interface {
 	// Env devolve as variáveis de ambiente definidas pelo usuário.
 	Env(ctx context.Context, userID string) (map[string]string, error)
-	// GitLab devolve a credencial do GitLab do usuário, se configurada.
-	GitLab(ctx context.Context, userID string) (GitCredential, bool, error)
-	// GitHub devolve a credencial do GitHub do usuário, se configurada.
-	GitHub(ctx context.Context, userID string) (GitCredential, bool, error)
+	GitAccounts
 }
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
 type Config struct {
+	SCM            scm.Registry // servidores de código em que as pessoas conectam contas
 	AgentKey       []byte
 	AgentTokenTTL  time.Duration
 	AgentRelayURL  string // como o agentd alcança o Relay (ex.: wss://relay:8080)
@@ -90,26 +96,44 @@ type CreateSandboxRequest struct {
 	RepoURL   string `json:"repoUrl"`
 	Branch    string `json:"branch"`
 	SaveWIP   bool   `json:"saveWip"`
-	// auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
-	auto bool
+	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
+	Auto bool `json:"-"`
+}
+
+// ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
+type ServiceStore interface {
+	SandboxStore
+	RepoBaseStore
+	LinkStore
+	LimitStore
+	AuditStore
+	GetUser(ctx context.Context, id string) (User, error)
+	GetTrigger(ctx context.Context, id string) (Trigger, error)
+	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+}
+
+// BlueprintSource diz como nasce uma sandbox.
+type BlueprintSource interface {
+	ByID(ctx context.Context, id string) (Blueprint, error)
+	// Choose confere se a pessoa pode usar o blueprint e resolve AutoBlueprint.
+	Choose(ctx context.Context, user User, id, repoURL string) (Blueprint, error)
 }
 
 // Service orquestra o ciclo de vida das sandboxes.
 type Service struct {
+	Background
 	cfg        Config
-	store      Store
+	store      ServiceStore
 	prov       provider.Provider
 	live       LiveSource
 	secrets    UserSecrets
-	builtin    []Blueprint
+	blueprints BlueprintSource
 	log        *slog.Logger
 	now        func() time.Time
-	wg         sync.WaitGroup
-	background context.Context
 }
 
 // NewService cria o orquestrador. secrets pode ser nil (nada é injetado).
-func NewService(cfg Config, store Store, prov provider.Provider, live LiveSource, secrets UserSecrets, builtin []Blueprint, log *slog.Logger) *Service {
+func NewService(cfg Config, store ServiceStore, prov provider.Provider, live LiveSource, secrets UserSecrets, blueprints BlueprintSource, log *slog.Logger) *Service {
 	if cfg.WorkspaceMount == "" {
 		cfg.WorkspaceMount = DefaultWorkspaceMount
 	}
@@ -129,26 +153,13 @@ func NewService(cfg Config, store Store, prov provider.Provider, live LiveSource
 		cfg.MaxPerUser = 5
 	}
 	return &Service{
-		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, builtin: builtin, log: log,
-		now: time.Now, background: context.Background(),
+		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, blueprints: blueprints, log: log,
+		now: time.Now,
 	}
 }
 
-// Wait espera as operações assíncronas em andamento (usado em testes e no desligamento).
-func (s *Service) Wait() { s.wg.Wait() }
-
-// go executa uma operação de ciclo de vida fora da requisição HTTP.
-func (s *Service) async(fn func(ctx context.Context)) { s.asyncFor(10*time.Minute, fn) }
-
-func (s *Service) asyncFor(limit time.Duration, fn func(ctx context.Context)) {
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		ctx, cancel := context.WithTimeout(s.background, limit)
-		defer cancel()
-		fn(ctx)
-	}()
-}
+// async executa uma operação de ciclo de vida fora da requisição HTTP.
+func (s *Service) async(fn func(ctx context.Context)) { s.Go(10*time.Minute, fn) }
 
 // Audit registra uma ação; falhas de auditoria são logadas, não interrompem a operação.
 func (s *Service) Audit(ctx context.Context, actor User, action, target, detail string) {
@@ -158,65 +169,15 @@ func (s *Service) Audit(ctx context.Context, actor User, action, target, detail 
 	}
 }
 
-// Blueprints devolve os embutidos e os salvos, com as edições em vigor.
-func (s *Service) Blueprints(ctx context.Context) ([]Blueprint, error) {
-	saved, err := s.store.ListBlueprints(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ready, err := s.store.ReadyBlueprintVersions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	edits := make(map[string]BlueprintVersion, len(ready))
-	for _, v := range ready {
-		edits[v.BlueprintID] = v
-	}
-	all := append(append([]Blueprint{}, s.builtin...), saved...)
-	for i, b := range all {
-		if v, ok := edits[b.ID]; ok {
-			if all[i], err = applyVersion(b, v); err != nil {
-				s.log.Error("versão de blueprint ilegível; valendo a original", "blueprint", b.ID, "versao", v.Version, "erro", err)
-			}
-		}
-	}
-	return all, nil
-}
-
-func (s *Service) blueprint(ctx context.Context, id string) (Blueprint, error) {
-	all, err := s.Blueprints(ctx)
-	if err != nil {
-		return Blueprint{}, err
-	}
-	for _, b := range all {
-		if b.ID == id {
-			return b, nil
-		}
-	}
-	return Blueprint{}, fmt.Errorf("%w: blueprint %q não existe", ErrInvalidInput, id)
-}
-
-var branchPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
-
-func validateRepo(req CreateSandboxRequest) error {
-	if req.RepoURL != "" {
-		u, err := url.Parse(req.RepoURL)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.Count(strings.Trim(u.Path, "/"), "/") < 1 {
-			return fmt.Errorf("%w: use a URL HTTPS do repositório (ex.: https://gitlab.com/grupo/projeto.git)", ErrInvalidInput)
-		}
-	}
-	if req.Branch != "" && (!branchPattern.MatchString(req.Branch) || strings.Contains(req.Branch, "..")) {
-		return fmt.Errorf("%w: nome de branch inválido", ErrInvalidInput)
-	}
-	return nil
-}
-
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
 func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandboxRequest) (Sandbox, error) {
-	if err := validateRepo(req); err != nil {
+	if err := ValidateRepoURL(req.RepoURL); err != nil {
 		return Sandbox{}, err
 	}
-	bp, err := s.chooseBlueprint(ctx, user, req.Blueprint, req.RepoURL)
+	if err := validateBranch(req.Branch); err != nil {
+		return Sandbox{}, err
+	}
+	bp, err := s.blueprints.Choose(ctx, user, req.Blueprint, req.RepoURL)
 	if err != nil {
 		return Sandbox{}, err
 	}
@@ -224,25 +185,20 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	mine, err := s.store.ListSandboxes(ctx, user.ID)
-	if err != nil {
-		return Sandbox{}, err
-	}
 	limits, err := s.Limits(ctx)
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if len(mine) >= limits.SandboxesPerUser {
-		return Sandbox{}, fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limits.SandboxesPerUser)
-	}
-	id := NewID("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
-	if err := s.store.CreateSandbox(ctx, sb); err != nil {
+	id := ids.New("sbx-")
+	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
+	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
+	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
+	created, err := s.store.GetSandbox(ctx, id)
 	s.async(func(ctx context.Context) { s.provision(ctx, user, sb, bp) })
-	return s.store.GetSandbox(ctx, id)
+	return created, err
 }
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
@@ -264,7 +220,7 @@ func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Bluep
 	case err != nil && known:
 		// Na dúvida, a próxima tentativa clona de novo.
 		if dropErr := s.store.DeleteRepoBase(ctx, base.Volume); dropErr == nil {
-			s.dropTemplate(ctx, base.Volume)
+			DropVolume(ctx, s.prov, s.log, base.Volume)
 		}
 	case err == nil && !fresh && s.wantsRepoBase(sb, bp):
 		s.saveRepoBase(ctx, sb)
@@ -283,213 +239,10 @@ func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref 
 		s.log.Error("transição inesperada", "sandbox", id, "erro", err)
 		return
 	}
-	if err := s.store.UpdateSandbox(ctx, id, next, ref, msg); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, from, next, ref, msg); err != nil {
 		s.log.Error("falha ao atualizar sandbox", "sandbox", id, "erro", err)
 	}
 }
-
-var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
-
-// reservedEnv são variáveis que o usuário não pode sobrescrever.
-func reservedEnv(name string) bool {
-	switch {
-	case strings.HasPrefix(name, "AGENTD_"), strings.HasPrefix(name, "CLAUDE_CONFIG"),
-		strings.Contains(name, "PROXY"), name == "GITLAB_TOKEN", name == "GITLAB_HOST", name == "PATH", name == "HOME":
-		return true
-	}
-	return false
-}
-
-// ValidEnvName informa se o nome é aceito como variável de ambiente do usuário.
-func ValidEnvName(name string) bool {
-	return envNamePattern.MatchString(name) && !reservedEnv(name)
-}
-
-func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
-	token, err := agenttoken.Issue(s.cfg.AgentKey, sb.ID, s.cfg.AgentTokenTTL, s.now())
-	if err != nil {
-		return provider.Spec{}, err
-	}
-	env := map[string]string{}
-	if s.secrets != nil {
-		userEnv, err := s.secrets.Env(ctx, user.ID)
-		if err != nil {
-			return provider.Spec{}, fmt.Errorf("lendo os secrets do usuário: %w", err)
-		}
-		for k, v := range userEnv {
-			if ValidEnvName(k) {
-				env[k] = v
-			}
-		}
-		// Só o endereço: o token fica no control plane, que o usa pela sandbox.
-		cred, _, ok, err := s.gitCredential(ctx, user.ID, sb.RepoURL)
-		if err != nil {
-			return provider.Spec{}, err
-		}
-		if u, err := url.Parse(cred.BaseURL); ok && err == nil {
-			env["AGENTD_GIT_HOST"] = u.Host
-		}
-	}
-	proxyHost, goProxy := s.proxyAddresses()
-	direct := []string{s.cfg.RelayHost, "localhost", "127.0.0.1"}
-	if proxyHost != "" {
-		direct = append(direct, proxyHost)
-	}
-	noProxy := strings.Join(direct, ",")
-	docker := ""
-	if bp.Docker {
-		docker = dockerContext
-	}
-	saveWIP := ""
-	if sb.SaveWIP {
-		saveWIP = "true"
-	}
-	for k, v := range map[string]string{
-		"AGENTD_SAVE_WIP":     saveWIP,
-		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
-		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
-		"AGENTD_TOKEN":        token,
-		"AGENTD_SANDBOX_ID":   sb.ID,
-		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
-		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      joinContext(s.cfg.OrgContext, bp.Context, docker),
-		"AGENTD_SETUP":        bp.Setup,
-		"AGENTD_REPO_URL":     sb.RepoURL,
-		"AGENTD_REPO_BRANCH":  sb.Branch,
-		"AGENTD_GIT_NAME":     user.Name,
-		"AGENTD_GIT_EMAIL":    user.Email,
-		"CLAUDE_CONFIG_DIR":   s.cfg.HomeMount + "/claude",
-		// Só o login é compartilhado. A variável não é documentada: se deixar de
-		// valer, o login passa a ser por sandbox, sem abrir o resto da pasta.
-		"CLAUDE_SECURESTORAGE_CONFIG_DIR": s.cfg.LoginMount + "/claude",
-		"HTTPS_PROXY":                     s.cfg.EgressProxy,
-		"HTTP_PROXY":                      s.cfg.EgressProxy,
-		"https_proxy":                     s.cfg.EgressProxy,
-		"http_proxy":                      s.cfg.EgressProxy,
-		"GOPROXY":                         goProxy,
-		"NO_PROXY":                        noProxy,
-		"no_proxy":                        noProxy,
-	} {
-		if v != "" {
-			env[k] = v
-		}
-	}
-	// Com Docker, agente e serviços dividem os recursos: o padrão é o dobro.
-	mem, cpus := 2048, 2
-	if bp.Docker {
-		mem, cpus = 2*mem, 2*cpus
-	}
-	if bp.MemoryMB > 0 {
-		mem = bp.MemoryMB
-	}
-	if bp.CPUs > 0 {
-		cpus = bp.CPUs
-	}
-	image := bp.Image
-	if image == "" {
-		image = s.cfg.SandboxImage
-	}
-	return provider.Spec{
-		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
-		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
-		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
-		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
-		TemplateVolume: bp.TemplateVolume,
-	}, nil
-}
-
-// GitAccess é a credencial que o control plane usa no git de uma sandbox.
-type GitAccess struct {
-	SandboxID string
-	Owner     User
-	RepoURL   string
-	BaseURL   string // servidor da conta conectada
-	Username  string
-	Token     string
-}
-
-// AgentGit acha a credencial do repositório da sandbox. Ela fica no control
-// plane. Vale também antes de a sandbox rodar, por causa do primeiro clone.
-func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, error) {
-	sb, err := s.store.GetSandbox(ctx, sandboxID)
-	if err != nil {
-		return GitAccess{}, err
-	}
-	if sb.State == StateSuspended {
-		return GitAccess{}, fmt.Errorf("%w: a sandbox está suspensa", ErrConflict)
-	}
-	owner, err := s.store.GetUser(ctx, sb.OwnerID)
-	if err != nil {
-		return GitAccess{}, err
-	}
-	cred, username, ok, err := s.gitCredential(ctx, owner.ID, sb.RepoURL)
-	if err != nil {
-		return GitAccess{}, err
-	}
-	if !ok {
-		return GitAccess{}, fmt.Errorf("%w: nenhuma conta conectada é do servidor deste repositório", ErrNotFound)
-	}
-	return GitAccess{SandboxID: sb.ID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: cred.BaseURL, Username: username, Token: cred.Token}, nil
-}
-
-// gitCredential devolve a conta que fica no mesmo host do repositório e o
-// usuário que o servidor espera junto do token.
-func (s *Service) gitCredential(ctx context.Context, userID, repoURL string) (GitCredential, string, bool, error) {
-	if s.secrets == nil || repoURL == "" {
-		return GitCredential{}, "", false, nil
-	}
-	cred, ok, err := s.secrets.GitLab(ctx, userID)
-	if err != nil {
-		return GitCredential{}, "", false, fmt.Errorf("lendo a credencial do GitLab: %w", err)
-	}
-	if ok && scm.SameHost(repoURL, cred.BaseURL) {
-		return cred, "oauth2", true, nil
-	}
-	cred, ok, err = s.secrets.GitHub(ctx, userID)
-	if err != nil {
-		return GitCredential{}, "", false, fmt.Errorf("lendo a credencial do GitHub: %w", err)
-	}
-	if ok && scm.SameHost(repoURL, cred.BaseURL) {
-		return cred, "x-access-token", true, nil
-	}
-	return GitCredential{}, "", false, nil
-}
-
-// proxyAddresses devolve o nome do proxy de saída, que a sandbox alcança direto,
-// e o espelho de módulos Go que fica nele.
-func (s *Service) proxyAddresses() (host, goProxy string) {
-	u, err := url.Parse(s.cfg.EgressProxy)
-	if err != nil || u.Host == "" {
-		return "", ""
-	}
-	return u.Hostname(), strings.TrimSuffix(u.JoinPath(egress.GoPrefix).String(), "/")
-}
-
-// dockerContext conta ao agente o que ele tem e o que não adianta tentar.
-const dockerContext = `## Docker
-
-Esta sandbox tem um Docker só dela: use docker, docker compose e docker buildx normalmente para subir a stack e rodar testes de ponta a ponta. As imagens e os volumes sobrevivem à suspensão e são apagados com a sandbox.
-A saída para a internet passa pelo proxy da empresa, já configurado para builds e containers; só os domínios liberados respondem. Em Dockerfile que baixa módulos Go, declare ARG GOPROXY e construa com --build-arg GOPROXY. Se um serviço chamar outro por HTTP e a resposta vier do proxy, inclua o nome do serviço em NO_PROXY e no_proxy no compose.`
-
-func joinContext(parts ...string) string {
-	var out []string
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return strings.Join(out, "\n\n")
-}
-
-// WorkspaceVolume é o nome do volume de código da sandbox.
-func WorkspaceVolume(sandboxID string) string { return "ra-ws-" + sandboxID }
-
-// HomeVolume é o nome do volume com a configuração e o histórico do client.
-func HomeVolume(sandboxID string) string { return "ra-cfg-" + sandboxID }
-
-// LoginVolume é o nome do volume com o login do client do usuário. O prefixo
-// vem de quando a home inteira era compartilhada: quem já entrou continua.
-func LoginVolume(userID string) string { return "ra-home-" + strings.ReplaceAll(userID, "-", "") }
 
 // Get devolve a sandbox se o usuário puder acessá-la (dono ou admin).
 func (s *Service) Get(ctx context.Context, user User, id string) (Sandbox, error) {
@@ -561,7 +314,7 @@ func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 // AgentCommand devolve o agente que as sessões da sandbox executam. Sessões
 // sempre rodam um agente: blueprints sem agente não abrem sessões.
 func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (string, error) {
-	bp, err := s.blueprint(ctx, sb.Blueprint)
+	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 	if err != nil {
 		return "", err
 	}
@@ -578,8 +331,8 @@ func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name string) (
 	if err != nil {
 		return "", err
 	}
-	if id, ok := protocol.BackgroundID(name); ok && strings.Fields(cmd)[0] == "claude" {
-		return "claude attach " + id, nil
+	if id, ok := protocol.BackgroundID(name); ok && claudecode.Is(cmd) {
+		return claudecode.Attach(id), nil
 	}
 	return cmd, nil
 }
@@ -602,39 +355,50 @@ func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt str
 	if strings.HasPrefix(prompt, "-") || strings.ContainsRune(prompt, 0) || utf8.RuneCountInString(prompt) > maxAgentPrompt {
 		return "", User{}, fmt.Errorf("%w: a instrução não pode começar com \"-\" nem passar de %d caracteres", ErrInvalidInput, maxAgentPrompt)
 	}
-	if s.live != nil {
-		list, err := s.live.List(ctx)
-		if err != nil {
-			return "", User{}, err
-		}
-		for _, l := range list {
-			if l.ID == sandboxID && len(l.Sessions) >= maxAgentSessions {
-				return "", User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, len(l.Sessions))
-			}
-		}
+	live, _, err := s.Live(ctx, sandboxID)
+	if err != nil {
+		return "", User{}, err
+	}
+	if n := len(live.Sessions); n >= maxAgentSessions {
+		return "", User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, n)
 	}
 	cmd, err := s.AgentCommand(ctx, sb)
 	if err == nil && prompt != "" {
-		cmd += " " + AnsiCQuote(prompt)
+		cmd = claudecode.WithPrompt(cmd, prompt)
 	}
 	return cmd, owner, err
 }
 
-// connected informa se o agentd da sandbox está conectado ao Relay.
-func (s *Service) connected(ctx context.Context, sandboxID string) bool {
+// Live devolve o estado ao vivo da sandbox; false se o agentd dela não está
+// conectado ao Relay.
+func (s *Service) Live(ctx context.Context, sandboxID string) (LiveSandbox, bool, error) {
 	if s.live == nil {
-		return false
+		return LiveSandbox{}, false, nil
 	}
 	list, err := s.live.List(ctx)
 	if err != nil {
-		return false
+		return LiveSandbox{}, false, err
 	}
 	for _, l := range list {
 		if l.ID == sandboxID {
-			return true
+			return l, true, nil
 		}
 	}
-	return false
+	return LiveSandbox{}, false, nil
+}
+
+// AgentSandbox devolve a sandbox de um agente e o dono dela. O id vem do token
+// conferido pelo Relay, nunca de um argumento do agente.
+func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, User, error) {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return Sandbox{}, User{}, err
+	}
+	if sb.State != StateRunning {
+		return Sandbox{}, User{}, fmt.Errorf("%w: a sandbox não está rodando", ErrConflict)
+	}
+	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	return sb, owner, err
 }
 
 // changeState aplica o evento e roda a operação do provider em segundo plano.
@@ -647,7 +411,7 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, next, "", ""); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, sb.State, next, "", ""); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, action, id, "")
@@ -678,7 +442,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			if err != nil {
 				return err
 			}
-			bp, err := s.blueprint(ctx, sb.Blueprint)
+			bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 			if err != nil {
 				return err
 			}
@@ -688,7 +452,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			}
 			ref, err := s.prov.Create(ctx, spec)
 			if err == nil {
-				return s.store.UpdateSandbox(ctx, sb.ID, StateResuming, ref, "")
+				return s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, ref, "")
 			}
 			return err
 		}
@@ -705,7 +469,7 @@ func (s *Service) Delete(ctx context.Context, user User, id string) error {
 	if _, err := Transition(sb.State, EventDelete); err != nil {
 		return err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, StateDeleting, "", ""); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", ""); err != nil {
 		return err
 	}
 	s.Audit(ctx, user, "sandbox.delete", id, "")
@@ -742,9 +506,6 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 // Reconcile corrige sandboxes que ficaram em estado intermediário (ex.: o
 // control plane reiniciou no meio de uma operação).
 func (s *Service) Reconcile(ctx context.Context) error {
-	if err := s.store.FailBuildingVersions(ctx, "\nErro: a construção foi interrompida; salve de novo.\n"); err != nil {
-		return err
-	}
 	sbs, err := s.store.ListSandboxes(ctx, "")
 	if err != nil {
 		return err
@@ -770,7 +531,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		case sb.State == StateSuspending && sb.ProviderRef != "":
 			state, msg = StateSuspended, ""
 		}
-		if err := s.store.UpdateSandbox(ctx, sb.ID, state, "", msg); err != nil {
+		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, "", msg); err != nil {
 			return err
 		}
 		s.log.Info("sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)

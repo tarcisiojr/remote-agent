@@ -1,0 +1,176 @@
+package controlplane
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"remote-agents/internal/agenttoken"
+	"remote-agents/internal/claudecode"
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/protocol"
+)
+
+var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+
+// reservedEnv são variáveis que o usuário não pode sobrescrever.
+func reservedEnv(name string) bool {
+	switch {
+	case strings.HasPrefix(name, "AGENTD_"), strings.HasPrefix(name, "CLAUDE_CONFIG"),
+		strings.Contains(name, "PROXY"), name == "GITLAB_TOKEN", name == "GITLAB_HOST", name == "PATH", name == "HOME":
+		return true
+	}
+	return false
+}
+
+// ValidEnvName informa se o nome é aceito como variável de ambiente do usuário.
+func ValidEnvName(name string) bool {
+	return envNamePattern.MatchString(name) && !reservedEnv(name)
+}
+
+// buildSpec descreve a sandbox ao provider.
+func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
+	env, err := s.userEnv(ctx, user, sb)
+	if err != nil {
+		return provider.Spec{}, err
+	}
+	token, err := agenttoken.Issue(s.cfg.AgentKey, sb.ID, s.cfg.AgentTokenTTL, s.now())
+	if err != nil {
+		return provider.Spec{}, err
+	}
+	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
+	for _, vars := range []map[string]string{s.agentEnv(user, sb, bp, token), s.networkEnv()} {
+		for k, v := range vars {
+			if v != "" {
+				env[k] = v
+			}
+		}
+	}
+	memoryMB, cpus := resources(bp)
+	return provider.Spec{
+		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
+		Image: cmp.Or(bp.Image, s.cfg.SandboxImage), HelperImage: s.cfg.SandboxImage,
+		MemoryMB: memoryMB, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
+		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
+		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
+		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
+		TemplateVolume: bp.TemplateVolume,
+	}, nil
+}
+
+// userEnv são as variáveis que a pessoa salvou e o servidor da conta dela.
+func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[string]string, error) {
+	env := map[string]string{}
+	if s.secrets == nil {
+		return env, nil
+	}
+	saved, err := s.secrets.Env(ctx, user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("lendo os secrets do usuário: %w", err)
+	}
+	for k, v := range saved {
+		if ValidEnvName(k) {
+			env[k] = v
+		}
+	}
+	// Só o endereço: o token fica no control plane, que o usa pela sandbox.
+	_, cred, ok, err := s.repoAccount(ctx, user.ID, sb.RepoURL)
+	if err != nil {
+		return nil, err
+	}
+	if u, err := url.Parse(cred.BaseURL); ok && err == nil {
+		env["AGENTD_GIT_HOST"] = u.Host
+	}
+	return env, nil
+}
+
+// agentEnv configura o agentd e o Claude Code. Valores vazios ficam de fora.
+func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) map[string]string {
+	docker, saveWIP := "", ""
+	if bp.Docker {
+		docker = dockerContext
+	}
+	if sb.SaveWIP {
+		saveWIP = "true"
+	}
+	return map[string]string{
+		"AGENTD_SAVE_WIP":     saveWIP,
+		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
+		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
+		"AGENTD_TOKEN":        token,
+		"AGENTD_SANDBOX_ID":   sb.ID,
+		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
+		"AGENTD_SESSION_INIT": bp.SessionInit,
+		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker),
+		"AGENTD_SETUP":        bp.Setup,
+		"AGENTD_REPO_URL":     sb.RepoURL,
+		"AGENTD_REPO_BRANCH":  sb.Branch,
+		"AGENTD_GIT_NAME":     user.Name,
+		"AGENTD_GIT_EMAIL":    user.Email,
+
+		claudecode.EnvConfigDir: s.cfg.HomeMount + "/claude",
+		// Só o login é compartilhado entre as sandboxes da pessoa.
+		claudecode.EnvLoginDir: s.cfg.LoginMount + "/claude",
+	}
+}
+
+// networkEnv manda o tráfego da sandbox pelo proxy de saída, menos o do Relay.
+func (s *Service) networkEnv() map[string]string {
+	proxyHost, goProxy := s.cfg.ProxyAddresses()
+	direct := []string{s.cfg.RelayHost, "localhost", "127.0.0.1"}
+	if proxyHost != "" {
+		direct = append(direct, proxyHost)
+	}
+	env := map[string]string{"GOPROXY": goProxy}
+	for name, value := range map[string]string{
+		"HTTPS_PROXY": s.cfg.EgressProxy, "HTTP_PROXY": s.cfg.EgressProxy, "NO_PROXY": strings.Join(direct, ","),
+	} {
+		env[name], env[strings.ToLower(name)] = value, value
+	}
+	return env
+}
+
+// Recursos de uma sandbox cujo blueprint não os define.
+const (
+	defaultMemoryMB = 2048
+	defaultCPUs     = 2
+)
+
+// resources diz quanta memória e quantos processadores a sandbox pode usar. Com
+// Docker, agente e serviços dividem os recursos: o padrão é o dobro.
+func resources(bp Blueprint) (memoryMB, cpus int) {
+	memoryMB, cpus = defaultMemoryMB, defaultCPUs
+	if bp.Docker {
+		memoryMB, cpus = 2*memoryMB, 2*cpus
+	}
+	return cmp.Or(bp.MemoryMB, memoryMB), cmp.Or(bp.CPUs, cpus)
+}
+
+// ProxyAddresses devolve o nome do proxy de saída, que a sandbox alcança direto,
+// e o espelho de módulos Go que fica nele.
+func (c Config) ProxyAddresses() (host, goProxy string) {
+	u, err := url.Parse(c.EgressProxy)
+	if err != nil || u.Host == "" {
+		return "", ""
+	}
+	return u.Hostname(), strings.TrimSuffix(u.JoinPath(protocol.GoProxyPath).String(), "/")
+}
+
+// dockerContext conta ao agente o que ele tem e o que não adianta tentar.
+const dockerContext = `## Docker
+
+Esta sandbox tem um Docker só dela: use docker, docker compose e docker buildx normalmente para subir a stack e rodar testes de ponta a ponta. As imagens e os volumes sobrevivem à suspensão e são apagados com a sandbox.
+A saída para a internet passa pelo proxy da empresa, já configurado para builds e containers; só os domínios liberados respondem. Em Dockerfile que baixa módulos Go, declare ARG GOPROXY e construa com --build-arg GOPROXY. Se um serviço chamar outro por HTTP e a resposta vier do proxy, inclua o nome do serviço em NO_PROXY e no_proxy no compose.`
+
+// WorkspaceVolume é o nome do volume de código da sandbox.
+func WorkspaceVolume(sandboxID string) string { return "ra-ws-" + sandboxID }
+
+// HomeVolume é o nome do volume com a configuração e o histórico do client.
+func HomeVolume(sandboxID string) string { return "ra-cfg-" + sandboxID }
+
+// LoginVolume é o nome do volume com o login do client do usuário. O prefixo
+// vem de quando a home inteira era compartilhada: quem já entrou continua.
+func LoginVolume(userID string) string { return "ra-home-" + strings.ReplaceAll(userID, "-", "") }

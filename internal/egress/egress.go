@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"remote-agents/internal/protocol"
 )
 
 // Allowlist decide se um host pode ser acessado.
@@ -85,7 +87,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.handleConnect(w, r)
 		return
 	}
-	if !r.URL.IsAbs() && strings.HasPrefix(r.URL.Path, GoPrefix) {
+	if !r.URL.IsAbs() && strings.HasPrefix(r.URL.Path, protocol.GoProxyPath) {
 		p.handleGo(w, r)
 		return
 	}

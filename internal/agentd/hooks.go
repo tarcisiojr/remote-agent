@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"remote-agents/internal/claudecode"
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -45,24 +47,24 @@ func (c *ClaudeHooks) Reset() {
 	}
 }
 
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
 // withHooks acrescenta os hooks ao comando. Um --settings do blueprint não pode
 // ser trocado pelo nosso, e "attach" liga a um agente já aberto.
 func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
-	fields := strings.Fields(command)
-	if len(fields) == 0 || fields[0] != "claude" || len(fields) > 1 && fields[1] == "attach" || strings.Contains(command, "--settings") {
+	if !claudecode.Starts(command) || strings.Contains(command, "--settings") {
 		return command, ""
 	}
-	file = filepath.Join(c.Dir, newConversation())
+	file = filepath.Join(c.Dir, ids.UUID())
 	hooks := map[string]any{}
 	for event, matcher := range hookEvents {
 		hooks[event] = []any{map[string]any{"matcher": matcher, "hooks": []any{
-			map[string]any{"type": "command", "command": quote(c.Agentd) + " hook " + quote(file), "timeout": 5},
+			map[string]any{"type": "command", "command": claudecode.Quote(c.Agentd) + " hook " + claudecode.Quote(file), "timeout": 5},
 		}}}
 	}
 	options := map[string]any{"hooks": hooks}
-	if autonomous(command) {
+	// O Claude Code ainda pararia em dois avisos, à espera de uma pessoa: o do
+	// próprio modo, que pede um ambiente isolado como a sandbox, e o dos servidores
+	// MCP do repositório, que não fazem nada que o agente já não possa fazer.
+	if claudecode.Autonomous(command) {
 		options["skipDangerousModePermissionPrompt"] = true
 		options["enableAllProjectMcpServers"] = true
 	}
@@ -71,17 +73,7 @@ func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
 		c.Log.Warn("sessão sem avisos", "erro", err)
 		return command, ""
 	}
-	return withOption(command, quote("--settings="+file+".json")), file
-}
-
-// autonomous diz se quem abriu a sessão dispensou as aprovações. O Claude Code
-// ainda pararia em dois avisos, à espera de uma pessoa: o do próprio modo, que
-// pede um ambiente isolado como a sandbox, e o dos servidores MCP do
-// repositório, que não fazem nada que o agente já não possa fazer. O prompt vem
-// entre aspas, no fim, e não conta.
-func autonomous(command string) bool {
-	options, _, _ := strings.Cut(command, "'")
-	return strings.Contains(strings.Join(strings.Fields(options), " "), "--permission-mode bypassPermissions")
+	return claudecode.WithOption(command, claudecode.Quote("--settings="+file+".json")), file
 }
 
 // Create abre a sessão com os hooks que avisam a plataforma.

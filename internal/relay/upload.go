@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -58,10 +59,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 // forwardUpload abre um fluxo de upload com o agentd, envia o conteúdo e lê a resposta.
 func (s *Server) forwardUpload(ctx context.Context, sandboxID, filename string, size int64, body io.Reader) (string, error) {
-	streamID, err := newID()
-	if err != nil {
-		return "", err
-	}
+	streamID := ids.Hex(16)
 	ps, err := s.hub.requestStream(ctx, sandboxID, protocol.NewOpenUpload(streamID, filename, size))
 	if err != nil {
 		return "", err

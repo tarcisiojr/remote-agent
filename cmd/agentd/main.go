@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"remote-agents/internal/agentd"
+	"remote-agents/internal/claudecode"
 )
 
 // version é definido no build via -ldflags "-X main.version=...".
@@ -139,7 +140,7 @@ func run(log *slog.Logger) error {
 // espera da pessoa, inclui as em segundo plano e retoma as conversas depois de
 // suspender. Nos demais agentes, resume e onInput são nil.
 func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, func(string, []byte)) {
-	if fields := strings.Fields(sessions.InitCommand); len(fields) == 0 || fields[0] != "claude" {
+	if !claudecode.Is(sessions.InitCommand) {
 		return sessions, nil, nil
 	}
 	self, err := os.Executable()

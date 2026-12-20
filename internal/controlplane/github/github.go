@@ -17,6 +17,16 @@ import (
 // PublicURL é o endereço do GitHub público, cuja API fica em outro host.
 const PublicURL = "https://github.com"
 
+// Provider descreve o GitHub à plataforma. base é o endereço sugerido ao
+// conectar a conta.
+func Provider(base string, client *Client) scm.Provider {
+	return scm.Provider{
+		ID: scm.GitHub, Name: "GitHub", BaseURL: base, PublicURL: PublicURL, GitUser: "x-access-token",
+		Change: "PR", Mark: "#", CreateAction: "pull_request.create",
+		Client: client, VerifyHook: verifyHook, ParseHook: parseHook,
+	}
+}
+
 // Client acessa a API REST do GitHub.
 type Client struct{ api *scm.Caller }
 

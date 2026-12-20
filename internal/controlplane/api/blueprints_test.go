@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 )
 
 func TestEditarBlueprintPelaAPI(t *testing.T) {
@@ -17,7 +18,7 @@ func TestEditarBlueprintPelaAPI(t *testing.T) {
 		t.Fatalf("detalhe: %d %s", status, body)
 	}
 	edit := func(base int) string {
-		data, _ := json.Marshal(cp.UpdateBlueprintRequest{Devcontainer: `{"name": "Novo"}`, BaseVersion: base})
+		data, _ := json.Marshal(blueprints.UpdateRequest{Devcontainer: `{"name": "Novo"}`, BaseVersion: base})
 		return string(data)
 	}
 	if status, body := do(t, c, http.MethodPut, bp, edit(0), csrf); status != http.StatusAccepted || !strings.Contains(body, `"warnings":[]`) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -76,11 +77,7 @@ func (s *Server) handleSendInput(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sessionCommand(
 	w http.ResponseWriter, r *http.Request, build func(requestID string) protocol.ControlMessage,
 ) (protocol.ControlMessage, bool) {
-	requestID, err := newID()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, codeInternal, "erro interno")
-		return protocol.ControlMessage{}, false
-	}
+	requestID := ids.Hex(16)
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.CallTimeout)
 	defer cancel()
 

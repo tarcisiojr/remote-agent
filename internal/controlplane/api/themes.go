@@ -1,10 +1,8 @@
 package api
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"net/http"
 
@@ -28,15 +26,7 @@ func (Themes) Register(mux *http.ServeMux, s *Server) {
 
 // writeThemeCSS revalida o manifesto guardado: o CSS só sai do gerador.
 func (s *Server) writeThemeCSS(w http.ResponseWriter, r *http.Request, t cp.Theme) {
-	css := ""
-	if len(t.Manifest) > 0 {
-		parsed, err := themes.Parse(t.Manifest)
-		if err != nil {
-			s.log.Error("tema guardado não passa mais na validação; usando o padrão", "tema", t.ID, "erro", err)
-		} else {
-			css = parsed.CSS()
-		}
-	}
+	css := s.themes.CSS(t)
 	sum := sha256.Sum256([]byte(css))
 	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
 	h := w.Header()
@@ -52,8 +42,8 @@ func (s *Server) writeThemeCSS(w http.ResponseWriter, r *http.Request, t cp.Them
 
 // activeTheme devolve o tema ativo; o valor zero é o tema padrão.
 func (s *Server) activeTheme(w http.ResponseWriter, r *http.Request) (cp.Theme, bool) {
-	t, err := s.store.ActiveTheme(r.Context())
-	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+	t, err := s.themes.Active(r.Context())
+	if err != nil {
 		writeDomainError(w, err)
 		return cp.Theme{}, false
 	}
@@ -73,7 +63,7 @@ func (s *Server) handleBranding(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemeCSS(w http.ResponseWriter, r *http.Request) {
-	t, err := s.store.GetTheme(r.Context(), r.PathValue("id"))
+	t, err := s.themes.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -82,7 +72,7 @@ func (s *Server) handleThemeCSS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListThemes(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListThemes(r.Context())
+	list, err := s.themes.List(r.Context())
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -96,27 +86,11 @@ func (s *Server) handleInstallTheme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "o manifesto é grande demais")
 		return
 	}
-	parsed, err := themes.Parse(raw)
+	t, ignored, err := s.themes.Install(r.Context(), UserFrom(r), raw)
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_theme", err.Error())
-		return
-	}
-	id := make([]byte, 4)
-	if _, err := rand.Read(id); err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	user := UserFrom(r)
-	t := cp.Theme{
-		ID: "thm-" + hex.EncodeToString(id), Name: parsed.Name, Title: parsed.Title, Version: parsed.Version,
-		ProductName: parsed.ProductName, Manifest: raw, CreatedBy: user.ID, CreatedAt: s.now().UTC(),
-	}
-	if err := s.store.CreateTheme(r.Context(), t); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	s.svc.Audit(r.Context(), user, "theme.install", t.ID, t.Name+" "+t.Version)
-	ignored := parsed.Ignored
 	if ignored == nil {
 		ignored = []string{}
 	}
@@ -131,20 +105,17 @@ func (s *Server) handleActivateTheme(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.store.ActivateTheme(r.Context(), body.ID); err != nil {
+	if err := s.themes.Activate(r.Context(), UserFrom(r), body.ID); err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	s.svc.Audit(r.Context(), UserFrom(r), "theme.activate", body.ID, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeleteTheme(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := s.store.DeleteTheme(r.Context(), id); err != nil {
+	if err := s.themes.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	s.svc.Audit(r.Context(), UserFrom(r), "theme.delete", id, "")
 	w.WriteHeader(http.StatusNoContent)
 }

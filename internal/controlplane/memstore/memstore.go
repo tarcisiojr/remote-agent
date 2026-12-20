@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/ids"
 )
 
 type webSession struct {
@@ -31,6 +32,8 @@ type Store struct {
 	audit          []cp.AuditEntry
 	triggers       map[string]cp.Trigger
 	tasks          map[string]cp.Task
+	notes          map[string][]time.Time // instruções recentes, por tarefa
+	issueActions   map[string]int         // por tarefa
 	themes         []cp.Theme
 	memories       map[string]cp.Memory
 	memoryOn       map[string]bool   // por usuário
@@ -45,17 +48,19 @@ type Store struct {
 // New cria um Store vazio.
 func New() *Store {
 	return &Store{
-		users:      map[string]cp.User{},
-		sessions:   map[string]webSession{},
-		sandboxes:  map[string]cp.Sandbox{},
-		blueprints: map[string]cp.Blueprint{},
-		proposals:  map[string]cp.BlueprintProposal{},
-		triggers:   map[string]cp.Trigger{},
-		tasks:      map[string]cp.Task{},
-		memories:   map[string]cp.Memory{},
-		memoryOn:   map[string]bool{},
-		passwords:  map[string]string{},
-		links:      map[string][]cp.Link{},
+		users:        map[string]cp.User{},
+		sessions:     map[string]webSession{},
+		sandboxes:    map[string]cp.Sandbox{},
+		blueprints:   map[string]cp.Blueprint{},
+		proposals:    map[string]cp.BlueprintProposal{},
+		triggers:     map[string]cp.Trigger{},
+		tasks:        map[string]cp.Task{},
+		notes:        map[string][]time.Time{},
+		issueActions: map[string]int{},
+		memories:     map[string]cp.Memory{},
+		memoryOn:     map[string]bool{},
+		passwords:    map[string]string{},
+		links:        map[string][]cp.Link{},
 	}
 }
 
@@ -127,11 +132,20 @@ func (s *Store) DeleteWebSession(_ context.Context, token string) error {
 	return nil
 }
 
-func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox) error {
+func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[sb.ID]; ok {
 		return cp.ErrConflict
+	}
+	owned := 0
+	for _, o := range s.sandboxes {
+		if o.OwnerID == sb.OwnerID {
+			owned++
+		}
+	}
+	if limit > 0 && owned >= limit {
+		return cp.SandboxLimitError(limit)
 	}
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
@@ -174,14 +188,17 @@ func (s *Store) ListSandboxes(_ context.Context, ownerID string) ([]cp.Sandbox, 
 	return out, nil
 }
 
-func (s *Store) UpdateSandbox(_ context.Context, id string, state cp.SandboxState, providerRef, lastError string) error {
+func (s *Store) UpdateSandbox(_ context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sb, ok := s.sandboxes[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
-	sb.State, sb.LastError, sb.UpdatedAt = state, lastError, time.Now().UTC()
+	if sb.State != from {
+		return cp.StaleStateError(from)
+	}
+	sb.State, sb.LastError, sb.UpdatedAt = to, lastError, time.Now().UTC()
 	if providerRef != "" {
 		sb.ProviderRef = providerRef
 	}
@@ -356,7 +373,7 @@ func (s *Store) DeleteTheme(_ context.Context, id string) error {
 func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.ID = cp.NewID("aud-")
+	e.ID = ids.New("aud-")
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}
@@ -555,6 +572,38 @@ func (s *Store) FindTaskByIssue(_ context.Context, triggerID string, iid int) (c
 
 func (s *Store) ListTasks(_ context.Context, ownerID string) ([]cp.Task, error) {
 	return s.listTasks(func(t cp.Task) bool { return ownerID == "" || t.OwnerID == ownerID })
+}
+
+func (s *Store) StartingTasks(context.Context) ([]cp.Task, error) {
+	return s.listTasks(func(t cp.Task) bool { return t.State == cp.TaskStarting })
+}
+
+func (s *Store) CountNote(_ context.Context, taskID string, now time.Time, limit int) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tasks[taskID]; !ok {
+		return false, cp.ErrNotFound
+	}
+	s.notes[taskID] = slices.DeleteFunc(s.notes[taskID], func(at time.Time) bool { return now.Sub(at) >= time.Hour })
+	if len(s.notes[taskID]) >= limit {
+		return false, nil
+	}
+	s.notes[taskID] = append(s.notes[taskID], now)
+	s.issueActions[taskID] = 0
+	return true, nil
+}
+
+func (s *Store) CountIssueAction(_ context.Context, taskID string, limit int) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tasks[taskID]; !ok {
+		return false, cp.ErrNotFound
+	}
+	if s.issueActions[taskID] >= limit {
+		return false, nil
+	}
+	s.issueActions[taskID]++
+	return true, nil
 }
 
 func (s *Store) DoneTasks(context.Context) ([]cp.Task, error) {

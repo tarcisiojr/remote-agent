@@ -17,12 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 )
 
@@ -111,7 +112,7 @@ type fullHarness struct {
 	gl       *httptest.Server
 	gh       *httptest.Server
 	sessions *fakeSessionCmds
-	auto     *cp.Automation
+	auto     *automation.Service
 	secrets  *secrets.Store
 }
 
@@ -120,26 +121,29 @@ func newFullHarness(t *testing.T) fullHarness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	sec := secrets.NewStore(secrets.NewMemory())
-	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{},
-		liveStore{store: store}, sec, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
+	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
+	services := testServices(cp.Config{AgentKey: testKey, SCM: registry}, store, liveStore{store: store}, sec)
+	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
-	auto := cp.NewAutomation(svc, store, sessions, sec, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, log)
+	auto := automation.New(automation.Deps{
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: sec, SCM: registry, Log: log,
+	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log,
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL},
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
+		&Integrations{Secrets: sec, SCM: registry},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken},
 	)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {
@@ -203,7 +207,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	sb := cp.Sandbox{ID: "sbx-mr", OwnerID: "", Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}
 	me, _ := h.store.ListSandboxes(context.Background(), "")
 	sb.OwnerID = me[0].OwnerID
-	_ = h.store.CreateSandbox(context.Background(), sb)
+	_ = h.store.CreateSandbox(context.Background(), sb, 0)
 	status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/sbx-mr/merge-requests",
 		`{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`, csrf)
 	if status != http.StatusCreated || !strings.Contains(body, "https://gitlab/mr/3") {
@@ -260,7 +264,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		"sbx-gh": h.gh.URL + "/empresa/api.git", "sbx-gl": h.gl.URL + "/grupo/api.git", "sbx-404": h.gh.URL + "/empresa/outro",
 		"sbx-sem-projeto": h.gh.URL + "/sozinho", "sbx-outro": "https://bitbucket.org/a/b",
 	} {
-		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning})
+		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}, 0)
 	}
 	const pr = `{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`
 	open := func(id string) (int, string) {
@@ -433,7 +437,7 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if tr.Provider != "github" || tr.WebhookURL != "https://agents.empresa/api/hooks/github/"+tr.ID {
 		t.Fatalf("gatilho: %s", body)
 	}
-	if err := h.secrets.SetCredential(context.Background(), secrets.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
+	if err := h.secrets.SetCredential(context.Background(), scm.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
 		t.Fatal(err)
 	}
 	send := func(event, body, secret string) (int, string) {

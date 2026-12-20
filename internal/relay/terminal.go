@@ -8,6 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -27,11 +28,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, codeSandboxNotFound, ErrSandboxNotFound.Error())
 		return
 	}
-	streamID, err := newID()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, codeInternal, "erro interno")
-		return
-	}
+	streamID := ids.Hex(16)
 
 	browser, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.cfg.AllowedOrigins})
 	if err != nil {

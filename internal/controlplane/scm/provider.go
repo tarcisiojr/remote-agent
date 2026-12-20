@@ -1,0 +1,77 @@
+package scm
+
+import (
+	"context"
+	"net/http"
+	"slices"
+)
+
+// Identificadores dos servidores conhecidos.
+const (
+	GitLab = "gitlab"
+	GitHub = "github"
+)
+
+// Client fala com a API de um servidor de código com o token de uma pessoa.
+// base é o endereço do servidor da conta dela.
+type Client interface {
+	// CurrentUser devolve o usuário dono do token (valida o token).
+	CurrentUser(ctx context.Context, base, token string) (string, error)
+	// CreateMergeRequest abre o MR ou PR sempre como rascunho.
+	CreateMergeRequest(ctx context.Context, base, token, project string, mr MergeRequest) (CreatedMR, error)
+	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
+	UpdateIssue(ctx context.Context, base, token, project string, iid int, change IssueChange) error
+	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
+	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
+	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
+}
+
+// HookSecret é o que a plataforma sabe do segredo de um webhook.
+type HookSecret struct {
+	Value string
+	// Hash é o do segredo mostrado na criação. Gatilhos antigos têm um sorteado,
+	// de que só o hash foi guardado.
+	Hash string
+}
+
+// Provider é um servidor de código que a plataforma conhece. Para acrescentar
+// um, basta um pacote que devolva este valor e a entrada dele no Registry.
+type Provider struct {
+	// ID aparece nas rotas, nos códigos de erro, na auditoria e no cofre.
+	ID   string
+	Name string
+	// BaseURL é o endereço sugerido ao conectar a conta.
+	BaseURL string
+	// PublicURL é o servidor público, reconhecido mesmo com outro BaseURL.
+	PublicURL string
+	// GitUser é o usuário que acompanha o token no git.
+	GitUser string
+	// Change e Mark são como o servidor chama o pedido de revisão: "MR" e "!".
+	Change, Mark string
+	// CreateAction é a ação registrada na auditoria ao abrir um pedido.
+	CreateAction string
+
+	Client Client
+	// VerifyHook confere quem chamou o webhook.
+	VerifyHook func(secret HookSecret, header http.Header, body []byte) bool
+	// ParseHook devolve *IssueEvent, *NoteEvent, *CloseEvent ou nil, para os
+	// eventos que não interessam.
+	ParseHook func(header http.Header, body []byte) (any, error)
+}
+
+// Hosts informa se o repositório fica no endereço sugerido ou no público.
+func (p Provider) Hosts(repoURL string) bool {
+	return SameHost(repoURL, p.BaseURL) || SameHost(repoURL, p.PublicURL)
+}
+
+// Registry são os servidores conhecidos. O primeiro vale na dúvida.
+type Registry []Provider
+
+// ByID acha um servidor pelo identificador.
+func (r Registry) ByID(id string) (Provider, bool) {
+	i := slices.IndexFunc(r, func(p Provider) bool { return p.ID == id })
+	if i < 0 {
+		return Provider{}, false
+	}
+	return r[i], true
+}

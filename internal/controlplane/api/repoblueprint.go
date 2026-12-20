@@ -5,7 +5,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 )
 
 type createBlueprintInput struct {
@@ -34,7 +34,7 @@ func (s *Server) addRepoBlueprintTools(srv *mcp.Server, sandboxID string) {
 			"Deixe a árvore do git limpa, as dependências instaladas e nenhuma credencial em arquivo: a sandbox nova atualiza o código e começa no branch padrão.",
 		Annotations: &mcp.ToolAnnotations{Title: "Criar blueprint do repositório", DestructiveHint: &additive, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createBlueprintInput) (*mcp.CallToolResult, repoBlueprintOutput, error) {
-		b, err := s.svc.AgentCreateBlueprint(ctx, sandboxID, cp.SaveBlueprintRequest{
+		b, err := s.blueprints.AgentCreate(ctx, sandboxID, blueprints.SaveRequest{
 			Name: in.Name, Description: in.Description, Context: in.Instructions, Setup: in.SetupScript,
 		})
 		if err != nil {
@@ -48,7 +48,7 @@ func (s *Server) addRepoBlueprintTools(srv *mcp.Server, sandboxID string) {
 		Description: "Escolhe o blueprint das próximas sandboxes automáticas deste repositório. Não muda a sandbox atual.",
 		Annotations: &mcp.ToolAnnotations{Title: "Escolher blueprint do repositório", DestructiveHint: &replaces, IdempotentHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in useBlueprintInput) (*mcp.CallToolResult, repoBlueprintOutput, error) {
-		b, err := s.svc.AgentUseBlueprint(ctx, sandboxID, in.ID)
+		b, err := s.blueprints.AgentUse(ctx, sandboxID, in.ID)
 		if err != nil {
 			return nil, repoBlueprintOutput{}, s.agentError(sandboxID, err)
 		}

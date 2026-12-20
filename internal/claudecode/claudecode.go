@@ -1,0 +1,95 @@
+// Package claudecode reúne o que a plataforma sabe sobre o Claude Code: como
+// reconhecer e montar a linha de comando dele e as variáveis que ele lê. É usado
+// pelo control plane, que escolhe o comando, e pelo agentd, que o completa.
+package claudecode
+
+import "strings"
+
+// Binary é o executável do Claude Code.
+const Binary = "claude"
+
+// Variáveis de ambiente lidas pelo Claude Code.
+const (
+	// EnvConfigDir é a pasta de configuração e histórico.
+	EnvConfigDir = "CLAUDE_CONFIG_DIR"
+	// EnvLoginDir é a pasta do login. A variável não é documentada: se deixar de
+	// valer, o login passa a ser por sandbox, sem abrir o resto da pasta.
+	EnvLoginDir = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+)
+
+// Modos de permissão.
+const (
+	ModeBypass  = "bypassPermissions"
+	ModeDefault = "default"
+)
+
+var permissionModes = map[string]bool{ModeBypass: true, "acceptEdits": true, "auto": true, ModeDefault: true}
+
+// ValidPermissionMode informa se o modo é aceito numa tarefa autônoma.
+func ValidPermissionMode(mode string) bool { return permissionModes[mode] }
+
+// Is informa se o comando abre o Claude Code.
+func Is(command string) bool {
+	fields := strings.Fields(command)
+	return len(fields) > 0 && fields[0] == Binary
+}
+
+// Attach abre, num terminal, um agente em segundo plano.
+func Attach(id string) string { return Binary + " attach " + id }
+
+// Starts informa se o comando começa uma conversa. "attach" liga a um agente já
+// aberto, que tem a própria configuração.
+func Starts(command string) bool {
+	fields := strings.Fields(command)
+	return Is(command) && (len(fields) < 2 || fields[1] != "attach")
+}
+
+// Command monta a linha que abre o Claude Code com o prompt. conversation é a
+// opção que escolhe a conversa (NewConversation ou Resume); vazia, ele cria uma.
+func Command(permissionMode, conversation, prompt string) string {
+	parts := []string{Binary}
+	if conversation != "" {
+		parts = append(parts, conversation)
+	}
+	if ValidPermissionMode(permissionMode) && permissionMode != ModeDefault {
+		parts = append(parts, "--permission-mode", permissionMode)
+	}
+	return WithPrompt(strings.Join(parts, " "), prompt)
+}
+
+// WithPrompt acrescenta a primeira mensagem ao comando. Ela vai entre aspas
+// ANSI-C ($'...') para caber numa linha do shell.
+func WithPrompt(command, prompt string) string { return command + " " + ansiQuote(prompt) }
+
+// WithoutPrompt devolve o comando sem a primeira mensagem.
+func WithoutPrompt(command string) string {
+	base, _, _ := strings.Cut(strings.TrimSpace(command), " $'")
+	return base
+}
+
+// NewConversation é a opção que começa uma conversa com este id.
+func NewConversation(id string) string { return "--session-id=" + id }
+
+// Resume é a opção que continua a conversa deste id.
+func Resume(id string) string { return "--resume=" + id }
+
+// WithOption põe uma opção logo depois do executável, antes do prompt.
+func WithOption(command, option string) string {
+	return Binary + " " + option + strings.TrimPrefix(strings.TrimSpace(command), Binary)
+}
+
+// Autonomous diz se quem abriu a sessão dispensou as aprovações. O prompt vem
+// entre aspas, no fim, e não conta.
+func Autonomous(command string) bool {
+	options, _, _ := strings.Cut(command, "'")
+	return strings.Contains(strings.Join(strings.Fields(options), " "), "--permission-mode "+ModeBypass)
+}
+
+// Quote protege um argumento no shell.
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// ansiQuote coloca s em $'...' escapando barras, aspas e quebras de linha.
+func ansiQuote(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	return "$'" + r.Replace(s) + "'"
+}

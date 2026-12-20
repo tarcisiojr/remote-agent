@@ -11,6 +11,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { repoProvider, SCM } from "@/lib/scm"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /**
  * Abre um merge request ou pull request (sempre draft) a partir do branch que o
@@ -25,7 +27,7 @@ export function MergeRequestPopover({
   repoUrl: string
   defaultTarget?: string
 }) {
-  const github = useQuery({ queryKey: ["github"], queryFn: () => api.getGitHub() })
+  const github = useQuery({ queryKey: queryKeys.scmAccount("github"), queryFn: () => api.getGitHub() })
   const terms = SCM[repoProvider(repoUrl, github.data?.baseUrl)]
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState("")
@@ -47,7 +49,7 @@ export function MergeRequestPopover({
         action: { label: "Abrir", onClick: () => window.open(mr.webUrl, "_blank", "noopener") },
       })
     },
-    onError: (err) => toast.error(`Não foi possível abrir o ${terms.short}`, { description: err.message }),
+    onError: toastError(`Não foi possível abrir o ${terms.short}`),
   })
   const ready = source.trim() && target.trim() && title.trim()
 

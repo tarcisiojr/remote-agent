@@ -27,7 +27,7 @@ Em 2026-12-20, a plataforma completa roda no ambiente local com Docker Compose. 
 
 O MVP precisa provar **uma** coisa: *um dev consegue trabalhar com o Claude Code num ambiente remoto, só pelo navegador, e entregar o resultado como MR, sem colocar a rede da empresa em risco.*
 
-Tudo que não serve a essa prova fica para depois. As interfaces de extensão (`ComputeProvider`, `AgentAdapter`) já nascem no código, mas com **uma** implementação cada.
+Tudo que não serve a essa prova fica para depois. A interface de infraestrutura (`provider.Provider`) já existe no código; a de clients (`AgentAdapter`) nasce com o segundo client.
 
 ## Escopo do MVP
 
@@ -51,7 +51,7 @@ Tudo que não serve a essa prova fica para depois. As interfaces de extensão (`
 ### Fora (fica para as próximas fases)
 
 - Windows e macOS.
-- Outros clients (mas a interface `AgentAdapter` já existe).
+- Outros clients.
 - Webhooks e Trigger Engine.
 - Modo tarefa headless.
 - Timeline estruturada, diff e preview na UI.

@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/protocol"
 )
 
@@ -87,10 +87,8 @@ func (p PlatformTools) Install() (string, error) {
 // agentes ficam como estão. A forma "--opção=valor" importa: a opção aceita
 // vários arquivos e, separada por espaço, engoliria o prompt que vem depois.
 func withTools(command, mcpConfig string) string {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(command), "claude")
-	// "claude attach" liga a um agente que já tem a própria configuração.
-	if mcpConfig == "" || !ok || (rest != "" && rest[0] != ' ') || strings.HasPrefix(rest, " attach ") {
+	if mcpConfig == "" || !claudecode.Starts(command) {
 		return command
 	}
-	return "claude '--mcp-config=" + strings.ReplaceAll(mcpConfig, "'", `'\''`) + "'" + rest
+	return claudecode.WithOption(command, claudecode.Quote("--mcp-config="+mcpConfig))
 }

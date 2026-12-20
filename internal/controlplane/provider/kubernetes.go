@@ -3,10 +3,8 @@ package provider
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +18,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -668,11 +668,7 @@ func (k *Kubernetes) snapshots(name string) string {
 // runHelper roda um script num pod temporário com os volumes em /from (somente
 // leitura) e /to, se houver. Sem o rótulo de sandbox, a política de rede o deixa isolado.
 func (k *Kubernetes) runHelper(ctx context.Context, image, script, from, to string) (int, error) {
-	id := make([]byte, 5)
-	if _, err := rand.Read(id); err != nil {
-		return 0, err
-	}
-	name := "ra-helper-" + hex.EncodeToString(id)
+	name := "ra-helper-" + ids.Hex(5)
 	volumes, mounts := []object{claimVolume("from", from)}, []object{{"name": "from", "mountPath": "/from", "readOnly": true}}
 	if to != "" {
 		volumes, mounts = append(volumes, claimVolume("to", to)), append(mounts, object{"name": "to", "mountPath": "/to"})

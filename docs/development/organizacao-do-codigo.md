@@ -1,0 +1,78 @@
+# Organização do código
+
+Onde fica cada coisa e de que lado colocar o que é novo.
+
+## Processos
+
+Cada processo tem um `cmd/` que só lê a configuração e monta as partes.
+
+| Processo | Pacote | Papel |
+|---|---|---|
+| `controlplane` | `internal/controlplane` | Domínio, API e persistência |
+| `relay` | `internal/relay` | Liga o navegador e o control plane às sandboxes |
+| `agentd` | `internal/agentd` | Roda dentro da sandbox |
+| `egress` | `internal/egress` | Proxy de saída |
+
+Um processo não importa o pacote de outro. O que eles compartilham fica em pacotes neutros: `protocol` (mensagens e caminhos), `claudecode` (linha de comando e variáveis do Claude Code), `agenttoken`, `tlsconf` e `ids`.
+
+## Control plane
+
+```mermaid
+flowchart TB
+    main[cmd/controlplane] --> api
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & memory & access & themes & cp
+    automation --> blueprints
+    automation & blueprints & memory & access & themes --> cp
+    cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
+    pgstore & relayclient & secrets --> cp
+    gitlab & github --> scm
+```
+
+As dependências seguem as setas, nunca o contrário. `controlplane` não conhece os pacotes de cima.
+
+| Pacote | Cuida de |
+|---|---|
+| `controlplane` | Tipos, erros, máquina de estados, sandboxes, vínculos, limites e auditoria |
+| `access` | Contas, senhas, provedores de login e sessões do navegador |
+| `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
+| `blueprints` | Catálogo, versões, imagens e propostas |
+| `memory` | Notas dos agentes |
+| `themes` | Temas da empresa |
+| `auth` | Conversa com os provedores de login (OpenID Connect) |
+| `scm`, `gitlab`, `github` | Servidores de código |
+| `provider` | Onde as sandboxes rodam (Docker ou Kubernetes) |
+| `pgstore`, `memstore` | Persistência: Postgres e memória, para testes |
+| `api` | Traduz HTTP e MCP em chamadas ao domínio |
+
+### Regras
+
+- **Regra de negócio não fica em `api`.** O handler lê o pedido, chama o domínio e traduz o resultado. Erros de domínio viram status em `writeDomainError`.
+- **Cada serviço declara a persistência que usa.** As interfaces de `store.go` são divididas por assunto; componha só as necessárias. `cp.Store` inteiro é só para quem monta a aplicação.
+- **Quem muda o estado confere o estado.** `UpdateSandbox` recebe o estado de partida e devolve `ErrConflict` se ele mudou. Limites são conferidos na mesma transação que cria o registro.
+- **Trabalho em segundo plano usa `Background`**, que dá prazo e permite esperar no desligamento. O que um reinício interrompe precisa de um `Reconcile`.
+
+### Como acrescentar
+
+| O que | Onde |
+|---|---|
+| Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `scm-section.tsx` |
+| Operação no banco | A interface do assunto em `store.go`, `pgstore`, `memstore`, `storetest` (a suíte roda nos dois) e, para simular falhas, `storetest/faulty.go` |
+| Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
+| Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
+
+### Limite conhecido
+
+O control plane e o Relay rodam com **uma réplica** cada. O Relay guarda as conexões em memória, e as travas por tarefa da automação também.
+
+## Testes
+
+- `cptest` monta o control plane em memória, com provider, Relay e servidor de código simulados. Use-o nos testes do domínio.
+- Os testes do `pgstore` só rodam com `RA_TEST_DATABASE_URL`. O `make go-check` a define quando o ambiente local existe, e o CI sempre.
+
+## Interface web
+
+`web/src/features` tem uma pasta por área da tela, e `web/src/lib`, a lógica sem tela. O que é da tela não sabe de HTTP: tudo passa por `api` (`lib/api`), que também tem a versão de demonstração.
+
+- Chaves do cache de consultas: `lib/query-keys.ts`.
+- Falha de uma ação: `toastError`, em `lib/toast-error.ts`.
+- Tela grande vira uma pasta, como `features/settings/automation`.

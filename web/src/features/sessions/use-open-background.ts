@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 
 /**
  * Liga um agente em segundo plano a um terminal. Devolve false (e avisa) se
@@ -22,7 +23,7 @@ export function useOpenBackground() {
           return false
         }
       }
-      await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       return true
     },
     [queryClient]

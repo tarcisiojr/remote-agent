@@ -13,14 +13,18 @@ import (
 	"remote-agents/internal/controlplane/scm"
 )
 
-// ErrUnauthorized indica token inválido ou sem permissão.
-var ErrUnauthorized = scm.ErrUnauthorized
+// PublicURL é o endereço do GitLab público.
+const PublicURL = "https://gitlab.com"
 
-// MergeRequest é o pedido de abertura de MR.
-type MergeRequest = scm.MergeRequest
-
-// CreatedMR é o MR aberto.
-type CreatedMR = scm.CreatedMR
+// Provider descreve o GitLab à plataforma. base é o endereço sugerido ao
+// conectar a conta.
+func Provider(base string, client *Client) scm.Provider {
+	return scm.Provider{
+		ID: scm.GitLab, Name: "GitLab", BaseURL: base, PublicURL: PublicURL, GitUser: "oauth2",
+		Change: "MR", Mark: "!", CreateAction: "merge_request.create",
+		Client: client, VerifyHook: verifyHook, ParseHook: parseHook,
+	}
+}
 
 // Client acessa a API v4 do GitLab.
 type Client struct{ api *scm.Caller }
@@ -63,7 +67,7 @@ func (c *Client) CurrentUser(ctx context.Context, base, token string) (string, e
 }
 
 // CreateMergeRequest abre o MR como draft: a revisão humana é obrigatória.
-func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project string, mr MergeRequest) (CreatedMR, error) {
+func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project string, mr scm.MergeRequest) (scm.CreatedMR, error) {
 	title := mr.Title
 	if !strings.HasPrefix(strings.ToLower(title), "draft:") {
 		title = "Draft: " + title
@@ -81,9 +85,9 @@ func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project st
 	}
 	path := "/projects/" + url.PathEscape(project) + "/merge_requests"
 	if err := c.do(ctx, base, token, http.MethodPost, path, body, &out); err != nil {
-		return CreatedMR{}, err
+		return scm.CreatedMR{}, err
 	}
-	return CreatedMR{IID: out.IID, WebURL: out.WebURL}, nil
+	return scm.CreatedMR{IID: out.IID, WebURL: out.WebURL}, nil
 }
 
 // MergeRequestBranch devolve o branch de origem do MR, ou vazio se ele vem de um fork.
@@ -129,6 +133,3 @@ func (c *Client) comment(ctx context.Context, base, token, project, kind string,
 	path := fmt.Sprintf("/projects/%s/%s/%d/notes", url.PathEscape(project), kind, iid)
 	return c.do(ctx, base, token, http.MethodPost, path, map[string]string{"body": text}, nil)
 }
-
-// ProjectPath extrai "grupo/projeto" da URL de um repositório deste GitLab.
-func ProjectPath(repoURL, base string) (string, error) { return scm.ProjectPath(repoURL, base) }

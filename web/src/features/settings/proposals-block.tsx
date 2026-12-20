@@ -8,6 +8,8 @@ import { diffLines, type DiffLine } from "@/lib/blueprint-files"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { useProposals } from "./use-proposals"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Blueprints propostos pelo agente. Só aparece quando há algo a decidir. */
 export function ProposalsBlock() {
@@ -33,8 +35,8 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
   const queryClient = useQueryClient()
   const refresh = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["blueprint-proposals"] }),
-      queryClient.invalidateQueries({ queryKey: ["blueprints"] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.proposals }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.blueprints }),
     ])
   const approve = useMutation({
     mutationFn: () => api.approveProposal(proposal.id),
@@ -44,12 +46,12 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
           ? "Vale para sandboxes novas quando a imagem ficar pronta."
           : "Já pode ser escolhido em Nova sandbox.",
       }),
-    onError: (err) => toast.error("Não foi possível aprovar a proposta", { description: err.message }),
+    onError: toastError("Não foi possível aprovar a proposta"),
     onSettled: refresh,
   })
   const reject = useMutation({
     mutationFn: () => api.rejectProposal(proposal.id),
-    onError: (err) => toast.error("Não foi possível recusar a proposta", { description: err.message }),
+    onError: toastError("Não foi possível recusar a proposta"),
     onSettled: refresh,
   })
   const busy = approve.isPending || reject.isPending
@@ -115,7 +117,7 @@ function ReviewText({ label, text }: { label: string; text: string }) {
 
 /** O que muda nos arquivos do blueprint se a proposta for aprovada. */
 function ChangeReview({ id, proposal }: { id: string; proposal: BlueprintProposal }) {
-  const current = useQuery({ queryKey: ["blueprints", id], queryFn: () => api.getBlueprint(id) })
+  const current = useQuery({ queryKey: queryKeys.blueprint(id), queryFn: () => api.getBlueprint(id) })
   if (current.isError) {
     return <LoadError what="o blueprint atual" error={current.error} onRetry={() => void current.refetch()} />
   }

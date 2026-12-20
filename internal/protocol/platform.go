@@ -12,4 +12,7 @@ const (
 	PlatformGitPath = "/internal/git/"
 	// SandboxHeader informa ao control plane qual sandbox o Relay autenticou.
 	SandboxHeader = "X-Remote-Agents-Sandbox"
+	// GoProxyPath é o espelho de módulos Go no proxy de saída
+	// (GOPROXY=http://egress:3128/go).
+	GoProxyPath = "/go/"
 )

@@ -31,14 +31,20 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/api"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/themes"
 )
 
 func main() {
@@ -54,7 +60,7 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	catalog, err := cp.LoadCatalog(env("CP_BLUEPRINTS_DIR", "deploy/blueprints"))
+	catalog, err := blueprints.LoadCatalog(env("CP_BLUEPRINTS_DIR", "deploy/blueprints"))
 	if err != nil {
 		return err
 	}
@@ -93,7 +99,12 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
-	svc := cp.NewService(cp.Config{
+	cfg := cp.Config{
+		// O primeiro vale quando não se sabe de qual servidor é um repositório.
+		SCM: scm.Registry{
+			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.New()),
+			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.New()),
+		},
 		AgentKey:      []byte(must("AGENT_KEY")),
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
@@ -104,8 +115,11 @@ func run(log *slog.Logger) error {
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,
-	}, store, prov, relay, userSecrets, catalog.Blueprints, log)
-	if err := svc.Reconcile(ctx); err != nil {
+	}
+	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
+	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
+	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
+	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
@@ -116,27 +130,27 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	logins := cp.NewLogins(svc, store, userSecrets)
+	logins := access.New(svc, store, userSecrets)
 	if authn == nil {
 		logins.LocalRequired = true
 		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
 			return fmt.Errorf("criando a conta do administrador: %w", err)
 		}
 	}
-	gl, gh := gitlab.New(), github.New()
-	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
-	automation.PublicURL = publicURL
+	automation := automation.New(automation.Deps{
+		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
+		SCM: cfg.SCM, Log: log, PublicURL: publicURL,
+	})
+	if err := automation.Reconcile(ctx); err != nil {
+		log.Warn("reconciliação das tarefas falhou", "erro", err)
+	}
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
-	}, svc, store, authn, relay, log,
-		&api.Integrations{
-			Secrets: userSecrets,
-			GitLab:  gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com"),
-			GitHub: gh, DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
-		},
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
+		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},

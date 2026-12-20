@@ -28,8 +28,9 @@ const (
 )
 
 const (
-	maxLinks    = 50
-	maxActivity = 50
+	maxLinks     = 50
+	maxLinkTitle = 200
+	maxActivity  = 50
 )
 
 // Link é algo de fora ligado ao trabalho de uma sandbox.
@@ -114,9 +115,9 @@ func (s *Service) AddLink(ctx context.Context, sandboxID string, l Link) error {
 		name  string
 		value *string
 		max   int
-	}{{"a origem", &l.Source, 40}, {"a referência", &l.Ref, 80}, {"o título", &l.Title, 200}} {
+	}{{"a origem", &l.Source, 40}, {"a referência", &l.Ref, 80}, {"o título", &l.Title, maxLinkTitle}} {
 		*f.value = strings.Join(strings.Fields(*f.value), " ")
-		if utf8.RuneCountInString(*f.value) > f.max || strings.ContainsFunc(*f.value, hiddenRune) {
+		if utf8.RuneCountInString(*f.value) > f.max || strings.ContainsFunc(*f.value, HiddenRune) {
 			return fmt.Errorf("%w: %s aceita até %d caracteres", ErrInvalidInput, f.name, f.max)
 		}
 	}

@@ -10,13 +10,14 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
 )
 
 // LoginRoutes são as formas de entrar configuradas pelo administrador: contas
 // próprias, Google e outros provedores OpenID Connect.
 type LoginRoutes struct {
-	Logins *cp.Logins
+	Logins *access.Service
 	// Secret lê do cofre o segredo do client de um provedor.
 	Secret func(ctx context.Context, providerID string) (string, error)
 	// Discovery troca o endereço de descoberta do provedor nos testes.
@@ -101,11 +102,11 @@ func (l *LoginRoutes) handleOptions(w http.ResponseWriter, r *http.Request) {
 
 func writeLoginError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, cp.ErrWrongPassword):
+	case errors.Is(err, access.ErrWrongPassword):
 		writeError(w, http.StatusUnauthorized, "wrong_password", err.Error())
-	case errors.Is(err, cp.ErrTooManyAttempts):
+	case errors.Is(err, access.ErrTooManyAttempts):
 		writeError(w, http.StatusTooManyRequests, "too_many_attempts", err.Error())
-	case errors.Is(err, cp.ErrMustChangePassword):
+	case errors.Is(err, access.ErrMustChangePassword):
 		writeError(w, http.StatusForbidden, "password_change_required", err.Error())
 	default:
 		writeDomainError(w, err)
@@ -243,7 +244,7 @@ func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 			return
 		}
 		secret := strings.TrimSpace(req.ClientSecret)
-		p, err := cp.NormalizeProvider(req.LoginProvider)
+		p, err := access.NormalizeProvider(req.LoginProvider)
 		if err != nil {
 			writeDomainError(w, err)
 			return

@@ -6,25 +6,26 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
 )
 
 func TestAdministradorAjustaOsLimites(t *testing.T) {
 	ctx := context.Background()
-	e := setup(t, nil, nil)
+	e := cptest.Setup(t, nil, nil)
 	admin := cp.User{ID: "adm", Role: cp.RoleAdmin}
-	l, err := e.svc.Limits(ctx)
-	if err != nil || l != e.svc.DefaultLimits() || l.SandboxesPerUser != 2 {
+	l, err := e.Svc.Limits(ctx)
+	if err != nil || l != e.Svc.DefaultLimits() || l.SandboxesPerUser != 2 {
 		t.Fatalf("padrões: %+v %v", l, err)
 	}
 	l.SandboxesPerUser, l.IdleSuspend, l.DoneKeep = 1, 0, 0 // 0 desliga
-	if err := e.svc.SetLimits(ctx, e.ana, &l); !errors.Is(err, cp.ErrForbidden) {
+	if err := e.Svc.SetLimits(ctx, e.Ana, &l); !errors.Is(err, cp.ErrForbidden) {
 		t.Fatalf("só o administrador: %v", err)
 	}
-	if err := e.svc.SetLimits(ctx, admin, &l); err != nil {
+	if err := e.Svc.SetLimits(ctx, admin, &l); err != nil {
 		t.Fatal(err)
 	}
-	sandboxRodando(t, e)
-	if _, err := e.svc.CreateSandbox(ctx, e.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"}); !errors.Is(err, cp.ErrConflict) {
+	cptest.RunningSandbox(t, e)
+	if _, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("o limite novo vale na hora: %v", err)
 	}
 	for name, change := range map[string]func(*cp.Limits){
@@ -37,14 +38,14 @@ func TestAdministradorAjustaOsLimites(t *testing.T) {
 	} {
 		bad := l
 		change(&bad)
-		if err := e.svc.SetLimits(ctx, admin, &bad); !errors.Is(err, cp.ErrInvalidInput) {
+		if err := e.Svc.SetLimits(ctx, admin, &bad); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := e.svc.SetLimits(ctx, admin, nil); err != nil {
+	if err := e.Svc.SetLimits(ctx, admin, nil); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := e.svc.Limits(ctx); l != e.svc.DefaultLimits() {
+	if l, _ := e.Svc.Limits(ctx); l != e.Svc.DefaultLimits() {
 		t.Fatalf("deveria voltar ao padrão: %+v", l)
 	}
 }

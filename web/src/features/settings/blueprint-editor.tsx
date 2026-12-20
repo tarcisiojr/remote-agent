@@ -23,6 +23,8 @@ import { api, type BlueprintDetail, type BlueprintVersion } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 const BUILD_REFRESH_MS = 2000
 
@@ -37,7 +39,7 @@ export function BlueprintEditor({
   onOpen: (id: string) => void
 }) {
   const detail = useQuery({
-    queryKey: ["blueprints", id],
+    queryKey: queryKeys.blueprint(id),
     queryFn: () => api.getBlueprint(id),
     refetchInterval: (q) => (q.state.data?.versions[0]?.status === "building" ? BUILD_REFRESH_MS : false),
   })
@@ -83,7 +85,7 @@ function EditorForm({
     setDevcontainer(next.devcontainer)
     setDockerfile(next.dockerfile)
   }
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["blueprints"] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
 
   const save = useMutation({
     mutationFn: () => api.updateBlueprint(detail.id, { devcontainer, dockerfile, baseVersion: saved.version }),
@@ -105,14 +107,14 @@ function EditorForm({
     mutationFn: () => api.restoreBlueprint(detail.id),
     onSuccess: async () => {
       const fresh = await queryClient.fetchQuery({
-        queryKey: ["blueprints", detail.id],
+        queryKey: queryKeys.blueprint(detail.id),
         queryFn: () => api.getBlueprint(detail.id),
       })
       load(fresh, fresh.latestVersion)
       toast.success("Blueprint original restaurado")
       await refresh()
     },
-    onError: (err) => toast.error("Não foi possível restaurar", { description: err.message }),
+    onError: toastError("Não foi possível restaurar"),
   })
   const duplicate = useMutation({
     mutationFn: () => api.duplicateBlueprint(detail.id),
@@ -120,7 +122,7 @@ function EditorForm({
       await refresh()
       onOpen(copy.id)
     },
-    onError: (err) => toast.error("Não foi possível duplicar", { description: err.message }),
+    onError: toastError("Não foi possível duplicar"),
   })
   const busy = save.isPending || restore.isPending || duplicate.isPending
 

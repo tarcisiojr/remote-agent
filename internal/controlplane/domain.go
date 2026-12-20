@@ -1,12 +1,19 @@
-// Package controlplane contém o domínio e a orquestração da plataforma:
-// usuários, blueprints, ciclo de vida das sandboxes, auditoria e as portas
-// (interfaces) para persistência, provisionamento, secrets e o Relay.
+// Package controlplane contém o domínio comum da plataforma e o ciclo de vida
+// das sandboxes: tipos, erros, máquina de estados, limites, auditoria e as
+// portas (interfaces) para persistência, provisionamento, segredos e o Relay.
+//
+// Cada outro assunto tem um pacote próprio, que depende deste e nunca o
+// contrário: access, automation, blueprints e memory.
 package controlplane
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
+
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/toolhook"
 )
 
 // Erros de domínio, traduzidos pela API em status HTTP.
@@ -82,6 +89,15 @@ const (
 	BlueprintSnapshot = "snapshot"
 )
 
+// AutoBlueprint deixa a plataforma escolher: o que o agente definiu para o
+// repositório ou, sem isso, o primeiro do catálogo.
+const AutoBlueprint = "auto"
+
+// Auditor registra quem fez o quê.
+type Auditor interface {
+	Audit(ctx context.Context, actor User, action, target, detail string)
+}
+
 // Estados de uma versão de blueprint.
 const (
 	VersionBuilding = "building"
@@ -144,6 +160,24 @@ type Sandbox struct {
 	UpdatedAt   time.Time    `json:"updatedAt"`
 }
 
+// Memory é uma nota de aprendizado dos agentes. Cada pessoa tem as suas: o que
+// um agente escreve pode vir de conteúdo não confiável, e não deve chegar aos
+// agentes de outra.
+type Memory struct {
+	ID      string `json:"id"`
+	OwnerID string `json:"-"`
+	// Repo é o repositório da nota (servidor/grupo/projeto); vazio vale para todos.
+	Repo    string `json:"repo"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Content string `json:"content,omitempty"`
+	// ByAgent diz se a versão atual foi escrita por um agente.
+	ByAgent   bool      `json:"byAgent"`
+	SandboxID string    `json:"sandboxId,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 // Theme é um tema instalado pela empresa. O manifesto é só dado: o CSS é
 // sempre gerado pelo pacote themes a partir dos tokens validados.
 type Theme struct {
@@ -201,6 +235,14 @@ type Trigger struct {
 	NextRunAt *time.Time `json:"-"`
 }
 
+// IsTool diz se o gatilho recebe eventos de uma ferramenta, e não de um repositório.
+func (t Trigger) IsTool() bool {
+	return slices.Contains([]string{toolhook.Grafana, toolhook.Datadog, toolhook.Custom}, t.Provider)
+}
+
+// IsSchedule diz se quem aciona o gatilho é o relógio.
+func (t Trigger) IsSchedule() bool { return t.Provider == ProviderSchedule }
+
 // O que aciona o agente num gatilho de repositório.
 const (
 	ListenMention = "mention" // a label e os comentários que começam com a marca
@@ -210,8 +252,10 @@ const (
 
 // Servidores que disparam tarefas.
 const (
-	ProviderGitLab = "gitlab"
-	ProviderGitHub = "github"
+	ProviderGitLab = scm.GitLab
+	ProviderGitHub = scm.GitHub
+	// ProviderSchedule marca os gatilhos acionados pelo relógio.
+	ProviderSchedule = "schedule"
 )
 
 // Estados de uma tarefa autônoma.
@@ -242,142 +286,4 @@ type Task struct {
 	EventKey  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// Store é a persistência do control plane.
-type Store interface {
-	// UpsertUser registra quem entrou por um provedor. Papel vazio mantém o que
-	// a pessoa já tem (dev, se for nova).
-	UpsertUser(ctx context.Context, u User) (User, error)
-	ListUsers(ctx context.Context) ([]User, error)
-	// CreateLocalUser cria uma conta com senha provisória; ErrConflict se existir.
-	CreateLocalUser(ctx context.Context, u User, hash string) (User, error)
-	// LocalUser devolve a conta própria e o hash da senha.
-	LocalUser(ctx context.Context, subject string) (User, string, error)
-	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
-	SetPassword(ctx context.Context, userID, hash string, mustChange bool) error
-	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões.
-	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
-
-	LocalLogin(ctx context.Context) (bool, error)
-	SetLocalLogin(ctx context.Context, on bool) error
-	PutLoginProvider(ctx context.Context, p LoginProvider) error
-	ListLoginProviders(ctx context.Context) ([]LoginProvider, error)
-	DeleteLoginProvider(ctx context.Context, id string) error
-
-	GetUser(ctx context.Context, id string) (User, error)
-
-	CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error
-	WebSessionUser(ctx context.Context, token string, now time.Time) (User, error)
-	DeleteWebSession(ctx context.Context, token string) error
-
-	CreateSandbox(ctx context.Context, s Sandbox) error
-	GetSandbox(ctx context.Context, id string) (Sandbox, error)
-	// ListSandboxes devolve as sandboxes do dono; ownerID vazio devolve todas.
-	ListSandboxes(ctx context.Context, ownerID string) ([]Sandbox, error)
-	UpdateSandbox(ctx context.Context, id string, state SandboxState, providerRef, lastError string) error
-	DeleteSandbox(ctx context.Context, id string) error
-
-	CreateBlueprint(ctx context.Context, b Blueprint) error
-	ListBlueprints(ctx context.Context) ([]Blueprint, error)
-	// RepoBlueprint é o que o modo automático usa no repositório da pessoa;
-	// ErrNotFound se nada foi definido.
-	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
-	// ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
-	ListRepoBases(ctx context.Context) ([]RepoBase, error)
-	// SaveRepoBase cria a base ou atualiza o uso dela.
-	SaveRepoBase(ctx context.Context, b RepoBase) error
-	DeleteRepoBase(ctx context.Context, volume string) error
-	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
-	DeleteBlueprint(ctx context.Context, id string) error
-
-	// CreateBlueprintVersion devolve ErrConflict se o número já existir.
-	CreateBlueprintVersion(ctx context.Context, v BlueprintVersion) error
-	// ListBlueprintVersions traz as mais recentes primeiro.
-	ListBlueprintVersions(ctx context.Context, blueprintID string) ([]BlueprintVersion, error)
-	// ReadyBlueprintVersions devolve a versão em vigor de cada blueprint
-	// editado, sem o log.
-	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)
-	UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error
-	// DeleteBlueprintVersions apaga todas as edições do blueprint.
-	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
-	// FailBuildingVersions marca como falhas as construções interrompidas.
-	FailBuildingVersions(ctx context.Context, log string) error
-
-	// PutProposal guarda a proposta da sandbox, no lugar da anterior.
-	PutProposal(ctx context.Context, p BlueprintProposal) error
-	// ListProposals devolve as propostas das sandboxes do dono.
-	ListProposals(ctx context.Context, ownerID string) ([]BlueprintProposal, error)
-	DeleteProposal(ctx context.Context, id string) error
-
-	MemoryEnabled(ctx context.Context, userID string) (bool, error)
-	SetMemoryEnabled(ctx context.Context, userID string, on bool) error
-	// CreateMemory e UpdateMemory devolvem ErrConflict se o título já existir
-	// no mesmo repositório. UpdateMemory não troca o repositório.
-	CreateMemory(ctx context.Context, m Memory) error
-	UpdateMemory(ctx context.Context, m Memory) error
-	// ListMemories agrupa por repositório, com as mais recentes primeiro.
-	ListMemories(ctx context.Context, ownerID string) ([]Memory, error)
-	DeleteMemory(ctx context.Context, ownerID, id string) error
-
-	AppendAudit(ctx context.Context, e AuditEntry) error
-	// PageAudit filtra por actorId, actor, action, target e at.
-	PageAudit(ctx context.Context, q PageQuery) ([]AuditEntry, error)
-
-	CreateTheme(ctx context.Context, t Theme) error
-	GetTheme(ctx context.Context, id string) (Theme, error)
-	// ActiveTheme devolve ErrNotFound quando vale o tema padrão.
-	ActiveTheme(ctx context.Context) (Theme, error)
-	// ListThemes traz os mais recentes primeiro.
-	ListThemes(ctx context.Context) ([]Theme, error)
-	// ActivateTheme troca o tema ativo; id vazio volta ao padrão.
-	ActivateTheme(ctx context.Context, id string) error
-	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
-	DeleteTheme(ctx context.Context, id string) error
-
-	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
-	// ListLinks traz os vínculos da sandbox; PutLink cria ou atualiza pelo
-	// endereço, e SetLinkState vale para todas as sandboxes da pessoa.
-	ListLinks(ctx context.Context, sandboxID string) ([]Link, error)
-	PutLink(ctx context.Context, sandboxID string, l Link) error
-	SetLinkState(ctx context.Context, ownerID, url, state string) error
-	// TargetAudit é a auditoria só destes alvos, a mais recente primeiro.
-	TargetAudit(ctx context.Context, targets []string, limit int) ([]AuditEntry, error)
-
-	// Limits devolve nil quando valem os padrões, e SetLimits com nil volta a eles.
-	Limits(ctx context.Context) (*Limits, error)
-	SetLimits(ctx context.Context, l *Limits) error
-
-	CreateTrigger(ctx context.Context, t Trigger) error
-	GetTrigger(ctx context.Context, id string) (Trigger, error)
-	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
-	SetTriggerUsers(ctx context.Context, id string, users []string) error
-	SetTriggerInstructions(ctx context.Context, id, text string) error
-	SetTriggerListen(ctx context.Context, id, listen, mention string) error
-	// SetTriggerEvent guarda o resultado do último evento recebido.
-	SetTriggerEvent(ctx context.Context, id, result string) error
-	DeleteTrigger(ctx context.Context, id string) error
-	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada.
-	UpdateSchedule(ctx context.Context, t Trigger) error
-	// DueSchedules traz as tarefas agendadas vencidas.
-	DueSchedules(ctx context.Context, now time.Time) ([]Trigger, error)
-	// AdvanceSchedule muda a próxima execução se ela ainda for from; devolve
-	// false quando outro processo chegou antes ou a pessoa mudou a tarefa.
-	AdvanceSchedule(ctx context.Context, id string, from, to time.Time) (bool, error)
-
-	CreateTask(ctx context.Context, t Task) error
-	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
-	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
-	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
-	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).
-	FindTaskByIssue(ctx context.Context, triggerID string, issueIID int) (Task, error)
-	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
-	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
-	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
-	// PageTasks filtra por state, sandboxId, triggerId, project, title e
-	// createdAt; dono vazio traz as de todos. Uma tarefa em andamento cuja
-	// sandbox não existe mais vem como TaskStopped.
-	PageTasks(ctx context.Context, ownerID string, q PageQuery) ([]Task, error)
-	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
-	DoneTasks(ctx context.Context) ([]Task, error)
 }

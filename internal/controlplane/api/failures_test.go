@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
 )
@@ -66,7 +67,7 @@ type faultyHarness struct {
 	harness
 	db    *storetest.Faulty
 	vault *faultyKV
-	auto  *cp.Automation
+	auto  *automation.Service
 	gl    *httptest.Server
 }
 
@@ -77,22 +78,25 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	db := storetest.NewFaulty(store)
 	vault := &faultyKV{KV: secrets.NewMemory()}
 	sec := secrets.NewStore(vault)
-	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize)), MaxPerUser: 50}, db, nopProvider{},
-		liveStore{store: store}, nil, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
+	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
+	services := testServices(cp.Config{AgentKey: testKey, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
+	svc := services.Sandboxes
 	relay := &brokenSessions{}
-	auto := cp.NewAutomation(svc, db, relay, sec, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, log)
+	auto := automation.New(automation.Deps{
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: sec, SCM: registry, Log: log,
+	})
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
-	srv := New(Config{PublicURL: "/"}, svc, db, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL}, &AutomationRoutes{Automation: auto})
+	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
+		&Integrations{Secrets: sec, SCM: registry}, &AutomationRoutes{Automation: auto})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return faultyHarness{harness: harness{ts: ts, svc: svc, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
+	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
 }
 
 func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {

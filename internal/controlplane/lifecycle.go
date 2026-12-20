@@ -57,3 +57,13 @@ func (s SandboxState) Busy() bool {
 	}
 	return false
 }
+
+// StaleStateError é a recusa de uma mudança que partia de um estado que já passou.
+func StaleStateError(from SandboxState) error {
+	return fmt.Errorf("%w: a sandbox não está mais em %s; outra operação chegou antes", ErrConflict, from)
+}
+
+// SandboxLimitError é a recusa de criar além do limite da pessoa.
+func SandboxLimitError(limit int) error {
+	return fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limit)
+}

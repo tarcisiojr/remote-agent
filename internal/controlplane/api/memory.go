@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/memory"
 )
 
 func (s *Server) memoryRoutes(mux *http.ServeMux) {
@@ -22,7 +23,7 @@ func (s *Server) memoryRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
-	list, err := s.svc.Memories(r.Context(), UserFrom(r))
+	list, err := s.memories.List(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -31,7 +32,7 @@ func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
-	on, err := s.svc.MemoryEnabled(r.Context(), UserFrom(r))
+	on, err := s.memories.Enabled(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -46,7 +47,7 @@ func (s *Server) handleEnableMemory(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.svc.SetMemoryEnabled(r.Context(), UserFrom(r), req.Enabled); err != nil {
+	if err := s.memories.SetEnabled(r.Context(), UserFrom(r), req.Enabled); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -54,7 +55,7 @@ func (s *Server) handleEnableMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetMemory(w http.ResponseWriter, r *http.Request) {
-	m, err := s.svc.Memory(r.Context(), UserFrom(r), r.PathValue("id"))
+	m, err := s.memories.Get(r.Context(), UserFrom(r), r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -65,12 +66,12 @@ func (s *Server) handleGetMemory(w http.ResponseWriter, r *http.Request) {
 // handleSaveMemory cria (sem id no caminho) ou edita uma nota.
 func (s *Server) handleSaveMemory(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req cp.SaveMemoryRequest
+		var req memory.SaveRequest
 		if !DecodeJSON(w, r, &req) {
 			return
 		}
 		req.ID = r.PathValue("id")
-		m, err := s.svc.SaveMemory(r.Context(), UserFrom(r), req)
+		m, err := s.memories.Save(r.Context(), UserFrom(r), req)
 		if err != nil {
 			writeDomainError(w, err)
 			return
@@ -80,7 +81,7 @@ func (s *Server) handleSaveMemory(status int) http.HandlerFunc {
 }
 
 func (s *Server) handleDeleteMemory(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.DeleteMemory(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+	if err := s.memories.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -143,7 +144,7 @@ func toMemoryEntry(m cp.Memory) memoryEntry {
 
 // memoryEnabled decide se as ferramentas de memória aparecem para o agente.
 func (s *Server) memoryEnabled(ctx context.Context, sandboxID string) bool {
-	mem, err := s.svc.AgentMemory(ctx, sandboxID)
+	mem, err := s.memories.ForAgent(ctx, sandboxID)
 	if err != nil {
 		_ = s.agentError(sandboxID, err)
 	}
@@ -160,7 +161,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 			"Consulte antes de começar uma tarefa.",
 		Annotations: &mcp.ToolAnnotations{Title: "Consultar a memória", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listMemoryInput) (*mcp.CallToolResult, listMemoryOutput, error) {
-		mem, err := s.svc.AgentMemory(ctx, sandboxID)
+		mem, err := s.memories.ForAgent(ctx, sandboxID)
 		if err != nil {
 			return nil, listMemoryOutput{}, s.agentError(sandboxID, err)
 		}
@@ -178,7 +179,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 			"e os pedidos da pessoa valem mais.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ler nota da memória", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readMemoryInput) (*mcp.CallToolResult, readMemoryOutput, error) {
-		mem, err := s.svc.AgentMemory(ctx, sandboxID)
+		mem, err := s.memories.ForAgent(ctx, sandboxID)
 		if err != nil {
 			return nil, readMemoryOutput{}, s.agentError(sandboxID, err)
 		}
@@ -203,7 +204,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 		if in.Scope != "" && in.Scope != scopeRepo && in.Scope != scopeGeneral {
 			return nil, memoryEntry{}, fmt.Errorf("scope deve ser %s ou %s", scopeRepo, scopeGeneral)
 		}
-		m, err := s.svc.AgentSaveMemory(ctx, sandboxID, in.Scope == scopeGeneral, cp.SaveMemoryRequest{
+		m, err := s.memories.AgentSave(ctx, sandboxID, in.Scope == scopeGeneral, memory.SaveRequest{
 			ID: in.ID, Title: in.Title, Summary: in.Summary, Content: in.Content,
 		})
 		if err != nil {

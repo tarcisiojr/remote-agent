@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { BanIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
-import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -15,6 +14,8 @@ import { api, type Access, type Person, type Role } from "@/lib/api"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { CopyRow } from "./copy-row"
 import { SettingsGroupBlock } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "dev", label: "Desenvolvedor" },
@@ -135,13 +136,13 @@ function PersonRow({
   const change = useMutation({
     mutationFn: (to: Partial<Pick<Person, "role" | "disabled">>) =>
       api.setPersonAccess(person.id, { role: person.role, disabled: person.disabled, ...to }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["access"] }),
-    onError: (err) => toast.error("Não foi possível mudar o acesso", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.access }),
+    onError: toastError("Não foi possível mudar o acesso"),
   })
   const reset = useMutation({
     mutationFn: () => api.resetPersonPassword(person.id),
     onSuccess: ({ password }) => onPassword({ email: person.email, password }),
-    onError: (err) => toast.error("Não foi possível gerar a senha", { description: err.message }),
+    onError: toastError("Não foi possível gerar a senha"),
   })
   const busy = change.isPending || reset.isPending
   return (
@@ -220,9 +221,9 @@ function NewPersonForm({
     mutationFn: () => api.createPerson({ name: name.trim(), email: email.trim(), role }),
     onSuccess: async ({ person, password }) => {
       onCreated({ email: person.email, password })
-      await queryClient.invalidateQueries({ queryKey: ["access"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.access })
     },
-    onError: (err) => toast.error("Não foi possível criar a conta", { description: err.message }),
+    onError: toastError("Não foi possível criar a conta"),
   })
   const ready = name.trim() && email.includes("@")
   return (

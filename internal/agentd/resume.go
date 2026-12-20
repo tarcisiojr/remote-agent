@@ -2,10 +2,8 @@ package agentd
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"remote-agents/internal/claudecode"
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -46,23 +46,9 @@ type savedSession struct {
 
 var conversationPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
-// newConversation sorteia o id (UUID v4) de uma conversa do Claude Code.
-func newConversation() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b) // não falha desde o Go 1.24
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
-
-// withOption põe uma opção logo depois de "claude".
-func withOption(command, option string) string {
-	return "claude " + option + strings.TrimPrefix(strings.TrimSpace(command), "claude")
-}
-
 // resumable informa se o comando é o agente do blueprint, com ou sem prompt.
 func (c *ClaudeResume) resumable(command string) bool {
-	base, _, _ := strings.Cut(strings.TrimSpace(command), " $'") // o prompt vem entre aspas ANSI-C
-	return base == strings.TrimSpace(c.InitCommand)
+	return claudecode.WithoutPrompt(command) == strings.TrimSpace(c.InitCommand)
 }
 
 // Create abre a sessão com uma conversa de id conhecido, para poder retomá-la.
@@ -73,8 +59,8 @@ func (c *ClaudeResume) Create(ctx context.Context, name, command string) (string
 	if !c.resumable(command) {
 		return c.SessionManager.Create(ctx, name, command)
 	}
-	conversation := newConversation()
-	name, err := c.SessionManager.Create(ctx, name, withOption(command, "--session-id="+conversation))
+	conversation := ids.UUID()
+	name, err := c.SessionManager.Create(ctx, name, claudecode.WithOption(command, claudecode.NewConversation(conversation)))
 	if err == nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -139,11 +125,11 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 			continue
 		}
 		// Sem nenhuma mensagem, a conversa não chegou a ser gravada.
-		option := "--session-id="
+		option := claudecode.NewConversation(s.Conversation)
 		if files, _ := filepath.Glob(filepath.Join(c.ConfigDir, "projects", "*", s.Conversation+".jsonl")); len(files) > 0 {
-			option = "--resume="
+			option = claudecode.Resume(s.Conversation)
 		}
-		if _, err := c.SessionManager.Create(ctx, s.Name, withOption(c.InitCommand, option+s.Conversation)); err != nil {
+		if _, err := c.SessionManager.Create(ctx, s.Name, claudecode.WithOption(c.InitCommand, option)); err != nil {
 			c.Log.Warn("sessão não retomada", "sessao", s.Name, "erro", err)
 			continue
 		}

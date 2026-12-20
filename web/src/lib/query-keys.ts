@@ -1,0 +1,25 @@
+/**
+ * Chaves do cache de consultas. Invalidar uma chave invalida também as que
+ * começam por ela: `queryKeys.blueprints` alcança o detalhe de cada blueprint.
+ */
+export const queryKeys = {
+  access: ["access"],
+  blueprints: ["blueprints"],
+  blueprint: (id: string) => ["blueprints", id],
+  limits: ["limits"],
+  loginOptions: ["login-options"],
+  me: ["me"],
+  memories: ["memories"],
+  memory: (id: string) => ["memories", id],
+  productName: ["product-name"],
+  proposals: ["blueprint-proposals"],
+  sandboxes: ["sandboxes"],
+  schedules: ["schedules"],
+  scmAccount: (provider: "gitlab" | "github") => [provider],
+  secrets: ["secrets"],
+  tasks: ["tasks"],
+  themes: ["themes"],
+  triggers: ["triggers"],
+  triggerWebhook: (id: string) => ["trigger-webhook", id],
+  work: (sandboxId: string) => ["work", sandboxId],
+}

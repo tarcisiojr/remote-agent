@@ -81,3 +81,20 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 		}
 	}
 }
+
+// Retire dá o próximo passo para liberar uma sandbox que já cumpriu o papel.
+func (s *Service) Retire(ctx context.Context, sb Sandbox, limits Limits) error {
+	keep := time.Duration(limits.DoneKeep) * time.Second
+	if sb.State == StateSuspended && keep != 0 && s.now().Sub(sb.UpdatedAt) > keep {
+		return s.Delete(ctx, platformUser, sb.ID)
+	}
+	if sb.State != StateRunning {
+		return nil
+	}
+	live, ok, err := s.Live(ctx, sb.ID)
+	if err != nil || !ok || !idleSince(sb, live, s.now().Add(-time.Duration(limits.DoneSuspend)*time.Second)) {
+		return err
+	}
+	_, err = s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_done")
+	return err
+}

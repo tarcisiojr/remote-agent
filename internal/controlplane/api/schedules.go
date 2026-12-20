@@ -5,6 +5,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
 )
 
 // scheduleRoutes expõe as tarefas agendadas, só para o dono delas.
@@ -18,7 +19,7 @@ func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
 
 type scheduleView struct {
 	ID string `json:"id"`
-	cp.ScheduleRequest
+	automation.ScheduleRequest
 	// NextRunAt é nulo quando a tarefa está pausada.
 	NextRunAt   *time.Time `json:"nextRunAt"`
 	LastEvent   string     `json:"lastEvent"`
@@ -28,7 +29,7 @@ type scheduleView struct {
 func viewSchedule(t cp.Trigger) scheduleView {
 	return scheduleView{
 		ID: t.ID, NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
-		ScheduleRequest: cp.ScheduleRequest{
+		ScheduleRequest: automation.ScheduleRequest{
 			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, PermissionMode: t.PermissionMode,
 			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil,
 		},
@@ -49,19 +50,19 @@ func (a *AutomationRoutes) listSchedules(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *AutomationRoutes) createSchedule(w http.ResponseWriter, r *http.Request) {
-	a.saveSchedule(w, r, http.StatusCreated, func(req cp.ScheduleRequest) (cp.Trigger, error) {
+	a.saveSchedule(w, r, http.StatusCreated, func(req automation.ScheduleRequest) (cp.Trigger, error) {
 		return a.Automation.CreateSchedule(r.Context(), UserFrom(r), req)
 	})
 }
 
 func (a *AutomationRoutes) updateSchedule(w http.ResponseWriter, r *http.Request) {
-	a.saveSchedule(w, r, http.StatusOK, func(req cp.ScheduleRequest) (cp.Trigger, error) {
+	a.saveSchedule(w, r, http.StatusOK, func(req automation.ScheduleRequest) (cp.Trigger, error) {
 		return a.Automation.UpdateSchedule(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	})
 }
 
-func (a *AutomationRoutes) saveSchedule(w http.ResponseWriter, r *http.Request, status int, save func(cp.ScheduleRequest) (cp.Trigger, error)) {
-	var req cp.ScheduleRequest
+func (a *AutomationRoutes) saveSchedule(w http.ResponseWriter, r *http.Request, status int, save func(automation.ScheduleRequest) (cp.Trigger, error)) {
+	var req automation.ScheduleRequest
 	if !DecodeJSON(w, r, &req) {
 		return
 	}

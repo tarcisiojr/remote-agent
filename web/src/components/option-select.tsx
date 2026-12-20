@@ -1,0 +1,38 @@
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+interface Option {
+  value: string
+  label: string
+}
+
+/** Escolha entre opções simples, na largura do campo. */
+export function OptionSelect({
+  id,
+  options,
+  value,
+  onChange,
+  placeholder,
+}: {
+  id: string
+  options: readonly Option[]
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+}) {
+  return (
+    <Select items={[...options]} value={value} onValueChange={(v) => v !== null && onChange(v)}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}

@@ -22,6 +22,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { api } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Menu de ações da sessão em foco. Encerrar pede confirmação: não tem volta. */
 export function SessionMenu({
@@ -38,11 +40,11 @@ export function SessionMenu({
   const kill = useMutation({
     mutationFn: () => api.killSession(sandboxId, name),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       toast.success(`Sessão ${name} encerrada`)
       onClosed()
     },
-    onError: (err) => toast.error("Não foi possível encerrar a sessão", { description: err.message }),
+    onError: toastError("Não foi possível encerrar a sessão"),
   })
 
   return (

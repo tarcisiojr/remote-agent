@@ -3,11 +3,8 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -16,7 +13,14 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/memory"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -32,10 +36,9 @@ const (
 
 // Config reúne as opções da API.
 type Config struct {
-	PublicURL      string        // URL da interface, para onde o login volta
-	AllowedOrigins []string      // Origins aceitos em WebSockets
-	SessionTTL     time.Duration // validade da sessão de login
-	SecureCookies  bool          // cookies só por HTTPS (produção)
+	PublicURL      string   // URL da interface, para onde o login volta
+	AllowedOrigins []string // Origins aceitos em WebSockets
+	SecureCookies  bool     // cookies só por HTTPS (produção)
 }
 
 // Relay é o que a API usa do Relay: repasse (terminal, anexos) e comandos de sessão.
@@ -44,19 +47,29 @@ type Relay interface {
 	cp.SessionCommands
 }
 
+// Services são os serviços do domínio que a API expõe.
+type Services struct {
+	Sandboxes  *cp.Service
+	Blueprints *blueprints.Service
+	Memories   *memory.Service
+	Sessions   *access.Sessions
+	Themes     *themes.Service
+}
+
 // Server agrupa as dependências dos handlers.
 type Server struct {
-	cfg    Config
-	svc    *cp.Service
-	store  cp.Store
-	auth   auth.Authenticator // nil se a instalação só tem login próprio
-	logins *LoginRoutes
-	relay  Relay
-	ext    []Extension
-	// integrations abre os MRs pedidos pelos agentes; nil desliga a ferramenta.
-	integrations *Integrations
+	cfg        Config
+	svc        *cp.Service
+	blueprints *blueprints.Service
+	memories   *memory.Service
+	sessions   *access.Sessions
+	themes     *themes.Service
+	auth       auth.Authenticator // nil se a instalação só tem login próprio
+	logins     *LoginRoutes
+	relay      Relay
+	ext        []Extension
 	// automation publica nas issues os comentários dos agentes; nil desliga a ferramenta.
-	automation *cp.Automation
+	automation *automation.Service
 	log        *slog.Logger
 	now        func() time.Time
 }
@@ -67,11 +80,8 @@ type Extension interface {
 }
 
 // New cria o servidor da API.
-func New(cfg Config, svc *cp.Service, store cp.Store, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	if cfg.SessionTTL == 0 {
-		cfg.SessionTTL = 12 * time.Hour
-	}
-	return &Server{cfg: cfg, svc: svc, store: store, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -92,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))
 	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
 	mux.Handle("POST /api/v1/sandboxes/{id}/blueprints", s.User(s.handleSaveBlueprint))
+	mux.Handle("POST /api/v1/sandboxes/{id}/merge-requests", s.User(s.handleOpenMergeRequest))
 	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
 	mux.Handle("GET /api/v1/blueprints/{id}", s.User(s.handleBlueprintDetail))
 	mux.Handle("PUT /api/v1/blueprints/{id}", s.User(s.handleUpdateBlueprint))
@@ -126,10 +137,7 @@ func requestID(r *http.Request) string {
 	if id := r.Header.Get(requestIDHeader); uuidPattern.MatchString(id) {
 		return id
 	}
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)                         // nunca falha
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80 // UUID versão 4
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+	return ids.UUID()
 }
 
 // securityHeaders aplica cabeçalhos defensivos a todas as respostas.
@@ -160,7 +168,7 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
 		}
-		user, err := s.store.WebSessionUser(r.Context(), c.Value, s.now())
+		user, err := s.sessions.User(r.Context(), c.Value)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sessão expirada; faça login de novo")
 			return
@@ -198,14 +206,6 @@ func (s *Server) Admin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func randomToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
 func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration) {
 	http.SetCookie(w, &http.Cookie{
 		Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookies,
@@ -232,12 +232,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.loginFailed(w, r, "unavailable")
 		return
 	}
-	state, err1 := randomToken()
-	nonce, err2 := randomToken()
-	if err1 != nil || err2 != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "erro interno")
-		return
-	}
+	state, nonce := ids.Hex(32), ids.Hex(32)
 	s.setCookie(w, oauthCookie, state+"."+nonce+"."+id, 10*time.Minute)
 	http.Redirect(w, r, authn.AuthCodeURL(state, nonce), http.StatusFound)
 }
@@ -264,13 +259,13 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.loginFailed(w, r, code)
 		return
 	}
-	user, err := s.store.UpsertUser(r.Context(), cp.User{Subject: id.Subject, Email: id.Email, Name: id.Name, Role: id.Role})
-	if err != nil {
-		writeDomainError(w, err)
+	user, err := s.sessions.SignIn(r.Context(), id.Subject, id.Email, id.Name, id.Role)
+	if errors.Is(err, cp.ErrForbidden) {
+		s.loginFailed(w, r, "not_allowed")
 		return
 	}
-	if user.Disabled {
-		s.loginFailed(w, r, "not_allowed")
+	if err != nil {
+		writeDomainError(w, err)
 		return
 	}
 	if err := s.startSession(w, r, user); err != nil {
@@ -282,15 +277,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 // startSession registra o login e entrega o cookie da sessão.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, err := randomToken()
-	if err == nil {
-		err = s.store.CreateWebSession(r.Context(), token, user.ID, s.now().Add(s.cfg.SessionTTL))
-	}
+	token, err := s.sessions.Start(r.Context(), user)
 	if err != nil {
 		return err
 	}
-	s.setCookie(w, sessionCookie, token, s.cfg.SessionTTL)
-	s.svc.Audit(r.Context(), user, "auth.login", user.Email, "")
+	s.setCookie(w, sessionCookie, token, access.SessionTTL)
 	return nil
 }
 
@@ -309,11 +300,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	logoutURL := ""
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		// Só quem entrou pelo SSO da instalação tem sessão a encerrar nele.
-		user, err := s.store.WebSessionUser(r.Context(), c.Value, s.now())
+		user, err := s.sessions.User(r.Context(), c.Value)
 		if s.auth != nil && (err != nil || toPersonView(user).Origin == "sso") {
 			logoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
 		}
-		_ = s.store.DeleteWebSession(r.Context(), c.Value)
+		_ = s.sessions.End(r.Context(), c.Value)
 	}
 	s.setCookie(w, sessionCookie, "", -1)
 	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": logoutURL})
@@ -328,7 +319,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
-	list, err := s.svc.UserBlueprints(r.Context(), UserFrom(r))
+	list, err := s.blueprints.ForUser(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -337,11 +328,11 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
-	var req cp.SaveBlueprintRequest
+	var req blueprints.SaveRequest
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	bp, err := s.svc.SaveBlueprint(r.Context(), UserFrom(r), r.PathValue("id"), req)
+	bp, err := s.blueprints.Save(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	if err != nil {
 		s.log.Warn("blueprint não salvo", "sandbox", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)
@@ -351,7 +342,7 @@ func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteBlueprint(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.DeleteBlueprint(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+	if err := s.blueprints.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -437,8 +428,28 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	writePage(w, r, auditList,
-		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.store.PageAudit(r.Context(), q) },
+		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.svc.PageAudit(r.Context(), q) },
 		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} })
+}
+
+// handleOpenMergeRequest abre um MR ou PR com a conta de quem pediu.
+func (s *Server) handleOpenMergeRequest(w http.ResponseWriter, r *http.Request) {
+	var req scm.MergeRequest
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	user := UserFrom(r)
+	sb, err := s.svc.Get(r.Context(), user, r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	mr, err := s.svc.OpenMergeRequest(r.Context(), user, sb, req)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, mr)
 }
 
 // runningSandbox devolve a sandbox do usuário se ela estiver rodando.

@@ -3,9 +3,11 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -67,7 +69,7 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 		return
 	}
 	now := s.now().UTC()
-	base := RepoBase{Volume: NewID("ra-base-"), OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
+	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
 	err := s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
 		s.log.Info("repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
@@ -75,7 +77,7 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 	}
 	if err == nil {
 		if err = s.store.SaveRepoBase(ctx, base); err != nil {
-			s.dropTemplate(ctx, base.Volume)
+			DropVolume(ctx, s.prov, s.log, base.Volume)
 		}
 	}
 	if err != nil {
@@ -88,18 +90,25 @@ func (s *Service) waitConnected(ctx context.Context, id string) bool {
 	ticker := time.NewTicker(s.cfg.LivePoll)
 	defer ticker.Stop()
 	for {
-		if live, err := s.live.List(ctx); err == nil {
-			for _, l := range live {
-				if l.ID == id {
-					return true
-				}
-			}
+		if _, connected, _ := s.Live(ctx, id); connected {
+			return true
 		}
 		select {
 		case <-ctx.Done():
 			return false
 		case <-ticker.C:
 		}
+	}
+}
+
+// DropVolume apaga um volume que não serve mais; uma falha só é registrada.
+func DropVolume(ctx context.Context, prov provider.Provider, log *slog.Logger, volume string) {
+	if volume == "" { // cópia de um blueprint sem workspace
+		return
+	}
+	err := prov.DeleteVolume(context.WithoutCancel(ctx), volume)
+	if err != nil && !errors.Is(err, provider.ErrNotFound) {
+		log.Warn("volume não removido", "volume", volume, "erro", err)
 	}
 }
 
@@ -125,7 +134,7 @@ func (s *Service) PruneRepoBases(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		s.dropTemplate(ctx, b.Volume)
+		DropVolume(ctx, s.prov, s.log, b.Volume)
 	}
 	return errors.Join(errs...)
 }

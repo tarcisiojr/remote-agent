@@ -7,10 +7,9 @@ import (
 	"net/url"
 	"path"
 	"strings"
-)
 
-// GoPrefix é o caminho do espelho de módulos Go (GOPROXY=http://egress:3128/go).
-const GoPrefix = "/go/"
+	"remote-agents/internal/protocol"
+)
 
 const (
 	goProxyHost = "proxy.golang.org"
@@ -26,7 +25,7 @@ var errRedirect = errors.New("redirecionamento para fora do espelho")
 // que envia além dele (corpo, cabeçalhos, parâmetros) sai daqui. A integridade é
 // conferida pelo próprio Go, com o go.sum e o sum.golang.org.
 func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
-	file := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(GoPrefix, "/"))
+	file := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(protocol.GoProxyPath, "/"))
 	if !p.Allow.Allowed(goProxyHost) {
 		p.deny(w, r, goProxyHost)
 		return
