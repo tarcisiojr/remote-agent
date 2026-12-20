@@ -50,6 +50,10 @@ flowchart TB
 
 ## Control plane
 
+> A tabela descreve a arquitetura-alvo. No código, quase tudo é um processo só, o `controlplane`, dividido em pacotes: veja [Organização do código](../development/organizacao-do-codigo.md).
+>
+> **Ainda não existem:** warm pools, os providers KubeVirt e Orchard, o Adapter Registry, os Channel Connectors, scan e assinatura de imagens, NATS e MinIO.
+
 | Componente | Responsabilidade |
 |---|---|
 | **Web UI** | Sessões, timeline do agente, terminal, diff, preview de portas, MRs, administração |
@@ -74,7 +78,7 @@ flowchart TB
 
 ### Interface `ComputeProvider`
 
-Contrato que isola o resto da plataforma do tipo de infraestrutura. Esboço (Go):
+Contrato que isola o resto da plataforma do tipo de infraestrutura. A interface em uso é `provider.Provider` (`internal/controlplane/provider`), com as implementações Docker e Kubernetes. Este é o esboço do alvo (Go):
 
 ```go
 // ComputeProvider cria e controla sandboxes num tipo de infraestrutura.
@@ -139,6 +143,8 @@ Cada sessão é uma sessão tmux num socket próprio do `agentd`; o terminal do 
 Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas de preview da aplicação, expostas somente via Relay.
 
 ## Armazenamento
+
+Hoje são usados o Postgres, o OpenBao e os volumes das sandboxes; NATS, MinIO e Harbor são planejados.
 
 | Dado | Onde |
 |---|---|

@@ -2,6 +2,8 @@
 
 ## Adaptadores de client
 
+> **Planejado.** Só o Claude Code é suportado hoje, e a interface abaixo ainda não existe no código: ela deve nascer com o segundo client. O que a plataforma sabe sobre o Claude Code está em `internal/claudecode` e no `agentd`.
+
 O Claude Code é o primeiro client, mas não o único. Cada client entra na plataforma por um **adaptador**, que esconde as diferenças de instalação, autenticação, execução e formato de saída.
 
 ```go
