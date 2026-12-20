@@ -37,9 +37,9 @@ type AgentEnvironment struct {
 	Pending *BlueprintProposal
 }
 
-// agentSandbox devolve a sandbox de um agente e o dono dela. O id vem do token
+// AgentSandbox devolve a sandbox de um agente e o dono dela. O id vem do token
 // conferido pelo Relay, nunca de um argumento do agente.
-func (s *Service) agentSandbox(ctx context.Context, sandboxID string) (Sandbox, User, error) {
+func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, User, error) {
 	sb, err := s.store.GetSandbox(ctx, sandboxID)
 	if err != nil {
 		return Sandbox{}, User{}, err
@@ -53,7 +53,7 @@ func (s *Service) agentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 
 // AgentEnvironment descreve ao agente a própria sandbox.
 func (s *Service) AgentEnvironment(ctx context.Context, sandboxID string) (AgentEnvironment, error) {
-	sb, owner, err := s.agentSandbox(ctx, sandboxID)
+	sb, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return AgentEnvironment{}, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) ProposeBlueprint(ctx context.Context, sandboxID string, req Pr
 	if err := validateBlueprintText(p.Name, p.Description, p.Context, p.Setup); err != nil {
 		return BlueprintProposal{}, err
 	}
-	_, owner, err := s.agentSandbox(ctx, sandboxID)
+	_, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return BlueprintProposal{}, err
 	}
@@ -110,7 +110,7 @@ func hiddenRune(r rune) bool {
 // ProposeBlueprintChange registra uma mudança sugerida pelo agente nos arquivos
 // de um blueprint que já existe. Como no resto, só vale depois de aprovada.
 func (s *Service) ProposeBlueprintChange(ctx context.Context, sandboxID, id string, req UpdateBlueprintRequest) (BlueprintProposal, []string, error) {
-	_, owner, err := s.agentSandbox(ctx, sandboxID)
+	_, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return BlueprintProposal{}, nil, err
 	}
@@ -134,7 +134,7 @@ func (s *Service) ProposeBlueprintChange(ctx context.Context, sandboxID, id stri
 
 // AgentBlueprint devolve ao agente os arquivos de um blueprint.
 func (s *Service) AgentBlueprint(ctx context.Context, sandboxID, id string) (BlueprintDetail, error) {
-	_, owner, err := s.agentSandbox(ctx, sandboxID)
+	_, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return BlueprintDetail{}, err
 	}

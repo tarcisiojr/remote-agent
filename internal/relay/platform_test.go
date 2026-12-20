@@ -68,3 +68,29 @@ func TestFerramentasDesligadasEConfiguracaoInvalida(t *testing.T) {
 		}
 	}
 }
+
+func TestGitSegueComASandboxDoToken(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Join([]string{r.URL.String(), strings.Join(r.Header.Values(protocol.SandboxHeader), "+"), r.Header.Get("Authorization")}, "|"))
+	}))
+	defer platform.Close()
+	ts := platformRelay(t, platform.URL)
+	call := func(password string) (*http.Response, string) {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+protocol.AgentGitPath+"github.com/a/b/info/refs?service=git-upload-pack", nil)
+		req.SetBasicAuth("sandbox", password)
+		req.Header.Set(protocol.SandboxHeader, "sbx-vitima")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, string(data)
+	}
+	if _, got := call(tok("sbx-a")); got != "/internal/git/github.com/a/b/info/refs?service=git-upload-pack|sbx-a|Bearer interno" {
+		t.Fatalf("%q", got)
+	}
+	if resp, _ := call("falso"); resp.StatusCode != http.StatusUnauthorized || !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic") {
+		t.Fatalf("token falso: %d %v", resp.StatusCode, resp.Header)
+	}
+}

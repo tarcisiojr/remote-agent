@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 
 	"remote-agents/internal/protocol"
 )
 
-// newPlatformProxy repassa as chamadas MCP dos agentes ao control plane.
+// newPlatformProxy repassa ao control plane as chamadas MCP e o git dos agentes.
 func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 	target, err := url.Parse(raw)
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
@@ -21,7 +22,11 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
-			r.Out.URL.Path, r.Out.URL.RawPath, r.Out.URL.RawQuery = protocol.PlatformMCPPath, "", ""
+			path, query := protocol.PlatformMCPPath, ""
+			if repo, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentGitPath); ok {
+				path, query = protocol.PlatformGitPath+repo, r.In.URL.RawQuery
+			}
+			r.Out.URL.Path, r.Out.URL.RawPath, r.Out.URL.RawQuery = path, "", query
 			// O token do agente não segue adiante; o id da sandbox vem dele
 			// (handlePlatform), então um valor enviado pelo agente é descartado.
 			r.Out.Header.Set("Authorization", "Bearer "+s.cfg.APIToken)
@@ -38,6 +43,8 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.agentSandbox(r)
 	if !ok {
+		// O git só envia a credencial depois deste cabeçalho.
+		w.Header().Set("WWW-Authenticate", `Basic realm="remote-agents"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 		return
 	}

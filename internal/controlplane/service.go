@@ -304,12 +304,13 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 				env[k] = v
 			}
 		}
-		gitEnv, err := s.gitCredentialEnv(ctx, user.ID, sb.RepoURL)
+		// Só o endereço: o token fica no control plane, que o usa pela sandbox.
+		cred, _, ok, err := s.gitCredential(ctx, user.ID, sb.RepoURL)
 		if err != nil {
 			return provider.Spec{}, err
 		}
-		for k, v := range gitEnv {
-			env[k] = v
+		if u, err := url.Parse(cred.BaseURL); ok && err == nil {
+			env["AGENTD_GIT_HOST"] = u.Host
 		}
 	}
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
@@ -370,51 +371,61 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	}, nil
 }
 
-// gitCredentialEnv devolve as variáveis da credencial que a sandbox pode
-// receber: só a da conta que fica no mesmo host do repositório. Sem
-// repositório, vale a do GitLab, como antes de existir o conector do GitHub.
-func (s *Service) gitCredentialEnv(ctx context.Context, userID, repoURL string) (map[string]string, error) {
+// GitAccess é a credencial que o control plane usa no git de uma sandbox.
+type GitAccess struct {
+	SandboxID string
+	Owner     User
+	RepoURL   string
+	BaseURL   string // servidor da conta conectada
+	Username  string
+	Token     string
+}
+
+// AgentGit acha a credencial do repositório da sandbox. Ela fica no control
+// plane. Vale também antes de a sandbox rodar, por causa do primeiro clone.
+func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, error) {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return GitAccess{}, err
+	}
+	if sb.State == StateSuspended {
+		return GitAccess{}, fmt.Errorf("%w: a sandbox está suspensa", ErrConflict)
+	}
+	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	if err != nil {
+		return GitAccess{}, err
+	}
+	cred, username, ok, err := s.gitCredential(ctx, owner.ID, sb.RepoURL)
+	if err != nil {
+		return GitAccess{}, err
+	}
+	if !ok {
+		return GitAccess{}, fmt.Errorf("%w: nenhuma conta conectada é do servidor deste repositório", ErrNotFound)
+	}
+	return GitAccess{SandboxID: sb.ID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: cred.BaseURL, Username: username, Token: cred.Token}, nil
+}
+
+// gitCredential devolve a conta que fica no mesmo host do repositório e o
+// usuário que o servidor espera junto do token.
+func (s *Service) gitCredential(ctx context.Context, userID, repoURL string) (GitCredential, string, bool, error) {
+	if s.secrets == nil || repoURL == "" {
+		return GitCredential{}, "", false, nil
+	}
 	cred, ok, err := s.secrets.GitLab(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("lendo a credencial do GitLab: %w", err)
+		return GitCredential{}, "", false, fmt.Errorf("lendo a credencial do GitLab: %w", err)
 	}
-	if ok && (repoURL == "" || scm.SameHost(repoURL, cred.BaseURL)) {
-		host := hostOf(cred.BaseURL)
-		return map[string]string{
-			"GITLAB_TOKEN":         cred.Token,
-			"GITLAB_HOST":          host, // usado pelo glab dentro da sandbox
-			"AGENTD_GIT_HOST":      host,
-			"AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN",
-		}, nil
-	}
-	if repoURL == "" {
-		return nil, nil
+	if ok && scm.SameHost(repoURL, cred.BaseURL) {
+		return cred, "oauth2", true, nil
 	}
 	cred, ok, err = s.secrets.GitHub(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("lendo a credencial do GitHub: %w", err)
+		return GitCredential{}, "", false, fmt.Errorf("lendo a credencial do GitHub: %w", err)
 	}
-	if !ok || !scm.SameHost(repoURL, cred.BaseURL) {
-		return nil, nil
+	if ok && scm.SameHost(repoURL, cred.BaseURL) {
+		return cred, "x-access-token", true, nil
 	}
-	host := hostOf(cred.BaseURL)
-	if scm.SameHost(cred.BaseURL, "https://github.com") {
-		return map[string]string{"GITHUB_TOKEN": cred.Token, "AGENTD_GIT_HOST": host, "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}, nil
-	}
-	// Ferramentas mandam GITHUB_TOKEN ao github.com: o token de um Enterprise
-	// Server vai na variável que o gh reserva para ele.
-	return map[string]string{
-		"GH_ENTERPRISE_TOKEN": cred.Token, "GH_HOST": host,
-		"AGENTD_GIT_HOST": host, "AGENTD_GIT_TOKEN_ENV": "GH_ENTERPRISE_TOKEN",
-	}, nil
-}
-
-func hostOf(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "gitlab.com"
-	}
-	return u.Host
+	return GitCredential{}, "", false, nil
 }
 
 // dockerContext conta ao agente o que ele tem e o que não adianta tentar.
@@ -532,7 +543,7 @@ const (
 // AgentSessionCommand monta o comando de uma sessão pedida pelo agente da
 // sandbox e devolve o dono dela, em nome de quem a ação é auditada.
 func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt string) (string, User, error) {
-	sb, owner, err := s.agentSandbox(ctx, sandboxID)
+	sb, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return "", User{}, err
 	}

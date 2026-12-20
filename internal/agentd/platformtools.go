@@ -19,12 +19,19 @@ type PlatformTools struct {
 	RelayCA  string
 }
 
-// Install grava a configuração MCP e devolve o caminho dela. O token não vai
-// para o disco: o arquivo só cita a variável AGENTD_TOKEN, que o cliente expande.
-func (p PlatformTools) Install() (string, error) {
-	u, err := url.Parse(p.RelayURL)
+// CAFile é onde Install grava a CA do Relay; vazio se ela for pública.
+func (p PlatformTools) CAFile() string {
+	if p.RelayCA == "" {
+		return ""
+	}
+	return filepath.Join(p.Dir, "relay-ca.pem")
+}
+
+// relayHTTPURL converte o endereço WebSocket do Relay em HTTP.
+func relayHTTPURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("endereço do relay inválido: %q", p.RelayURL)
+		return nil, fmt.Errorf("endereço do relay inválido: %q", raw)
 	}
 	switch u.Scheme {
 	case "ws":
@@ -32,11 +39,20 @@ func (p PlatformTools) Install() (string, error) {
 	case "wss":
 		u.Scheme = "https"
 	}
+	return u, nil
+}
+
+// Install grava a configuração MCP e devolve o caminho dela. O token não vai
+// para o disco: o arquivo só cita a variável AGENTD_TOKEN, que o cliente expande.
+func (p PlatformTools) Install() (string, error) {
+	u, err := relayHTTPURL(p.RelayURL)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
 		return "", fmt.Errorf("criando a pasta das ferramentas: %w", err)
 	}
-	if p.RelayCA != "" {
-		ca := filepath.Join(p.Dir, "relay-ca.pem")
+	if ca := p.CAFile(); ca != "" {
 		bundle := p.RelayCA
 		// Preserva as CAs extras que a pessoa já tenha configurado.
 		if current := os.Getenv("NODE_EXTRA_CA_CERTS"); current != "" && current != ca {

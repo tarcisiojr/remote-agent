@@ -179,7 +179,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.empresa.com/grupo/api.git",
 		"AGENTD_RELAY_CA": "ca-pem", "AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
 		"NO_PROXY": "relay,localhost,127.0.0.1", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/home/dev/.agent-login/claude",
-		"NPM_TOKEN": "x", "GITLAB_TOKEN": "glpat", "AGENTD_GIT_HOST": "gitlab.empresa.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN",
+		"NPM_TOKEN": "x", "GITLAB_TOKEN": "", "AGENTD_GIT_HOST": "gitlab.empresa.com",
 		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.", "https_proxy": "http://egress:3128",
 	}
 	for k, want := range checks {
@@ -207,23 +207,20 @@ func TestSandboxSoRecebeACredencialDoHostDoRepositorio(t *testing.T) {
 		want    map[string]string // variáveis de credencial esperadas; as demais não podem existir
 	}{
 		"GitHub": {fakeSecrets{gitlab: gitlab, github: github}, "https://GitHub.com:443/a/b",
-			map[string]string{"GITHUB_TOKEN": "tok-github", "AGENTD_GIT_HOST": "github.com", "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}},
+			map[string]string{"AGENTD_GIT_HOST": "github.com"}},
 		"GitLab": {fakeSecrets{gitlab: gitlab, github: github}, "https://gitlab.com/a/b",
-			map[string]string{"GITLAB_TOKEN": "tok-gitlab", "GITLAB_HOST": "gitlab.com", "AGENTD_GIT_HOST": "gitlab.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN"}},
+			map[string]string{"AGENTD_GIT_HOST": "gitlab.com"}},
 		"Enterprise": {fakeSecrets{env: own, gitlab: gitlab, github: enterprise}, "https://git.empresa.com:8443/a/b",
-			map[string]string{"GITHUB_TOKEN": "do-usuario", "GH_ENTERPRISE_TOKEN": "tok-ghes", "GH_HOST": "git.empresa.com:8443",
-				"AGENTD_GIT_HOST": "git.empresa.com:8443", "AGENTD_GIT_TOKEN_ENV": "GH_ENTERPRISE_TOKEN"}},
+			map[string]string{"GITHUB_TOKEN": "do-usuario", "AGENTD_GIT_HOST": "git.empresa.com:8443"}},
 		"Enterprise em outra porta":  {fakeSecrets{github: enterprise}, "https://git.empresa.com/a/b", nil},
 		"outro host":                 {fakeSecrets{gitlab: gitlab, github: github}, "https://bitbucket.org/a/b", nil},
 		"host parecido":              {fakeSecrets{gitlab: gitlab, github: github}, "https://github.com.evil.com/a/b", nil},
 		"GitHub sem conta do GitHub": {fakeSecrets{gitlab: gitlab}, "https://github.com/a/b", nil},
 		"GitLab sem conta do GitLab": {fakeSecrets{github: github}, "https://gitlab.com/a/b", nil},
 		"variável própria é mantida": {fakeSecrets{env: own, gitlab: gitlab}, "https://github.com/a/b", own},
-		"conexão vence a do usuário": {fakeSecrets{env: own, github: github}, "https://github.com/a/b",
-			map[string]string{"GITHUB_TOKEN": "tok-github", "AGENTD_GIT_HOST": "github.com", "AGENTD_GIT_TOKEN_ENV": "GITHUB_TOKEN"}},
-		"sem repositório, só GitLab": {fakeSecrets{gitlab: gitlab, github: github}, "",
-			map[string]string{"GITLAB_TOKEN": "tok-gitlab", "GITLAB_HOST": "gitlab.com", "AGENTD_GIT_HOST": "gitlab.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN"}},
-		"sem repositório nem GitLab": {fakeSecrets{github: github}, "", nil},
+		"variável própria com conexão": {fakeSecrets{env: own, github: github}, "https://github.com/a/b",
+			map[string]string{"GITHUB_TOKEN": "do-usuario", "AGENTD_GIT_HOST": "github.com"}},
+		"sem repositório": {fakeSecrets{gitlab: gitlab, github: github}, "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := setup(t, nil, c.secrets)

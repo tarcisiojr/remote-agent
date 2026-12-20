@@ -344,7 +344,7 @@ Siga estes passos:
 1. Crie o branch %s a partir do branch atual.
 2. Implemente a solução seguindo as instruções do repositório. Rode lint e testes antes de concluir.
 3. Faça commits pequenos, com mensagens claras, e envie o branch: git push -u origin %s
-4. Abra um merge request em modo draft: glab mr create --draft --source-branch %s --title "%s" --description "Closes #%d" --yes
+4. Abra um merge request com a ferramenta open_merge_request da plataforma Remote Agents: source_branch "%s", title "%s" e uma descrição em Markdown que termine com "Closes #%d". Ele nasce como rascunho.
 5. Termine com um resumo do que foi feito. Novas instruções podem chegar por comentários no MR.`,
 		in.IID, in.Project, in.Title, desc, in.URL, branch, branch, branch,
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)

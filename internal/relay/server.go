@@ -99,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
+	mux.HandleFunc(protocol.AgentGitPath, s.handlePlatform)
 	return mux
 }
 
@@ -129,7 +130,10 @@ func (s *Server) api(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) agentSandbox(r *http.Request) (string, bool) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		return "", false
+		// O git só sabe enviar usuário e senha.
+		if _, token, ok = r.BasicAuth(); !ok {
+			return "", false
+		}
 	}
 	id, err := agenttoken.Verify(s.cfg.AgentKey, token, time.Now())
 	return id, err == nil

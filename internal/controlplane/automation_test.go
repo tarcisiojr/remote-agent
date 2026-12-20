@@ -170,7 +170,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 		t.Fatalf("sessões: %v", a.sessions.created)
 	}
 	cmd := a.sessions.created[0]
-	for _, want := range []string{"|issue-42|claude --permission-mode bypassPermissions $'", "agent/issue-42", "glab mr create --draft", `com \'senha\'.\nPasso`} {
+	for _, want := range []string{"|issue-42|claude --permission-mode bypassPermissions $'", "agent/issue-42", "open_merge_request", `com \'senha\'.\nPasso`} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("comando sem %q: %s", want, cmd)
 		}

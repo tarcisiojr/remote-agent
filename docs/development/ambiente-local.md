@@ -129,17 +129,20 @@ Defina em `deploy/compose/.env` e rode `make up`:
 
 O PR abre sempre como draft. Se o plano do repositório não aceita drafts, o GitHub recusa e a interface mostra o motivo. Gatilhos por issue e comentários ainda só existem para o GitLab.
 
-### Qual credencial a sandbox recebe
+### O token fica fora da sandbox
 
-A sandbox só recebe a credencial da conta que fica no mesmo host do repositório. O valor é definido na criação: depois de conectar uma conta ou trocar o token, crie uma sandbox nova.
+A sandbox não recebe o token do GitLab nem do GitHub. O `git` dela passa pela plataforma, que acrescenta a credencial:
 
-| Repositório | Variáveis |
+| Repositório | `git` na sandbox |
 |---|---|
-| GitLab | `GITLAB_TOKEN`, `GITLAB_HOST` |
-| github.com | `GITHUB_TOKEN` (no lugar de uma variável sua com esse nome) |
-| GitHub Enterprise Server | `GH_ENTERPRISE_TOKEN`, `GH_HOST` |
-| Outro host | nenhuma |
-| Sandbox sem repositório | as do GitLab, se conectado |
+| O da sandbox | lê e publica com a conta conectada |
+| Outro do mesmo servidor | só leitura, e só se for público |
+| De outro servidor | vai direto, sem credencial |
+
+- Para abrir o MR ou PR, o agente usa a ferramenta `open_merge_request`; `glab` e `gh` não têm credencial e o `glab` saiu da imagem.
+- Dependências privadas em outros repositórios e o Git LFS não funcionam por esse caminho. Se precisar, guarde em **Variáveis** um token próprio, restrito a eles: esse valor fica visível na sandbox.
+- A conta é consultada a cada operação: trocar ou revogar o token vale na hora. Se conectar a conta depois de criar a sandbox, suspenda e retome.
+- Imagens de blueprint próprias precisam ser construídas de novo para ter o `agentd` que conhece esse caminho.
 
 ### Atenção: acesso ao Docker
 

@@ -10,12 +10,15 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
 
 const agentInstructions = `Ferramentas da plataforma Remote Agents, onde esta sandbox roda.
 
 Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Para abrir outra sessão, use open_session em vez do tmux.
+
+O git desta sandbox já funciona com a conta da pessoa, só para o repositório dela; não há token aqui. Para abrir um merge request ou pull request, use git push e depois open_merge_request, em vez de glab ou gh.
 
 Para criar um blueprint (ponto de partida pronto para novas sandboxes):
 1. Deixe o workspace como deve nascer: repositório clonado, dependências instaladas dentro dele, sem arquivos de credencial (.env, .npmrc com token, chaves).
@@ -39,15 +42,34 @@ func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
 		return s.agentServer(r.Header.Get(protocol.SandboxHeader))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})
 
-	mux.HandleFunc(protocol.PlatformMCPPath, func(w http.ResponseWriter, r *http.Request) {
+	git := s.gitProxy()
+	mux.HandleFunc(protocol.PlatformMCPPath, a.relayOnly(handler))
+	mux.HandleFunc(protocol.PlatformGitPath, a.relayOnly(git))
+}
+
+// relayOnly aceita só as chamadas do Relay, que informa a sandbox autenticada.
+func (a AgentTools) relayOnly(next http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if a.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.Token)) != 1 ||
 			!protocol.ValidID(r.Header.Get(protocol.SandboxHeader)) {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 			return
 		}
-		handler.ServeHTTP(w, r)
-	})
+		next.ServeHTTP(w, r)
+	}
+}
+
+type openMRInput struct {
+	SourceBranch string `json:"source_branch" jsonschema:"branch com o trabalho, já enviado com git push"`
+	TargetBranch string `json:"target_branch" jsonschema:"branch que recebe a mudança; normalmente o padrão do repositório (git rev-parse --abbrev-ref origin/HEAD, sem o prefixo origin/)"`
+	Title        string `json:"title"`
+	Description  string `json:"description" jsonschema:"descrição em Markdown para quem revisa"`
+}
+
+type openMROutput struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
 }
 
 type blueprintInfo struct {
@@ -238,7 +260,33 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 		s.svc.Audit(ctx, owner, "session.create_by_agent", sandboxID, name)
 		return nil, openSessionOutput{Name: name}, nil
 	})
+	if s.integrations != nil {
+		s.addMergeRequestTool(srv, sandboxID)
+	}
 	return srv
+}
+
+func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
+	additive := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "open_merge_request",
+		Description: "Abre, como rascunho, um merge request (GitLab) ou pull request (GitHub) no repositório desta sandbox, com a conta da pessoa. " +
+			"Envie o branch com git push antes.",
+		Annotations: &mcp.ToolAnnotations{Title: "Abrir merge request", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in openMRInput) (*mcp.CallToolResult, openMROutput, error) {
+		sb, owner, err := s.svc.AgentSandbox(ctx, sandboxID)
+		if err != nil {
+			return nil, openMROutput{}, s.agentError(sandboxID, err)
+		}
+		mr, err := s.integrations.openMR(ctx, s, owner, sb, scm.MergeRequest{
+			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: in.Description,
+		})
+		var refused *mrError
+		if errors.As(err, &refused) && refused.code == "secrets_unavailable" {
+			err = s.agentError(sandboxID, err) // o detalhe é da infraestrutura
+		}
+		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, err
+	})
 }
 
 // agentError devolve ao agente só erros de domínio; os internos vão para o log.

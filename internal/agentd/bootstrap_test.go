@@ -3,11 +3,15 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -65,7 +69,7 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 	ctxPath := filepath.Join(t.TempDir(), "claude-code", "CLAUDE.md")
 	b := Bootstrap{
 		Workdir: workdir, Context: "Use pt-BR.", ContextPath: ctxPath,
-		RepoURL: bare, Branch: "dev", GitName: "Ana", GitEmail: "ana@x.com", GitHost: "gitlab.com", Git: git,
+		RepoURL: bare, Branch: "dev", GitName: "Ana", GitEmail: "ana@x.com", Git: git,
 	}
 	if err := b.Prepare(context.Background()); err != nil {
 		t.Fatal(err)
@@ -77,9 +81,8 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 		t.Fatal("deveria ter clonado o branch dev")
 	}
 	email, _ := git(context.Background(), workdir, nil, "config", "--global", "user.email")
-	helper, _ := git(context.Background(), workdir, nil, "config", "--global", "credential.https://gitlab.com.helper")
-	if email != "ana@x.com" || !strings.Contains(helper, "$GITLAB_TOKEN") {
-		t.Fatalf("git config: email=%q helper=%q", email, helper)
+	if email != "ana@x.com" {
+		t.Fatalf("git config: email=%q", email)
 	}
 	// Segunda vez: já é repositório, não clona de novo.
 	if err := b.Prepare(context.Background()); err != nil {
@@ -87,36 +90,47 @@ func TestPrepareGravaContextoConfiguraEClona(t *testing.T) {
 	}
 }
 
-func TestHelperEntregaSoOTokenDoHost(t *testing.T) {
+func TestGitDoServidorPassaPeloRelay(t *testing.T) {
 	git := isolatedGit(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	t.Setenv("GITLAB_TOKEN", "tok-gitlab")
-	t.Setenv("GITHUB_TOKEN", "tok-github")
-	t.Setenv("GH_ENTERPRISE_TOKEN", "tok-ghes")
-	for host, c := range map[string]struct{ env, user, token string }{
-		"gitlab.com":      {"", "oauth2", "tok-gitlab"},
-		"github.com":      {"GITHUB_TOKEN", "x-access-token", "tok-github"},
-		"git.empresa.com": {"GH_ENTERPRISE_TOKEN", "x-access-token", "tok-ghes"},
-	} {
-		if err := (Bootstrap{Workdir: dir, GitHost: host, GitTokenEnv: c.env, Git: git}).Prepare(ctx); err != nil {
-			t.Fatal(err)
+	t.Setenv("AGENTD_TOKEN", "tok-sandbox")
+	var mu sync.Mutex
+	var paths []string
+	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pass, _ := r.BasicAuth(); pass != "tok-sandbox" {
+			w.Header().Set("WWW-Authenticate", "Basic")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
-		helper, err := git(ctx, dir, nil, "config", "--global", "credential.https://"+host+".helper")
-		if err != nil || strings.Contains(helper, c.token) {
-			t.Fatalf("%s: o token não pode ir para a configuração: %q %v", host, helper, err)
-		}
-		out, err := exec.Command("sh", "-c", strings.TrimPrefix(helper, "!")+" get").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(out), "username="+c.user) || !strings.Contains(string(out), "password="+c.token) {
-			t.Errorf("%s: credencial = %q", host, out)
-		}
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer relay.Close()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	_ = os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.Certificate().Raw}), 0o600)
+	b := Bootstrap{
+		Workdir: dir, GitHost: "github.com", RepoURL: "https://GitHub.com:443/a/b.git", Git: git,
+		RelayURL: strings.Replace(relay.URL, "https", "wss", 1), RelayCAFile: ca,
 	}
-	bad := Bootstrap{Workdir: dir, GitHost: "x.com", GitTokenEnv: "AGENTD_TOKEN", Git: git}
-	if err := bad.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "desconhecida") {
-		t.Fatalf("variável fora da lista deveria ser recusada: %v", err)
+	if err := b.Prepare(ctx); err == nil { // o relay de mentira recusa o clone
+		t.Fatal("o clone deveria falhar")
+	}
+	_, _ = git(ctx, dir, nil, "ls-remote", "https://github.com/c/d")
+	mu.Lock()
+	got := strings.Join(paths, " ")
+	mu.Unlock()
+	if want := "/v1/agent/git/GitHub.com:443/a/b.git/info/refs /v1/agent/git/github.com/c/d/info/refs"; got != want {
+		t.Fatalf("chamadas ao relay: %s", got)
+	}
+	if all, _ := git(ctx, dir, nil, "config", "--global", "--list"); strings.Contains(all, "tok-sandbox") {
+		t.Fatal("o token não pode ir para a configuração")
+	}
+	b.RelayURL = ""
+	if err := b.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "relay inválido") {
+		t.Fatalf("sem relay: %v", err)
 	}
 }
 

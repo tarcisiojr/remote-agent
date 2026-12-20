@@ -128,7 +128,7 @@ func (gitlabError) GitLab(context.Context, string) (cp.GitCredential, bool, erro
 
 func TestCredencialIlegivelNaoCriaSandbox(t *testing.T) {
 	a, _ := setupFaulty(t, gitlabError{})
-	sb, _ := a.svc.CreateSandbox(context.Background(), a.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	sb, _ := a.svc.CreateSandbox(context.Background(), a.ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/a/b"})
 	if got := waitState(t, a.env, sb.ID, cp.StateFailed); !strings.Contains(got.LastError, "cofre trancado") {
 		t.Fatalf("erro: %q", got.LastError)
 	}

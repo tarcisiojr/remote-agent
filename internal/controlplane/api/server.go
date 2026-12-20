@@ -48,8 +48,10 @@ type Server struct {
 	auth  auth.Authenticator
 	relay Relay
 	ext   []Extension
-	log   *slog.Logger
-	now   func() time.Time
+	// integrations abre os MRs pedidos pelos agentes; nil desliga a ferramenta.
+	integrations *Integrations
+	log          *slog.Logger
+	now          func() time.Time
 }
 
 // Extension registra rotas adicionais (secrets, integrações, snapshots…).

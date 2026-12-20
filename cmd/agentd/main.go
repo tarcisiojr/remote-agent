@@ -16,8 +16,7 @@
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
-//	AGENTD_GIT_HOST         host que recebe o helper de credencial
-//	AGENTD_GIT_TOKEN_ENV    variável com o token desse host (padrão: GITLAB_TOKEN)
+//	AGENTD_GIT_HOST         servidor cujo git passa pela plataforma, que tem a credencial
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 package main
 
@@ -98,7 +97,8 @@ func run(log *slog.Logger) error {
 		GitName:         os.Getenv("AGENTD_GIT_NAME"),
 		GitEmail:        os.Getenv("AGENTD_GIT_EMAIL"),
 		GitHost:         os.Getenv("AGENTD_GIT_HOST"),
-		GitTokenEnv:     os.Getenv("AGENTD_GIT_TOKEN_ENV"),
+		RelayURL:        os.Getenv("AGENTD_RELAY_URL"),
+		RelayCAFile:     tools.CAFile(),
 		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
 		ClaudeLoginDir:  os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
 		DockerConfig:    dockerConfig,

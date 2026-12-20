@@ -105,6 +105,7 @@ type fullHarness struct {
 	gh       *httptest.Server
 	sessions *fakeSessionCmds
 	auto     *cp.Automation
+	secrets  *secrets.Store
 }
 
 func newFullHarness(t *testing.T) fullHarness {
@@ -127,10 +128,11 @@ func newFullHarness(t *testing.T) fullHarness {
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log,
 		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
+		AgentTools{Token: relayToken},
 	)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto}
+	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

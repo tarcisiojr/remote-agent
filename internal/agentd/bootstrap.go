@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"remote-agents/internal/protocol"
 )
 
 // DefaultContextPath é onde o Claude Code lê a memória gerenciada (instruções
@@ -42,10 +45,11 @@ type Bootstrap struct {
 	Branch      string
 	GitName     string
 	GitEmail    string
-	// GitHost recebe o helper de credencial, que lê o token da variável
-	// GitTokenEnv (uma das de tokenUsers; vazia vale GITLAB_TOKEN).
+	// GitHost é o servidor cujo git passa pela plataforma, que tem a credencial.
+	// Vazio, o git vai direto. RelayCAFile é a CA do Relay, se não for pública.
 	GitHost     string
-	GitTokenEnv string
+	RelayURL    string
+	RelayCAFile string
 	Git         Git
 	// ClaudeConfigDir e ClaudeLoginDir são a pasta de configuração da sandbox e
 	// a do login do usuário, compartilhada. Vazias, nada é preparado.
@@ -165,25 +169,33 @@ func (b Bootstrap) writeContext() error {
 	return nil
 }
 
-// tokenUsers traz as variáveis que podem guardar o token do git e o usuário
-// que cada servidor espera junto dele.
-var tokenUsers = map[string]string{
-	"GITLAB_TOKEN":        "oauth2",
-	"GITHUB_TOKEN":        "x-access-token",
-	"GH_ENTERPRISE_TOKEN": "x-access-token",
-}
+// relayCredential entrega ao git o token da sandbox, que só vale no Relay. Ele
+// é lido do ambiente: não fica gravado na configuração.
+const relayCredential = `!f() { test "$1" = get && echo username=sandbox && echo "password=$AGENTD_TOKEN"; }; f`
 
-// credentialHelper entrega o token do ambiente ao git só quando ele pede
-// (o token não é gravado em .git/config nem na URL do remoto).
-func credentialHelper(tokenEnv string) (string, error) {
-	if tokenEnv == "" {
-		tokenEnv = "GITLAB_TOKEN"
+// gitViaRelay desvia o git do servidor da conta para o Relay. O endereço do
+// repositório também entra como foi escrito: o git compara letra por letra.
+func (b Bootstrap) gitViaRelay() ([][2]string, error) {
+	if b.GitHost == "" {
+		return nil, nil
 	}
-	user, ok := tokenUsers[tokenEnv]
-	if !ok {
-		return "", fmt.Errorf("variável de token do git desconhecida: %q", tokenEnv)
+	relay, err := relayHTTPURL(b.RelayURL)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Sprintf(`!f() { test "$1" = get && echo username=%s && echo "password=$%s"; }; f`, user, tokenEnv), nil
+	origin := relay.Scheme + "://" + relay.Host
+	settings := [][2]string{{"credential." + origin + ".helper", relayCredential}}
+	if b.RelayCAFile != "" {
+		settings = append(settings, [2]string{"http." + origin + "/.sslCAInfo", b.RelayCAFile})
+	}
+	hosts := []string{b.GitHost}
+	if repo, err := url.Parse(b.RepoURL); err == nil && repo.Host != "" && repo.Host != b.GitHost {
+		hosts = append(hosts, repo.Host)
+	}
+	for _, host := range hosts {
+		settings = append(settings, [2]string{"url." + relay.JoinPath(protocol.AgentGitPath, host).String() + "/.insteadOf", "https://" + host + "/"})
+	}
+	return settings, nil
 }
 
 func (b Bootstrap) configureGit(ctx context.Context) error {
@@ -194,13 +206,11 @@ func (b Bootstrap) configureGit(ctx context.Context) error {
 	if b.GitEmail != "" {
 		settings = append(settings, [2]string{"user.email", b.GitEmail})
 	}
-	if b.GitHost != "" {
-		helper, err := credentialHelper(b.GitTokenEnv)
-		if err != nil {
-			return err
-		}
-		settings = append(settings, [2]string{"credential.https://" + b.GitHost + ".helper", helper})
+	viaRelay, err := b.gitViaRelay()
+	if err != nil {
+		return err
 	}
+	settings = append(settings, viaRelay...)
 	for _, kv := range settings {
 		if _, err := b.Git(ctx, b.Workdir, nil, "config", "--global", kv[0], kv[1]); err != nil {
 			return fmt.Errorf("configurando o git (%s): %w", kv[0], err)

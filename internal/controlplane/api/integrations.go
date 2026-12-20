@@ -49,6 +49,7 @@ func (in *Integrations) connectors() []connector {
 
 // Register adiciona as rotas.
 func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
+	s.integrations = in
 	mux.Handle("GET /api/v1/secrets", s.User(in.listSecrets))
 	mux.Handle("PUT /api/v1/secrets/{name}", s.User(in.putSecret(s)))
 	mux.Handle("DELETE /api/v1/secrets/{name}", s.User(in.deleteSecret(s)))
@@ -185,30 +186,33 @@ func (in *Integrations) connectorFor(ctx context.Context, userID, repoURL string
 	return connector{}, cp.GitCredential{}, false, nil
 }
 
-// writeNotConnected diz qual conta falta conectar para o repositório.
-func (in *Integrations) writeNotConnected(w http.ResponseWriter, repoURL string) {
+// notConnected diz qual conta falta conectar para o repositório.
+func (in *Integrations) notConnected(repoURL string) *mrError {
 	for _, c := range in.connectors() {
 		if scm.SameHost(repoURL, c.defaultURL) {
-			writeError(w, http.StatusPreconditionFailed, string(c.id)+"_not_connected", "conecte sua conta do "+c.name+" em Configurações")
-			return
+			return &mrError{http.StatusPreconditionFailed, string(c.id) + "_not_connected", "conecte sua conta do " + c.name + " em Configurações"}
 		}
 	}
 	host := repoURL
 	if u, err := url.Parse(repoURL); err == nil {
 		host = u.Host
 	}
-	writeError(w, http.StatusPreconditionFailed, "scm_not_connected",
-		"nenhuma conta conectada é de "+host+"; conecte o GitLab ou o GitHub desse endereço em Configurações")
+	return &mrError{http.StatusPreconditionFailed, "scm_not_connected",
+		"nenhuma conta conectada é de " + host + "; conecte o GitLab ou o GitHub desse endereço em Configurações"}
 }
+
+// mrError é uma recusa ao abrir o MR ou PR, com o status e o código da API.
+type mrError struct {
+	status        int
+	code, message string
+}
+
+func (e *mrError) Error() string { return e.message }
 
 func (in *Integrations) createMR(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req scm.MergeRequest
 		if !DecodeJSON(w, r, &req) {
-			return
-		}
-		if req.SourceBranch == "" || req.TargetBranch == "" || strings.TrimSpace(req.Title) == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "informe branch de origem, branch de destino e título")
 			return
 		}
 		user := UserFrom(r)
@@ -217,30 +221,42 @@ func (in *Integrations) createMR(s *Server) http.HandlerFunc {
 			writeDomainError(w, err)
 			return
 		}
-		if sb.RepoURL == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "a sandbox não tem repositório")
+		mr, err := in.openMR(r.Context(), s, user, sb, req)
+		var refused *mrError
+		if errors.As(err, &refused) {
+			writeError(w, refused.status, refused.code, refused.message)
 			return
 		}
-		c, cred, ok, err := in.connectorFor(r.Context(), user.ID, sb.RepoURL)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
-			return
-		}
-		if !ok {
-			in.writeNotConnected(w, sb.RepoURL)
-			return
-		}
-		project, err := scm.ProjectPath(sb.RepoURL, cred.BaseURL)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
-			return
-		}
-		mr, err := c.client.CreateMergeRequest(r.Context(), cred.BaseURL, cred.Token, project, req)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, string(c.id)+"_error", err.Error())
-			return
-		}
-		s.svc.Audit(r.Context(), user, c.createAudit, sb.ID, mr.WebURL)
 		writeJSON(w, http.StatusCreated, mr)
 	}
+}
+
+// openMR abre o MR ou PR no repositório da sandbox; todo erro é um *mrError.
+func (in *Integrations) openMR(ctx context.Context, s *Server, user cp.User, sb cp.Sandbox, req scm.MergeRequest) (scm.CreatedMR, error) {
+	invalid := func(message string) (scm.CreatedMR, error) {
+		return scm.CreatedMR{}, &mrError{http.StatusBadRequest, "invalid_request", message}
+	}
+	if req.SourceBranch == "" || req.TargetBranch == "" || strings.TrimSpace(req.Title) == "" {
+		return invalid("informe branch de origem, branch de destino e título")
+	}
+	if sb.RepoURL == "" {
+		return invalid("a sandbox não tem repositório")
+	}
+	c, cred, ok, err := in.connectorFor(ctx, user.ID, sb.RepoURL)
+	if err != nil {
+		return scm.CreatedMR{}, &mrError{http.StatusBadGateway, "secrets_unavailable", err.Error()}
+	}
+	if !ok {
+		return scm.CreatedMR{}, in.notConnected(sb.RepoURL)
+	}
+	project, err := scm.ProjectPath(sb.RepoURL, cred.BaseURL)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	mr, err := c.client.CreateMergeRequest(ctx, cred.BaseURL, cred.Token, project, req)
+	if err != nil {
+		return scm.CreatedMR{}, &mrError{http.StatusBadGateway, string(c.id) + "_error", err.Error()}
+	}
+	s.svc.Audit(ctx, user, c.createAudit, sb.ID, mr.WebURL)
+	return mr, nil
 }
