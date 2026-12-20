@@ -18,7 +18,11 @@ type Identity struct {
 	Subject string
 	Email   string
 	Name    string
-	Role    cp.Role
+	// Role vazio deixa o papel por conta da plataforma.
+	Role cp.Role
+	// EmailVerified e HostedDomain (Google) servem para decidir quem pode entrar.
+	EmailVerified bool
+	HostedDomain  string
 }
 
 // Authenticator conduz o fluxo de login.

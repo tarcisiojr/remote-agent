@@ -9,6 +9,7 @@
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
 //	CP_HOOK_BASE_URL,
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
+//	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE,
@@ -116,6 +117,13 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	logins := cp.NewLogins(svc, store, userSecrets)
+	if authn == nil {
+		logins.LocalRequired = true
+		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
+			return fmt.Errorf("criando a conta do administrador: %w", err)
+		}
+	}
 	gl, gh := gitlab.New(), github.New()
 	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
 	srv := api.New(api.Config{
@@ -129,6 +137,7 @@ func run(log *slog.Logger) error {
 			GitHub: gh, DefaultGitHub: env("CP_GITHUB_URL", github.PublicURL),
 		},
 		api.Themes{},
+		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
@@ -215,7 +224,8 @@ func secretsKV(ctx context.Context, log *slog.Logger) secrets.KV {
 	return secrets.NewMemory()
 }
 
-// authenticator escolhe o login: "oidc" (SSO) ou "dev" (usuário fixo, só local).
+// authenticator escolhe o login da instalação: "oidc" (SSO), "local" (contas da
+// própria plataforma; devolve nil) ou "dev" (usuário fixo, só local).
 // O modo precisa ser explícito: esquecer a variável nunca abre a plataforma.
 func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (auth.Authenticator, error) {
 	const callback = "/api/auth/callback"
@@ -223,6 +233,8 @@ func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (aut
 	case "dev":
 		log.Warn("CP_AUTH_MODE=dev: qualquer pessoa entra como administrador; use apenas localmente")
 		return auth.NewDev(callback), nil
+	case "local":
+		return nil, nil
 	case "oidc":
 		return waitOIDC(ctx, log, auth.OIDCConfig{
 			IssuerURL:    must("CP_OIDC_ISSUER_URL"),
@@ -233,7 +245,7 @@ func authenticator(ctx context.Context, log *slog.Logger, publicURL string) (aut
 			AdminRole:    env("CP_OIDC_ADMIN_ROLE", "admin"),
 		})
 	default:
-		return nil, fmt.Errorf("CP_AUTH_MODE precisa ser \"oidc\" ou \"dev\", veio %q", mode)
+		return nil, fmt.Errorf("CP_AUTH_MODE precisa ser \"oidc\", \"local\" ou \"dev\", veio %q", mode)
 	}
 }
 

@@ -276,3 +276,44 @@ describe("integrações, segredos e automação", () => {
     }
   })
 })
+
+it("chama as rotas de acesso e de login", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, {}))
+  const api = createHttpApi(fetcher)
+  const provider = {
+    name: "G",
+    kind: "google" as const,
+    issuerUrl: "",
+    clientId: "c",
+    allowed: [],
+    adminRole: "",
+    enabled: true,
+  }
+  await api.getLoginOptions()
+  await api.loginWithPassword("ana@x.com", "s")
+  await api.changePassword("a", "b")
+  await api.getAccess()
+  await api.setLocalLogin(true)
+  await api.saveLoginProvider(null, provider)
+  await api.saveLoginProvider("idp-1", provider)
+  await api.deleteLoginProvider("idp-1")
+  await api.createPerson({ name: "Ana", email: "ana@x.com", role: "dev" })
+  await api.setPersonAccess("u1", { role: "dev", disabled: true })
+  await api.resetPersonPassword("u1")
+  await api.setTriggerListen("trg-1", "all", "")
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
+    "GET /api/auth/options",
+    "POST /api/auth/password",
+    "PUT /api/v1/me/password",
+    "GET /api/v1/access",
+    "PUT /api/v1/access/local",
+    "POST /api/v1/access/providers",
+    "PUT /api/v1/access/providers/idp-1",
+    "DELETE /api/v1/access/providers/idp-1",
+    "POST /api/v1/access/people",
+    "PUT /api/v1/access/people/u1",
+    "POST /api/v1/access/people/u1/password",
+    "PUT /api/v1/triggers/trg-1/listen",
+  ])
+  expect(fetcher.mock.calls[2][1].body).toBe('{"current":"a","new":"b"}')
+})

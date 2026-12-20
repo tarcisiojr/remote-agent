@@ -1,0 +1,276 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { BanIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
+import { toast } from "sonner"
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
+import { useMe } from "@/features/auth/auth-gate"
+import { api, type Access, type Person, type Role } from "@/lib/api"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { CopyRow } from "./copy-row"
+import { SettingsGroupBlock } from "./settings-section"
+
+const ROLES: { value: Role; label: string }[] = [
+  { value: "dev", label: "Desenvolvedor" },
+  { value: "admin", label: "Administrador" },
+]
+
+interface IssuedPassword {
+  email: string
+  password: string
+}
+
+/** Pessoas com conta: papel, bloqueio e, nas contas da plataforma, a senha. */
+export function PeopleBlock({ access }: { access: Access }) {
+  const [adding, setAdding] = useState(false)
+  const [issued, setIssued] = useState<IssuedPassword | null>(null)
+  return (
+    <SettingsGroupBlock
+      title="Pessoas"
+      action={
+        access.local &&
+        !adding && (
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
+            Nova conta
+          </Button>
+        )
+      }
+    >
+      {adding && (
+        <NewPersonForm
+          onCancel={() => setAdding(false)}
+          onCreated={(created) => {
+            setAdding(false)
+            setIssued(created)
+          }}
+        />
+      )}
+      {issued && (
+        <Alert className="max-w-xl">
+          <KeyRoundIcon />
+          <AlertTitle>Senha inicial de {issued.email}</AlertTitle>
+          <AlertDescription className="flex flex-col gap-3">
+            <p>Envie por um canal seguro. Ela só aparece agora, e a pessoa escolhe outra ao entrar.</p>
+            <CopyRow label="Senha" value={issued.password} />
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start pointer-coarse:h-11"
+              onClick={() => setIssued(null)}
+            >
+              Já copiei
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      <ul className="flex flex-col divide-y divide-border border-y border-border">
+        {access.people.map((p) => (
+          <PersonRow key={p.id} person={p} origin={originLabel(p, access)} onPassword={setIssued} />
+        ))}
+      </ul>
+    </SettingsGroupBlock>
+  )
+}
+
+/** De onde vem a conta, em palavras. */
+function originLabel(person: Person, access: Access): string {
+  if (person.origin === "local") {
+    return access.local ? "senha" : "senha (login desligado)"
+  }
+  if (person.origin === "sso") {
+    return "SSO"
+  }
+  return access.providers.find((p) => p.id === person.origin)?.name ?? "provedor removido"
+}
+
+function RoleSelect({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  id?: string
+  label?: string
+  value: Role
+  disabled?: boolean
+  onChange: (role: Role) => void
+}) {
+  return (
+    <Select items={ROLES} value={value} disabled={disabled} onValueChange={(v) => v && onChange(v as Role)}>
+      <SelectTrigger id={id} size="sm" aria-label={label} className="w-40 pointer-coarse:h-11">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {ROLES.map((r) => (
+            <SelectItem key={r.value} value={r.value}>
+              {r.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
+function PersonRow({
+  person,
+  origin,
+  onPassword,
+}: {
+  person: Person
+  origin: string
+  onPassword: (issued: IssuedPassword) => void
+}) {
+  const isMe = useMe().id === person.id
+  const queryClient = useQueryClient()
+  const change = useMutation({
+    mutationFn: (to: Partial<Pick<Person, "role" | "disabled">>) =>
+      api.setPersonAccess(person.id, { role: person.role, disabled: person.disabled, ...to }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["access"] }),
+    onError: (err) => toast.error("Não foi possível mudar o acesso", { description: err.message }),
+  })
+  const reset = useMutation({
+    mutationFn: () => api.resetPersonPassword(person.id),
+    onSuccess: ({ password }) => onPassword({ email: person.email, password }),
+    onError: (err) => toast.error("Não foi possível gerar a senha", { description: err.message }),
+  })
+  const busy = change.isPending || reset.isPending
+  return (
+    <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="truncate font-medium">{person.name || person.email}</span>
+          {isMe && <span className="shrink-0 text-xs text-muted-foreground">você</span>}
+          {person.disabled && <Badge variant="destructive">bloqueada</Badge>}
+        </span>
+        <span className="truncate text-xs text-muted-foreground">
+          {person.email} · {origin}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <span title={person.roleFixed ? "O papel vem do provedor de login" : undefined}>
+          <RoleSelect
+            label={`Papel de ${person.name}`}
+            value={person.role}
+            disabled={isMe || person.roleFixed || busy}
+            onChange={(role) => change.mutate({ role })}
+          />
+        </span>
+        {!isMe && person.origin === "local" && !person.disabled && (
+          <ConfirmDeleteButton
+            label={`Gerar nova senha para ${person.name}`}
+            title={`Gerar nova senha para ${person.name}?`}
+            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. A nova aparece uma vez, para você enviar."
+            confirmLabel="Gerar senha"
+            icon={<KeyRoundIcon />}
+            className=""
+            disabled={busy}
+            onConfirm={() => reset.mutate()}
+          />
+        )}
+        {!isMe && !person.disabled && (
+          <ConfirmDeleteButton
+            label={`Bloquear ${person.name}`}
+            title={`Bloquear ${person.name}?`}
+            description="A pessoa sai na hora e não entra mais. Os gatilhos dela param de acionar agentes; as sandboxes ficam guardadas."
+            confirmLabel="Bloquear"
+            icon={<BanIcon />}
+            className=""
+            disabled={busy}
+            onConfirm={() => change.mutate({ disabled: true })}
+          />
+        )}
+        {person.disabled && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            disabled={busy}
+            onClick={() => change.mutate({ disabled: false })}
+          >
+            Liberar
+          </Button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function NewPersonForm({
+  onCancel,
+  onCreated,
+}: {
+  onCancel: () => void
+  onCreated: (created: IssuedPassword) => void
+}) {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [role, setRole] = useState<Role>("dev")
+  const create = useMutation({
+    mutationFn: () => api.createPerson({ name: name.trim(), email: email.trim(), role }),
+    onSuccess: async ({ person, password }) => {
+      onCreated({ email: person.email, password })
+      await queryClient.invalidateQueries({ queryKey: ["access"] })
+    },
+    onError: (err) => toast.error("Não foi possível criar a conta", { description: err.message }),
+  })
+  const ready = name.trim() && email.includes("@")
+  return (
+    <form
+      className="max-w-md pb-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (ready) create.mutate()
+      }}
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="person-name">Nome</FieldLabel>
+          <Input
+            id="person-name"
+            autoFocus
+            autoComplete="off"
+            className="pointer-coarse:h-11"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="person-email">E-mail</FieldLabel>
+          <Input
+            id="person-email"
+            type="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            className="pointer-coarse:h-11"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="person-role">Papel</FieldLabel>
+          <RoleSelect id="person-role" value={role} onChange={setRole} />
+        </Field>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || create.isPending}>
+            {create.isPending && <Spinner data-icon="inline-start" />}
+            Criar conta
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={onCancel}>
+            Cancelar
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
+  )
+}

@@ -138,7 +138,7 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 	if err != nil && !newTask {
 		return err
 	}
-	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	owner, err := a.owner(ctx, t)
 	if err != nil {
 		return err
 	}

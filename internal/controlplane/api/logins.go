@@ -1,0 +1,311 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth"
+)
+
+// LoginRoutes são as formas de entrar configuradas pelo administrador: contas
+// próprias, Google e outros provedores OpenID Connect.
+type LoginRoutes struct {
+	Logins *cp.Logins
+	// Secret lê do cofre o segredo do client de um provedor.
+	Secret func(ctx context.Context, providerID string) (string, error)
+	// Discovery troca o endereço de descoberta do provedor nos testes.
+	Discovery string
+
+	server *Server
+}
+
+// Register adiciona as rotas e passa a atender os provedores no login.
+func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
+	l.server, s.logins = s, l
+	mux.HandleFunc("GET /api/auth/options", l.handleOptions)
+	mux.HandleFunc("POST /api/auth/password", l.handlePassword)
+	mux.Handle("PUT /api/v1/me/password", s.User(l.handleChangePassword))
+
+	admin := func(h http.HandlerFunc) http.Handler { return s.User(s.Admin(h)) }
+	mux.Handle("GET /api/v1/access", admin(l.handleAccess))
+	mux.Handle("PUT /api/v1/access/local", admin(l.handleLocal))
+	mux.Handle("POST /api/v1/access/providers", admin(l.handleSaveProvider(http.StatusCreated)))
+	mux.Handle("PUT /api/v1/access/providers/{id}", admin(l.handleSaveProvider(http.StatusOK)))
+	mux.Handle("DELETE /api/v1/access/providers/{id}", admin(l.handleDeleteProvider))
+	mux.Handle("POST /api/v1/access/people", admin(l.handleCreatePerson))
+	mux.Handle("PUT /api/v1/access/people/{id}", admin(l.handleSetAccess))
+	mux.Handle("POST /api/v1/access/people/{id}/password", admin(l.handleResetPassword))
+}
+
+func (l *LoginRoutes) callbackURL() string {
+	return strings.TrimRight(l.server.cfg.PublicURL, "/") + "/api/auth/callback"
+}
+
+// authenticator prepara o login por um provedor cadastrado e ligado.
+func (l *LoginRoutes) authenticator(ctx context.Context, id string) (auth.Authenticator, error) {
+	p, err := l.Logins.Provider(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !p.Enabled {
+		return nil, cp.ErrNotFound
+	}
+	secret, err := l.Secret(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return l.connect(ctx, p, secret)
+}
+
+func (l *LoginRoutes) connect(ctx context.Context, p cp.LoginProvider, secret string) (*auth.Registered, error) {
+	// A conexão com o provedor usa ctx: o limite vale só para a descoberta.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return auth.NewRegistered(ctx, p, secret, l.callbackURL(), l.Discovery)
+}
+
+type loginOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+// handleOptions diz à tela de login o que oferecer.
+func (l *LoginRoutes) handleOptions(w http.ResponseWriter, r *http.Request) {
+	local, err := l.Logins.LocalEnabled(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	list, err := l.Logins.Providers(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	options := []loginOption{}
+	for _, p := range list {
+		if p.Enabled {
+			options = append(options, loginOption{ID: p.ID, Name: p.Name, Kind: p.Kind})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"local": local, "sso": l.server.auth != nil, "providers": options})
+}
+
+func writeLoginError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, cp.ErrWrongPassword):
+		writeError(w, http.StatusUnauthorized, "wrong_password", err.Error())
+	case errors.Is(err, cp.ErrTooManyAttempts):
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", err.Error())
+	case errors.Is(err, cp.ErrMustChangePassword):
+		writeError(w, http.StatusForbidden, "password_change_required", err.Error())
+	default:
+		writeDomainError(w, err)
+	}
+}
+
+func (l *LoginRoutes) handlePassword(w http.ResponseWriter, r *http.Request) {
+	// Sem o cabeçalho, outro site poderia entrar com a conta dele neste navegador.
+	if r.Header.Get(csrfHeader) == "" {
+		writeError(w, http.StatusForbidden, "csrf", "requisição sem o cabeçalho "+csrfHeader)
+		return
+	}
+	var req struct {
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		NewPassword string `json:"newPassword"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	user, err := l.Logins.CheckPassword(r.Context(), req.Email, req.Password, req.NewPassword)
+	if err == nil {
+		err = l.server.startSession(w, r, user)
+	}
+	if err != nil {
+		writeLoginError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (l *LoginRoutes) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	user := UserFrom(r)
+	err := l.Logins.ChangePassword(r.Context(), user, req.Current, req.New)
+	if err == nil {
+		// A troca encerra as sessões; esta, de quem trocou, continua.
+		err = l.server.startSession(w, r, user)
+	}
+	if err != nil {
+		writeLoginError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type personView struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	Role      cp.Role   `json:"role"`
+	Origin    string    `json:"origin"` // "local", "sso" ou o ID do provedor
+	RoleFixed bool      `json:"roleFixed"`
+	Disabled  bool      `json:"disabled"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func toPersonView(u cp.User) personView {
+	origin := "sso"
+	if u.IsLocal() {
+		origin = "local"
+	} else if id, _, ok := strings.Cut(u.Subject, "|"); ok && strings.HasPrefix(id, cp.LoginProviderPrefix) {
+		origin = id
+	}
+	return personView{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, Origin: origin, RoleFixed: u.ExternalRole, Disabled: u.Disabled, CreatedAt: u.CreatedAt}
+}
+
+func (l *LoginRoutes) handleAccess(w http.ResponseWriter, r *http.Request) {
+	local, err1 := l.Logins.LocalEnabled(r.Context())
+	providers, err2 := l.Logins.Providers(r.Context())
+	users, err3 := l.Logins.People(r.Context())
+	if err := errors.Join(err1, err2, err3); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	people := []personView{}
+	for _, u := range users {
+		people = append(people, toPersonView(u))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"local": local, "localRequired": l.Logins.LocalRequired, "sso": l.server.auth != nil,
+		"callbackUrl": l.callbackURL(), "providers": providers, "people": people,
+	})
+}
+
+func (l *LoginRoutes) handleLocal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := l.Logins.SetLocalEnabled(r.Context(), UserFrom(r), req.Enabled); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSaveProvider cria (sem id no caminho) ou edita um provedor, depois de
+// confirmar, se estiver ligado, que ele responde.
+func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			cp.LoginProvider
+			ClientSecret string `json:"clientSecret"`
+		}
+		if !DecodeJSON(w, r, &req) {
+			return
+		}
+		secret := strings.TrimSpace(req.ClientSecret)
+		p, err := cp.NormalizeProvider(req.LoginProvider)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		p.ID = r.PathValue("id")
+		if p.ID != "" {
+			old, err := l.Logins.Provider(r.Context(), p.ID)
+			if err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			// O segredo guardado não pode ser enviado a outro endereço.
+			if old.IssuerURL != p.IssuerURL && secret == "" {
+				writeError(w, http.StatusBadRequest, "invalid_request", "ao mudar o endereço do provedor, informe o segredo de novo")
+				return
+			}
+		}
+		// Desligar precisa funcionar também com o provedor fora do ar.
+		if p.Enabled {
+			if _, err := l.connect(r.Context(), p, secret); err != nil {
+				l.server.log.Warn("provedor de login não respondeu", "endereco", p.IssuerURL, "erro", err)
+				writeError(w, http.StatusBadRequest, "provider_unreachable", "não foi possível ler a configuração do provedor; confira o endereço")
+				return
+			}
+		}
+		p, err = l.Logins.SaveProvider(r.Context(), UserFrom(r), p, secret)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, status, p)
+	}
+}
+
+func (l *LoginRoutes) handleDeleteProvider(w http.ResponseWriter, r *http.Request) {
+	if err := l.Logins.DeleteProvider(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string  `json:"email"`
+		Name  string  `json:"name"`
+		Role  cp.Role `json:"role"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	u, password, err := l.Logins.CreatePerson(r.Context(), UserFrom(r), req.Email, req.Name, req.Role)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"person": toPersonView(u), "password": password})
+}
+
+func (l *LoginRoutes) handleSetAccess(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Role     cp.Role `json:"role"`
+		Disabled bool    `json:"disabled"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := l.Logins.SetAccess(r.Context(), UserFrom(r), r.PathValue("id"), req.Role, req.Disabled); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (l *LoginRoutes) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	password, err := l.Logins.ResetPassword(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"password": password})
+}
+
+// loginFailed volta à interface com o motivo: quem está entrando vê a tela de
+// login, não uma resposta da API.
+func (s *Server) loginFailed(w http.ResponseWriter, r *http.Request, code string) {
+	http.Redirect(w, r, strings.TrimRight(s.cfg.PublicURL, "/")+"/?"+url.Values{"login_error": {code}}.Encode(), http.StatusFound)
+}

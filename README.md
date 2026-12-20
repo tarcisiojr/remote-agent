@@ -6,7 +6,7 @@ Plataforma para operar agentes de código (começando pelo Claude Code CLI) em a
 
 ## O que já funciona
 
-- **Login por SSO (OIDC)**, com papéis `admin` e `dev`. Localmente, um Keycloak com usuários de teste.
+- **Login por SSO (OIDC), e-mail e senha, Google ou outro provedor**, configuráveis pelo administrador, com papéis `admin` e `dev`. Localmente, um Keycloak com usuários de teste.
 - **Sandboxes sob demanda** a partir de blueprints: criar, suspender, retomar e apagar, com workspace persistente e login do Claude Code feito uma única vez por usuário.
 - **Blueprints salvos**: o workspace de uma sandbox pronta vira ponto de partida para a equipe, sem credenciais.
 - **Várias sessões por sandbox**, com visão geral de status e preview, terminal, anexos (colar, arrastar ou botão) e atalhos de teclado. Cada sessão é o agente; não há shell para o usuário.

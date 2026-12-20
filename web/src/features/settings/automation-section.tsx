@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CopyIcon, ExternalLinkIcon, PencilIcon, PlusIcon, UnplugIcon, WebhookIcon } from "lucide-react"
+import { ExternalLinkIcon, PencilIcon, PlusIcon, UnplugIcon, WebhookIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -19,6 +19,7 @@ import { authHeader, curlExample, DATADOG_PAYLOAD, isTool, sourceName, type Tool
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { CopyRow } from "./copy-row"
 import { DEFAULT_MENTION } from "./listen"
 import { ListenEditor, ListenField } from "./listen-field"
 import { LoadError } from "./load-error"
@@ -55,17 +56,6 @@ const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "s
   running: { label: "trabalhando", variant: "default" },
   failed: { label: "falhou", variant: "destructive" },
   stopped: { label: "sandbox apagada", variant: "secondary" },
-}
-
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.success(`${what} copiado`)
-  } catch {
-    toast.error("Não foi possível copiar", {
-      description: "Selecione o texto e copie manualmente.",
-    })
-  }
 }
 
 /**
@@ -685,24 +675,6 @@ function WebhookPopover({ trigger }: { trigger: Trigger }) {
         {webhook.data && <WebhookSteps trigger={webhook.data} />}
       </PopoverContent>
     </Popover>
-  )
-}
-
-function CopyRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="w-24 shrink-0 text-xs text-muted-foreground">{label}</span>
-      <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{value}</code>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="pointer-coarse:size-11"
-        aria-label={`Copiar ${label}`}
-        onClick={() => void copy(value, label)}
-      >
-        <CopyIcon />
-      </Button>
-    </div>
   )
 }
 

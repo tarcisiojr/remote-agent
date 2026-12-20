@@ -112,20 +112,21 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = "id::text, subject, email, name, role, created_at"
+const userCols = "id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password"
 
 func scanUser(row pgx.Row) (cp.User, error) {
 	var u cp.User
 	var role string
-	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword)
 	u.Role = cp.Role(role)
 	return u, mapErr(err)
 }
 
 func (s *Store) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `
-		INSERT INTO users (subject, email, name, role) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, role = EXCLUDED.role
+		INSERT INTO users (subject, email, name, role, external_role) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '')
+		ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role,
+			role = CASE WHEN $4 = '' THEN users.role ELSE $4 END
 		RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role)))
 }
 
@@ -141,9 +142,8 @@ func (s *Store) CreateWebSession(ctx context.Context, token, userID string, expi
 
 func (s *Store) WebSessionUser(ctx context.Context, token string, now time.Time) (cp.User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `
-		SELECT u.id::text, u.subject, u.email, u.name, u.role, u.created_at
-		FROM web_sessions ws JOIN users u ON u.id = ws.user_id
-		WHERE ws.token_hash = $1 AND ws.expires_at > $2`, hashToken(token), now))
+		SELECT `+userCols+` FROM users WHERE NOT disabled AND id =
+			(SELECT user_id FROM web_sessions WHERE token_hash = $1 AND expires_at > $2)`, hashToken(token), now))
 }
 
 func (s *Store) DeleteWebSession(ctx context.Context, token string) error {

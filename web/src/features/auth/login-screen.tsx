@@ -1,0 +1,157 @@
+import { useEffect, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { CircleAlertIcon, LogInIcon } from "lucide-react"
+
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { api, ApiError, type LoginOptions } from "@/lib/api"
+import { API_BASE } from "@/lib/api/http-api"
+import { loginErrorMessage } from "./login-error"
+import { MIN_PASSWORD, PasswordInput } from "./password-input"
+import { useProductName } from "./use-product-name"
+
+/** Entrada da plataforma, com as formas de login que o administrador ligou. */
+export function LoginScreen() {
+  const productName = useProductName()
+  const options = useQuery({ queryKey: ["login-options"], queryFn: () => api.getLoginOptions() })
+  const [error] = useState(() => loginErrorMessage(window.location.search))
+  // Sem isso, recarregar a página repetiria um erro antigo.
+  useEffect(() => {
+    if (error) window.history.replaceState(null, "", window.location.pathname)
+  }, [error])
+
+  return (
+    <main className="flex min-h-svh items-center justify-center p-6">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-lg font-semibold">{productName}</h1>
+          <p className="text-sm text-muted-foreground">Seus agentes de código rodando em ambientes da empresa.</p>
+        </div>
+        {error && (
+          <Alert variant="destructive">
+            <CircleAlertIcon />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {options.isPending && <Skeleton className="h-9 w-full" />}
+        {options.isError && (
+          <div role="alert" className="flex flex-col items-start gap-3 text-sm">
+            <p className="text-destructive">{options.error.message}</p>
+            <Button variant="outline" className="pointer-coarse:h-11" onClick={() => void options.refetch()}>
+              Tentar de novo
+            </Button>
+          </div>
+        )}
+        {options.data?.local && <PasswordForm />}
+        {options.data && <ProviderLinks options={options.data} />}
+      </div>
+    </main>
+  )
+}
+
+function ProviderLinks({ options }: { options: LoginOptions }) {
+  const links = options.providers.map((p) => ({
+    label: `Entrar com ${p.name}`,
+    href: `${API_BASE}/auth/login?provider=${encodeURIComponent(p.id)}`,
+  }))
+  if (options.sso) {
+    links.unshift({ label: "Entrar com SSO", href: `${API_BASE}/auth/login` })
+  }
+  if (links.length === 0) {
+    return null
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {options.local && <p className="text-xs text-muted-foreground">Ou use uma conta que você já tem:</p>}
+      {links.map((l, i) => (
+        <Button
+          key={l.href}
+          nativeButton={false}
+          render={<a href={l.href} />}
+          variant={options.local || i > 0 ? "outline" : "default"}
+          className="pointer-coarse:h-11"
+        >
+          <LogInIcon data-icon="inline-start" />
+          <span className="truncate">{l.label}</span>
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+function PasswordForm() {
+  const queryClient = useQueryClient()
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [next, setNext] = useState("")
+  const [mustChange, setMustChange] = useState(false)
+  const login = useMutation({
+    mutationFn: () => api.loginWithPassword(email.trim(), password, mustChange ? next : undefined),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["me"] }),
+    onError: (err) => {
+      if (err instanceof ApiError && err.code === "password_change_required") setMustChange(true)
+    },
+  })
+  const changing = login.error instanceof ApiError && login.error.code === "password_change_required"
+  const error = login.error && !changing ? login.error.message : null
+  const ready = email.trim() && password && (!mustChange || next.length >= MIN_PASSWORD)
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (ready && !login.isPending) login.mutate()
+      }}
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="login-email">E-mail</FieldLabel>
+          <Input
+            id="login-email"
+            type="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            className="pointer-coarse:h-11"
+            value={email}
+            readOnly={mustChange}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        {mustChange ? (
+          <Field>
+            <FieldLabel htmlFor="login-new-password">Nova senha</FieldLabel>
+            <PasswordInput
+              id="login-new-password"
+              autoComplete="new-password"
+              autoFocus
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+            />
+            <FieldDescription>
+              É o seu primeiro acesso com esta senha. Escolha outra, com pelo menos {MIN_PASSWORD} caracteres.
+            </FieldDescription>
+          </Field>
+        ) : (
+          <Field>
+            <FieldLabel htmlFor="login-password">Senha</FieldLabel>
+            <PasswordInput
+              id="login-password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+        )}
+        {error && <FieldError className="first-letter:uppercase">{error}</FieldError>}
+        <Button type="submit" className="pointer-coarse:h-11" disabled={!ready || login.isPending}>
+          {login.isPending && <Spinner data-icon="inline-start" />}
+          {mustChange ? "Salvar e entrar" : "Entrar"}
+        </Button>
+      </FieldGroup>
+    </form>
+  )
+}

@@ -1,0 +1,9 @@
+import { expect, it } from "vitest"
+
+import { loginErrorMessage } from "./login-error"
+
+it("explica por que o login não terminou", () => {
+  expect(loginErrorMessage("")).toBeNull()
+  expect(loginErrorMessage("?login_error=not_allowed")).toContain("não tem acesso")
+  expect(loginErrorMessage("?login_error=<script>")).toBe(loginErrorMessage("?login_error=failed"))
+})

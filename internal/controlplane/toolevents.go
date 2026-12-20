@@ -97,7 +97,7 @@ func (a *Automation) StartEventTask(ctx context.Context, t Trigger, ev toolhook.
 	if lastHour >= maxEventsPerHour {
 		return Task{}, ErrTooManyEvents
 	}
-	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	owner, err := a.owner(ctx, t)
 	if err != nil {
 		return Task{}, err
 	}

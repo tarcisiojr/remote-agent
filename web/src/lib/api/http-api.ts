@@ -68,6 +68,21 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
   return {
     me: () => request("/v1/me", undefined, fetcher),
     logout: () => mutate("/auth/logout", "POST", undefined, fetcher),
+    getLoginOptions: () => request("/auth/options", undefined, fetcher),
+    loginWithPassword: (email, password, newPassword) =>
+      mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
+    changePassword: (current, next) => mutate("/v1/me/password", "PUT", { current, new: next }, fetcher),
+    getAccess: () => request("/v1/access", undefined, fetcher),
+    setLocalLogin: (enabled) => mutate("/v1/access/local", "PUT", { enabled }, fetcher),
+    saveLoginProvider: (id, req) =>
+      id
+        ? mutate(`/v1/access/providers/${encodeURIComponent(id)}`, "PUT", req, fetcher)
+        : mutate("/v1/access/providers", "POST", req, fetcher),
+    deleteLoginProvider: (id) => mutate(`/v1/access/providers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    createPerson: (req) => mutate("/v1/access/people", "POST", req, fetcher),
+    setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
+    resetPersonPassword: (id) =>
+      mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
     async listBlueprints() {
       return (await request<{ items: Blueprint[] }>("/v1/blueprints", undefined, fetcher)).items
     },

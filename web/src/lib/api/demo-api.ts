@@ -1,5 +1,6 @@
 import {
   ApiError,
+  type Access,
   type Blueprint,
   type BlueprintProposal,
   type BlueprintVersion,
@@ -219,6 +220,32 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
     return note
   }
+  const access: Access = {
+    local: true,
+    localRequired: false,
+    sso: true,
+    callbackUrl: "https://agentes.exemplo.com/api/auth/callback",
+    providers: [],
+    people: [
+      {
+        id: "demo",
+        name: "Dev Demonstração",
+        email: "demo@localhost",
+        role: "admin",
+        origin: "sso",
+        roleFixed: true,
+        disabled: false,
+        createdAt: new Date(t0 - 864_000_000).toISOString(),
+      },
+    ],
+  }
+  const findPerson = (id: string) => {
+    const person = access.people.find((p) => p.id === id)
+    if (!person) {
+      throw new ApiError(404, "not_found", "Pessoa não encontrada.")
+    }
+    return person
+  }
   const tasks: Task[] = [
     {
       id: "tsk-demo1",
@@ -254,10 +281,44 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   return {
     async me() {
-      return { id: "demo", email: "demo@localhost", name: "Dev Demonstração", role: "admin" }
+      return { id: "demo", email: "demo@localhost", name: "Dev Demonstração", role: "admin", local: true }
     },
     async logout() {
       return { logoutUrl: "" }
+    },
+    async getLoginOptions() {
+      return { local: access.local, sso: access.sso, providers: access.providers.filter((p) => p.enabled) }
+    },
+    async loginWithPassword() {},
+    async changePassword() {},
+    async getAccess() {
+      return structuredClone(access)
+    },
+    async setLocalLogin(enabled) {
+      access.local = enabled
+    },
+    async saveLoginProvider(id, req) {
+      counter += 1
+      const saved = { ...req, id: id ?? `idp-demo${counter}`, clientSecret: undefined }
+      access.providers = id ? access.providers.map((p) => (p.id === id ? saved : p)) : [...access.providers, saved]
+      return saved
+    },
+    async deleteLoginProvider(id) {
+      access.providers = access.providers.filter((p) => p.id !== id)
+    },
+    async createPerson(req) {
+      counter += 1
+      const createdAt = new Date(now()).toISOString()
+      const person = { ...req, id: `usr-demo${counter}`, origin: "local", roleFixed: false, disabled: false, createdAt }
+      access.people.push(person)
+      return { person, password: "senha-de-demonstracao" }
+    },
+    async setPersonAccess(id, change) {
+      Object.assign(findPerson(id), change)
+    },
+    async resetPersonPassword(id) {
+      findPerson(id)
+      return { password: "senha-de-demonstracao" }
     },
     async listBlueprints() {
       return [...blueprints]

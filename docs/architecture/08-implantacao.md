@@ -45,7 +45,7 @@ flowchart TB
 | Secrets | OpenBao (fork aberto do Vault) |
 | Registry | Harbor (com scan e verificação de assinatura) |
 | Objetos | MinIO |
-| Identidade | Keycloak ou o IdP corporativo existente (OIDC) |
+| Identidade | Keycloak ou o IdP corporativo existente (OIDC), ou só contas da plataforma (`auth.mode=local`, com `auth.adminEmail` e `ADMIN_PASSWORD` no Secret, de 12 caracteres ou mais). O administrador soma outros provedores pela interface |
 | Entrega | GitOps com Argo CD + Helm charts |
 | Observabilidade | OpenTelemetry, Prometheus, Loki, Grafana; exportação de auditoria para o SIEM |
 | Admissão | Política que só aceita imagens assinadas (Kyverno ou similar) |

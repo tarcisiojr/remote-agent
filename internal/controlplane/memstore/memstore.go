@@ -31,7 +31,10 @@ type Store struct {
 	tasks      map[string]cp.Task
 	themes     []cp.Theme
 	memories   map[string]cp.Memory
-	memoryOn   map[string]bool // por usuário
+	memoryOn   map[string]bool   // por usuário
+	passwords  map[string]string // hash da senha, por conta própria
+	logins     []cp.LoginProvider
+	localLogin bool
 	nextUser   int
 }
 
@@ -47,6 +50,7 @@ func New() *Store {
 		tasks:      map[string]cp.Task{},
 		memories:   map[string]cp.Memory{},
 		memoryOn:   map[string]bool{},
+		passwords:  map[string]string{},
 	}
 }
 
@@ -55,18 +59,29 @@ var _ cp.Store = (*Store)(nil)
 func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	u.ExternalRole = u.Role != ""
 	for id, existing := range s.users {
 		if existing.Subject == u.Subject {
-			existing.Email, existing.Name, existing.Role = u.Email, u.Name, u.Role
+			existing.Email, existing.Name, existing.ExternalRole = u.Email, u.Name, u.ExternalRole
+			if u.ExternalRole {
+				existing.Role = u.Role
+			}
 			s.users[id] = existing
 			return existing, nil
 		}
 	}
+	if !u.ExternalRole {
+		u.Role = cp.RoleDev
+	}
+	return s.addUser(u), nil
+}
+
+func (s *Store) addUser(u cp.User) cp.User {
 	s.nextUser++
 	u.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", s.nextUser)
 	u.CreatedAt = time.Now().UTC()
 	s.users[u.ID] = u
-	return u, nil
+	return u
 }
 
 func (s *Store) GetUser(_ context.Context, id string) (cp.User, error) {
@@ -94,7 +109,7 @@ func (s *Store) WebSessionUser(_ context.Context, token string, now time.Time) (
 		return cp.User{}, cp.ErrNotFound
 	}
 	u, ok := s.users[ws.userID]
-	if !ok {
+	if !ok || u.Disabled {
 		return cp.User{}, cp.ErrNotFound
 	}
 	return u, nil

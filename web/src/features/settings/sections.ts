@@ -1,4 +1,4 @@
-export type SettingsSectionId = "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "memory" | "theme" | "audit"
+export type SettingsSectionId = "password" | "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "memory" | "access" | "theme" | "audit"
 
 export interface SettingsGroup {
   label: string
@@ -13,6 +13,7 @@ const PERSONAL: SettingsGroup = {
     { id: "secrets", label: "Variáveis de ambiente" },
   ],
 }
+const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
 const AGENTS: SettingsGroup = {
   label: "Agentes",
   items: [
@@ -24,14 +25,16 @@ const AGENTS: SettingsGroup = {
 const COMPANY: SettingsGroup = {
   label: "Empresa",
   items: [
+    { id: "access", label: "Acesso" },
     { id: "theme", label: "Tema" },
     { id: "audit", label: "Auditoria" },
   ],
 }
 
-/** Seções visíveis, agrupadas por quem é afetado pela mudança. */
-export function settingsGroups(isAdmin: boolean): SettingsGroup[] {
-  return isAdmin ? [PERSONAL, AGENTS, COMPANY] : [PERSONAL, AGENTS]
+/** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
+export function settingsGroups(isAdmin: boolean, isLocal = false): SettingsGroup[] {
+  const personal = isLocal ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
+  return isAdmin ? [personal, AGENTS, COMPANY] : [personal, AGENTS]
 }
 
 /** Devolve a seção pedida, ou a primeira se o usuário não tiver acesso a ela. */

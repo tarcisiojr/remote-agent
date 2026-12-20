@@ -58,6 +58,41 @@ func (f *Faulty) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
 	return query(f, "UpsertUser", func() (cp.User, error) { return f.Store.UpsertUser(ctx, u) })
 }
 
+func (f *Faulty) LocalUser(ctx context.Context, subject string) (cp.User, string, error) {
+	if f.failing("LocalUser") {
+		return cp.User{}, "", ErrInjected
+	}
+	return f.Store.LocalUser(ctx, subject)
+}
+
+func (f *Faulty) SetPassword(ctx context.Context, id, hash string, mustChange bool) error {
+	return run(f, "SetPassword", func() error { return f.Store.SetPassword(ctx, id, hash, mustChange) })
+}
+
+func (f *Faulty) SetUserAccess(ctx context.Context, id string, role cp.Role, disabled bool) error {
+	return run(f, "SetUserAccess", func() error { return f.Store.SetUserAccess(ctx, id, role, disabled) })
+}
+
+func (f *Faulty) LocalLogin(ctx context.Context) (bool, error) {
+	return query(f, "LocalLogin", func() (bool, error) { return f.Store.LocalLogin(ctx) })
+}
+
+func (f *Faulty) SetLocalLogin(ctx context.Context, on bool) error {
+	return run(f, "SetLocalLogin", func() error { return f.Store.SetLocalLogin(ctx, on) })
+}
+
+func (f *Faulty) PutLoginProvider(ctx context.Context, p cp.LoginProvider) error {
+	return run(f, "PutLoginProvider", func() error { return f.Store.PutLoginProvider(ctx, p) })
+}
+
+func (f *Faulty) ListLoginProviders(ctx context.Context) ([]cp.LoginProvider, error) {
+	return query(f, "ListLoginProviders", func() ([]cp.LoginProvider, error) { return f.Store.ListLoginProviders(ctx) })
+}
+
+func (f *Faulty) DeleteLoginProvider(ctx context.Context, id string) error {
+	return run(f, "DeleteLoginProvider", func() error { return f.Store.DeleteLoginProvider(ctx, id) })
+}
+
 func (f *Faulty) GetUser(ctx context.Context, id string) (cp.User, error) {
 	return query(f, "GetUser", func() (cp.User, error) { return f.Store.GetUser(ctx, id) })
 }

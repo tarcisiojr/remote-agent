@@ -15,6 +15,7 @@ import (
 // Run executa o contrato; newStore deve devolver um Store vazio a cada chamada.
 func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("usuarios", func(t *testing.T) { testUsers(t, newStore(t)) })
+	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
@@ -24,6 +25,68 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
 	t.Run("memoria", func(t *testing.T) { testMemories(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
+}
+
+func testLogins(t *testing.T, s cp.Store) {
+	check := func(what string, ok bool) {
+		t.Helper()
+		if !ok {
+			t.Errorf("%s", what)
+		}
+	}
+	sso, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|l1", Email: "l1@x.com", Name: "Zé", Role: cp.RoleAdmin})
+	check("papel do provedor", sso.ExternalRole && sso.Role == cp.RoleAdmin)
+	// Sem papel do provedor, vale o dado na plataforma.
+	g, _ := s.UpsertUser(ctx, cp.User{Subject: "idp-1|g", Email: "g@x.com", Name: "Gil"})
+	check("novo sem papel é dev", g.Role == cp.RoleDev && !g.ExternalRole)
+	if err := s.SetUserAccess(ctx, g.ID, cp.RoleAdmin, false); err != nil {
+		t.Fatal(err)
+	}
+	g, _ = s.UpsertUser(ctx, cp.User{Subject: "idp-1|g", Email: "g@x.com", Name: "Gil"})
+	check("papel mantido no login seguinte", g.Role == cp.RoleAdmin)
+
+	local := cp.User{Subject: "local|ana@x.com", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev}
+	u, err := s.CreateLocalUser(ctx, local, "h1")
+	check("conta própria", err == nil && u.MustChangePassword && !u.ExternalRole && u.IsLocal())
+	_, err = s.CreateLocalUser(ctx, local, "h2")
+	check("conta repetida", errors.Is(err, cp.ErrConflict))
+	got, hash, err := s.LocalUser(ctx, u.Subject)
+	check("senha da conta", err == nil && got.ID == u.ID && hash == "h1")
+	_, _, err = s.LocalUser(ctx, "kc|l1")
+	check("conta do SSO não tem senha", errors.Is(err, cp.ErrNotFound))
+
+	session := func(token string) bool {
+		_, err := s.WebSessionUser(ctx, token, time.Now())
+		return err == nil
+	}
+	_ = s.CreateWebSession(ctx, "t-ana", u.ID, time.Now().Add(time.Hour))
+	_ = s.CreateWebSession(ctx, "t-ze", sso.ID, time.Now().Add(time.Hour))
+	check("troca de senha", s.SetPassword(ctx, u.ID, "h3", false) == nil)
+	got, hash, _ = s.LocalUser(ctx, u.Subject)
+	check("nova senha", hash == "h3" && !got.MustChangePassword)
+	check("a troca encerra só as sessões da pessoa", !session("t-ana") && session("t-ze"))
+	check("SSO não ganha senha", errors.Is(s.SetPassword(ctx, sso.ID, "h", false), cp.ErrNotFound))
+	check("bloquear", s.SetUserAccess(ctx, sso.ID, cp.RoleAdmin, true) == nil && !session("t-ze"))
+	_ = s.CreateWebSession(ctx, "t-ze2", sso.ID, time.Now().Add(time.Hour))
+	check("bloqueado não entra", !session("t-ze2"))
+	check("acesso de quem não existe", errors.Is(s.SetUserAccess(ctx, "nao", cp.RoleDev, false), cp.ErrNotFound))
+	people, err := s.ListUsers(ctx)
+	check("pessoas por nome", err == nil && len(people) == 3 && people[0].Name == "Ana" && people[2].Disabled)
+
+	on, err := s.LocalLogin(ctx)
+	check("login próprio começa desligado", err == nil && !on)
+	check("ligar", s.SetLocalLogin(ctx, true) == nil)
+	on, _ = s.LocalLogin(ctx)
+	check("ligado", on)
+
+	p := cp.LoginProvider{ID: "idp-1", Name: "Google", Kind: cp.LoginGoogle, IssuerURL: "https://accounts.google.com", ClientID: "c", Allowed: []string{"x.com"}, Enabled: true}
+	q := cp.LoginProvider{ID: "idp-2", Name: "Okta", Kind: cp.LoginOIDC, IssuerURL: "https://o", ClientID: "d", Allowed: []string{}, AdminRole: "adm"}
+	check("provedores", s.PutLoginProvider(ctx, p) == nil && s.PutLoginProvider(ctx, q) == nil)
+	p.Name = "Google da empresa"
+	_ = s.PutLoginProvider(ctx, p)
+	list, err := s.ListLoginProviders(ctx)
+	check("lista de provedores", err == nil && fmt.Sprint(list) == fmt.Sprint([]cp.LoginProvider{p, q}))
+	check("apagar provedor", s.DeleteLoginProvider(ctx, "idp-1") == nil && errors.Is(s.DeleteLoginProvider(ctx, "idp-1"), cp.ErrNotFound))
 }
 
 func testMemories(t *testing.T, s cp.Store) {

@@ -4,102 +4,22 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
-
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth/authtest"
 )
 
 const publicIssuer = "http://idp.publico/realms/empresa"
 
-// fakeIdP é um provedor OIDC mínimo que assina ID tokens de verdade (RS256).
-type fakeIdP struct {
-	t         *testing.T
-	key       *rsa.PrivateKey
-	signKey   *rsa.PrivateKey
-	url       string
-	claims    map[string]any
-	noIDToken bool
-	noLogout  bool
-}
-
-func newFakeIdP(t *testing.T) *fakeIdP {
-	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeIdP{t: t, key: key, signKey: key}
-	f.claims = map[string]any{
-		"iss": publicIssuer, "aud": "remote-agents", "sub": "kc-1", "nonce": "n1",
-		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
-		"email": "ana@x.com", "name": "Ana", "preferred_username": "ana",
-	}
-	ts := httptest.NewServer(f)
-	t.Cleanup(ts.Close)
-	f.url = ts.URL
-	return f
-}
-
-func (f *fakeIdP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	switch r.URL.Path {
-	case "/.well-known/openid-configuration":
-		meta := map[string]any{
-			"issuer": publicIssuer, "authorization_endpoint": publicIssuer + "/auth",
-			"token_endpoint": f.url + "/token", "jwks_uri": f.url + "/certs",
-			"id_token_signing_alg_values_supported": []string{"RS256"},
-		}
-		if !f.noLogout {
-			meta["end_session_endpoint"] = publicIssuer + "/logout"
-		}
-		_ = json.NewEncoder(w).Encode(meta)
-	case "/certs":
-		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
-			{Key: &f.key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"},
-		}})
-	case "/token":
-		if r.FormValue("code") != "bom" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
-			return
-		}
-		body := map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 60}
-		if !f.noIDToken {
-			body["id_token"] = f.sign()
-		}
-		_ = json.NewEncoder(w).Encode(body)
-	}
-}
-
-func (f *fakeIdP) sign() string {
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: f.signKey, KeyID: "k1"}}, nil)
-	if err != nil {
-		f.t.Error(err)
-		return ""
-	}
-	payload, _ := json.Marshal(f.claims)
-	obj, err := signer.Sign(payload)
-	if err != nil {
-		f.t.Error(err)
-		return ""
-	}
-	raw, _ := obj.CompactSerialize()
-	return raw
-}
-
-func (f *fakeIdP) client(t *testing.T) *OIDC {
+func oidcClient(t *testing.T, f *authtest.IdP) *OIDC {
 	t.Helper()
 	o, err := NewOIDC(context.Background(), OIDCConfig{
-		IssuerURL: publicIssuer, DiscoveryURL: f.url, ClientID: "remote-agents", ClientSecret: "s",
+		IssuerURL: publicIssuer, DiscoveryURL: f.URL, ClientID: "remote-agents", ClientSecret: "s",
 		RedirectURL: "http://app/api/auth/callback", AdminRole: "admin",
 	})
 	if err != nil {
@@ -109,8 +29,8 @@ func (f *fakeIdP) client(t *testing.T) *OIDC {
 }
 
 func TestOIDCLoginCompleto(t *testing.T) {
-	f := newFakeIdP(t)
-	o := f.client(t)
+	f := authtest.New(t, publicIssuer)
+	o := oidcClient(t, f)
 	u, err := url.Parse(o.AuthCodeURL("st", "n1"))
 	if err != nil || !strings.HasPrefix(u.String(), publicIssuer+"/auth?") {
 		t.Fatalf("o navegador deve ir para a URL pública: %v %v", u, err)
@@ -124,8 +44,8 @@ func TestOIDCLoginCompleto(t *testing.T) {
 		t.Fatalf("Exchange = %+v, %v", id, err)
 	}
 
-	f.claims["roles"] = []string{"outro", "admin"}
-	delete(f.claims, "name")
+	f.Claims["roles"] = []string{"outro", "admin"}
+	delete(f.Claims, "name")
 	id, err = o.Exchange(context.Background(), "bom", "n1")
 	if err != nil || id.Role != cp.RoleAdmin || id.Name != "ana" {
 		t.Fatalf("admin sem nome completo = %+v, %v", id, err)
@@ -145,23 +65,23 @@ func TestOIDCRecusaTokensInvalidos(t *testing.T) {
 	tests := []struct {
 		name        string
 		code, nonce string
-		mutate      func(*fakeIdP)
+		mutate      func(*authtest.IdP)
 	}{
-		{"código recusado", "ruim", "n1", func(*fakeIdP) {}},
-		{"nonce de outro login", "bom", "n2", func(*fakeIdP) {}},
-		{"nonce vazio", "bom", "", func(f *fakeIdP) { delete(f.claims, "nonce") }},
-		{"outro emissor", "bom", "n1", func(f *fakeIdP) { f.claims["iss"] = "http://falso" }},
-		{"outra aplicação", "bom", "n1", func(f *fakeIdP) { f.claims["aud"] = "outro-app" }},
-		{"expirado", "bom", "n1", func(f *fakeIdP) { f.claims["exp"] = time.Now().Add(-time.Hour).Unix() }},
-		{"assinatura de outra chave", "bom", "n1", func(f *fakeIdP) { f.signKey = other }},
-		{"sem id_token", "bom", "n1", func(f *fakeIdP) { f.noIDToken = true }},
-		{"claims fora do formato", "bom", "n1", func(f *fakeIdP) { f.claims["roles"] = 5 }},
+		{"código recusado", "ruim", "n1", func(*authtest.IdP) {}},
+		{"nonce de outro login", "bom", "n2", func(*authtest.IdP) {}},
+		{"nonce vazio", "bom", "", func(f *authtest.IdP) { delete(f.Claims, "nonce") }},
+		{"outro emissor", "bom", "n1", func(f *authtest.IdP) { f.Claims["iss"] = "http://falso" }},
+		{"outra aplicação", "bom", "n1", func(f *authtest.IdP) { f.Claims["aud"] = "outro-app" }},
+		{"expirado", "bom", "n1", func(f *authtest.IdP) { f.Claims["exp"] = time.Now().Add(-time.Hour).Unix() }},
+		{"assinatura de outra chave", "bom", "n1", func(f *authtest.IdP) { f.SignKey = other }},
+		{"sem id_token", "bom", "n1", func(f *authtest.IdP) { f.NoIDToken = true }},
+		{"claims fora do formato", "bom", "n1", func(f *authtest.IdP) { f.Claims["roles"] = 5 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newFakeIdP(t)
+			f := authtest.New(t, publicIssuer)
 			tt.mutate(f)
-			if _, err := f.client(t).Exchange(context.Background(), tt.code, tt.nonce); !errors.Is(err, ErrAuth) {
+			if _, err := oidcClient(t, f).Exchange(context.Background(), tt.code, tt.nonce); !errors.Is(err, ErrAuth) {
 				t.Fatalf("deveria recusar: %v", err)
 			}
 		})
@@ -169,12 +89,12 @@ func TestOIDCRecusaTokensInvalidos(t *testing.T) {
 }
 
 func TestOIDCDescoberta(t *testing.T) {
-	f := newFakeIdP(t)
-	f.noLogout = true
-	if got := f.client(t).LogoutURL("/"); got != "" {
+	f := authtest.New(t, publicIssuer)
+	f.NoLogout = true
+	if got := oidcClient(t, f).LogoutURL("/"); got != "" {
 		t.Fatalf("provedor sem logout: %q", got)
 	}
-	if _, err := NewOIDC(context.Background(), OIDCConfig{IssuerURL: f.url}); err == nil {
+	if _, err := NewOIDC(context.Background(), OIDCConfig{IssuerURL: f.URL}); err == nil {
 		t.Fatal("emissor diferente do anunciado deveria falhar")
 	}
 }

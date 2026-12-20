@@ -19,8 +19,12 @@ images:
   pullSecret: ""
 
 auth:
+  # "oidc" usa o SSO da empresa; "local", contas da própria plataforma, com
+  # ADMIN_PASSWORD no Secret. Nos dois, o administrador acrescenta outros
+  # provedores (ex.: Google) pela interface.
   # "dev" deixa qualquer pessoa entrar como administradora: só para testes.
   mode: oidc
+  adminEmail: "" # primeira conta, no modo local
   secureCookies: true
 oidc:
   issuerURL: ""

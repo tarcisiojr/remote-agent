@@ -10,10 +10,12 @@ import {
 } from "@/components/ui/select"
 import { useMe } from "@/features/auth/auth-gate"
 import { cn } from "@/lib/utils"
+import { AccessSection } from "./access-section"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
 import { MemorySection } from "./memory-section"
+import { PasswordSection } from "./password-section"
 import { ScmSection } from "./scm-section"
 import { SectionIcon } from "./section-icon"
 import { SecretsSection } from "./secrets-section"
@@ -28,7 +30,8 @@ interface SettingsPageProps {
 
 /** Configurações, um assunto por vez: menu ao lado no desktop, seletor no tablet. */
 export function SettingsPage({ section, onSectionChange, onOpenSession }: SettingsPageProps) {
-  const groups = settingsGroups(useMe().role === "admin")
+  const me = useMe()
+  const groups = settingsGroups(me.role === "admin", me.local)
   const current = visibleSection(groups, section)
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -39,10 +42,10 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
         {(current === "gitlab" || current === "github") && <ScmSection provider={current} />}
         {current === "secrets" && <SecretsSection />}
         {current === "blueprints" && <BlueprintsSection />}
-        {current === "automation" && (
-          <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />
-        )}
+        {current === "automation" && <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />}
         {current === "memory" && <MemorySection />}
+        {current === "password" && <PasswordSection />}
+        {current === "access" && <AccessSection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
       </div>

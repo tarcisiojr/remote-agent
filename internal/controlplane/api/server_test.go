@@ -19,6 +19,7 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/secrets"
 )
 
 type nopProvider struct{}
@@ -64,11 +65,12 @@ func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type harness struct {
-	ts    *httptest.Server
-	svc   *cp.Service
-	store *memstore.Store
-	relay *fakeRelay
-	authn *auth.Dev
+	logins *LoginRoutes
+	ts     *httptest.Server
+	svc    *cp.Service
+	store  *memstore.Store
+	relay  *fakeRelay
+	authn  *auth.Dev
 }
 
 func newHarness(t *testing.T) harness {
@@ -79,10 +81,12 @@ func newHarness(t *testing.T) harness {
 		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log, Themes{}, AgentTools{Token: relayToken})
+	vault := secrets.NewStore(secrets.NewMemory())
+	logins := &LoginRoutes{Logins: cp.NewLogins(svc, store, vault), Secret: vault.LoginSecret}
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}
+	return harness{logins: logins, ts: ts, svc: svc, store: store, relay: relay, authn: authn}
 }
 
 // client faz login (modo dev) e devolve um http.Client com o cookie de sessão.
@@ -160,19 +164,31 @@ func TestLoginEMe(t *testing.T) {
 	}
 }
 
+// finalURL segue os redirecionamentos e devolve onde o navegador parou.
+func finalURL(t *testing.T, c *http.Client, url string) string {
+	t.Helper()
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.Request.URL.RequestURI()
+}
+
 func TestCallbackRecusaEstadoInvalido(t *testing.T) {
 	h := newHarness(t)
-	status, _ := do(t, http.DefaultClient, http.MethodGet, h.ts.URL+"/api/auth/callback?code=dev&state=x", "", nil)
-	if status != http.StatusBadRequest {
-		t.Fatalf("sem cookie de estado: %d", status)
+	if got := finalURL(t, http.DefaultClient, h.ts.URL+"/api/auth/callback?code=dev&state=x"); got != "/?login_error=expired" {
+		t.Fatalf("sem cookie de estado: %s", got)
 	}
 	// Estado certo, código recusado pelo provedor.
 	jar, _ := cookiejar.New(nil)
 	u, _ := url.Parse(h.ts.URL)
-	jar.SetCookies(u, []*http.Cookie{{Name: oauthCookie, Value: "st.nonce"}})
-	status, _ = do(t, &http.Client{Jar: jar}, http.MethodGet, h.ts.URL+"/api/auth/callback?code=errado&state=st", "", nil)
-	if status != http.StatusUnauthorized {
-		t.Fatalf("código recusado: %d", status)
+	jar.SetCookies(u, []*http.Cookie{{Name: oauthCookie, Value: "st.nonce."}})
+	if got := finalURL(t, &http.Client{Jar: jar}, h.ts.URL+"/api/auth/callback?code=errado&state=st"); got != "/?login_error=failed" {
+		t.Fatalf("código recusado: %s", got)
+	}
+	if got := finalURL(t, http.DefaultClient, h.ts.URL+"/api/auth/login?provider=idp-x"); got != "/?login_error=unavailable" {
+		t.Fatalf("provedor desconhecido: %s", got)
 	}
 }
 

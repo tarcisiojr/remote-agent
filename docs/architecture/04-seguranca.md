@@ -90,6 +90,11 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 ### Identidade e acesso (T7)
 
 - SSO corporativo (OIDC) com MFA/WebAuthn.
+- O administrador acrescenta, em **Configurações → Acesso**, o login próprio (e-mail e senha), o Google e outros provedores OpenID Connect:
+  - senhas com Argon2id, de 12 caracteres ou mais, trocadas no primeiro acesso, com até 10 tentativas a cada 15 minutos por conta. O login próprio ainda não tem segundo fator: prefira um provedor com MFA;
+  - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
+  - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
+  - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - RBAC por organização, time e projeto. Permissões como `session:create`, `blueprint:manage`, `secret:manage`, `theme:manage`.
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
 - `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token HMAC dela, que não serve para outra. Certificado de cliente por sandbox (mTLS) fica para depois, se a empresa exigir.

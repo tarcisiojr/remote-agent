@@ -41,8 +41,14 @@ spec:
             - { name: CP_OPENBAO_URL, value: {{ . | quote }} }
             {{- end }}
             - { name: CP_AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
-            {{- if eq .Values.auth.mode "oidc" }}
+            {{- if ne .Values.auth.mode "dev" }}
             {{- $_ := required "openbaoURL é obrigatório fora do modo dev" .Values.openbaoURL }}
+            {{- end }}
+            {{- if eq .Values.auth.mode "local" }}
+            {{- include "ra.secretEnv" (dict "name" "ADMIN_PASSWORD" "secret" $secret) | nindent 12 }}
+            - { name: CP_ADMIN_EMAIL, value: {{ required "auth.adminEmail é obrigatório no modo local" .Values.auth.adminEmail | quote }} }
+            {{- end }}
+            {{- if eq .Values.auth.mode "oidc" }}
             {{- include "ra.secretEnv" (dict "name" "OIDC_CLIENT_SECRET" "secret" $secret) | nindent 12 }}
             - { name: CP_OIDC_ISSUER_URL, value: {{ required "oidc.issuerURL é obrigatório" .Values.oidc.issuerURL | quote }} }
             - { name: CP_OIDC_DISCOVERY_URL, value: {{ .Values.oidc.discoveryURL | quote }} }

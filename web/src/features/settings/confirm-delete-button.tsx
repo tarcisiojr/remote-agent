@@ -1,4 +1,5 @@
 import { Trash2Icon } from "lucide-react"
+import type { ReactNode } from "react"
 
 import {
   AlertDialog,
@@ -12,14 +13,17 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
-/** Lixeira com confirmação, para exclusões que não dá para desfazer. */
+/** Botão de ícone com confirmação, para ações que não dá para desfazer; sem `icon`, é uma lixeira. */
 export function ConfirmDeleteButton({
   label,
   title,
   description,
   confirmLabel,
   disabled,
+  icon = <Trash2Icon />,
+  className = "ml-auto",
   onConfirm,
 }: {
   /** Nome acessível do botão (ex.: "Apagar blueprint API"). */
@@ -28,6 +32,8 @@ export function ConfirmDeleteButton({
   description: string
   confirmLabel: string
   disabled?: boolean
+  icon?: ReactNode
+  className?: string
   onConfirm: () => void
 }) {
   return (
@@ -37,14 +43,14 @@ export function ConfirmDeleteButton({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="ml-auto pointer-coarse:size-11"
+            className={cn("pointer-coarse:size-11", className)}
             aria-label={label}
             title={label}
             disabled={disabled}
           />
         }
       >
-        <Trash2Icon />
+        {icon}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

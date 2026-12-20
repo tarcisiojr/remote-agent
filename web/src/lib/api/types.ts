@@ -101,7 +101,63 @@ export interface Me {
   id: string
   email: string
   name: string
-  role: "admin" | "dev"
+  role: Role
+  /** Conta com senha da própria plataforma. */
+  local?: boolean
+}
+
+export type Role = "admin" | "dev"
+
+/** O que a tela de login oferece. */
+export interface LoginOptions {
+  /** Login com e-mail e senha da própria plataforma. */
+  local: boolean
+  /** SSO definido na instalação. */
+  sso: boolean
+  providers: { id: string; name: string; kind: LoginProviderKind }[]
+}
+
+export type LoginProviderKind = "google" | "oidc"
+
+/** Provedor de login cadastrado pelo administrador. */
+export interface LoginProvider {
+  id: string
+  name: string
+  kind: LoginProviderKind
+  issuerUrl: string
+  clientId: string
+  /** Domínios e e-mails aceitos; vazio aceita todos do provedor. */
+  allowed: string[]
+  /** Papel do provedor que dá acesso de administrador. */
+  adminRole: string
+  enabled: boolean
+}
+
+/** Dados para salvar um provedor; sem `clientSecret`, o atual é mantido. */
+export type LoginProviderInput = Omit<LoginProvider, "id"> & { clientSecret?: string }
+
+export interface Person {
+  id: string
+  name: string
+  email: string
+  role: Role
+  /** "local", "sso" ou o ID do provedor. */
+  origin: string
+  /** O papel vem do provedor e não muda por aqui. */
+  roleFixed: boolean
+  disabled: boolean
+  createdAt: string
+}
+
+/** Formas de entrar e pessoas com acesso. */
+export interface Access {
+  local: boolean
+  /** O login com senha é o único da instalação e não pode ser desligado. */
+  localRequired: boolean
+  sso: boolean
+  callbackUrl: string
+  providers: LoginProvider[]
+  people: Person[]
 }
 
 /** Pedido de criação de sandbox. */
@@ -245,6 +301,20 @@ export interface UploadResult {
 export interface PlatformApi {
   me(): Promise<Me>
   logout(): Promise<{ logoutUrl: string }>
+  getLoginOptions(): Promise<LoginOptions>
+  /** Entra com senha; `newPassword` é exigida no primeiro acesso. */
+  loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
+  /** Troca a própria senha e encerra as outras sessões abertas. */
+  changePassword(current: string, next: string): Promise<void>
+  getAccess(): Promise<Access>
+  setLocalLogin(enabled: boolean): Promise<void>
+  /** Sem ID, cria o provedor. */
+  saveLoginProvider(id: string | null, req: LoginProviderInput): Promise<LoginProvider>
+  deleteLoginProvider(id: string): Promise<void>
+  /** A senha inicial só aparece nesta resposta. */
+  createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
+  setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>
+  resetPersonPassword(id: string): Promise<{ password: string }>
   listBlueprints(): Promise<Blueprint[]>
   listSandboxes(): Promise<SandboxInfo[]>
   /** Copia o workspace da sandbox para um blueprint novo, visível a todos. */

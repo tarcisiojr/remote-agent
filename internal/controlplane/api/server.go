@@ -42,12 +42,13 @@ type Relay interface {
 
 // Server agrupa as dependências dos handlers.
 type Server struct {
-	cfg   Config
-	svc   *cp.Service
-	store cp.Store
-	auth  auth.Authenticator
-	relay Relay
-	ext   []Extension
+	cfg    Config
+	svc    *cp.Service
+	store  cp.Store
+	auth   auth.Authenticator // nil se a instalação só tem login próprio
+	logins *LoginRoutes
+	relay  Relay
+	ext    []Extension
 	// integrations abre os MRs pedidos pelos agentes; nil desliga a ferramenta.
 	integrations *Integrations
 	// automation publica nas issues os comentários dos agentes; nil desliga a ferramenta.
@@ -189,29 +190,55 @@ func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge tim
 	})
 }
 
+// authenticator devolve o login pedido; id vazio é o definido na instalação.
+func (s *Server) authenticator(ctx context.Context, id string) (auth.Authenticator, error) {
+	if id == "" && s.auth != nil {
+		return s.auth, nil
+	}
+	if s.logins == nil || id == "" {
+		return nil, cp.ErrNotFound
+	}
+	return s.logins.authenticator(ctx, id)
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("provider")
+	authn, err := s.authenticator(r.Context(), id)
+	if err != nil {
+		s.log.Warn("login indisponível", "provedor", id, "erro", err)
+		s.loginFailed(w, r, "unavailable")
+		return
+	}
 	state, err1 := randomToken()
 	nonce, err2 := randomToken()
 	if err1 != nil || err2 != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "erro interno")
 		return
 	}
-	s.setCookie(w, oauthCookie, state+"."+nonce, 10*time.Minute)
-	http.Redirect(w, r, s.auth.AuthCodeURL(state, nonce), http.StatusFound)
+	s.setCookie(w, oauthCookie, state+"."+nonce+"."+id, 10*time.Minute)
+	http.Redirect(w, r, authn.AuthCodeURL(state, nonce), http.StatusFound)
 }
 
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie(oauthCookie)
-	state, nonce, ok := strings.Cut(valueOf(c, err), ".")
-	if !ok || r.URL.Query().Get("state") != state || state == "" {
-		writeError(w, http.StatusBadRequest, "invalid_state", "login expirado ou inválido; tente de novo")
+	parts := strings.Split(valueOf(c, err), ".")
+	if len(parts) != 3 || parts[0] == "" || r.URL.Query().Get("state") != parts[0] {
+		s.loginFailed(w, r, "expired")
 		return
 	}
 	s.setCookie(w, oauthCookie, "", -1)
-	id, err := s.auth.Exchange(r.Context(), r.URL.Query().Get("code"), nonce)
+	authn, err := s.authenticator(r.Context(), parts[2])
+	var id auth.Identity
+	if err == nil {
+		id, err = authn.Exchange(r.Context(), r.URL.Query().Get("code"), parts[1])
+	}
 	if err != nil {
-		s.log.Warn("login recusado", "erro", err)
-		writeError(w, http.StatusUnauthorized, "auth_failed", "não foi possível concluir o login")
+		s.log.Warn("login recusado", "provedor", parts[2], "erro", err)
+		code := "failed"
+		if errors.Is(err, auth.ErrNotAllowed) {
+			code = "not_allowed"
+		}
+		s.loginFailed(w, r, code)
 		return
 	}
 	user, err := s.store.UpsertUser(r.Context(), cp.User{Subject: id.Subject, Email: id.Email, Name: id.Name, Role: id.Role})
@@ -219,17 +246,29 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	if user.Disabled {
+		s.loginFailed(w, r, "not_allowed")
+		return
+	}
+	if err := s.startSession(w, r, user); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	http.Redirect(w, r, s.cfg.PublicURL, http.StatusFound)
+}
+
+// startSession registra o login e entrega o cookie da sessão.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
 	token, err := randomToken()
 	if err == nil {
 		err = s.store.CreateWebSession(r.Context(), token, user.ID, s.now().Add(s.cfg.SessionTTL))
 	}
 	if err != nil {
-		writeDomainError(w, err)
-		return
+		return err
 	}
 	s.setCookie(w, sessionCookie, token, s.cfg.SessionTTL)
 	s.svc.Audit(r.Context(), user, "auth.login", user.Email, "")
-	http.Redirect(w, r, s.cfg.PublicURL, http.StatusFound)
+	return nil
 }
 
 func valueOf(c *http.Cookie, err error) string {
@@ -244,15 +283,25 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "csrf", "requisição sem o cabeçalho "+csrfHeader)
 		return
 	}
+	logoutURL := ""
 	if c, err := r.Cookie(sessionCookie); err == nil {
+		// Só quem entrou pelo SSO da instalação tem sessão a encerrar nele.
+		user, err := s.store.WebSessionUser(r.Context(), c.Value, s.now())
+		if s.auth != nil && (err != nil || toPersonView(user).Origin == "sso") {
+			logoutURL = s.auth.LogoutURL(s.cfg.PublicURL)
+		}
 		_ = s.store.DeleteWebSession(r.Context(), c.Value)
 	}
 	s.setCookie(w, sessionCookie, "", -1)
-	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": s.auth.LogoutURL(s.cfg.PublicURL)})
+	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": logoutURL})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, UserFrom(r))
+	user := UserFrom(r)
+	writeJSON(w, http.StatusOK, struct {
+		cp.User
+		Local bool `json:"local"` // conta com senha da própria plataforma
+	}{user, user.IsLocal()})
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {

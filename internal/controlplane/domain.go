@@ -34,6 +34,12 @@ type User struct {
 	Name      string    `json:"name"`
 	Role      Role      `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	// ExternalRole indica que o provedor de login define o papel.
+	ExternalRole bool `json:"-"`
+	// Disabled impede a pessoa de entrar e os agentes dela de iniciar tarefas.
+	Disabled           bool `json:"-"`
+	MustChangePassword bool `json:"-"`
 }
 
 // IsAdmin informa se o usuário tem papel de administrador.
@@ -227,7 +233,25 @@ type Task struct {
 
 // Store é a persistência do control plane.
 type Store interface {
+	// UpsertUser registra quem entrou por um provedor. Papel vazio mantém o que
+	// a pessoa já tem (dev, se for nova).
 	UpsertUser(ctx context.Context, u User) (User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	// CreateLocalUser cria uma conta com senha provisória; ErrConflict se existir.
+	CreateLocalUser(ctx context.Context, u User, hash string) (User, error)
+	// LocalUser devolve a conta própria e o hash da senha.
+	LocalUser(ctx context.Context, subject string) (User, string, error)
+	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
+	SetPassword(ctx context.Context, userID, hash string, mustChange bool) error
+	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões.
+	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
+
+	LocalLogin(ctx context.Context) (bool, error)
+	SetLocalLogin(ctx context.Context, on bool) error
+	PutLoginProvider(ctx context.Context, p LoginProvider) error
+	ListLoginProviders(ctx context.Context) ([]LoginProvider, error)
+	DeleteLoginProvider(ctx context.Context, id string) error
+
 	GetUser(ctx context.Context, id string) (User, error)
 
 	CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error

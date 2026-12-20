@@ -243,6 +243,24 @@ func (s *Store) DeleteEnv(ctx context.Context, userID, name string) error {
 	return s.kv.Write(ctx, envPath(userID), env)
 }
 
+func loginPath(providerID string) string { return "login/" + providerID }
+
+// LoginSecret devolve o segredo do client de um provedor de login.
+func (s *Store) LoginSecret(ctx context.Context, providerID string) (string, error) {
+	data, err := s.kv.Read(ctx, loginPath(providerID))
+	return data["clientSecret"], err
+}
+
+// SetLoginSecret grava o segredo do client de um provedor de login.
+func (s *Store) SetLoginSecret(ctx context.Context, providerID, secret string) error {
+	return s.kv.Write(ctx, loginPath(providerID), map[string]string{"clientSecret": secret})
+}
+
+// DeleteLoginSecret apaga o segredo do client de um provedor de login.
+func (s *Store) DeleteLoginSecret(ctx context.Context, providerID string) error {
+	return s.kv.Delete(ctx, loginPath(providerID))
+}
+
 // Credential devolve a credencial do usuário no SCM e o nome de usuário dele lá.
 func (s *Store) Credential(ctx context.Context, p Provider, userID string) (cred cp.GitCredential, username string, ok bool, err error) {
 	data, err := s.kv.Read(ctx, scmPath(userID, p))

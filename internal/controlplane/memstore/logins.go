@@ -1,0 +1,125 @@
+package memstore
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+func (s *Store) ListUsers(context.Context) ([]cp.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.User{}
+	for _, u := range s.users {
+		out = append(out, u)
+	}
+	slices.SortFunc(out, func(a, b cp.User) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+func (s *Store) CreateLocalUser(_ context.Context, u cp.User, hash string) (cp.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.users {
+		if existing.Subject == u.Subject {
+			return cp.User{}, cp.ErrConflict
+		}
+	}
+	u.ExternalRole, u.MustChangePassword = false, true
+	u = s.addUser(u)
+	s.passwords[u.ID] = hash
+	return u, nil
+}
+
+func (s *Store) LocalUser(_ context.Context, subject string) (cp.User, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, hash := range s.passwords {
+		if s.users[id].Subject == subject {
+			return s.users[id], hash, nil
+		}
+	}
+	return cp.User{}, "", cp.ErrNotFound
+}
+
+func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.passwords[userID]; !ok {
+		return cp.ErrNotFound
+	}
+	u := s.users[userID]
+	u.MustChangePassword = mustChange
+	s.users[userID], s.passwords[userID] = u, hash
+	s.dropSessions(userID)
+	return nil
+}
+
+func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, disabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	u.Role, u.Disabled = role, disabled
+	s.users[userID] = u
+	if disabled {
+		s.dropSessions(userID)
+	}
+	return nil
+}
+
+func (s *Store) dropSessions(userID string) {
+	for token, ws := range s.sessions {
+		if ws.userID == userID {
+			delete(s.sessions, token)
+		}
+	}
+}
+
+func (s *Store) LocalLogin(context.Context) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.localLogin, nil
+}
+
+func (s *Store) SetLocalLogin(_ context.Context, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.localLogin = on
+	return nil
+}
+
+func (s *Store) PutLoginProvider(_ context.Context, p cp.LoginProvider) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.logins, func(o cp.LoginProvider) bool { return o.ID == p.ID }); i >= 0 {
+		s.logins[i] = p
+	} else {
+		s.logins = append(s.logins, p)
+	}
+	return nil
+}
+
+func (s *Store) ListLoginProviders(context.Context) ([]cp.LoginProvider, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]cp.LoginProvider{}, s.logins...), nil
+}
+
+func (s *Store) DeleteLoginProvider(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.logins)
+	s.logins = slices.DeleteFunc(s.logins, func(p cp.LoginProvider) bool { return p.ID == id })
+	if len(s.logins) == n {
+		return cp.ErrNotFound
+	}
+	return nil
+}

@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { LogInIcon, ServerOffIcon } from "lucide-react"
+import { ServerOffIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, isUnauthenticated, type Me } from "@/lib/api"
-import { API_BASE } from "@/lib/api/http-api"
+import { LoginScreen } from "./login-screen"
 import { useProductName } from "./use-product-name"
 
 const MeContext = createContext<Me | null>(null)
@@ -43,30 +43,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return isUnauthenticated(me.error) ? <LoginScreen /> : <Unavailable onRetry={() => void me.refetch()} />
   }
   return <MeContext.Provider value={me.data}>{children}</MeContext.Provider>
-}
-
-function LoginScreen() {
-  const productName = useProductName()
-  return (
-    <main className="flex h-svh items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-lg font-semibold">{productName}</h1>
-          <p className="text-sm text-muted-foreground">
-            Seus agentes de código rodando em ambientes da empresa. Entre com a conta corporativa para continuar.
-          </p>
-        </div>
-        <Button
-          nativeButton={false}
-          render={<a href={`${API_BASE}/auth/login`} />}
-          className="self-start pointer-coarse:h-11"
-        >
-          <LogInIcon data-icon="inline-start" />
-          Entrar com SSO
-        </Button>
-      </div>
-    </main>
-  )
 }
 
 function Unavailable({ onRetry }: { onRetry: () => void }) {

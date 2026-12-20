@@ -8,6 +8,11 @@ describe("seções das configurações", () => {
     expect(settingsGroups(false).map((g) => g.label)).toEqual(["Sua conta", "Agentes"])
   })
 
+  it("mostra a senha só para contas da plataforma", () => {
+    expect(visibleSection(settingsGroups(false, true), "password")).toBe("password")
+    expect(visibleSection(settingsGroups(true), "password")).toBe("gitlab")
+  })
+
   it("volta para a primeira seção quando a pedida não é visível", () => {
     expect(visibleSection(settingsGroups(true), "audit")).toBe("audit")
     expect(visibleSection(settingsGroups(false), "audit")).toBe("gitlab")

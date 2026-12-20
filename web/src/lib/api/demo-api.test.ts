@@ -179,3 +179,33 @@ describe("configurações na demonstração", () => {
     ).resolves.toEqual({ iid: 42, webUrl: "https://github.com/empresa/web/pull/42" })
   })
 })
+
+it("administra pessoas e provedores de login", async () => {
+  const api = createDemoApi()
+  const { person, password } = await api.createPerson({ name: "Bia", email: "bia@x.com", role: "dev" })
+  expect(password).not.toBe("")
+  await api.setPersonAccess(person.id, { role: "admin", disabled: true })
+  await expect(api.resetPersonPassword(person.id)).resolves.toHaveProperty("password")
+  await expect(api.resetPersonPassword("nada")).rejects.toMatchObject({ status: 404 })
+
+  const input = {
+    name: "Google",
+    kind: "google" as const,
+    issuerUrl: "",
+    clientId: "c",
+    allowed: ["x.com"],
+    adminRole: "",
+  }
+  const google = await api.saveLoginProvider(null, { ...input, enabled: true, clientSecret: "s" })
+  await expect(api.getLoginOptions()).resolves.toMatchObject({ providers: [{ name: "Google" }] })
+  await api.saveLoginProvider(google.id, { ...input, enabled: false })
+  await expect(api.getLoginOptions()).resolves.toMatchObject({ providers: [] })
+  await api.setLocalLogin(false)
+  await api.loginWithPassword("bia@x.com", "x")
+  await api.changePassword("x", "y")
+  const access = await api.getAccess()
+  expect(access).toMatchObject({ local: false, providers: [{ enabled: false }] })
+  expect(access.people.at(-1)).toMatchObject({ role: "admin", disabled: true, origin: "local" })
+  await api.deleteLoginProvider(google.id)
+  expect((await api.getAccess()).providers).toEqual([])
+})

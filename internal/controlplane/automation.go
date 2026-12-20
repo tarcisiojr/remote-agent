@@ -349,6 +349,15 @@ type IssueInput struct {
 // TaskBranch é o branch de trabalho de uma issue.
 func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
 
+// owner devolve o dono do gatilho, se ele ainda tem acesso à plataforma.
+func (a *Automation) owner(ctx context.Context, t Trigger) (User, error) {
+	u, err := a.store.GetUser(ctx, t.OwnerID)
+	if err == nil && u.Disabled {
+		err = fmt.Errorf("%w: o dono do gatilho está bloqueado", ErrForbidden)
+	}
+	return u, err
+}
+
 // StartIssueTask cria a tarefa da issue e a executa em segundo plano:
 // sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
 // Uma issue tem uma tarefa só; pôr a label de novo recomeça a que parou.
@@ -356,7 +365,7 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 	if _, err := a.authorize(ctx, t, in.Author); err != nil {
 		return Task{}, err
 	}
-	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	owner, err := a.owner(ctx, t)
 	if err != nil {
 		return Task{}, err
 	}
