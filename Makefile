@@ -59,6 +59,10 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 
+.PHONY: vm-check
+vm-check: ## Testa os scripts da VM de teste (sem tocar na nuvem)
+	sh deploy/vm/test.sh
+
 .PHONY: web-check
 web-check: ## Lint, tipos, testes com cobertura e build do frontend
 	$(WEB) lint
