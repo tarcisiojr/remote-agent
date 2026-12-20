@@ -6,7 +6,7 @@ Rode agentes de código em ambientes remotos isolados e opere-os pelo navegador.
 
 > **Status:** o MVP funciona no ambiente local, com parte da fase seguinte (agentes autônomos e temas). **Ainda não está pronto para produção**: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).
 
-[Recursos](#recursos) · [Como funciona](#como-funciona) · [Começando](#começando) · [Segurança](#segurança) · [Como contribuir](#como-contribuir) · [Documentação](#documentação)
+[Recursos](#recursos) · [Como funciona](#como-funciona) · [Começando](#começando) · [Segurança](#segurança) · [Como contribuir](#como-contribuir) · [Documentação](#documentação) · [Licença](#licença)
 
 ## Recursos
 
@@ -151,3 +151,9 @@ Os documentos de arquitetura descrevem o desenho-alvo; o roadmap mostra o que j�
 - [Roadmap e situação atual](docs/architecture/09-roadmap.md)
 - [Ambiente local, GitLab, GitHub e automação](docs/development/ambiente-local.md)
 - [Índice completo, com os ADRs](docs/README.md)
+
+## Licença
+
+O Remote Agents é distribuído sob a [Licença Apache 2.0](LICENSE). Salvo indicação em contrário, as contribuições enviadas ao projeto ficam sob a mesma licença.
+
+A licença cobre o código deste repositório. O Claude Code e as outras ferramentas de terceiros que ele usa têm termos próprios.

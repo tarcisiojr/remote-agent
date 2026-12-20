@@ -6,7 +6,7 @@ Run coding agents in isolated remote environments and operate them from the brow
 
 > **Status:** the MVP works in the local environment, along with part of the next phase (autonomous agents and themes). **It is not ready for production yet**: see [what is missing](docs/architecture/09-roadmap.md#situação-atual).
 
-[Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Security](#security) · [Contributing](#contributing) · [Documentation](#documentation)
+[Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Security](#security) · [Contributing](#contributing) · [Documentation](#documentation) · [License](#license)
 
 ## Features
 
@@ -151,3 +151,9 @@ These documents are in Portuguese. The architecture documents describe the targe
 - [Roadmap and current status](docs/architecture/09-roadmap.md)
 - [Local environment, GitLab, GitHub and automation](docs/development/ambiente-local.md)
 - [Full index, with the ADRs](docs/README.md)
+
+## License
+
+Remote Agents is licensed under the [Apache License 2.0](LICENSE). Unless you state otherwise, contributions you submit to the project are under the same license.
+
+The license covers this repository's code. Claude Code and the other third-party tools it uses have their own terms.
