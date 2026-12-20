@@ -336,11 +336,14 @@ func TestPTYRedimensionaEFecha(t *testing.T) {
 
 func TestPTYMataProcessoQueIgnoraSIGHUP(t *testing.T) {
 	// O shell ignora SIGHUP; Close precisa recorrer ao SIGKILL.
-	term, err := PTYSpawner{}.Spawn([]string{"sh", "-c", "trap '' HUP; sleep 30"}, 80, 24)
+	term, err := PTYSpawner{}.Spawn([]string{"sh", "-c", "trap '' HUP; echo pronto; sleep 30"}, 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond) // deixa o trap ser instalado
+	// O texto só sai depois de o trap ser instalado.
+	if _, err := term.Read(make([]byte, 64)); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
 	_ = term.Close()
 	if elapsed := time.Since(start); elapsed < processExitGrace {
