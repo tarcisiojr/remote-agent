@@ -15,6 +15,9 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/ids"
 )
 
@@ -43,19 +46,29 @@ type Relay interface {
 	cp.SessionCommands
 }
 
+// Services são os serviços do domínio que a API expõe.
+type Services struct {
+	Sandboxes  *cp.Service
+	Blueprints *blueprints.Service
+	Memories   *memory.Service
+	Store      cp.Store
+}
+
 // Server agrupa as dependências dos handlers.
 type Server struct {
-	cfg    Config
-	svc    *cp.Service
-	store  cp.Store
-	auth   auth.Authenticator // nil se a instalação só tem login próprio
-	logins *LoginRoutes
-	relay  Relay
-	ext    []Extension
+	cfg        Config
+	svc        *cp.Service
+	blueprints *blueprints.Service
+	memories   *memory.Service
+	store      cp.Store
+	auth       auth.Authenticator // nil se a instalação só tem login próprio
+	logins     *LoginRoutes
+	relay      Relay
+	ext        []Extension
 	// integrations abre os MRs pedidos pelos agentes; nil desliga a ferramenta.
 	integrations *Integrations
 	// automation publica nas issues os comentários dos agentes; nil desliga a ferramenta.
-	automation *cp.Automation
+	automation *automation.Service
 	log        *slog.Logger
 	now        func() time.Time
 }
@@ -66,11 +79,11 @@ type Extension interface {
 }
 
 // New cria o servidor da API.
-func New(cfg Config, svc *cp.Service, store cp.Store, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
+func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 12 * time.Hour
 	}
-	return &Server{cfg: cfg, svc: svc, store: store, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, store: services.Store, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -308,7 +321,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
-	list, err := s.svc.UserBlueprints(r.Context(), UserFrom(r))
+	list, err := s.blueprints.ForUser(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -317,11 +330,11 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
-	var req cp.SaveBlueprintRequest
+	var req blueprints.SaveRequest
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	bp, err := s.svc.SaveBlueprint(r.Context(), UserFrom(r), r.PathValue("id"), req)
+	bp, err := s.blueprints.Save(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	if err != nil {
 		s.log.Warn("blueprint não salvo", "sandbox", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)
@@ -331,7 +344,7 @@ func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteBlueprint(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.DeleteBlueprint(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+	if err := s.blueprints.Delete(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}

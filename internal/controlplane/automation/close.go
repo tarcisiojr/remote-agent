@@ -1,0 +1,111 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// CloseInput é um MR fechado, com ou sem merge.
+type CloseInput struct {
+	Project string
+	MRIID   int
+	URL     string
+	Branch  string
+	Merged  bool
+	Author  string // quem fechou
+}
+
+// HandleClose encerra a tarefa cujo MR foi aceito. Se ele foi recusado, avisa o
+// agente. Devolve ErrNotFound quando o MR não é de uma tarefa do gatilho.
+func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) error {
+	// Vale para qualquer sandbox da pessoa, mesmo sem tarefa deste gatilho.
+	state := cp.LinkClosed
+	if in.Merged {
+		state = cp.LinkMerged
+	}
+	if err := a.store.SetLinkState(ctx, t.OwnerID, in.URL, state); err != nil {
+		return err
+	}
+	if in.Branch == "" {
+		return cp.ErrNotFound
+	}
+	task, err := a.store.FindTaskByBranch(ctx, t.ID, in.Branch)
+	if err != nil {
+		return err
+	}
+	owner, err := a.owner(ctx, t)
+	if err != nil {
+		return err
+	}
+	if in.Merged {
+		// Quem fez o merge já tem permissão de escrita no repositório, e concluir
+		// não dá ordem nenhuma ao agente.
+		if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskDone, ""); err != nil {
+			return err
+		}
+		a.svc.Audit(ctx, owner, "task.done", task.ID, fmt.Sprintf("%s, MR %d aceito por %s", in.Project, in.MRIID, in.Author))
+		return nil
+	}
+	if _, err := a.authorize(ctx, t, in.Author); err != nil {
+		return err
+	}
+	if err := a.countNote(ctx, task.ID); err != nil {
+		return err
+	}
+	a.svc.Audit(ctx, owner, "task.rejected", task.ID, fmt.Sprintf("%s, MR %d fechado sem merge por %s", in.Project, in.MRIID, in.Author))
+	a.inBackground(func(ctx context.Context) {
+		note := NoteInput{Project: in.Project, MRIID: in.MRIID, IssueIID: task.IssueIID, Author: in.Author, Outsider: true}
+		if err := a.deliver(ctx, owner, t, task, note, rejectedPrompt(in, task)); err != nil {
+			a.log.Error("não foi possível avisar o agente do MR recusado", "tarefa", task.ID, "erro", err)
+		}
+	})
+	return nil
+}
+
+// SweepDone suspende as sandboxes das tarefas concluídas e apaga as que ninguém
+// retomou a tempo. Comentar na issue retoma a tarefa, e ela deixa de ser
+// concluída.
+func (a *Service) SweepDone(ctx context.Context) error {
+	limits, err := a.svc.Limits(ctx)
+	if err != nil {
+		return err
+	}
+	tasks, err := a.store.DoneTasks(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, task := range tasks {
+		sb, err := a.store.GetSandbox(ctx, task.SandboxID)
+		if err == nil {
+			err = a.svc.Retire(ctx, sb, limits)
+		}
+		if err != nil && !errors.Is(err, cp.ErrNotFound) {
+			errs = append(errs, fmt.Errorf("%s: %w", task.SandboxID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Watch executa as tarefas agendadas e limpa as concluídas a cada interval até ctx terminar.
+func (a *Service) Watch(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := a.RunDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				a.log.Warn("execução das tarefas agendadas falhou", "erro", err)
+			}
+			if err := a.SweepDone(ctx); err != nil && ctx.Err() == nil {
+				a.log.Warn("limpeza das tarefas concluídas falhou", "erro", err)
+			}
+		}
+	}
+}

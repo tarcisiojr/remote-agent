@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/scm"
@@ -18,7 +19,7 @@ const maxWebhookBody = 1 << 20
 
 // AutomationRoutes expõe gatilhos, tarefas e o endpoint dos webhooks.
 type AutomationRoutes struct {
-	Automation *cp.Automation
+	Automation *automation.Service
 	// HookBaseURL é a URL pública do control plane, usada para montar a URL do webhook.
 	HookBaseURL string
 }
@@ -70,7 +71,7 @@ func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request) {
-	var req cp.CreateTriggerRequest
+	var req automation.CreateTriggerRequest
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -95,7 +96,7 @@ func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request
 
 // patchTrigger muda só os campos enviados.
 func (a *AutomationRoutes) patchTrigger(w http.ResponseWriter, r *http.Request) {
-	var req cp.TriggerPatch
+	var req automation.TriggerPatch
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -146,13 +147,13 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 				a.accept(w, r, t.ID, noLabel(t))
 				return
 			}
-			a.onIssue(w, r, s, t, cp.IssueInput{
+			a.onIssue(w, r, s, t, automation.IssueInput{
 				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
 			})
 		case *gitlab.CloseEvent:
-			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.MRIID, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author})
+			a.onClose(w, r, s, t, automation.CloseInput{Project: ev.Project, MRIID: ev.MRIID, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author})
 		case *gitlab.NoteEvent:
-			a.onNote(w, r, s, t, cp.NoteInput{
+			a.onNote(w, r, s, t, automation.NoteInput{
 				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, Opener: ev.Opener, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
 			})
 		default:
@@ -184,17 +185,17 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				a.accept(w, r, t.ID, noLabel(t))
 				return
 			}
-			a.onIssue(w, r, s, t, cp.IssueInput{
+			a.onIssue(w, r, s, t, automation.IssueInput{
 				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender, Opener: ev.Opener,
 			})
 		case *github.CloseEvent:
-			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.Number, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Sender})
+			a.onClose(w, r, s, t, automation.CloseInput{Project: ev.Project, MRIID: ev.Number, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Sender})
 		case *github.CommentEvent:
 			if ev.Fork {
 				a.accept(w, r, t.ID, "ignorado: o PR vem de um fork")
 				return
 			}
-			note := cp.NoteInput{
+			note := automation.NoteInput{
 				Project: ev.Project, MRIID: ev.Number, SourceBranch: ev.Branch, Author: ev.Author, Body: ev.Body, Location: ev.Location,
 			}
 			if ev.Issue {
@@ -249,7 +250,7 @@ func sameProject(t cp.Trigger, project string) bool {
 	return err == nil && strings.EqualFold(own, project)
 }
 
-func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.IssueInput) {
+func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in automation.IssueInput) {
 	if !sameProject(t, in.Project) {
 		a.accept(w, r, t.ID, "ignorado: o evento é de outro repositório")
 		return
@@ -268,16 +269,16 @@ func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Se
 	}
 }
 
-func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.NoteInput) {
+func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in automation.NoteInput) {
 	if !sameProject(t, in.Project) {
 		a.accept(w, r, t.ID, "ignorado: o evento é de outro repositório")
 		return
 	}
 	err := a.Automation.HandleNote(r.Context(), t, in)
 	switch {
-	case errors.Is(err, cp.ErrAgentNote):
+	case errors.Is(err, automation.ErrAgentNote):
 		w.WriteHeader(http.StatusAccepted) // não esconde do dono o evento anterior
-	case errors.Is(err, cp.ErrNoteIgnored):
+	case errors.Is(err, automation.ErrNoteIgnored):
 		a.accept(w, r, t.ID, err.Error())
 	case errors.Is(err, cp.ErrForbidden):
 		a.accept(w, r, t.ID, "ignorado: "+in.Author+" não pode acionar, autor não autorizado")
@@ -289,7 +290,7 @@ func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Ser
 	}
 }
 
-func (a *AutomationRoutes) onClose(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in cp.CloseInput) {
+func (a *AutomationRoutes) onClose(w http.ResponseWriter, r *http.Request, s *Server, t cp.Trigger, in automation.CloseInput) {
 	if !sameProject(t, in.Project) {
 		a.unrelated(w, r, t)
 		return
@@ -300,7 +301,7 @@ func (a *AutomationRoutes) onClose(w http.ResponseWriter, r *http.Request, s *Se
 		a.unrelated(w, r, t)
 	case errors.Is(err, cp.ErrForbidden):
 		a.accept(w, r, t.ID, "ignorado: "+in.Author+" fechou o MR, mas não pode acionar o agente")
-	case errors.Is(err, cp.ErrNoteIgnored):
+	case errors.Is(err, automation.ErrNoteIgnored):
 		a.accept(w, r, t.ID, err.Error())
 	case err != nil:
 		s.log.Error("não foi possível encerrar a tarefa", "erro", err)

@@ -1,0 +1,193 @@
+package controlplane
+
+import (
+	"context"
+	"time"
+)
+
+// A persistência é dividida por assunto. Quem usa declara só o que precisa,
+// compondo estas interfaces ou escolhendo métodos delas.
+
+// UserStore guarda as pessoas e a senha das contas próprias.
+type UserStore interface {
+	// UpsertUser registra quem entrou por um provedor. Papel vazio mantém o que
+	// a pessoa já tem (dev, se for nova).
+	UpsertUser(ctx context.Context, u User) (User, error)
+	GetUser(ctx context.Context, id string) (User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	// CreateLocalUser cria uma conta com senha provisória; ErrConflict se existir.
+	CreateLocalUser(ctx context.Context, u User, hash string) (User, error)
+	// LocalUser devolve a conta própria e o hash da senha.
+	LocalUser(ctx context.Context, subject string) (User, string, error)
+	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
+	SetPassword(ctx context.Context, userID, hash string, mustChange bool) error
+	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões.
+	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
+}
+
+// LoginStore guarda as formas de entrar na plataforma.
+type LoginStore interface {
+	LocalLogin(ctx context.Context) (bool, error)
+	SetLocalLogin(ctx context.Context, on bool) error
+	PutLoginProvider(ctx context.Context, p LoginProvider) error
+	ListLoginProviders(ctx context.Context) ([]LoginProvider, error)
+	DeleteLoginProvider(ctx context.Context, id string) error
+}
+
+// WebSessionStore guarda os logins em andamento.
+type WebSessionStore interface {
+	CreateWebSession(ctx context.Context, token, userID string, expires time.Time) error
+	WebSessionUser(ctx context.Context, token string, now time.Time) (User, error)
+	DeleteWebSession(ctx context.Context, token string) error
+}
+
+// SandboxStore guarda as sandboxes.
+type SandboxStore interface {
+	// CreateSandbox devolve ErrConflict se o dono já tiver limit sandboxes. A
+	// conferência e a criação são uma coisa só; limit 0 não limita.
+	CreateSandbox(ctx context.Context, s Sandbox, limit int) error
+	GetSandbox(ctx context.Context, id string) (Sandbox, error)
+	// ListSandboxes devolve as sandboxes do dono; ownerID vazio devolve todas.
+	ListSandboxes(ctx context.Context, ownerID string) ([]Sandbox, error)
+	// UpdateSandbox passa a sandbox de from para to. Devolve ErrConflict se ela
+	// não estiver mais em from: outra operação chegou antes.
+	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
+	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
+	DeleteSandbox(ctx context.Context, id string) error
+}
+
+// LinkStore guarda a que cada sandbox está ligada.
+type LinkStore interface {
+	// ListLinks traz os vínculos da sandbox; PutLink cria ou atualiza pelo
+	// endereço, e SetLinkState vale para todas as sandboxes da pessoa.
+	ListLinks(ctx context.Context, sandboxID string) ([]Link, error)
+	PutLink(ctx context.Context, sandboxID string, l Link) error
+	SetLinkState(ctx context.Context, ownerID, url, state string) error
+}
+
+// BlueprintStore guarda os blueprints salvos, as edições e as propostas.
+type BlueprintStore interface {
+	CreateBlueprint(ctx context.Context, b Blueprint) error
+	ListBlueprints(ctx context.Context) ([]Blueprint, error)
+	DeleteBlueprint(ctx context.Context, id string) error
+	// RepoBlueprint é o que o modo automático usa no repositório da pessoa;
+	// ErrNotFound se nada foi definido.
+	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
+	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
+	// CreateBlueprintVersion devolve ErrConflict se o número já existir.
+	CreateBlueprintVersion(ctx context.Context, v BlueprintVersion) error
+	// ListBlueprintVersions traz as mais recentes primeiro.
+	ListBlueprintVersions(ctx context.Context, blueprintID string) ([]BlueprintVersion, error)
+	// ReadyBlueprintVersions devolve a versão em vigor de cada blueprint
+	// editado, sem o log.
+	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)
+	UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error
+	// DeleteBlueprintVersions apaga todas as edições do blueprint.
+	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
+	// FailBuildingVersions marca como falhas as construções interrompidas.
+	FailBuildingVersions(ctx context.Context, log string) error
+	// PutProposal guarda a proposta da sandbox, no lugar da anterior.
+	PutProposal(ctx context.Context, p BlueprintProposal) error
+	// ListProposals devolve as propostas das sandboxes do dono.
+	ListProposals(ctx context.Context, ownerID string) ([]BlueprintProposal, error)
+	DeleteProposal(ctx context.Context, id string) error
+}
+
+// MemoryStore guarda as notas dos agentes.
+type MemoryStore interface {
+	MemoryEnabled(ctx context.Context, userID string) (bool, error)
+	SetMemoryEnabled(ctx context.Context, userID string, on bool) error
+	// CreateMemory e UpdateMemory devolvem ErrConflict se o título já existir
+	// no mesmo repositório. UpdateMemory não troca o repositório.
+	CreateMemory(ctx context.Context, m Memory) error
+	UpdateMemory(ctx context.Context, m Memory) error
+	// ListMemories agrupa por repositório, com as mais recentes primeiro.
+	ListMemories(ctx context.Context, ownerID string) ([]Memory, error)
+	DeleteMemory(ctx context.Context, ownerID, id string) error
+}
+
+// AuditStore guarda a auditoria.
+type AuditStore interface {
+	AppendAudit(ctx context.Context, e AuditEntry) error
+	// PageAudit filtra por actorId, actor, action, target e at.
+	PageAudit(ctx context.Context, q PageQuery) ([]AuditEntry, error)
+	// TargetAudit é a auditoria só destes alvos, a mais recente primeiro.
+	TargetAudit(ctx context.Context, targets []string, limit int) ([]AuditEntry, error)
+}
+
+// ThemeStore guarda os temas instalados.
+type ThemeStore interface {
+	CreateTheme(ctx context.Context, t Theme) error
+	GetTheme(ctx context.Context, id string) (Theme, error)
+	// ActiveTheme devolve ErrNotFound quando vale o tema padrão.
+	ActiveTheme(ctx context.Context) (Theme, error)
+	// ListThemes traz os mais recentes primeiro.
+	ListThemes(ctx context.Context) ([]Theme, error)
+	// ActivateTheme troca o tema ativo; id vazio volta ao padrão.
+	ActivateTheme(ctx context.Context, id string) error
+	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
+	DeleteTheme(ctx context.Context, id string) error
+}
+
+// LimitStore guarda os tempos e limites do administrador.
+type LimitStore interface {
+	// Limits devolve nil quando valem os padrões, e SetLimits com nil volta a eles.
+	Limits(ctx context.Context) (*Limits, error)
+	SetLimits(ctx context.Context, l *Limits) error
+}
+
+// TriggerStore guarda os gatilhos e as tarefas agendadas.
+type TriggerStore interface {
+	CreateTrigger(ctx context.Context, t Trigger) error
+	GetTrigger(ctx context.Context, id string) (Trigger, error)
+	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
+	SetTriggerUsers(ctx context.Context, id string, users []string) error
+	SetTriggerInstructions(ctx context.Context, id, text string) error
+	SetTriggerListen(ctx context.Context, id, listen, mention string) error
+	// SetTriggerEvent guarda o resultado do último evento recebido.
+	SetTriggerEvent(ctx context.Context, id, result string) error
+	DeleteTrigger(ctx context.Context, id string) error
+	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada.
+	UpdateSchedule(ctx context.Context, t Trigger) error
+	// DueSchedules traz as tarefas agendadas vencidas.
+	DueSchedules(ctx context.Context, now time.Time) ([]Trigger, error)
+	// AdvanceSchedule muda a próxima execução se ela ainda for from; devolve
+	// false quando outro processo chegou antes ou a pessoa mudou a tarefa.
+	AdvanceSchedule(ctx context.Context, id string, from, to time.Time) (bool, error)
+}
+
+// TaskStore guarda as tarefas autônomas.
+type TaskStore interface {
+	CreateTask(ctx context.Context, t Task) error
+	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
+	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
+	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
+	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).
+	FindTaskByIssue(ctx context.Context, triggerID string, issueIID int) (Task, error)
+	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
+	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
+	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+	// PageTasks filtra por state, sandboxId, triggerId, project, title e
+	// createdAt; dono vazio traz as de todos. Uma tarefa em andamento cuja
+	// sandbox não existe mais vem como TaskStopped.
+	PageTasks(ctx context.Context, ownerID string, q PageQuery) ([]Task, error)
+	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
+	DoneTasks(ctx context.Context) ([]Task, error)
+}
+
+// Store é a persistência completa, que pgstore e memstore implementam. Só quem
+// monta a aplicação e os testes dos stores dependem dela.
+type Store interface {
+	UserStore
+	LoginStore
+	WebSessionStore
+	SandboxStore
+	LinkStore
+	BlueprintStore
+	MemoryStore
+	AuditStore
+	ThemeStore
+	LimitStore
+	TriggerStore
+	TaskStore
+}

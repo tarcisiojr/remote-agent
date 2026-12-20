@@ -31,10 +31,14 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/api"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
@@ -54,7 +58,7 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	catalog, err := cp.LoadCatalog(env("CP_BLUEPRINTS_DIR", "deploy/blueprints"))
+	catalog, err := blueprints.LoadCatalog(env("CP_BLUEPRINTS_DIR", "deploy/blueprints"))
 	if err != nil {
 		return err
 	}
@@ -93,7 +97,7 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
-	svc := cp.NewService(cp.Config{
+	cfg := cp.Config{
 		AgentKey:      []byte(must("AGENT_KEY")),
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
@@ -104,8 +108,11 @@ func run(log *slog.Logger) error {
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,
-	}, store, prov, relay, userSecrets, catalog.Blueprints, log)
-	if err := svc.Reconcile(ctx); err != nil {
+	}
+	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
+	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
+	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
+	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
@@ -116,7 +123,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	logins := cp.NewLogins(svc, store, userSecrets)
+	logins := access.New(svc, store, userSecrets)
 	if authn == nil {
 		logins.LocalRequired = true
 		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
@@ -124,13 +131,16 @@ func run(log *slog.Logger) error {
 		}
 	}
 	gl, gh := gitlab.New(), github.New()
-	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
+	automation := automation.New(automation.Deps{
+		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
+		Clients: map[string]automation.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, Log: log,
+	})
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
-	}, svc, store, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Store: store}, authn, relay, log,
 		&api.Integrations{
 			Secrets: userSecrets,
 			GitLab:  gl, DefaultGitLab: env("CP_GITLAB_URL", "https://gitlab.com"),

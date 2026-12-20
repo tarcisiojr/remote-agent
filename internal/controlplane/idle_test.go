@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/controlplane/cptest"
+
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/protocol"
 )
@@ -33,19 +35,19 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			live := &fakeLive{}
-			e := setup(t, live, nil)
-			sb := sandboxRodando(t, e)
-			live.list = []cp.LiveSandbox{{ID: "sbx-desconhecida"}}
+			live := &cptest.Live{}
+			e := cptest.Setup(t, live, nil)
+			sb := cptest.RunningSandbox(t, e)
+			live.Connected = []cp.LiveSandbox{{ID: "sbx-desconhecida"}}
 			if !tt.offline {
-				live.list = append(live.list, cp.LiveSandbox{ID: sb.ID, Sessions: tt.sessions})
+				live.Connected = append(live.Connected, cp.LiveSandbox{ID: sb.ID, Sessions: tt.sessions})
 			}
-			n, err := e.svc.SuspendIdle(ctx, tt.timeout)
+			n, err := e.Svc.SuspendIdle(ctx, tt.timeout)
 			if err != nil || (n == 1) != (tt.want == cp.StateSuspended) {
 				t.Fatalf("SuspendIdle = %d, %v", n, err)
 			}
-			waitState(t, e, sb.ID, tt.want)
-			audit, _ := e.store.PageAudit(ctx, cp.PageQuery{Limit: 1})
+			cptest.WaitState(t, e, sb.ID, tt.want)
+			audit, _ := e.Store.PageAudit(ctx, cp.PageQuery{Limit: 1})
 			if tt.want == cp.StateSuspended && (audit[0].Action != "sandbox.suspend_idle" || audit[0].Actor != "Plataforma") {
 				t.Fatalf("auditoria: %+v", audit)
 			}
@@ -55,30 +57,30 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 
 func TestOciosidadeSemRelay(t *testing.T) {
 	ctx := context.Background()
-	if n, err := setup(t, nil, nil).svc.SuspendIdle(ctx, time.Nanosecond); n != 0 || err != nil {
+	if n, err := cptest.Setup(t, nil, nil).Svc.SuspendIdle(ctx, time.Nanosecond); n != 0 || err != nil {
 		t.Fatalf("sem Relay configurado: %d %v", n, err)
 	}
-	e := setup(t, fakeLive{err: errors.New("relay fora")}, nil)
-	sb := sandboxRodando(t, e)
-	if _, err := e.svc.SuspendIdle(ctx, time.Nanosecond); err == nil {
+	e := cptest.Setup(t, cptest.Live{Err: errors.New("relay fora")}, nil)
+	sb := cptest.RunningSandbox(t, e)
+	if _, err := e.Svc.SuspendIdle(ctx, time.Nanosecond); err == nil {
 		t.Fatal("o erro do Relay deveria aparecer")
 	}
-	waitState(t, e, sb.ID, cp.StateRunning)
+	cptest.WaitState(t, e, sb.ID, cp.StateRunning)
 }
 
 func TestWatchIdle(t *testing.T) {
-	live := &fakeLive{}
-	e := setup(t, live, nil)
-	sb := sandboxRodando(t, e)
-	live.list = []cp.LiveSandbox{{ID: sb.ID}}
+	live := &cptest.Live{}
+	e := cptest.Setup(t, live, nil)
+	sb := cptest.RunningSandbox(t, e)
+	live.Connected = []cp.LiveSandbox{{ID: sb.ID}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	// Negativo só para o teste: põe tudo no passado.
-	_ = e.store.SetLimits(ctx, &cp.Limits{IdleSuspend: -1})
-	go func() { e.svc.WatchIdle(ctx, time.Millisecond); close(done) }()
+	_ = e.Store.SetLimits(ctx, &cp.Limits{IdleSuspend: -1})
+	go func() { e.Svc.WatchIdle(ctx, time.Millisecond); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if got, _ := e.store.GetSandbox(ctx, sb.ID); got.State == cp.StateSuspended {
+		if got, _ := e.Store.GetSandbox(ctx, sb.ID); got.State == cp.StateSuspended {
 			break
 		}
 		if time.Now().After(deadline) {

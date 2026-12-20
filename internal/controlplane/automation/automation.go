@@ -1,0 +1,272 @@
+// Package automation executa tarefas autônomas: recebe eventos de servidores de
+// código, de ferramentas e do relógio, abre a sandbox e conversa com o agente.
+package automation
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"remote-agents/internal/claudecode"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/ids"
+)
+
+// MRClient fala com as issues e os merge requests de um servidor, com o token do dono do gatilho.
+type MRClient interface {
+	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
+	UpdateIssue(ctx context.Context, base, token, project string, iid int, change scm.IssueChange) error
+	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
+	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
+	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
+}
+
+// AgentCommandPrefix é a marca padrão de um comentário para o agente.
+const AgentCommandPrefix = "/agent"
+
+// Store é o que a automação guarda e consulta.
+type Store interface {
+	cp.TriggerStore
+	cp.TaskStore
+	GetUser(ctx context.Context, id string) (cp.User, error)
+	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
+	SetLinkState(ctx context.Context, ownerID, url, state string) error
+}
+
+// Deps é do que a automação precisa.
+type Deps struct {
+	// Key deriva o segredo dos webhooks.
+	Key        []byte
+	Sandboxes  *cp.Service
+	Blueprints *blueprints.Library
+	Store      Store
+	Sessions   cp.SessionCommands
+	Accounts   cp.GitAccounts
+	Clients    map[string]MRClient // por servidor (ProviderGitLab, ProviderGitHub)
+	Log        *slog.Logger
+}
+
+// Service executa tarefas autônomas disparadas por eventos externos.
+type Service struct {
+	cp.Background
+	key        []byte
+	svc        *cp.Service
+	blueprints *blueprints.Library
+	store      Store
+	sessions   cp.SessionCommands
+	accounts   cp.GitAccounts
+	clients    map[string]MRClient
+	log        *slog.Logger
+	// ReadyTimeout limita a espera pela sandbox ficar pronta.
+	ReadyTimeout time.Duration
+	PollInterval time.Duration
+	// SettleTime é quanto o agente leva para ler o teclado depois de abrir.
+	SettleTime   time.Duration
+	events       sync.Mutex             // evita duas tarefas do mesmo evento
+	issueActions map[string]int         // o que o agente já fez na issue desde a última instrução
+	notes        map[string][]time.Time // instruções recentes, por tarefa
+	taskLocks    sync.Map               // por tarefa: uma abertura ou entrega de cada vez
+}
+
+// New cria o executor de tarefas.
+func New(d Deps) *Service {
+	return &Service{
+		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, clients: d.Clients, log: d.Log,
+		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
+	}
+}
+
+// authorize devolve a conta do dono do gatilho se author puder acioná-lo: o
+// próprio dono ou alguém que ele liberou. O agente age com a conta do dono, e
+// num repositório público qualquer pessoa abre uma issue já com label.
+func (a *Service) authorize(ctx context.Context, t cp.Trigger, author string) (cp.GitCredential, error) {
+	cred, ok, err := a.commands(ctx, t, author)
+	if err != nil {
+		return cp.GitCredential{}, err
+	}
+	if !ok {
+		a.log.Warn("evento de autor não autorizado ignorado", "autor", author, "gatilho", t.ID)
+		return cp.GitCredential{}, cp.ErrForbidden
+	}
+	return cred, nil
+}
+
+// commands informa se a conta comanda o agente deste gatilho.
+func (a *Service) commands(ctx context.Context, t cp.Trigger, account string) (cp.GitCredential, bool, error) {
+	cred, username, ok, err := a.accounts.Account(ctx, t.Provider, t.OwnerID)
+	if err != nil {
+		return cp.GitCredential{}, false, err
+	}
+	ok = ok && username != "" && account != "" && (strings.EqualFold(username, account) || containsFold(t.AllowedUsers, account))
+	return cred, ok, nil
+}
+
+// IssueInput é o que a automação precisa de uma issue.
+type IssueInput struct {
+	Project     string
+	IID         int
+	Title       string
+	Description string
+	URL         string
+	Author      string // quem abriu a issue ou pôs a label
+	Opener      string // quem escreveu a issue; vazio se o evento não diz
+	// Outsider indica que o texto não é, com certeza, de quem comanda o agente.
+	Outsider bool
+}
+
+// TaskBranch é o branch de trabalho de uma issue.
+func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
+
+// owner devolve o dono do gatilho, se ele ainda tem acesso à plataforma.
+func (a *Service) owner(ctx context.Context, t cp.Trigger) (cp.User, error) {
+	u, err := a.store.GetUser(ctx, t.OwnerID)
+	if err == nil && u.Disabled {
+		err = fmt.Errorf("%w: o dono do gatilho está bloqueado", cp.ErrForbidden)
+	}
+	return u, err
+}
+
+// StartIssueTask cria a tarefa da issue e a executa em segundo plano:
+// sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
+// Uma issue tem uma tarefa só; pôr a label de novo recomeça a que parou.
+func (a *Service) StartIssueTask(ctx context.Context, t cp.Trigger, in IssueInput) (cp.Task, error) {
+	if _, err := a.authorize(ctx, t, in.Author); err != nil {
+		return cp.Task{}, err
+	}
+	owner, err := a.owner(ctx, t)
+	if err != nil {
+		return cp.Task{}, err
+	}
+	_, trusted, err := a.commands(ctx, t, in.Opener)
+	if err != nil {
+		return cp.Task{}, err
+	}
+	in.Outsider = !trusted
+	if old, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
+		return a.restart(ctx, owner, t, old, in)
+	}
+	return a.startIssue(ctx, owner, t, in, "")
+}
+
+// startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
+// comentário que a acionou, se foi um.
+func (a *Service) startIssue(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput, note string) (cp.Task, error) {
+	id := ids.Hex(8)
+	task := cp.Task{
+		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
+		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting,
+	}
+	if err := a.store.CreateTask(ctx, task); err != nil {
+		return cp.Task{}, err
+	}
+	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
+	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), startPrompt(t, task, in, note))
+	return task, nil
+}
+
+// launch executa a tarefa em segundo plano: sandbox nova e sessão com o agente.
+func (a *Service) launch(owner cp.User, t cp.Trigger, task cp.Task, session, prompt string) {
+	a.inBackground(func(ctx context.Context) {
+		defer a.lockTask(task.ID)()
+		_ = a.run(ctx, owner, t, task, session, prompt) // a falha já está na tarefa
+	})
+}
+
+// inBackground executa fn com o tempo de uma sandbox ficar pronta.
+func (a *Service) inBackground(fn func(ctx context.Context)) { a.Go(a.ReadyTimeout+time.Minute, fn) }
+
+func (a *Service) fail(ctx context.Context, task cp.Task, sandboxID string, err error) error {
+	a.log.Error("tarefa autônoma falhou", "tarefa", task.ID, "erro", err)
+	_ = a.store.UpdateTask(ctx, task.ID, sandboxID, "", cp.TaskFailed, err.Error())
+	return err
+}
+
+func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, session, prompt string) error {
+	sb, err := a.openSandbox(ctx, owner, t, task, t.Blueprint)
+	if err != nil && t.Blueprint == cp.AutoBlueprint && sb.ID != "" {
+		// Um blueprint preparado por agente que não sobe não pode parar o repositório.
+		if def, defErr := a.blueprints.Default(ctx); defErr == nil && def.ID != sb.Blueprint {
+			a.log.Warn("o blueprint automático não subiu; usando o padrão", "tarefa", task.ID, "blueprint", sb.Blueprint, "erro", err)
+			sb, err = a.openSandbox(ctx, owner, t, task, def.ID)
+		}
+	}
+	if err != nil {
+		return a.fail(ctx, task, sb.ID, err)
+	}
+	cmd := claudecode.Command(t.PermissionMode, claudecode.NewConversation(taskConversation(task.ID)), prompt)
+	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
+		a.discard(ctx, owner, sb.ID)
+		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
+	}
+	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, cp.TaskRunning, "")
+}
+
+// openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é
+// apagada, e o erro vem com a sandbox que falhou.
+func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint string) (cp.Sandbox, error) {
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL})
+	if err != nil {
+		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
+	}
+	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", cp.TaskStarting, "")
+	if err := a.waitReady(ctx, sb.ID); err != nil {
+		a.discard(ctx, owner, sb.ID)
+		return sb, err
+	}
+	return sb, nil
+}
+
+// discard apaga a sandbox em que o agente nem começou: ela não tem trabalho a
+// perder, ocuparia o limite da pessoa e impediria a tarefa de recomeçar.
+func (a *Service) discard(ctx context.Context, owner cp.User, sandboxID string) {
+	if err := a.svc.Delete(ctx, owner, sandboxID); err != nil {
+		a.log.Warn("não foi possível apagar a sandbox que falhou", "sandbox", sandboxID, "erro", err)
+	}
+}
+
+// waitReady espera a sandbox rodar e o agentd conectar ao Relay.
+func (a *Service) waitReady(ctx context.Context, sandboxID string) error {
+	deadline := time.Now().Add(a.ReadyTimeout)
+	for time.Now().Before(deadline) {
+		sb, err := a.store.GetSandbox(ctx, sandboxID)
+		if err != nil {
+			return err
+		}
+		if sb.State == cp.StateFailed {
+			return fmt.Errorf("a sandbox falhou: %s", sb.LastError)
+		}
+		if sb.State == cp.StateRunning {
+			if _, connected, _ := a.svc.Live(ctx, sandboxID); connected {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(a.PollInterval):
+		}
+	}
+	return fmt.Errorf("a sandbox %s não ficou pronta a tempo", sandboxID)
+}
+
+// taskConversation é o id (UUID) da conversa da tarefa no Claude Code. Com ele,
+// uma instrução nova continua a conversa certa, mesmo com outras na sandbox.
+func taskConversation(taskID string) string {
+	sum := sha256.Sum256([]byte("conversa:" + taskID))
+	return ids.FormatUUID([16]byte(sum[:16]))
+}
+
+// PageTasks devolve um trecho das tarefas do usuário (todas, se admin).
+func (a *Service) PageTasks(ctx context.Context, user cp.User, q cp.PageQuery) ([]cp.Task, error) {
+	owner := user.ID
+	if user.IsAdmin() {
+		owner = ""
+	}
+	return a.store.PageTasks(ctx, owner, q)
+}

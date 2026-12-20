@@ -16,7 +16,10 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
@@ -65,28 +68,43 @@ func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type harness struct {
-	logins *LoginRoutes
-	ts     *httptest.Server
-	svc    *cp.Service
-	store  *memstore.Store
-	relay  *fakeRelay
-	authn  *auth.Dev
+	logins     *LoginRoutes
+	ts         *httptest.Server
+	svc        *cp.Service
+	blueprints *blueprints.Service
+	memories   *memory.Service
+	store      *memstore.Store
+	relay      *fakeRelay
+	authn      *auth.Dev
+}
+
+var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
+
+// testServices monta os serviços do domínio com um blueprint no catálogo.
+func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.UserSecrets) Services {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	library := blueprints.NewLibrary(db, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
+	svc := cp.NewService(cfg, db, nopProvider{}, live, secrets, library, log)
+	return Services{
+		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, secrets, log),
+		Memories: memory.New(db, svc, secrets), Store: db,
+	}
 }
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
-	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{}, nil, nil,
-		[]cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
+	services := testServices(cp.Config{AgentKey: testKey}, store, nil, nil)
+	svc := services.Sandboxes
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")
 	vault := secrets.NewStore(secrets.NewMemory())
-	logins := &LoginRoutes{Logins: cp.NewLogins(svc, store, vault), Secret: vault.LoginSecret}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins)
+	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return harness{logins: logins, ts: ts, svc: svc, store: store, relay: relay, authn: authn}
+	return harness{logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 }
 
 // client faz login (modo dev) e devolve um http.Client com o cookie de sessão.

@@ -116,7 +116,7 @@ func (s *Service) AddLink(ctx context.Context, sandboxID string, l Link) error {
 		max   int
 	}{{"a origem", &l.Source, 40}, {"a referência", &l.Ref, 80}, {"o título", &l.Title, 200}} {
 		*f.value = strings.Join(strings.Fields(*f.value), " ")
-		if utf8.RuneCountInString(*f.value) > f.max || strings.ContainsFunc(*f.value, hiddenRune) {
+		if utf8.RuneCountInString(*f.value) > f.max || strings.ContainsFunc(*f.value, HiddenRune) {
 			return fmt.Errorf("%w: %s aceita até %d caracteres", ErrInvalidInput, f.name, f.max)
 		}
 	}

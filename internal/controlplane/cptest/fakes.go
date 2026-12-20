@@ -1,0 +1,214 @@
+package cptest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scm"
+)
+
+// Provider registra as chamadas e pode falhar sob demanda.
+type Provider struct {
+	mu    sync.Mutex
+	Specs []provider.Spec
+	Calls []string
+	Fail  map[string]error // pela primeira palavra da chamada
+	Up    map[string]bool  // containers rodando
+}
+
+// NewProvider cria um provider em que tudo funciona.
+func NewProvider() *Provider { return &Provider{Fail: map[string]error{}, Up: map[string]bool{}} }
+
+// Record anota a chamada e devolve a falha programada para ela.
+func (f *Provider) Record(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Calls = append(f.Calls, call)
+	return f.Fail[strings.Fields(call)[0]]
+}
+
+func (f *Provider) setUp(ref string, up bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Up[ref] = up
+}
+
+func (f *Provider) Create(_ context.Context, s provider.Spec) (string, error) {
+	if err := f.Record("create " + s.SandboxID); err != nil {
+		return "", err
+	}
+	if s.TemplateVolume != "" {
+		f.mu.Lock()
+		err := f.Fail["template"]
+		f.mu.Unlock()
+		if err != nil {
+			return "", err
+		}
+	}
+	ref := "ref-" + s.SandboxID
+	f.setUp(ref, true)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Specs = append(f.Specs, s)
+	return ref, nil
+}
+
+func (f *Provider) Start(_ context.Context, ref string) error {
+	f.setUp(ref, true)
+	return f.Record("start " + ref)
+}
+
+func (f *Provider) Stop(_ context.Context, ref string) error {
+	f.setUp(ref, false)
+	return f.Record("stop " + ref)
+}
+
+func (f *Provider) Delete(_ context.Context, ref string) error { return f.Record("delete " + ref) }
+
+func (f *Provider) DeleteVolume(_ context.Context, name string) error {
+	return f.Record("delvol " + name)
+}
+
+func (f *Provider) Running(_ context.Context, ref string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Up[ref], f.Fail["running"]
+}
+
+func (f *Provider) CopyVolume(_ context.Context, _, from, to string) error {
+	return f.Record("copy " + from + " " + to)
+}
+
+func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
+	return f.Record("snapshot " + from + " " + to)
+}
+
+// Live é um Relay com as sandboxes de Connected.
+type Live struct {
+	Connected []cp.LiveSandbox
+	Err       error
+}
+
+func (f Live) List(context.Context) ([]cp.LiveSandbox, error) { return f.Connected, f.Err }
+
+// LiveAll considera conectada qualquer sandbox que o store diga estar rodando.
+type LiveAll struct{ Store cp.SandboxStore }
+
+func (l LiveAll) List(ctx context.Context) ([]cp.LiveSandbox, error) {
+	sbs, _ := l.Store.ListSandboxes(ctx, "")
+	out := []cp.LiveSandbox{}
+	for _, s := range sbs {
+		if s.State == cp.StateRunning {
+			out = append(out, cp.LiveSandbox{ID: s.ID})
+		}
+	}
+	return out, nil
+}
+
+// Secrets é um cofre com as variáveis e as contas de todas as pessoas.
+type Secrets struct {
+	Vars   map[string]string
+	GitLab *cp.GitCredential
+	GitHub *cp.GitCredential
+	Err    error
+}
+
+func (f Secrets) Env(context.Context, string) (map[string]string, error) { return f.Vars, f.Err }
+
+func (f Secrets) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
+	cred := map[string]*cp.GitCredential{cp.ProviderGitLab: f.GitLab, cp.ProviderGitHub: f.GitHub}[provider]
+	if cred == nil {
+		return cp.GitCredential{}, "", false, nil
+	}
+	return *cred, "ana", true, nil
+}
+
+// Sessions registra as sessões criadas e os textos digitados.
+type Sessions struct {
+	mu        sync.Mutex
+	Created   []string
+	Inputs    []string
+	InputErr  error
+	InputErrs int // quantas das próximas entregas falham
+	CreateErr error
+}
+
+func (f *Sessions) CreateSession(_ context.Context, sandboxID, name, command string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.CreateErr != nil {
+		return "", f.CreateErr
+	}
+	f.Created = append(f.Created, sandboxID+"|"+name+"|"+command)
+	return name, nil
+}
+
+func (f *Sessions) SendInput(_ context.Context, sandboxID, session, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.InputErrs > 0 {
+		f.InputErrs--
+		return errors.New("sessão não encontrada")
+	}
+	if f.InputErr != nil {
+		return f.InputErr
+	}
+	f.Inputs = append(f.Inputs, sandboxID+"|"+session+"|"+text)
+	return nil
+}
+
+// Accounts conecta todas as pessoas, em todos os servidores, como Username.
+type Accounts struct {
+	Username string
+	Err      error
+}
+
+func (f Accounts) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
+	return cp.GitCredential{BaseURL: "https://" + provider + ".com", Token: "tok"}, f.Username, f.Username != "", f.Err
+}
+
+// Commenter é um servidor de código que guarda os comentários.
+type Commenter struct {
+	mu       sync.Mutex
+	Err      error
+	Comments []string
+}
+
+func (f *Commenter) CommentMergeRequest(_ context.Context, _, _, project string, _ int, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Comments = append(f.Comments, project+"!"+text)
+	return nil
+}
+
+func (f *Commenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Err != nil {
+		return f.Err
+	}
+	if strings.HasPrefix(text, "recusado") {
+		return errors.New("sem permissão")
+	}
+	f.Comments = append(f.Comments, fmt.Sprintf("%s#%d!%s", project, iid, text))
+	return nil
+}
+
+func (f *Commenter) UpdateIssue(ctx context.Context, _, _, project string, iid int, change scm.IssueChange) error {
+	if change.State == scm.IssueOpen {
+		return scm.ErrUnauthorized
+	}
+	return f.CommentIssue(ctx, "", "", project, iid, fmt.Sprintf("%+v", change))
+}
+
+func (f *Commenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid int) (string, error) {
+	if iid == 404 {
+		return "", errors.New("PR não encontrado")
+	}
+	return fmt.Sprintf("agent/issue-%d", iid), nil
+}

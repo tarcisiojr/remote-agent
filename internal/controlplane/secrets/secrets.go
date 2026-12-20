@@ -282,18 +282,6 @@ func (s *Store) DeleteCredential(ctx context.Context, p Provider, userID string)
 	return s.kv.Delete(ctx, scmPath(userID, p))
 }
 
-// GitLab devolve a credencial do GitLab do usuário.
-func (s *Store) GitLab(ctx context.Context, userID string) (cp.GitCredential, bool, error) {
-	cred, _, ok, err := s.Credential(ctx, GitLab, userID)
-	return cred, ok, err
-}
-
-// GitHub devolve a credencial do GitHub do usuário.
-func (s *Store) GitHub(ctx context.Context, userID string) (cp.GitCredential, bool, error) {
-	cred, _, ok, err := s.Credential(ctx, GitHub, userID)
-	return cred, ok, err
-}
-
 // Account devolve a credencial e o nome de usuário da pessoa num SCM.
 func (s *Store) Account(ctx context.Context, provider, userID string) (cp.GitCredential, string, bool, error) {
 	return s.Credential(ctx, Provider(provider), userID)

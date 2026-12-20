@@ -3,11 +3,11 @@ package api
 import (
 	"net/http"
 
-	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 )
 
 func (s *Server) handleBlueprintDetail(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.svc.BlueprintDetail(r.Context(), UserFrom(r), r.PathValue("id"))
+	detail, err := s.blueprints.Detail(r.Context(), UserFrom(r), r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -18,11 +18,11 @@ func (s *Server) handleBlueprintDetail(w http.ResponseWriter, r *http.Request) {
 // handleUpdateBlueprint salva uma versão. Com Dockerfile, responde antes de a
 // imagem ficar pronta: o andamento vem no detalhe do blueprint.
 func (s *Server) handleUpdateBlueprint(w http.ResponseWriter, r *http.Request) {
-	var req cp.UpdateBlueprintRequest
+	var req blueprints.UpdateRequest
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	version, warnings, err := s.svc.UpdateBlueprint(r.Context(), UserFrom(r), r.PathValue("id"), req)
+	version, warnings, err := s.blueprints.Update(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -34,7 +34,7 @@ func (s *Server) handleUpdateBlueprint(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDuplicateBlueprint(w http.ResponseWriter, r *http.Request) {
-	bp, err := s.svc.DuplicateBlueprint(r.Context(), UserFrom(r), r.PathValue("id"))
+	bp, err := s.blueprints.Duplicate(r.Context(), UserFrom(r), r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -43,7 +43,7 @@ func (s *Server) handleDuplicateBlueprint(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleRestoreBlueprint(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.RestoreBlueprint(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+	if err := s.blueprints.Restore(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}

@@ -1,0 +1,254 @@
+package automation
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"remote-agents/internal/claudecode"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/ids"
+)
+
+// CreateTriggerRequest é o pedido de um novo gatilho.
+type CreateTriggerRequest struct {
+	// Source é a ferramenta que envia os eventos; vazio é o servidor do repositório.
+	Source         string `json:"source"`
+	Name           string `json:"name"`
+	RepoURL        string `json:"repoUrl"`
+	Label          string `json:"label"`
+	Blueprint      string `json:"blueprint"`
+	PermissionMode string `json:"permissionMode"`
+	// AllowedUsers são os usuários do servidor que podem acionar além do dono.
+	AllowedUsers []string `json:"allowedUsers"`
+	// Instructions dizem ao agente o que fazer com os eventos.
+	Instructions string `json:"instructions"`
+	// Listen e Mention dizem o que aciona o agente; ver Trigger.
+	Listen  string `json:"listen"`
+	Mention string `json:"mention"`
+}
+
+// maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
+const maxTriggerInstructions = 3000
+
+func cleanInstructions(text string) (string, error) {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if utf8.RuneCountInString(text) > maxTriggerInstructions || strings.ContainsFunc(text, cp.HiddenRune) {
+		return "", fmt.Errorf("%w: as instruções devem ter até %d caracteres, sem caracteres invisíveis", cp.ErrInvalidInput, maxTriggerInstructions)
+	}
+	return text, nil
+}
+
+// maxAllowedUsers limita quantas contas acionam um gatilho.
+const maxAllowedUsers = 50
+
+// usernamePattern aceita os usuários do GitLab e do GitHub, inclusive "app[bot]".
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}(\[bot\])?$`)
+
+// cleanUsers confere a lista e tira o "@" inicial e as repetições.
+func cleanUsers(users []string) ([]string, error) {
+	out := []string{}
+	for _, u := range users {
+		u = strings.TrimPrefix(strings.TrimSpace(u), "@")
+		if !usernamePattern.MatchString(u) {
+			return nil, fmt.Errorf("%w: %q não é um usuário válido", cp.ErrInvalidInput, u)
+		}
+		if !containsFold(out, u) {
+			out = append(out, u)
+		}
+	}
+	if len(out) > maxAllowedUsers {
+		return nil, fmt.Errorf("%w: até %d pessoas por gatilho", cp.ErrInvalidInput, maxAllowedUsers)
+	}
+	return out, nil
+}
+
+func containsFold(users []string, name string) bool {
+	return slices.ContainsFunc(users, func(u string) bool { return strings.EqualFold(u, name) })
+}
+
+var labelPattern = regexp.MustCompile(`^[\p{L}\p{N} ._:/-]{1,64}$`)
+
+func hashSecret(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
+}
+
+// hookSecret deriva o segredo do webhook da chave do servidor. Conferir a
+// assinatura do GitHub exige o segredo, e assim ele não fica no banco.
+func (a *Service) hookSecret(triggerID string) string {
+	mac := hmac.New(sha256.New, a.key)
+	mac.Write([]byte("webhook:" + triggerID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// providerOf diz de qual servidor é o repositório. Um GitHub Enterprise só é
+// reconhecido pela conta conectada; na dúvida, vale GitLab.
+func (a *Service) providerOf(ctx context.Context, userID, repoURL string) (string, error) {
+	cred, _, ok, err := a.accounts.Account(ctx, cp.ProviderGitHub, userID)
+	if err != nil {
+		return "", fmt.Errorf("lendo a conta do GitHub: %w", err)
+	}
+	if scm.SameHost(repoURL, "https://github.com") || ok && scm.SameHost(repoURL, cred.BaseURL) {
+		return cp.ProviderGitHub, nil
+	}
+	return cp.ProviderGitLab, nil
+}
+
+// CreateTrigger registra o gatilho e devolve o segredo do webhook (mostrado uma vez só).
+func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTriggerRequest) (cp.Trigger, string, error) {
+	if req.Label == "" {
+		req.Label = "agent"
+	}
+	if req.PermissionMode == "" {
+		req.PermissionMode = claudecode.ModeBypass
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Source != "" {
+		if err := checkTool(req.Source, req.Name, req.Instructions); err != nil {
+			return cp.Trigger{}, "", err
+		}
+		req.Label, req.AllowedUsers, req.Listen = "", nil, ""
+	} else {
+		req.Name = ""
+	}
+	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !claudecode.ValidPermissionMode(req.PermissionMode) {
+		return cp.Trigger{}, "", fmt.Errorf("%w: informe o repositório, uma label válida e um modo de permissão aceito", cp.ErrInvalidInput)
+	}
+	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
+		return cp.Trigger{}, "", err
+	}
+	if err := a.blueprints.Check(ctx, user, req.Blueprint); err != nil {
+		return cp.Trigger{}, "", err
+	}
+	users, err := cleanUsers(req.AllowedUsers)
+	if err != nil {
+		return cp.Trigger{}, "", err
+	}
+	instructions, err := cleanInstructions(req.Instructions)
+	if err != nil {
+		return cp.Trigger{}, "", err
+	}
+	listen, mention, err := cleanListen(req.Listen, req.Mention)
+	if err != nil {
+		return cp.Trigger{}, "", err
+	}
+	provider := req.Source
+	if provider == "" {
+		if provider, err = a.providerOf(ctx, user.ID, req.RepoURL); err != nil {
+			return cp.Trigger{}, "", err
+		}
+	}
+	id := ids.Hex(8)
+	id = "trg-" + id
+	secret := a.hookSecret(id)
+	t := cp.Trigger{
+		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
+		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
+		Instructions: instructions, Listen: listen, Mention: mention,
+	}
+	if err := a.store.CreateTrigger(ctx, t); err != nil {
+		return cp.Trigger{}, "", err
+	}
+	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL))
+	created, err := a.store.GetTrigger(ctx, t.ID)
+	return created, secret, err
+}
+
+// TriggerPatch traz só o que muda em um gatilho; nil mantém o valor atual.
+type TriggerPatch struct {
+	// AllowedUsers é quem, além do dono, aciona o gatilho.
+	AllowedUsers *[]string `json:"allowedUsers"`
+	Instructions *string   `json:"instructions"`
+	Listen       *string   `json:"listen"`
+	Mention      *string   `json:"mention"`
+}
+
+// UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
+// e nem um administrador a empresta a outros. Confere tudo antes de gravar.
+func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p TriggerPatch) (cp.Trigger, error) {
+	t, err := a.ownTrigger(ctx, user, id)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if p.AllowedUsers != nil {
+		if t.AllowedUsers, err = cleanUsers(*p.AllowedUsers); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if p.Instructions != nil {
+		if t.Instructions, err = cleanInstructions(*p.Instructions); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	listens := p.Listen != nil || p.Mention != nil
+	if listens {
+		if t, err = setListen(t, p); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if p.AllowedUsers != nil {
+		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
+			return cp.Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
+	}
+	if p.Instructions != nil {
+		if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions); err != nil {
+			return cp.Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.instructions", id, "")
+	}
+	if listens {
+		if err := a.store.SetTriggerListen(ctx, id, t.Listen, t.Mention); err != nil {
+			return cp.Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.listen", id, strings.TrimSpace(t.Listen+" "+t.Mention))
+	}
+	return t, nil
+}
+
+// ownTrigger devolve o gatilho só para o dono dele.
+func (a *Service) ownTrigger(ctx context.Context, user cp.User, id string) (cp.Trigger, error) {
+	t, err := a.store.GetTrigger(ctx, id)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if t.OwnerID != user.ID {
+		return cp.Trigger{}, cp.ErrNotFound
+	}
+	return t, nil
+}
+
+// DeleteTrigger remove um gatilho do usuário (ou qualquer um, se admin).
+func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) error {
+	t, err := a.store.GetTrigger(ctx, id)
+	if err != nil {
+		return err
+	}
+	if t.OwnerID != user.ID && !user.IsAdmin() {
+		return cp.ErrNotFound
+	}
+	if err := a.store.DeleteTrigger(ctx, id); err != nil {
+		return err
+	}
+	action := "trigger.delete"
+	if t.IsSchedule() {
+		action = "schedule.delete"
+	}
+	a.svc.Audit(ctx, user, action, id, t.Name)
+	return nil
+}
+
+// ListTriggers devolve os gatilhos do usuário.
+func (a *Service) ListTriggers(ctx context.Context, user cp.User) ([]cp.Trigger, error) {
+	all, err := a.store.ListTriggers(ctx, user.ID)
+	return slices.DeleteFunc(all, cp.Trigger.IsSchedule), err
+}

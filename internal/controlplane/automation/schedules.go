@@ -1,0 +1,283 @@
+package automation
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata" // a imagem do control plane não tem a base de fusos
+	"unicode/utf8"
+
+	"remote-agents/internal/claudecode"
+	"remote-agents/internal/ids"
+
+	"github.com/robfig/cron/v3"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+const (
+	// minScheduleGap evita gastar a licença da pessoa com execuções coladas.
+	minScheduleGap = 15 * time.Minute
+	maxSchedules   = 30
+	// busyWindow é há quanto tempo a tela pode ter mudado para o agente ser
+	// considerado trabalhando.
+	busyWindow = time.Minute
+)
+
+// ErrBusy indica que a execução anterior ainda não terminou.
+var ErrBusy = fmt.Errorf("%w: a execução anterior ainda está em andamento", cp.ErrConflict)
+
+// ScheduleRequest cria ou altera uma tarefa agendada.
+type ScheduleRequest struct {
+	Name           string `json:"name"`
+	RepoURL        string `json:"repoUrl"`
+	Blueprint      string `json:"blueprint"`
+	PermissionMode string `json:"permissionMode"`
+	Instructions   string `json:"instructions"`
+	// Cron tem cinco campos (minuto, hora, dia, mês, dia da semana), no fuso TimeZone.
+	Cron     string `json:"cron"`
+	TimeZone string `json:"timeZone"`
+	Paused   bool   `json:"paused"`
+}
+
+// parseCron confere a expressão e o intervalo entre as execuções.
+func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
+	// Os cinco campos são exigidos aqui: o pacote aceitaria "@every 1s" e "TZ=...".
+	if len(strings.Fields(expr)) != 5 || strings.ContainsAny(expr, "@=") {
+		return nil, fmt.Errorf("%w: a periodicidade precisa ter cinco campos, como 0 9 * * 1-5", cp.ErrInvalidInput)
+	}
+	if _, err := time.LoadLocation(zone); err != nil || zone == "" || zone == "Local" {
+		return nil, fmt.Errorf("%w: fuso horário desconhecido", cp.ErrInvalidInput)
+	}
+	s, err := cron.ParseStandard("CRON_TZ=" + zone + " " + expr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: não entendi a periodicidade %q", cp.ErrInvalidInput, expr)
+	}
+	next := s.Next(now)
+	if next.IsZero() {
+		return nil, fmt.Errorf("%w: essa periodicidade nunca acontece", cp.ErrInvalidInput)
+	}
+	for range 200 {
+		after := s.Next(next)
+		if after.IsZero() {
+			break
+		}
+		if after.Sub(next) < minScheduleGap {
+			return nil, fmt.Errorf("%w: deixe pelo menos %d minutos entre as execuções", cp.ErrInvalidInput, int(minScheduleGap/time.Minute))
+		}
+		next = after
+	}
+	return s, nil
+}
+
+// fill confere o pedido e o passa para t.
+func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) error {
+	name := strings.TrimSpace(req.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxTriggerName || strings.ContainsFunc(name, cp.HiddenRune) {
+		return fmt.Errorf("%w: dê um nome de até %d caracteres", cp.ErrInvalidInput, maxTriggerName)
+	}
+	instructions, err := cleanInstructions(req.Instructions)
+	if err != nil {
+		return err
+	}
+	if instructions == "" {
+		return fmt.Errorf("%w: diga o que o agente deve fazer", cp.ErrInvalidInput)
+	}
+	if req.PermissionMode == "" {
+		req.PermissionMode = claudecode.ModeBypass
+	}
+	if !claudecode.ValidPermissionMode(req.PermissionMode) {
+		return fmt.Errorf("%w: modo de permissão desconhecido", cp.ErrInvalidInput)
+	}
+	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
+		return err
+	}
+	if err := a.blueprints.Check(ctx, cp.User{ID: t.OwnerID}, req.Blueprint); err != nil {
+		return err
+	}
+	expr := strings.Join(strings.Fields(req.Cron), " ")
+	now := time.Now()
+	schedule, err := parseCron(expr, req.TimeZone, now)
+	if err != nil {
+		return err
+	}
+	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint
+	t.Cron, t.TimeZone, t.NextRunAt = expr, req.TimeZone, nil
+	if !req.Paused {
+		next := schedule.Next(now).UTC()
+		t.NextRunAt = &next
+	}
+	return nil
+}
+
+// ListSchedules devolve as tarefas agendadas da pessoa.
+func (a *Service) ListSchedules(ctx context.Context, user cp.User) ([]cp.Trigger, error) {
+	all, err := a.store.ListTriggers(ctx, user.ID)
+	return slices.DeleteFunc(all, func(t cp.Trigger) bool { return !t.IsSchedule() }), err
+}
+
+// CreateSchedule cadastra uma tarefa agendada.
+func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req ScheduleRequest) (cp.Trigger, error) {
+	mine, err := a.ListSchedules(ctx, user)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if len(mine) >= maxSchedules {
+		return cp.Trigger{}, fmt.Errorf("%w: limite de %d tarefas agendadas por pessoa", cp.ErrConflict, maxSchedules)
+	}
+	t := cp.Trigger{Provider: cp.ProviderSchedule, OwnerID: user.ID}
+	if err := a.fill(ctx, &t, req); err != nil {
+		return cp.Trigger{}, err
+	}
+	id := ids.Hex(8)
+	t.ID = "trg-" + id
+	if err := a.store.CreateTrigger(ctx, t); err != nil {
+		return cp.Trigger{}, err
+	}
+	a.svc.Audit(ctx, user, "schedule.create", t.ID, t.Name)
+	return a.store.GetTrigger(ctx, t.ID)
+}
+
+func (a *Service) ownSchedule(ctx context.Context, user cp.User, id string) (cp.Trigger, error) {
+	t, err := a.ownTrigger(ctx, user, id)
+	if err == nil && !t.IsSchedule() {
+		err = cp.ErrNotFound
+	}
+	return t, err
+}
+
+// UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Só o dono pode.
+func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, req ScheduleRequest) (cp.Trigger, error) {
+	t, err := a.ownSchedule(ctx, user, id)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if err := a.fill(ctx, &t, req); err != nil {
+		return cp.Trigger{}, err
+	}
+	if err := a.store.UpdateSchedule(ctx, t); err != nil {
+		return cp.Trigger{}, err
+	}
+	a.svc.Audit(ctx, user, "schedule.update", t.ID, t.Name)
+	return t, nil
+}
+
+// RunSchedule executa agora, sem mexer na próxima execução.
+func (a *Service) RunSchedule(ctx context.Context, user cp.User, id string) error {
+	t, err := a.ownSchedule(ctx, user, id)
+	if err != nil {
+		return err
+	}
+	return a.fire(ctx, t)
+}
+
+// RunDue executa os agendamentos vencidos. O que venceu com a plataforma
+// desligada roda uma vez só.
+func (a *Service) RunDue(ctx context.Context, now time.Time) error {
+	due, err := a.store.DueSchedules(ctx, now)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, t := range due {
+		schedule, err := parseCron(t.Cron, t.TimeZone, now)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", t.ID, err))
+			continue
+		}
+		// Quem conseguir avançar a data é quem executa, mesmo com mais de um control plane.
+		won, err := a.store.AdvanceSchedule(ctx, t.ID, *t.NextRunAt, schedule.Next(now).UTC())
+		if err != nil || !won {
+			errs = append(errs, err)
+			continue
+		}
+		if err := a.fire(ctx, t); err != nil {
+			a.RecordEvent(ctx, t.ID, "não executou: "+err.Error())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// scheduleBranch identifica a tarefa do agendamento. Trocar o repositório ou o
+// blueprint exige outra sandbox e, com isso, outra tarefa.
+func scheduleBranch(t cp.Trigger) string {
+	sum := sha256.Sum256([]byte(t.ID + "\n" + t.RepoURL + "\n" + t.Blueprint))
+	return fmt.Sprintf("agent/agenda-%x", sum[:3])
+}
+
+// fire começa uma execução em segundo plano. Todas as execuções de um
+// agendamento usam a mesma sandbox e a mesma conversa.
+func (a *Service) fire(ctx context.Context, t cp.Trigger) error {
+	a.events.Lock()
+	defer a.events.Unlock()
+	owner, err := a.owner(ctx, t)
+	if err != nil {
+		return err
+	}
+	task, err := a.store.FindTaskByBranch(ctx, t.ID, scheduleBranch(t))
+	switch {
+	case errors.Is(err, cp.ErrNotFound):
+		if task, err = a.newScheduleTask(ctx, owner, t); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	case a.busy(ctx, task):
+		return ErrBusy
+	}
+	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {
+		return err
+	}
+	a.svc.Audit(ctx, owner, "schedule.run", t.ID, t.Name)
+	a.RecordEvent(ctx, t.ID, "execução iniciada")
+	a.inBackground(func(ctx context.Context) {
+		if err := a.runScheduled(ctx, owner, t, task); err != nil {
+			a.RecordEvent(ctx, t.ID, "falhou: "+err.Error())
+		}
+	})
+	return nil
+}
+
+func (a *Service) newScheduleTask(ctx context.Context, owner cp.User, t cp.Trigger) (cp.Task, error) {
+	id := ids.Hex(8)
+	task := cp.Task{
+		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
+		Branch: scheduleBranch(t), State: cp.TaskStarting,
+	}
+	return task, a.store.CreateTask(ctx, task)
+}
+
+func (a *Service) runScheduled(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task) error {
+	prompt := SchedulePrompt(t, task.Branch, time.Now())
+	gone, err := a.sandboxGone(ctx, task)
+	if err != nil {
+		return a.fail(ctx, task, "", err)
+	}
+	if gone {
+		defer a.lockTask(task.ID)()
+		return a.run(ctx, owner, t, task, sessionName(task), prompt)
+	}
+	return a.deliver(ctx, owner, t, task, NoteInput{}, prompt)
+}
+
+// busy informa se a execução anterior ainda está abrindo ou se o agente mexeu
+// na tela há pouco. Sem resposta do Relay, a tarefa não é considerada ocupada.
+func (a *Service) busy(ctx context.Context, task cp.Task) bool {
+	if task.State == cp.TaskStarting {
+		return time.Since(task.UpdatedAt) < a.ReadyTimeout
+	}
+	live, _, err := a.svc.Live(ctx, task.SandboxID)
+	if err != nil {
+		return false
+	}
+	for _, s := range live.Sessions {
+		if s.Name == task.Session {
+			return time.Since(s.LastActivity) < busyWindow
+		}
+	}
+	return false
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/toolhook"
 )
 
@@ -47,7 +48,7 @@ func (a *AutomationRoutes) toolHook(s *Server) http.HandlerFunc {
 		switch {
 		case errors.Is(err, cp.ErrConflict):
 			a.accept(w, r, id, "ignorado: este evento já abriu uma tarefa")
-		case errors.Is(err, cp.ErrTooManyEvents):
+		case errors.Is(err, automation.ErrTooManyEvents):
 			a.accept(w, r, id, "ignorado: o gatilho chegou ao limite de tarefas por hora")
 		case err != nil:
 			s.log.Error("não foi possível iniciar a tarefa", "erro", err)

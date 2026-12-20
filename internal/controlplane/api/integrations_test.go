@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
@@ -111,7 +111,7 @@ type fullHarness struct {
 	gl       *httptest.Server
 	gh       *httptest.Server
 	sessions *fakeSessionCmds
-	auto     *cp.Automation
+	auto     *automation.Service
 	secrets  *secrets.Store
 }
 
@@ -120,26 +120,28 @@ func newFullHarness(t *testing.T) fullHarness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	sec := secrets.NewStore(secrets.NewMemory())
-	svc := cp.NewService(cp.Config{AgentKey: []byte(strings.Repeat("k", agenttoken.MinKeySize))}, store, nopProvider{},
-		liveStore{store: store}, sec, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
+	services := testServices(cp.Config{AgentKey: testKey}, store, liveStore{store: store}, sec)
+	svc := services.Sandboxes
 	glServer := httptest.NewServer(&fakeGitLabAPI{})
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
 	sessions := &fakeSessionCmds{}
-	auto := cp.NewAutomation(svc, store, sessions, sec, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, log)
+	auto := automation.New(automation.Deps{
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: sec, Clients: map[string]automation.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: github.New()}, Log: log,
+	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, svc, store, authn, relay, log,
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
 		&Integrations{Secrets: sec, GitLab: gl, DefaultGitLab: glServer.URL, GitHub: github.NewWithHTTP(ghServer.Client()), DefaultGitHub: ghServer.URL},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken},
 	)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {

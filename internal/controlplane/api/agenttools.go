@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
@@ -165,7 +166,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 		Description: "Descreve esta sandbox: blueprint de origem, repositório, nomes das variáveis disponíveis e se há proposta esperando aprovação.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ver o ambiente", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, environmentOutput, error) {
-		env, err := s.svc.AgentEnvironment(ctx, sandboxID)
+		env, err := s.blueprints.AgentEnvironment(ctx, sandboxID)
 		if err != nil {
 			return nil, environmentOutput{}, s.agentError(sandboxID, err)
 		}
@@ -184,7 +185,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 		Description: "Lista os blueprints disponíveis para criar sandboxes.",
 		Annotations: &mcp.ToolAnnotations{Title: "Listar blueprints", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, blueprintsOutput, error) {
-		list, err := s.svc.AgentBlueprints(ctx, sandboxID)
+		list, err := s.blueprints.AgentList(ctx, sandboxID)
 		if err != nil {
 			return nil, blueprintsOutput{}, s.agentError(sandboxID, err)
 		}
@@ -203,7 +204,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 			"Não cria nada sozinho: a pessoa revisa e aprova na interface. Uma nova proposta substitui a anterior.",
 		Annotations: &mcp.ToolAnnotations{Title: "Propor blueprint", DestructiveHint: &additive, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeInput) (*mcp.CallToolResult, proposeOutput, error) {
-		p, err := s.svc.ProposeBlueprint(ctx, sandboxID, cp.ProposeBlueprintRequest{
+		p, err := s.blueprints.Propose(ctx, sandboxID, blueprints.ProposeRequest{
 			Name: in.Name, Description: in.Description, Context: in.Instructions, Setup: in.SetupScript,
 		})
 		if err != nil {
@@ -221,7 +222,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 		Description: "Lê os arquivos que definem um blueprint: devcontainer.json e Dockerfile.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ler blueprint", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readBlueprintInput) (*mcp.CallToolResult, readBlueprintOutput, error) {
-		d, err := s.svc.AgentBlueprint(ctx, sandboxID, in.ID)
+		d, err := s.blueprints.AgentRead(ctx, sandboxID, in.ID)
 		if err != nil {
 			return nil, readBlueprintOutput{}, s.agentError(sandboxID, err)
 		}
@@ -242,7 +243,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 			"Não muda nada sozinho: a pessoa revisa e aprova na interface. Uma nova proposta substitui a anterior.",
 		Annotations: &mcp.ToolAnnotations{Title: "Propor mudança em blueprint", DestructiveHint: &additive, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in proposeChangeInput) (*mcp.CallToolResult, proposeOutput, error) {
-		p, warnings, err := s.svc.ProposeBlueprintChange(ctx, sandboxID, in.ID, cp.UpdateBlueprintRequest{
+		p, warnings, err := s.blueprints.ProposeChange(ctx, sandboxID, in.ID, blueprints.UpdateRequest{
 			Devcontainer: in.Devcontainer, Dockerfile: in.Dockerfile, BaseVersion: in.BaseVersion,
 		})
 		if err != nil {
@@ -368,7 +369,7 @@ func (s *Server) agentError(sandboxID string, err error) error {
 }
 
 func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
-	list, err := s.svc.Proposals(r.Context(), UserFrom(r))
+	list, err := s.blueprints.Proposals(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -377,7 +378,7 @@ func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {
-	bp, err := s.svc.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"))
+	bp, err := s.blueprints.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"))
 	if err != nil {
 		s.log.Warn("proposta não aprovada", "proposta", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)
@@ -387,7 +388,7 @@ func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRejectProposal(w http.ResponseWriter, r *http.Request) {
-	if err := s.svc.RejectProposal(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+	if err := s.blueprints.RejectProposal(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
 		writeDomainError(w, err)
 		return
 	}

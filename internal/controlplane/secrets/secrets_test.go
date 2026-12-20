@@ -93,23 +93,18 @@ func TestStoreDeSegredos(t *testing.T) {
 				t.Fatalf("apagar de novo: %v", err)
 			}
 
-			if _, ok, _ := s.GitLab(ctx, "u1"); ok {
+			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {
 				t.Fatal("sem credencial ainda")
 			}
 			if err := s.SetCredential(ctx, GitLab, "u1", cp.GitCredential{BaseURL: "https://gitlab.com", Token: "glpat"}, "ana"); err != nil {
 				t.Fatal(err)
 			}
-			cred, ok, err := s.GitLab(ctx, "u1")
-			if err != nil || !ok || cred.Token != "glpat" {
-				t.Fatalf("GitLab = %+v %v %v", cred, ok, err)
-			}
-			cred, user, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1")
-			base := cred.BaseURL
-			if base != "https://gitlab.com" || user != "ana" || !ok {
-				t.Fatalf("Account = %q %q %v", base, user, ok)
+			cred, user, ok, err := s.Account(ctx, cp.ProviderGitLab, "u1")
+			if err != nil || !ok || user != "ana" || cred.Token != "glpat" || cred.BaseURL != "https://gitlab.com" {
+				t.Fatalf("Account = %+v %q %v %v", cred, user, ok, err)
 			}
 			// As duas contas convivem: apagar uma não mexe na outra.
-			if _, ok, _ := s.GitHub(ctx, "u1"); ok {
+			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitHub, "u1"); ok {
 				t.Fatal("conectar o GitLab não conecta o GitHub")
 			}
 			if err := s.SetCredential(ctx, GitHub, "u1", cp.GitCredential{BaseURL: "https://github.com", Token: "ghp"}, "ana-gh"); err != nil {
@@ -121,7 +116,7 @@ func TestStoreDeSegredos(t *testing.T) {
 			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {
 				t.Fatal("credencial deveria ter sido apagada")
 			}
-			if cred, ok, err := s.GitHub(ctx, "u1"); err != nil || !ok || cred.Token != "ghp" {
+			if cred, _, ok, err := s.Account(ctx, cp.ProviderGitHub, "u1"); err != nil || !ok || cred.Token != "ghp" {
 				t.Fatalf("GitHub = %+v %v %v", cred, ok, err)
 			}
 		})
