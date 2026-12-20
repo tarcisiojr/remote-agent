@@ -24,6 +24,7 @@ type fakeKube struct {
 	calls    []string
 	auth     string
 	failCall string
+	noRoom   bool
 	exitCode int
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
@@ -104,6 +105,10 @@ func (f *fakeKube) sync() {
 				status["state"] = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
 			}
 			f.objects["pods/"+set+"-0"] = map[string]any{"status": map[string]any{"containerStatuses": []any{status}}}
+			if f.noRoom {
+				f.objects["pods/"+set+"-0"] = map[string]any{"status": map[string]any{"conditions": []any{
+					map[string]any{"type": "PodScheduled", "reason": "Unschedulable", "message": "Insufficient memory"}}}}
+			}
 		}
 	}
 }
@@ -270,6 +275,58 @@ func TestKubernetesComDocker(t *testing.T) {
 		!strings.Contains(text(set["persistentVolumeClaimRetentionPolicy"]), `"whenDeleted":"Delete"`) {
 		t.Errorf("definição: %s", text(set))
 	}
+	if !strings.Contains(dockerd, `"ephemeral-storage":"1Gi"`) || strings.Contains(dockerd, "MAX_DISK_MB") {
+		t.Errorf("disco do dockerd: %s", dockerd)
+	}
+}
+
+func TestKubernetesReservaAMemoriaDaMicroVM(t *testing.T) {
+	for runtime, want := range map[string]string{"kata": "2048Mi", "": "1024Mi"} {
+		k := NewKubernetes(KubernetesConfig{RuntimeClass: runtime}, nil)
+		if got := k.memoryRequest(2048); got != want {
+			t.Errorf("%q: %s", runtime, got)
+		}
+	}
+}
+
+func TestKubernetesLimitaODisco(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		diskGB            int
+		docker            bool
+		workspace, images string
+	}{
+		{0, false, "20Gi", ""},
+		{40, false, "40960Mi", ""},
+		{0, true, "20Gi", "20Gi"},
+		{25, true, "12800Mi", "12800Mi"}, // metade para cada um
+	} {
+		k, fake := setupKube(t)
+		k.cfg.DockerImage = "dockerd:1"
+		spec := kubeSpec
+		spec.DiskGB, spec.Docker = tc.diskGB, tc.docker
+		ref, err := k.Create(ctx, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size, err := k.claimSize(ctx, "ra-ws-sbx-1"); err != nil || size != tc.workspace {
+			t.Errorf("%+v: workspace com %q %v", tc, size, err)
+		}
+		set, _ := json.Marshal(fake.objects["statefulsets/"+ref])
+		if tc.docker && !strings.Contains(string(set), `"storage":"`+tc.images+`"`) {
+			t.Errorf("%+v: %s", tc, set)
+		}
+		if limited := strings.Contains(string(set), `{"name":"MAX_DISK_MB","value":"12800"}`); limited != (tc.docker && tc.diskGB > 0) {
+			t.Errorf("%+v: %s", tc, set)
+		}
+		// A cópia cabe no destino porque ele tem o tamanho da origem.
+		if err := k.SnapshotVolume(ctx, "img", "ra-ws-sbx-1", "tpl"); err != nil {
+			t.Fatal(err)
+		}
+		if size, _ := k.claimSize(ctx, "tpl"); size != tc.workspace {
+			t.Errorf("%+v: snapshot com %q", tc, size)
+		}
+	}
 }
 
 func TestKubernetesFalhas(t *testing.T) {
@@ -278,6 +335,7 @@ func TestKubernetesFalhas(t *testing.T) {
 	withTemplate.TemplateVolume = "ra-tpl-1"
 	for _, call := range []string{"POST persistentvolumeclaims", "POST pods", "GET pods/ra-helper", "POST secrets", "POST statefulsets", "GET pods/ra-sbx-1-0"} {
 		k, fake := setupKube(t)
+		fake.objects["persistentvolumeclaims/ra-tpl-1"] = map[string]any{}
 		fake.failCall = call
 		if _, err := k.Create(ctx, withTemplate); err == nil || !strings.Contains(err.Error(), "falha simulada") {
 			t.Errorf("%s: %v", call, err)
@@ -306,6 +364,12 @@ func TestKubernetesFalhas(t *testing.T) {
 	if _, err := k.Create(ctx, kubeSpec); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("tempo esgotado: %v", err)
 	}
+	k, fake = setupKube(t)
+	fake.noRoom = true
+	k.cfg.StartTimeout = 20 * time.Millisecond
+	if _, err := k.Create(ctx, kubeSpec); err == nil || !strings.Contains(err.Error(), "não tem espaço para a sandbox (Insufficient memory)") {
+		t.Fatalf("sem espaço: %v", err)
+	}
 	k.cfg.TokenFile = "/nao/existe"
 	if _, err := k.Running(ctx, "x"); err == nil || !strings.Contains(err.Error(), "token") {
 		t.Fatalf("sem token: %v", err)
@@ -320,6 +384,7 @@ func TestKubernetesSnapshot(t *testing.T) {
 	for code, want := range map[int]string{0: "", credentialsExit: "credencial", 1: "código 1"} {
 		k, fake := setupKube(t)
 		fake.exitCode = code
+		fake.objects["persistentvolumeclaims/ws"] = map[string]any{}
 		err := k.SnapshotVolume(ctx, "img", "ws", "tpl")
 		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Fatalf("código %d: %v", code, err)
@@ -333,6 +398,10 @@ func TestKubernetesSnapshot(t *testing.T) {
 		}
 	}
 	k, fake := setupKube(t)
+	if k.CopyVolume(ctx, "img", "ausente", "b") == nil || k.SnapshotVolume(ctx, "img", "ausente", "b") == nil {
+		t.Fatal("sem origem não há cópia")
+	}
+	fake.objects["persistentvolumeclaims/a"] = map[string]any{}
 	fake.exitCode = 1
 	if err := k.CopyVolume(ctx, "img", "a", "b"); err == nil {
 		t.Fatal("a cópia deveria falhar")

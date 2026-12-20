@@ -32,6 +32,9 @@ type Spec struct {
 	MemoryMB    int
 	// CPUs é o máximo de processadores que a sandbox ocupa.
 	CPUs int
+	// DiskGB limita o workspace e, com Docker, o disco dele, metade cada um.
+	// Zero usa o padrão do provider.
+	DiskGB int
 	// Docker pede um Docker próprio da sandbox, na mesma microVM.
 	Docker  bool
 	Network string

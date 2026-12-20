@@ -23,7 +23,8 @@ metadata:
 rules:
   - { apiGroups: [apps], resources: [statefulsets], verbs: [create, get, patch, delete] }
   - { apiGroups: [""], resources: [pods], verbs: [create, get, delete] }
-  - { apiGroups: [""], resources: [persistentvolumeclaims, secrets], verbs: [create, delete] }
+  - { apiGroups: [""], resources: [persistentvolumeclaims], verbs: [create, get, delete] }
+  - { apiGroups: [""], resources: [secrets], verbs: [create, delete] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

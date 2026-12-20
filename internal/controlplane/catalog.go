@@ -69,6 +69,6 @@ func catalogBlueprint(id string, data []byte) (Blueprint, error) {
 	}
 	return Blueprint{
 		ID: id, Name: f.Name, Description: f.Description, Image: f.Image, SessionInit: f.Agent,
-		Context: f.Instructions, Setup: f.Setup, MemoryMB: f.MemoryMB, CPUs: f.CPUs, Docker: f.Docker, Source: BlueprintBuiltin,
+		Context: f.Instructions, Setup: f.Setup, MemoryMB: f.MemoryMB, CPUs: f.CPUs, DiskGB: f.DiskGB, Docker: f.Docker, Source: BlueprintBuiltin,
 	}, nil
 }

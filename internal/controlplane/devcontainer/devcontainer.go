@@ -33,6 +33,7 @@ type File struct {
 	Setup    string
 	MemoryMB int
 	CPUs     int
+	DiskGB   int
 	// Docker pede um Docker próprio da sandbox (feature docker-in-docker).
 	Docker bool
 	// Agent é o programa das sessões; vazio mantém o atual.
@@ -216,6 +217,10 @@ func (p *parser) requirements(raw json.RawMessage) {
 			}
 			continue
 		}
+		if key == "storage" {
+			p.storage(o[key])
+			continue
+		}
 		if key != "memory" {
 			p.ignored("hostRequirements."+key, "")
 			continue
@@ -232,6 +237,19 @@ func (p *parser) requirements(raw json.RawMessage) {
 			p.file.MemoryMB *= 1024
 		}
 	}
+}
+
+var storagePattern = regexp.MustCompile(`^([1-9]\d{0,5})gb$`)
+
+func (p *parser) storage(raw json.RawMessage) {
+	var text string
+	p.decode("hostRequirements.storage", raw, &text, `um texto como "20gb"`)
+	m := storagePattern.FindStringSubmatch(strings.ToLower(text))
+	if m == nil {
+		p.fail(`"hostRequirements.storage" precisa ser como "20gb"`)
+		return
+	}
+	p.file.DiskGB, _ = strconv.Atoi(m[1])
 }
 
 func (p *parser) customizations(raw json.RawMessage) {
@@ -275,6 +293,7 @@ func Render(f File) string {
 	type requirements struct {
 		CPUs   int    `json:"cpus,omitempty"`
 		Memory string `json:"memory,omitempty"`
+		Disk   string `json:"storage,omitempty"`
 	}
 	type custom struct {
 		Description  string `json:"description,omitempty"`
@@ -296,7 +315,7 @@ func Render(f File) string {
 	if f.Docker {
 		out.Features = map[string]object{DockerFeature + ":2": {}}
 	}
-	if f.MemoryMB > 0 || f.CPUs > 0 {
+	if f.MemoryMB > 0 || f.CPUs > 0 || f.DiskGB > 0 {
 		out.Requirements = &requirements{CPUs: f.CPUs}
 	}
 	if f.MemoryMB > 0 {
@@ -304,6 +323,9 @@ func Render(f File) string {
 		if f.MemoryMB%1024 == 0 {
 			out.Requirements.Memory = strconv.Itoa(f.MemoryMB/1024) + "gb"
 		}
+	}
+	if f.DiskGB > 0 {
+		out.Requirements.Disk = strconv.Itoa(f.DiskGB) + "gb"
 	}
 	c := custom{Description: f.Description, Agent: f.Agent}
 	if text := strings.TrimSpace(f.Instructions); strings.Contains(text, "\n") {

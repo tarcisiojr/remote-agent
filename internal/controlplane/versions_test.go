@@ -188,6 +188,7 @@ func TestEdicoesInvalidas(t *testing.T) {
 		"invisível":      {Devcontainer: "{\"name\": \"a\"} // \u202e"},
 		"escapado":       {Devcontainer: `{"name": "a\u202e"}`},
 		"memória":        {Devcontainer: `{"name": "a", "hostRequirements": {"memory": "900gb"}}`},
+		"disco demais":   {Devcontainer: `{"name": "a", "hostRequirements": {"storage": "101gb"}}`},
 		"processadores":  {Devcontainer: `{"name": "a", "hostRequirements": {"cpus": 64}}`},
 		"shell":          {Devcontainer: `{"name": "a", "customizations": {"remote-agents": {"agent": "bash"}}}`},
 		"sem dockerfile": {Devcontainer: withDockerfile},

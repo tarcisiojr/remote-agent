@@ -367,7 +367,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		image = s.cfg.SandboxImage
 	}
 	return provider.Spec{
-		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, CPUs: cpus, Docker: bp.Docker, Network: s.cfg.Network,
+		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,

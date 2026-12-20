@@ -13,7 +13,7 @@ func TestLeOFormatoDevContainer(t *testing.T) {
   "build": {"dockerfile": "./Dockerfile", "context": ".."},
   "features": {"ghcr.io/devcontainers/features/docker-in-docker:2": {"moby": false}},
   "postStartCommand": ["npm", "it's"],
-  "hostRequirements": {"memory": "4GB", "cpus": 2, "storage": "32gb"},
+  "hostRequirements": {"memory": "4GB", "cpus": 2, "storage": "32GB", "gpu": true},
   "remoteUser": "vscode", "containerUser": "dev",
   "postCreateCommand": "x", "forwardPorts": [3000],
   "customizations": {
@@ -21,12 +21,12 @@ func TestLeOFormatoDevContainer(t *testing.T) {
     "remote-agents": {"description": "d", "agent": "claude", "instructions": ["a", "b"]},
   },
 }`))
-	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, CPUs: 2, Docker: true, Agent: "claude", Instructions: "a\nb"}
+	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, CPUs: 2, DiskGB: 32, Docker: true, Agent: "claude", Instructions: "a\nb"}
 	if err != nil || f != want {
 		t.Fatalf("%+v %v", f, err)
 	}
 	got := strings.Join(warnings, "|")
-	for _, w := range []string{"build.context", "docker-in-docker.moby", "hostRequirements.storage", "remoteUser", "postCreateCommand\" foi ignorado: use o Dockerfile", "forwardPorts"} {
+	for _, w := range []string{"build.context", "docker-in-docker.moby", "hostRequirements.gpu", "remoteUser", "postCreateCommand\" foi ignorado: use o Dockerfile", "forwardPorts"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("faltou o aviso de %s: %s", w, got)
 		}
@@ -41,6 +41,7 @@ func TestEscreveELeDeVolta(t *testing.T) {
 		{Name: "Só o nome"},
 		{Name: "Completo", Description: "a & b", Image: "img:1", Setup: "a\nb", MemoryMB: 1536, CPUs: 3, Agent: "claude", Instructions: "uma linha"},
 		{Name: "Só processadores", CPUs: 1},
+		{Name: "Só disco", DiskGB: 40},
 		{Name: "Build", Build: true, Docker: true, MemoryMB: 2048, Instructions: "duas\nlinhas"},
 	} {
 		got, warnings, err := Parse([]byte(Render(f)))
@@ -71,6 +72,8 @@ func TestRecusaOQueNaoVale(t *testing.T) {
 		`{"postStartCommand": {"a": "b"}}`:                       "lista",
 		`{"hostRequirements": {"memory": "muita"}}`:              "4gb",
 		`{"hostRequirements": {"cpus": 0}}`:                      "maior que zero",
+		`{"hostRequirements": {"storage": "0gb"}}`:               "20gb",
+		`{"hostRequirements": {"storage": 20}}`:                  "20gb",
 		`{"hostRequirements": {"cpus": "2"}}`:                    "número inteiro",
 		`{"customizations": {"remote-agents": {"agente": "x"}}}`: "não existe",
 	} {

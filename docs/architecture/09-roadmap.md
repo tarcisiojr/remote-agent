@@ -19,7 +19,7 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | Agentes autônomos | 🟡 Issue → MR ou PR → `/agent`, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar; testado com servidores simulados | Testar com webhook real; mais ferramentas no Platform MCP |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
-| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU e memória por blueprint | Disco e limites por time |
+| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |
 
 ## Princípio do MVP
 

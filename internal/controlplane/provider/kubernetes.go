@@ -25,6 +25,10 @@ const (
 	sandboxUID        = 1000 // usuário "dev" da imagem
 	helperTimeoutSec  = 600
 	loginSize         = "1Gi" // só um arquivo pequeno; é o mínimo usual dos discos
+	// O que se grava fora dos volumes (/tmp, registros) também ocupa o disco do
+	// host: acima disso o cluster reinicia a sandbox.
+	agentScratch  = "10Gi"
+	dockerScratch = "1Gi"
 )
 
 // KubernetesConfig descreve onde e como criar as sandboxes.
@@ -196,6 +200,17 @@ func (k *Kubernetes) ensureClaim(ctx context.Context, name, size, mode string, l
 	return err
 }
 
+// claimSize é o tamanho pedido por um volume: a cópia precisa caber no destino.
+func (k *Kubernetes) claimSize(ctx context.Context, name string) (string, error) {
+	var claim struct {
+		Spec struct {
+			Resources struct{ Requests struct{ Storage string } }
+		}
+	}
+	err := k.do(ctx, http.MethodGet, k.core("persistentvolumeclaims", name), nil, &claim)
+	return claim.Spec.Resources.Requests.Storage, err
+}
+
 // podSpec é a base endurecida (perfil "restricted") de todo pod da plataforma.
 func (k *Kubernetes) podSpec(container object, volumes []object) object {
 	container["securityContext"] = object{
@@ -238,6 +253,16 @@ func (k *Kubernetes) hostAliases(ctx context.Context) ([]object, error) {
 	return aliases, nil
 }
 
+// memoryRequest é o que o cluster reserva. A microVM ocupa aos poucos toda a
+// memória que recebeu e não a devolve: prometer menos que o limite deixaria uma
+// sandbox derrubar as outras do mesmo nó.
+func (k *Kubernetes) memoryRequest(limitMB int) string {
+	if k.cfg.RuntimeClass == "" {
+		limitMB /= 2
+	}
+	return fmt.Sprintf("%dMi", limitMB)
+}
+
 func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, aliases []object) object {
 	pod := k.podSpec(object{
 		"name": "agentd", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
@@ -248,8 +273,8 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 			{"name": "login", "mountPath": spec.LoginMount},
 		},
 		"resources": object{
-			"requests": object{"cpu": "250m", "memory": fmt.Sprintf("%dMi", spec.MemoryMB/2)},
-			"limits":   object{"cpu": fmt.Sprint(spec.CPUs), "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": "10Gi"},
+			"requests": object{"cpu": "250m", "memory": k.memoryRequest(spec.MemoryMB)},
+			"limits":   object{"cpu": fmt.Sprint(spec.CPUs), "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": agentScratch},
 		},
 	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
 	pod["hostname"] = spec.SandboxID
@@ -279,6 +304,16 @@ const (
 	dockerDisk      = "docker"
 )
 
+// diskMB é o tamanho de cada disco da sandbox: com Docker são dois.
+func diskMB(spec Spec) int {
+	if spec.Docker {
+		return spec.DiskGB * 512
+	}
+	return spec.DiskGB * 1024
+}
+
+func diskSize(spec Spec) string { return fmt.Sprintf("%dMi", diskMB(spec)) }
+
 // addDocker põe um dockerd ao lado do agente, na mesma microVM. Ele é
 // privilegiado, mas só dentro dela: o kernel é o da VM e nenhum dispositivo do
 // host é repassado. A política de admissão do chart recusa este pod fora da
@@ -289,7 +324,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 	agent["volumeMounts"] = append(agent["volumeMounts"].([]object), socket)
 	agent["env"] = []object{{"name": "DOCKER_HOST", "value": "unix://" + dockerSocketDir + "/docker.sock"}}
 	half := fmt.Sprintf("%dMi", spec.MemoryMB/2)
-	request := fmt.Sprintf("%dMi", spec.MemoryMB/4)
+	request := k.memoryRequest(spec.MemoryMB / 2)
 	halfCPU := fmt.Sprintf("%dm", spec.CPUs*500)
 	agent["resources"].(object)["limits"].(object)["memory"] = half
 	agent["resources"].(object)["limits"].(object)["cpu"] = halfCPU
@@ -301,6 +336,11 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 		if v := spec.Env[name]; v != "" {
 			env = append(env, object{"name": name, "value": v})
 		}
+	}
+	size := k.cfg.DockerSize
+	if spec.DiskGB > 0 {
+		size = diskSize(spec)
+		env = append(env, object{"name": "MAX_DISK_MB", "value": fmt.Sprint(diskMB(spec))})
 	}
 	pod["containers"] = []object{agent, {
 		"name": "dockerd", "image": k.cfg.DockerImage, "imagePullPolicy": "IfNotPresent", "env": env,
@@ -317,7 +357,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": request},
-			"limits":   object{"cpu": halfCPU, "memory": half},
+			"limits":   object{"cpu": halfCPU, "memory": half, "ephemeral-storage": dockerScratch},
 		},
 	}}
 	// Em memória, o soquete existe só dentro da microVM; num volume comum ele
@@ -325,7 +365,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 	pod["volumes"] = append(pod["volumes"].([]object), object{"name": "docker-socket", "emptyDir": object{"medium": "Memory", "sizeLimit": "1Mi"}})
 
 	// O disco sobrevive à suspensão e é apagado junto com a sandbox.
-	claim := object{"accessModes": []string{"ReadWriteOnce"}, "resources": object{"requests": object{"storage": k.cfg.DockerSize}}}
+	claim := object{"accessModes": []string{"ReadWriteOnce"}, "resources": object{"requests": object{"storage": size}}}
 	if k.cfg.StorageClass != "" {
 		claim["storageClassName"] = k.cfg.StorageClass
 	}
@@ -344,7 +384,11 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 	}
 	ref := "ra-" + spec.SandboxID
 	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
-	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
+	size := k.cfg.WorkspaceSize
+	if spec.DiskGB > 0 {
+		size = diskSize(spec)
+	}
+	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, size, "ReadWriteOnce", labels); err != nil {
 		return "", err
 	}
 	if spec.TemplateVolume != "" {
@@ -377,6 +421,7 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 type podStatus struct {
 	Status struct {
 		Phase             string
+		Conditions        []struct{ Type, Reason, Message string }
 		ContainerStatuses []struct {
 			Ready bool
 			State struct {
@@ -391,7 +436,8 @@ type podStatus struct {
 func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 	ctx, cancel := context.WithTimeout(ctx, k.cfg.StartTimeout)
 	defer cancel()
-	return k.waitFor(ctx, "a sandbox iniciar", func() (bool, error) {
+	noRoom := ""
+	err := k.waitFor(ctx, "a sandbox iniciar", func() (bool, error) {
 		var pod podStatus
 		err := k.do(ctx, http.MethodGet, k.core("pods", ref+"-0"), nil, &pod)
 		if errors.Is(err, ErrNotFound) {
@@ -399,6 +445,12 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 		}
 		if err != nil {
 			return false, err
+		}
+		noRoom = ""
+		for _, c := range pod.Status.Conditions {
+			if c.Type == "PodScheduled" && c.Reason == "Unschedulable" {
+				noRoom = c.Message
+			}
 		}
 		ready := len(pod.Status.ContainerStatuses) > 0
 		for _, c := range pod.Status.ContainerStatuses {
@@ -412,6 +464,10 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 		}
 		return ready, nil
 	})
+	if err != nil && noRoom != "" {
+		return fmt.Errorf("o cluster não tem espaço para a sandbox (%s): %w", noRoom, err)
+	}
+	return err
 }
 
 func (k *Kubernetes) waitGone(ctx context.Context, pod string) error {
@@ -479,7 +535,11 @@ const kubeCopyScript = `cd /from && find . -mindepth 1 -maxdepth 1 ! -name lost+
 
 // CopyVolume copia from → to com um pod temporário.
 func (k *Kubernetes) CopyVolume(ctx context.Context, image, from, to string) error {
-	if err := k.ensureClaim(ctx, to, k.cfg.WorkspaceSize, "ReadWriteOnce", nil); err != nil {
+	size, err := k.claimSize(ctx, from)
+	if err != nil {
+		return err
+	}
+	if err := k.ensureClaim(ctx, to, size, "ReadWriteOnce", nil); err != nil {
 		return err
 	}
 	code, err := k.runHelper(ctx, image, from, to, kubeCopyScript)
@@ -493,7 +553,11 @@ func (k *Kubernetes) CopyVolume(ctx context.Context, image, from, to string) err
 // volume de destino é removido.
 func (k *Kubernetes) SnapshotVolume(ctx context.Context, image, from, to string) error {
 	labels := map[string]string{labelPrefix + "template": "true"}
-	if err := k.ensureClaim(ctx, to, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
+	size, err := k.claimSize(ctx, from)
+	if err != nil {
+		return err
+	}
+	if err := k.ensureClaim(ctx, to, size, "ReadWriteOnce", labels); err != nil {
 		return err
 	}
 	code, err := k.runHelper(ctx, image, from, to, scanScript+kubeCopyScript)

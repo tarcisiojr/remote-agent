@@ -263,6 +263,46 @@ def agent_home(a, b):
     check("login compartilhado entre as sandboxes da pessoa (controle)", code == 0, out)
 
 
+def disk(a, b):
+    """Encher o próprio disco não pode tirar espaço do host nem das outras sandboxes."""
+    def free():
+        s = os.statvfs("/")
+        return s.f_bavail * s.f_frsize >> 20
+
+    before = free()
+    for what, path in {"workspace": "~/workspace/cheio", "configuração": "~/.agent-home/cheio", "login": "~/.agent-login/cheio"}.items():
+        _, out = agent(a, f"fallocate -l 30G {path} 2>&1 || dd if=/dev/zero of={path} bs=4M count=7500 2>&1; stat -c %s {path}", 600)
+        size = out.split()[-1]
+        check(f"disco limitado: {what}", "No space left" in out and size.isdigit() and int(size) < 11 << 30, out)
+        if what == "login":
+            agent(a, f"rm -f {path}")
+    _, out = attack(a, "dd if=/dev/zero of=/vm/var/lib/docker/cheio bs=4M count=7500 2>&1; rm -f /vm/var/lib/docker/cheio", 600)
+    check("disco limitado: Docker da sandbox", "No space left" in out, out)
+    check("o disco do host não mudou", before - free() < 1024, f"{before} -> {free()} MB livres")
+    code, out = agent(b, "dd if=/dev/zero of=~/workspace/teste bs=4M count=250 2>&1 && rm ~/workspace/teste")
+    check("a outra sandbox continua com espaço", code == 0, out)
+    code, out = agent(a, "rm ~/workspace/cheio ~/.agent-home/cheio && echo ok > ~/workspace/teste")
+    check("apagar os arquivos devolve o espaço", code == 0, out)
+
+
+def memory(a, b):
+    """As duas microVMs com a memória cheia ao mesmo tempo: nenhuma pode parar."""
+    for sid in (a, b):  # o cache dos arquivos ocupa o que sobrar da microVM
+        agent(sid, "dd if=/dev/zero of=$HOME/workspace/grande bs=4M count=1600", 300)
+    procs = [subprocess.Popen(["kubectl", "-n", "ra-exec", "exec", f"ra-{s}-0", "-c", "dockerd", "--", "sh", "-c",
+                               "dd if=/disk/docker.img of=/dev/null bs=4M count=1600"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for s in (a, b)]
+    time.sleep(15)
+    for sid, who in ((a, "primeira"), (b, "segunda")):
+        code, out = agent(sid, "echo vivo", 30)
+        check(f"memória cheia nas duas: a {who} responde", code == 0 and "vivo" in out, out)
+    for p in procs:
+        p.wait(timeout=300)
+        check("memória cheia nas duas: ninguém caiu", p.returncode == 0, str(p.returncode))
+    for sid in (a, b):
+        agent(sid, "rm -f ~/workspace/grande")
+
+
 def lifecycle(a):
     call("POST", f"/api/v1/sandboxes/{a}/suspend", {})
     wait(a, "suspended")
@@ -290,6 +330,8 @@ def main():
         spoofing(a, b)
         host_files(a, b)
         agent_home(a, b)
+        disk(a, b)
+        memory(a, b)
         startup_window()
         admission()
         lifecycle(a)

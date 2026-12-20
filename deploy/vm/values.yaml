@@ -6,9 +6,10 @@ auth: { mode: dev, secureCookies: false }
 relay: { tlsSecret: relay-tls }
 sandboxes:
   runtimeClass: kata
+  storageClass: ra-sandboxes # criada pelo setup.sh; limita cada volume
   workspaceSize: 10Gi
   homeSize: 2Gi
-  docker: { enabled: true, size: 20Gi }
+  docker: { enabled: true, size: 10Gi }
 egress:
   # Inclui 172.40.0.0/16: a rede privada da Magalu fica fora das faixas usuais,
   # e nela há outras máquinas da conta.
