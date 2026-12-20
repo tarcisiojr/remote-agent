@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/protocol"
 )

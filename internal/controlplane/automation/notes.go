@@ -178,24 +178,11 @@ func (a *Service) countNote(ctx context.Context, taskID string) error {
 	if err != nil {
 		return err
 	}
-	a.events.Lock()
-	defer a.events.Unlock()
-	if a.notes == nil {
-		a.notes = map[string][]time.Time{}
+	counted, err := a.store.CountNote(ctx, taskID, time.Now(), limits.NotesPerHour)
+	if err == nil && !counted {
+		err = fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, limits.NotesPerHour)
 	}
-	now := time.Now()
-	recent := a.notes[taskID][:0]
-	for _, at := range a.notes[taskID] {
-		if now.Sub(at) < time.Hour {
-			recent = append(recent, at)
-		}
-	}
-	if len(recent) >= limits.NotesPerHour {
-		return fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, limits.NotesPerHour)
-	}
-	a.notes[taskID] = append(recent, now)
-	delete(a.issueActions, taskID)
-	return nil
+	return err
 }
 
 // lockTask evita que dois comentários abram duas sandboxes para a mesma tarefa.

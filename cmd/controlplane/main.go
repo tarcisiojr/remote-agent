@@ -141,6 +141,9 @@ func run(log *slog.Logger) error {
 		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
 		SCM: cfg.SCM, Log: log,
 	})
+	if err := automation.Reconcile(ctx); err != nil {
+		log.Warn("reconciliação das tarefas falhou", "erro", err)
+	}
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,

@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/storetest"
 )

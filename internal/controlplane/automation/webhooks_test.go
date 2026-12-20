@@ -5,10 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/cptest"
 )
 
 func TestWebhookSecret(t *testing.T) {

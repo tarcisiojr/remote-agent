@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/cptest"
 )
 
 func closed(merged bool, author string) automation.CloseInput {
@@ -133,4 +132,36 @@ func TestLimpezaContinuaAteOFim(t *testing.T) {
 	cancel()
 	<-done
 	a.Svc.Wait()
+}
+
+func TestReinicioEncerraTarefasQueAindaAbriam(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	tr := cptest.StartedTask(t, a)
+	running, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	orphan := cptest.RunningSandbox(t, a.Env)
+	for id, task := range map[string]cp.Task{
+		"tsk-sem-sessao": {IssueIID: 8, SandboxID: orphan.ID},
+		"tsk-retomada":   {IssueIID: 9, SandboxID: running.SandboxID, Session: "issue-9"},
+	} {
+		task.ID, task.TriggerID, task.OwnerID, task.State = id, tr.ID, a.Ana.ID, cp.TaskStarting
+		if err := a.Store.CreateTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Auto.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	for issue, want := range map[int]string{7: cp.TaskRunning, 8: cp.TaskFailed, 9: cp.TaskFailed} {
+		if task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, issue); task.State != want {
+			t.Errorf("issue %d: %s, esperado %s", issue, task.State, want)
+		}
+	}
+	if _, err := a.Store.GetSandbox(ctx, orphan.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("a sandbox em que o agente não começou deveria sair: %v", err)
+	}
+	if _, err := a.Store.GetSandbox(ctx, running.SandboxID); err != nil {
+		t.Errorf("a sandbox com trabalho fica: %v", err)
+	}
 }

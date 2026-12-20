@@ -98,6 +98,18 @@ func (f *Faulty) SetSandboxTitle(ctx context.Context, id, title string, byUser b
 	return run(f, "SetSandboxTitle", func() error { return f.Store.SetSandboxTitle(ctx, id, title, byUser) })
 }
 
+func (f *Faulty) StartingTasks(ctx context.Context) ([]cp.Task, error) {
+	return query(f, "StartingTasks", func() ([]cp.Task, error) { return f.Store.StartingTasks(ctx) })
+}
+
+func (f *Faulty) CountNote(ctx context.Context, id string, now time.Time, limit int) (bool, error) {
+	return query(f, "CountNote", func() (bool, error) { return f.Store.CountNote(ctx, id, now, limit) })
+}
+
+func (f *Faulty) CountIssueAction(ctx context.Context, id string, limit int) (bool, error) {
+	return query(f, "CountIssueAction", func() (bool, error) { return f.Store.CountIssueAction(ctx, id, limit) })
+}
+
 func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
 }

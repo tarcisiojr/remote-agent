@@ -5,10 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/cptest"
 )
 
 const autoRepo = "https://gitlab.com/g/api.git"

@@ -166,6 +166,14 @@ type TaskStore interface {
 	FindTaskByIssue(ctx context.Context, triggerID string, issueIID int) (Task, error)
 	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
 	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
+	// StartingTasks traz as tarefas que ainda estão abrindo.
+	StartingTasks(ctx context.Context) ([]Task, error)
+	// CountNote registra em now uma instrução para a tarefa e libera de novo as
+	// ações na issue. Devolve false, sem registrar, se já houve limit na última hora.
+	CountNote(ctx context.Context, taskID string, now time.Time, limit int) (bool, error)
+	// CountIssueAction registra uma ação do agente na issue. Devolve false se ele
+	// já fez limit desde a última instrução.
+	CountIssueAction(ctx context.Context, taskID string, limit int) (bool, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	// PageTasks filtra por state, sandboxId, triggerId, project, title e
 	// createdAt; dono vazio traz as de todos. Uma tarefa em andamento cuja

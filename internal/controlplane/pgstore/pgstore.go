@@ -442,6 +442,39 @@ func (s *Store) ListTasks(ctx context.Context, ownerID string) ([]cp.Task, error
 	return s.tasks(ctx, "$1 = '' OR owner_id::text = $1", ownerID)
 }
 
+func (s *Store) StartingTasks(ctx context.Context) ([]cp.Task, error) {
+	return s.collectTasks(ctx, "SELECT "+taskCols+" FROM tasks WHERE state = 'starting' ORDER BY created_at")
+}
+
+func (s *Store) CountNote(ctx context.Context, taskID string, now time.Time, limit int) (counted bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A trava na tarefa põe em fila os comentários simultâneos.
+		if err := tx.QueryRow(ctx, "SELECT id FROM tasks WHERE id = $1 FOR UPDATE", taskID).Scan(&taskID); err != nil {
+			return mapErr(err)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM task_notes WHERE task_id = $1 AND at <= $2", taskID, now.Add(-time.Hour)); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO task_notes (task_id, at)
+			SELECT $1::text, $2::timestamptz WHERE (SELECT count(*) FROM task_notes WHERE task_id = $1) < $3`, taskID, now, limit)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		counted = true
+		_, err = tx.Exec(ctx, "UPDATE tasks SET issue_actions = 0 WHERE id = $1", taskID)
+		return err
+	})
+	return counted && err == nil, err
+}
+
+func (s *Store) CountIssueAction(ctx context.Context, taskID string, limit int) (bool, error) {
+	var allowed bool
+	err := s.pool.QueryRow(ctx, `WITH old AS (SELECT id, issue_actions AS n FROM tasks WHERE id = $1 FOR UPDATE)
+		UPDATE tasks SET issue_actions = CASE WHEN old.n < $2 THEN old.n + 1 ELSE old.n END
+		FROM old WHERE tasks.id = old.id RETURNING old.n < $2`, taskID, limit).Scan(&allowed)
+	return allowed, mapErr(err)
+}
+
 func (s *Store) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return s.tasks(ctx, "state = 'done' AND sandbox_id IN (SELECT id FROM sandboxes)")
 }

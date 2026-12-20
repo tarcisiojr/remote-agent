@@ -90,7 +90,11 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string,
 	if !ok {
 		return cp.Task{}, fmt.Errorf("%w: a conta da pessoa não está mais conectada", cp.ErrConflict)
 	}
-	if !a.countIssueAction(task.ID) {
+	allowed, err := a.store.CountIssueAction(ctx, task.ID, maxIssueActions)
+	if err != nil {
+		return cp.Task{}, err
+	}
+	if !allowed {
 		return cp.Task{}, fmt.Errorf("%w: limite de %d ações na issue por tarefa", cp.ErrConflict, maxIssueActions)
 	}
 	err = do(a.client(t), cred, task)
@@ -104,14 +108,4 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string,
 		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s", task.Project, task.IssueIID, detail))
 	}
 	return task, nil
-}
-
-func (a *Service) countIssueAction(taskID string) bool {
-	a.events.Lock()
-	defer a.events.Unlock()
-	if a.issueActions == nil {
-		a.issueActions = map[string]int{}
-	}
-	a.issueActions[taskID]++
-	return a.issueActions[taskID] <= maxIssueActions
 }

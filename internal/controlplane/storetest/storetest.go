@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -249,6 +250,10 @@ func testAutomation(t *testing.T, s cp.Store) {
 			t.Fatal(err)
 		}
 	}
+	if list, err := s.StartingTasks(ctx); err != nil || !slices.ContainsFunc(list, func(t cp.Task) bool { return t.ID == "tsk-3" }) {
+		t.Fatalf("StartingTasks: %+v %v", list, err)
+	}
+	testTaskLimits(t, s, "tsk-3")
 	since := time.Now().Add(-time.Hour)
 	if list, _ := s.TriggerTasksSince(ctx, "trg-2", since); len(list) != 2 || list[0].EventKey == "" {
 		t.Fatalf("TriggerTasksSince: %+v", list)
@@ -547,6 +552,38 @@ func testAudit(t *testing.T, s cp.Store) {
 	got, err = s.TargetAudit(ctx, []string{"sbx-1", "tsk-0"}, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[1].Action != "acao-1" {
 		t.Fatalf("TargetAudit: %+v %v", got, err)
+	}
+}
+
+// testTaskLimits confere os limites por tarefa, que sobrevivem a um reinício.
+func testTaskLimits(t *testing.T, s cp.Store, taskID string) {
+	t.Helper()
+	now := time.Now()
+	note := func(at time.Time, want bool) {
+		t.Helper()
+		if ok, err := s.CountNote(ctx, taskID, at, 2); err != nil || ok != want {
+			t.Errorf("CountNote = %v %v, esperado %v", ok, err, want)
+		}
+	}
+	act := func(want bool) {
+		t.Helper()
+		if ok, err := s.CountIssueAction(ctx, taskID, 1); err != nil || ok != want {
+			t.Errorf("CountIssueAction = %v %v, esperado %v", ok, err, want)
+		}
+	}
+	note(now.Add(-2*time.Hour), true) // sai da conta
+	note(now.Add(-time.Minute), true)
+	act(true)
+	act(false)
+	note(now, true) // uma instrução nova libera as ações
+	act(true)
+	note(now, false)
+	act(false) // a recusada não
+	if _, err := s.CountNote(ctx, "tsk-nenhuma", now, 2); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("CountNote de tarefa inexistente: %v", err)
+	}
+	if _, err := s.CountIssueAction(ctx, "tsk-nenhuma", 2); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("CountIssueAction de tarefa inexistente: %v", err)
 	}
 }
 

@@ -58,11 +58,9 @@ type Service struct {
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
 	// SettleTime é quanto o agente leva para ler o teclado depois de abrir.
-	SettleTime   time.Duration
-	events       sync.Mutex             // evita duas tarefas do mesmo evento
-	issueActions map[string]int         // o que o agente já fez na issue desde a última instrução
-	notes        map[string][]time.Time // instruções recentes, por tarefa
-	taskLocks    sync.Map               // por tarefa: uma abertura ou entrega de cada vez
+	SettleTime time.Duration
+	events     sync.Mutex // evita duas tarefas do mesmo evento
+	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
 }
 
 // New cria o executor de tarefas.

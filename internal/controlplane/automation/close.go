@@ -66,6 +66,26 @@ func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) 
 	return nil
 }
 
+// Reconcile encerra as tarefas que um reinício pegou ainda abrindo: quem as
+// abria não existe mais, e elas ficariam em andamento para sempre. A sandbox em
+// que o agente não chegou a começar é apagada, para a tarefa poder recomeçar.
+func (a *Service) Reconcile(ctx context.Context) error {
+	tasks, err := a.store.StartingTasks(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, task := range tasks {
+		if task.Session == "" && task.SandboxID != "" {
+			if owner, err := a.store.GetUser(ctx, task.OwnerID); err == nil {
+				a.discard(ctx, owner, task.SandboxID)
+			}
+		}
+		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))
+	}
+	return errors.Join(errs...)
+}
+
 // SweepDone suspende as sandboxes das tarefas concluídas e apaga as que ninguém
 // retomou a tempo. Comentar na issue retoma a tarefa, e ela deixa de ser
 // concluída.

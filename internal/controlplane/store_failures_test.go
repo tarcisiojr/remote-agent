@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"remote-agents/internal/controlplane/cptest"
-
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/storetest"
 )
 
