@@ -1,0 +1,217 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { Access, Person } from "@/lib/api"
+import { renderWithQuery } from "@/test/render"
+import { AccessSection } from "./access-section"
+import { parseAllowed } from "./login-providers-block"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: {
+    getAccess: vi.fn(),
+    setLocalLogin: vi.fn(),
+    saveLoginProvider: vi.fn(),
+    deleteLoginProvider: vi.fn(),
+    setPersonAccess: vi.fn(),
+    resetPersonPassword: vi.fn(),
+    createPerson: vi.fn(),
+  },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => ({ id: "u-admin" }) }))
+
+const person = (p: Partial<Person>): Person => ({
+  id: "u-x",
+  name: "Pessoa",
+  email: "x@empresa.com",
+  role: "dev",
+  origin: "local",
+  roleFixed: false,
+  disabled: false,
+  createdAt: "2026-12-01T00:00:00Z",
+  ...p,
+})
+
+const google = {
+  id: "lp-1",
+  name: "Google",
+  kind: "google" as const,
+  issuerUrl: "",
+  clientId: "cid",
+  allowed: ["empresa.com"],
+  adminRole: "",
+  enabled: true,
+}
+
+const access = (over: Partial<Access> = {}): Access => ({
+  local: true,
+  localRequired: false,
+  sso: true,
+  callbackUrl: "https://agents/api/auth/callback",
+  providers: [google],
+  people: [
+    person({ id: "u-admin", name: "Admin", email: "admin@empresa.com", role: "admin" }),
+    person({ id: "u-ana", name: "Ana", email: "ana@empresa.com" }),
+    person({ id: "u-bia", name: "Bia", email: "bia@empresa.com", origin: "lp-1", disabled: true }),
+    person({ id: "u-caio", name: "Caio", email: "caio@empresa.com", origin: "sso", roleFixed: true }),
+    person({ id: "u-dani", name: "Dani", email: "dani@empresa.com", origin: "lp-velho" }),
+  ],
+  ...over,
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.getAccess.mockResolvedValue(access())
+  for (const fn of [api.setLocalLogin, api.deleteLoginProvider, api.setPersonAccess]) fn.mockResolvedValue(undefined)
+  api.saveLoginProvider.mockImplementation(async (_id: string | null, req: { name: string }) => ({ ...google, ...req }))
+  api.resetPersonPassword.mockResolvedValue({ password: "nova-senha-123" })
+  api.createPerson.mockResolvedValue({ person: person({ email: "eva@empresa.com" }), password: "inicial-456" })
+})
+
+async function confirm(button: string, action: string) {
+  await userEvent.click(screen.getByRole("button", { name: button }))
+  const dialog = await screen.findByRole("alertdialog")
+  await userEvent.click(within(dialog).getByRole("button", { name: action }))
+  // Enquanto o diálogo fecha, o resto da página fica escondido dos leitores de tela.
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+}
+
+it("separa domínios e e-mails", () => {
+  expect(parseAllowed("a.com, b@c.com\n d.com;;")).toEqual(["a.com", "b@c.com", "d.com"])
+})
+
+it("mostra as pessoas, a origem de cada uma e desliga o login com senha", async () => {
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText(/SSO definido na instalação/)).toBeTruthy()
+  expect(screen.getByText("ana@empresa.com · senha")).toBeTruthy()
+  expect(screen.getByText("bia@empresa.com · Google")).toBeTruthy()
+  expect(screen.getByText("caio@empresa.com · SSO")).toBeTruthy()
+  expect(screen.getByText("dani@empresa.com · provedor removido")).toBeTruthy()
+  expect(screen.getByText("bloqueada")).toBeTruthy()
+  expect(screen.getByText("você")).toBeTruthy()
+  await userEvent.click(screen.getByRole("switch", { name: "E-mail e senha" }))
+  await waitFor(() => expect(api.setLocalLogin).toHaveBeenCalledWith(false))
+})
+
+it("avisa quando o login com senha é obrigatório ou está desligado", async () => {
+  api.getAccess.mockResolvedValue(access({ localRequired: true, sso: false }))
+  const view = renderWithQuery(<AccessSection />)
+  expect(await screen.findByText(/não pode ser desligado/)).toBeTruthy()
+  view.unmount()
+  api.getAccess.mockResolvedValue(access({ local: false }))
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText("ana@empresa.com · senha (login desligado)")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Nova conta" })).toBeNull()
+})
+
+it("bloqueia, libera e gera senha nova", async () => {
+  renderWithQuery(<AccessSection />)
+  await screen.findByText("Ana")
+  await confirm("Bloquear Ana", "Bloquear")
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-ana", { role: "dev", disabled: true }))
+  await userEvent.click(await screen.findByRole("button", { name: "Liberar" }))
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-bia", { role: "dev", disabled: false }))
+  await confirm("Gerar nova senha para Ana", "Gerar senha")
+  expect(await screen.findByText("Senha inicial de ana@empresa.com")).toBeTruthy()
+  expect(screen.getByText("nova-senha-123")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Já copiei" }))
+  expect(screen.queryByText("nova-senha-123")).toBeNull()
+})
+
+it("muda o papel de uma pessoa", async () => {
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("combobox", { name: "Papel de Ana" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Administrador" }))
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-ana", { role: "admin", disabled: false }))
+})
+
+it("cria uma conta e mostra a senha inicial", async () => {
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Nova conta" }))
+  const create = screen.getByRole("button", { name: "Criar conta" }) as HTMLButtonElement
+  await userEvent.type(screen.getByLabelText("Nome"), "Eva")
+  await userEvent.type(screen.getByLabelText("E-mail"), "eva")
+  expect(create.disabled).toBe(true)
+  await userEvent.type(screen.getByLabelText("E-mail"), "@empresa.com{Enter}")
+  await waitFor(() =>
+    expect(api.createPerson).toHaveBeenCalledWith({ name: "Eva", email: "eva@empresa.com", role: "dev" })
+  )
+  expect(await screen.findByText("inicial-456")).toBeTruthy()
+
+  await userEvent.click(screen.getByRole("button", { name: "Nova conta" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(screen.queryByLabelText("E-mail")).toBeNull()
+})
+
+it("liga, edita e remove um provedor", async () => {
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByLabelText("Aceitar login com Google"))
+  await waitFor(() =>
+    expect(api.saveLoginProvider).toHaveBeenCalledWith("lp-1", expect.objectContaining({ enabled: false }))
+  )
+
+  await userEvent.click(screen.getByRole("button", { name: "Editar Google" }))
+  expect(screen.getByPlaceholderText("Deixe vazio para manter o atual")).toBeTruthy()
+  const allowed = screen.getByLabelText("Quem pode entrar")
+  await userEvent.clear(allowed)
+  await userEvent.type(allowed, "empresa.com, parceiro.com")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveLoginProvider).toHaveBeenLastCalledWith(
+      "lp-1",
+      expect.objectContaining({ allowed: ["empresa.com", "parceiro.com"], clientSecret: "", issuerUrl: "" })
+    )
+  )
+  expect(toast.success).toHaveBeenCalledWith("Google salvo")
+
+  await confirm("Remover Google", "Remover")
+  await waitFor(() => expect(api.deleteLoginProvider).toHaveBeenCalledWith("lp-1"))
+})
+
+it("cadastra um provedor OpenID Connect", async () => {
+  api.getAccess.mockResolvedValue(access({ providers: [] }))
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText(/Nenhum provedor cadastrado/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar provedor" }))
+  expect(screen.getByText(/No Google Cloud/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("combobox", { name: "Serviço" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Outro (OpenID Connect)" }))
+  await userEvent.type(screen.getByLabelText("Nome no botão de login"), "Microsoft")
+  await userEvent.type(screen.getByLabelText("Endereço do provedor (issuer)"), "https://login.empresa.com")
+  await userEvent.type(screen.getByLabelText("Client ID"), "abc")
+  await userEvent.type(screen.getByLabelText("Client secret"), "s3cr3t")
+  await userEvent.type(screen.getByLabelText(/Papel que vira administrador/), "admins")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveLoginProvider).toHaveBeenCalledWith(null, {
+      name: "Microsoft",
+      kind: "oidc",
+      issuerUrl: "https://login.empresa.com",
+      clientId: "abc",
+      clientSecret: "s3cr3t",
+      allowed: [],
+      adminRole: "admins",
+      enabled: true,
+    })
+  )
+})
+
+it("avisa os erros", async () => {
+  api.setLocalLogin.mockRejectedValue(new Error("falhou"))
+  api.resetPersonPassword.mockRejectedValue(new Error("falhou"))
+  api.deleteLoginProvider.mockRejectedValue(new Error("falhou"))
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("switch", { name: "E-mail e senha" }))
+  await confirm("Gerar nova senha para Ana", "Gerar senha")
+  await confirm("Remover Google", "Remover")
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(3))
+})
+
+it("avisa quando não consegue ler os acessos", async () => {
+  api.getAccess.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<AccessSection />)
+  expect(await screen.findByText(/os acessos/)).toBeTruthy()
+})

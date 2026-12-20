@@ -20,7 +20,7 @@ export default defineConfig({
         // A meta de 90% vale para a lógica de negócio (lib e hooks de domínio).
         "src/{lib,features}/**/*.ts": { lines: 90, functions: 90, branches: 85, statements: 90 },
         // As telas estão sendo cobertas aos poucos: este piso só sobe.
-        "src/features/**/*.tsx": { lines: 10, functions: 6, branches: 9, statements: 9 },
+        "src/features/**/*.tsx": { lines: 60, functions: 62, branches: 62, statements: 60 },
       },
     },
   },

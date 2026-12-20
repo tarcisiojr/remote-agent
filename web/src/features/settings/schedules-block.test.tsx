@@ -1,0 +1,134 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { Schedule } from "@/lib/api"
+import { renderWithQuery } from "@/test/render"
+import { SchedulesBlock } from "./schedules-block"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: {
+    listSchedules: vi.fn(),
+    saveSchedule: vi.fn(),
+    runSchedule: vi.fn(),
+    deleteSchedule: vi.fn(),
+    listBlueprints: vi.fn(),
+  },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+
+const deps: Schedule = {
+  id: "sch-1",
+  name: "Dependências",
+  repoUrl: "https://github.com/dono/api",
+  blueprint: "auto",
+  permissionMode: "bypassPermissions",
+  instructions: "Atualize as dependências",
+  cron: "0 9 * * 1",
+  timeZone: "America/Sao_Paulo",
+  paused: false,
+  nextRunAt: new Date(Date.now() + 3600_000).toISOString(),
+  lastEvent: "concluída",
+  lastEventAt: new Date(Date.now() - 60_000).toISOString(),
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.listSchedules.mockResolvedValue([
+    deps,
+    { ...deps, id: "sch-2", name: "Parada", repoUrl: "", paused: true, nextRunAt: null, lastEventAt: null },
+  ])
+  api.listBlueprints.mockResolvedValue([
+    { id: "bp-api", name: "API", description: "", sessionInit: "", memoryMb: 0, source: "snapshot" },
+  ])
+  api.saveSchedule.mockResolvedValue(deps)
+  api.runSchedule.mockResolvedValue(undefined)
+  api.deleteSchedule.mockResolvedValue(undefined)
+})
+
+async function choose(label: string, option: string) {
+  await userEvent.click(screen.getByRole("combobox", { name: label }))
+  await userEvent.click(await screen.findByRole("option", { name: option }))
+}
+
+it("lista as tarefas, executa, pausa e remove", async () => {
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText("github.com/dono/api")).toBeTruthy()
+  expect(screen.getByText(/pausada/)).toBeTruthy()
+  expect(screen.getByText(/Última .*: concluída/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Executar Dependências agora" }))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Execução iniciada", expect.anything()))
+  await userEvent.click(screen.getByRole("switch", { name: "Tarefa Dependências ativa" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ paused: true })))
+  await userEvent.click(screen.getByRole("button", { name: "Remover Parada" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }))
+  await waitFor(() => expect(api.deleteSchedule).toHaveBeenCalledWith("sch-2"))
+})
+
+it("agenda uma tarefa semanal e uma com cron", async () => {
+  api.listSchedules.mockResolvedValue([])
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText(/Nenhuma tarefa agendada/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Agendar tarefa" }))
+  const form = screen.getByRole("form", { name: "Agendar tarefa" })
+  await userEvent.type(within(form).getByLabelText("Nome"), "Revisar issues")
+  await userEvent.type(within(form).getByLabelText("O que o agente deve fazer"), "Feche as paradas")
+  await userEvent.type(within(form).getByLabelText("Repositório (opcional)"), "x")
+  expect(within(form).getByText(/URL/)).toBeTruthy()
+  await userEvent.clear(within(form).getByLabelText("Repositório (opcional)"))
+  await choose("Quando", "Toda semana")
+  await choose("Dia", "Sexta-feira")
+  await choose("Blueprint", "API")
+  await choose("Permissões do agente", "Aceita edições, pede para comandos")
+  await userEvent.click(within(form).getByRole("button", { name: "Agendar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({
+        name: "Revisar issues",
+        cron: "0 9 * * 5",
+        blueprint: "bp-api",
+        permissionMode: "acceptEdits",
+      })
+    )
+  )
+  expect(toast.success).toHaveBeenCalledWith("Tarefa agendada")
+
+  await userEvent.click(await screen.findByRole("button", { name: "Agendar tarefa" }))
+  await choose("Quando", "Personalizada (cron)")
+  const cron = screen.getByLabelText("Expressão cron")
+  await userEvent.clear(cron)
+  await userEvent.type(cron, "30 2 1 * *")
+  await userEvent.type(screen.getByLabelText("Nome"), "Mensal")
+  await userEvent.type(screen.getByLabelText("O que o agente deve fazer"), "Relatório")
+  await userEvent.click(screen.getByRole("button", { name: "Agendar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenLastCalledWith(null, expect.objectContaining({ cron: "30 2 1 * *" }))
+  )
+})
+
+it("edita, cancela e avisa os erros", async () => {
+  api.saveSchedule.mockRejectedValue(new Error("cron curto demais"))
+  api.runSchedule.mockRejectedValue(new Error("em andamento"))
+  renderWithQuery(<SchedulesBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  const form = screen.getByRole("form", { name: "Editar Dependências" })
+  expect(within(form).getByText(/começa outra sandbox/)).toBeTruthy()
+  const time = within(form).getByLabelText("Horário")
+  await userEvent.clear(time)
+  await userEvent.type(time, "10:30")
+  await userEvent.click(within(form).getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  await userEvent.click(within(form).getByRole("button", { name: "Cancelar" }))
+  expect(screen.queryByRole("form")).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Executar Dependências agora" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+})
+
+it("avisa quando não consegue ler as tarefas", async () => {
+  api.listSchedules.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText("Não foi possível carregar as tarefas agendadas: fora do ar")).toBeTruthy()
+})

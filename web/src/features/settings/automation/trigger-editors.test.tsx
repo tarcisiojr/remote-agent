@@ -1,0 +1,93 @@
+import { screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { Trigger } from "@/lib/api"
+import { renderWithQuery } from "@/test/render"
+import { ListenEditor } from "../listen-field"
+import { AllowedUsersEditor, InstructionsEditor, InstructionsField } from "./trigger-fields"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: { updateTrigger: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+
+const trigger = {
+  id: "trg-1",
+  provider: "github",
+  name: "",
+  ownerId: "u",
+  repoUrl: "https://github.com/dono/api",
+  label: "agent",
+  blueprint: "auto",
+  permissionMode: "bypassPermissions",
+  allowedUsers: ["bia"],
+  instructions: "Responda no PR",
+  listen: "task",
+  mention: "",
+  lastEvent: "",
+  lastEventAt: null,
+  webhookUrl: "",
+  createdAt: "",
+} as unknown as Trigger
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.updateTrigger.mockResolvedValue(trigger)
+})
+
+it("muda as instruções do gatilho", async () => {
+  renderWithQuery(<InstructionsEditor trigger={trigger} />)
+  await userEvent.click(screen.getByRole("button", { name: /Instruções do gatilho de/ }))
+  const text = await screen.findByLabelText("Instruções para o agente")
+  expect((text as HTMLTextAreaElement).value).toBe("Responda no PR")
+  await userEvent.type(text, " e teste")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { instructions: "Responda no PR e teste" })
+  )
+  await waitFor(() => expect(screen.queryByLabelText("Instruções para o agente")).toBeNull())
+})
+
+it("explica as instruções de cada origem", () => {
+  const { rerender } = renderWithQuery(<InstructionsField id="i" tool="custom" value="" onChange={() => {}} />)
+  expect(screen.getByText(/Obrigatórias/)).toBeTruthy()
+  rerender(<InstructionsField id="i" tool="grafana" value="" onChange={() => {}} />)
+  expect(screen.getByText(/Valem mais que os passos padrão: investigar/)).toBeTruthy()
+})
+
+it("muda quem aciona e avisa a falha", async () => {
+  api.updateTrigger.mockRejectedValueOnce(new Error("falhou"))
+  renderWithQuery(<AllowedUsersEditor trigger={trigger} provider="github" />)
+  await userEvent.click(screen.getByRole("button", { name: /Dono e mais 1/ }))
+  const users = await screen.findByLabelText("Quem mais pode acionar")
+  await userEvent.type(users, ", caio")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenLastCalledWith("trg-1", { allowedUsers: ["bia", "caio"] }))
+})
+
+it("troca o que chega ao agente por uma marca", async () => {
+  renderWithQuery(<ListenEditor trigger={trigger} title="dono/api" />)
+  await userEvent.click(screen.getByRole("button", { name: "O que chega ao agente em dono/api" }))
+  await userEvent.click(await screen.findByRole("combobox", { name: "O que chega ao agente" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Só comentários com uma marca" }))
+  const mark = screen.getByLabelText("Marca")
+  expect((mark as HTMLInputElement).value).toBe("/agent")
+  await userEvent.clear(mark)
+  await userEvent.type(mark, "@robo ")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { listen: "mention", mention: "@robo" }))
+})
+
+it("avisa quando não consegue mudar o que chega ao agente", async () => {
+  api.updateTrigger.mockRejectedValue(new Error("falhou"))
+  renderWithQuery(<ListenEditor trigger={{ ...trigger, listen: "all" }} title="dono/api" />)
+  expect(screen.getByText("Recebe tudo e decide se age")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "O que chega ao agente em dono/api" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+})
