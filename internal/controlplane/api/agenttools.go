@@ -349,8 +349,12 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(sandboxID, err)
 		}
+		description := in.Description
+		if link := cp.SessionLink(s.cfg.PublicURL, sandboxID); link != "" {
+			description = strings.TrimSpace(description) + "\n\n---\n" + link
+		}
 		mr, err := s.integrations.openMR(ctx, s, owner, sb, scm.MergeRequest{
-			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: in.Description,
+			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: description,
 		})
 		var refused *mrError
 		if errors.As(err, &refused) && refused.code == "secrets_unavailable" {

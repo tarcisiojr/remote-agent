@@ -90,5 +90,6 @@ func TestLimiteEFalhaDosEventos(t *testing.T) {
 	if _, got := send("demais"); !strings.Contains(got, "limite de tarefas") {
 		t.Error(got)
 	}
+	h.auto.Wait()
 	h.svc.Wait()
 }

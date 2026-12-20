@@ -53,6 +53,8 @@ type Automation struct {
 	accounts GitAccounts
 	clients  map[string]MRClient // por servidor (ProviderGitLab, ProviderGitHub)
 	log      *slog.Logger
+	// PublicURL é o endereço da interface, para os links que vão às issues.
+	PublicURL string
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
@@ -470,7 +472,11 @@ func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, 
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
-	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, "")
+	if err := a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, ""); err != nil {
+		return err
+	}
+	a.announce(ctx, t, task, sb.ID)
+	return nil
 }
 
 // openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é

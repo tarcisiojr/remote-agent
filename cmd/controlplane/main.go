@@ -125,6 +125,7 @@ func run(log *slog.Logger) error {
 	}
 	gl, gh := gitlab.New(), github.New()
 	automation := cp.NewAutomation(svc, store, relay, userSecrets, map[string]cp.MRClient{cp.ProviderGitLab: gl, cp.ProviderGitHub: gh}, log)
+	automation.PublicURL = publicURL
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
 		PublicURL:      publicURL,
@@ -158,8 +159,8 @@ func run(log *slog.Logger) error {
 	if err := httpSrv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
 	svc.Wait()
-	automation.Wait()
 	return nil
 }
 

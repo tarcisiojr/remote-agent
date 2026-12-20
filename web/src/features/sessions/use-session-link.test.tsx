@@ -1,0 +1,66 @@
+import { act, renderHook } from "@testing-library/react"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import { rememberLink } from "@/lib/session-link"
+import { toSandboxViews } from "./model"
+import { useSessionLink } from "./use-session-link"
+
+const toast = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }))
+vi.mock("sonner", () => ({ toast }))
+
+const session = (name: string) => ({ name, lastActivity: "2026-01-01T00:00:00Z", attached: 0 })
+const sandboxes = toSandboxViews(
+  [
+    { id: "sbx-1", sessions: [session("a"), session("b")] },
+    { id: "sbx-2", sessions: [] },
+  ] as never,
+  {},
+  new Date()
+)
+
+beforeEach(() => {
+  sessionStorage.clear()
+  window.history.replaceState(null, "", "/")
+  vi.clearAllMocks()
+})
+
+function open(hash: string) {
+  rememberLink(hash)
+  const onOpen = vi.fn()
+  const props = { sandboxes, focused: null, onOpen }
+  const view = renderHook((p: { ready: boolean }) => useSessionLink({ ...props, ...p }), {
+    initialProps: { ready: false },
+  })
+  expect(onOpen).not.toHaveBeenCalled()
+  view.rerender({ ready: true })
+  return onOpen
+}
+
+it("abre a sessão pedida, ou a primeira da sandbox", () => {
+  expect(open("#/sandbox/sbx-1/b").mock.calls[0][0].name).toBe("b")
+  expect(open("#/sandbox/sbx-1").mock.calls[0][0].name).toBe("a")
+})
+
+it("explica quando não há o que abrir", () => {
+  expect(open("#/sandbox/sbx-2")).not.toHaveBeenCalled()
+  expect(toast.info).toHaveBeenCalledOnce()
+  expect(open("#/sandbox/sbx-9")).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledOnce()
+})
+
+it("segue um endereço novo e mostra o da sessão em foco", () => {
+  const onOpen = open("")
+  act(() => {
+    window.history.replaceState(null, "", "#/sandbox/sbx-1/b")
+    window.dispatchEvent(new HashChangeEvent("hashchange"))
+  })
+  expect(onOpen).toHaveBeenCalledOnce()
+  const { rerender } = renderHook(
+    ({ focused }: { focused: { sandboxId: string; name: string } | null }) =>
+      useSessionLink({ ready: true, sandboxes, focused, onOpen }),
+    { initialProps: { focused: { sandboxId: "sbx-1", name: "a" } as { sandboxId: string; name: string } | null } }
+  )
+  expect(window.location.hash).toBe("#/sandbox/sbx-1/a")
+  rerender({ focused: null })
+  expect(window.location.hash).toBe("")
+})
