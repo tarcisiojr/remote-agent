@@ -488,7 +488,7 @@ function AllowedUsersField({
       />
       <FieldDescription>
         Usuários do {SCM[provider].name}, separados por vírgula. O agente trabalha com a sua conta, mesmo quando outra
-        pessoa aciona.
+        pessoa aciona. Issues, labels e comentários dos demais são ignorados, mesmo em repositório público.
       </FieldDescription>
     </Field>
   )

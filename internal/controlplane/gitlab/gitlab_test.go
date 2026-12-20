@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -132,6 +133,12 @@ func TestParseWebhook(t *testing.T) {
 	ev, err = ParseWebhook([]byte(`{"object_kind":"note","issue":{"iid":5},"object_attributes":{"note":"/agent x","noteable_type":"Issue"}}`))
 	if ne, ok := ev.(*NoteEvent); err != nil || !ok || ne.IssueIID != 5 || ne.MRIID != 0 {
 		t.Fatalf("comentário na issue: %+v %v", ev, err)
+	}
+	for author, want := range map[int]string{1: "ana", 2: ""} { // o GitLab só dá o nome de quem causou o evento
+		ev, _ := ParseWebhook(fmt.Appendf(nil, `{"object_kind":"issue","user":{"id":1,"username":"ana"},"object_attributes":{"author_id":%d}}`, author))
+		if ie, ok := ev.(*IssueEvent); !ok || ie.Opener != want {
+			t.Errorf("autor %d: %+v", author, ev)
+		}
 	}
 	for _, ignored := range []string{
 		`{"object_kind":"note","object_attributes":{"noteable_type":"Commit"}}`,

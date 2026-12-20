@@ -85,6 +85,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 - **Tarefas sem ninguém por perto**: no modo Autônomo, a plataforma dispensa o aviso do próprio Claude Code e a aprovação dos servidores MCP do repositório. Quem criou o gatilho escolheu esse modo, e o limite continua sendo a sandbox: isolamento, rede por allowlist e MR em rascunho.
 - **Issues**: o agente comenta, fecha e muda labels só na issue que abriu a sandbox, com a conta do dono, até 30 ações por tarefa.
 - Regras de gatilho com **lista de quem pode disparar** (usuários, grupos, labels).
+- **Repositório aberto**: só o dono do gatilho e as contas que ele liberou acionam o agente. Issue, label ou comentário de outra conta é ignorado, em qualquer modo, e o gatilho registra o motivo. Quando alguém liberado aciona o agente numa issue escrita por outra pessoa, o texto dela vai separado e marcado como informação, não ordem. Essa marcação reduz o risco, mas não é uma barreira: leia a issue de um estranho antes de pôr a label, e não deixe segredos valiosos nas variáveis desse ambiente.
 - Conteúdo de issues e comentários tratado como não confiável: a tarefa roda com o mesmo isolamento e egress restrito.
 
 ### Identidade e acesso (T7)

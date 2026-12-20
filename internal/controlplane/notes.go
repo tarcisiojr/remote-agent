@@ -40,6 +40,8 @@ type NoteInput struct {
 	URL          string
 	SourceBranch string // vazio se o evento não traz; aí é consultado
 	Author       string
+	Opener       string // quem escreveu a issue; vazio se o evento não diz
+	Outsider     bool   // como em IssueInput
 	Body         string
 	Location     string // arquivo e linha comentados, se houver
 }
@@ -132,6 +134,11 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 	if err != nil {
 		return err
 	}
+	_, trusted, err := a.commands(ctx, t, in.Opener)
+	if err != nil {
+		return err
+	}
+	in.Outsider = !trusted
 	task, err := a.noteTask(ctx, t, cred, in)
 	newTask := errors.Is(err, ErrNotFound)
 	if newTask && (in.IssueIID == 0 || t.Listen != ListenMention && t.Listen != ListenAll) {
@@ -145,7 +152,7 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 		return err
 	}
 	if newTask {
-		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author}
+		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider}
 		task, err = a.startIssue(ctx, owner, t, issue, notePrompt(t, in, Task{IssueIID: in.IssueIID}, text))
 		if !errors.Is(err, ErrConflict) {
 			return err
@@ -295,7 +302,7 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 	}
 	session := sessionName(task)
 	if gone {
-		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL}
+		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL, Outsider: in.Outsider}
 		return a.run(ctx, owner, t, task, session, RestartPrompt(t, task, issue, prompt))
 	}
 	if err := a.reopen(ctx, owner, t, task, session, prompt); err != nil {

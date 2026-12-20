@@ -183,11 +183,11 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 				return
 			}
 			a.onIssue(w, r, s, t, cp.IssueInput{
-				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author,
+				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
 			})
 		case *gitlab.NoteEvent:
 			a.onNote(w, r, s, t, cp.NoteInput{
-				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
+				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, Opener: ev.Opener, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
 			})
 		default:
 			a.unrelated(w, r, t)
@@ -219,7 +219,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				return
 			}
 			a.onIssue(w, r, s, t, cp.IssueInput{
-				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender,
+				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender, Opener: ev.Opener,
 			})
 		case *github.CommentEvent:
 			if ev.Fork {
@@ -230,7 +230,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, MRIID: ev.Number, SourceBranch: ev.Branch, Author: ev.Author, Body: ev.Body, Location: ev.Location,
 			}
 			if ev.Issue {
-				note.MRIID, note.IssueIID, note.Title, note.Description, note.URL = 0, ev.Number, ev.Title, ev.Description, ev.URL
+				note.MRIID, note.IssueIID, note.Title, note.Description, note.URL, note.Opener = 0, ev.Number, ev.Title, ev.Description, ev.URL, ev.Opener
 			}
 			a.onNote(w, r, s, t, note)
 		default:

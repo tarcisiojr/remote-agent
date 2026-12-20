@@ -18,8 +18,8 @@ func TestParseWebhook(t *testing.T) {
 		event, body string
 		want        any
 	}{
-		"label": {"issues", `{"action":"labeled",` + repo + `,"label":{"name":"agent"},"issue":{"number":3,"title":"Bug","body":null,"html_url":"u"}}`,
-			&IssueEvent{Project: "dono/api", Number: 3, Title: "Bug", URL: "u", Label: "agent", Sender: "ana"}},
+		"label": {"issues", `{"action":"labeled",` + repo + `,"label":{"name":"agent"},"issue":{"number":3,"title":"Bug","body":null,"html_url":"u","user":{"login":"visitante"}}}`,
+			&IssueEvent{Project: "dono/api", Number: 3, Title: "Bug", URL: "u", Label: "agent", Sender: "ana", Opener: "visitante"}},
 		"issue aberta": {"issues", `{"action":"opened",` + repo + `,"issue":{"number":3}}`, &IssueEvent{Project: "dono/api", Number: 3, Opened: true, Sender: "ana"}},
 		"ping":         {"ping", `{"zen":"x"}`, nil},
 		"comentário em issue": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":3,"title":"T","body":"D","html_url":"u"}}`,

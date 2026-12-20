@@ -18,6 +18,7 @@ type IssueEvent struct {
 	// AddedLabels são as labels incluídas nesta alteração (só em "update").
 	AddedLabels []string
 	Author      string // quem fez a alteração
+	Opener      string // quem escreveu a issue; vazio quando não é o Author
 }
 
 // HasLabel informa se a issue tem a label (sem diferenciar maiúsculas).
@@ -34,6 +35,7 @@ type NoteEvent struct {
 	Title        string // da issue, como os dois seguintes
 	Description  string
 	IssueURL     string
+	Opener       string // quem escreveu a issue; vazio quando não é o Author
 	SourceBranch string
 	Author       string
 	Body         string
@@ -59,10 +61,12 @@ type payload struct {
 		Path string `json:"path_with_namespace"`
 	} `json:"project"`
 	User struct {
+		ID       int    `json:"id"`
 		Username string `json:"username"`
 	} `json:"user"`
 	ObjectAttributes struct {
 		IID          int    `json:"iid"`
+		AuthorID     int    `json:"author_id"`
 		Title        string `json:"title"`
 		Description  string `json:"description"`
 		URL          string `json:"url"`
@@ -79,6 +83,7 @@ type payload struct {
 	} `json:"changes"`
 	Issue struct {
 		IID         int    `json:"iid"`
+		AuthorID    int    `json:"author_id"`
 		Title       string `json:"title"`
 		Description string `json:"description"`
 		URL         string `json:"url"`
@@ -87,6 +92,15 @@ type payload struct {
 		IID          int    `json:"iid"`
 		SourceBranch string `json:"source_branch"`
 	} `json:"merge_request"`
+}
+
+// opener devolve o nome de quem escreveu a issue. O GitLab só manda o id dessa
+// pessoa; o nome é conhecido quando foi ela mesma que causou o evento.
+func (p payload) opener(authorID int) string {
+	if authorID == 0 || authorID != p.User.ID {
+		return ""
+	}
+	return p.User.Username
 }
 
 func titles(ls []label) []string {
@@ -116,12 +130,12 @@ func ParseWebhook(body []byte) (any, error) {
 		a := p.ObjectAttributes
 		return &IssueEvent{
 			Project: p.Project.Path, IID: a.IID, Title: a.Title, Description: a.Description,
-			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username,
+			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username, Opener: p.opener(a.AuthorID),
 		}, nil
 	case "note":
 		if p.ObjectAttributes.NoteableType == "Issue" {
 			return &NoteEvent{
-				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, IssueURL: p.Issue.URL,
+				Project: p.Project.Path, IssueIID: p.Issue.IID, Title: p.Issue.Title, Description: p.Issue.Description, IssueURL: p.Issue.URL, Opener: p.opener(p.Issue.AuthorID),
 				Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
 			}, nil
 		}
