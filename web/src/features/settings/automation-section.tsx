@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { usePages } from "@/lib/use-pages"
 import { api, type Task, type Trigger, type TriggerListen } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
 import { authHeader, curlExample, DATADOG_PAYLOAD, isTool, sourceName, type ToolSource } from "@/lib/trigger-source"
@@ -23,6 +24,7 @@ import { CopyRow } from "./copy-row"
 import { DEFAULT_MENTION } from "./listen"
 import { ListenEditor, ListenField } from "./listen-field"
 import { LoadError } from "./load-error"
+import { LoadMore } from "./load-more"
 import { PERMISSION_MODES } from "./permission-modes"
 import { SchedulesBlock } from "./schedules-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
@@ -393,7 +395,7 @@ function InstructionsEditor({ trigger }: { trigger: Trigger }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const save = useMutation({
-    mutationFn: () => api.setTriggerInstructions(trigger.id, text),
+    mutationFn: () => api.updateTrigger(trigger.id, { instructions: text }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
       setOpen(false)
@@ -486,7 +488,7 @@ function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; provider:
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const save = useMutation({
-    mutationFn: () => api.setTriggerUsers(trigger.id, parseUsernames(text)),
+    mutationFn: () => api.updateTrigger(trigger.id, { allowedUsers: parseUsernames(text) }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
       setOpen(false)
@@ -795,23 +797,21 @@ function TaskTitle({ task }: { task: Task }) {
 }
 
 function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, session: string) => void }) {
-  const list = useQuery({
-    queryKey: ["tasks"],
-    queryFn: () => api.listTasks(),
-    refetchInterval: 5000,
-  })
+  const list = usePages(["tasks"], (cursor) => api.listTasks(cursor), 5000)
   const now = new Date()
   return (
     <SettingsGroupBlock title="Tarefas">
       {list.isPending && <Skeleton className="h-8 w-full max-w-xl" />}
-      {list.isError && <LoadError what="as tarefas" error={list.error} onRetry={() => void list.refetch()} />}
-      {list.data?.length === 0 && (
+      {list.isError && !list.items && (
+        <LoadError what="as tarefas" error={list.error} onRetry={() => void list.refetch()} />
+      )}
+      {list.items?.length === 0 && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
           Nenhuma tarefa ainda. Elas aparecem aqui quando um evento aciona um gatilho ou uma tarefa agendada é
           executada.
         </p>
       )}
-      {!!list.data?.length && (
+      {!!list.items?.length && (
         <Table>
           <TableHeader>
             <TableRow>
@@ -825,7 +825,7 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.data.map((t) => (
+            {list.items.map((t) => (
               <TableRow key={t.id}>
                 <TableCell className="w-full max-w-0">
                   <TaskTitle task={t} />
@@ -859,6 +859,7 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
           </TableBody>
         </Table>
       )}
+      <LoadMore list={list} label="Ver tarefas mais antigas" />
     </SettingsGroupBlock>
   )
 }

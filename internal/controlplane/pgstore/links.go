@@ -41,5 +41,5 @@ func (s *Store) SetLinkState(ctx context.Context, ownerID, url, state string) er
 
 // TargetAudit traz o que aconteceu com os alvos, o mais recente primeiro.
 func (s *Store) TargetAudit(ctx context.Context, targets []string, limit int) ([]cp.AuditEntry, error) {
-	return s.audit(ctx, "WHERE target = ANY($2)", limit, targets)
+	return s.audit(ctx, "target = ANY($1) ORDER BY id DESC LIMIT $2", targets, limit)
 }

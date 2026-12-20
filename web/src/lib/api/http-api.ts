@@ -1,9 +1,14 @@
 import {
   ApiError,
+  type Access,
   type AuditEntry,
   type Blueprint,
   type BlueprintProposal,
+  type LoginProvider,
+  type Memory,
   type OrgTheme,
+  type Page,
+  type Person,
   type PlatformApi,
   type SandboxInfo,
   type Task,
@@ -25,7 +30,7 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 export const CSRF_HEADER = { "X-Requested-With": "remote-agents" }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string }
+  error?: { code?: string; message?: string; requestId?: string }
 }
 
 /**
@@ -41,11 +46,10 @@ export async function request<T>(path: string, init?: RequestInit, fetcher: type
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as ErrorEnvelope
-    throw new ApiError(
-      res.status,
-      body.error?.code ?? "http_error",
-      body.error?.message ?? `A plataforma respondeu ${res.status}.`
-    )
+    const message = body.error?.message ?? `A plataforma respondeu ${res.status}.`
+    // Em falha da plataforma, o número do pedido acha o motivo nos registros dela.
+    const id = res.status === 500 ? body.error?.requestId : undefined
+    throw new ApiError(res.status, body.error?.code ?? "http_error", id ? `${message} (pedido ${id})` : message)
   }
   // 204 e 202 sem corpo não trazem JSON.
   const text = res.status === 204 ? "" : await res.text()
@@ -62,6 +66,31 @@ function mutate<T>(path: string, method: string, body: unknown, fetcher: typeof 
   return request<T>(path, init, fetcher)
 }
 
+interface ListEnvelope<T> {
+  results: T[]
+  meta: { page: { nextCursor: string | null } }
+}
+
+/** Uma página de uma lista que cresce sem limite, do começo ou a partir do cursor. */
+async function listPage<T>(path: string, cursor: string | undefined, fetcher: typeof fetch): Promise<Page<T>> {
+  const query = cursor ? `?${new URLSearchParams({ _cursor: cursor })}` : ""
+  const { results, meta } = await request<ListEnvelope<T>>(path + query, undefined, fetcher)
+  return { items: results, nextCursor: meta.page.nextCursor }
+}
+
+/** Lista pequena inteira, seguindo os cursores. */
+async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
+  const all: T[] = []
+  let cursor: string | null = null
+  do {
+    const query: URLSearchParams = new URLSearchParams({ _limit: "200", ...(cursor && { _cursor: cursor }) })
+    const { results, meta }: ListEnvelope<T> = await request(`${path}?${query}`, undefined, fetcher)
+    all.push(...results)
+    cursor = meta.page.nextCursor
+  } while (cursor)
+  return all
+}
+
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 /** Cria a implementação da API que conversa com o control plane. */
@@ -76,8 +105,15 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getLimits: () => request("/v1/limits", undefined, fetcher),
     setLimits: (limits) => mutate("/v1/limits", "PUT", limits, fetcher),
     resetLimits: () => mutate("/v1/limits", "DELETE", undefined, fetcher),
-    getAccess: () => request("/v1/access", undefined, fetcher),
-    setLocalLogin: (enabled) => mutate("/v1/access/local", "PUT", { enabled }, fetcher),
+    async getAccess() {
+      const [settings, providers, people] = await Promise.all([
+        request<Omit<Access, "providers" | "people">>("/v1/access", undefined, fetcher),
+        listAll<LoginProvider>("/v1/access/providers", fetcher),
+        listAll<Person>("/v1/access/people", fetcher),
+      ])
+      return { ...settings, providers, people }
+    },
+    setLocalLogin: (enabled) => mutate("/v1/access", "PATCH", { local: enabled }, fetcher),
     saveLoginProvider: (id, req) =>
       id
         ? mutate(`/v1/access/providers/${encodeURIComponent(id)}`, "PUT", req, fetcher)
@@ -87,17 +123,17 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>
       mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
-    async listBlueprints() {
-      return (await request<{ items: Blueprint[] }>("/v1/blueprints", undefined, fetcher)).items
+    listBlueprints() {
+      return listAll<Blueprint>("/v1/blueprints", fetcher)
     },
-    async listSandboxes() {
-      return (await request<{ items: SandboxInfo[] }>("/v1/sandboxes", undefined, fetcher)).items
+    listSandboxes() {
+      return listAll<SandboxInfo>("/v1/sandboxes", fetcher)
     },
     async getProductName() {
       return (await request<{ productName: string }>("/branding", undefined, fetcher)).productName
     },
-    async listThemes() {
-      return (await request<{ items: OrgTheme[] }>("/v1/themes", undefined, fetcher)).items
+    listThemes() {
+      return listAll<OrgTheme>("/v1/themes", fetcher)
     },
     installTheme: (manifest) =>
       request(
@@ -108,19 +144,19 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     activateTheme: (id) => mutate("/v1/themes/active", "PUT", { id: id ?? "" }, fetcher),
     deleteTheme: (id) => mutate(`/v1/themes/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     themeCssUrl: (id) => `${API_BASE}${id ? `/v1/themes/${encodeURIComponent(id)}` : ""}/theme.css`,
-    async listAudit() {
-      return (await request<{ items: AuditEntry[] }>("/v1/audit", undefined, fetcher)).items
+    listAudit(cursor) {
+      return listPage<AuditEntry>("/v1/audit", cursor, fetcher)
     },
     saveBlueprint: (sandboxId, name, description) =>
-      mutate(`${sbx(sandboxId)}/blueprint`, "POST", { name, description }, fetcher),
+      mutate(`${sbx(sandboxId)}/blueprints`, "POST", { name, description }, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getBlueprint: (id) => request(`/v1/blueprints/${encodeURIComponent(id)}`, undefined, fetcher),
     updateBlueprint: (id, req) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "PUT", req, fetcher),
     duplicateBlueprint: (id) =>
       mutate(`/v1/blueprints/${encodeURIComponent(id)}/duplicate`, "POST", undefined, fetcher),
     restoreBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions`, "DELETE", undefined, fetcher),
-    async listProposals() {
-      return (await request<{ items: BlueprintProposal[] }>("/v1/blueprint-proposals", undefined, fetcher)).items
+    listProposals() {
+      return listAll<BlueprintProposal>("/v1/blueprint-proposals", fetcher)
     },
     approveProposal: (id) =>
       mutate(`/v1/blueprint-proposals/${encodeURIComponent(id)}/approve`, "POST", undefined, fetcher),
@@ -139,13 +175,12 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     connectGitHub: (baseUrl, token) => mutate("/v1/integrations/github", "PUT", { baseUrl, token }, fetcher),
     disconnectGitHub: () => mutate("/v1/integrations/github", "DELETE", undefined, fetcher),
     async listSecrets() {
-      const body = await request<{ items: { name: string }[] }>("/v1/secrets", undefined, fetcher)
-      return body.items.map((i) => i.name)
+      return (await listAll<{ name: string }>("/v1/secrets", fetcher)).map((s) => s.name)
     },
     putSecret: (name, value) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "PUT", { value }, fetcher),
     deleteSecret: (name) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
-    async listSchedules() {
-      return (await request<{ items: Schedule[] }>("/v1/schedules", undefined, fetcher)).items
+    listSchedules() {
+      return listAll<Schedule>("/v1/schedules", fetcher)
     },
     saveSchedule: (id, req) =>
       id
@@ -153,27 +188,29 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
         : mutate("/v1/schedules", "POST", req, fetcher),
     runSchedule: (id) => mutate(`/v1/schedules/${encodeURIComponent(id)}/run`, "POST", undefined, fetcher),
     deleteSchedule: (id) => mutate(`/v1/schedules/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
-    async listTriggers() {
-      return (await request<{ items: Trigger[] }>("/v1/triggers", undefined, fetcher)).items
+    listTriggers() {
+      return listAll<Trigger>("/v1/triggers", fetcher)
     },
     createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
     getTriggerWebhook: (id) => request(`/v1/triggers/${encodeURIComponent(id)}/webhook`, undefined, fetcher),
-    setTriggerUsers: (id, users) => mutate(`/v1/triggers/${encodeURIComponent(id)}/users`, "PUT", { users }, fetcher),
-    setTriggerListen: (id, listen, mention) =>
-      mutate(`/v1/triggers/${encodeURIComponent(id)}/listen`, "PUT", { listen, mention }, fetcher),
-    setTriggerInstructions: (id, instructions) =>
-      mutate(`/v1/triggers/${encodeURIComponent(id)}/instructions`, "PUT", { instructions }, fetcher),
-    listMemories: () => request("/v1/memories", undefined, fetcher),
-    setMemoryEnabled: (enabled) => mutate("/v1/memories/enabled", "PUT", { enabled }, fetcher),
+    updateTrigger: (id, patch) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "PATCH", patch, fetcher),
+    async listMemories() {
+      const [{ enabled }, items] = await Promise.all([
+        request<{ enabled: boolean }>("/v1/memory-settings", undefined, fetcher),
+        listAll<Memory>("/v1/memories", fetcher),
+      ])
+      return { enabled, items }
+    },
+    setMemoryEnabled: (enabled) => mutate("/v1/memory-settings", "PUT", { enabled }, fetcher),
     getMemory: (id) => request(`/v1/memories/${encodeURIComponent(id)}`, undefined, fetcher),
     createMemory: (req) => mutate("/v1/memories", "POST", req, fetcher),
     updateMemory: (id, req) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "PUT", req, fetcher),
     deleteMemory: (id) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
-    renameSandbox: (id, title) => mutate(`${sbx(id)}/title`, "PUT", { title }, fetcher),
-    getWork: (sandboxId) => request(`${sbx(sandboxId)}/work`, undefined, fetcher),
-    async listTasks() {
-      return (await request<{ items: Task[] }>("/v1/tasks", undefined, fetcher)).items
+    renameSandbox: (id, title) => mutate(sbx(id), "PATCH", { title }, fetcher),
+    getWork: (sandboxId) => request(`${sbx(sandboxId)}?_expand=links,activity`, undefined, fetcher),
+    listTasks(cursor) {
+      return listPage<Task>("/v1/tasks", cursor, fetcher)
     },
     createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
     uploadAttachment(sandboxId, file) {

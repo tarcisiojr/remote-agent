@@ -91,7 +91,7 @@ func TestComentarioRecomecaATarefaSemSandbox(t *testing.T) {
 		a.svc.Wait()
 	}
 	drop(first.SandboxID)
-	if tasks, err := a.auto.ListTasks(ctx, a.ana); err != nil || tasks[0].State != cp.TaskStopped {
+	if tasks, err := a.auto.PageTasks(ctx, a.ana, cp.PageQuery{Limit: 50}); err != nil || tasks[0].State != cp.TaskStopped {
 		t.Fatalf("%+v %v", tasks, err)
 	}
 
@@ -157,17 +157,17 @@ func TestOQueAcionaOAgente(t *testing.T) {
 		t.Fatalf("padrão: %+v", tr)
 	}
 	for _, bad := range [][2]string{{"sempre", ""}, {cp.ListenMention, "duas palavras"}} {
-		if _, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, bad[0], bad[1]); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Listen: new(bad[0]), Mention: new(bad[1])}); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%v: %v", bad, err)
 		}
 	}
-	if _, err := a.auto.SetTriggerListen(ctx, a.bia, tr.ID, cp.ListenAll, ""); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := a.auto.UpdateTrigger(ctx, a.bia, tr.ID, cp.TriggerPatch{Listen: new(cp.ListenAll), Mention: new("")}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("só o dono muda: %v", err)
 	}
-	if got, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenMention, ""); err != nil || got.Mention != "/agent" {
+	if got, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Listen: new(cp.ListenMention), Mention: new("")}); err != nil || got.Mention != "/agent" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	tr, err := a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenMention, "@agente")
+	tr, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Listen: new(cp.ListenMention), Mention: new("@agente")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestOQueAcionaOAgente(t *testing.T) {
 		t.Fatalf("a marca abre a tarefa numa issue sem label: %v", a.sessions.created)
 	}
 
-	tr, _ = a.auto.SetTriggerListen(ctx, a.ana, tr.ID, cp.ListenAll, "ignorada")
+	tr, _ = a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Listen: new(cp.ListenAll), Mention: new("ignorada")})
 	if tr.Mention != "" {
 		t.Errorf("a marca só vale com mention: %+v", tr)
 	}
@@ -210,7 +210,7 @@ func TestOQueAcionaOAgente(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.auto.SetTriggerListen(ctx, a.ana, tool.ID, cp.ListenAll, ""); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := a.auto.UpdateTrigger(ctx, a.ana, tool.ID, cp.TriggerPatch{Listen: new(cp.ListenAll), Mention: new("")}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("ferramenta: %v", err)
 	}
 }

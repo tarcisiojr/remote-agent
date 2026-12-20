@@ -27,7 +27,7 @@ func TestCicloDeVidaDoTema(t *testing.T) {
 	}
 
 	expect(http.DefaultClient, "GET", "/branding", "", 200, `"productName":""`)
-	expect(admin, "POST", "/v1/themes", `{"name":"x"}`, 400, "invalid_theme")
+	expect(admin, "POST", "/v1/themes", `{"name":"x"}`, 422, "invalid_theme")
 	expect(admin, "POST", "/v1/themes", strings.Repeat(" ", 70<<10), 413, "too_large")
 	var installed struct {
 		Theme   cp.Theme

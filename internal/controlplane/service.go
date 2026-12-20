@@ -510,6 +510,19 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.views(ctx, sbs), nil
+}
+
+// View devolve uma sandbox com o estado ao vivo do Relay.
+func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, error) {
+	sb, err := s.Get(ctx, user, id)
+	if err != nil {
+		return SandboxView{}, err
+	}
+	return s.views(ctx, []Sandbox{sb})[0], nil
+}
+
+func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 	live := map[string]LiveSandbox{}
 	if s.live != nil {
 		list, err := s.live.List(ctx)
@@ -538,7 +551,7 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out, nil
+	return out
 }
 
 // AgentCommand devolve o agente que as sessões da sandbox executam. Sessões

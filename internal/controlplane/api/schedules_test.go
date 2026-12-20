@@ -24,13 +24,13 @@ func TestTarefasAgendadas(t *testing.T) {
 		want              string
 	}{
 		{http.MethodPost, base, "{", http.StatusBadRequest, ""},
-		{http.MethodPost, base, strings.Replace(body, "0 9", "* *", 1), http.StatusBadRequest, "15 minutos"},
+		{http.MethodPost, base, strings.Replace(body, "0 9", "* *", 1), http.StatusUnprocessableEntity, "15 minutos"},
 		{http.MethodGet, base, "", http.StatusOK, `"name":"Ronda"`},
 		{http.MethodPut, one, strings.Replace(body, `"name"`, `"paused":true,"name"`, 1), http.StatusOK, `"nextRunAt":null`},
 		{http.MethodPost, one + "/run", "", http.StatusAccepted, ""},
 		{http.MethodPost, base + "/trg-nenhum/run", "", http.StatusNotFound, ""},
 		{http.MethodDelete, one, "", http.StatusNoContent, ""},
-		{http.MethodGet, base, "", http.StatusOK, `"items":[]`},
+		{http.MethodGet, base, "", http.StatusOK, `"results":[]`},
 	} {
 		if status, got := do(t, c, s.method, s.url, s.body, csrf); status != s.status || !strings.Contains(got, s.want) {
 			t.Errorf("%s %s: %d %s", s.method, s.url, status, got)

@@ -87,7 +87,7 @@ func (s *Server) handleListThemes(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeList(w, r, themeList, list)
 }
 
 func (s *Server) handleInstallTheme(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +98,7 @@ func (s *Server) handleInstallTheme(w http.ResponseWriter, r *http.Request) {
 	}
 	parsed, err := themes.Parse(raw)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_theme", err.Error())
+		writeError(w, http.StatusUnprocessableEntity, "invalid_theme", err.Error())
 		return
 	}
 	id := make([]byte, 4)

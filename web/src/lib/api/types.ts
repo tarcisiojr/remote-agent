@@ -359,6 +359,15 @@ export interface UploadResult {
   path: string
 }
 
+/** Trecho de uma lista que cresce sem limite. */
+export interface Page<T> {
+  items: T[]
+  /** Nulo na última página. */
+  nextCursor: string | null
+}
+
+export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention">>
+
 /** Contrato de dados da plataforma usado pela interface. */
 export interface PlatformApi {
   me(): Promise<Me>
@@ -417,9 +426,8 @@ export interface PlatformApi {
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
   /** URL e segredo para configurar o webhook; só o dono consulta. */
   getTriggerWebhook(id: string): Promise<Trigger>
-  setTriggerUsers(id: string, users: string[]): Promise<Trigger>
-  setTriggerListen(id: string, listen: TriggerListen, mention: string): Promise<Trigger>
-  setTriggerInstructions(id: string, instructions: string): Promise<Trigger>
+  /** Muda só os campos enviados. */
+  updateTrigger(id: string, patch: TriggerPatch): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
   listSchedules(): Promise<Schedule[]>
   /** Sem ID, cria a tarefa agendada. */
@@ -434,7 +442,8 @@ export interface PlatformApi {
   createMemory(req: MemoryText & { repoUrl?: string }): Promise<Memory>
   updateMemory(id: string, req: MemoryText): Promise<Memory>
   deleteMemory(id: string): Promise<void>
-  listTasks(): Promise<Task[]>
+  /** Mais recentes primeiro; sem cursor, começa do início. */
+  listTasks(cursor?: string): Promise<Page<Task>>
   /** Vazio devolve a escolha do título ao agente. */
   renameSandbox(id: string, title: string): Promise<void>
   getWork(sandboxId: string): Promise<Work>
@@ -448,7 +457,7 @@ export interface PlatformApi {
   deleteTheme(id: string): Promise<void>
   /** Endereço do CSS do tema ativo (null) ou de um tema específico, para prévia. */
   themeCssUrl(id: string | null): string
-  listAudit(): Promise<AuditEntry[]>
+  listAudit(cursor?: string): Promise<Page<AuditEntry>>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
 }
 

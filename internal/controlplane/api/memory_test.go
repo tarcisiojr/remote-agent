@@ -21,7 +21,7 @@ func TestMemoriaDoAgenteEDaPessoa(t *testing.T) {
 	if strings.Contains(connectTools(t, h.ts.URL, sb.ID).InitializeResult().Instructions, "list_memory") {
 		t.Fatal("desligada, a memória não aparece para o agente")
 	}
-	if status, body := do(t, c, http.MethodPut, url+"/enabled", `{"enabled":true}`, csrf); status != http.StatusNoContent {
+	if status, body := do(t, c, http.MethodPut, h.ts.URL+"/api/v1/memory-settings", `{"enabled":true}`, csrf); status != http.StatusNoContent {
 		t.Fatalf("ligar: %d %s", status, body)
 	}
 	tools := connectTools(t, h.ts.URL, sb.ID)
@@ -44,16 +44,18 @@ func TestMemoriaDoAgenteEDaPessoa(t *testing.T) {
 		t.Fatalf("o índice traz o resumo, não o conteúdo: %s", out)
 	}
 
+	if _, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/memory-settings", "", nil); !strings.Contains(body, `"enabled":true`) {
+		t.Fatalf("deveria estar ligada: %s", body)
+	}
 	_, body = do(t, c, http.MethodGet, url, "", nil)
 	var list struct {
-		Enabled bool
-		Items   []cp.Memory
+		Results []cp.Memory
 	}
 	_ = json.Unmarshal([]byte(body), &list)
-	if !list.Enabled || len(list.Items) != 2 || !list.Items[1].ByAgent || list.Items[1].Repo != "gitlab.com/g/api" {
+	if len(list.Results) != 2 || !list.Results[1].ByAgent || list.Results[1].Repo != "gitlab.com/g/api" {
 		t.Fatalf("a pessoa vê o que o agente gravou: %s", body)
 	}
-	id := list.Items[1].ID
+	id := list.Results[1].ID
 	if out, failed := callTool(t, tools, "read_memory", map[string]any{"id": id}); failed || !strings.Contains(out, "Use make test") {
 		t.Fatalf("ler: %s", out)
 	}

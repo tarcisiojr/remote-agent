@@ -30,7 +30,7 @@ def wait(what, check, timeout=180):
 
 
 def sandbox(sid):
-    return next((s for s in call("GET", "/api/v1/sandboxes")["items"] if s["id"] == sid), None)
+    return next((s for s in call("GET", "/api/v1/sandboxes?_limit=200")["results"] if s["id"] == sid), None)
 
 
 def in_state(sid, state):

@@ -39,7 +39,7 @@ func (s *Server) handleDuplicateBlueprint(w http.ResponseWriter, r *http.Request
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, bp)
+	writeCreated(w, http.StatusCreated, "/api/v1/blueprints/"+bp.ID, bp)
 }
 
 func (s *Server) handleRestoreBlueprint(w http.ResponseWriter, r *http.Request) {

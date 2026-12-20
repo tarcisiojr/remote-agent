@@ -154,7 +154,7 @@ func TestSegredosPelaAPI(t *testing.T) {
 		t.Fatalf("a lista traz só os nomes, nunca os valores: %d %s", status, body)
 	}
 	status, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/secrets/AGENTD_TOKEN", `{"value":"x"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("nome reservado: %d", status)
 	}
 	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/secrets/NPM_TOKEN", "", csrf)
@@ -176,11 +176,11 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 		t.Fatalf("antes: %d %s", status, body)
 	}
 	status, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"ruim"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("token recusado: %d", status)
 	}
 	status, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"baseUrl":"ftp://x","token":"bom"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("URL inválida: %d", status)
 	}
 	status, body = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
@@ -196,7 +196,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	h.svc.Wait()
 	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+plain.ID+"/merge-requests",
 		`{"sourceBranch":"a","targetBranch":"main","title":"t"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("sandbox sem repositório: %d", status)
 	}
 
@@ -210,7 +210,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 		t.Fatalf("MR: %d %s", status, body)
 	}
 	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/sbx-mr/merge-requests", `{"title":"x"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("MR sem branches: %d", status)
 	}
 
@@ -239,7 +239,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		`{"token":"ruim"}`, `{"token":" "}`, `{"baseUrl":"http://github.com","token":"gh-bom"}`,
 		`{"baseUrl":"http://127.0.0.1.evil.com","token":"gh-bom"}`, `{"baseUrl":"https://a:b@github.com","token":"gh-bom"}`,
 	} {
-		if status, body := do(t, c, http.MethodPut, conn, bad, csrf); status != http.StatusBadRequest || strings.Contains(body, "gh-bom") {
+		if status, body := do(t, c, http.MethodPut, conn, bad, csrf); status != http.StatusUnprocessableEntity || strings.Contains(body, "gh-bom") {
 			t.Errorf("%s: %d %s", bad, status, body)
 		}
 	}
@@ -273,7 +273,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		"sbx-gh":          {http.StatusCreated, "https://github/pull/7"},
 		"sbx-gl":          {http.StatusCreated, "https://gitlab/mr/3"},
 		"sbx-404":         {http.StatusBadGateway, "github_error"},
-		"sbx-sem-projeto": {http.StatusBadRequest, "sem grupo/projeto"},
+		"sbx-sem-projeto": {http.StatusUnprocessableEntity, "sem grupo/projeto"},
 		"sbx-outro":       {http.StatusPreconditionFailed, "bitbucket.org"},
 	} {
 		if status, body := open(id); status != want.status || !strings.Contains(body, want.body) {
@@ -289,7 +289,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		t.Fatalf("sem GitHub conectado: %d %s", status, body)
 	}
 
-	audit, _ := h.store.ListAudit(ctx, 50)
+	audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50})
 	actions := map[string]bool{}
 	for _, e := range audit {
 		actions[e.Action] = true
@@ -403,11 +403,11 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 		t.Fatalf("instruções entregues: %v", inputs)
 	}
 
-	listen := h.ts.URL + "/api/v1/triggers/" + created.ID + "/listen"
-	if s, b := do(t, c, http.MethodPut, listen, `{"listen":"mention","mention":"@agente"}`, csrf); s != http.StatusOK || !strings.Contains(b, `"mention":"@agente"`) {
+	listen := h.ts.URL + "/api/v1/triggers/" + created.ID
+	if s, b := do(t, c, http.MethodPatch, listen, `{"listen":"mention","mention":"@agente"}`, csrf); s != http.StatusOK || !strings.Contains(b, `"mention":"@agente"`) {
 		t.Fatalf("o que aciona: %d %s", s, b)
 	}
-	if s, _ := do(t, c, http.MethodPut, listen, `{"listen":"x"}`, csrf); s != http.StatusBadRequest {
+	if s, _ := do(t, c, http.MethodPatch, listen, `{"listen":"x"}`, csrf); s != http.StatusUnprocessableEntity {
 		t.Fatalf("opção desconhecida: %d", s)
 	}
 	if _, b := hook(t, hookURL, created.Secret, note); !strings.Contains(b, "não começa com @agente") {
@@ -419,7 +419,7 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 		t.Fatalf("apagar gatilho: %d", status)
 	}
 	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"blueprint":"linux-claude"}`, csrf)
-	if status != http.StatusBadRequest {
+	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("gatilho inválido: %d", status)
 	}
 }

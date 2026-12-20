@@ -232,20 +232,56 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	return created, secret, err
 }
 
-// SetTriggerUsers troca quem, além do dono, aciona o gatilho. Só o dono pode:
-// o agente age com a conta dele, e nem um administrador a empresta a outros.
-func (a *Automation) SetTriggerUsers(ctx context.Context, user User, id string, users []string) (Trigger, error) {
+// TriggerPatch traz só o que muda em um gatilho; nil mantém o valor atual.
+type TriggerPatch struct {
+	// AllowedUsers é quem, além do dono, aciona o gatilho.
+	AllowedUsers *[]string `json:"allowedUsers"`
+	Instructions *string   `json:"instructions"`
+	Listen       *string   `json:"listen"`
+	Mention      *string   `json:"mention"`
+}
+
+// UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
+// e nem um administrador a empresta a outros. Confere tudo antes de gravar.
+func (a *Automation) UpdateTrigger(ctx context.Context, user User, id string, p TriggerPatch) (Trigger, error) {
 	t, err := a.ownTrigger(ctx, user, id)
 	if err != nil {
 		return Trigger{}, err
 	}
-	if t.AllowedUsers, err = cleanUsers(users); err != nil {
-		return Trigger{}, err
+	if p.AllowedUsers != nil {
+		if t.AllowedUsers, err = cleanUsers(*p.AllowedUsers); err != nil {
+			return Trigger{}, err
+		}
 	}
-	if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
-		return Trigger{}, err
+	if p.Instructions != nil {
+		if t.Instructions, err = cleanInstructions(*p.Instructions); err != nil {
+			return Trigger{}, err
+		}
 	}
-	a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
+	listens := p.Listen != nil || p.Mention != nil
+	if listens {
+		if t, err = setListen(t, p); err != nil {
+			return Trigger{}, err
+		}
+	}
+	if p.AllowedUsers != nil {
+		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
+			return Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
+	}
+	if p.Instructions != nil {
+		if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions); err != nil {
+			return Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.instructions", id, "")
+	}
+	if listens {
+		if err := a.store.SetTriggerListen(ctx, id, t.Listen, t.Mention); err != nil {
+			return Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.listen", id, strings.TrimSpace(t.Listen+" "+t.Mention))
+	}
 	return t, nil
 }
 
@@ -258,23 +294,6 @@ func (a *Automation) ownTrigger(ctx context.Context, user User, id string) (Trig
 	if t.OwnerID != user.ID {
 		return Trigger{}, ErrNotFound
 	}
-	return t, nil
-}
-
-// SetTriggerInstructions troca o que o agente deve fazer nas próximas tarefas.
-// Só o dono pode, pelo mesmo motivo de SetTriggerUsers.
-func (a *Automation) SetTriggerInstructions(ctx context.Context, user User, id, text string) (Trigger, error) {
-	t, err := a.ownTrigger(ctx, user, id)
-	if err != nil {
-		return Trigger{}, err
-	}
-	if t.Instructions, err = cleanInstructions(text); err != nil {
-		return Trigger{}, err
-	}
-	if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions); err != nil {
-		return Trigger{}, err
-	}
-	a.svc.Audit(ctx, user, "trigger.instructions", id, "")
 	return t, nil
 }
 
@@ -569,25 +588,11 @@ func (a *Automation) ListTriggers(ctx context.Context, user User) ([]Trigger, er
 	return slices.DeleteFunc(all, Trigger.IsSchedule), err
 }
 
-// ListTasks devolve as tarefas do usuário (todas, se admin).
-func (a *Automation) ListTasks(ctx context.Context, user User) ([]Task, error) {
+// PageTasks devolve um trecho das tarefas do usuário (todas, se admin).
+func (a *Automation) PageTasks(ctx context.Context, user User, q PageQuery) ([]Task, error) {
 	owner := user.ID
 	if user.IsAdmin() {
 		owner = ""
 	}
-	tasks, err := a.store.ListTasks(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	sandboxes, err := a.store.ListSandboxes(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	for i, t := range tasks {
-		alive := slices.ContainsFunc(sandboxes, func(s Sandbox) bool { return s.ID == t.SandboxID })
-		if t.State == TaskRunning && !alive {
-			tasks[i].State = TaskStopped
-		}
-	}
-	return tasks, nil
+	return a.store.PageTasks(ctx, owner, q)
 }

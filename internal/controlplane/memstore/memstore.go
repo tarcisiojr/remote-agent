@@ -311,10 +311,6 @@ func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 	return nil
 }
 
-func (s *Store) ListAudit(_ context.Context, limit int) ([]cp.AuditEntry, error) {
-	return s.recentAudit(limit, func(cp.AuditEntry) bool { return true }), nil
-}
-
 func (s *Store) recentAudit(limit int, match func(cp.AuditEntry) bool) []cp.AuditEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()

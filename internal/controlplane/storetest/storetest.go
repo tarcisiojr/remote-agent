@@ -199,6 +199,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
 	testSchedules(t, s, ana.ID)
+	testPageTasks(t, s, ana.ID)
 	testLinks(t, s, ana.ID)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
@@ -510,14 +511,85 @@ func testAudit(t *testing.T, s cp.Store) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.ListAudit(ctx, 2)
+	got, err := s.PageAudit(ctx, cp.PageQuery{Limit: 2})
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
-		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+		t.Fatalf("PageAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+	last := got[1]
+	got, err = s.PageAudit(ctx, cp.PageQuery{Limit: 2, After: &cp.Position{At: last.At, ID: fmt.Sprint(last.ID)}})
+	if err != nil || len(got) != 1 || got[0].Action != "acao-0" {
+		t.Fatalf("segunda página: %+v %v", got, err)
+	}
+	got, err = s.PageAudit(ctx, cp.PageQuery{Limit: 9, Filters: []cp.Filter{{Field: "actor", Op: cp.OpLike, Values: []any{"an"}}, {Field: "action", Op: cp.OpEq, Values: []any{"acao-1"}}}})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("filtros somam: %+v %v", got, err)
 	}
 	_ = s.AppendAudit(ctx, cp.AuditEntry{Action: "outra", Target: "tsk-1"})
 	got, err = s.TargetAudit(ctx, []string{"sbx-1", "tsk-0"}, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[1].Action != "acao-1" {
 		t.Fatalf("TargetAudit: %+v %v", got, err)
+	}
+}
+
+// testPageTasks confere filtros, ordem e continuação contra as tarefas
+// criadas aqui; as demais da suíte ficam de fora pelo projeto.
+func testPageTasks(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	for i := range 5 {
+		task := cp.Task{
+			ID: fmt.Sprintf("tsk-pg-%d", i), TriggerID: "trg-1", OwnerID: owner, Project: "g/paginas", IssueIID: 100 + i,
+			Title: fmt.Sprintf("Cem %% pronto_%d", i), Branch: fmt.Sprintf("agent/pg-%d", i), State: cp.TaskRunning, SandboxID: "sbx-sumiu",
+		}
+		if i == 0 {
+			task.State = cp.TaskDone
+		}
+		if err := s.CreateTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine := cp.Filter{Field: "project", Op: cp.OpEq, Values: []any{"g/paginas"}}
+	ids := func(q cp.PageQuery) string {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = 10
+		}
+		q.Filters = append([]cp.Filter{mine}, q.Filters...)
+		list, err := s.PageTasks(ctx, owner, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, task := range list {
+			out += task.ID[len("tsk-pg-"):]
+		}
+		return out
+	}
+	all, err := s.PageTasks(ctx, owner, cp.PageQuery{Limit: 10, Filters: []cp.Filter{mine}})
+	if err != nil || len(all) != 5 {
+		t.Fatalf("PageTasks: %+v %v", all, err)
+	}
+	third := &cp.Position{At: all[2].CreatedAt, ID: all[2].ID}
+	for name, c := range map[string]struct {
+		q    cp.PageQuery
+		want string
+	}{
+		"recentes":     {cp.PageQuery{}, "43210"},
+		"antigas":      {cp.PageQuery{Asc: true, Limit: 2}, "01"},
+		"continuação":  {cp.PageQuery{After: third}, "10"},
+		"continua asc": {cp.PageQuery{After: third, Asc: true}, "34"},
+		"parou":        {cp.PageQuery{Filters: []cp.Filter{{Field: "state", Op: cp.OpEq, Values: []any{cp.TaskStopped}}}}, "4321"},
+		"lista":        {cp.PageQuery{Filters: []cp.Filter{{Field: "state", Op: cp.OpIn, Values: []any{cp.TaskDone, "x"}}}}, "0"},
+		"contém":       {cp.PageQuery{Filters: []cp.Filter{{Field: "title", Op: cp.OpLike, Values: []any{"% PRONTO_3"}}}}, "3"},
+		"literal":      {cp.PageQuery{Filters: []cp.Filter{{Field: "title", Op: cp.OpLike, Values: []any{"C_m"}}}}, ""},
+		"desde":        {cp.PageQuery{Filters: []cp.Filter{{Field: "createdAt", Op: cp.OpGte, Values: []any{all[0].CreatedAt}}}}, "4"},
+		"antes":        {cp.PageQuery{Filters: []cp.Filter{{Field: "createdAt", Op: cp.OpLt, Values: []any{all[3].CreatedAt}}}}, "0"},
+	} {
+		if got := ids(c.q); got != c.want {
+			t.Errorf("%s: %q, esperado %q", name, got, c.want)
+		}
+	}
+	if list, _ := s.PageTasks(ctx, "outra-pessoa", cp.PageQuery{Limit: 10}); len(list) != 0 {
+		t.Fatalf("tarefas de outra pessoa: %+v", list)
 	}
 }
 

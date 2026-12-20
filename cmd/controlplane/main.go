@@ -43,6 +43,7 @@ import (
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(log)
 	if err := run(log); err != nil {
 		log.Error("control plane encerrado com erro", "erro", err)
 		os.Exit(1)

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,7 +34,9 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 
 	admin := func(h http.HandlerFunc) http.Handler { return s.User(s.Admin(h)) }
 	mux.Handle("GET /api/v1/access", admin(l.handleAccess))
-	mux.Handle("PUT /api/v1/access/local", admin(l.handleLocal))
+	mux.Handle("PATCH /api/v1/access", admin(l.handleLocal))
+	mux.Handle("GET /api/v1/access/providers", admin(l.handleProviders))
+	mux.Handle("GET /api/v1/access/people", admin(l.handlePeople))
 	mux.Handle("POST /api/v1/access/providers", admin(l.handleSaveProvider(http.StatusCreated)))
 	mux.Handle("PUT /api/v1/access/providers/{id}", admin(l.handleSaveProvider(http.StatusOK)))
 	mux.Handle("DELETE /api/v1/access/providers/{id}", admin(l.handleDeleteProvider))
@@ -177,31 +180,51 @@ func toPersonView(u cp.User) personView {
 }
 
 func (l *LoginRoutes) handleAccess(w http.ResponseWriter, r *http.Request) {
-	local, err1 := l.Logins.LocalEnabled(r.Context())
-	providers, err2 := l.Logins.Providers(r.Context())
-	users, err3 := l.Logins.People(r.Context())
-	if err := errors.Join(err1, err2, err3); err != nil {
+	local, err := l.Logins.LocalEnabled(r.Context())
+	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	people := []personView{}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"local": local, "localRequired": l.Logins.LocalRequired, "sso": l.server.auth != nil,
+		"callbackUrl": l.callbackURL(),
+	})
+}
+
+func (l *LoginRoutes) handleProviders(w http.ResponseWriter, r *http.Request) {
+	providers, err := l.Logins.Providers(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeList(w, r, providerList, providers)
+}
+
+func (l *LoginRoutes) handlePeople(w http.ResponseWriter, r *http.Request) {
+	users, err := l.Logins.People(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	people := make([]personView, 0, len(users))
 	for _, u := range users {
 		people = append(people, toPersonView(u))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"local": local, "localRequired": l.Logins.LocalRequired, "sso": l.server.auth != nil,
-		"callbackUrl": l.callbackURL(), "providers": providers, "people": people,
-	})
+	writeList(w, r, personList, people)
 }
 
 func (l *LoginRoutes) handleLocal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Enabled bool `json:"enabled"`
+		Local *bool `json:"local"`
 	}
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	if err := l.Logins.SetLocalEnabled(r.Context(), UserFrom(r), req.Enabled); err != nil {
+	if req.Local == nil {
+		writeDomainError(w, fmt.Errorf("%w: diga se o login com senha fica ligado (local)", cp.ErrInvalidInput))
+		return
+	}
+	if err := l.Logins.SetLocalEnabled(r.Context(), UserFrom(r), *req.Local); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -234,7 +257,7 @@ func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 			}
 			// O segredo guardado não pode ser enviado a outro endereço.
 			if old.IssuerURL != p.IssuerURL && secret == "" {
-				writeError(w, http.StatusBadRequest, "invalid_request", "ao mudar o endereço do provedor, informe o segredo de novo")
+				writeError(w, http.StatusUnprocessableEntity, "validation_failed", "ao mudar o endereço do provedor, informe o segredo de novo")
 				return
 			}
 		}
@@ -242,7 +265,7 @@ func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 		if p.Enabled {
 			if _, err := l.connect(r.Context(), p, secret); err != nil {
 				l.server.log.Warn("provedor de login não respondeu", "endereco", p.IssuerURL, "erro", err)
-				writeError(w, http.StatusBadRequest, "provider_unreachable", "não foi possível ler a configuração do provedor; confira o endereço")
+				writeError(w, http.StatusUnprocessableEntity, "provider_unreachable", "não foi possível ler a configuração do provedor; confira o endereço")
 				return
 			}
 		}

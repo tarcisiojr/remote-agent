@@ -69,7 +69,7 @@ func TestMergeConcluiATarefaELiberaASandbox(t *testing.T) {
 	if _, err := a.store.GetSandbox(ctx, task.SandboxID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("deveria ter sido apagada: %v", err)
 	}
-	if list, _ := a.auto.ListTasks(ctx, a.ana); list[0].State != cp.TaskDone {
+	if list, _ := a.auto.PageTasks(ctx, a.ana, cp.PageQuery{Limit: 50}); list[0].State != cp.TaskDone {
 		t.Fatalf("a tarefa continua concluída: %+v", list[0])
 	}
 	sweep()

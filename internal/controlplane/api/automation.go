@@ -29,9 +29,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
 	mux.Handle("GET /api/v1/triggers/{id}/webhook", s.User(a.triggerWebhook))
-	mux.Handle("PUT /api/v1/triggers/{id}/users", s.User(a.setTriggerUsers))
-	mux.Handle("PUT /api/v1/triggers/{id}/listen", s.User(a.setTriggerListen))
-	mux.Handle("PUT /api/v1/triggers/{id}/instructions", s.User(a.setTriggerInstructions))
+	mux.Handle("PATCH /api/v1/triggers/{id}", s.User(a.patchTrigger))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
 	a.scheduleRoutes(mux, s)
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
@@ -68,7 +66,7 @@ func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) 
 	for _, t := range list {
 		items = append(items, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeList(w, r, triggerList, items)
 }
 
 func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request) {
@@ -95,45 +93,13 @@ func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
 }
 
-func (a *AutomationRoutes) setTriggerUsers(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Users []string `json:"users"`
-	}
+// patchTrigger muda só os campos enviados.
+func (a *AutomationRoutes) patchTrigger(w http.ResponseWriter, r *http.Request) {
+	var req cp.TriggerPatch
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := a.Automation.SetTriggerUsers(r.Context(), UserFrom(r), r.PathValue("id"), req.Users)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
-}
-
-func (a *AutomationRoutes) setTriggerListen(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Listen  string `json:"listen"`
-		Mention string `json:"mention"`
-	}
-	if !DecodeJSON(w, r, &req) {
-		return
-	}
-	t, err := a.Automation.SetTriggerListen(r.Context(), UserFrom(r), r.PathValue("id"), req.Listen, req.Mention)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
-}
-
-func (a *AutomationRoutes) setTriggerInstructions(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Instructions string `json:"instructions"`
-	}
-	if !DecodeJSON(w, r, &req) {
-		return
-	}
-	t, err := a.Automation.SetTriggerInstructions(r.Context(), UserFrom(r), r.PathValue("id"), req.Instructions)
+	t, err := a.Automation.UpdateTrigger(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -150,12 +116,9 @@ func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
-	list, err := a.Automation.ListTasks(r.Context(), UserFrom(r))
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writePage(w, r, taskList,
+		func(q cp.PageQuery) ([]cp.Task, error) { return a.Automation.PageTasks(r.Context(), UserFrom(r), q) },
+		func(t cp.Task) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })
 }
 
 // gitlabHook recebe Issue Hook e Note Hook. Responde rápido (o GitLab tem

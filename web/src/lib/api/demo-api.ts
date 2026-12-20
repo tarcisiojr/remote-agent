@@ -205,16 +205,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
-let schedules: Schedule[] = []
-const DEFAULT_LIMITS: Limits = {
-  idleSuspend: 4 * 3600,
-  doneSuspend: 5 * 60,
-  doneKeep: 7 * 24 * 3600,
-  sandboxesPerUser: 5,
-  notesPerHour: 30,
-  eventsPerHour: 10,
-}
-let limits = { ...DEFAULT_LIMITS }
+  let schedules: Schedule[] = []
+  const DEFAULT_LIMITS: Limits = {
+    idleSuspend: 4 * 3600,
+    doneSuspend: 5 * 60,
+    doneKeep: 7 * 24 * 3600,
+    sandboxesPerUser: 5,
+    notesPerHour: 30,
+    eventsPerHour: 10,
+  }
+  let limits = { ...DEFAULT_LIMITS }
   let memoryEnabled = true
   let memories: Memory[] = [
     {
@@ -386,10 +386,11 @@ let limits = { ...DEFAULT_LIMITS }
     themeCssUrl: () => "data:text/css,",
     async listAudit() {
       const at = new Date(t0 - 2_400_000).toISOString()
-      return [
+      const items = [
         { id: 2, at, actor: "Dev Demonstração", action: "task.start", target: "tsk-demo1", detail: "empresa/api#128" },
         { id: 1, at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
       ]
+      return { items, nextCursor: null }
     },
     async saveBlueprint(sandboxId, name, description) {
       const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]
@@ -614,22 +615,11 @@ let limits = { ...DEFAULT_LIMITS }
       if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
       return { ...trigger, secret: "segredo-de-demonstracao" }
     },
-    async setTriggerUsers(id, users) {
-      const trigger = triggers.find((t) => t.id === id)
-      if (!trigger) throw new Error("gatilho não encontrado")
-      trigger.allowedUsers = users
-      return { ...trigger }
-    },
-    async setTriggerListen(id, listen, mention) {
+    async updateTrigger(id, patch) {
       const trigger = triggers.find((t) => t.id === id)
       if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
-      Object.assign(trigger, { listen, mention: listen === "mention" ? mention || "/agent" : "" })
-      return { ...trigger }
-    },
-    async setTriggerInstructions(id, instructions) {
-      const trigger = triggers.find((t) => t.id === id)
-      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
-      trigger.instructions = instructions
+      Object.assign(trigger, patch)
+      trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
       return { ...trigger }
     },
     async listMemories() {
@@ -723,7 +713,7 @@ let limits = { ...DEFAULT_LIMITS }
       }
     },
     async listTasks() {
-      return tasks
+      return { items: tasks, nextCursor: null }
     },
     async createMergeRequest(sandboxId) {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")

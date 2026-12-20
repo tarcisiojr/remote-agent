@@ -7,9 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +27,8 @@ const (
 	// externo não consegue enviá-lo sem CORS, e a API não libera CORS.
 	csrfHeader  = "X-Requested-With"
 	maxBodySize = 64 << 10
+	// requestIDHeader identifica o pedido na resposta e nos registros.
+	requestIDHeader = "X-Request-Id"
 )
 
 // Config reúne as opções da API.
@@ -82,10 +87,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/blueprints", s.User(s.handleBlueprints))
 	mux.Handle("GET /api/v1/sandboxes", s.User(s.handleListSandboxes))
 	mux.Handle("POST /api/v1/sandboxes", s.User(s.handleCreateSandbox))
+	mux.Handle("GET /api/v1/sandboxes/{id}", s.User(s.handleGetSandbox))
+	mux.Handle("PATCH /api/v1/sandboxes/{id}", s.User(s.handlePatchSandbox))
 	mux.Handle("POST /api/v1/sandboxes/{id}/suspend", s.User(s.handleSuspend))
 	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))
 	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
-	mux.Handle("POST /api/v1/sandboxes/{id}/blueprint", s.User(s.handleSaveBlueprint))
+	mux.Handle("POST /api/v1/sandboxes/{id}/blueprints", s.User(s.handleSaveBlueprint))
 	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
 	mux.Handle("GET /api/v1/blueprints/{id}", s.User(s.handleBlueprintDetail))
 	mux.Handle("PUT /api/v1/blueprints/{id}", s.User(s.handleUpdateBlueprint))
@@ -96,9 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
-	mux.Handle("PUT /api/v1/sandboxes/{id}/title", s.User(s.handleRename))
-	mux.Handle("GET /api/v1/sandboxes/{id}/work", s.User(s.handleWork))
-	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
+	mux.Handle("GET /api/v1/audit", s.User(s.Admin(s.handleAudit)))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
 	// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
@@ -107,10 +112,25 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", s.User(s.relayed("")))
 	mux.Handle("POST /api/v1/sandboxes/{id}/uploads", s.User(s.relayed("attachment.upload")))
 
+	// Sem isto, um endereço errado responderia texto puro.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeDomainError(w, cp.ErrNotFound) })
 	for _, e := range s.ext {
 		e.Register(mux, s)
 	}
 	return s.securityHeaders(mux)
+}
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// requestID aproveita o número de quem chamou, se for um UUID, ou cria um.
+func requestID(r *http.Request) string {
+	if id := r.Header.Get(requestIDHeader); uuidPattern.MatchString(id) {
+		return id
+	}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)                         // nunca falha
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80 // UUID versão 4
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // securityHeaders aplica cabeçalhos defensivos a todas as respostas.
@@ -120,6 +140,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
+		h.Set(requestIDHeader, requestID(r))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -313,7 +334,7 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeList(w, r, blueprintList, list)
 }
 
 func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
@@ -327,7 +348,7 @@ func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, bp)
+	writeCreated(w, http.StatusCreated, "/api/v1/blueprints/"+bp.ID, bp)
 }
 
 func (s *Server) handleDeleteBlueprint(w http.ResponseWriter, r *http.Request) {
@@ -344,7 +365,7 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeList(w, r, sandboxList, list)
 }
 
 // DecodeJSON lê o corpo JSON com limite de tamanho e campos desconhecidos recusados.
@@ -352,10 +373,28 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "corpo JSON inválido")
+		writeErrorDetails(w, bodyError(err))
 		return false
 	}
 	return true
+}
+
+// bodyError diz qual campo do corpo foi recusado.
+func bodyError(err error) *apiError {
+	refused := &apiError{http.StatusBadRequest, "invalid_request", "corpo JSON inválido", nil}
+	var wrongType *json.UnmarshalTypeError
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return &apiError{http.StatusRequestEntityTooLarge, "too_large", "o corpo do pedido é grande demais", nil}
+	}
+	if errors.As(err, &wrongType) && wrongType.Field != "" {
+		refused.details = []errorItem{{Field: wrongType.Field, Location: "body", Message: "tipo inválido"}}
+	}
+	// O pacote json não tem um erro próprio para campo desconhecido.
+	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		refused.details = []errorItem{{Field: strings.Trim(field, `"`), Location: "body", Message: "campo desconhecido"}}
+	}
+	return refused
 }
 
 func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
@@ -368,7 +407,7 @@ func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, sb)
+	writeCreated(w, http.StatusAccepted, "/api/v1/sandboxes/"+sb.ID, sb)
 }
 
 func (s *Server) handleSuspend(w http.ResponseWriter, r *http.Request) {
@@ -398,14 +437,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	s.Admin(func(w http.ResponseWriter, r *http.Request) {
-		list, err := s.store.ListAudit(r.Context(), 200)
-		if err != nil {
-			writeDomainError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": list})
-	})(w, r)
+	writePage(w, r, auditList,
+		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.store.PageAudit(r.Context(), q) },
+		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: strconv.FormatInt(e.ID, 10)} })
 }
 
 // runningSandbox devolve a sandbox do usuário se ela estiver rodando.

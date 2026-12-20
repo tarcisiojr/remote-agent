@@ -75,7 +75,7 @@ describe("temas na demonstração", () => {
     await api.deleteTheme(theme.id)
     await expect(api.listThemes()).resolves.toHaveLength(1)
     expect(api.themeCssUrl(null)).toContain("data:")
-    await expect(api.listAudit()).resolves.not.toHaveLength(0)
+    expect((await api.listAudit()).items).not.toHaveLength(0)
   })
 })
 
@@ -147,9 +147,9 @@ describe("configurações na demonstração", () => {
     const listed = await api.listTriggers()
     expect(listed).toHaveLength(1)
     expect(listed[0].secret).toBeUndefined()
-    await api.setTriggerInstructions(trigger.id, "Só analise.")
+    await api.updateTrigger(trigger.id, { instructions: "Só analise." })
     expect((await api.listTriggers())[0].instructions).toBe("Só analise.")
-    await expect(api.setTriggerInstructions("x", "")).rejects.toMatchObject({ status: 404 })
+    await expect(api.updateTrigger("x", {})).rejects.toMatchObject({ status: 404 })
 
     const note = await api.createMemory({
       title: "T",
@@ -170,7 +170,7 @@ describe("configurações na demonstração", () => {
     await api.deleteTrigger("nao-existe")
     expect(await api.listTriggers()).toHaveLength(0)
 
-    expect((await api.listTasks()).length).toBeGreaterThan(0)
+    expect((await api.listTasks()).items.length).toBeGreaterThan(0)
     await expect(
       api.createMergeRequest("sbx-api", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
     ).resolves.toEqual({ iid: 42, webUrl: "https://gitlab.com/empresa/api/-/merge_requests/42" })

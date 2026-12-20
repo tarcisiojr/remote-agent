@@ -221,8 +221,8 @@ func (f *Faulty) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
 	return run(f, "AppendAudit", func() error { return f.Store.AppendAudit(ctx, e) })
 }
 
-func (f *Faulty) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, error) {
-	return query(f, "ListAudit", func() ([]cp.AuditEntry, error) { return f.Store.ListAudit(ctx, limit) })
+func (f *Faulty) PageAudit(ctx context.Context, q cp.PageQuery) ([]cp.AuditEntry, error) {
+	return query(f, "PageAudit", func() ([]cp.AuditEntry, error) { return f.Store.PageAudit(ctx, q) })
 }
 
 func (f *Faulty) CreateTheme(ctx context.Context, t cp.Theme) error {
@@ -291,6 +291,10 @@ func (f *Faulty) DeleteTrigger(ctx context.Context, id string) error {
 
 func (f *Faulty) CreateTask(ctx context.Context, t cp.Task) error {
 	return run(f, "CreateTask", func() error { return f.Store.CreateTask(ctx, t) })
+}
+
+func (f *Faulty) PageTasks(ctx context.Context, owner string, q cp.PageQuery) ([]cp.Task, error) {
+	return query(f, "PageTasks", func() ([]cp.Task, error) { return f.Store.PageTasks(ctx, owner, q) })
 }
 
 func (f *Faulty) ListTasks(ctx context.Context, owner string) ([]cp.Task, error) {

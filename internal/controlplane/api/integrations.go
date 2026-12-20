@@ -74,7 +74,7 @@ func (in *Integrations) listSecrets(w http.ResponseWriter, r *http.Request) {
 	for _, n := range names {
 		items = append(items, map[string]string{"name": n})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeList(w, r, secretList, items)
 }
 
 func (in *Integrations) putSecret(s *Server) http.HandlerFunc {
@@ -88,7 +88,7 @@ func (in *Integrations) putSecret(s *Server) http.HandlerFunc {
 		user, name := UserFrom(r), r.PathValue("name")
 		if err := in.Secrets.SetEnv(r.Context(), user.ID, name, body.Value); err != nil {
 			if errors.Is(err, secrets.ErrInvalid) {
-				writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+				writeError(w, http.StatusUnprocessableEntity, "validation_failed", err.Error())
 				return
 			}
 			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
@@ -140,14 +140,14 @@ func (in *Integrations) putConnection(s *Server, c connector) http.HandlerFunc {
 		}
 		body.BaseURL = strings.TrimRight(body.BaseURL, "/")
 		if !scm.ValidBaseURL(body.BaseURL) || strings.TrimSpace(body.Token) == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "informe a URL HTTPS do "+c.name+" e um token")
+			writeError(w, http.StatusUnprocessableEntity, "validation_failed", "informe a URL HTTPS do "+c.name+" e um token")
 			return
 		}
 		username, err := c.client.CurrentUser(r.Context(), body.BaseURL, body.Token)
 		if err != nil {
 			status := http.StatusBadGateway
 			if errors.Is(err, scm.ErrUnauthorized) {
-				status = http.StatusBadRequest
+				status = http.StatusUnprocessableEntity
 			}
 			writeError(w, status, string(c.id)+"_rejected", "o "+c.name+" recusou o token: "+err.Error())
 			return
@@ -236,7 +236,7 @@ func (in *Integrations) createMR(s *Server) http.HandlerFunc {
 // openMR abre o MR ou PR no repositório da sandbox; todo erro é um *mrError.
 func (in *Integrations) openMR(ctx context.Context, s *Server, user cp.User, sb cp.Sandbox, req scm.MergeRequest) (scm.CreatedMR, error) {
 	invalid := func(message string) (scm.CreatedMR, error) {
-		return scm.CreatedMR{}, &mrError{http.StatusBadRequest, "invalid_request", message}
+		return scm.CreatedMR{}, &mrError{http.StatusUnprocessableEntity, "validation_failed", message}
 	}
 	if req.SourceBranch == "" || req.TargetBranch == "" || strings.TrimSpace(req.Title) == "" {
 		return invalid("informe branch de origem, branch de destino e título")

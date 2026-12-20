@@ -23,6 +23,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | Documento | Conteúdo |
 |---|---|
 | [Ambiente local](development/ambiente-local.md) | Ferramentas, Docker Compose, usuários de teste, GitLab, GitHub e automação |
+| [API REST](development/api-rest.md) | Paginação, filtros, ordenação, expansão, erros e todas as rotas |
 
 ## Decisões (ADRs)
 

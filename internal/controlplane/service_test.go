@@ -190,7 +190,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	if _, ok := envs["minusculo"]; ok {
 		t.Error("variável com nome inválido não deveria entrar")
 	}
-	audit, _ := e.store.ListAudit(ctx, 10)
+	audit, _ := e.store.PageAudit(ctx, cp.PageQuery{Limit: 10})
 	if len(audit) != 1 || audit[0].Action != "sandbox.create" || audit[0].Actor != "Ana" {
 		t.Fatalf("auditoria: %+v", audit)
 	}

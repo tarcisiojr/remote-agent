@@ -186,15 +186,15 @@ func TestInstrucoesDoGatilho(t *testing.T) {
 	ctx := context.Background()
 	a := setupAuto(t, fakeAccounts{username: "ana"})
 	tr, _ := newTrigger(t, a)
-	if _, err := a.auto.SetTriggerInstructions(ctx, a.bia, tr.ID, "x"); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := a.auto.UpdateTrigger(ctx, a.bia, tr.ID, cp.TriggerPatch{Instructions: new("x")}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("só o dono muda: %v", err)
 	}
 	for _, text := range []string{strings.Repeat("x", 3001), "a\u202eb"} {
-		if _, err := a.auto.SetTriggerInstructions(ctx, a.ana, tr.ID, text); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Instructions: new(text)}); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("inválida: %v", err)
 		}
 	}
-	tr, err := a.auto.SetTriggerInstructions(ctx, a.ana, tr.ID, "  Só analise; não abra MR.\r\n")
+	tr, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Instructions: new("  Só analise; não abra MR.\r\n")})
 	if err != nil || tr.Instructions != "Só analise; não abra MR." {
 		t.Fatalf("%q %v", tr.Instructions, err)
 	}

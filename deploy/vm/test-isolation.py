@@ -76,7 +76,7 @@ def opens(host, port):
 def wait(sid, state, timeout=300):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        s = next((s for s in call("GET", "/api/v1/sandboxes")["items"] if s["id"] == sid), None)
+        s = next((s for s in call("GET", "/api/v1/sandboxes?_limit=200")["results"] if s["id"] == sid), None)
         if s is None and state == "deleted":
             return
         if s and s["state"] == "failed":

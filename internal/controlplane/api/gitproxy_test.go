@@ -146,7 +146,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	if strings.Contains(seen(), "bom@/grupo/outro") || strings.Contains(seen(), "bom@/publico") {
 		t.Fatalf("a credencial foi a outro repositório:\n%s", seen())
 	}
-	if audit, _ := h.store.ListAudit(ctx, 50); len(audit) == 0 || audit[0].Action != "git.push" || audit[0].Target != "sbx-git" {
+	if audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50}); len(audit) == 0 || audit[0].Action != "git.push" || audit[0].Target != "sbx-git" {
 		t.Errorf("o push deveria ir para a auditoria: %+v", audit)
 	}
 
@@ -207,11 +207,11 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-nada"), "open_merge_request", args); !failed {
 		t.Fatalf("sandbox inexistente: %s", out)
 	}
-	work := h.ts.URL + "/api/v1/sandboxes/sbx-mr/work"
+	work := h.ts.URL + "/api/v1/sandboxes/sbx-mr?_expand=links,activity"
 	if status, body := do(t, c, http.MethodGet, work, "", csrf); status != http.StatusOK || !strings.Contains(body, `"ref":"!3","title":"Corrige"`) {
 		t.Fatalf("o MR aparece na sessão: %d %s", status, body)
 	}
-	if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/sbx-nada/work", "", csrf); status != http.StatusNotFound {
+	if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/sbx-nada", "", csrf); status != http.StatusNotFound {
 		t.Fatalf("sandbox inexistente: %d", status)
 	}
 	title := func(want string) {
@@ -226,10 +226,10 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	}
 	title("Login quebrado")
 	rename := func(body string) int {
-		status, _ := do(t, c, http.MethodPut, h.ts.URL+"/api/v1/sandboxes/sbx-mr/title", body, csrf)
+		status, _ := do(t, c, http.MethodPatch, h.ts.URL+"/api/v1/sandboxes/sbx-mr", body, csrf)
 		return status
 	}
-	if rename(`{`) != http.StatusBadRequest || rename(`{"title":"`+strings.Repeat("a", 81)+`"}`) != http.StatusBadRequest || rename(`{"title":"Meu"}`) != http.StatusNoContent {
+	if rename(`{`) != http.StatusBadRequest || rename(`{"title":"`+strings.Repeat("a", 81)+`"}`) != http.StatusUnprocessableEntity || rename(`{"title":"Meu"}`) != http.StatusOK {
 		t.Fatal("renomear")
 	}
 	if out, failed := callTool(t, tools, "set_title", map[string]any{"title": "Outro"}); !failed || !strings.Contains(out, "já escolheu") {
@@ -247,7 +247,7 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	if _, body := do(t, c, http.MethodGet, work, "", csrf); !strings.Contains(body, "PROJ-45") || strings.Contains(body, "javascript") {
 		t.Fatalf("vínculos: %s", body)
 	}
-	if audit, _ := h.store.ListAudit(ctx, 2); len(audit) != 2 || audit[1].Action != "merge_request.create" {
+	if audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 2}); len(audit) != 2 || audit[1].Action != "merge_request.create" {
 		t.Fatalf("auditoria: %+v", audit)
 	}
 }

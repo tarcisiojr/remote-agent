@@ -74,8 +74,14 @@ func TestFalhaDoBancoChegaAQuemPediu(t *testing.T) {
 			_, _, err := a.auto.CreateTrigger(ctx, a.ana, cp.CreateTriggerRequest{RepoURL: "https://gitlab.com/g/p", Blueprint: "linux-claude"})
 			return err
 		}},
-		{"SetTriggerUsers", func() error { _, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, nil); return err }},
-		{"SetTriggerInstructions", func() error { _, err := a.auto.SetTriggerInstructions(ctx, a.ana, tr.ID, "x"); return err }},
+		{"SetTriggerUsers", func() error {
+			_, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{AllowedUsers: new([]string)})
+			return err
+		}},
+		{"SetTriggerInstructions", func() error {
+			_, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{Instructions: new("x")})
+			return err
+		}},
 		{"DeleteTrigger", func() error { return a.auto.DeleteTrigger(ctx, a.ana, tr.ID) }},
 		{"GetUser", start},
 		{"CreateTask", start},

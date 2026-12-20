@@ -77,7 +77,7 @@ export function ListenEditor({ trigger, title }: { trigger: Trigger; title: stri
   const [listen, setListen] = useState(trigger.listen)
   const [mention, setMention] = useState("")
   const save = useMutation({
-    mutationFn: () => api.setTriggerListen(trigger.id, listen, mention.trim()),
+    mutationFn: () => api.updateTrigger(trigger.id, { listen, mention: mention.trim() }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
       setOpen(false)

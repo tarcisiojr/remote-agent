@@ -1,0 +1,230 @@
+# API REST
+
+Como a API do control plane é organizada e como escrever uma rota nova. Vale
+para tudo em `/api/v1`. As rotas de login (`/api/auth`), de webhooks
+(`/api/hooks`) e a API interna do Relay têm contratos próprios, mas usam o mesmo
+formato de erro.
+
+## Regras gerais
+
+| Assunto | Padrão |
+|---|---|
+| Endereços | Substantivos no plural, em inglês, com hífen: `/blueprint-proposals`. Até dois níveis de recurso |
+| Campos JSON | `camelCase`. IDs são texto com prefixo do tipo (`sbx-`, `trg-`, `tsk-`) |
+| Datas | RFC 3339 em UTC: `2026-12-20T14:44:06Z` |
+| Parâmetros de controle | Começam com `_`, para não se confundirem com os campos: `_limit`, `_cursor`, `_sort`, `_fields`, `_expand` |
+| O que a API não conhece | É recusado com 400, na query e no corpo. Um nome digitado errado nunca é ignorado |
+| Autenticação | Cookie de sessão. Toda requisição que altera estado leva `X-Requested-With` (proteção contra CSRF) |
+
+### Métodos e status
+
+| Método | Uso | Resposta |
+|---|---|---|
+| `GET` | Ler | 200 |
+| `POST` | Criar, ou executar uma ação (`/suspend`, `/run`, `/approve`) | 201 com o recurso; 202 quando continua em segundo plano |
+| `PUT` | Substituir o recurso inteiro | 200 com o recurso, ou 204 |
+| `PATCH` | Mudar só os campos enviados | 200 com o recurso, ou 204 |
+| `DELETE` | Apagar, ou voltar ao padrão | 204; 202 quando continua em segundo plano |
+
+Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
+
+## Listas
+
+Toda lista responde um objeto com `results` e `meta`:
+
+```http
+GET /api/v1/tasks?state=running&_limit=2
+```
+
+```json
+{
+  "results": [
+    { "id": "tsk-9f2c", "title": "Corrigir login", "state": "running" },
+    { "id": "tsk-71ab", "title": "Atualizar dependências", "state": "running" }
+  ],
+  "meta": {
+    "page": { "limit": 2, "count": 2, "nextCursor": "eyJxIjoi..." },
+    "links": {
+      "self": "/api/v1/tasks?state=running&_limit=2",
+      "next": "/api/v1/tasks?_cursor=eyJxIjoi...&_limit=2&state=running"
+    },
+    "sort": [{ "field": "createdAt", "order": "desc" }],
+    "filters": [{ "field": "state", "operator": "eq", "values": ["running"] }]
+  }
+}
+```
+
+### Paginação
+
+- `_limit` vai de 1 a 200; o padrão é 50.
+- Para continuar, chame `meta.links.next`, ou repita a consulta com `_cursor`
+  igual a `meta.page.nextCursor`. Os dois são nulos na última página.
+- O cursor é opaco e vale só para os mesmos filtros e a mesma ordenação. Ele
+  marca uma posição, não um número de página: itens novos não repetem nem
+  escondem os que faltam ler.
+- Não há total: contar custaria caro nas listas que crescem sem limite.
+
+### Filtros
+
+Cada filtro é um campo do recurso. Vários filtros se somam (E).
+
+| Sintaxe | Significado | Tipos |
+|---|---|---|
+| `state=running` | Igual | todos |
+| `state__in=running,failed` | Um destes, até 50 | texto, número, data |
+| `title__like=login` | Contém, sem diferenciar maiúsculas | texto |
+| `createdAt__gt=`, `__gte=`, `__lt=`, `__lte=` | Comparação; combine duas para um intervalo | número, data |
+
+### Ordenação
+
+`_sort=campo:asc` ou `_sort=campo:desc`, separados por vírgula quando houver mais
+de um critério. Sem a direção, vale `asc`. Tarefas e auditoria são paginadas no
+banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
+
+### Seleção de campos
+
+`_fields=title,state` devolve só esses campos, sempre com o identificador.
+
+### O que cada lista aceita
+
+| Lista | Filtros | Ordenação |
+|---|---|---|
+| `/sandboxes` | `id`, `title`, `ownerId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
+| `/tasks` | `state`, `sandboxId`, `triggerId`, `project`, `title`, `createdAt` | `createdAt` |
+| `/audit` | `actorId`, `actor`, `action`, `target`, `at` | `at` |
+| `/blueprints` | `id`, `name`, `source`, `docker`, `createdAt` | `name`, `createdAt` |
+| `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
+| `/triggers` | `provider`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
+| `/schedules` | `name`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |
+| `/memories` | `repo`, `title`, `byAgent`, `createdAt`, `updatedAt` | `title`, `createdAt`, `updatedAt` |
+| `/secrets` | `name` | `name` |
+| `/themes` | `name`, `active`, `createdAt` | `name`, `createdAt` |
+| `/access/people` | `name`, `email`, `role`, `origin`, `disabled`, `createdAt` | `name`, `email`, `createdAt` |
+| `/access/providers` | `name`, `kind`, `enabled` | `name` |
+
+## Expansão
+
+Um recurso traz só o que é dele. `_expand` pede o que está relacionado, para
+evitar outra chamada:
+
+```http
+GET /api/v1/sandboxes/sbx-42qgoy?_expand=links,activity
+```
+
+| Recurso | Expansões |
+|---|---|
+| `/sandboxes/{id}` | `links` (issues, MRs, documentos), `activity` (o que aconteceu, mais recente primeiro) |
+
+## Erros
+
+```json
+{
+  "error": {
+    "code": "invalid_parameter",
+    "message": "use um número de 1 a 200",
+    "details": [{ "field": "_limit", "location": "query", "message": "use um número de 1 a 200" }],
+    "requestId": "8d56be82-6f59-4504-bcc0-d7e16d74c38c"
+  }
+}
+```
+
+`code` é estável e serve para o programa decidir; `message` é para a pessoa ler e
+pode mudar. `details` aparece quando se sabe qual campo foi recusado.
+
+| Status | `code` | Quando |
+|---|---|---|
+| 400 | `invalid_parameter`, `invalid_request` | Query ou JSON que não dá para interpretar |
+| 401 | `unauthenticated`, `wrong_password` | Falta login |
+| 403 | `forbidden`, `csrf`, `origin`, `password_change_required` | Sem permissão |
+| 404 | `not_found` | Não existe, ou é de outra pessoa |
+| 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite |
+| 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
+| 413 | `too_large` | Corpo ou arquivo grande demais |
+| 422 | `validation_failed`, `invalid_theme`, `provider_unreachable`, `gitlab_rejected`, `github_rejected` | O pedido foi entendido, mas um valor não serve |
+| 429 | `too_many_attempts` | Tentativas demais |
+| 500 | `internal` | Falha da plataforma, sem detalhes |
+| 502 | `secrets_unavailable`, `agent_error` | O cofre, o servidor de código ou a sandbox não respondeu |
+
+Toda resposta traz `X-Request-Id`. Quem chama pode enviar o próprio, em formato
+UUID. O mesmo número aparece nos registros do control plane quando há erro 500.
+
+## Rotas
+
+Endereços relativos a `/api/v1`.
+
+| Rota | O que faz |
+|---|---|
+| `GET /me` | Quem está logado |
+| `PUT /me/password` | Troca a própria senha |
+| `GET /sandboxes` | Lista |
+| `POST /sandboxes` | Cria (202) |
+| `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
+| `PATCH /sandboxes/{id}` | Muda o `title`; vazio devolve a escolha ao agente |
+| `DELETE /sandboxes/{id}` | Apaga (202) |
+| `POST /sandboxes/{id}/suspend` | Suspende (202) |
+| `POST /sandboxes/{id}/resume` | Retoma (202) |
+| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint |
+| `POST /sandboxes/{id}/sessions` | Abre uma sessão |
+| `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
+| `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
+| `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
+| `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
+| `GET /blueprints` | Lista |
+| `GET /blueprints/{id}` | Detalhe, com versões |
+| `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |
+| `DELETE /blueprints/{id}` | Apaga |
+| `POST /blueprints/{id}/duplicate` | Duplica |
+| `DELETE /blueprints/{id}/versions` | Volta ao original |
+| `GET /blueprint-proposals` | Propostas dos agentes |
+| `POST /blueprint-proposals/{id}/approve` | Aprova |
+| `DELETE /blueprint-proposals/{id}` | Recusa |
+| `GET /tasks` | Tarefas abertas por gatilhos e agendamentos |
+| `GET /triggers` | Lista |
+| `POST /triggers` | Cria; a resposta traz o segredo |
+| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen` e `mention` |
+| `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
+| `DELETE /triggers/{id}` | Apaga |
+| `GET /schedules` | Tarefas agendadas |
+| `POST /schedules` | Cria |
+| `PUT /schedules/{id}` | Altera, pausa ou retoma |
+| `POST /schedules/{id}/run` | Executa agora (202) |
+| `DELETE /schedules/{id}` | Apaga |
+| `GET /memories` | Notas, sem o conteúdo |
+| `POST /memories` | Cria |
+| `GET /memories/{id}` | Nota completa |
+| `PUT /memories/{id}` | Altera |
+| `DELETE /memories/{id}` | Apaga |
+| `GET /memory-settings` | Se os agentes usam a memória |
+| `PUT /memory-settings` | Liga ou desliga |
+| `GET /secrets` | Nomes dos segredos, nunca os valores |
+| `PUT /secrets/{name}` | Grava |
+| `DELETE /secrets/{name}` | Apaga |
+| `GET`, `PUT`, `DELETE` `/integrations/gitlab` e `/integrations/github` | Conta conectada |
+| `GET /limits` | Tempos e limites (administrador) |
+| `PUT /limits` | Altera |
+| `DELETE /limits` | Volta ao padrão |
+| `GET /access` | Como se entra na plataforma (administrador) |
+| `PATCH /access` | Liga ou desliga o login com senha (`local`) |
+| `GET /access/providers` | Provedores de login |
+| `POST /access/providers` | Cadastra |
+| `PUT /access/providers/{id}` | Altera |
+| `DELETE /access/providers/{id}` | Remove |
+| `GET /access/people` | Pessoas |
+| `POST /access/people` | Cria uma conta com senha provisória |
+| `PUT /access/people/{id}` | Papel e bloqueio |
+| `POST /access/people/{id}/password` | Gera outra senha provisória |
+| `GET /themes` | Temas instalados (administrador) |
+| `POST /themes` | Instala |
+| `PUT /themes/active` | Ativa; `id` vazio volta ao padrão |
+| `GET /themes/{id}/theme.css` | CSS para a prévia |
+| `DELETE /themes/{id}` | Apaga |
+| `GET /audit` | Auditoria (administrador) |
+
+## Para criar uma lista
+
+1. Declare os filtros e a ordenação em `internal/controlplane/api/lists.go`.
+2. Se a coleção é pequena, responda com `writeList`. Se cresce sem limite, use
+   `writePage` e declare as colunas em `pgstore/page.go`, com um índice por data
+   e ID.
+3. Acrescente a rota e os filtros nesta página. `TestDocumentacaoCobreAsRotas`
+   falha se a rota ficar de fora.

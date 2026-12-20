@@ -66,23 +66,21 @@ func cleanListen(listen, mention string) (string, string, error) {
 	return "", "", fmt.Errorf("%w: não sei o que é acionar com %q", ErrInvalidInput, listen)
 }
 
-// SetTriggerListen troca o que aciona o agente. Só o dono pode.
-func (a *Automation) SetTriggerListen(ctx context.Context, user User, id, listen, mention string) (Trigger, error) {
-	t, err := a.ownTrigger(ctx, user, id)
-	if err != nil {
-		return Trigger{}, err
-	}
+// setListen troca o que aciona o agente.
+func setListen(t Trigger, p TriggerPatch) (Trigger, error) {
 	if t.IsTool() {
 		return Trigger{}, fmt.Errorf("%w: gatilhos de ferramentas recebem todos os eventos", ErrInvalidInput)
 	}
-	if t.Listen, t.Mention, err = cleanListen(listen, mention); err != nil {
-		return Trigger{}, err
+	listen, mention := t.Listen, t.Mention
+	if p.Listen != nil {
+		listen = *p.Listen
 	}
-	if err := a.store.SetTriggerListen(ctx, id, t.Listen, t.Mention); err != nil {
-		return Trigger{}, err
+	if p.Mention != nil {
+		mention = *p.Mention
 	}
-	a.svc.Audit(ctx, user, "trigger.listen", id, strings.TrimSpace(t.Listen+" "+t.Mention))
-	return t, nil
+	var err error
+	t.Listen, t.Mention, err = cleanListen(listen, mention)
+	return t, err
 }
 
 // cutMention tira a marca do começo do comentário.

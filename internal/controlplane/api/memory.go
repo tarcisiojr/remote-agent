@@ -14,24 +14,29 @@ import (
 func (s *Server) memoryRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/memories", s.User(s.handleListMemories))
 	mux.Handle("POST /api/v1/memories", s.User(s.handleSaveMemory(http.StatusCreated)))
-	mux.Handle("PUT /api/v1/memories/enabled", s.User(s.handleEnableMemory))
+	mux.Handle("GET /api/v1/memory-settings", s.User(s.handleMemorySettings))
+	mux.Handle("PUT /api/v1/memory-settings", s.User(s.handleEnableMemory))
 	mux.Handle("GET /api/v1/memories/{id}", s.User(s.handleGetMemory))
 	mux.Handle("PUT /api/v1/memories/{id}", s.User(s.handleSaveMemory(http.StatusOK)))
 	mux.Handle("DELETE /api/v1/memories/{id}", s.User(s.handleDeleteMemory))
 }
 
 func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
-	on, err := s.svc.MemoryEnabled(r.Context(), UserFrom(r))
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
 	list, err := s.svc.Memories(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": on, "items": list})
+	writeList(w, r, memoryList, list)
+}
+
+func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
+	on, err := s.svc.MemoryEnabled(r.Context(), UserFrom(r))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": on})
 }
 
 func (s *Server) handleEnableMemory(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +75,7 @@ func (s *Server) handleSaveMemory(status int) http.HandlerFunc {
 			writeDomainError(w, err)
 			return
 		}
-		writeJSON(w, status, m)
+		writeCreated(w, status, "/api/v1/memories/"+m.ID, m)
 	}
 }
 

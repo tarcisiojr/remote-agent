@@ -45,7 +45,7 @@ func (a *AutomationRoutes) listSchedules(w http.ResponseWriter, r *http.Request)
 	for _, t := range list {
 		items = append(items, viewSchedule(t))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeList(w, r, scheduleList, items)
 }
 
 func (a *AutomationRoutes) createSchedule(w http.ResponseWriter, r *http.Request) {

@@ -79,12 +79,12 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 
 	url := h.ts.URL + "/api/v1/blueprint-proposals"
 	_, body := do(t, c, http.MethodGet, url, "", nil)
-	var list struct{ Items []cp.BlueprintProposal }
+	var list struct{ Results []cp.BlueprintProposal }
 	_ = json.Unmarshal([]byte(body), &list)
-	if len(list.Items) != 1 || list.Items[0].Context != "Rode make test." || list.Items[0].Setup != "npm ci" {
+	if len(list.Results) != 1 || list.Results[0].Context != "Rode make test." || list.Results[0].Setup != "npm ci" {
 		t.Fatalf("quem aprova precisa ver as instruções: %s", body)
 	}
-	one := url + "/" + list.Items[0].ID
+	one := url + "/" + list.Results[0].ID
 	biaC := h.login(t, bia)
 	if status, _ := do(t, biaC, http.MethodPost, one+"/approve", "", csrf); status != http.StatusNotFound {
 		t.Fatalf("outra pessoa aprovou: %d", status)
@@ -99,7 +99,7 @@ func TestAgentePropoeEPessoaAprova(t *testing.T) {
 	callTool(t, tools, "propose_blueprint", map[string]any{"name": "Outra"})
 	_, body = do(t, c, http.MethodGet, url, "", nil)
 	_ = json.Unmarshal([]byte(body), &list)
-	one = url + "/" + list.Items[0].ID
+	one = url + "/" + list.Results[0].ID
 	if status, _ := do(t, c, http.MethodDelete, one, "", csrf); status != http.StatusNoContent {
 		t.Fatalf("recusar: %d", status)
 	}
@@ -124,7 +124,7 @@ func TestAgenteAbreSessao(t *testing.T) {
 			t.Errorf("%v deveria ser recusado: %s", args, out)
 		}
 	}
-	audit, _ := h.store.ListAudit(context.Background(), 1)
+	audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1})
 	if audit[0].Action != "session.create_by_agent" || audit[0].Actor != "Ana" {
 		t.Fatalf("auditoria: %+v", audit[0])
 	}

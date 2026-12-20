@@ -217,7 +217,7 @@ func TestIssueDisparaTarefaComSandboxESessao(t *testing.T) {
 	if _, err := a.auto.StartIssueTask(ctx, tr, cp.IssueInput{Project: "grupo/api", IID: 42, Author: "ana"}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("a mesma issue não pode disparar duas vezes: %v", err)
 	}
-	tasks, _ := a.auto.ListTasks(ctx, a.ana)
+	tasks, _ := a.auto.PageTasks(ctx, a.ana, cp.PageQuery{Limit: 50})
 	if len(tasks) != 1 {
 		t.Fatalf("ListTasks: %+v", tasks)
 	}
@@ -452,7 +452,7 @@ func TestDonoLiberaQuemAcionaOGatilho(t *testing.T) {
 	if _, err := a.auto.StartIssueTask(ctx, tr, issue(1, "caio")); !errors.Is(err, cp.ErrForbidden) {
 		t.Fatalf("sem liberar: %v", err)
 	}
-	tr, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, []string{"@Caio", "caio ", "renovate[bot]"})
+	tr, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{AllowedUsers: new([]string{"@Caio", "caio ", "renovate[bot]"})})
 	if err != nil || strings.Join(tr.AllowedUsers, ",") != "Caio,renovate[bot]" {
 		t.Fatalf("%v %v", tr.AllowedUsers, err)
 	}
@@ -471,7 +471,7 @@ func TestDonoLiberaQuemAcionaOGatilho(t *testing.T) {
 	}
 	// A conta que age é a do dono: nem outra pessoa nem um administrador a empresta.
 	for _, u := range []cp.User{a.bia, {ID: "adm", Role: cp.RoleAdmin}} {
-		if _, err := a.auto.SetTriggerUsers(ctx, u, tr.ID, []string{"bia"}); !errors.Is(err, cp.ErrNotFound) {
+		if _, err := a.auto.UpdateTrigger(ctx, u, tr.ID, cp.TriggerPatch{AllowedUsers: new([]string{"bia"})}); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s: %v", u.ID, err)
 		}
 	}
@@ -480,7 +480,7 @@ func TestDonoLiberaQuemAcionaOGatilho(t *testing.T) {
 		many = append(many, fmt.Sprintf("u%d", i))
 	}
 	for name, users := range map[string][]string{"vazio": {""}, "espaço": {"a b"}, "quebra": {"a\nb"}, "demais": many} {
-		if _, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, users); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{AllowedUsers: new(users)}); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -490,7 +490,7 @@ func TestDonoLiberaQuemAcionaOGatilho(t *testing.T) {
 		t.Errorf("criar com usuário inválido: %v", err)
 	}
 	// Retirar a pessoa vale na hora.
-	tr, _ = a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, nil)
+	tr, _ = a.auto.UpdateTrigger(ctx, a.ana, tr.ID, cp.TriggerPatch{AllowedUsers: new([]string)})
 	if err := a.auto.HandleNote(ctx, tr, note); !errors.Is(err, cp.ErrForbidden) {
 		t.Errorf("depois de retirar: %v", err)
 	}

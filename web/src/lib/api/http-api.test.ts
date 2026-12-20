@@ -10,6 +10,11 @@ function jsonResponse(status: number, body?: unknown): Response {
   })
 }
 
+/** Corpo de uma lista no padrão da API. */
+function list(results: unknown[], nextCursor: string | null = null) {
+  return { results, meta: { page: { nextCursor } } }
+}
+
 describe("request", () => {
   it("devolve o JSON em caso de sucesso e undefined em 204", async () => {
     const fetcher = vi
@@ -43,8 +48,26 @@ describe("request", () => {
 
 describe("createHttpApi", () => {
   it("lista sandboxes", async () => {
-    const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, { items: [{ id: "sbx-api" }] }))
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, list([{ id: "sbx-api" }])))
     await expect(createHttpApi(fetcher).listSandboxes()).resolves.toEqual([{ id: "sbx-api" }])
+  })
+
+  it("segue os cursores até o fim da lista", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, list([{ id: "sbx-a" }], "c1")))
+      .mockResolvedValueOnce(jsonResponse(200, list([{ id: "sbx-b" }])))
+    await expect(createHttpApi(fetcher).listSandboxes()).resolves.toEqual([{ id: "sbx-a" }, { id: "sbx-b" }])
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/sandboxes?_limit=200",
+      "/api/v1/sandboxes?_limit=200&_cursor=c1",
+    ])
+  })
+
+  it("mostra o número do pedido quando a plataforma falha", async () => {
+    const error = { code: "internal", message: "erro interno", requestId: "8d56" }
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(500, { error }))
+    await expect(createHttpApi(fetcher).me()).rejects.toThrow("erro interno (pedido 8d56)")
   })
 
   it("cria sessão com e sem nome", async () => {
@@ -87,7 +110,7 @@ describe("operações do control plane", () => {
   it("consulta usuário, blueprints e encerra a sessão de login", async () => {
     const fetcher = vi.fn().mockImplementation(async (url: string) => {
       if (url.endsWith("/v1/me")) return jsonResponse(200, { id: "u1", name: "Ana" })
-      if (url.endsWith("/v1/blueprints")) return jsonResponse(200, { items: [{ id: "linux-claude" }] })
+      if (url.includes("/v1/blueprints")) return jsonResponse(200, list([{ id: "linux-claude" }]))
       return jsonResponse(200, { logoutUrl: "" })
     })
     const api = createHttpApi(fetcher)
@@ -136,10 +159,10 @@ describe("temas e auditoria", () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { productName: "ACME" }))
-      .mockResolvedValueOnce(jsonResponse(200, { items: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, list([])))
       .mockResolvedValueOnce(jsonResponse(201, { theme: { id: "thm-1" }, ignored: ["font-sans"] }))
       .mockImplementation(async (path: string) =>
-        path.endsWith("/audit") ? jsonResponse(200, { items: [{ id: 1 }] }) : new Response(null, { status: 204 })
+        path.endsWith("/audit") ? jsonResponse(200, list([{ id: 1 }])) : new Response(null, { status: 204 })
       )
     const api = createHttpApi(fetcher)
     await expect(api.getProductName()).resolves.toBe("ACME")
@@ -148,7 +171,7 @@ describe("temas e auditoria", () => {
     await api.activateTheme("thm-1")
     await api.activateTheme(null)
     await api.deleteTheme("thm-1")
-    await expect(api.listAudit()).resolves.toEqual([{ id: 1 }])
+    await expect(api.listAudit()).resolves.toEqual({ items: [{ id: 1 }], nextCursor: null })
     expect(fetcher.mock.calls[2][1].body).toBe('{"name":"acme"}')
     expect(fetcher.mock.calls.slice(3, 5).map((c) => c[1].body)).toEqual(['{"id":"thm-1"}', '{"id":""}'])
     expect(api.themeCssUrl(null)).toBe("/api/theme.css")
@@ -166,7 +189,7 @@ describe("blueprints salvos", () => {
     await expect(api.saveBlueprint("sbx-1", "API", "com deps")).resolves.toEqual({ id: "snap-1" })
     await expect(api.deleteBlueprint("snap-1")).resolves.toBeUndefined()
     expect(fetcher.mock.calls.map((c) => `${c[1].method} ${c[0]}`)).toEqual([
-      "POST /api/v1/sandboxes/sbx-1/blueprint",
+      "POST /api/v1/sandboxes/sbx-1/blueprints",
       "DELETE /api/v1/blueprints/snap-1",
     ])
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ name: "API", description: "com deps" })
@@ -196,7 +219,7 @@ describe("propostas do agente", () => {
   it("lista, aprova e recusa", async () => {
     const fetcher = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { items: [{ id: "prp-1" }] }))
+      .mockResolvedValueOnce(jsonResponse(200, list([{ id: "prp-1" }])))
       .mockResolvedValueOnce(jsonResponse(201, { id: "snap-1" }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     const api = createHttpApi(fetcher)
@@ -204,7 +227,7 @@ describe("propostas do agente", () => {
     await expect(api.approveProposal("prp-1")).resolves.toEqual({ id: "snap-1" })
     await expect(api.rejectProposal("prp-1")).resolves.toBeUndefined()
     expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
-      "/api/v1/blueprint-proposals",
+      "/api/v1/blueprint-proposals?_limit=200",
       "/api/v1/blueprint-proposals/prp-1/approve",
       "/api/v1/blueprint-proposals/prp-1",
     ])
@@ -217,9 +240,10 @@ describe("integrações, segredos e automação", () => {
       if (init?.method === "DELETE" || (init?.method === "PUT" && url.includes("/secrets/"))) {
         return new Response(null, { status: 204 })
       }
-      if (url.endsWith("/v1/secrets")) return jsonResponse(200, { items: [{ name: "A" }, { name: "B" }] })
-      if (url.endsWith("/v1/triggers") && !init) return jsonResponse(200, { items: [{ id: "trg-1" }] })
-      if (url.endsWith("/v1/tasks")) return jsonResponse(200, { items: [{ id: "tsk-1" }] })
+      if (url.includes("/v1/secrets?")) return jsonResponse(200, list([{ name: "A" }, { name: "B" }]))
+      if (url.includes("/v1/triggers?")) return jsonResponse(200, list([{ id: "trg-1" }]))
+      if (url.includes("/v1/tasks?")) return jsonResponse(200, list([{ id: "tsk-1" }]))
+      if (url.includes("/v1/memories?")) return jsonResponse(200, list([]))
       return jsonResponse(200, { ok: true })
     })
     const api = createHttpApi(fetcher)
@@ -235,7 +259,7 @@ describe("integrações, segredos e automação", () => {
     await expect(api.listTriggers()).resolves.toEqual([{ id: "trg-1" }])
     await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
     await api.getTriggerWebhook("trg-1")
-    await api.setTriggerInstructions("trg-1", "x")
+    await api.updateTrigger("trg-1", { instructions: "x" })
     await api.listMemories()
     await api.setMemoryEnabled(true)
     await api.getMemory("mem-1")
@@ -243,7 +267,7 @@ describe("integrações, segredos e automação", () => {
     await api.updateMemory("mem-1", { title: "t", summary: "s", content: "c" })
     await api.deleteMemory("mem-1")
     await api.deleteTrigger("trg-1")
-    await expect(api.listTasks()).resolves.toEqual([{ id: "tsk-1" }])
+    await expect(api.listTasks("abc")).resolves.toEqual({ items: [{ id: "tsk-1" }], nextCursor: null })
     await api.createMergeRequest("sbx-1", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
 
     const calls = fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)
@@ -254,21 +278,22 @@ describe("integrações, segredos e automação", () => {
       "GET /api/v1/integrations/github",
       "PUT /api/v1/integrations/github",
       "DELETE /api/v1/integrations/github",
-      "GET /api/v1/secrets",
+      "GET /api/v1/secrets?_limit=200",
       "PUT /api/v1/secrets/NPM_TOKEN",
       "DELETE /api/v1/secrets/NPM_TOKEN",
-      "GET /api/v1/triggers",
+      "GET /api/v1/triggers?_limit=200",
       "POST /api/v1/triggers",
       "GET /api/v1/triggers/trg-1/webhook",
-      "PUT /api/v1/triggers/trg-1/instructions",
-      "GET /api/v1/memories",
-      "PUT /api/v1/memories/enabled",
+      "PATCH /api/v1/triggers/trg-1",
+      "GET /api/v1/memory-settings",
+      "GET /api/v1/memories?_limit=200",
+      "PUT /api/v1/memory-settings",
       "GET /api/v1/memories/mem-1",
       "POST /api/v1/memories",
       "PUT /api/v1/memories/mem-1",
       "DELETE /api/v1/memories/mem-1",
       "DELETE /api/v1/triggers/trg-1",
-      "GET /api/v1/tasks",
+      "GET /api/v1/tasks?_cursor=abc",
       "POST /api/v1/sandboxes/sbx-1/merge-requests",
     ])
     for (const c of fetcher.mock.calls.filter((c) => c[1]?.method && c[1].method !== "GET")) {
@@ -278,7 +303,7 @@ describe("integrações, segredos e automação", () => {
 })
 
 it("chama as rotas de acesso e de login", async () => {
-  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, {}))
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, list([])))
   const api = createHttpApi(fetcher)
   const provider = {
     name: "G",
@@ -310,30 +335,30 @@ it("chama as rotas de acesso e de login", async () => {
   await api.createPerson({ name: "Ana", email: "ana@x.com", role: "dev" })
   await api.setPersonAccess("u1", { role: "dev", disabled: true })
   await api.resetPersonPassword("u1")
-  await api.setTriggerListen("trg-1", "all", "")
   expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
     "GET /api/auth/options",
     "POST /api/auth/password",
     "PUT /api/v1/me/password",
-    "GET /api/v1/schedules",
+    "GET /api/v1/schedules?_limit=200",
     "POST /api/v1/schedules",
     "PUT /api/v1/schedules/trg-1",
     "POST /api/v1/schedules/trg-1/run",
     "DELETE /api/v1/schedules/trg-1",
-    "PUT /api/v1/sandboxes/sbx-1/title",
-    "GET /api/v1/sandboxes/sbx-1/work",
+    "PATCH /api/v1/sandboxes/sbx-1",
+    "GET /api/v1/sandboxes/sbx-1?_expand=links,activity",
     "GET /api/v1/limits",
     "PUT /api/v1/limits",
     "DELETE /api/v1/limits",
     "GET /api/v1/access",
-    "PUT /api/v1/access/local",
+    "GET /api/v1/access/providers?_limit=200",
+    "GET /api/v1/access/people?_limit=200",
+    "PATCH /api/v1/access",
     "POST /api/v1/access/providers",
     "PUT /api/v1/access/providers/idp-1",
     "DELETE /api/v1/access/providers/idp-1",
     "POST /api/v1/access/people",
     "PUT /api/v1/access/people/u1",
     "POST /api/v1/access/people/u1/password",
-    "PUT /api/v1/triggers/trg-1/listen",
   ])
   expect(fetcher.mock.calls[2][1].body).toBe('{"current":"a","new":"b"}')
 })

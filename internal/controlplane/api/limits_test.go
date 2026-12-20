@@ -22,7 +22,7 @@ func TestLimitesSaoDoAdministrador(t *testing.T) {
 		{http.MethodGet, "", http.StatusOK, `"defaults"`},
 		{http.MethodPut, valid, http.StatusNoContent, ""},
 		{http.MethodGet, "", http.StatusOK, `"sandboxesPerUser":9`},
-		{http.MethodPut, strings.Replace(valid, "9", "0", 1), http.StatusBadRequest, "sandboxes por pessoa"},
+		{http.MethodPut, strings.Replace(valid, "9", "0", 1), http.StatusUnprocessableEntity, "sandboxes por pessoa"},
 		{http.MethodPut, "{", http.StatusBadRequest, ""},
 		{http.MethodDelete, "", http.StatusNoContent, ""},
 	} {

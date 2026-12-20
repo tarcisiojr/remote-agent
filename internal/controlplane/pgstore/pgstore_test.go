@@ -93,7 +93,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"ListBlueprints":         query(s.ListBlueprints(ctx)),
 		"DeleteBlueprint":        s.DeleteBlueprint(ctx, "x"),
 		"AppendAudit":            s.AppendAudit(ctx, cp.AuditEntry{}),
-		"ListAudit":              query(s.ListAudit(ctx, 1)),
+		"PageAudit":              query(s.PageAudit(ctx, cp.PageQuery{Limit: 1})),
 		"ListThemes":             query(s.ListThemes(ctx)),
 		"ActivateTheme":          s.ActivateTheme(ctx, "x"),
 		"DeleteTheme":            s.DeleteTheme(ctx, "x"),

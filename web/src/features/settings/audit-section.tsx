@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -7,7 +6,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type AuditEntry } from "@/lib/api"
 import { auditLabel } from "@/lib/audit"
+import { usePages } from "@/lib/use-pages"
 import { LoadError } from "./load-error"
+import { LoadMore } from "./load-more"
 import { SettingsSection } from "./settings-section"
 
 const WHEN = new Intl.DateTimeFormat("pt-BR", {
@@ -21,19 +22,21 @@ function matches(e: AuditEntry, filter: string): boolean {
 
 /** Últimas ações registradas na plataforma (só administradores). */
 export function AuditSection() {
-  const list = useQuery({
-    queryKey: ["audit"],
-    queryFn: () => api.listAudit(),
-    refetchInterval: 15_000,
-  })
+  const list = usePages(["audit"], (cursor) => api.listAudit(cursor), 15_000)
   const [filter, setFilter] = useState("")
-  const shown = (list.data ?? []).filter((e) => matches(e, filter.trim().toLowerCase()))
+  const shown = (list.items ?? []).filter((e) => matches(e, filter.trim().toLowerCase()))
 
   return (
-    <SettingsSection id="audit" title="Auditoria" description="As 200 ações mais recentes de todos os usuários.">
+    <SettingsSection
+      id="audit"
+      title="Auditoria"
+      description="O que cada pessoa e cada agente fez, do mais recente para o mais antigo."
+    >
       {list.isPending && <Skeleton className="h-24 w-full" />}
-      {list.isError && <LoadError what="a auditoria" error={list.error} onRetry={() => void list.refetch()} />}
-      {list.isSuccess && (
+      {list.isError && !list.items && (
+        <LoadError what="a auditoria" error={list.error} onRetry={() => void list.refetch()} />
+      )}
+      {list.items && (
         <>
           <Field className="max-w-xs">
             <FieldLabel htmlFor="audit-filter">Filtrar</FieldLabel>
@@ -47,7 +50,7 @@ export function AuditSection() {
           </Field>
           {shown.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {filter ? "Nenhuma ação corresponde ao filtro." : "Nenhuma ação registrada ainda."}
+              {filter ? "Nenhuma das ações carregadas corresponde ao filtro." : "Nenhuma ação registrada ainda."}
             </p>
           ) : (
             <div>
@@ -76,6 +79,7 @@ export function AuditSection() {
               </Table>
             </div>
           )}
+          <LoadMore list={list} label="Ver ações mais antigas" />
         </>
       )}
     </SettingsSection>

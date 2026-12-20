@@ -308,7 +308,8 @@ type Store interface {
 	DeleteMemory(ctx context.Context, ownerID, id string) error
 
 	AppendAudit(ctx context.Context, e AuditEntry) error
-	ListAudit(ctx context.Context, limit int) ([]AuditEntry, error)
+	// PageAudit filtra por actorId, actor, action, target e at.
+	PageAudit(ctx context.Context, q PageQuery) ([]AuditEntry, error)
 
 	CreateTheme(ctx context.Context, t Theme) error
 	GetTheme(ctx context.Context, id string) (Theme, error)
@@ -360,6 +361,10 @@ type Store interface {
 	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
 	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+	// PageTasks filtra por state, sandboxId, triggerId, project, title e
+	// createdAt; dono vazio traz as de todos. Uma tarefa em andamento cuja
+	// sandbox não existe mais vem como TaskStopped.
+	PageTasks(ctx context.Context, ownerID string, q PageQuery) ([]Task, error)
 	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
 	DoneTasks(ctx context.Context) ([]Task, error)
 }

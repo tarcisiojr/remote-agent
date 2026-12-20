@@ -9,14 +9,40 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-// handleWork mostra a que a sandbox está ligada e o que já aconteceu nela.
-func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	work, err := s.svc.Work(r.Context(), UserFrom(r), r.PathValue("id"))
+type sandboxDetail struct {
+	cp.SandboxView
+	Links    *[]cp.Link       `json:"links,omitempty"`
+	Activity *[]cp.AuditEntry `json:"activity,omitempty"`
+}
+
+// handleGetSandbox devolve uma sandbox e, com _expand, a que ela está ligada
+// (links) e o que já aconteceu nela (activity).
+func (s *Server) handleGetSandbox(w http.ResponseWriter, r *http.Request) {
+	expand, err := parseExpand(r, "links", "activity")
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, work)
+	view, err := s.svc.View(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	out := sandboxDetail{SandboxView: view}
+	if len(expand) > 0 {
+		work, err := s.svc.Work(r.Context(), UserFrom(r), view.ID)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		if expand["links"] {
+			out.Links = &work.Links
+		}
+		if expand["activity"] {
+			out.Activity = &work.Activity
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 type linkInput struct {
@@ -48,19 +74,27 @@ func (s *Server) addLinkTool(srv *mcp.Server, sandboxID string) {
 	})
 }
 
-// handleRename muda o título da sandbox; vazio devolve a escolha ao agente.
-func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
+// handlePatchSandbox muda o título; vazio devolve a escolha ao agente.
+func (s *Server) handlePatchSandbox(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title string `json:"title"`
+		Title *string `json:"title"`
 	}
 	if !DecodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.svc.RenameSandbox(r.Context(), UserFrom(r), r.PathValue("id"), body.Title); err != nil {
+	user, id := UserFrom(r), r.PathValue("id")
+	if body.Title != nil {
+		if err := s.svc.RenameSandbox(r.Context(), user, id, *body.Title); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+	}
+	view, err := s.svc.View(r.Context(), user, id)
+	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, view)
 }
 
 type titleInput struct {

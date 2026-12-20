@@ -154,7 +154,7 @@ func TestLoginEMe(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `"email":"ana@x.com"`) || !strings.Contains(body, `"role":"dev"`) {
 		t.Fatalf("%d %s", status, body)
 	}
-	audit, _ := h.store.ListAudit(context.Background(), 5)
+	audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 5})
 	if len(audit) == 0 || audit[0].Action != "auth.login" {
 		t.Fatalf("login deveria ser auditado: %+v", audit)
 	}
@@ -246,9 +246,11 @@ func TestCicloDeVidaPelaAPI(t *testing.T) {
 func TestEntradasInvalidas(t *testing.T) {
 	h := newHarness(t)
 	c := h.login(t, ana)
-	for _, body := range []string{`{"blueprint":"nao-existe"}`, `{nao é json`, `{"blueprint":"linux-claude","extra":1}`} {
+	for body, expected := range map[string]int{
+		`{"blueprint":"nao-existe"}`: 422, `{nao é json`: 400, `{"blueprint":"linux-claude","extra":1}`: 400,
+	} {
 		status, resp := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", body, csrf)
-		if status != http.StatusBadRequest {
+		if status != expected {
 			t.Errorf("%s: %d %s", body, status, resp)
 		}
 	}
@@ -308,7 +310,7 @@ func TestPosseERepasseAoRelay(t *testing.T) {
 	if len(h.relay.paths) != 1 {
 		t.Fatalf("Relay deveria ter recebido só o upload pelo repasse: %v", h.relay.paths)
 	}
-	audit, _ := h.store.ListAudit(context.Background(), 10)
+	audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 10})
 	actions := []string{}
 	for _, a := range audit {
 		actions = append(actions, a.Action)
@@ -326,8 +328,8 @@ func TestBlueprintSalvoPelaAPI(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &sb)
 	h.svc.Wait()
 
-	url := h.ts.URL + "/api/v1/sandboxes/" + sb.ID + "/blueprint"
-	if status, _ := do(t, anaC, http.MethodPost, url, `{"name":" "}`, csrf); status != http.StatusBadRequest {
+	url := h.ts.URL + "/api/v1/sandboxes/" + sb.ID + "/blueprints"
+	if status, _ := do(t, anaC, http.MethodPost, url, `{"name":" "}`, csrf); status != http.StatusUnprocessableEntity {
 		t.Fatalf("sem nome: %d", status)
 	}
 	if status, _ := do(t, anaC, http.MethodPost, url, `{`, csrf); status != http.StatusBadRequest {
@@ -390,7 +392,7 @@ func TestSessaoExpira(t *testing.T) {
 
 func TestErrosDeDominio(t *testing.T) {
 	cases := map[error]int{
-		cp.ErrNotFound: 404, cp.ErrForbidden: 403, cp.ErrInvalidInput: 400,
+		cp.ErrNotFound: 404, cp.ErrForbidden: 403, cp.ErrInvalidInput: 422,
 		cp.ErrInvalidTransition: 409, cp.ErrConflict: 409, io.EOF: 500,
 	}
 	for err, want := range cases {

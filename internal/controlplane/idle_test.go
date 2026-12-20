@@ -45,7 +45,7 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 				t.Fatalf("SuspendIdle = %d, %v", n, err)
 			}
 			waitState(t, e, sb.ID, tt.want)
-			audit, _ := e.store.ListAudit(ctx, 1)
+			audit, _ := e.store.PageAudit(ctx, cp.PageQuery{Limit: 1})
 			if tt.want == cp.StateSuspended && (audit[0].Action != "sandbox.suspend_idle" || audit[0].Actor != "Plataforma") {
 				t.Fatalf("auditoria: %+v", audit)
 			}

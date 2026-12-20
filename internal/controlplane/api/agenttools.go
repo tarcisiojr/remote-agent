@@ -367,7 +367,7 @@ func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeList(w, r, proposalList, list)
 }
 
 func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {

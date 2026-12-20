@@ -45,7 +45,7 @@ func TestLoginComSenha(t *testing.T) {
 	h := newHarness(t)
 	admin := h.login(t, ops)
 	api := h.ts.URL + "/api"
-	want(t, admin, "PUT", api+"/v1/access/local", `{"enabled":true}`, 204)
+	want(t, admin, "PATCH", api+"/v1/access", `{"local":true}`, 204)
 	if out := want(t, http.DefaultClient, "GET", api+"/auth/options", "", 200); !strings.Contains(out, `"local":true`) {
 		t.Fatal(out)
 	}
@@ -54,7 +54,7 @@ func TestLoginComSenha(t *testing.T) {
 		t.Fatalf("%+v", bia)
 	}
 	want(t, admin, "POST", api+"/v1/access/people", `{"email":"bia@x.com","name":"Bia","role":"dev"}`, 409)
-	want(t, admin, "POST", api+"/v1/access/people", `{"email":"bia","name":"Bia","role":"dev"}`, 400)
+	want(t, admin, "POST", api+"/v1/access/people", `{"email":"bia","name":"Bia","role":"dev"}`, 422)
 
 	b := newBrowser()
 	login := func(password, next string) string {
@@ -70,13 +70,13 @@ func TestLoginComSenha(t *testing.T) {
 	if out := want(t, b, "POST", api+"/auth/password", login(bia.Password, ""), 403); !strings.Contains(out, "password_change_required") {
 		t.Fatal(out)
 	}
-	want(t, b, "POST", api+"/auth/password", login(bia.Password, "curta"), 400)
+	want(t, b, "POST", api+"/auth/password", login(bia.Password, "curta"), 422)
 	want(t, b, "POST", api+"/auth/password", login(bia.Password, "uma senha bem longa"), 204)
 	if out := want(t, b, "GET", api+"/v1/me", "", 200); !strings.Contains(out, `"local":true`) {
 		t.Fatal(out)
 	}
 
-	want(t, b, "PUT", api+"/v1/me/password", `{"current":"errada","new":"outra senha bem longa"}`, 400)
+	want(t, b, "PUT", api+"/v1/me/password", `{"current":"errada","new":"outra senha bem longa"}`, 422)
 	want(t, b, "PUT", api+"/v1/me/password", `{"current":"uma senha bem longa","new":"outra senha bem longa"}`, 204)
 	want(t, b, "GET", api+"/v1/me", "", 200) // a sessão de quem trocou continua
 
@@ -101,14 +101,14 @@ func TestAcessoSoParaAdministrador(t *testing.T) {
 	h := newHarness(t)
 	dev := h.login(t, ana)
 	for _, c := range [][2]string{
-		{"GET", ""}, {"PUT", "/local"}, {"POST", "/providers"}, {"PUT", "/providers/x"}, {"DELETE", "/providers/x"},
+		{"GET", ""}, {"PATCH", ""}, {"GET", "/people"}, {"GET", "/providers"}, {"POST", "/providers"}, {"PUT", "/providers/x"}, {"DELETE", "/providers/x"},
 		{"POST", "/people"}, {"PUT", "/people/x"}, {"POST", "/people/x/password"},
 	} {
 		want(t, dev, c[0], h.ts.URL+"/api/v1/access"+c[1], "{}", 403)
 		want(t, http.DefaultClient, c[0], h.ts.URL+"/api/v1/access"+c[1], "{}", 401)
 	}
 	h.logins.Logins.LocalRequired = true
-	want(t, h.login(t, ops), "PUT", h.ts.URL+"/api/v1/access/local", `{"enabled":false}`, 409)
+	want(t, h.login(t, ops), "PATCH", h.ts.URL+"/api/v1/access", `{"local":false}`, 409)
 }
 
 // enterWith percorre o login pelo provedor e devolve onde o navegador parou.
@@ -143,8 +143,8 @@ func TestProvedorCadastradoPelaInterface(t *testing.T) {
 	body := func(extra string) string {
 		return `{"name":"Empresa","kind":"oidc","issuerUrl":"https://idp.exemplo","clientId":"remote-agents","allowed":["x.com"],"enabled":true` + extra + `}`
 	}
-	want(t, admin, "POST", access+"/providers", body(``), 400)
-	want(t, admin, "POST", access+"/providers", `{"kind":"google","clientId":"c","clientSecret":"s"}`, 400) // Google sem lista
+	want(t, admin, "POST", access+"/providers", body(``), 422)
+	want(t, admin, "POST", access+"/providers", `{"kind":"google","clientId":"c","clientSecret":"s"}`, 422) // Google sem lista
 	p := decode[struct{ ID string }](t, want(t, admin, "POST", access+"/providers", body(`,"clientSecret":"s"`), 201))
 	if secret, _ := h.logins.Secret(context.Background(), p.ID); secret != "s" {
 		t.Fatalf("segredo no cofre: %q", secret)
@@ -163,12 +163,11 @@ func TestProvedorCadastradoPelaInterface(t *testing.T) {
 	}
 	want(t, b, "GET", h.ts.URL+"/api/v1/me", "", 200)
 	out := want(t, admin, "GET", access, "", 200)
-	view := decode[struct {
-		CallbackURL string
-		People      []personView
-	}](t, out)
+	view := decode[struct{ CallbackURL string }](t, out)
+	people := decode[struct{ Results []personView }](t, want(t, admin, "GET", access+"/people?origin="+p.ID, "", 200))
+	out += want(t, admin, "GET", access+"/providers", "", 200)
 	var person personView
-	for _, u := range view.People {
+	for _, u := range people.Results {
 		if u.Origin == p.ID {
 			person = u
 		}
@@ -184,7 +183,7 @@ func TestProvedorCadastradoPelaInterface(t *testing.T) {
 		t.Fatalf("pessoa bloqueada: %s", to)
 	}
 
-	want(t, admin, "PUT", access+"/providers/"+p.ID, strings.Replace(body(""), "idp.exemplo", "outro.exemplo", 1), 400)
+	want(t, admin, "PUT", access+"/providers/"+p.ID, strings.Replace(body(""), "idp.exemplo", "outro.exemplo", 1), 422)
 	want(t, admin, "PUT", access+"/providers/nada", body(""), 404)
 	h.logins.Discovery = "http://127.0.0.1:1" // fora do ar, ainda dá para desligar
 	want(t, admin, "PUT", access+"/providers/"+p.ID, strings.Replace(body(""), "true", "false", 1), 200)
@@ -193,7 +192,7 @@ func TestProvedorCadastradoPelaInterface(t *testing.T) {
 	}
 	want(t, admin, "DELETE", access+"/providers/"+p.ID, "", 204)
 	want(t, admin, "DELETE", access+"/providers/"+p.ID, "", 404)
-	if out := want(t, admin, "POST", access+"/providers", body(`,"clientSecret":"s"`), 400); !strings.Contains(out, "provider_unreachable") {
+	if out := want(t, admin, "POST", access+"/providers", body(`,"clientSecret":"s"`), 422); !strings.Contains(out, "provider_unreachable") {
 		t.Fatal(out)
 	}
 }

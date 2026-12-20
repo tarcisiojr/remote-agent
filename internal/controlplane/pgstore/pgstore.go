@@ -265,15 +265,9 @@ func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
 	return err
 }
 
-func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, error) {
-	return s.audit(ctx, "", limit)
-}
-
-// audit lista a auditoria, a mais recente primeiro. where é sempre um texto
-// fixo, e args começa em $2.
-func (s *Store) audit(ctx context.Context, where string, limit int, args ...any) ([]cp.AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, "SELECT id, at, actor_id, actor, action, target, detail FROM audit_log "+where+
-		" ORDER BY id DESC LIMIT $1", append([]any{limit}, args...)...)
+// audit lista a auditoria. rest é o resto da consulta, sem valores de fora.
+func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, "SELECT id, at, actor_id, actor, action, target, detail FROM audit_log WHERE "+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +423,11 @@ func (s *Store) TriggerTasksSince(ctx context.Context, triggerID string, since t
 
 // tasks traz até 200 tarefas, as mais recentes primeiro. where é sempre um texto fixo.
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]cp.Task, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+taskCols+" FROM tasks WHERE "+where+" ORDER BY created_at DESC, id DESC LIMIT 200", args...)
+	return s.collectTasks(ctx, "SELECT "+taskCols+" FROM tasks WHERE "+where+" ORDER BY created_at DESC, id DESC LIMIT 200", args...)
+}
+
+func (s *Store) collectTasks(ctx context.Context, sql string, args ...any) ([]cp.Task, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
