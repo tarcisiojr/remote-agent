@@ -13,6 +13,7 @@ images:
   egress: remote-agents/egress:0.1.0
   web: remote-agents/web:0.1.0
   sandbox: remote-agents/sandbox:0.1.0
+  dockerd: remote-agents/dockerd:0.1.0
   pullPolicy: IfNotPresent
   # Secret de acesso ao registry, criado nos DOIS namespaces.
   pullSecret: ""
@@ -41,6 +42,14 @@ sandboxes:
   workspaceSize: 20Gi
   homeSize: 5Gi
   homeAccessMode: ReadWriteOnce # use ReadWriteMany com mais de um nó
+  # Docker próprio para os blueprints que pedem a feature docker-in-docker.
+  # Exige runtimeClass de microVM e Kubernetes 1.32 ou mais novo.
+  docker:
+    enabled: false
+    size: 20Gi
+    # Somados a egress.allow. O Docker Hub aceita envio de imagens: se isso for
+    # um risco, troque por um espelho interno.
+    allow: [registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com, production.cloudfront.docker.com]
 
 relay:
   # Secret com tls.crt, tls.key e ca.crt (formato do cert-manager), válido para

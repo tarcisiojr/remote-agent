@@ -8,7 +8,12 @@ COPY internal ./internal
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/agentd ./cmd/agentd
 
+FROM docker:29-cli AS docker
+
 FROM debian:bookworm-slim
+# Só o cliente: o dockerd, quando o blueprint pede, roda ao lado, na mesma microVM.
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tmux git curl ca-certificates less procps openssh-client locales \

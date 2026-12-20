@@ -21,14 +21,14 @@ func catalogDir(t *testing.T, files map[string]string) string {
 func TestLoadCatalog(t *testing.T) {
 	c, err := LoadCatalog(catalogDir(t, map[string]string{
 		"org-context.md": "Use pt-BR.",
-		"linux-claude.devcontainer.json": `{"name": "Linux + Claude", "postStartCommand": "npm ci",
+		"linux-claude.devcontainer.json": `{"name": "Linux + Claude", "features": {"ghcr.io/devcontainers/features/docker-in-docker:2": {}}, "postStartCommand": "npm ci",
 			"hostRequirements": {"memory": "2gb"}, "customizations": {"remote-agents": {"agent": "claude"}}}`,
 	}))
 	if err != nil || c.OrgContext != "Use pt-BR." || len(c.Blueprints) != 1 {
 		t.Fatalf("LoadCatalog = %+v, %v", c, err)
 	}
 	b := c.Blueprints[0]
-	if b.ID != "linux-claude" || b.Source != BlueprintBuiltin || b.SessionInit != "claude" || b.MemoryMB != 2048 || b.Setup != "npm ci" {
+	if b.ID != "linux-claude" || b.Source != BlueprintBuiltin || b.SessionInit != "claude" || b.MemoryMB != 2048 || !b.Docker || b.Setup != "npm ci" {
 		t.Fatalf("blueprint: %+v", b)
 	}
 }

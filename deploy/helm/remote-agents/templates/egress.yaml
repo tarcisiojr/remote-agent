@@ -12,7 +12,7 @@ spec:
         - name: egress
           image: {{ .Values.images.egress }}
           {{- include "ra.containerSecurity" . | nindent 10 }}
-          env: [{ name: EGRESS_ALLOW, value: {{ join "," .Values.egress.allow | quote }} }]
+          env: [{ name: EGRESS_ALLOW, value: {{ join "," (ternary (concat .Values.egress.allow .Values.sandboxes.docker.allow) .Values.egress.allow .Values.sandboxes.docker.enabled) | quote }} }]
           readinessProbe: { tcpSocket: { port: 3128 } }
 ---
 apiVersion: v1

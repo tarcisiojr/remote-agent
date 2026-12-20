@@ -105,6 +105,9 @@ func envList(env map[string]string) []string {
 
 // Create cria volumes (copiando o template, se houver), o container e o inicia.
 func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
+	if spec.Docker {
+		return "", ErrDockerUnavailable // o kernel é o do host: não há como isolar
+	}
 	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
 	if err := d.createVolume(ctx, spec.WorkspaceVolume, labels); err != nil {
 		return "", err

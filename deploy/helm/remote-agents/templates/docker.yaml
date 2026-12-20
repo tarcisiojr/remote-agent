@@ -1,0 +1,52 @@
+{{- if .Values.sandboxes.docker.enabled }}
+{{- $class := required "sandboxes.docker exige sandboxes.runtimeClass (ex.: kata): sem microVM, o Docker da sandbox alcançaria o host" .Values.sandboxes.runtimeClass }}
+# O dockerd das sandboxes é privilegiado dentro da microVM. Esta política é a
+# trava do cluster: nem um control plane comprometido cria um pod privilegiado
+# fora da microVM, com acesso ao host, ou privilegia outro container.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: {{ .Values.sandboxes.namespace }}-microvm }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+  validations:
+    - expression: object.spec.?runtimeClassName.orValue('') == {{ $class | squote }}
+      message: "as sandboxes só rodam em microVM (runtimeClassName {{ $class }})"
+    - expression: >-
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false)
+        && object.spec.?hostUsers.orValue(true)
+      message: "o pod não pode usar a rede, os processos nem o IPC do host"
+    - expression: >-
+        object.spec.?volumes.orValue([]).all(v, has(v.persistentVolumeClaim) || has(v.emptyDir))
+      message: "só volumes persistentes e temporários são aceitos"
+    - expression: >-
+        !object.metadata.?annotations.orValue({}).exists(k, k.startsWith('io.katacontainers.'))
+      message: "o pod não pode mudar a configuração da microVM"
+    - expression: >-
+        object.spec.?initContainers.orValue([]).size() == 0 && object.spec.?ephemeralContainers.orValue([]).size() == 0
+      message: "containers de inicialização e temporários não são aceitos"
+    - expression: >-
+        object.spec.containers.all(c, !has(c.volumeDevices) && c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0))
+      message: "dispositivos e portas do host não são aceitos"
+    - expression: >-
+        object.spec.containers.all(c, (c.name == 'dockerd' && c.image == {{ required "images.dockerd é obrigatório" .Values.images.dockerd | squote }})
+        || (c.?securityContext.?privileged.orValue(false) == false
+        && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false
+        && c.?securityContext.?capabilities.?drop.orValue([]).exists(d, d == 'ALL')
+        && c.?securityContext.?capabilities.?add.orValue([]).size() == 0
+        && c.?securityContext.?runAsNonRoot.orValue(true)
+        && c.?securityContext.?runAsUser.orValue(1) != 0
+        && object.spec.?securityContext.?runAsNonRoot.orValue(false)))
+      message: "só o dockerd da plataforma pode ser privilegiado"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: {{ .Values.sandboxes.namespace }}-microvm }
+spec:
+  policyName: {{ .Values.sandboxes.namespace }}-microvm
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
+{{- end }}

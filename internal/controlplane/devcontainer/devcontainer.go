@@ -32,6 +32,8 @@ type File struct {
 	// Setup é o script rodado a cada início da sandbox (postStartCommand).
 	Setup    string
 	MemoryMB int
+	// Docker pede um Docker próprio da sandbox (feature docker-in-docker).
+	Docker bool
 	// Agent é o programa das sessões; vazio mantém o atual.
 	Agent        string
 	Instructions string
@@ -46,7 +48,6 @@ var refused = map[string]string{
 	"mounts":            "os volumes são definidos pela plataforma",
 	"workspaceMount":    "os volumes são definidos pela plataforma",
 	"initializeCommand": "nada roda fora da sandbox",
-	"features":          "ainda não há suporte; instale pelo Dockerfile",
 	"dockerComposeFile": "cada sandbox é um container só",
 	"dockerFile":        `use "build": {"dockerfile": "Dockerfile"}`,
 }
@@ -123,6 +124,8 @@ func (p *parser) property(key string, raw json.RawMessage) {
 		p.decode(key, raw, &p.file.Image, "um texto")
 	case "build":
 		p.build(raw)
+	case "features":
+		p.features(raw)
 	case "postStartCommand":
 		p.file.Setup = p.command(key, raw)
 	case "hostRequirements":
@@ -137,6 +140,28 @@ func (p *parser) property(key string, raw json.RawMessage) {
 		}
 	default:
 		p.ignored(key, hints[key])
+	}
+}
+
+// DockerFeature é a feature oficial que pede Docker dentro do ambiente. A
+// plataforma não a instala: fornece um Docker isolado na mesma microVM.
+const DockerFeature = "ghcr.io/devcontainers/features/docker-in-docker"
+
+func (p *parser) features(raw json.RawMessage) {
+	var o object
+	p.decode("features", raw, &o, "um objeto")
+	for _, key := range slices.Sorted(maps.Keys(o)) {
+		name, _, _ := strings.Cut(key, ":")
+		if name != DockerFeature {
+			p.fail("a feature %q não é aceita: instale pelo Dockerfile; só %s tem suporte", key, DockerFeature)
+			return
+		}
+		p.file.Docker = true
+		var options object
+		p.decode("features."+key, o[key], &options, "um objeto")
+		for _, option := range slices.Sorted(maps.Keys(options)) {
+			p.ignored("features.docker-in-docker."+option, "a plataforma define a versão e as opções")
+		}
 	}
 }
 
@@ -251,12 +276,16 @@ func Render(f File) string {
 		Name         string            `json:"name"`
 		Image        string            `json:"image,omitempty"`
 		Build        *build            `json:"build,omitempty"`
+		Features     map[string]object `json:"features,omitempty"`
 		Requirements *requirements     `json:"hostRequirements,omitempty"`
 		Setup        string            `json:"postStartCommand,omitempty"`
 		Custom       map[string]custom `json:"customizations"`
 	}{Name: f.Name, Image: f.Image, Setup: f.Setup}
 	if f.Build {
 		out.Image, out.Build = "", &build{"Dockerfile"}
+	}
+	if f.Docker {
+		out.Features = map[string]object{DockerFeature + ":2": {}}
 	}
 	if f.MemoryMB > 0 {
 		size := strconv.Itoa(f.MemoryMB) + "mb"

@@ -3,6 +3,7 @@ package agentd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -46,6 +47,11 @@ type Bootstrap struct {
 	GitHost     string
 	GitTokenEnv string
 	Git         Git
+	// DockerConfig é o config.json do cliente Docker; vazio se a sandbox não
+	// tem Docker. DockerProxy e DockerNoProxy valem nos builds e containers.
+	DockerConfig  string
+	DockerProxy   string
+	DockerNoProxy string
 	// Setup é o script de preparação do blueprint; a saída vai para SetupLog.
 	Setup        string
 	SetupLog     string
@@ -66,6 +72,9 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if err := b.configureGit(ctx); err != nil {
 		errs = append(errs, err)
 	}
+	if err := b.configureDocker(); err != nil {
+		errs = append(errs, err)
+	}
 	if err := b.clone(ctx); err != nil {
 		errs = append(errs, err)
 	}
@@ -77,6 +86,32 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// configureDocker leva o proxy da sandbox aos builds e containers do Docker
+// dela. Um config.json que já existe é da pessoa e não é alterado.
+func (b Bootstrap) configureDocker() error {
+	if b.DockerConfig == "" || b.DockerProxy == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(map[string]any{"proxies": map[string]any{"default": map[string]string{
+		"httpProxy": b.DockerProxy, "httpsProxy": b.DockerProxy, "noProxy": b.DockerNoProxy,
+	}}}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(b.DockerConfig), 0o700); err != nil {
+		return fmt.Errorf("criando a pasta do Docker: %w", err)
+	}
+	f, err := os.OpenFile(b.DockerConfig, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("configurando o proxy do Docker: %w", err)
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 func (b Bootstrap) writeContext() error {

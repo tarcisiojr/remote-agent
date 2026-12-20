@@ -35,5 +35,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0005](adr/0005-stack-go-e-react.md) | Go no backend e no `agentd`, React + TypeScript no frontend | Proposto |
 | [0006](adr/0006-frontend-shadcn-ui.md) | shadcn/ui (Base UI + Tailwind v4) e validação com impeccable | Aceito |
 | [0007](adr/0007-temas-como-dados.md) | Temas instaláveis em tempo de execução, apenas como dados | Aceito |
+| [0008](adr/0008-docker-dentro-da-microvm.md) | Docker da sandbox dentro da microVM dela | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

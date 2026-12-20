@@ -40,6 +40,10 @@ type KubernetesConfig struct {
 	// HomeAccessMode precisa ser ReadWriteMany para um usuário ter sandboxes em
 	// nós diferentes, porque a home é a mesma em todas.
 	HomeAccessMode string
+	// DockerImage é a imagem do dockerd das sandboxes com Docker. Vazia, ou sem
+	// RuntimeClass, o recurso fica desligado.
+	DockerImage string
+	DockerSize  string
 	// StartTimeout limita a espera pelo pod pronto.
 	StartTimeout time.Duration
 }
@@ -57,7 +61,7 @@ var _ Provider = (*Kubernetes)(nil)
 // NewKubernetes cria o provider. client define TLS e transporte.
 func NewKubernetes(cfg KubernetesConfig, client *http.Client) *Kubernetes {
 	cfg.URL = strings.TrimRight(cfg.URL, "/")
-	for field, value := range map[*string]string{&cfg.WorkspaceSize: "20Gi", &cfg.HomeSize: "5Gi", &cfg.HomeAccessMode: "ReadWriteOnce"} {
+	for field, value := range map[*string]string{&cfg.WorkspaceSize: "20Gi", &cfg.HomeSize: "5Gi", &cfg.HomeAccessMode: "ReadWriteOnce", &cfg.DockerSize: "20Gi"} {
 		if *field == "" {
 			*field = value
 		}
@@ -231,18 +235,81 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string) ob
 	// O processo "pause" vira o PID 1 e recolhe os processos órfãos do agente.
 	pod["shareProcessNamespace"] = true
 	selector := map[string]string{labelPrefix + "sandbox": spec.SandboxID}
+	set := object{
+		"replicas": 1, "serviceName": ref, "selector": object{"matchLabels": selector},
+		"template": object{"metadata": object{"labels": labels}, "spec": pod},
+	}
+	if spec.Docker {
+		k.addDocker(set, pod, spec)
+	}
 	return object{
 		"apiVersion": "apps/v1", "kind": "StatefulSet",
-		"metadata": object{"name": ref, "labels": labels},
-		"spec": object{
-			"replicas": 1, "serviceName": ref, "selector": object{"matchLabels": selector},
-			"template": object{"metadata": object{"labels": labels}, "spec": pod},
-		},
+		"metadata": object{"name": ref, "labels": labels}, "spec": set,
 	}
+}
+
+const (
+	dockerSocketDir = "/run/docker"
+	dockerDisk      = "docker"
+)
+
+// addDocker põe um dockerd ao lado do agente, na mesma microVM. Ele é
+// privilegiado, mas só dentro dela: o kernel é o da VM e nenhum dispositivo do
+// host é repassado. A política de admissão do chart recusa este pod fora da
+// RuntimeClass da plataforma. O agente continua sem root, só com o soquete.
+func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
+	agent := pod["containers"].([]object)[0]
+	socket := object{"name": "docker-socket", "mountPath": dockerSocketDir}
+	agent["volumeMounts"] = append(agent["volumeMounts"].([]object), socket)
+	agent["env"] = []object{{"name": "DOCKER_HOST", "value": "unix://" + dockerSocketDir + "/docker.sock"}}
+	half := fmt.Sprintf("%dMi", spec.MemoryMB/2)
+	request := fmt.Sprintf("%dMi", spec.MemoryMB/4)
+	agent["resources"].(object)["limits"].(object)["memory"] = half
+	agent["resources"].(object)["requests"].(object)["memory"] = request
+
+	// Só o proxy: as credenciais da sandbox não vão para o dockerd.
+	env := []object{}
+	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"} {
+		if v := spec.Env[name]; v != "" {
+			env = append(env, object{"name": name, "value": v})
+		}
+	}
+	pod["containers"] = []object{agent, {
+		"name": "dockerd", "image": k.cfg.DockerImage, "imagePullPolicy": "IfNotPresent", "env": env,
+		"securityContext": object{"privileged": true, "runAsNonRoot": false, "runAsUser": 0, "runAsGroup": 0},
+		"volumeMounts": []object{
+			socket,
+			{"name": dockerDisk, "mountPath": "/disk"},
+			// No mesmo caminho do agente, para "docker run -v $PWD:..." funcionar.
+			{"name": "workspace", "mountPath": spec.WorkspaceMount},
+		},
+		"readinessProbe": object{
+			"exec":          object{"command": []string{"docker", "-H", "unix://" + dockerSocketDir + "/docker.sock", "version"}},
+			"periodSeconds": 2, "timeoutSeconds": 5, "failureThreshold": 60,
+		},
+		"resources": object{
+			"requests": object{"cpu": "250m", "memory": request},
+			"limits":   object{"cpu": "2", "memory": half},
+		},
+	}}
+	// Em memória, o soquete existe só dentro da microVM; num volume comum ele
+	// passaria pelo host e não funcionaria entre os containers.
+	pod["volumes"] = append(pod["volumes"].([]object), object{"name": "docker-socket", "emptyDir": object{"medium": "Memory", "sizeLimit": "1Mi"}})
+
+	// O disco sobrevive à suspensão e é apagado junto com a sandbox.
+	claim := object{"accessModes": []string{"ReadWriteOnce"}, "resources": object{"requests": object{"storage": k.cfg.DockerSize}}}
+	if k.cfg.StorageClass != "" {
+		claim["storageClassName"] = k.cfg.StorageClass
+	}
+	set["volumeClaimTemplates"] = []object{{"metadata": object{"name": dockerDisk}, "spec": claim}}
+	set["persistentVolumeClaimRetentionPolicy"] = object{"whenDeleted": "Delete", "whenScaled": "Retain"}
 }
 
 // Create cria os volumes (copiando o template, se houver) e sobe a sandbox.
 func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
+	if spec.Docker && (k.cfg.DockerImage == "" || k.cfg.RuntimeClass == "") {
+		return "", ErrDockerUnavailable
+	}
 	ref := "ra-" + spec.SandboxID
 	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
 	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
@@ -298,10 +365,9 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 		if err != nil {
 			return false, err
 		}
+		ready := len(pod.Status.ContainerStatuses) > 0
 		for _, c := range pod.Status.ContainerStatuses {
-			if c.Ready {
-				return true, nil
-			}
+			ready = ready && c.Ready
 			if w := c.State.Waiting; w != nil {
 				switch w.Reason {
 				case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CrashLoopBackOff":
@@ -309,7 +375,7 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 				}
 			}
 		}
-		return false, nil
+		return ready, nil
 	})
 }
 

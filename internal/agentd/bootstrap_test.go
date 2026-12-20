@@ -119,6 +119,28 @@ func TestHelperEntregaSoOTokenDoHost(t *testing.T) {
 	}
 }
 
+func TestPrepareConfiguraOProxyDoDocker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".docker", "config.json")
+	b := Bootstrap{DockerConfig: path, DockerProxy: "http://egress:3128", DockerNoProxy: "localhost", Git: isolatedGit(t)}
+	if err := b.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"httpsProxy": "http://egress:3128"`) || !strings.Contains(string(data), `"noProxy": "localhost"`) {
+		t.Fatalf("config.json = %s", data)
+	}
+	_ = os.WriteFile(path, []byte("{}"), 0o600)
+	if err := b.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "{}" {
+		t.Fatalf("o arquivo da pessoa não pode ser sobrescrito: %s", data)
+	}
+	b.DockerConfig = filepath.Join(path, "config.json")
+	if err := b.Prepare(context.Background()); err == nil {
+		t.Fatal("caminho impossível deveria falhar")
+	}
+}
+
 func TestPrepareReportaFalhasSemParar(t *testing.T) {
 	git := isolatedGit(t)
 	workdir := t.TempDir()

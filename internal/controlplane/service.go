@@ -308,6 +308,10 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		}
 	}
 	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
+	docker := ""
+	if bp.Docker {
+		docker = dockerContext
+	}
 	saveWIP := ""
 	if sb.SaveWIP {
 		saveWIP = "true"
@@ -320,7 +324,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      joinContext(s.cfg.OrgContext, bp.Context),
+		"AGENTD_CONTEXT":      joinContext(s.cfg.OrgContext, bp.Context, docker),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
 		"AGENTD_REPO_BRANCH":  sb.Branch,
@@ -341,13 +345,16 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	mem := bp.MemoryMB
 	if mem == 0 {
 		mem = 2048
+		if bp.Docker {
+			mem = 4096
+		}
 	}
 	image := bp.Image
 	if image == "" {
 		image = s.cfg.SandboxImage
 	}
 	return provider.Spec{
-		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, Network: s.cfg.Network,
+		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(user.ID), HomeMount: s.cfg.HomeMount,
 		TemplateVolume: bp.TemplateVolume,
@@ -400,6 +407,12 @@ func hostOf(raw string) string {
 	}
 	return u.Host
 }
+
+// dockerContext conta ao agente o que ele tem e o que não adianta tentar.
+const dockerContext = `## Docker
+
+Esta sandbox tem um Docker só dela: use docker, docker compose e docker buildx normalmente para subir a stack e rodar testes de ponta a ponta. As imagens e os volumes sobrevivem à suspensão e são apagados com a sandbox.
+A saída para a internet passa pelo proxy da empresa, já configurado para builds e containers; só os domínios liberados respondem. Se um serviço chamar outro por HTTP e a resposta vier do proxy, inclua o nome do serviço em NO_PROXY e no_proxy no compose.`
 
 func joinContext(parts ...string) string {
 	var out []string

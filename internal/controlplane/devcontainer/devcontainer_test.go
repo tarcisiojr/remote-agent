@@ -11,6 +11,7 @@ func TestLeOFormatoDevContainer(t *testing.T) {
   "$schema": "x",
   "name": "API",
   "build": {"dockerfile": "./Dockerfile", "context": ".."},
+  "features": {"ghcr.io/devcontainers/features/docker-in-docker:2": {"moby": false}},
   "postStartCommand": ["npm", "it's"],
   "hostRequirements": {"memory": "4GB", "cpus": 2},
   "remoteUser": "vscode", "containerUser": "dev",
@@ -20,17 +21,17 @@ func TestLeOFormatoDevContainer(t *testing.T) {
     "remote-agents": {"description": "d", "agent": "claude", "instructions": ["a", "b"]},
   },
 }`))
-	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, Agent: "claude", Instructions: "a\nb"}
+	want := File{Name: "API", Description: "d", Build: true, Setup: `'npm' 'it'\''s'`, MemoryMB: 4096, Docker: true, Agent: "claude", Instructions: "a\nb"}
 	if err != nil || f != want {
 		t.Fatalf("%+v %v", f, err)
 	}
 	got := strings.Join(warnings, "|")
-	for _, w := range []string{"build.context", "hostRequirements.cpus", "remoteUser", "postCreateCommand\" foi ignorado: use o Dockerfile", "forwardPorts"} {
+	for _, w := range []string{"build.context", "docker-in-docker.moby", "hostRequirements.cpus", "remoteUser", "postCreateCommand\" foi ignorado: use o Dockerfile", "forwardPorts"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("faltou o aviso de %s: %s", w, got)
 		}
 	}
-	if len(warnings) != 5 {
+	if len(warnings) != 6 {
 		t.Errorf("avisos: %q", warnings)
 	}
 }
@@ -39,7 +40,7 @@ func TestEscreveELeDeVolta(t *testing.T) {
 	for _, f := range []File{
 		{Name: "Só o nome"},
 		{Name: "Completo", Description: "a & b", Image: "img:1", Setup: "a\nb", MemoryMB: 1536, Agent: "claude", Instructions: "uma linha"},
-		{Name: "Build", Build: true, MemoryMB: 2048, Instructions: "duas\nlinhas"},
+		{Name: "Build", Build: true, Docker: true, MemoryMB: 2048, Instructions: "duas\nlinhas"},
 	} {
 		got, warnings, err := Parse([]byte(Render(f)))
 		if err != nil || got != f || len(warnings) > 0 {
@@ -53,13 +54,15 @@ func TestEscreveELeDeVolta(t *testing.T) {
 
 func TestRecusaOQueNaoVale(t *testing.T) {
 	for src, want := range map[string]string{
-		`{`:                    "inválido",
-		`[]`:                   "objeto",
-		`null`:                 "objeto",
-		`{"privileged": true}`: "privilégios",
-		`{"mounts": []}`:       "volumes",
-		`{"features": {}}`:     "Dockerfile",
-		`{"name": 1}`:          "um texto",
+		`{`:                                      "inválido",
+		`[]`:                                     "objeto",
+		`null`:                                   "objeto",
+		`{"privileged": true}`:                   "privilégios",
+		`{"mounts": []}`:                         "volumes",
+		`{"features": {"ghcr.io/x/node:1": {}}}`: "Dockerfile",
+		`{"features": []}`:                       "objeto",
+		`{"features": {"ghcr.io/devcontainers/features/docker-in-docker": 1}}`: "objeto",
+		`{"name": 1}`: "um texto",
 		`{"image": "a", "build": {"dockerfile": "Dockerfile"}}`: "não os dois",
 		`{"build": {}}`:                                          "dockerfile",
 		`{"build": {"dockerfile": "outro"}}`:                     "Dockerfile",

@@ -147,6 +147,19 @@ Camadas de um blueprint:
 
 🔬 Spike: tempo de clone de snapshot com o CSI disponível e custo de armazenamento por versão.
 
+## Docker na sandbox
+
+Para subir stacks com `docker compose` ou construir imagens, o blueprint pede a feature oficial:
+
+```json
+"features": { "ghcr.io/devcontainers/features/docker-in-docker:2": {} }
+```
+
+- A plataforma não instala a feature: ela fornece um Docker só da sandbox, isolado na microVM ([ADR 0008](../adr/0008-docker-dentro-da-microvm.md)). Sem microVM (ex.: ambiente local), a sandbox é recusada com uma mensagem.
+- Imagens e volumes do Docker sobrevivem à suspensão e são apagados com a sandbox. Eles **não** entram em "Salvar como blueprint".
+- Metade da memória do blueprint vai para o agente e metade para o Docker. Sem valor definido, são 4 GB no total.
+- A saída passa pelo proxy, já configurado nos builds e containers. Se um serviço chamar outro por HTTP, inclua o nome dele em `NO_PROXY` no compose.
+
 ## Warm pools
 
 - Cada blueprint pode manter N sandboxes pré-iniciadas (`SandboxWarmPool` no Kubernetes).
@@ -159,7 +172,7 @@ Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisa
 
 - Salvar cria uma versão. Vale a mais recente que estiver pronta; se a imagem não construir, a anterior continua.
 - O catálogo é editado por administradores; os demais, por quem os criou. Qualquer pessoa pode duplicar um blueprint.
-- `runArgs`, `mounts`, `privileged`, `features` e `initializeCommand` são recusados. O que não tem efeito vira aviso.
+- `runArgs`, `mounts`, `privileged` e `initializeCommand` são recusados. De `features`, só a de Docker é aceita. O que não tem efeito vira aviso.
 - O build usa a rede e o proxy das sandboxes. `ADD` e `COPY` de arquivos locais são recusados, e só administradores usam imagens fora das já liberadas.
 - O agente lê com `read_blueprint` e sugere com `propose_blueprint_change`; a pessoa vê a diferença e aprova.
 

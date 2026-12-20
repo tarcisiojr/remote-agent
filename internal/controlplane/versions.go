@@ -61,7 +61,7 @@ func applyVersion(b Blueprint, v BlueprintVersion) (Blueprint, error) {
 		return b, err
 	}
 	b.Name, b.Description, b.Image, b.Version = f.Name, f.Description, v.Image, v.Version
-	b.Context, b.Setup, b.MemoryMB = f.Instructions, f.Setup, f.MemoryMB
+	b.Context, b.Setup, b.MemoryMB, b.Docker = f.Instructions, f.Setup, f.MemoryMB, f.Docker
 	if f.Agent != "" {
 		b.SessionInit = f.Agent
 	}
@@ -108,7 +108,7 @@ func (s *Service) render(b Blueprint) string {
 		image = ""
 	}
 	return devcontainer.Render(devcontainer.File{
-		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB,
+		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, Docker: b.Docker,
 		Agent: b.SessionInit, Instructions: b.Context,
 	})
 }

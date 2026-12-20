@@ -68,6 +68,10 @@ spec:
             - { name: CP_KUBE_WORKSPACE_SIZE, value: {{ .Values.sandboxes.workspaceSize | quote }} }
             - { name: CP_KUBE_HOME_SIZE, value: {{ .Values.sandboxes.homeSize | quote }} }
             - { name: CP_KUBE_HOME_ACCESS_MODE, value: {{ .Values.sandboxes.homeAccessMode | quote }} }
+            {{- if .Values.sandboxes.docker.enabled }}
+            - { name: CP_KUBE_DOCKER_IMAGE, value: {{ .Values.images.dockerd | quote }} }
+            - { name: CP_KUBE_DOCKER_SIZE, value: {{ .Values.sandboxes.docker.size | quote }} }
+            {{- end }}
             - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
           readinessProbe: { httpGet: { path: /api/healthz, port: 8090 } }
           volumeMounts:

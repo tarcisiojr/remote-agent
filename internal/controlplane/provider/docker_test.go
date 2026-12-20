@@ -280,3 +280,9 @@ func TestScanScript(t *testing.T) {
 		})
 	}
 }
+
+func TestDockerLocalRecusaDockerNaSandbox(t *testing.T) {
+	if _, err := (&Docker{}).Create(context.Background(), Spec{SandboxID: "sbx-1", Docker: true}); !errors.Is(err, ErrDockerUnavailable) {
+		t.Fatalf("sem microVM, o Docker da sandbox alcançaria o host: %v", err)
+	}
+}

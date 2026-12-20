@@ -192,6 +192,53 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	}
 }
 
+func TestKubernetesComDocker(t *testing.T) {
+	ctx := context.Background()
+	spec := kubeSpec
+	spec.Docker = true
+	spec.Env = map[string]string{"AGENTD_TOKEN": "tok-secreto", "HTTPS_PROXY": "http://egress:3128"}
+
+	for name, cfg := range map[string]func(*KubernetesConfig){
+		"sem microVM":           func(c *KubernetesConfig) { c.RuntimeClass, c.DockerImage = "", "dockerd:1" },
+		"sem imagem de dockerd": func(c *KubernetesConfig) { c.DockerImage = "" },
+	} {
+		k, fake := setupKube(t)
+		cfg(&k.cfg)
+		if _, err := k.Create(ctx, spec); !errors.Is(err, ErrDockerUnavailable) || len(fake.calls) != 0 {
+			t.Errorf("%s: %v %v", name, err, fake.calls)
+		}
+	}
+
+	k, fake := setupKube(t)
+	k.cfg.DockerImage = "dockerd:1"
+	ref, err := k.Create(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := fake.objects["statefulsets/"+ref]["spec"].(map[string]any)
+	pod := set["template"].(map[string]any)["spec"].(map[string]any)
+	text := func(v any) string { raw, _ := json.Marshal(v); return string(raw) }
+	containers := pod["containers"].([]any)
+	agent, dockerd := text(containers[0]), text(containers[1])
+	for _, want := range []string{`"allowPrivilegeEscalation":false`, `"drop":["ALL"]`, `"value":"unix:///run/docker/docker.sock"`, `"memory":"1024Mi"`} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("agente sem %s: %s", want, agent)
+		}
+	}
+	for _, want := range []string{`"image":"dockerd:1"`, `"privileged":true`, `"value":"http://egress:3128"`, `"mountPath":"/ws"`} {
+		if !strings.Contains(dockerd, want) {
+			t.Errorf("dockerd sem %s: %s", want, dockerd)
+		}
+	}
+	if strings.Contains(agent, "privileged") || strings.Contains(dockerd, "secretRef") || strings.Contains(dockerd, "/home") {
+		t.Errorf("só o dockerd é privilegiado, e ele não recebe credenciais:\n%s\n%s", agent, dockerd)
+	}
+	if pod["runtimeClassName"] != "kata" || !strings.Contains(text(set["volumeClaimTemplates"]), `"storage":"20Gi"`) ||
+		!strings.Contains(text(set["persistentVolumeClaimRetentionPolicy"]), `"whenDeleted":"Delete"`) {
+		t.Errorf("definição: %s", text(set))
+	}
+}
+
 func TestKubernetesFalhas(t *testing.T) {
 	ctx := context.Background()
 	withTemplate := kubeSpec

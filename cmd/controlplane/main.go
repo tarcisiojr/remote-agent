@@ -11,7 +11,8 @@
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
-//	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE
+//	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_*_SIZE,
+//	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
 package main
 
 import (
@@ -184,6 +185,8 @@ func computeProvider() (provider.Provider, error) {
 			WorkspaceSize:   os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
 			HomeSize:        os.Getenv("CP_KUBE_HOME_SIZE"),
 			HomeAccessMode:  os.Getenv("CP_KUBE_HOME_ACCESS_MODE"),
+			DockerImage:     os.Getenv("CP_KUBE_DOCKER_IMAGE"),
+			DockerSize:      os.Getenv("CP_KUBE_DOCKER_SIZE"),
 			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
 		})
 	default:

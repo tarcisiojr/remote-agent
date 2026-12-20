@@ -13,6 +13,10 @@ var ErrNotFound = errors.New("recurso não encontrado no provider")
 // ErrInUse indica um recurso do qual um container ainda depende.
 var ErrInUse = errors.New("recurso em uso no provider")
 
+// ErrDockerUnavailable indica um ambiente sem isolamento por microVM: dar
+// Docker à sandbox nele abriria caminho até o host.
+var ErrDockerUnavailable = errors.New("este ambiente não oferece Docker dentro da sandbox: exige isolamento por microVM")
+
 // ErrCredentialsFound indica credenciais no workspace que viraria blueprint.
 var ErrCredentialsFound = errors.New("o workspace contém arquivos de credencial")
 
@@ -26,7 +30,9 @@ type Spec struct {
 	HelperImage string
 	Env         map[string]string
 	MemoryMB    int
-	Network     string
+	// Docker pede um Docker próprio da sandbox, na mesma microVM.
+	Docker  bool
+	Network string
 	// WorkspaceVolume guarda o código da sandbox (um por sandbox).
 	WorkspaceVolume string
 	WorkspaceMount  string

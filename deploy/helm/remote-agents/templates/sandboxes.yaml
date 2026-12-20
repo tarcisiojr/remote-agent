@@ -6,8 +6,13 @@ metadata:
     # Desinstalar o chart não pode apagar o trabalho dos usuários.
     helm.sh/resource-policy: keep
   labels:
+    {{- if .Values.sandboxes.docker.enabled }}
+    # O dockerd precisa do perfil aberto; quem restringe é a política de docker.yaml.
+    pod-security.kubernetes.io/enforce: privileged
+    {{- else }}
     # O cluster recusa qualquer pod fora do perfil mais restrito.
     pod-security.kubernetes.io/enforce: restricted
+    {{- end }}
 ---
 # O mínimo que o provider usa. Sem leitura de Secrets e sem exec em pods.
 apiVersion: rbac.authorization.k8s.io/v1
