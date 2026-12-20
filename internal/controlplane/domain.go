@@ -318,6 +318,14 @@ type Store interface {
 	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
 	DeleteTheme(ctx context.Context, id string) error
 
+	// ListLinks traz os vínculos da sandbox; PutLink cria ou atualiza pelo
+	// endereço, e SetLinkState vale para todas as sandboxes da pessoa.
+	ListLinks(ctx context.Context, sandboxID string) ([]Link, error)
+	PutLink(ctx context.Context, sandboxID string, l Link) error
+	SetLinkState(ctx context.Context, ownerID, url, state string) error
+	// TargetAudit é a auditoria só destes alvos, a mais recente primeiro.
+	TargetAudit(ctx context.Context, targets []string, limit int) ([]AuditEntry, error)
+
 	// Limits devolve nil quando valem os padrões, e SetLimits com nil volta a eles.
 	Limits(ctx context.Context) (*Limits, error)
 	SetLimits(ctx context.Context, l *Limits) error

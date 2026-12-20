@@ -187,7 +187,7 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
 			})
 		case *gitlab.CloseEvent:
-			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.MRIID, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author})
+			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.MRIID, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Author})
 		case *gitlab.NoteEvent:
 			a.onNote(w, r, s, t, cp.NoteInput{
 				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Title: ev.Title, Description: ev.Description, URL: ev.IssueURL, Opener: ev.Opener, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
@@ -225,7 +225,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, IID: ev.Number, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Sender, Opener: ev.Opener,
 			})
 		case *github.CloseEvent:
-			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.Number, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Sender})
+			a.onClose(w, r, s, t, cp.CloseInput{Project: ev.Project, MRIID: ev.Number, URL: ev.URL, Branch: ev.Branch, Merged: ev.Merged, Author: ev.Sender})
 		case *github.CommentEvent:
 			if ev.Fork {
 				a.accept(w, r, t.ID, "ignorado: o PR vem de um fork")

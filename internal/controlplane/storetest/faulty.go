@@ -78,6 +78,22 @@ func (f *Faulty) UpdateTask(ctx context.Context, id, sandboxID, session, state, 
 	return run(f, "UpdateTask", func() error { return f.Store.UpdateTask(ctx, id, sandboxID, session, state, detail) })
 }
 
+func (f *Faulty) ListLinks(ctx context.Context, sandboxID string) ([]cp.Link, error) {
+	return query(f, "ListLinks", func() ([]cp.Link, error) { return f.Store.ListLinks(ctx, sandboxID) })
+}
+
+func (f *Faulty) PutLink(ctx context.Context, sandboxID string, l cp.Link) error {
+	return run(f, "PutLink", func() error { return f.Store.PutLink(ctx, sandboxID, l) })
+}
+
+func (f *Faulty) SetLinkState(ctx context.Context, ownerID, url, state string) error {
+	return run(f, "SetLinkState", func() error { return f.Store.SetLinkState(ctx, ownerID, url, state) })
+}
+
+func (f *Faulty) TargetAudit(ctx context.Context, targets []string, limit int) ([]cp.AuditEntry, error) {
+	return query(f, "TargetAudit", func() ([]cp.AuditEntry, error) { return f.Store.TargetAudit(ctx, targets, limit) })
+}
+
 func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
 }

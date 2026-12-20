@@ -96,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
+	mux.Handle("GET /api/v1/sandboxes/{id}/work", s.User(s.handleWork))
 	mux.Handle("GET /api/v1/audit", s.User(s.handleAudit))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.

@@ -36,6 +36,7 @@ type Store struct {
 	logins     []cp.LoginProvider
 	localLogin bool
 	limits     *cp.Limits
+	links      map[string][]cp.Link // por sandbox
 	nextUser   int
 }
 
@@ -52,6 +53,7 @@ func New() *Store {
 		memories:   map[string]cp.Memory{},
 		memoryOn:   map[string]bool{},
 		passwords:  map[string]string{},
+		links:      map[string][]cp.Link{},
 	}
 }
 
@@ -181,6 +183,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	}
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
+	delete(s.links, id)
 	return nil
 }
 
@@ -297,13 +300,19 @@ func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 }
 
 func (s *Store) ListAudit(_ context.Context, limit int) ([]cp.AuditEntry, error) {
+	return s.recentAudit(limit, func(cp.AuditEntry) bool { return true }), nil
+}
+
+func (s *Store) recentAudit(limit int, match func(cp.AuditEntry) bool) []cp.AuditEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.AuditEntry{}
 	for i := len(s.audit) - 1; i >= 0 && len(out) < limit; i-- {
-		out = append(out, s.audit[i])
+		if match(s.audit[i]) {
+			out = append(out, s.audit[i])
+		}
 	}
-	return out, nil
+	return out
 }
 
 func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {

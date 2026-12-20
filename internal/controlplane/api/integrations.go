@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,12 +39,13 @@ type connector struct {
 	defaultURL  string
 	client      scmClient
 	createAudit string
+	mark        string // antes do número do MR ou PR
 }
 
 func (in *Integrations) connectors() []connector {
 	return []connector{
-		{secrets.GitLab, "GitLab", in.DefaultGitLab, in.GitLab, "merge_request.create"},
-		{secrets.GitHub, "GitHub", in.DefaultGitHub, in.GitHub, "pull_request.create"},
+		{secrets.GitLab, "GitLab", in.DefaultGitLab, in.GitLab, "merge_request.create", "!"},
+		{secrets.GitHub, "GitHub", in.DefaultGitHub, in.GitHub, "pull_request.create", "#"},
 	}
 }
 
@@ -258,5 +260,19 @@ func (in *Integrations) openMR(ctx context.Context, s *Server, user cp.User, sb 
 		return scm.CreatedMR{}, &mrError{http.StatusBadGateway, string(c.id) + "_error", err.Error()}
 	}
 	s.svc.Audit(ctx, user, c.createAudit, sb.ID, mr.WebURL)
+	link := cp.Link{
+		Kind: cp.LinkChange, Source: string(c.id), Ref: fmt.Sprintf("%s%d", c.mark, mr.IID),
+		Title: shorten(req.Title, 200), URL: mr.WebURL, State: cp.LinkOpen,
+	}
+	// O MR já existe: sem o vínculo, só falta mostrá-lo na sessão.
+	if err := s.svc.AddLink(ctx, sb.ID, link); err != nil {
+		s.log.Warn("não foi possível ligar o MR à sandbox", "sandbox", sb.ID, "erro", err)
+	}
 	return mr, nil
+}
+
+// shorten limita um texto a limit caracteres, numa linha só.
+func shorten(text string, limit int) string {
+	r := []rune(strings.Join(strings.Fields(text), " "))
+	return string(r[:min(len(r), limit)])
 }

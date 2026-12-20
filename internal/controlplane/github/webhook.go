@@ -39,6 +39,7 @@ type CommentEvent struct {
 type CloseEvent struct {
 	Project string
 	Number  int
+	URL     string
 	Branch  string // vazio quando a origem é outro repositório
 	Merged  bool
 	Sender  string // quem fechou
@@ -74,9 +75,10 @@ type payload struct {
 		} `json:"user"`
 	} `json:"comment"`
 	PullRequest struct {
-		Number int      `json:"number"`
-		Merged bool     `json:"merged"`
-		Head   pullHead `json:"head"`
+		Number  int      `json:"number"`
+		HTMLURL string   `json:"html_url"`
+		Merged  bool     `json:"merged"`
+		Head    pullHead `json:"head"`
 	} `json:"pull_request"`
 }
 
@@ -96,7 +98,7 @@ func ParseWebhook(event string, body []byte) (any, error) {
 		}, nil
 	case "pull_request.closed":
 		return &CloseEvent{
-			Project: p.Repository.FullName, Number: p.PullRequest.Number, Merged: p.PullRequest.Merged,
+			Project: p.Repository.FullName, Number: p.PullRequest.Number, URL: p.PullRequest.HTMLURL, Merged: p.PullRequest.Merged,
 			Branch: p.PullRequest.Head.branchIn(p.Repository.FullName), Sender: p.Sender.Login,
 		}, nil
 	case "issue_comment.created":

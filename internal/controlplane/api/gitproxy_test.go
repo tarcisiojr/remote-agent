@@ -207,6 +207,24 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-nada"), "open_merge_request", args); !failed {
 		t.Fatalf("sandbox inexistente: %s", out)
 	}
+	work := h.ts.URL + "/api/v1/sandboxes/sbx-mr/work"
+	if status, body := do(t, c, http.MethodGet, work, "", csrf); status != http.StatusOK || !strings.Contains(body, `"ref":"!3","title":"Corrige"`) {
+		t.Fatalf("o MR aparece na sessão: %d %s", status, body)
+	}
+	if status, _ := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/sbx-nada/work", "", csrf); status != http.StatusNotFound {
+		t.Fatalf("sandbox inexistente: %d", status)
+	}
+	link := map[string]any{"url": "https://jira/PROJ-45", "kind": "issue", "title": "Login", "source": "Jira", "ref": "PROJ-45"}
+	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-mr"), "add_link", link); failed {
+		t.Fatalf("vínculo de outra ferramenta: %s", out)
+	}
+	link["url"] = "javascript:alert(1)"
+	if out, failed := callTool(t, connectTools(t, h.ts.URL, "sbx-mr"), "add_link", link); !failed || !strings.Contains(out, "http") {
+		t.Fatalf("endereço perigoso: %s", out)
+	}
+	if _, body := do(t, c, http.MethodGet, work, "", csrf); !strings.Contains(body, "PROJ-45") || strings.Contains(body, "javascript") {
+		t.Fatalf("vínculos: %s", body)
+	}
 	if audit, _ := h.store.ListAudit(ctx, 1); len(audit) != 1 || audit[0].Action != "merge_request.create" {
 		t.Fatalf("auditoria: %+v", audit)
 	}

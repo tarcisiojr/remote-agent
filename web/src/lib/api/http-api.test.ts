@@ -297,6 +297,7 @@ it("chama as rotas de acesso e de login", async () => {
   await api.saveSchedule("trg-1", {} as never)
   await api.runSchedule("trg-1")
   await api.deleteSchedule("trg-1")
+  await api.getWork("sbx-1")
   await api.getLimits()
   await api.setLimits({} as never)
   await api.resetLimits()
@@ -318,6 +319,7 @@ it("chama as rotas de acesso e de login", async () => {
     "PUT /api/v1/schedules/trg-1",
     "POST /api/v1/schedules/trg-1/run",
     "DELETE /api/v1/schedules/trg-1",
+    "GET /api/v1/sandboxes/sbx-1/work",
     "GET /api/v1/limits",
     "PUT /api/v1/limits",
     "DELETE /api/v1/limits",

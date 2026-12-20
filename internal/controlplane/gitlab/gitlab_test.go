@@ -138,12 +138,12 @@ func TestParseWebhook(t *testing.T) {
 		action, source string
 		want           *CloseEvent
 	}{
-		{"merge", "1", &CloseEvent{Project: "g/p", MRIID: 4, Branch: "agent/issue-5", Merged: true, Author: "ana"}},
-		{"close", "2", &CloseEvent{Project: "g/p", MRIID: 4, Author: "ana"}}, // fork
+		{"merge", "1", &CloseEvent{Project: "g/p", MRIID: 4, URL: "https://gl/4", Branch: "agent/issue-5", Merged: true, Author: "ana"}},
+		{"close", "2", &CloseEvent{Project: "g/p", MRIID: 4, URL: "https://gl/4", Author: "ana"}}, // fork
 		{"open", "1", nil},
 	} {
 		ev, err := ParseWebhook(fmt.Appendf(nil, `{"object_kind":"merge_request","project":{"path_with_namespace":"g/p"},"user":{"username":"ana"},
-			"object_attributes":{"iid":4,"action":%q,"source_branch":"agent/issue-5","source_project_id":%s,"target_project_id":1}}`, c.action, c.source))
+			"object_attributes":{"iid":4,"url":"https://gl/4","action":%q,"source_branch":"agent/issue-5","source_project_id":%s,"target_project_id":1}}`, c.action, c.source))
 		got, _ := ev.(*CloseEvent)
 		if err != nil || (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
 			t.Errorf("%s: %+v %v", c.action, ev, err)

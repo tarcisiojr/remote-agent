@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { ServerOffIcon, TerminalSquareIcon } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -6,8 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AlertIcon } from "@/features/alerts/alert-icon"
+import { api } from "@/lib/api"
 import { ALERT_LABEL } from "@/lib/session-alert"
-import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
+import { formatRelative, sessionKey, STATUS_LABEL } from "@/lib/session-status"
 import type { SandboxView, SessionView } from "./model"
 import { sessionsByActivity } from "./model"
 import { StatusIcon } from "./status-icon"
@@ -23,6 +25,8 @@ interface OverviewProps {
 
 /** Todas as sessões em linhas compactas: as que esperam a pessoa vêm primeiro. */
 export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: OverviewProps) {
+  const tasks = useQuery({ queryKey: ["tasks"], queryFn: () => api.listTasks(), refetchInterval: 15_000 })
+  const titles = new Map(tasks.data?.map((t) => [sessionKey(t.sandboxId, t.session), t.title]))
   if (loading) {
     return <OverviewSkeleton />
   }
@@ -80,7 +84,7 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
       <ul className="flex flex-col divide-y divide-border border-y border-border">
         {sessions.map((s) => (
           <li key={s.key}>
-            <OverviewRow session={s} now={now} onOpen={onOpen} />
+            <OverviewRow session={s} title={titles.get(s.key)} now={now} onOpen={onOpen} />
           </li>
         ))}
       </ul>
@@ -105,7 +109,18 @@ function Summary({ sessions }: { sessions: SessionView[] }) {
   return <p className="px-4 py-2 text-xs text-muted-foreground">{parts.join(" · ")}</p>
 }
 
-function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date; onOpen: (s: SessionView) => void }) {
+function OverviewRow({
+  session,
+  title,
+  now,
+  onOpen,
+}: {
+  session: SessionView
+  /** Issue, alerta ou agendamento que abriu a sessão. */
+  title?: string
+  now: Date
+  onOpen: (s: SessionView) => void
+}) {
   return (
     <button
       type="button"
@@ -129,6 +144,7 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
           `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}`
         )}
       </span>
+      {title && <span className="col-start-2 col-end-4 truncate text-sm">{title}</span>}
       {session.alert?.text && (
         <span className="col-start-2 col-end-4 line-clamp-2 text-sm break-words">{session.alert.text}</span>
       )}

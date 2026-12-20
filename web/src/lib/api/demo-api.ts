@@ -658,6 +658,63 @@ let limits = { ...DEFAULT_LIMITS }
       const i = triggers.findIndex((t) => t.id === id)
       if (i >= 0) triggers.splice(i, 1)
     },
+    async getWork(sandboxId) {
+      const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
+      const entry = (id: number, minutes: number, action: string, detail = "") => ({
+        id,
+        at: ago(minutes),
+        actorId: "demo",
+        actor: "Dev Demonstração",
+        action,
+        target: sandboxId,
+        detail,
+      })
+      if (sandboxId !== "sbx-api") return { links: [], activity: [entry(1, 90, "sandbox.create")] }
+      const [task] = tasks
+      const link = { session: "", origin: false, state: "" as const }
+      return {
+        links: [
+          {
+            ...link,
+            kind: "issue",
+            source: "gitlab",
+            ref: `${task.project}#${task.issueIid}`,
+            title: task.title,
+            url: task.issueUrl,
+            session: task.session,
+            origin: true,
+            createdAt: task.createdAt,
+          },
+          {
+            ...link,
+            kind: "change",
+            source: "gitlab",
+            ref: "!42",
+            title: "Corrige o login com senha expirada",
+            url: "https://gitlab.com/empresa/api/-/merge_requests/42",
+            state: "open",
+            createdAt: ago(12),
+          },
+          {
+            ...link,
+            kind: "issue",
+            source: "Jira",
+            ref: "AUTH-45",
+            title: "Clientes não conseguem renovar a senha",
+            url: "https://jira.exemplo.com/browse/AUTH-45",
+            createdAt: ago(30),
+          },
+        ],
+        activity: [
+          entry(6, 3, "task.instruction", "bia: cubra também o caso da senha vazia"),
+          entry(5, 12, "merge_request.create", "https://gitlab.com/empresa/api/-/merge_requests/42"),
+          entry(4, 13, "git.push"),
+          entry(3, 38, "task.comment", "empresa/api#128"),
+          entry(2, 40, "task.start", "empresa/api#128 por bia"),
+          entry(1, 41, "sandbox.create", "blueprint=linux-claude"),
+        ],
+      }
+    },
     async listTasks() {
       return tasks
     },

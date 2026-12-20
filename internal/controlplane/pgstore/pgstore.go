@@ -262,8 +262,14 @@ func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
 }
 
 func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, at, actor_id, actor, action, target, detail
-		FROM audit_log ORDER BY id DESC LIMIT $1`, limit)
+	return s.audit(ctx, "", limit)
+}
+
+// audit lista a auditoria, a mais recente primeiro. where é sempre um texto
+// fixo, e args começa em $2.
+func (s *Store) audit(ctx context.Context, where string, limit int, args ...any) ([]cp.AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, "SELECT id, at, actor_id, actor, action, target, detail FROM audit_log "+where+
+		" ORDER BY id DESC LIMIT $1", append([]any{limit}, args...)...)
 	if err != nil {
 		return nil, err
 	}

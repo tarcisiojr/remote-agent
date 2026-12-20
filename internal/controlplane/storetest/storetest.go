@@ -199,6 +199,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
 	testSchedules(t, s, ana.ID)
+	testLinks(t, s, ana.ID)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
 	}
@@ -512,6 +513,47 @@ func testAudit(t *testing.T, s cp.Store) {
 	got, err := s.ListAudit(ctx, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
 		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+	_ = s.AppendAudit(ctx, cp.AuditEntry{Action: "outra", Target: "tsk-1"})
+	got, err = s.TargetAudit(ctx, []string{"sbx-1", "tsk-0"}, 2)
+	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[1].Action != "acao-1" {
+		t.Fatalf("TargetAudit: %+v %v", got, err)
+	}
+}
+
+func testLinks(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-vinculos", OwnerID: owner, Blueprint: "x", State: cp.StateRunning}); err != nil {
+		t.Fatal(err)
+	}
+	mr := cp.Link{Kind: cp.LinkChange, Source: "gitlab", Ref: "!3", Title: "Corrige", URL: "https://gl/3", State: cp.LinkOpen}
+	again := mr
+	again.Title, again.State = "Corrige o login", "" // sem estado novo, fica o atual
+	for _, l := range []cp.Link{mr, {Kind: cp.LinkDocument, URL: "https://docs/1"}, again} {
+		if err := s.PutLink(ctx, "sbx-vinculos", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ListLinks(ctx, "sbx-vinculos")
+	if err != nil || len(got) != 2 || got[0].Title != "Corrige o login" || got[0].State != cp.LinkOpen || got[0].Ref != "!3" || got[0].CreatedAt.IsZero() {
+		t.Fatalf("ListLinks: %+v %v", got, err)
+	}
+	_ = s.SetLinkState(ctx, "00000000-0000-0000-0000-000000000000", mr.URL, cp.LinkClosed) // de outra pessoa
+	if got, _ := s.ListLinks(ctx, "sbx-vinculos"); got[0].State != cp.LinkOpen {
+		t.Fatalf("outra pessoa mudou o estado: %+v", got)
+	}
+	if err := s.SetLinkState(ctx, owner, mr.URL, cp.LinkMerged); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ListLinks(ctx, "sbx-vinculos"); got[0].State != cp.LinkMerged || got[1].State != "" {
+		t.Fatalf("SetLinkState: %+v", got)
+	}
+	if err := s.DeleteSandbox(ctx, "sbx-vinculos"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ListLinks(ctx, "sbx-vinculos"); err != nil || len(got) != 0 {
+		t.Fatalf("somem com a sandbox: %+v %v", got, err)
 	}
 }
 

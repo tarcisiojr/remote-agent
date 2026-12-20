@@ -82,6 +82,16 @@ O dev revisa o trabalho por dois caminhos, que se complementam:
 1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. O dono do gatilho escolhe o que chega ao agente: só comentários com uma marca (`/agent`, `@agente`...), todo comentário da tarefa (o padrão, menos os que começam com `@alguém`) ou toda issue e todo comentário, com o agente decidindo se responde. Em todos os casos, só conta quem pode acionar o gatilho. Cada issue tem uma tarefa, uma sandbox e uma sessão só. Se a sessão terminou, ela é reaberta com o mesmo nome e a mesma conversa; se a sandbox foi apagada, outra é criada e o agente recomeça com a issue e o comentário. Os textos publicados pela plataforma levam uma marca invisível (`<!-- remote-agents -->`), para o agente não responder a si mesmo, e cada tarefa aceita um número limitado de comentários por hora (30 por padrão). Quando o MR é aceito, a tarefa fica concluída: a sandbox é suspensa após alguns minutos sem atividade e apagada depois de 7 dias sem uso; o administrador ajusta esses tempos. Se ele for fechado sem merge, o agente é avisado e responde na issue. Um comentário novo retoma a tarefa em qualquer dos casos.
 2. **Na plataforma:** timeline da sessão (o que o agente fez e por quê), diff ao vivo, preview da aplicação rodando na sandbox e terminal para intervir.
 
+### A que a sessão está ligada
+
+O nome da sessão, no cabeçalho, abre os vínculos e a atividade da sandbox.
+
+- **Vínculo** é genérico: tipo (issue, mudança, alerta, agendamento, documento ou link), ferramenta, referência, título, endereço e estado. A origem sai da tarefa que abriu a sandbox; MRs e PRs abertos pela plataforma entram sozinhos; o agente registra o resto (um cartão do Jira, um documento) com a ferramenta `add_link`.
+- **Estado** do MR ou PR muda quando o webhook do repositório avisa o merge ou o fechamento. Sem gatilho no repositório, ele continua como estava.
+- **Atividade** é a auditoria da sandbox e das tarefas dela.
+
+Uma integração nova só precisa chamar `Service.AddLink`; a interface mostra o nome da ferramenta como veio.
+
 ## D) Ciclo de vida da sessão
 
 ```mermaid

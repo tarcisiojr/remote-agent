@@ -224,6 +224,31 @@ export interface CreateTriggerRequest {
   mention?: string
 }
 
+/** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
+export interface WorkLink {
+  kind: "issue" | "change" | "alert" | "schedule" | "document" | "link"
+  /** gitlab, github, grafana... ou o nome de outra ferramenta. */
+  source: string
+  /** Como a ferramenta chama: #12, !3, PROJ-45. */
+  ref: string
+  title: string
+  url: string
+  /** Só em "change"; vazio quando não se sabe. */
+  state: "" | "open" | "merged" | "closed"
+  /** Sessão que nasceu do vínculo; vazio vale para a sandbox. */
+  session: string
+  /** O que abriu a sandbox. */
+  origin: boolean
+  createdAt: string
+}
+
+/** A que a sandbox está ligada e o que já aconteceu nela. */
+export interface Work {
+  links: WorkLink[]
+  /** Mais recentes primeiro. */
+  activity: AuditEntry[]
+}
+
 /** Tarefa que o agente executa de tempos em tempos. */
 export interface ScheduleInput {
   name: string
@@ -407,6 +432,7 @@ export interface PlatformApi {
   updateMemory(id: string, req: MemoryText): Promise<Memory>
   deleteMemory(id: string): Promise<void>
   listTasks(): Promise<Task[]>
+  getWork(sandboxId: string): Promise<Work>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>
   listThemes(): Promise<OrgTheme[]>

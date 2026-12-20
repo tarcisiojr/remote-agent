@@ -240,3 +240,9 @@ it("agenda, pausa, executa e remove uma tarefa", async () => {
   expect(await api.listSchedules()).toEqual([])
   await expect(api.runSchedule(id)).rejects.toThrow()
 })
+
+it("mostra a que a sandbox está ligada", async () => {
+  const api = createDemoApi()
+  expect((await api.getWork("sbx-api")).links.map((l) => l.ref)).toEqual(["empresa/api#128", "!42", "AUTH-45"])
+  expect((await api.getWork("sbx-web")).links).toEqual([])
+})

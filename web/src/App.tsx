@@ -14,7 +14,7 @@ import { useSessionViews } from "@/features/sessions/hooks"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
-import { StatusIcon } from "@/features/sessions/status-icon"
+import { SessionTitle } from "@/features/sessions/session-title"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import type { FocusHandle } from "@/features/terminal/focus-view"
 import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
@@ -24,7 +24,7 @@ import { SettingsPage } from "@/features/settings/settings-page"
 import { useProposals } from "@/features/settings/use-proposals"
 import { isDemo, MAX_UPLOAD_BYTES } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
-import { formatRelative, sessionKey, STATUS_LABEL } from "@/lib/session-status"
+import { sessionKey } from "@/lib/session-status"
 import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
 import { createDemoTransport, createWebSocketTransport } from "@/lib/terminal-transport"
 
@@ -144,7 +144,7 @@ export function App() {
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 pointer-coarse:h-14">
           <SidebarTrigger aria-label="Mostrar ou esconder a barra lateral" className="pointer-coarse:size-11" />
           {focused ? (
-            <SessionTitle session={selected} requested={selection} now={now} />
+            <SessionTitle key={selectedKey} session={selected} requested={selection} now={now} />
           ) : (
             <h1 className="truncate text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
           )}
@@ -227,19 +227,6 @@ function sandboxRepo(sandboxes: { id: string; repoUrl?: string }[], id: string):
 }
 
 /** Identificação da sessão em foco, no cabeçalho único. */
-function SessionTitle({ session, requested, now }: { session: SessionView | null; requested: Selection; now: Date }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      {session && <StatusIcon status={session.status} />}
-      <h1 className="truncate font-mono text-sm font-semibold">{session?.label ?? requested.name}</h1>
-      <span className="hidden truncate font-mono text-xs text-muted-foreground lg:inline">{requested.sandboxId}</span>
-      <span className="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline">
-        {session ? `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}` : "encerrada"}
-      </span>
-    </div>
-  )
-}
-
 function AttachButton({ onAttach }: { onAttach: () => void }) {
   return (
     <Tooltip>

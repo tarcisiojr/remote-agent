@@ -11,6 +11,7 @@ import (
 type CloseInput struct {
 	Project string
 	MRIID   int
+	URL     string
 	Branch  string
 	Merged  bool
 	Author  string // quem fechou
@@ -19,6 +20,14 @@ type CloseInput struct {
 // HandleClose encerra a tarefa cujo MR foi aceito. Se ele foi recusado, avisa o
 // agente. Devolve ErrNotFound quando o MR não é de uma tarefa do gatilho.
 func (a *Automation) HandleClose(ctx context.Context, t Trigger, in CloseInput) error {
+	// Vale para qualquer sandbox da pessoa, mesmo sem tarefa deste gatilho.
+	state := LinkClosed
+	if in.Merged {
+		state = LinkMerged
+	}
+	if err := a.store.SetLinkState(ctx, t.OwnerID, in.URL, state); err != nil {
+		return err
+	}
 	if in.Branch == "" {
 		return ErrNotFound
 	}

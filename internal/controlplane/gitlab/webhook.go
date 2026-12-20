@@ -46,6 +46,7 @@ type NoteEvent struct {
 type CloseEvent struct {
 	Project string
 	MRIID   int
+	URL     string
 	Branch  string // vazio quando a origem é outro projeto
 	Merged  bool
 	Author  string // quem fechou
@@ -150,7 +151,7 @@ func ParseWebhook(body []byte) (any, error) {
 		if a.Action != "merge" && a.Action != "close" {
 			return nil, nil
 		}
-		ev := &CloseEvent{Project: p.Project.Path, MRIID: a.IID, Merged: a.Action == "merge", Author: p.User.Username}
+		ev := &CloseEvent{Project: p.Project.Path, MRIID: a.IID, URL: a.URL, Merged: a.Action == "merge", Author: p.User.Username}
 		if a.SourceProjectID == a.TargetProjectID {
 			ev.Branch = a.SourceBranch
 		}
