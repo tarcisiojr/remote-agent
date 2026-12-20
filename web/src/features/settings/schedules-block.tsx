@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { api, type Schedule, type ScheduleInput } from "@/lib/api"
+import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -161,7 +162,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
       : {
           name: "",
           repoUrl: "",
-          blueprint: "",
+          blueprint: AUTO_BLUEPRINT,
           permissionMode: "bypassPermissions",
           instructions: "",
           cron: "",
@@ -171,15 +172,13 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   )
   const [recurrence, setRecurrence] = useState(() => fromCron(schedule?.cron ?? "0 9 * * 1-5"))
   const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
-  const blueprint = draft.blueprint || blueprints.data?.[0]?.id || ""
+  const { blueprint } = draft
   const repoError = validateRepoUrl(draft.repoUrl.trim())
   const { frequency } = recurrence
   const cron = toCron(recurrence)
-  const valid =
-    !!draft.name.trim() && !!draft.instructions.trim() && !!blueprint && !repoError && !!cron && !!recurrence.time
+  const valid = !!draft.name.trim() && !!draft.instructions.trim() && !repoError && !!cron && !!recurrence.time
   const save = useMutation({
-    mutationFn: () =>
-      api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl: draft.repoUrl.trim(), blueprint, cron }),
+    mutationFn: () => api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl: draft.repoUrl.trim(), cron }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: KEY })
       toast.success(schedule ? "Tarefa alterada" : "Tarefa agendada")
@@ -286,7 +285,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
           <Choice
             id="schedule-blueprint"
             label="Blueprint"
-            items={(blueprints.data ?? []).map((b) => ({ value: b.id, label: b.name }))}
+            items={blueprintItems(blueprints.data)}
             value={blueprint}
             onChange={(v) => set({ blueprint: v })}
           />

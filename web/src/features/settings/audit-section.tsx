@@ -57,21 +57,24 @@ export function AuditSection() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Quando</TableHead>
-                    <TableHead>Quem</TableHead>
+                    <TableHead className="hidden sm:table-cell">Quando</TableHead>
+                    <TableHead className="hidden sm:table-cell">Quem</TableHead>
                     <TableHead>Ação</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {shown.map((e) => (
                     <TableRow key={e.id}>
-                      <TableCell className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                      <TableCell className="hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
                         {WHEN.format(new Date(e.at))}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{e.actor}</TableCell>
+                      <TableCell className="hidden whitespace-nowrap sm:table-cell">{e.actor}</TableCell>
                       <TableCell className="w-full max-w-0 truncate" title={e.detail}>
                         {auditLabel(e.action)} <span className="font-mono text-xs">{e.target}</span>
                         {e.detail && <span className="font-mono text-xs text-muted-foreground"> {e.detail}</span>}
+                        <p className="truncate pt-1 text-xs text-muted-foreground tabular-nums sm:hidden">
+                          {e.actor}, {WHEN.format(new Date(e.at))}
+                        </p>
                       </TableCell>
                     </TableRow>
                   ))}

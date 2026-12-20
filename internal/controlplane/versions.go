@@ -72,8 +72,8 @@ func applyVersion(b Blueprint, v BlueprintVersion) (Blueprint, error) {
 }
 
 // findBlueprint é como blueprint, mas com ErrNotFound: o id é o próprio recurso.
-func (s *Service) findBlueprint(ctx context.Context, id string) (Blueprint, error) {
-	b, err := s.blueprint(ctx, id)
+func (s *Service) findBlueprint(ctx context.Context, user User, id string) (Blueprint, error) {
+	b, err := s.userBlueprint(ctx, user, id)
 	if errors.Is(err, ErrInvalidInput) {
 		err = ErrNotFound
 	}
@@ -83,7 +83,7 @@ func (s *Service) findBlueprint(ctx context.Context, id string) (Blueprint, erro
 // BlueprintDetail devolve o blueprint com os arquivos da última versão salva,
 // mesmo que ela tenha falhado: é ela que se corrige.
 func (s *Service) BlueprintDetail(ctx context.Context, user User, id string) (BlueprintDetail, error) {
-	b, err := s.findBlueprint(ctx, id)
+	b, err := s.findBlueprint(ctx, user, id)
 	if err != nil {
 		return BlueprintDetail{}, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) imagePolicy(ctx context.Context, user User) (func(string) bool
 // UpdateBlueprint salva uma versão nova e, se houver Dockerfile, constrói a
 // imagem em segundo plano. Até ela ficar pronta, vale a versão anterior.
 func (s *Service) UpdateBlueprint(ctx context.Context, user User, id string, req UpdateBlueprintRequest) (BlueprintVersion, []string, error) {
-	b, err := s.findBlueprint(ctx, id)
+	b, err := s.findBlueprint(ctx, user, id)
 	if err != nil {
 		return BlueprintVersion{}, nil, err
 	}
@@ -352,7 +352,7 @@ func cleanLog(data []byte) string {
 
 // RestoreBlueprint descarta as edições e volta ao blueprint original.
 func (s *Service) RestoreBlueprint(ctx context.Context, user User, id string) error {
-	b, err := s.findBlueprint(ctx, id)
+	b, err := s.findBlueprint(ctx, user, id)
 	if err != nil {
 		return err
 	}
@@ -384,7 +384,7 @@ func (s *Service) dropVersions(ctx context.Context, id string) error {
 
 // DuplicateBlueprint cria uma cópia que a pessoa pode editar.
 func (s *Service) DuplicateBlueprint(ctx context.Context, user User, id string) (Blueprint, error) {
-	b, err := s.findBlueprint(ctx, id)
+	b, err := s.findBlueprint(ctx, user, id)
 	if err != nil {
 		return Blueprint{}, err
 	}
@@ -397,6 +397,8 @@ func (s *Service) DuplicateBlueprint(ctx context.Context, user User, id string) 
 	name := []rune(b.Name)
 	b.Name = strings.TrimSpace(string(name[:min(len(name), maxBlueprintName-utf8.RuneCountInString(mark))])) + mark
 	b.ID, b.Version, b.Source, b.CreatedBy, b.CreatedAt = "bp-"+suffix, 0, BlueprintSnapshot, user.ID, s.now().UTC()
+	// Duplicar é como a pessoa compartilha o que o agente preparou só para ela.
+	b.Private, b.Repo = false, ""
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {

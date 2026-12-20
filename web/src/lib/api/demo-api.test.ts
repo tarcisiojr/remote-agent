@@ -45,7 +45,7 @@ describe("ciclo de vida na demonstração", () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     await expect(api.me()).resolves.toMatchObject({ role: "admin" })
     await expect(api.logout()).resolves.toEqual({ logoutUrl: "" })
-    expect((await api.listBlueprints()).length).toBe(1)
+    expect((await api.listBlueprints()).length).toBe(2)
     await expect(api.createSandbox({ blueprint: "nao-existe" })).rejects.toMatchObject({ status: 400 })
 
     const created = await api.createSandbox({ blueprint: "linux-claude", repoUrl: "https://gitlab.com/a/b" })

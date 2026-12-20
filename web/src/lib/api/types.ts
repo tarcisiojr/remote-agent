@@ -45,6 +45,9 @@ export interface Blueprint {
   sessionInit: string
   memoryMb: number
   source: "builtin" | "snapshot"
+  /** Criado por um agente: só o dono vê, e vale só para `repo`. */
+  private?: boolean
+  repo?: string
   /** Versão editada em vigor; ausente se nunca foi editado. */
   version?: number
 }

@@ -192,7 +192,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if err := validateRepo(CreateSandboxRequest{RepoURL: req.RepoURL}); err != nil {
 		return Trigger{}, "", err
 	}
-	if _, err := a.svc.blueprint(ctx, req.Blueprint); err != nil {
+	if err := a.svc.checkBlueprint(ctx, user, req.Blueprint); err != nil {
 		return Trigger{}, "", err
 	}
 	users, err := cleanUsers(req.AllowedUsers)
@@ -454,13 +454,15 @@ func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err 
 }
 
 func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) error {
-	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Title: taskTitle(task.Title), auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL})
-	if err != nil {
-		return a.fail(ctx, task, "", fmt.Errorf("criando a sandbox: %w", err))
+	sb, err := a.openSandbox(ctx, owner, t, task, t.Blueprint)
+	if err != nil && t.Blueprint == AutoBlueprint && sb.ID != "" {
+		// Um blueprint preparado por agente que não sobe não pode parar o repositório.
+		if def, defErr := a.svc.defaultBlueprint(ctx); defErr == nil && def.ID != sb.Blueprint {
+			a.log.Warn("o blueprint automático não subiu; usando o padrão", "tarefa", task.ID, "blueprint", sb.Blueprint, "erro", err)
+			sb, err = a.openSandbox(ctx, owner, t, task, def.ID)
+		}
 	}
-	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", TaskStarting, "")
-	if err := a.waitReady(ctx, sb.ID); err != nil {
-		a.discard(ctx, owner, sb.ID)
+	if err != nil {
 		return a.fail(ctx, task, sb.ID, err)
 	}
 	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), prompt)
@@ -469,6 +471,21 @@ func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, 
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
 	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, "")
+}
+
+// openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é
+// apagada, e o erro vem com a sandbox que falhou.
+func (a *Automation) openSandbox(ctx context.Context, owner User, t Trigger, task Task, blueprint string) (Sandbox, error) {
+	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Title: taskTitle(task.Title), auto: true, Blueprint: blueprint, RepoURL: t.RepoURL})
+	if err != nil {
+		return Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
+	}
+	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", TaskStarting, "")
+	if err := a.waitReady(ctx, sb.ID); err != nil {
+		a.discard(ctx, owner, sb.ID)
+		return sb, err
+	}
+	return sb, nil
 }
 
 // discard apaga a sandbox em que o agente nem começou: ela não tem trabalho a

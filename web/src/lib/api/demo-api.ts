@@ -175,7 +175,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   let gitlabUser = ""
   let github = { configured: false, baseUrl: "https://github.com", username: "" }
-  const blueprints = [...DEMO_BLUEPRINTS]
+  const blueprints: Blueprint[] = [
+    ...DEMO_BLUEPRINTS,
+    {
+      id: "snap-demoapi",
+      name: "API pronta",
+      description: "Dependências instaladas e banco de testes configurado.",
+      sessionInit: "claude",
+      memoryMb: 4096,
+      source: "snapshot",
+      private: true,
+      repo: "gitlab.com/empresa/api",
+    },
+  ]
   const versions = new Map<string, BlueprintVersion[]>()
   const findBlueprint = (id: string) => {
     const b = blueprints.find((x) => x.id === id)
@@ -479,7 +491,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       })
     },
     async createSandbox(req) {
-      if (!blueprints.some((b) => b.id === req.blueprint)) {
+      if (req.blueprint !== "auto" && !blueprints.some((b) => b.id === req.blueprint)) {
         throw new ApiError(400, "invalid_request", "Blueprint inexistente.")
       }
       counter += 1

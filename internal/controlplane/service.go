@@ -223,11 +223,11 @@ func newSandboxID() (string, error) {
 
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
 func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandboxRequest) (Sandbox, error) {
-	bp, err := s.blueprint(ctx, req.Blueprint)
-	if err != nil {
+	if err := validateRepo(req); err != nil {
 		return Sandbox{}, err
 	}
-	if err := validateRepo(req); err != nil {
+	bp, err := s.chooseBlueprint(ctx, user, req.Blueprint, req.RepoURL)
+	if err != nil {
 		return Sandbox{}, err
 	}
 	title, err := cleanTitle(req.Title)

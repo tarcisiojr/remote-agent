@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
+import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 
 /** Valida a URL do repositório (opcional); devolve a mensagem de erro ou null. */
 export function validateRepoUrl(url: string): string | null {
@@ -30,12 +31,12 @@ export function validateRepoUrl(url: string): string | null {
 }
 
 /**
- * Cria uma sandbox a partir de um blueprint. Inline num popover: escolher o
- * blueprint é obrigatório; repositório e branch são opcionais.
+ * Cria uma sandbox a partir de um blueprint. Inline num popover: tudo é
+ * opcional, e o blueprint começa na escolha automática.
  */
 export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => void }) {
   const [open, setOpen] = useState(false)
-  const [blueprint, setBlueprint] = useState<string | null>(null)
+  const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
   const [title, setTitle] = useState("")
   const [repoUrl, setRepoUrl] = useState("")
   const [repoTouched, setRepoTouched] = useState(false)
@@ -45,13 +46,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
-  const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
 
   const create = useMutation({
     mutationFn: () =>
       api.createSandbox({
         title: title.trim() || undefined,
-        blueprint: chosen ?? "",
+        blueprint,
         repoUrl: repoUrl.trim() || undefined,
         branch: branch.trim() || undefined,
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
@@ -70,8 +70,8 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
     onError: (err) => toast.error("Não foi possível criar a sandbox", { description: err.message }),
   })
 
-  const items = (blueprints.data ?? []).map((b) => ({ value: b.id, label: b.name }))
-  const description = blueprints.data?.find((b) => b.id === chosen)?.description
+  const items = blueprintItems(blueprints.data)
+  const description = describeBlueprint(blueprint, blueprints.data)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -87,7 +87,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (chosen && !repoError) {
+            if (!repoError) {
               create.mutate()
             }
           }}
@@ -108,7 +108,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
             </Field>
             <Field>
               <FieldLabel htmlFor="new-sandbox-blueprint">Blueprint</FieldLabel>
-              <Select items={items} value={chosen} onValueChange={(v) => setBlueprint(v as string | null)}>
+              <Select items={items} value={blueprint} onValueChange={(v) => setBlueprint(v ?? AUTO_BLUEPRINT)}>
                 <SelectTrigger id="new-sandbox-blueprint" className="w-full">
                   <SelectValue placeholder={blueprints.isPending ? "Carregando…" : "Escolha um blueprint"} />
                 </SelectTrigger>
@@ -172,12 +172,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 </FieldContent>
               </Field>
             )}
-            <Button
-              type="submit"
-              size="sm"
-              className="pointer-coarse:h-11"
-              disabled={!chosen || !!repoError || create.isPending}
-            >
+            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!!repoError || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox
             </Button>

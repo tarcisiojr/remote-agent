@@ -20,6 +20,7 @@ const ACTIONS: Record<string, string> = {
   "session.kill": "encerrou sessão em",
   "attachment.upload": "enviou anexo para",
   "blueprint.create": "salvou o blueprint",
+  "blueprint.choose": "recebeu do agente a escolha do blueprint",
   "blueprint.propose": "recebeu do agente uma proposta de blueprint em",
   "blueprint.reject": "recusou a proposta de blueprint de",
   "blueprint.update": "editou o blueprint",

@@ -3,7 +3,7 @@ package api
 // O que cada lista da API filtra e ordena. Ver docs/development/api-rest.md.
 var (
 	blueprintList = listSpec{
-		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "createdAt": timeField},
+		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "private": boolField, "repo": textField, "createdAt": timeField},
 		sort:    []string{"name", "createdAt"},
 	}
 	proposalList = listSpec{

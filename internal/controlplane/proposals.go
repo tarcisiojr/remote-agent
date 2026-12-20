@@ -114,7 +114,7 @@ func (s *Service) ProposeBlueprintChange(ctx context.Context, sandboxID, id stri
 	if err != nil {
 		return BlueprintProposal{}, nil, err
 	}
-	b, err := s.findBlueprint(ctx, id)
+	b, err := s.findBlueprint(ctx, owner, id)
 	if err != nil {
 		return BlueprintProposal{}, nil, err
 	}
@@ -130,6 +130,15 @@ func (s *Service) ProposeBlueprintChange(ctx context.Context, sandboxID, id stri
 		Devcontainer: req.Devcontainer, Dockerfile: req.Dockerfile,
 	})
 	return p, warnings, err
+}
+
+// AgentBlueprints lista o que o dono da sandbox pode usar.
+func (s *Service) AgentBlueprints(ctx context.Context, sandboxID string) ([]Blueprint, error) {
+	_, owner, err := s.AgentSandbox(ctx, sandboxID)
+	if err != nil {
+		return nil, err
+	}
+	return s.UserBlueprints(ctx, owner)
 }
 
 // AgentBlueprint devolve ao agente os arquivos de um blueprint.
@@ -221,7 +230,7 @@ func (s *Service) applyProposal(ctx context.Context, user User, p BlueprintPropo
 	if err != nil {
 		return Blueprint{}, err
 	}
-	return s.findBlueprint(ctx, p.BlueprintID)
+	return s.findBlueprint(ctx, user, p.BlueprintID)
 }
 
 // RejectProposal descarta a proposta.

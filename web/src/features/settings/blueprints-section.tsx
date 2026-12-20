@@ -29,13 +29,15 @@ export function BlueprintsSection() {
   })
   const all = list.data ?? []
   const catalog = all.filter((b) => b.source !== "snapshot")
-  const saved = all.filter((b) => b.source === "snapshot")
+  const saved = all.filter((b) => b.source === "snapshot" && !b.private)
+  const byAgents = all.filter((b) => b.private)
 
   if (editing) {
     return <BlueprintEditor key={editing} id={editing} onClose={() => setEditing(null)} onOpen={setEditing} />
   }
   return (
-    <SettingsSection id="blueprints"
+    <SettingsSection
+      id="blueprints"
       title="Blueprints"
       description="Ponto de partida das sandboxes: o que já vem instalado e qual agente as sessões abrem."
     >
@@ -44,11 +46,34 @@ export function BlueprintsSection() {
       {list.isError && <LoadError what="os blueprints" error={list.error} onRetry={() => void list.refetch()} />}
       {list.isSuccess && (
         <>
+          <SettingsGroupBlock title="Preparados pelos agentes">
+            <p className="max-w-[65ch] text-sm text-muted-foreground">
+              {byAgents.length === 0
+                ? "Nenhum ainda. Ao terminar uma tarefa, o agente pode guardar o ambiente pronto para as próximas sandboxes do mesmo repositório."
+                : "Só você os vê. Com o blueprint em Automático, as sandboxes do repositório partem do que o agente escolheu. Para compartilhar um com a equipe, abra e duplique."}
+            </p>
+            {byAgents.length > 0 && (
+              <BlueprintList
+                items={byAgents}
+                onOpen={setEditing}
+                action={(b) => (
+                  <ConfirmDeleteButton
+                    label={`Apagar blueprint ${b.name}`}
+                    title={`Apagar ${b.name}?`}
+                    description="As próximas sandboxes automáticas do repositório voltam ao padrão do catálogo. As sandboxes em uso precisam ser apagadas antes."
+                    confirmLabel="Apagar"
+                    disabled={remove.isPending}
+                    onConfirm={() => remove.mutate(b.id)}
+                  />
+                )}
+              />
+            )}
+          </SettingsGroupBlock>
           <SettingsGroupBlock title="Salvos pela equipe">
             {saved.length === 0 ? (
               <p className="max-w-[65ch] text-sm text-muted-foreground">
-                Nenhum ainda. Peça ao agente, em qualquer sessão: “prepare este projeto e proponha um blueprint”. Se a sandbox já está
-                pronta, use “Salvar como blueprint” no menu dela.
+                Nenhum ainda. Peça ao agente, em qualquer sessão: “prepare este projeto e proponha um blueprint”. Se a
+                sandbox já está pronta, use “Salvar como blueprint” no menu dela.
               </p>
             ) : (
               <BlueprintList
@@ -91,6 +116,7 @@ function BlueprintList({
         <li key={b.id} className="flex min-h-11 items-center gap-3 py-2">
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm">{b.name}</span>
+            {b.repo && <span className="truncate font-mono text-xs text-muted-foreground">{b.repo}</span>}
             {b.description && <span className="text-xs text-muted-foreground">{b.description}</span>}
           </div>
           {b.sessionInit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{b.sessionInit}</span>}

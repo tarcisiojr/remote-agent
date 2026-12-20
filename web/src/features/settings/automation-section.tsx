@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 import { usePages } from "@/lib/use-pages"
 import { api, type Task, type Trigger, type TriggerListen } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
@@ -161,7 +162,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const [repoTouched, setRepoTouched] = useState(false)
   const [label, setLabel] = useState("agent")
   const [mode, setMode] = useState<string | null>("bypassPermissions")
-  const [blueprint, setBlueprint] = useState<string | null>(null)
+  const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
   const [users, setUsers] = useState("")
   const [instructions, setInstructions] = useState("")
   const [listen, setListen] = useState<TriggerListen>("task")
@@ -170,10 +171,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
-  const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
   const tool = source === "repo" ? null : source
-  const valid =
-    !repoError && !!chosen && (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
+  const valid = !repoError && (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
 
   const create = useMutation({
     mutationFn: () =>
@@ -182,7 +181,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           ? { source: tool, name: name.trim() }
           : { label: label.trim(), allowedUsers: parseUsernames(users), listen, mention: mention.trim() }),
         repoUrl: repoUrl.trim(),
-        blueprint: chosen ?? "",
+        blueprint,
         permissionMode: mode ?? undefined,
         instructions,
       }),
@@ -196,10 +195,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
       }),
   })
 
-  const bpItems = (blueprints.data ?? []).map((b) => ({
-    value: b.id,
-    label: b.name,
-  }))
+  const bpItems = blueprintItems(blueprints.data)
+  const bpDescription = describeBlueprint(blueprint, blueprints.data)
   return (
     <form
       className="max-w-xl"
@@ -273,7 +270,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           )}
           <Field>
             <FieldLabel htmlFor="trigger-blueprint">Blueprint</FieldLabel>
-            <Select items={bpItems} value={chosen} onValueChange={(v) => setBlueprint(v as string | null)}>
+            <Select items={bpItems} value={blueprint} onValueChange={(v) => setBlueprint(v ?? AUTO_BLUEPRINT)}>
               <SelectTrigger id="trigger-blueprint" className="w-full">
                 <SelectValue placeholder="Escolha" />
               </SelectTrigger>
@@ -287,6 +284,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {bpDescription && <FieldDescription>{bpDescription}</FieldDescription>}
           </Field>
           <Field className={tool ? undefined : "sm:col-span-2"}>
             <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>

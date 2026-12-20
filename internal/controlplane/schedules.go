@@ -96,7 +96,7 @@ func (a *Automation) fill(ctx context.Context, t *Trigger, req ScheduleRequest) 
 	if err := validateRepo(CreateSandboxRequest{RepoURL: req.RepoURL}); err != nil {
 		return err
 	}
-	if _, err := a.svc.blueprint(ctx, req.Blueprint); err != nil {
+	if err := a.svc.checkBlueprint(ctx, User{ID: t.OwnerID}, req.Blueprint); err != nil {
 		return err
 	}
 	expr := strings.Join(strings.Fields(req.Cron), " ")

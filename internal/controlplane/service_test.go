@@ -46,6 +46,9 @@ func (f *fakeProvider) Create(_ context.Context, s provider.Spec) (string, error
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if s.TemplateVolume != "" && f.fail["template"] != nil {
+		return "", f.fail["template"]
+	}
 	f.specs = append(f.specs, s)
 	f.nextRef++
 	ref := "ref-" + s.SandboxID

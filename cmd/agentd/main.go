@@ -102,6 +102,7 @@ func run(log *slog.Logger) error {
 	boot := agentd.Bootstrap{
 		Workdir:         workdir,
 		Context:         os.Getenv("AGENTD_CONTEXT"),
+		SandboxID:       os.Getenv("AGENTD_SANDBOX_ID"),
 		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
 		Branch:          os.Getenv("AGENTD_REPO_BRANCH"),
 		GitName:         os.Getenv("AGENTD_GIT_NAME"),

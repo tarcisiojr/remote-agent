@@ -92,7 +92,7 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/sandboxes` | `id`, `title`, `ownerId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
 | `/tasks` | `state`, `sandboxId`, `triggerId`, `project`, `title`, `createdAt` | `createdAt` |
 | `/audit` | `actorId`, `actor`, `action`, `target`, `at` | `at` |
-| `/blueprints` | `id`, `name`, `source`, `docker`, `createdAt` | `name`, `createdAt` |
+| `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `repo`, `createdAt` | `name`, `createdAt` |
 | `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
 | `/triggers` | `provider`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
 | `/schedules` | `name`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |

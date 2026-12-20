@@ -19,25 +19,26 @@ type webSession struct {
 
 // Store guarda tudo em mapas protegidos por mutex.
 type Store struct {
-	mu         sync.Mutex
-	users      map[string]cp.User
-	sessions   map[string]webSession
-	sandboxes  map[string]cp.Sandbox
-	blueprints map[string]cp.Blueprint
-	proposals  map[string]cp.BlueprintProposal // por sandbox
-	versions   []cp.BlueprintVersion           // na ordem de criação
-	audit      []cp.AuditEntry
-	triggers   map[string]cp.Trigger
-	tasks      map[string]cp.Task
-	themes     []cp.Theme
-	memories   map[string]cp.Memory
-	memoryOn   map[string]bool   // por usuário
-	passwords  map[string]string // hash da senha, por conta própria
-	logins     []cp.LoginProvider
-	localLogin bool
-	limits     *cp.Limits
-	links      map[string][]cp.Link // por sandbox
-	nextUser   int
+	repoBlueprints map[string]string
+	mu             sync.Mutex
+	users          map[string]cp.User
+	sessions       map[string]webSession
+	sandboxes      map[string]cp.Sandbox
+	blueprints     map[string]cp.Blueprint
+	proposals      map[string]cp.BlueprintProposal // por sandbox
+	versions       []cp.BlueprintVersion           // na ordem de criação
+	audit          []cp.AuditEntry
+	triggers       map[string]cp.Trigger
+	tasks          map[string]cp.Task
+	themes         []cp.Theme
+	memories       map[string]cp.Memory
+	memoryOn       map[string]bool   // por usuário
+	passwords      map[string]string // hash da senha, por conta própria
+	logins         []cp.LoginProvider
+	localLogin     bool
+	limits         *cp.Limits
+	links          map[string][]cp.Link // por sandbox
+	nextUser       int
 }
 
 // New cria um Store vazio.
@@ -219,6 +220,28 @@ func (s *Store) ListBlueprints(_ context.Context) ([]cp.Blueprint, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+// RepoBlueprint é o blueprint do modo automático no repositório da pessoa.
+func (s *Store) RepoBlueprint(_ context.Context, ownerID, repo string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.repoBlueprints[ownerID+"|"+repo]
+	if !ok {
+		return "", cp.ErrNotFound
+	}
+	return id, nil
+}
+
+// SetRepoBlueprint troca o blueprint do modo automático no repositório.
+func (s *Store) SetRepoBlueprint(_ context.Context, ownerID, repo, blueprintID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.repoBlueprints == nil {
+		s.repoBlueprints = map[string]string{}
+	}
+	s.repoBlueprints[ownerID+"|"+repo] = blueprintID
+	return nil
 }
 
 func (s *Store) DeleteBlueprint(_ context.Context, id string) error {

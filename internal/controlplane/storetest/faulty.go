@@ -173,6 +173,14 @@ func (f *Faulty) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 	return run(f, "CreateBlueprint", func() error { return f.Store.CreateBlueprint(ctx, b) })
 }
 
+func (f *Faulty) RepoBlueprint(ctx context.Context, owner, repo string) (string, error) {
+	return query(f, "RepoBlueprint", func() (string, error) { return f.Store.RepoBlueprint(ctx, owner, repo) })
+}
+
+func (f *Faulty) SetRepoBlueprint(ctx context.Context, owner, repo, id string) error {
+	return run(f, "SetRepoBlueprint", func() error { return f.Store.SetRepoBlueprint(ctx, owner, repo, id) })
+}
+
 func (f *Faulty) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	return query(f, "ListBlueprints", func() ([]cp.Blueprint, error) { return f.Store.ListBlueprints(ctx) })
 }

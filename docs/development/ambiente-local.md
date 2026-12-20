@@ -104,6 +104,12 @@ O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o cont
 - **Login e histórico do Claude Code:** volume `ra-home-<usuário>`, compartilhado por todas as suas sandboxes. O login é feito uma vez.
 - **Workspace:** volume `ra-ws-<sandbox>`, mantido ao suspender e removido ao apagar a sandbox.
 - **Blueprints salvos:** volume `ra-tpl-<blueprint>`.
+- **Blueprint automático:** com **Automático**, a sandbox nasce do blueprint que o
+  agente definiu para o repositório (`create_blueprint` ou `use_blueprint`) ou, sem
+  um, do primeiro do catálogo. O que o agente cria sozinho só aparece para o dono
+  da sandbox e só vale naquele repositório, porque ele pode ter lido conteúdo de
+  terceiros; para a equipe, continua a proposta com aprovação. O workspace copiado
+  é atualizado com `git fetch` e volta ao branch padrão quando a sandbox nasce.
 - **Segredos:** o OpenBao local guarda os dados no volume `baodata` e destranca sozinho com a `OPENBAO_SEAL_KEY` do `deploy/compose/.env`. Se você perder o `.env`, os segredos não podem ser recuperados: apague o volume e salve-os de novo nas Configurações.
 
 Sandboxes usam a imagem que existia quando foram criadas. Depois de mudar o `agentd` ou a imagem, rode `make up` e crie uma sandbox nova.

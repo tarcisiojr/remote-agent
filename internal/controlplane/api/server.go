@@ -329,7 +329,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
-	list, err := s.svc.Blueprints(r.Context())
+	list, err := s.svc.UserBlueprints(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return

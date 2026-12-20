@@ -17,6 +17,8 @@ type SaveBlueprintRequest struct {
 	Context string `json:"-"`
 	// Setup substitui o script de preparação; vazio mantém o de origem.
 	Setup string `json:"-"`
+	// privateRepo marca o que o agente criou sozinho: só do dono e deste repositório.
+	privateRepo string
 }
 
 const (
@@ -58,6 +60,7 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 		bp.Setup = req.Setup
 	}
 	bp.Source, bp.CreatedBy = BlueprintSnapshot, user.ID
+	bp.Private, bp.Repo = req.privateRepo != "", req.privateRepo
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {
 		bp.Image = s.cfg.SandboxImage

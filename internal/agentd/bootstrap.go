@@ -42,10 +42,12 @@ type Bootstrap struct {
 	Workdir     string
 	Context     string // instruções da empresa e do blueprint
 	ContextPath string
-	RepoURL     string
-	Branch      string
-	GitName     string
-	GitEmail    string
+	// SandboxID distingue o workspace próprio do que veio copiado de outra.
+	SandboxID string
+	RepoURL   string
+	Branch    string
+	GitName   string
+	GitEmail  string
 	// GitHost é o servidor cujo git passa pela plataforma, que tem a credencial.
 	// Vazio, o git vai direto. RelayCAFile é a CA do Relay, se não for pública.
 	GitHost     string
@@ -239,8 +241,11 @@ func (b Bootstrap) configureGit(ctx context.Context) error {
 }
 
 func (b Bootstrap) clone(ctx context.Context) error {
-	if b.RepoURL == "" || isRepo(b.Workdir) {
+	if b.RepoURL == "" {
 		return nil
+	}
+	if isRepo(b.Workdir) {
+		return b.refreshCopy(ctx)
 	}
 	// Discos formatados em ext4 nascem com esta pasta. Só sai se estiver vazia.
 	_ = os.Remove(filepath.Join(b.Workdir, "lost+found"))
@@ -254,6 +259,57 @@ func (b Bootstrap) clone(ctx context.Context) error {
 	args = append(args, b.RepoURL, ".")
 	if _, err := b.Git(ctx, b.Workdir, nil, args...); err != nil {
 		return fmt.Errorf("clonando %s: %w", b.RepoURL, err)
+	}
+	return b.markWorkspace()
+}
+
+// workspaceMark fica em .git e diz de qual sandbox é o workspace.
+func (b Bootstrap) workspaceMark() string {
+	return filepath.Join(b.Workdir, ".git", "remote-agents-sandbox")
+}
+
+func (b Bootstrap) markWorkspace() error {
+	if b.SandboxID == "" {
+		return nil
+	}
+	return os.WriteFile(b.workspaceMark(), []byte(b.SandboxID), 0o600)
+}
+
+// refreshCopy traz o código atual quando o workspace veio de um blueprint: a
+// cópia está no commit e no branch em que a outra sandbox parou. Só age no
+// primeiro início e nunca descarta mudanças que tenham vindo junto.
+func (b Bootstrap) refreshCopy(ctx context.Context) error {
+	owner, err := os.ReadFile(b.workspaceMark())
+	if b.SandboxID == "" || string(owner) == b.SandboxID {
+		return nil
+	}
+	if err != nil { // workspace anterior a esta marca: pode ser o próprio
+		return b.markWorkspace()
+	}
+	origin, err := b.Git(ctx, b.Workdir, nil, "config", "--get", "remote.origin.url")
+	if err != nil || origin != b.RepoURL {
+		return b.markWorkspace()
+	}
+	if _, err := b.Git(ctx, b.Workdir, nil, "fetch", "--prune", "origin"); err != nil {
+		return fmt.Errorf("atualizando o workspace do blueprint: %w", err)
+	}
+	// Daqui em diante, repetir no próximo início atrapalharia o trabalho.
+	if err := b.markWorkspace(); err != nil {
+		return err
+	}
+	if changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no"); err != nil || changed != "" {
+		return errors.Join(err, errors.New("o workspace do blueprint tem mudanças não commitadas: o branch dele foi mantido"))
+	}
+	branch := b.Branch
+	if branch == "" {
+		head, err := b.Git(ctx, b.Workdir, nil, "rev-parse", "--abbrev-ref", "origin/HEAD")
+		if err != nil {
+			return fmt.Errorf("descobrindo o branch padrão: %w", err)
+		}
+		branch = strings.TrimPrefix(head, "origin/")
+	}
+	if _, err := b.Git(ctx, b.Workdir, nil, "checkout", "-B", branch, "origin/"+branch); err != nil {
+		return fmt.Errorf("trocando o workspace do blueprint para %s: %w", branch, err)
 	}
 	return nil
 }

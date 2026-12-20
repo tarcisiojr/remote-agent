@@ -175,3 +175,37 @@ func TestFerramentasNaoVazamErrosInternos(t *testing.T) {
 		t.Errorf("listar propostas: %d", status)
 	}
 }
+
+func TestAgenteCriaEEscolheBlueprintDoRepositorio(t *testing.T) {
+	h := newHarness(t)
+	c := h.login(t, ana)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"auto","repoUrl":"https://gitlab.com/g/api"}`, csrf)
+	var sb cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait()
+	tools := connectTools(t, h.ts.URL, sb.ID)
+
+	out, failed := callTool(t, tools, "create_blueprint", map[string]any{"name": "API pronta"})
+	if failed || !strings.Contains(out, "snap-") {
+		t.Fatalf("criar: %s", out)
+	}
+	if out, _ := callTool(t, tools, "list_blueprints", nil); !strings.Contains(out, "API pronta") {
+		t.Fatalf("o agente vê o que criou: %s", out)
+	}
+	mine := want(t, c, "GET", h.ts.URL+"/api/v1/blueprints?private=true", "", 200)
+	if !strings.Contains(mine, `"repo":"gitlab.com/g/api"`) {
+		t.Fatalf("a pessoa vê: %s", mine)
+	}
+	if theirs := want(t, h.login(t, bia), "GET", h.ts.URL+"/api/v1/blueprints", "", 200); strings.Contains(theirs, "API pronta") {
+		t.Fatalf("outra pessoa não vê: %s", theirs)
+	}
+	if out, failed := callTool(t, tools, "use_blueprint", map[string]any{"id": "linux-claude"}); failed {
+		t.Fatalf("escolher: %s", out)
+	}
+	if _, failed := callTool(t, tools, "use_blueprint", map[string]any{"id": "nada"}); !failed {
+		t.Fatal("blueprint inexistente")
+	}
+	if _, failed := callTool(t, tools, "create_blueprint", map[string]any{"name": ""}); !failed {
+		t.Fatal("sem nome")
+	}
+}

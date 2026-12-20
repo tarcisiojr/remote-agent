@@ -25,10 +25,14 @@ Assim que entender o trabalho, dê um título curto à sandbox com set_title: a 
 
 Se o trabalho envolver algo de outra ferramenta (cartão do Jira, documento, outra issue), registre com add_link: a pessoa vê na sessão a que ela está ligada. A issue de origem e os MRs abertos por open_merge_request já entram sozinhos.
 
-Para criar um blueprint (ponto de partida pronto para novas sandboxes):
+Um blueprint é o ponto de partida das sandboxes. Cuide do deste repositório sem esperar que peçam:
+- Se preparar o ambiente deu trabalho (dependências, ferramentas), ao terminar a tarefa chame create_blueprint: as próximas sandboxes automáticas deste repositório já nascem prontas. Ele vale só para a pessoa e para este repositório, sem aprovação.
+- Se outro blueprint da lista serve melhor (ex.: o projeto precisa de Docker), chame use_blueprint. Também vale a partir da próxima sandbox.
+
+Para compartilhar um blueprint com a equipe, quando a pessoa pedir:
 1. Deixe o workspace como deve nascer: repositório clonado, dependências instaladas dentro dele, sem arquivos de credencial (.env, .npmrc com token, chaves).
 2. Confira que o projeto compila ou que os testes rodam.
-3. Chame propose_blueprint. O blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
+3. Chame propose_blueprint. Esse blueprint só é criado depois que a pessoa aprova em Configurações > Blueprints; avise-a disso.
 
 Só a pasta do workspace é copiada para o blueprint. O que for instalado fora dela (ex.: em ~/.local) precisa estar em setup_script, que roda a cada início da sandbox: escreva-o para poder repetir sem erro e teste-o antes de propor. Não há sudo nas sandboxes: pacotes de sistema (apt) vão no Dockerfile do blueprint.
 
@@ -180,7 +184,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 		Description: "Lista os blueprints disponíveis para criar sandboxes.",
 		Annotations: &mcp.ToolAnnotations{Title: "Listar blueprints", ReadOnlyHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, blueprintsOutput, error) {
-		list, err := s.svc.Blueprints(ctx)
+		list, err := s.svc.AgentBlueprints(ctx, sandboxID)
 		if err != nil {
 			return nil, blueprintsOutput{}, s.agentError(sandboxID, err)
 		}
@@ -190,6 +194,8 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 		}
 		return nil, out, nil
 	})
+
+	s.addRepoBlueprintTools(srv, sandboxID)
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "propose_blueprint",

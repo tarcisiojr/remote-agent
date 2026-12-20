@@ -230,6 +230,75 @@ func TestPrepareReportaFalhasSemParar(t *testing.T) {
 	}
 }
 
+func TestWorkspaceDeBlueprintNasceAtualizado(t *testing.T) {
+	git := isolatedGit(t)
+	ctx := context.Background()
+	bare := originRepo(t, git)
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := git(ctx, dir, nil, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	prepare := func(dir, sandbox, branch string) error {
+		return Bootstrap{Workdir: dir, SandboxID: sandbox, RepoURL: bare, Branch: branch, GitName: "Ana", GitEmail: "a@x.com", Git: git}.Prepare(ctx)
+	}
+	workdir := t.TempDir()
+	if err := prepare(workdir, "sbx-origem", ""); err != nil {
+		t.Fatal(err)
+	}
+	run(workdir, "checkout", "-b", "agent/issue-1")
+	// A própria sandbox reinicia no branch em que estava.
+	if err := prepare(workdir, "sbx-origem", ""); err != nil || run(workdir, "branch", "--show-current") != "agent/issue-1" {
+		t.Fatalf("reinício mexeu no branch: %v", err)
+	}
+
+	// Outra pessoa avança o main.
+	other := t.TempDir()
+	run(other, "clone", bare, ".")
+	_ = os.WriteFile(filepath.Join(other, "depois.txt"), nil, 0o644)
+	run(other, "add", ".")
+	run(other, "commit", "-m", "avança")
+	run(other, "push", "origin", "main")
+
+	copyOf := func() string {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(workdir)); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	fresh := copyOf()
+	if err := prepare(fresh, "sbx-nova", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(fresh, "depois.txt")); err != nil || run(fresh, "branch", "--show-current") != "main" {
+		t.Fatalf("deveria estar no main atual: %v", err)
+	}
+
+	dirty := copyOf()
+	_ = os.WriteFile(filepath.Join(dirty, "README.md"), []byte("mudou\n"), 0o644)
+	if err := prepare(dirty, "sbx-nova", ""); err == nil || run(dirty, "branch", "--show-current") != "agent/issue-1" {
+		t.Fatalf("mudanças não commitadas ficam como estão: %v", err)
+	}
+	if err := prepare(copyOf(), "sbx-nova", "nao-existe"); err == nil {
+		t.Fatal("branch inexistente")
+	}
+
+	foreign := copyOf()
+	run(foreign, "remote", "set-url", "origin", "https://exemplo.com/outro/repo.git")
+	if err := prepare(foreign, "sbx-nova", ""); err != nil || run(foreign, "branch", "--show-current") != "agent/issue-1" {
+		t.Fatalf("workspace de outro repositório: %v", err)
+	}
+	old := copyOf()
+	_ = os.Remove(filepath.Join(old, ".git", "remote-agents-sandbox"))
+	if err := prepare(old, "sbx-nova", ""); err != nil || run(old, "branch", "--show-current") != "agent/issue-1" {
+		t.Fatalf("workspace sem marca: %v", err)
+	}
+}
+
 func TestSaveWIPNaoMexeNaArvoreDoDev(t *testing.T) {
 	git := isolatedGit(t)
 	ctx := context.Background()

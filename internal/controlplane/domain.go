@@ -66,6 +66,10 @@ type Blueprint struct {
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
 	TemplateVolume string `json:"-"`
 	Source         string `json:"source"` // "builtin" ou "snapshot"
+	// Private marca o blueprint que um agente criou sozinho: só o dono o vê, e o
+	// modo automático só o usa em Repo.
+	Private bool   `json:"private,omitempty"`
+	Repo    string `json:"repo,omitempty"`
 	// Version é a versão editada em vigor; 0 se nunca foi editado.
 	Version   int       `json:"version,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -276,6 +280,10 @@ type Store interface {
 
 	CreateBlueprint(ctx context.Context, b Blueprint) error
 	ListBlueprints(ctx context.Context) ([]Blueprint, error)
+	// RepoBlueprint é o que o modo automático usa no repositório da pessoa;
+	// ErrNotFound se nada foi definido.
+	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
+	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	DeleteBlueprint(ctx context.Context, id string) error
 
 	// CreateBlueprintVersion devolve ErrConflict se o número já existir.

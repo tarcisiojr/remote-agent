@@ -223,15 +223,15 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB)
+		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo)
 	return mapErr(err)
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -240,12 +240,26 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// RepoBlueprint é o blueprint do modo automático no repositório da pessoa.
+func (s *Store) RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, "SELECT blueprint_id FROM repo_blueprints WHERE owner_id::text = $1 AND repo = $2", ownerID, repo).Scan(&id)
+	return id, mapErr(err)
+}
+
+// SetRepoBlueprint troca o blueprint do modo automático no repositório.
+func (s *Store) SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO repo_blueprints (owner_id, repo, blueprint_id) VALUES ($1, $2, $3)
+		ON CONFLICT (owner_id, repo) DO UPDATE SET blueprint_id = $3, updated_at = now()`, ownerID, repo, blueprintID)
+	return mapErr(err)
 }
 
 func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {

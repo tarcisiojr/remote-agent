@@ -354,10 +354,25 @@ func testSandboxes(t *testing.T, s cp.Store) {
 	if err := s.DeleteSandbox(ctx, "sbx-0"); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("remover de novo: %v", err)
 	}
+	owner, err := s.UpsertUser(ctx, cp.User{Subject: "repo-bp", Email: "repo@x.com", Name: "Rui", Role: cp.RoleDev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RepoBlueprint(ctx, owner.ID, "g/api"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sem escolha: %v", err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if err := s.SetRepoBlueprint(ctx, owner.ID, "g/api", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.RepoBlueprint(ctx, owner.ID, "g/api"); err != nil || got != "b" {
+		t.Fatalf("vale a última escolha: %q %v", got, err)
+	}
 }
 
 func testBlueprints(t *testing.T, s cp.Store) {
-	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", CreatedBy: "Ana"}
+	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", CreatedBy: "Ana", Private: true, Repo: "gitlab.com/g/api"}
 	if err := s.CreateBlueprint(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +380,7 @@ func testBlueprints(t *testing.T, s cp.Store) {
 		t.Fatalf("repetido: %v", err)
 	}
 	list, err := s.ListBlueprints(ctx)
-	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].Setup != "npm ci" || !list[0].Docker || list[0].CPUs != 3 || list[0].DiskGB != 40 || list[0].CreatedAt.IsZero() {
+	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].Setup != "npm ci" || !list[0].Docker || !list[0].Private || list[0].Repo != "gitlab.com/g/api" || list[0].CPUs != 3 || list[0].DiskGB != 40 || list[0].CreatedAt.IsZero() {
 		t.Fatalf("ListBlueprints: %+v %v", list, err)
 	}
 	if err := s.DeleteBlueprint(ctx, b.ID); err != nil {
@@ -546,6 +561,7 @@ func testPageTasks(t *testing.T, s cp.Store, owner string) {
 		if err := s.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)
 		}
+		time.Sleep(2 * time.Millisecond) // datas diferentes mesmo num relógio grosso
 	}
 	mine := cp.Filter{Field: "project", Op: cp.OpEq, Values: []any{"g/paginas"}}
 	ids := func(q cp.PageQuery) string {
