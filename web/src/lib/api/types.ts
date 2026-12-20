@@ -1,3 +1,4 @@
+import type { ToolSource, TriggerSource } from "../trigger-source"
 /** Sessão (tmux) dentro de uma sandbox. */
 export interface SessionInfo {
   name: string
@@ -121,8 +122,11 @@ export interface ScmStatus {
 /** Gatilho de automação: eventos de um repositório viram tarefas do agente. */
 export interface Trigger {
   id: string
-  /** Servidor do repositório, que envia o webhook. */
-  provider: "gitlab" | "github"
+  /** Quem envia os eventos: o servidor do repositório ou uma ferramenta. */
+  provider: TriggerSource
+  /** Só nos gatilhos de ferramentas. */
+  name: string
+  /** Vazio quando a ferramenta não está ligada a um repositório. */
   repoUrl: string
   label: string
   blueprint: string
@@ -133,12 +137,18 @@ export interface Trigger {
   instructions: string
   webhookUrl: string
   createdAt: string
+  /** O que aconteceu com o último evento recebido. */
+  lastEvent: string
+  lastEventAt: string | null
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
 
 /** Pedido de novo gatilho. */
 export interface CreateTriggerRequest {
+  /** Ferramenta que envia os eventos; ausente, é o servidor do repositório. */
+  source?: ToolSource
+  name?: string
   repoUrl: string
   label?: string
   blueprint: string

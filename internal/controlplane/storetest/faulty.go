@@ -190,6 +190,14 @@ func (f *Faulty) DeleteMemory(ctx context.Context, owner, id string) error {
 	return run(f, "DeleteMemory", func() error { return f.Store.DeleteMemory(ctx, owner, id) })
 }
 
+func (f *Faulty) SetTriggerEvent(ctx context.Context, id, result string) error {
+	return run(f, "SetTriggerEvent", func() error { return f.Store.SetTriggerEvent(ctx, id, result) })
+}
+
+func (f *Faulty) TriggerTasksSince(ctx context.Context, id string, since time.Time) ([]cp.Task, error) {
+	return query(f, "TriggerTasksSince", func() ([]cp.Task, error) { return f.Store.TriggerTasksSince(ctx, id, since) })
+}
+
 func (f *Faulty) DeleteTrigger(ctx context.Context, id string) error {
 	return run(f, "DeleteTrigger", func() error { return f.Store.DeleteTrigger(ctx, id) })
 }

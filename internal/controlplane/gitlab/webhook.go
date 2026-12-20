@@ -26,10 +26,11 @@ func (e IssueEvent) HasLabel(label string) bool { return containsFold(e.Labels, 
 // LabelJustAdded informa se a label entrou nesta alteração.
 func (e IssueEvent) LabelJustAdded(label string) bool { return containsFold(e.AddedLabels, label) }
 
-// NoteEvent é um comentário num merge request.
+// NoteEvent é um comentário num merge request ou, com IssueIID, numa issue.
 type NoteEvent struct {
 	Project      string
 	MRIID        int
+	IssueIID     int
 	SourceBranch string
 	Author       string
 	Body         string
@@ -73,6 +74,9 @@ type payload struct {
 			Current  []label `json:"current"`
 		} `json:"labels"`
 	} `json:"changes"`
+	Issue struct {
+		IID int `json:"iid"`
+	} `json:"issue"`
 	MergeRequest struct {
 		IID          int    `json:"iid"`
 		SourceBranch string `json:"source_branch"`
@@ -88,7 +92,7 @@ func titles(ls []label) []string {
 }
 
 // ParseWebhook interpreta o corpo de um webhook do GitLab. Devolve
-// *IssueEvent, *NoteEvent (só comentários em MR) ou nil para eventos ignorados.
+// *IssueEvent, *NoteEvent (comentários em MR e issue) ou nil para eventos ignorados.
 func ParseWebhook(body []byte) (any, error) {
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -109,6 +113,12 @@ func ParseWebhook(body []byte) (any, error) {
 			URL: a.URL, Action: a.Action, Labels: titles(p.Labels), AddedLabels: added, Author: p.User.Username,
 		}, nil
 	case "note":
+		if p.ObjectAttributes.NoteableType == "Issue" {
+			return &NoteEvent{
+				Project: p.Project.Path, IssueIID: p.Issue.IID,
+				Author: p.User.Username, Body: p.ObjectAttributes.Note, URL: p.ObjectAttributes.URL,
+			}, nil
+		}
 		if p.ObjectAttributes.NoteableType != "MergeRequest" {
 			return nil, nil
 		}

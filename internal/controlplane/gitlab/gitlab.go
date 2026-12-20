@@ -102,7 +102,31 @@ func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project st
 
 // CommentMergeRequest publica um comentário no MR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error {
-	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", url.PathEscape(project), iid)
+	return c.comment(ctx, base, token, project, "merge_requests", iid, text)
+}
+
+// CommentIssue comenta numa issue.
+func (c *Client) CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error {
+	return c.comment(ctx, base, token, project, "issues", iid, text)
+}
+
+// UpdateIssue muda as labels e o estado de uma issue.
+func (c *Client) UpdateIssue(ctx context.Context, base, token, project string, iid int, change scm.IssueChange) error {
+	body := map[string]string{}
+	if len(change.AddLabels) > 0 {
+		body["add_labels"] = strings.Join(change.AddLabels, ",")
+	}
+	if len(change.RemoveLabels) > 0 {
+		body["remove_labels"] = strings.Join(change.RemoveLabels, ",")
+	}
+	if event := map[string]string{scm.IssueOpen: "reopen", scm.IssueClosed: "close"}[change.State]; event != "" {
+		body["state_event"] = event
+	}
+	return c.do(ctx, base, token, http.MethodPut, fmt.Sprintf("/projects/%s/issues/%d", url.PathEscape(project), iid), body, nil)
+}
+
+func (c *Client) comment(ctx context.Context, base, token, project, kind string, iid int, text string) error {
+	path := fmt.Sprintf("/projects/%s/%s/%d/notes", url.PathEscape(project), kind, iid)
 	return c.do(ctx, base, token, http.MethodPost, path, map[string]string{"body": text}, nil)
 }
 

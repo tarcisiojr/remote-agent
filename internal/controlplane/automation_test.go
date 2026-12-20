@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/scm"
 )
 
 // fakeSessions registra sessões criadas e textos digitados.
@@ -63,6 +64,23 @@ func (f *fakeCommenter) CommentMergeRequest(_ context.Context, _, token, project
 	defer f.mu.Unlock()
 	f.comments = append(f.comments, project+"!"+text)
 	return nil
+}
+
+func (f *fakeCommenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if text == "recusado" {
+		return errors.New("sem permissão")
+	}
+	f.comments = append(f.comments, fmt.Sprintf("%s#%d!%s", project, iid, text))
+	return nil
+}
+
+func (f *fakeCommenter) UpdateIssue(_ context.Context, _, _, project string, iid int, change scm.IssueChange) error {
+	if change.State == scm.IssueOpen {
+		return scm.ErrUnauthorized
+	}
+	return f.CommentIssue(context.Background(), "", "", project, iid, fmt.Sprintf("%+v", change))
 }
 
 func (f *fakeCommenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid int) (string, error) {

@@ -50,8 +50,10 @@ type Server struct {
 	ext   []Extension
 	// integrations abre os MRs pedidos pelos agentes; nil desliga a ferramenta.
 	integrations *Integrations
-	log          *slog.Logger
-	now          func() time.Time
+	// automation publica nas issues os comentários dos agentes; nil desliga a ferramenta.
+	automation *cp.Automation
+	log        *slog.Logger
+	now        func() time.Time
 }
 
 // Extension registra rotas adicionais (secrets, integrações, snapshots…).

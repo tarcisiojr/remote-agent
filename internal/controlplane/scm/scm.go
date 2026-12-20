@@ -27,6 +27,19 @@ type MergeRequest struct {
 	Description  string `json:"description"`
 }
 
+// Estados de uma issue.
+const (
+	IssueOpen   = "open"
+	IssueClosed = "closed"
+)
+
+// IssueChange é o que muda numa issue; campos vazios ficam como estão.
+type IssueChange struct {
+	State        string
+	AddLabels    []string
+	RemoveLabels []string
+}
+
 // CreatedMR é o MR ou PR aberto.
 type CreatedMR struct {
 	IID    int    `json:"iid"`

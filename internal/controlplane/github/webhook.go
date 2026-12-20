@@ -16,10 +16,12 @@ type IssueEvent struct {
 	Sender      string // quem pôs a label
 }
 
-// CommentEvent é um comentário novo num pull request.
+// CommentEvent é um comentário novo num pull request ou numa issue.
 type CommentEvent struct {
 	Project string
 	Number  int
+	// Issue indica que o comentário é numa issue.
+	Issue bool
 	// Branch é a origem do PR; vazio nos comentários gerais, que não a trazem.
 	Branch string
 	// Fork indica que a origem é outro repositório.
@@ -76,9 +78,7 @@ func ParseWebhook(event string, body []byte) (any, error) {
 			URL: p.Issue.HTMLURL, Label: p.Label.Name, Sender: p.Sender.Login,
 		}, nil
 	case "issue_comment.created":
-		if p.Issue.PullRequest == nil {
-			return nil, nil
-		}
+		comment.Issue = p.Issue.PullRequest == nil
 		comment.Number = p.Issue.Number
 		return comment, nil
 	case "pull_request_review_comment.created":

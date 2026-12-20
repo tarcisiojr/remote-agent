@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"remote-agents/internal/controlplane/scm"
 )
 
 func fakeGitLab(t *testing.T) (*httptest.Server, *map[string]any) {
@@ -31,7 +33,7 @@ func fakeGitLab(t *testing.T) (*httptest.Server, *map[string]any) {
 			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 12, "web_url": "https://gitlab.com/g/p/-/merge_requests/12"})
-		case strings.HasSuffix(r.URL.Path, "/notes"):
+		case strings.HasSuffix(r.URL.Path, "/notes"), r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/issues/4"):
 			_ = json.NewDecoder(r.Body).Decode(&last)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{}`))
@@ -73,6 +75,13 @@ func TestClienteGitLab(t *testing.T) {
 	}
 	if err := c.CommentMergeRequest(ctx, ts.URL, "bom", "g/p", 12, "oi"); err != nil || (*last)["body"] != "oi" {
 		t.Fatalf("CommentMergeRequest: %v %v", err, *last)
+	}
+	if err := c.CommentIssue(ctx, ts.URL, "bom", "g/p", 4, "na issue"); err != nil || (*last)["body"] != "na issue" {
+		t.Fatalf("CommentIssue: %v %v", err, *last)
+	}
+	change := scm.IssueChange{State: scm.IssueClosed, AddLabels: []string{"a", "b"}, RemoveLabels: []string{"c"}}
+	if err := c.UpdateIssue(ctx, ts.URL, "bom", "g/p", 4, change); err != nil || (*last)["state_event"] != "close" || (*last)["add_labels"] != "a,b" || (*last)["remove_labels"] != "c" {
+		t.Fatalf("UpdateIssue: %v %v", err, *last)
 	}
 	if err := New().CommentMergeRequest(ctx, "http://127.0.0.1:1", "bom", "g/p", 1, "x"); err == nil {
 		t.Fatal("GitLab fora do ar deveria falhar")
@@ -120,8 +129,12 @@ func TestParseWebhook(t *testing.T) {
 		t.Fatalf("note: %+v %v", ev, err)
 	}
 
+	ev, err = ParseWebhook([]byte(`{"object_kind":"note","issue":{"iid":5},"object_attributes":{"note":"/agent x","noteable_type":"Issue"}}`))
+	if ne, ok := ev.(*NoteEvent); err != nil || !ok || ne.IssueIID != 5 || ne.MRIID != 0 {
+		t.Fatalf("comentário na issue: %+v %v", ev, err)
+	}
 	for _, ignored := range []string{
-		`{"object_kind":"note","object_attributes":{"noteable_type":"Issue"}}`,
+		`{"object_kind":"note","object_attributes":{"noteable_type":"Commit"}}`,
 		`{"object_kind":"push"}`,
 	} {
 		if ev, err := ParseWebhook([]byte(ignored)); ev != nil || err != nil {

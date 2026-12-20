@@ -26,8 +26,10 @@ type SessionCommands interface {
 	SendInput(ctx context.Context, sandboxID, session, text string) error
 }
 
-// MRClient fala com os merge requests de um servidor, com o token do dono do gatilho.
+// MRClient fala com as issues e os merge requests de um servidor, com o token do dono do gatilho.
 type MRClient interface {
+	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
+	UpdateIssue(ctx context.Context, base, token, project string, iid int, change scm.IssueChange) error
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
 	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
@@ -56,6 +58,8 @@ type Automation struct {
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
 	wg           sync.WaitGroup
+	events       sync.Mutex     // evita duas tarefas do mesmo evento
+	issueActions map[string]int // o que o agente já fez na issue, por tarefa
 }
 
 // NewAutomation cria o executor de tarefas.
@@ -71,6 +75,9 @@ func (a *Automation) Wait() { a.wg.Wait() }
 
 // CreateTriggerRequest é o pedido de um novo gatilho.
 type CreateTriggerRequest struct {
+	// Source é a ferramenta que envia os eventos; vazio é o servidor do repositório.
+	Source         string `json:"source"`
+	Name           string `json:"name"`
 	RepoURL        string `json:"repoUrl"`
 	Label          string `json:"label"`
 	Blueprint      string `json:"blueprint"`
@@ -164,7 +171,16 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if req.PermissionMode == "" {
 		req.PermissionMode = "bypassPermissions"
 	}
-	if req.RepoURL == "" || !labelPattern.MatchString(req.Label) || !permissionModes[req.PermissionMode] {
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Source != "" {
+		if err := checkTool(req.Source, req.Name, req.Instructions); err != nil {
+			return Trigger{}, "", err
+		}
+		req.Label, req.AllowedUsers = "", nil
+	} else {
+		req.Name = ""
+	}
+	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !permissionModes[req.PermissionMode] {
 		return Trigger{}, "", fmt.Errorf("%w: informe o repositório, uma label válida e um modo de permissão aceito", ErrInvalidInput)
 	}
 	if err := validateRepo(CreateSandboxRequest{RepoURL: req.RepoURL}); err != nil {
@@ -181,9 +197,11 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if err != nil {
 		return Trigger{}, "", err
 	}
-	provider, err := a.providerOf(ctx, user.ID, req.RepoURL)
-	if err != nil {
-		return Trigger{}, "", err
+	provider := req.Source
+	if provider == "" {
+		if provider, err = a.providerOf(ctx, user.ID, req.RepoURL); err != nil {
+			return Trigger{}, "", err
+		}
 	}
 	id, err := randomHex(8)
 	if err != nil {
@@ -192,14 +210,14 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	id = "trg-" + id
 	secret := a.hookSecret(id)
 	t := Trigger{
-		ID: id, Provider: provider, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
+		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
 		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 		Instructions: instructions,
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, "", err
 	}
-	a.svc.Audit(ctx, user, "trigger.create", t.ID, req.RepoURL)
+	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL))
 	created, err := a.store.GetTrigger(ctx, t.ID)
 	return created, secret, err
 }
@@ -347,14 +365,19 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 		return Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
+	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), IssuePrompt(in, task.Branch, t.Instructions))
+	return task, nil
+}
+
+// launch executa a tarefa em segundo plano: sandbox nova e sessão com o agente.
+func (a *Automation) launch(owner User, t Trigger, task Task, session, prompt string) {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		bg, cancel := context.WithTimeout(context.Background(), a.ReadyTimeout+time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), a.ReadyTimeout+time.Minute)
 		defer cancel()
-		a.runIssueTask(bg, owner, t, task, in)
+		a.run(ctx, owner, t, task, session, prompt)
 	}()
-	return task, nil
 }
 
 func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err error) {
@@ -362,7 +385,7 @@ func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err 
 	_ = a.store.UpdateTask(ctx, task.ID, sandboxID, "", TaskFailed, err.Error())
 }
 
-func (a *Automation) runIssueTask(ctx context.Context, owner User, t Trigger, task Task, in IssueInput) {
+func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) {
 	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Blueprint: t.Blueprint, RepoURL: t.RepoURL})
 	if err != nil {
 		a.fail(ctx, task, "", fmt.Errorf("criando a sandbox: %w", err))
@@ -373,8 +396,7 @@ func (a *Automation) runIssueTask(ctx context.Context, owner User, t Trigger, ta
 		a.fail(ctx, task, sb.ID, err)
 		return
 	}
-	session := fmt.Sprintf("issue-%d", in.IID)
-	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), IssuePrompt(in, TaskBranch(in.IID), t.Instructions))
+	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), prompt)
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
 		a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 		return
@@ -405,10 +427,11 @@ func (a *Automation) waitReady(ctx context.Context, sandboxID string) error {
 	return fmt.Errorf("a sandbox %s não ficou pronta a tempo", sandboxID)
 }
 
-// NoteInput é um comentário recebido num MR.
+// NoteInput é um comentário recebido num MR ou, com IssueIID, numa issue.
 type NoteInput struct {
 	Project      string
 	MRIID        int
+	IssueIID     int
 	SourceBranch string // vazio se o evento não traz; aí é consultado
 	Author       string
 	Body         string
@@ -426,7 +449,7 @@ func AgentInstruction(body string) (string, bool) {
 	return rest, rest != ""
 }
 
-// HandleNote entrega ao agente uma instrução comentada no MR da tarefa.
+// HandleNote entrega ao agente uma instrução comentada na issue ou no MR da tarefa.
 // Só o dono do gatilho e quem ele liberou comandam o agente.
 func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
 	text, ok := AgentInstruction(in.Body)
@@ -438,14 +461,9 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 		return err
 	}
 	client := a.clients[t.Provider]
-	if in.SourceBranch == "" {
-		if in.SourceBranch, err = client.MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
-			return fmt.Errorf("lendo o branch do MR: %w", err)
-		}
-	}
-	task, err := a.store.FindTaskByBranch(ctx, t.ID, in.SourceBranch)
+	task, err := a.noteTask(ctx, t, cred, in)
 	if errors.Is(err, ErrNotFound) {
-		return nil // MR que não é de uma tarefa deste gatilho: ignora
+		return nil // conversa que não é de uma tarefa deste gatilho: ignora
 	}
 	if err != nil {
 		return err
@@ -462,10 +480,29 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 	}
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	reply := "Instrução recebida. O agente vai continuar a partir dela; acompanhe ao vivo no Remote Agents (sessão `" + task.Session + "`)."
-	if err := client.CommentMergeRequest(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID, reply); err != nil {
-		a.log.Warn("não foi possível responder no MR", "erro", err)
+	comment, number := client.CommentMergeRequest, in.MRIID
+	if in.IssueIID > 0 {
+		comment, number = client.CommentIssue, in.IssueIID
+	}
+	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, reply); err != nil {
+		a.log.Warn("não foi possível responder ao comentário", "erro", err)
 	}
 	return nil
+}
+
+// noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
+func (a *Automation) noteTask(ctx context.Context, t Trigger, cred GitCredential, in NoteInput) (Task, error) {
+	if in.IssueIID > 0 {
+		return a.store.FindTaskByIssue(ctx, t.ID, in.IssueIID)
+	}
+	branch := in.SourceBranch
+	if branch == "" {
+		var err error
+		if branch, err = a.clients[t.Provider].MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
+			return Task{}, fmt.Errorf("lendo o branch do MR: %w", err)
+		}
+	}
+	return a.store.FindTaskByBranch(ctx, t.ID, branch)
 }
 
 // deliver digita a instrução na sessão; se ela não existe mais, abre outra
@@ -499,6 +536,9 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 // maxDescription limita o texto da issue no prompt (o restante fica no link).
 const maxDescription = 6000
 
+// unattended evita que o agente pare numa pergunta que ninguém vai ver.
+const unattended = "Ninguém acompanha esta sessão ao vivo: não faça perguntas no terminal nem espere confirmação. Na dúvida, siga pela opção mais simples e reversível e registre o que decidiu."
+
 // IssuePrompt monta a tarefa entregue ao agente. As instruções do gatilho valem
 // mais que os passos padrão e que o texto da issue, que pode ser de terceiros.
 func IssuePrompt(in IssueInput, branch, instructions string) string {
@@ -520,12 +560,14 @@ func IssuePrompt(in IssueInput, branch, instructions string) string {
 Link da issue: %s
 
 %s
-1. Crie o branch %s a partir do branch atual.
+
+%s
+1. Se a issue for uma pergunta ou pedir só uma análise, responda nela com a ferramenta comment_issue e termine: não crie branch nem MR. Nos outros casos, crie o branch %s a partir do branch atual.
 2. Implemente a solução seguindo as instruções do repositório. Rode lint e testes antes de concluir.
 3. Faça commits pequenos, com mensagens claras, e envie o branch: git push -u origin %s
 4. Abra um merge request com a ferramenta open_merge_request da plataforma Remote Agents: source_branch "%s", title "%s" e uma descrição em Markdown que termine com "Closes #%d". Ele nasce como rascunho.
-5. Termine com um resumo do que foi feito. Novas instruções podem chegar por comentários no MR.`,
-		in.IID, in.Project, in.Title, desc, in.URL, steps, branch, branch, branch,
+5. Termine publicando na issue, com comment_issue, um resumo do que foi feito e o link do MR. Para fechar a issue ou mudar labels, use update_issue; o "Closes" do MR já a fecha no merge. Novas instruções podem chegar por comentários na issue ou no MR.`,
+		in.IID, in.Project, in.Title, desc, in.URL, unattended+" Se algo indispensável faltar, pergunte na issue com comment_issue, diga que a resposta deve começar com /agent, e termine.", steps, branch, branch, branch,
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)
 }
 

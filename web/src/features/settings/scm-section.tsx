@@ -44,8 +44,9 @@ const CONNECTIONS: Record<ScmProvider, Connection> = {
     tokenHelp: (
       <>
         Crie em GitHub → Settings → Developer settings → Fine-grained tokens, com acesso aos repositórios que vai usar e
-        as permissões <code className="font-mono">Contents</code> e <code className="font-mono">Pull requests</code> de
-        leitura e escrita.
+        as permissões <code className="font-mono">Contents</code>, <code className="font-mono">Pull requests</code> e{" "}
+        <code className="font-mono">Issues</code> de leitura e escrita. Com Issues, o agente comenta, fecha e põe labels
+        na issue que o acionou.
       </>
     ),
     get: () => api.getGitHub(),

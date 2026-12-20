@@ -123,7 +123,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 
 ### GitHub
 
-1. Em **Configurações → GitHub**, conecte com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents` e `Pull requests` de leitura e escrita. Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
+1. Em **Configurações → GitHub**, conecte com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
 2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o domínio em `EGRESS_ALLOW`. O endereço sugerido vem de `CP_GITHUB_URL`.
 3. Crie uma sandbox com um repositório desse endereço. O botão da sessão passa a ser **Abrir PR**.
 
@@ -149,3 +149,7 @@ A sandbox não recebe o token do GitLab nem do GitHub. O `git` dela passa pela p
 ### Atenção: acesso ao Docker
 
 O control plane local cria as sandboxes pelo socket do Docker e roda como root no container, o que equivale a acesso total à máquina. Isso vale **apenas** para o ambiente local; em produção o provider será Kubernetes, com permissões mínimas.
+
+### Gatilhos do Grafana, do Datadog e de outras ferramentas
+
+Em **Configurações → Automação → Novo gatilho**, escolha quem envia os eventos. A tela mostra o que colar em cada ferramenta. Para testar sem nenhuma delas, crie um gatilho de **Outra ferramenta** e rode o comando `curl` que aparece em **URL e token**. O token é aceito em `Authorization: Bearer`, como senha do Basic, em `X-Webhook-Token` ou como chave da assinatura `X-Hub-Signature-256`.

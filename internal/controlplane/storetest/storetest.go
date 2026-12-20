@@ -151,6 +151,34 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err := s.SetTriggerInstructions(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("instruções de gatilho inexistente: %v", err)
 	}
+	if err := s.SetTriggerEvent(ctx, "trg-1", "ignorado"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); got.LastEvent != "ignorado" || got.LastEventAt == nil {
+		t.Fatalf("SetTriggerEvent: %+v", got)
+	}
+	if err := s.SetTriggerEvent(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("evento de gatilho inexistente: %v", err)
+	}
+	tool := cp.Trigger{ID: "trg-2", Provider: "grafana", Name: "Alertas", OwnerID: ana.ID, Blueprint: "linux", PermissionMode: "auto"}
+	if err := s.CreateTrigger(ctx, tool); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-2"); got.Name != "Alertas" || got.RepoURL != "" || got.LastEventAt != nil {
+		t.Fatalf("gatilho de ferramenta: %+v", got)
+	}
+	for _, id := range []string{"tsk-3", "tsk-4"} { // sem issue, as tarefas se repetem
+		if err := s.CreateTask(ctx, cp.Task{ID: id, TriggerID: "trg-2", OwnerID: ana.ID, Project: "Alertas", EventKey: id, State: cp.TaskStarting}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := time.Now().Add(-time.Hour)
+	if list, _ := s.TriggerTasksSince(ctx, "trg-2", since); len(list) != 2 || list[0].EventKey == "" {
+		t.Fatalf("TriggerTasksSince: %+v", list)
+	}
+	if list, _ := s.TriggerTasksSince(ctx, "trg-2", since.Add(2*time.Hour)); len(list) != 0 {
+		t.Fatalf("tarefas do futuro: %+v", list)
+	}
 	if err := s.DeleteTrigger(ctx, "trg-1"); err != nil {
 		t.Fatal(err)
 	}

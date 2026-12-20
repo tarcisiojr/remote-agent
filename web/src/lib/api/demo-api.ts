@@ -476,17 +476,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async createTrigger(req) {
       counter += 1
-      const provider = repoProvider(req.repoUrl)
+      const provider = req.source ?? repoProvider(req.repoUrl)
       const trigger: Trigger = {
         id: `trg-demo${counter}`,
         provider,
         repoUrl: req.repoUrl,
-        label: req.label || "agent",
+        name: req.name ?? "",
+        label: req.source ? "" : req.label || "agent",
         blueprint: req.blueprint,
         permissionMode: req.permissionMode || "bypassPermissions",
         allowedUsers: req.allowedUsers ?? [],
         instructions: req.instructions ?? "",
-        webhookUrl: `https://agents.empresa/api/hooks/${provider}/trg-demo${counter}`,
+        webhookUrl: `https://agents.empresa/api/hooks/${req.source ? "events" : provider}/trg-demo${counter}`,
+        lastEvent: "",
+        lastEventAt: null,
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)

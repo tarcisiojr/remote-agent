@@ -160,7 +160,8 @@ type AuditEntry struct {
 // autônomas executadas nas sandboxes do dono do gatilho.
 type Trigger struct {
 	ID             string `json:"id"`
-	Provider       string `json:"provider"` // ProviderGitLab ou ProviderGitHub
+	Provider       string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
+	Name           string `json:"name"`     // só nos gatilhos de ferramentas
 	OwnerID        string `json:"ownerId"`
 	RepoURL        string `json:"repoUrl"`
 	Label          string `json:"label"`
@@ -173,6 +174,9 @@ type Trigger struct {
 	// Instructions dizem ao agente o que fazer ao receber um evento.
 	Instructions string    `json:"instructions"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// LastEvent diz o que aconteceu com o último evento recebido.
+	LastEvent   string     `json:"lastEvent"`
+	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
 // Servidores que disparam tarefas.
@@ -190,18 +194,20 @@ const (
 
 // Task é uma execução autônoma disparada por um evento.
 type Task struct {
-	ID        string    `json:"id"`
-	TriggerID string    `json:"triggerId"`
-	OwnerID   string    `json:"ownerId"`
-	SandboxID string    `json:"sandboxId"`
-	Session   string    `json:"session"`
-	Project   string    `json:"project"`
-	IssueIID  int       `json:"issueIid"`
-	IssueURL  string    `json:"issueUrl"`
-	Title     string    `json:"title"`
-	Branch    string    `json:"branch"`
-	State     string    `json:"state"`
-	Detail    string    `json:"detail,omitempty"`
+	ID        string `json:"id"`
+	TriggerID string `json:"triggerId"`
+	OwnerID   string `json:"ownerId"`
+	SandboxID string `json:"sandboxId"`
+	Session   string `json:"session"`
+	Project   string `json:"project"`
+	IssueIID  int    `json:"issueIid"`
+	IssueURL  string `json:"issueUrl"`
+	Title     string `json:"title"`
+	Branch    string `json:"branch"`
+	State     string `json:"state"`
+	Detail    string `json:"detail,omitempty"`
+	// EventKey identifica o evento de ferramenta que abriu a tarefa.
+	EventKey  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -274,6 +280,8 @@ type Store interface {
 	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	SetTriggerInstructions(ctx context.Context, id, text string) error
+	// SetTriggerEvent guarda o resultado do último evento recebido.
+	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error
 
 	CreateTask(ctx context.Context, t Task) error
@@ -282,5 +290,7 @@ type Store interface {
 	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
 	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).
 	FindTaskByIssue(ctx context.Context, triggerID string, issueIID int) (Task, error)
+	// TriggerTasksSince traz as tarefas de um gatilho criadas depois de since.
+	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 }

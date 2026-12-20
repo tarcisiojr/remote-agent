@@ -281,17 +281,18 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, erro
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
-	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
+		&t.Name, &t.LastEvent, &t.LastEventAt)
 	return t, mapErr(err)
 }
 
@@ -324,6 +325,10 @@ func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string) err
 	return s.changeOne(ctx, "UPDATE triggers SET instructions = $2 WHERE id = $1", id, text)
 }
 
+func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {
+	return s.changeOne(ctx, "UPDATE triggers SET last_event = $2, last_event_at = now() WHERE id = $1", id, result)
+}
+
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, "DELETE FROM triggers WHERE id = $1", id)
 	if err != nil {
@@ -336,20 +341,20 @@ func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
-	branch, state, detail, created_at, updated_at`
+	branch, state, detail, created_at, updated_at, event_key`
 
 func scanTask(row pgx.Row) (cp.Task, error) {
 	var t cp.Task
 	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
-		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt)
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey)
 	return t, mapErr(err)
 }
 
 func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail)
+		INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey)
 	return mapErr(err)
 }
 
@@ -377,7 +382,16 @@ func (s *Store) FindTaskByIssue(ctx context.Context, triggerID string, iid int) 
 }
 
 func (s *Store) ListTasks(ctx context.Context, ownerID string) ([]cp.Task, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+taskCols+" FROM tasks WHERE $1 = '' OR owner_id::text = $1 ORDER BY created_at DESC, id DESC LIMIT 200", ownerID)
+	return s.tasks(ctx, "$1 = '' OR owner_id::text = $1", ownerID)
+}
+
+func (s *Store) TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]cp.Task, error) {
+	return s.tasks(ctx, "trigger_id = $1 AND created_at > $2", triggerID, since)
+}
+
+// tasks traz até 200 tarefas, as mais recentes primeiro. where é sempre um texto fixo.
+func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]cp.Task, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+taskCols+" FROM tasks WHERE "+where+" ORDER BY created_at DESC, id DESC LIMIT 200", args...)
 	if err != nil {
 		return nil, err
 	}

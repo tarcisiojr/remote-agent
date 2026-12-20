@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { api, type Task, type Trigger } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
+import { authHeader, curlExample, DATADOG_PAYLOAD, isTool, sourceName, type ToolSource } from "@/lib/trigger-source"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -39,6 +40,14 @@ export const PERMISSION_MODES = [
   },
 ] as const
 
+/** De onde vêm os eventos; o servidor do repositório sai da própria URL. */
+const SOURCES = [
+  { value: "repo", label: "GitLab ou GitHub" },
+  { value: "grafana", label: "Grafana" },
+  { value: "datadog", label: "Datadog" },
+  { value: "custom", label: "Outra ferramenta" },
+] as const
+
 const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "secondary" | "destructive" }> = {
   starting: { label: "preparando", variant: "secondary" },
   running: { label: "trabalhando", variant: "default" },
@@ -57,8 +66,8 @@ async function copy(text: string, what: string) {
 }
 
 /**
- * Agentes autônomos: uma issue com a label do gatilho abre uma sandbox e o
- * agente trabalha até abrir o MR; comentários "/agent …" no MR continuam o trabalho.
+ * Agentes autônomos: uma issue com a label do gatilho, ou o evento de uma
+ * ferramenta, abre uma sandbox; comentários "/agent …" no MR continuam o trabalho.
  */
 export function AutomationSection({
   onOpenSession,
@@ -69,13 +78,14 @@ export function AutomationSection({
 }) {
   const accounts = useScmAccounts()
   return (
-    <SettingsSection id="automation"
+    <SettingsSection
+      id="automation"
       title="Automação"
       description={
         <>
-          Uma issue com a label do gatilho abre uma sandbox, e o agente trabalha até abrir um MR ou PR em rascunho.
-          Comente <code className="font-mono">/agent</code> e a instrução nele para o trabalho continuar. Só você e quem
-          você liberar acionam os seus gatilhos.
+          Uma issue com a label do gatilho, ou um alerta do Grafana, do Datadog e de outras ferramentas, abre uma
+          sandbox, e o agente trabalha sozinho. Nos MRs e PRs que ele abrir, comente{" "}
+          <code className="font-mono">/agent</code> e a instrução para o trabalho continuar.
         </>
       }
     >
@@ -108,10 +118,22 @@ export function AutomationSection({
 }
 
 /** Contas conectadas; undefined enquanto não se sabe. */
-function useScmAccounts(): Record<ScmProvider, boolean | undefined> & { githubURL?: string } {
-  const gitlab = useQuery({ queryKey: ["gitlab"], queryFn: () => api.getGitLab() })
-  const github = useQuery({ queryKey: ["github"], queryFn: () => api.getGitHub() })
-  return { gitlab: gitlab.data?.configured, github: github.data?.configured, githubURL: github.data?.baseUrl }
+function useScmAccounts(): Record<ScmProvider, boolean | undefined> & {
+  githubURL?: string
+} {
+  const gitlab = useQuery({
+    queryKey: ["gitlab"],
+    queryFn: () => api.getGitLab(),
+  })
+  const github = useQuery({
+    queryKey: ["github"],
+    queryFn: () => api.getGitHub(),
+  })
+  return {
+    gitlab: gitlab.data?.configured,
+    github: github.data?.configured,
+    githubURL: github.data?.baseUrl,
+  }
 }
 
 /** Lista de gatilhos; o formulário só aparece quando alguém vai criar um. */
@@ -152,6 +174,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
     queryKey: ["blueprints"],
     queryFn: () => api.listBlueprints(),
   })
+  const [source, setSource] = useState<ToolSource | "repo">("repo")
+  const [name, setName] = useState("")
   const [repoUrl, setRepoUrl] = useState("")
   const [repoTouched, setRepoTouched] = useState(false)
   const [label, setLabel] = useState("agent")
@@ -164,15 +188,17 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const chosen = blueprint ?? blueprints.data?.[0]?.id ?? null
+  const tool = source === "repo" ? null : source
+  const valid =
+    !repoError && !!chosen && (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
 
   const create = useMutation({
     mutationFn: () =>
       api.createTrigger({
+        ...(tool ? { source: tool, name: name.trim() } : { label: label.trim(), allowedUsers: parseUsernames(users) }),
         repoUrl: repoUrl.trim(),
-        label: label.trim(),
         blueprint: chosen ?? "",
         permissionMode: mode ?? undefined,
-        allowedUsers: parseUsernames(users),
         instructions,
       }),
     onSuccess: async (t) => {
@@ -195,15 +221,45 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
       aria-label="Novo gatilho"
       onSubmit={(e) => {
         e.preventDefault()
-        if (repoUrl && !repoError && chosen) create.mutate()
+        if (valid) create.mutate()
       }}
     >
       <FieldGroup>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="trigger-source">Quem envia os eventos</FieldLabel>
+            <Select items={[...SOURCES]} value={source} onValueChange={(v) => setSource(v as ToolSource | "repo")}>
+              <SelectTrigger id="trigger-source" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {SOURCES.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          {tool && (
+            <Field>
+              <FieldLabel htmlFor="trigger-name">Nome</FieldLabel>
+              <Input
+                id="trigger-name"
+                maxLength={80}
+                placeholder="Alertas de produção"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+          )}
+        </div>
         <Field data-invalid={shownRepoError ? true : undefined}>
-          <FieldLabel htmlFor="trigger-repo">Repositório</FieldLabel>
+          <FieldLabel htmlFor="trigger-repo">{tool ? "Repositório (opcional)" : "Repositório"}</FieldLabel>
           <Input
             id="trigger-repo"
-            autoFocus
             className="font-mono"
             placeholder="https://github.com/grupo/projeto"
             value={repoUrl}
@@ -214,15 +270,22 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
           {repoUrl && !repoError && accounts[provider] === false && (
             <FieldDescription>
-              Sua conta do {SCM[provider].name} ainda não está conectada. O gatilho só funciona depois disso.
+              Sua conta do {SCM[provider].name} ainda não está conectada. O agente precisa dela para enviar o código.
+            </FieldDescription>
+          )}
+          {tool && !repoUrl && (
+            <FieldDescription>
+              Com ele, o agente recebe o código e pode abrir um MR ou PR com a correção.
             </FieldDescription>
           )}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="trigger-label">Label da issue</FieldLabel>
-            <Input id="trigger-label" value={label} onChange={(e) => setLabel(e.target.value)} />
-          </Field>
+          {!tool && (
+            <Field>
+              <FieldLabel htmlFor="trigger-label">Label da issue</FieldLabel>
+              <Input id="trigger-label" value={label} onChange={(e) => setLabel(e.target.value)} />
+            </Field>
+          )}
           <Field>
             <FieldLabel htmlFor="trigger-blueprint">Blueprint</FieldLabel>
             <Select items={bpItems} value={chosen} onValueChange={(v) => setBlueprint(v as string | null)}>
@@ -240,7 +303,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
               </SelectContent>
             </Select>
           </Field>
-          <Field className="sm:col-span-2">
+          <Field className={tool ? undefined : "sm:col-span-2"}>
             <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>
             <Select items={[...PERMISSION_MODES]} value={mode} onValueChange={(v) => setMode(v as string | null)}>
               <SelectTrigger id="trigger-mode" className="w-full">
@@ -260,29 +323,27 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           <InstructionsField
             id="trigger-instructions"
             className="sm:col-span-2"
+            tool={tool ?? undefined}
             value={instructions}
             onChange={setInstructions}
           />
-          <AllowedUsersField
-            id="trigger-users"
-            className="sm:col-span-2"
-            provider={provider}
-            value={users}
-            onChange={setUsers}
-          />
+          {!tool && (
+            <AllowedUsersField
+              id="trigger-users"
+              className="sm:col-span-2"
+              provider={provider}
+              value={users}
+              onChange={setUsers}
+            />
+          )}
         </div>
         <FieldDescription>
-          A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão.
-          Ao criar, você recebe a URL e o {provider === "github" ? "secret" : "token"} para colar no webhook do{" "}
-          {SCM[provider].name}.
+          A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão. Ao
+          criar, você recebe a URL e o {!tool && provider === "github" ? "secret" : "token"} para colar{" "}
+          {tool === "custom" ? "na ferramenta" : `no webhook do ${sourceName(tool ?? provider)}`}.
         </FieldDescription>
         <div className="flex gap-2">
-          <Button
-            type="submit"
-            size="sm"
-            className="pointer-coarse:h-11"
-            disabled={!repoUrl || !!repoError || !chosen || create.isPending}
-          >
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!valid || create.isPending}>
             Criar gatilho
           </Button>
           <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onCancel}>
@@ -297,11 +358,13 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 function InstructionsField({
   id,
   className,
+  tool,
   value,
   onChange,
 }: {
   id: string
   className?: string
+  tool?: ToolSource
   value: string
   onChange: (value: string) => void
 }) {
@@ -312,13 +375,20 @@ function InstructionsField({
         id={id}
         className="max-h-80 min-h-24"
         maxLength={3000}
-        placeholder="Ex.: analise a causa e responda na descrição do PR. Não mexa em migrações."
+        placeholder={
+          tool
+            ? "Ex.: descubra a causa e corrija se for no código. Não mexa em infraestrutura."
+            : "Ex.: analise a causa e responda na descrição do PR. Não mexa em migrações."
+        }
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       <FieldDescription>
-        O que fazer ao receber uma issue. Valem mais que o texto dela e que os passos padrão: criar o branch,
-        implementar, testar e abrir o MR ou PR.
+        {tool === "custom"
+          ? "Obrigatórias: diga o que o agente faz com cada evento. Ele recebe o conteúdo inteiro do webhook."
+          : tool
+            ? "Valem mais que os passos padrão: investigar a causa, corrigir se for no código e resumir."
+            : "O que fazer ao receber uma issue. Valem mais que o texto dela e que os passos padrão: criar o branch, implementar, testar e abrir o MR ou PR."}
       </FieldDescription>
     </Field>
   )
@@ -335,7 +405,10 @@ function InstructionsEditor({ trigger }: { trigger: Trigger }) {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
       setOpen(false)
     },
-    onError: (err) => toast.error("Não foi possível salvar as instruções", { description: err.message }),
+    onError: (err) =>
+      toast.error("Não foi possível salvar as instruções", {
+        description: err.message,
+      }),
   })
   return (
     <Popover
@@ -351,7 +424,7 @@ function InstructionsEditor({ trigger }: { trigger: Trigger }) {
             variant="ghost"
             size="sm"
             className="-ml-2 max-w-full justify-start px-2 font-sans font-normal text-muted-foreground pointer-coarse:h-11"
-            aria-label={`Instruções do gatilho de ${trigger.repoUrl}`}
+            aria-label={`Instruções do gatilho de ${triggerTitle(trigger)}`}
           >
             <PencilIcon data-icon="inline-start" />
             <span className="truncate">{trigger.instructions || "Adicionar instruções"}</span>
@@ -366,7 +439,12 @@ function InstructionsEditor({ trigger }: { trigger: Trigger }) {
             save.mutate()
           }}
         >
-          <InstructionsField id={`instructions-${trigger.id}`} value={text} onChange={setText} />
+          <InstructionsField
+            id={`instructions-${trigger.id}`}
+            tool={isTool(trigger.provider) ? trigger.provider : undefined}
+            value={text}
+            onChange={setText}
+          />
           <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
             Salvar
           </Button>
@@ -410,7 +488,7 @@ function AllowedUsersField({
 }
 
 /** Mostra quem aciona o gatilho e deixa o dono mudar sem refazer o webhook. */
-function AllowedUsersEditor({ trigger }: { trigger: Trigger }) {
+function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; provider: ScmProvider }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
@@ -420,7 +498,10 @@ function AllowedUsersEditor({ trigger }: { trigger: Trigger }) {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
       setOpen(false)
     },
-    onError: (err) => toast.error("Não foi possível mudar quem aciona", { description: err.message }),
+    onError: (err) =>
+      toast.error("Não foi possível mudar quem aciona", {
+        description: err.message,
+      }),
   })
   const others = trigger.allowedUsers.length
   const summary = others === 0 ? "Só o dono" : `Dono e mais ${others}`
@@ -452,7 +533,7 @@ function AllowedUsersEditor({ trigger }: { trigger: Trigger }) {
             save.mutate()
           }}
         >
-          <AllowedUsersField id={`users-${trigger.id}`} provider={trigger.provider} value={text} onChange={setText} />
+          <AllowedUsersField id={`users-${trigger.id}`} provider={provider} value={text} onChange={setText} />
           <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
             Salvar
           </Button>
@@ -466,7 +547,11 @@ function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: ()
   return (
     <Alert className="max-w-xl">
       <WebhookIcon />
-      <AlertTitle>Configure o webhook no {SCM[trigger.provider].name}</AlertTitle>
+      <AlertTitle>
+        {trigger.provider === "custom"
+          ? "Configure o webhook na ferramenta"
+          : `Configure o webhook no ${sourceName(trigger.provider)}`}
+      </AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-3">
         <WebhookSteps trigger={trigger} />
         <Button size="sm" variant="outline" className="self-start pointer-coarse:h-11" onClick={onDone}>
@@ -479,6 +564,9 @@ function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: ()
 
 /** Onde colar a URL e o segredo no servidor do repositório. */
 function WebhookSteps({ trigger }: { trigger: Trigger }) {
+  if (isTool(trigger.provider)) {
+    return <ToolSteps tool={trigger.provider} url={trigger.webhookUrl} secret={trigger.secret ?? ""} />
+  }
   const github = trigger.provider === "github"
   const secretLabel = github ? "Secret" : "Token secreto"
   return (
@@ -502,6 +590,53 @@ function WebhookSteps({ trigger }: { trigger: Trigger }) {
   )
 }
 
+/** O mesmo para o Grafana, o Datadog e as demais ferramentas. */
+function ToolSteps({ tool, url, secret }: { tool: ToolSource; url: string; secret: string }) {
+  return (
+    <>
+      {tool === "grafana" && (
+        <p>
+          Em Alerting → Contact points, crie um contato do tipo <strong className="font-medium">Webhook</strong> com a
+          URL. Nas opções, deixe o Authorization Header Scheme como <strong className="font-medium">Bearer</strong> e
+          cole o token em Credentials. Depois, use o contato numa política de notificação.
+        </p>
+      )}
+      {tool === "datadog" && (
+        <p>
+          Em Integrations → Webhooks, crie um webhook com a URL, o payload e os custom headers abaixo. Nos monitores que
+          devem acionar o agente, mencione <code className="font-mono">@webhook-nome</code> na mensagem.
+        </p>
+      )}
+      {tool === "custom" && (
+        <p>
+          Envie um POST para a URL com o token no cabeçalho <code className="font-mono">Authorization: Bearer</code>. O
+          corpo pode ser qualquer JSON ou texto; os campos <code className="font-mono">title</code>,{" "}
+          <code className="font-mono">url</code> e <code className="font-mono">id</code> são aproveitados. Repetir o
+          mesmo id em 24 horas não abre outra tarefa.
+        </p>
+      )}
+      <CopyRow label="URL" value={url} />
+      {tool === "datadog" ? (
+        <>
+          <CopyRow label="Payload" value={DATADOG_PAYLOAD} />
+          <CopyRow label="Custom headers" value={authHeader(secret)} />
+        </>
+      ) : (
+        <CopyRow label="Token" value={secret} />
+      )}
+      {tool === "custom" && <CopyRow label="Teste (curl)" value={curlExample(url, secret)} />}
+      <p className="text-muted-foreground">
+        Chamadas sem esse token são recusadas. Cada gatilho abre até 10 tarefas por hora.
+      </p>
+    </>
+  )
+}
+
+/** Como o gatilho aparece na lista. */
+function triggerTitle(trigger: Trigger): string {
+  return trigger.name || trigger.repoUrl.replace(/^https:\/\//, "")
+}
+
 /** Mostra de novo a URL e o segredo; o segredo só sai do servidor ao abrir. */
 function WebhookPopover({ trigger }: { trigger: Trigger }) {
   const [open, setOpen] = useState(false)
@@ -520,7 +655,7 @@ function WebhookPopover({ trigger }: { trigger: Trigger }) {
             variant="ghost"
             size="sm"
             className="pointer-coarse:h-11"
-            aria-label={`Configurar o webhook de ${trigger.repoUrl}`}
+            aria-label={`Configurar o webhook de ${triggerTitle(trigger)}`}
           >
             <WebhookIcon data-icon="inline-start" />
             URL e {trigger.provider === "github" ? "secret" : "token"}
@@ -529,9 +664,7 @@ function WebhookPopover({ trigger }: { trigger: Trigger }) {
       />
       <PopoverContent align="end" className="flex w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-3">
         {webhook.isPending && <Skeleton className="h-32 w-full" />}
-        {webhook.isError && (
-          <LoadError what="o webhook" error={webhook.error} onRetry={() => void webhook.refetch()} />
-        )}
+        {webhook.isError && <LoadError what="o webhook" error={webhook.error} onRetry={() => void webhook.refetch()} />}
         {webhook.data && <WebhookSteps trigger={webhook.data} />}
       </PopoverContent>
     </Popover>
@@ -561,7 +694,9 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
   const list = useQuery({
     queryKey: ["triggers"],
     queryFn: () => api.listTriggers(),
+    refetchInterval: 5000,
   })
+  const now = new Date()
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteTrigger(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["triggers"] }),
@@ -587,10 +722,10 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Repositório</TableHead>
+          <TableHead>Origem</TableHead>
           <TableHead className="hidden sm:table-cell">Label</TableHead>
           <TableHead className="hidden lg:table-cell">Permissões</TableHead>
-          <TableHead>Quem aciona</TableHead>
+          <TableHead className="hidden sm:table-cell">Quem aciona</TableHead>
           <TableHead>Webhook</TableHead>
           <TableHead className="w-10">
             <span className="sr-only">Ações</span>
@@ -601,28 +736,48 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
         {list.data.map((t) => (
           <TableRow key={t.id}>
             <TableCell className="w-full max-w-0">
-              <p className="truncate font-mono text-xs" title={t.repoUrl}>
-                {t.repoUrl.replace(/^https:\/\//, "")}
-              </p>
+              {isTool(t.provider) ? (
+                <p className="truncate text-sm" title={t.repoUrl || undefined}>
+                  {t.name} <span className="text-muted-foreground">· {sourceName(t.provider)}</span>
+                </p>
+              ) : (
+                <p className="truncate font-mono text-xs" title={t.repoUrl}>
+                  {triggerTitle(t)}
+                </p>
+              )}
               <InstructionsEditor trigger={t} />
+              {!isTool(t.provider) && (
+                <div className="-ml-2 sm:hidden">
+                  <AllowedUsersEditor trigger={t} provider={t.provider} />
+                </div>
+              )}
+              <p className="text-xs whitespace-normal text-muted-foreground">
+                {t.lastEventAt
+                  ? `Último evento ${formatRelative(new Date(t.lastEventAt), now)}: ${t.lastEvent}`
+                  : "Nenhum evento recebido ainda"}
+              </p>
             </TableCell>
             <TableCell className="hidden sm:table-cell">
-              <Badge variant="outline">{t.label}</Badge>
+              {t.label && <Badge variant="outline">{t.label}</Badge>}
             </TableCell>
             <TableCell className="hidden text-xs lg:table-cell">
               {PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.short ?? t.permissionMode}
             </TableCell>
-            <TableCell>
-              <AllowedUsersEditor trigger={t} />
+            <TableCell className="hidden sm:table-cell">
+              {isTool(t.provider) ? (
+                <span className="px-2.5 text-xs text-muted-foreground">Quem tem o token</span>
+              ) : (
+                <AllowedUsersEditor trigger={t} provider={t.provider} />
+              )}
             </TableCell>
             <TableCell>
               <WebhookPopover trigger={t} />
             </TableCell>
             <TableCell>
               <ConfirmDeleteButton
-                label={`Remover gatilho de ${t.repoUrl}`}
+                label={`Remover gatilho de ${triggerTitle(t)}`}
                 title="Remover este gatilho?"
-                description="Novas issues e comentários deste repositório deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
+                description="Novos eventos desta origem deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
                 confirmLabel="Remover"
                 disabled={remove.isPending}
                 onConfirm={() => remove.mutate(t.id)}
@@ -632,6 +787,32 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
         ))}
       </TableBody>
     </Table>
+  )
+}
+
+/** Título da tarefa, com o link do evento quando ele tem um. */
+function TaskTitle({ task }: { task: Task }) {
+  const text = (
+    <>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+        {task.issueIid ? `${task.project}#${task.issueIid}` : task.project}
+      </span>
+      <span className="truncate">{task.title}</span>
+    </>
+  )
+  if (!task.issueUrl) {
+    return <span className="flex items-center gap-1">{text}</span>
+  }
+  return (
+    <a
+      href={task.issueUrl}
+      target="_blank"
+      rel="noreferrer"
+      className="flex items-center gap-1 truncate hover:underline"
+    >
+      {text}
+      <ExternalLinkIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+    </a>
   )
 }
 
@@ -648,14 +829,14 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
       {list.isError && <LoadError what="as tarefas" error={list.error} onRetry={() => void list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
-          Nenhuma tarefa ainda. Elas aparecem aqui quando uma issue recebe a label do gatilho.
+          Nenhuma tarefa ainda. Elas aparecem aqui quando um evento aciona um gatilho.
         </p>
       )}
       {!!list.data?.length && (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Issue</TableHead>
+              <TableHead>Evento</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="hidden xl:table-cell">Branch</TableHead>
               <TableHead>Atualizada</TableHead>
@@ -668,18 +849,7 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
             {list.data.map((t) => (
               <TableRow key={t.id}>
                 <TableCell className="w-full max-w-0">
-                  <a
-                    href={t.issueUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1 truncate hover:underline"
-                  >
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {t.project}#{t.issueIid}
-                    </span>
-                    <span className="truncate">{t.title}</span>
-                    <ExternalLinkIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                  </a>
+                  <TaskTitle task={t} />
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
                 </TableCell>
                 <TableCell>

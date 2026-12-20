@@ -60,6 +60,8 @@ func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v3/user":
 		_ = json.NewEncoder(w).Encode(map[string]string{"login": "ana-gh"})
+	case "POST /api/v3/repos/dono/api/issues/5/comments", "PATCH /api/v3/repos/dono/api/issues/5":
+		_, _ = w.Write([]byte(`{}`))
 	case "POST /api/v3/repos/empresa/api/pulls":
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "html_url": "https://github/pull/7"})
@@ -369,7 +371,7 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 	}
 	h.auto.Wait()
 	h.svc.Wait()
-	if s, b := hook(t, hookURL, created.Secret, issue); s != http.StatusAccepted || !strings.Contains(b, "já em andamento") {
+	if s, b := hook(t, hookURL, created.Secret, issue); s != http.StatusAccepted || !strings.Contains(b, "já tem uma tarefa") {
 		t.Fatalf("issue repetida: %d %s", s, b)
 	}
 	noLabel := strings.Replace(issue, `"agent"`, `"bug"`, 1)
@@ -470,6 +472,19 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		}
 		h.auto.Wait()
 		h.svc.Wait()
+	}
+	tasks, _ := h.store.ListTasks(context.Background(), tr.OwnerID)
+	tools := connectTools(t, h.ts.URL, tasks[0].SandboxID)
+	if out, failed := callTool(t, tools, "comment_issue", map[string]any{"text": "Feito"}); failed || !strings.Contains(out, "issue") {
+		t.Errorf("comentar: %s", out)
+	}
+	if out, failed := callTool(t, tools, "update_issue", map[string]any{"state": "closed"}); failed {
+		t.Errorf("fechar: %s", out)
+	}
+	for name, args := range map[string]map[string]any{"comment_issue": {"text": ""}, "update_issue": {"state": "x"}} {
+		if out, failed := callTool(t, tools, name, args); !failed || !strings.Contains(out, "entrada inválida") {
+			t.Errorf("%s: %s", name, out)
+		}
 	}
 	if status, _ := send("ping", `{}`, "errado"); status != http.StatusUnauthorized {
 		t.Errorf("assinatura errada: %d", status)

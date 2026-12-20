@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -270,7 +271,56 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 	if s.integrations != nil {
 		s.addMergeRequestTool(srv, sandboxID)
 	}
+	if s.automation != nil {
+		if task, err := s.automation.IssueTask(ctx, sandboxID); err == nil {
+			s.addIssueTools(srv, sandboxID, task)
+		}
+	}
 	return srv
+}
+
+type commentInput struct {
+	Text string `json:"text" jsonschema:"comentário em Markdown para as pessoas que acompanham a issue"`
+}
+
+type updateIssueInput struct {
+	State        string   `json:"state,omitempty" jsonschema:"closed fecha, open reabre; omita para não mudar"`
+	AddLabels    []string `json:"add_labels,omitempty" jsonschema:"labels a pôr"`
+	RemoveLabels []string `json:"remove_labels,omitempty" jsonschema:"labels a tirar"`
+}
+
+type issueOutput struct {
+	Issue string `json:"issue"`
+}
+
+// addIssueTools só existem nas sandboxes abertas por uma issue.
+func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) {
+	additive := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "comment_issue",
+		Description: fmt.Sprintf("Comenta na issue #%d, que abriu esta sandbox, com a conta da pessoa. "+
+			"Use para responder a perguntas, publicar o resultado ou pedir o que falta.", task.IssueIID),
+		Annotations: &mcp.ToolAnnotations{Title: "Comentar na issue", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, issueOutput, error) {
+		task, err := s.automation.CommentIssue(ctx, sandboxID, in.Text)
+		if err != nil {
+			return nil, issueOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, issueOutput{Issue: task.IssueURL}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "update_issue",
+		Description: fmt.Sprintf("Fecha ou reabre a issue #%d, que abriu esta sandbox, e põe ou tira labels dela. "+
+			"Nos quadros do GitLab, trocar a label move o cartão de coluna.", task.IssueIID),
+		Annotations: &mcp.ToolAnnotations{Title: "Atualizar a issue", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIssueInput) (*mcp.CallToolResult, issueOutput, error) {
+		task, err := s.automation.UpdateIssue(ctx, sandboxID, scm.IssueChange{State: in.State, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels})
+		if err != nil {
+			return nil, issueOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, issueOutput{Issue: task.IssueURL}, nil
+	})
 }
 
 func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {

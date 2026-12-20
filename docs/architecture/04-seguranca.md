@@ -81,6 +81,9 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 ### Entradas externas (T6)
 
 - Webhooks com assinatura verificada (`X-Gitlab-Token`, `X-Hub-Signature-256`). O segredo é obrigatório e gerado pela plataforma; só o dono do gatilho o consulta, e a consulta vai para a auditoria.
+- **Gatilhos de ferramentas** (Grafana, Datadog e outras): aciona quem tem o token do gatilho. O conteúdo do evento entra no prompt como dado, entre marcas, e não como instrução; o mesmo evento não abre outra tarefa em 24 horas, e cada gatilho abre até 10 por hora.
+- **Tarefas sem ninguém por perto**: no modo Autônomo, a plataforma dispensa o aviso do próprio Claude Code e a aprovação dos servidores MCP do repositório. Quem criou o gatilho escolheu esse modo, e o limite continua sendo a sandbox: isolamento, rede por allowlist e MR em rascunho.
+- **Issues**: o agente comenta, fecha e muda labels só na issue que abriu a sandbox, com a conta do dono, até 30 ações por tarefa.
 - Regras de gatilho com **lista de quem pode disparar** (usuários, grupos, labels).
 - Conteúdo de issues e comentários tratado como não confiável: a tarefa roda com o mesmo isolamento e egress restrito.
 

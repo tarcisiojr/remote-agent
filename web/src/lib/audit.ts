@@ -36,6 +36,8 @@ const ACTIONS: Record<string, string> = {
   "memory.delete": "excluiu a nota de memória",
   "trigger.delete": "removeu o gatilho",
   "task.start": "iniciou a tarefa",
+  "task.comment": "agente comentou na issue",
+  "task.issue": "agente mudou a issue",
   "task.instruction": "instruiu a tarefa",
   "theme.install": "instalou o tema",
   "theme.activate": "ativou o tema",

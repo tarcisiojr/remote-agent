@@ -61,12 +61,27 @@ func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
 			map[string]any{"type": "command", "command": quote(c.Agentd) + " hook " + quote(file), "timeout": 5},
 		}}}
 	}
-	settings, _ := json.Marshal(map[string]any{"hooks": hooks}) // só textos: não falha
+	options := map[string]any{"hooks": hooks}
+	if autonomous(command) {
+		options["skipDangerousModePermissionPrompt"] = true
+		options["enableAllProjectMcpServers"] = true
+	}
+	settings, _ := json.Marshal(options) // só textos: não falha
 	if err := os.WriteFile(file+".json", settings, 0o600); err != nil {
 		c.Log.Warn("sessão sem avisos", "erro", err)
 		return command, ""
 	}
 	return withOption(command, quote("--settings="+file+".json")), file
+}
+
+// autonomous diz se quem abriu a sessão dispensou as aprovações. O Claude Code
+// ainda pararia em dois avisos, à espera de uma pessoa: o do próprio modo, que
+// pede um ambiente isolado como a sandbox, e o dos servidores MCP do
+// repositório, que não fazem nada que o agente já não possa fazer. O prompt vem
+// entre aspas, no fim, e não conta.
+func autonomous(command string) bool {
+	options, _, _ := strings.Cut(command, "'")
+	return strings.Contains(strings.Join(strings.Fields(options), " "), "--permission-mode bypassPermissions")
 }
 
 // Create abre a sessão com os hooks que avisam a plataforma.

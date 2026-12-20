@@ -147,6 +147,38 @@ func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project st
 	return pr.Head.branchIn(project), nil
 }
 
+// CommentIssue comenta numa issue; no GitHub, issues e PRs dividem a mesma rota.
+func (c *Client) CommentIssue(ctx context.Context, base, token, project string, number int, text string) error {
+	return c.CommentMergeRequest(ctx, base, token, project, number, text)
+}
+
+// labelMissing é a resposta do GitHub ao tirar uma label que a issue não tem.
+const labelMissing = "Label does not exist"
+
+// UpdateIssue muda as labels e o estado de uma issue. Uma label nova é criada no repositório.
+func (c *Client) UpdateIssue(ctx context.Context, base, token, project string, number int, change scm.IssueChange) error {
+	repo, err := repoPath(project)
+	if err != nil {
+		return err
+	}
+	issue := fmt.Sprintf("%s/issues/%d", repo, number)
+	if len(change.AddLabels) > 0 {
+		if err := c.do(ctx, base, token, http.MethodPost, issue+"/labels", map[string][]string{"labels": change.AddLabels}, nil); err != nil {
+			return err
+		}
+	}
+	for _, label := range change.RemoveLabels {
+		err := c.do(ctx, base, token, http.MethodDelete, issue+"/labels/"+url.PathEscape(label), nil, nil)
+		if err != nil && !strings.Contains(err.Error(), labelMissing) {
+			return err
+		}
+	}
+	if change.State == "" {
+		return nil
+	}
+	return c.do(ctx, base, token, http.MethodPatch, issue, map[string]string{"state": change.State}, nil)
+}
+
 // CommentMergeRequest publica um comentário no PR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, number int, text string) error {
 	repo, err := repoPath(project)

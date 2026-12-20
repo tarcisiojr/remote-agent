@@ -348,6 +348,19 @@ func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error
 	return nil
 }
 
+func (s *Store) SetTriggerEvent(_ context.Context, id, result string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	now := time.Now().UTC()
+	t.LastEvent, t.LastEventAt = result, &now
+	s.triggers[id] = t
+	return nil
+}
+
 func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -362,7 +375,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, existing := range s.tasks {
-		if existing.TriggerID == t.TriggerID && existing.IssueIID == t.IssueIID {
+		if t.IssueIID > 0 && existing.TriggerID == t.TriggerID && existing.IssueIID == t.IssueIID {
 			return cp.ErrConflict
 		}
 	}
@@ -410,11 +423,19 @@ func (s *Store) FindTaskByIssue(_ context.Context, triggerID string, iid int) (c
 }
 
 func (s *Store) ListTasks(_ context.Context, ownerID string) ([]cp.Task, error) {
+	return s.listTasks(func(t cp.Task) bool { return ownerID == "" || t.OwnerID == ownerID })
+}
+
+func (s *Store) TriggerTasksSince(_ context.Context, triggerID string, since time.Time) ([]cp.Task, error) {
+	return s.listTasks(func(t cp.Task) bool { return t.TriggerID == triggerID && t.CreatedAt.After(since) })
+}
+
+func (s *Store) listTasks(match func(cp.Task) bool) ([]cp.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.Task{}
 	for _, t := range s.tasks {
-		if ownerID == "" || t.OwnerID == ownerID {
+		if match(t) {
 			out = append(out, t)
 		}
 	}

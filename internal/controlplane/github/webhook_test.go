@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"remote-agents/internal/controlplane/scm"
 )
 
 func TestParseWebhook(t *testing.T) {
@@ -20,7 +22,7 @@ func TestParseWebhook(t *testing.T) {
 			&IssueEvent{Project: "dono/api", Number: 3, Title: "Bug", URL: "u", Label: "agent", Sender: "ana"}},
 		"issue aberta":        {"issues", `{"action":"opened",` + repo + `}`, nil},
 		"ping":                {"ping", `{"zen":"x"}`, nil},
-		"comentário em issue": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":3}}`, nil},
+		"comentário em issue": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":3}}`, &CommentEvent{Project: "dono/api", Number: 3, Issue: true}},
 		"comentário editado":  {"issue_comment", `{"action":"edited",` + repo + `,"issue":{"number":3,"pull_request":{}}}`, nil},
 		"comentário em PR": {"issue_comment", `{"action":"created",` + repo + `,"issue":{"number":9,"pull_request":{}},"comment":{"body":"/agent x","user":{"login":"ana"}}}`,
 			&CommentEvent{Project: "dono/api", Number: 9, Author: "ana", Body: "/agent x"}},
@@ -43,6 +45,7 @@ func TestParseWebhook(t *testing.T) {
 
 func TestBranchEComentarioDoPR(t *testing.T) {
 	var comment map[string]string
+	var calls []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v3/repos/dono/api/pulls/1":
@@ -52,6 +55,11 @@ func TestBranchEComentarioDoPR(t *testing.T) {
 		case "POST /api/v3/repos/dono/api/issues/1/comments":
 			_ = json.NewDecoder(r.Body).Decode(&comment)
 			w.WriteHeader(http.StatusCreated)
+		case "POST /api/v3/repos/dono/api/issues/4/labels", "PATCH /api/v3/repos/dono/api/issues/4", "DELETE /api/v3/repos/dono/api/issues/4/labels/em curso":
+			calls = append(calls, r.Method)
+		case "DELETE /api/v3/repos/dono/api/issues/4/labels/ausente":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Label does not exist"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -63,8 +71,20 @@ func TestBranchEComentarioDoPR(t *testing.T) {
 			t.Errorf("PR %d: %q %v", number, got, err)
 		}
 	}
-	if err := c.CommentMergeRequest(ctx, ts.URL, "bom", "dono/api", 1, "olá"); err != nil || comment["body"] != "olá" {
+	if err := c.CommentIssue(ctx, ts.URL, "bom", "dono/api", 1, "olá"); err != nil || comment["body"] != "olá" {
 		t.Errorf("comentário: %v %v", comment, err)
+	}
+	change := scm.IssueChange{State: scm.IssueClosed, AddLabels: []string{"feito"}, RemoveLabels: []string{"em curso", "ausente"}}
+	if err := c.UpdateIssue(ctx, ts.URL, "bom", "dono/api", 4, change); err != nil || strings.Join(calls, " ") != "POST DELETE PATCH" {
+		t.Errorf("issue: %v %v", calls, err)
+	}
+	for _, bad := range []scm.IssueChange{{AddLabels: []string{"x"}}, {RemoveLabels: []string{"x"}}, {State: scm.IssueOpen}} {
+		if c.UpdateIssue(ctx, ts.URL, "bom", "dono/api", 5, bad) == nil {
+			t.Errorf("%+v deveria falhar", bad)
+		}
+	}
+	if c.UpdateIssue(ctx, ts.URL, "bom", "dono", 5, scm.IssueChange{}) == nil {
+		t.Error("projeto inválido")
 	}
 	for _, project := range []string{"dono", "dono/outro"} {
 		_, err := c.MergeRequestBranch(ctx, ts.URL, "bom", project, 1)

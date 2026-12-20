@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -125,6 +126,24 @@ func TestSessaoAvisaAPlataforma(t *testing.T) {
 	delete(fake.open, "a")
 	if _, err := c.List(ctx); err != nil || len(c.files) != 0 || len(c.answered) != 0 {
 		t.Fatalf("sessão encerrada: %v %v", c.files, err)
+	}
+}
+
+func TestSessaoAutonomaNaoParaEmAvisos(t *testing.T) {
+	c, fake := hooksIn(t.TempDir())
+	for command, want := range map[string]bool{
+		"claude --session-id=x --permission-mode bypassPermissions $'oi'": true,
+		"claude --permission-mode auto $'oi'":                             false,
+		"claude $'rode com --permission-mode bypassPermissions'":          false,
+	} {
+		if _, err := c.Create(context.Background(), "a", command); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(c.files["a"] + ".json")
+		if err != nil || strings.Contains(string(data), "skipDangerousModePermissionPrompt") != want {
+			t.Errorf("%s: %s %v", command, data, err)
+		}
+		delete(fake.open, "a")
 	}
 }
 
