@@ -177,7 +177,14 @@ func computeProvider() (provider.Provider, error) {
 	case "docker":
 		return provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), nil
 	case "kubernetes":
+		hosts := []string{}
+		for _, raw := range []string{os.Getenv("CP_AGENT_RELAY_URL"), os.Getenv("CP_EGRESS_PROXY")} {
+			if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+				hosts = append(hosts, u.Hostname())
+			}
+		}
 		return provider.NewKubernetesInCluster(provider.KubernetesConfig{
+			Hosts:           hosts,
 			URL:             os.Getenv("CP_KUBE_URL"),
 			Namespace:       env("CP_KUBE_NAMESPACE", "ra-exec"),
 			RuntimeClass:    os.Getenv("CP_KUBE_RUNTIME_CLASS"),

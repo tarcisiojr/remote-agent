@@ -26,4 +26,10 @@ mount -t ext4 "$LOOP" /var/lib/docker
 # O MTU da rede do cluster costuma ser menor que o padrão do Docker.
 mtu="$(cat /sys/class/net/eth0/mtu 2>/dev/null || echo 1400)"
 rm -f /run/docker/docker.sock
-exec dockerd-entrypoint.sh dockerd --host=unix:///run/docker/docker.sock --group=1000 --mtu="$mtu"
+# A sandbox não tem DNS: o resolv.conf aponta para 127.0.0.1. Nesse caso, sem
+# --dns, o Docker tentaria o 8.8.8.8 e cada consulta esperaria o bloqueio; assim
+# ela falha na hora. Nomes do compose continuam valendo.
+dns=
+if grep -q '^nameserver 127.0.0.1$' /etc/resolv.conf; then dns=--dns=127.0.0.1; fi
+# shellcheck disable=SC2086 # vazio não pode virar argumento
+exec dockerd-entrypoint.sh dockerd --host=unix:///run/docker/docker.sock --group=1000 --mtu="$mtu" $dns

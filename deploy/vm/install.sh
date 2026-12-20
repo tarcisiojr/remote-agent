@@ -12,11 +12,15 @@ apply() { kubectl apply -f - >/dev/null; }
 if [ -z "${SKIP_BUILD:-}" ]; then
 kubectl create namespace ra-build --dry-run=client -o yaml | apply
 kubectl -n ra-build create configmap dockerd-sandbox --from-file deploy/images/dockerd-sandbox.sh --dry-run=client -o yaml | apply
+kubectl -n ra-build delete pod builder --ignore-not-found >/dev/null # sobra de uma execução que falhou
 kubectl apply -f deploy/vm/builder.yaml >/dev/null
+# Logo depois de ligar a VM, o cluster ainda pode estar subindo.
+for _ in $(seq 60); do kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 3; done
+kubectl -n kube-system rollout status deploy/coredns --timeout=180s >/dev/null
 kubectl -n ra-build wait --for=condition=Ready pod/builder --timeout=240s
 builder() { kubectl -n ra-build exec -i builder -- "$@"; }
 tar c cmd internal go.mod go.sum web deploy | builder sh -c 'rm -rf /src && mkdir /src && tar x -C /src'
-build() { builder docker build -q -t "remote-agents/$1:$TAG" -f "/src/deploy/images/$2" ${3:+--build-arg "$3"} /src; }
+build() { builder docker build --progress=plain -t "remote-agents/$1:$TAG" -f "/src/deploy/images/$2" ${3:+--build-arg "$3"} /src >"$DIR/build.log" 2>&1 || { tail -30 "$DIR/build.log"; exit 1; }; }
 for cmd in controlplane relay egress; do build "$cmd" go.Dockerfile "CMD=$cmd"; done
 build web web.Dockerfile
 build sandbox sandbox.Dockerfile

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -32,7 +33,7 @@ func TestKubernetesReal(t *testing.T) {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(ca)
 	k := NewKubernetes(KubernetesConfig{
-		URL: apiURL, Namespace: "ra-exec", TokenFile: os.Getenv("RA_TEST_KUBE_TOKEN"), WorkspaceSize: "1Gi", HomeSize: "1Gi",
+		URL: apiURL, Namespace: "ra-exec", TokenFile: os.Getenv("RA_TEST_KUBE_TOKEN"), WorkspaceSize: "1Gi", HomeSize: "1Gi", Hosts: []string{"relay.ra-control.svc", "egress.ra-control.svc"},
 	}, &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
@@ -40,6 +41,16 @@ func TestKubernetesReal(t *testing.T) {
 	kubectl := func(args ...string) (string, error) {
 		out, err := exec.CommandContext(ctx, "kubectl", args...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
+	}
+	// O teste roda fora do cluster, onde os nomes internos não resolvem.
+	k.lookup = func(_ context.Context, _, host string) ([]netip.Addr, error) {
+		name, _, _ := strings.Cut(host, ".")
+		out, err := kubectl("-n", "ra-control", "get", "svc", name, "-o", "jsonpath={.spec.clusterIP}")
+		if err != nil {
+			return nil, err
+		}
+		addr, err := netip.ParseAddr(out)
+		return []netip.Addr{addr}, err
 	}
 	// sh roda um comando na sandbox, como o agente rodaria.
 	sh := func(ref, script string) (string, error) {
@@ -97,14 +108,24 @@ func TestKubernetesReal(t *testing.T) {
 	}
 
 	// Rede: só o proxy leva para fora, e só aos domínios liberados.
-	proxy := "curl -sS -m 10 -o /dev/null -w '%{http_code}' -x http://egress.ra-control:3128 "
+	proxy := "curl -sS -m 10 -o /dev/null -w '%{http_code}' -x http://egress.ra-control.svc:3128 "
 	if out := mustSh(ref, proxy+"https://api.anthropic.com/"); out == "000" {
 		t.Fatalf("api.anthropic.com pelo proxy: %s", out)
 	}
+	apiIP, err := kubectl("-n", "default", "get", "svc", "kubernetes", "-o", "jsonpath={.spec.clusterIP}")
+	check("endereço da API", err)
+	// A rede do kind só aplica a política instantes depois de o pod subir. Com
+	// Calico isso não acontece: ver deploy/vm/test-isolation.py.
+	check("política de rede aplicada", k.waitFor(ctx, "política de rede", func() (bool, error) {
+		_, err := sh(ref, "curl -sSk -m 2 --noproxy '*' https://"+apiIP+"/")
+		return err != nil, nil
+	}))
 	for what, cmd := range map[string]string{
 		"domínio fora da allowlist": proxy + "https://example.com/",
 		"saída direta":              "curl -sS -m 5 --noproxy '*' https://1.1.1.1/",
-		"API do cluster":            "curl -sSk -m 5 --noproxy '*' https://kubernetes.default.svc/",
+		"API do cluster":            "curl -sSk -m 5 --noproxy '*' https://" + apiIP + "/",
+		"DNS do cluster":            "getent hosts kubernetes.default.svc.cluster.local",
+		"DNS externo":               "getent hosts example.com",
 		"token de service account":  "cat " + serviceAccountDir + "/token",
 	} {
 		if out, err := sh(ref, cmd); err == nil {

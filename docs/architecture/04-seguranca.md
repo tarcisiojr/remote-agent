@@ -35,9 +35,10 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 - Bloqueio de `169.254.169.254`.
 
 - **Configuração do agente por sandbox**: hooks, plugins, servidores MCP e histórico ficam num volume de cada sandbox. Só o login é compartilhado, em outro volume, para a pessoa entrar uma vez. Assim, o que um agente grava na própria configuração não roda em outra sandbox.
+- **Sem DNS na sandbox** (Kubernetes): os nomes do Relay e do proxy vão gravados no pod, e só o proxy resolve os domínios liberados.
 - **Docker na sandbox**: roda na microVM dela, e partimos do princípio de que o agente é root ali ([ADR 0008](../adr/0008-docker-dentro-da-microvm.md)). `deploy/vm/test-isolation.py` tenta, como root na microVM, chegar ao host, à API do cluster, a outra sandbox, aos serviços da plataforma e à internet sem o proxy, inclusive forjando endereços.
 
-> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado; domínios liberados que aceitam envio (GitHub, Docker Hub) e o DNS do cluster servem para vazar dados; e uma sandbox pode encher o disco do nó se a StorageClass não limitar o volume.
+> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado; domínios liberados que aceitam envio (GitHub, Docker Hub) servem para vazar dados; e uma sandbox pode encher o disco do nó se a StorageClass não limitar o volume.
 
 ### Sem shell interativo para o usuário
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -143,13 +144,29 @@ func (b Bootstrap) configureDocker() error {
 	if b.DockerConfig == "" || b.DockerProxy == "" {
 		return nil
 	}
+	proxy := resolveHost(b.DockerProxy)
 	data, err := json.MarshalIndent(map[string]any{"proxies": map[string]any{"default": map[string]string{
-		"httpProxy": b.DockerProxy, "httpsProxy": b.DockerProxy, "noProxy": b.DockerNoProxy,
+		"httpProxy": proxy, "httpsProxy": proxy, "noProxy": b.DockerNoProxy,
 	}}}, "", "  ")
 	if err != nil {
 		return err
 	}
 	return writeNew(b.DockerConfig, data)
+}
+
+// resolveHost troca o nome pelo IP: os containers do Docker não leem o
+// /etc/hosts da sandbox, e nela não há DNS.
+func resolveHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	addrs, err := net.LookupHost(u.Hostname())
+	if err != nil || len(addrs) == 0 {
+		return raw
+	}
+	u.Host = net.JoinHostPort(addrs[0], u.Port())
+	return u.String()
 }
 
 func (b Bootstrap) writeContext() error {

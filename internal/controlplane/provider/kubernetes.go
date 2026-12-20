@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -45,6 +47,9 @@ type KubernetesConfig struct {
 	// RuntimeClass, o recurso fica desligado.
 	DockerImage string
 	DockerSize  string
+	// Hosts são os nomes que a sandbox alcança (Relay e proxy de saída). Eles são
+	// gravados no pod, que fica sem DNS: consultas serviriam para vazar dados.
+	Hosts []string
 	// StartTimeout limita a espera pelo pod pronto.
 	StartTimeout time.Duration
 }
@@ -55,6 +60,8 @@ type Kubernetes struct {
 	cfg    KubernetesConfig
 	client *http.Client
 	poll   time.Duration
+	// lookup resolve um nome na rede do control plane.
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
 var _ Provider = (*Kubernetes)(nil)
@@ -70,7 +77,7 @@ func NewKubernetes(cfg KubernetesConfig, client *http.Client) *Kubernetes {
 	if cfg.StartTimeout == 0 {
 		cfg.StartTimeout = 3 * time.Minute
 	}
-	return &Kubernetes{cfg: cfg, client: client, poll: 500 * time.Millisecond}
+	return &Kubernetes{cfg: cfg, client: client, poll: 500 * time.Millisecond, lookup: net.DefaultResolver.LookupNetIP}
 }
 
 // NewKubernetesInCluster usa a service account do pod do control plane.
@@ -218,7 +225,20 @@ func claimVolume(name, claim string) object {
 	return object{"name": name, "persistentVolumeClaim": object{"claimName": claim}}
 }
 
-func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string) object {
+// hostAliases resolve os nomes de que a sandbox precisa, na hora de iniciá-la.
+func (k *Kubernetes) hostAliases(ctx context.Context) ([]object, error) {
+	aliases := []object{}
+	for _, host := range k.cfg.Hosts {
+		addrs, err := k.lookup(ctx, "ip4", host)
+		if err != nil || len(addrs) == 0 {
+			return nil, fmt.Errorf("resolvendo %s para a sandbox: %w", host, errors.Join(err, ErrNotFound))
+		}
+		aliases = append(aliases, object{"ip": addrs[0].Unmap().String(), "hostnames": []string{host}})
+	}
+	return aliases, nil
+}
+
+func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, aliases []object) object {
 	pod := k.podSpec(object{
 		"name": "agentd", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
 		"envFrom": []object{{"secretRef": object{"name": ref}}},
@@ -233,6 +253,10 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string) ob
 		},
 	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
 	pod["hostname"] = spec.SandboxID
+	pod["hostAliases"] = aliases
+	// Nada escuta ali: a consulta falha na hora, em vez de esperar o bloqueio.
+	pod["dnsPolicy"] = "None"
+	pod["dnsConfig"] = object{"nameservers": []string{"127.0.0.1"}}
 	pod["terminationGracePeriodSeconds"] = stopTimeoutSec
 	// O processo "pause" vira o PID 1 e recolhe os processos órfãos do agente.
 	pod["shareProcessNamespace"] = true
@@ -312,6 +336,10 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 	if spec.Docker && (k.cfg.DockerImage == "" || k.cfg.RuntimeClass == "") {
 		return "", ErrDockerUnavailable
 	}
+	aliases, err := k.hostAliases(ctx)
+	if err != nil {
+		return "", err
+	}
 	ref := "ra-" + spec.SandboxID
 	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
 	if err := k.ensureClaim(ctx, spec.WorkspaceVolume, k.cfg.WorkspaceSize, "ReadWriteOnce", labels); err != nil {
@@ -330,14 +358,14 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 		return "", err
 	}
 	// As variáveis têm credenciais: ficam num Secret, não na definição do pod.
-	err := k.do(ctx, http.MethodPost, k.core("secrets", ""), object{
+	err = k.do(ctx, http.MethodPost, k.core("secrets", ""), object{
 		"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
 		"metadata": object{"name": ref, "labels": labels}, "stringData": spec.Env,
 	}, nil)
 	if err != nil {
 		return "", err
 	}
-	if err := k.do(ctx, http.MethodPost, k.statefulSet(""), k.sandbox(ref, spec, labels), nil); err != nil {
+	if err := k.do(ctx, http.MethodPost, k.statefulSet(""), k.sandbox(ref, spec, labels, aliases), nil); err != nil {
 		_ = k.do(context.WithoutCancel(ctx), http.MethodDelete, k.core("secrets", ref), nil, nil)
 		return "", err
 	}
@@ -394,12 +422,18 @@ func (k *Kubernetes) waitGone(ctx context.Context, pod string) error {
 	})
 }
 
-func (k *Kubernetes) scale(ctx context.Context, ref string, replicas int) error {
-	return k.do(ctx, http.MethodPatch, k.statefulSet(ref), object{"spec": object{"replicas": replicas}}, nil)
+func (k *Kubernetes) patchSet(ctx context.Context, ref string, spec object) error {
+	return k.do(ctx, http.MethodPatch, k.statefulSet(ref), object{"spec": spec}, nil)
 }
 
 func (k *Kubernetes) Start(ctx context.Context, ref string) error {
-	if err := k.scale(ctx, ref, 1); err != nil {
+	// Os endereços podem ter mudado enquanto a sandbox estava suspensa.
+	aliases, err := k.hostAliases(ctx)
+	if err != nil {
+		return err
+	}
+	template := object{"spec": object{"hostAliases": aliases}}
+	if err := k.patchSet(ctx, ref, object{"replicas": 1, "template": template}); err != nil {
 		return err
 	}
 	return k.waitReady(ctx, ref)
@@ -407,7 +441,7 @@ func (k *Kubernetes) Start(ctx context.Context, ref string) error {
 
 // Stop encerra o pod com SIGTERM e espera: o agentd usa esse tempo para salvar o WIP.
 func (k *Kubernetes) Stop(ctx context.Context, ref string) error {
-	if err := k.scale(ctx, ref, 0); err != nil {
+	if err := k.patchSet(ctx, ref, object{"replicas": 0}); err != nil {
 		return err
 	}
 	return k.waitGone(ctx, ref+"-0")

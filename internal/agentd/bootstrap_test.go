@@ -167,11 +167,11 @@ func TestPrepareSeparaConfiguracaoELogin(t *testing.T) {
 
 func TestPrepareConfiguraOProxyDoDocker(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".docker", "config.json")
-	b := Bootstrap{DockerConfig: path, DockerProxy: "http://egress:3128", DockerNoProxy: "localhost", Git: isolatedGit(t)}
+	b := Bootstrap{DockerConfig: path, DockerProxy: "http://127.0.0.1:3128", DockerNoProxy: "localhost", Git: isolatedGit(t)}
 	if err := b.Prepare(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"httpsProxy": "http://egress:3128"`) || !strings.Contains(string(data), `"noProxy": "localhost"`) {
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"httpsProxy": "http://127.0.0.1:3128"`) || !strings.Contains(string(data), `"noProxy": "localhost"`) {
 		t.Fatalf("config.json = %s", data)
 	}
 	_ = os.WriteFile(path, []byte("{}"), 0o600)
@@ -184,6 +184,17 @@ func TestPrepareConfiguraOProxyDoDocker(t *testing.T) {
 	b.DockerConfig = filepath.Join(path, "config.json")
 	if err := b.Prepare(context.Background()); err == nil {
 		t.Fatal("caminho impossível deveria falhar")
+	}
+}
+
+func TestProxyDoDockerPorIP(t *testing.T) {
+	if got := resolveHost("http://localhost:3128"); got != "http://127.0.0.1:3128" && got != "http://[::1]:3128" {
+		t.Errorf("localhost: %s", got)
+	}
+	for _, raw := range []string{"http://nao-existe.invalid:3128", "::"} {
+		if got := resolveHost(raw); got != raw {
+			t.Errorf("%s: %s", raw, got)
+		}
 	}
 }
 

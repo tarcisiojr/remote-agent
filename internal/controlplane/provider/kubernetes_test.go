@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,7 @@ type fakeKube struct {
 	exitCode int
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
+	patched any // último corpo de PATCH
 }
 
 func (f *fakeKube) reply(w http.ResponseWriter, status int, v any) {
@@ -61,6 +63,7 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.reply(w, http.StatusCreated, body)
 		return
 	case http.MethodPatch:
+		f.patched = body
 		if exists && r.Header.Get("Content-Type") == "application/merge-patch+json" {
 			obj["spec"].(map[string]any)["replicas"] = body["spec"].(map[string]any)["replicas"]
 		}
@@ -122,6 +125,10 @@ func setupKube(t *testing.T) (*Kubernetes, *fakeKube) {
 	}
 	k := NewKubernetes(KubernetesConfig{URL: ts.URL + "/", Namespace: "ns", TokenFile: token, RuntimeClass: "kata", ImagePullSecret: "registry", StorageClass: "rapido", StartTimeout: 5 * time.Second}, ts.Client())
 	k.poll = time.Millisecond
+	k.cfg.Hosts = []string{"relay.ra.svc"}
+	k.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.43.0.7")}, nil
+	}
 	return k, fake
 }
 
@@ -145,7 +152,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	for _, want := range []string{
 		`"runAsNonRoot":true`, `"drop":["ALL"]`, `"allowPrivilegeEscalation":false`, `"type":"RuntimeDefault"`,
 		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"imagePullSecrets":[{"name":"registry"}]`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
-		`"secretRef":{"name":"ra-sbx-1"}`,
+		`"secretRef":{"name":"ra-sbx-1"}`, `"dnsPolicy":"None"`, `"hostAliases":[{"hostnames":["relay.ra.svc"],"ip":"10.43.0.7"}]`,
 	} {
 		if !strings.Contains(set, want) {
 			t.Errorf("faltou %s em %s", want, set)
@@ -189,6 +196,32 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	// A home do usuário já existe e é reaproveitada.
 	if _, err := k.Create(ctx, kubeSpec); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestKubernetesAtualizaOsEnderecosAoRetomar(t *testing.T) {
+	ctx := context.Background()
+	k, fake := setupKube(t)
+	ref, err := k.Create(ctx, kubeSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.43.0.9")}, nil
+	}
+	if err := errors.Join(k.Stop(ctx, ref), k.Start(ctx, ref)); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(fake.patched); !strings.Contains(string(raw), `"ip":"10.43.0.9"`) {
+		t.Fatalf("patch: %s", raw)
+	}
+	k.lookup = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("sem DNS") }
+	if err := k.Start(ctx, ref); err == nil || !strings.Contains(err.Error(), "resolvendo relay.ra.svc") {
+		t.Errorf("Start: %v", err)
+	}
+	calls := len(fake.calls)
+	if _, err := k.Create(ctx, kubeSpec); err == nil || len(fake.calls) != calls {
+		t.Errorf("Create sem os endereços não pode criar nada: %v", err)
 	}
 }
 

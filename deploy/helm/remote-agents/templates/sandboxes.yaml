@@ -44,7 +44,8 @@ spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
 ---
-# Sandboxes só falam com o Relay, o proxy de saída e o DNS do cluster.
+# Sandboxes só falam com o Relay e o proxy de saída. Sem DNS: os dois nomes vão
+# gravados no pod, porque consultas a nomes externos serviriam para vazar dados.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -62,7 +63,3 @@ spec:
           podSelector: { matchLabels: { app: {{ $app }} } }
       ports: [{ protocol: TCP, port: {{ $port }} }]
     {{- end }}
-    - to:
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
-          podSelector: { matchLabels: { k8s-app: kube-dns } }
-      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]

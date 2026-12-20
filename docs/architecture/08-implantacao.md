@@ -60,7 +60,7 @@ flowchart TB
 | Workspace, home e blueprint salvo | PVCs independentes do StatefulSet |
 | Variáveis e tokens | Secret por sandbox, que o control plane cria mas não consegue ler |
 | Endurecimento | Perfil `restricted` imposto pelo namespace, sem token de service account |
-| Rede | Tudo negado, menos Relay, proxy de saída e DNS do cluster |
+| Rede | Tudo negado, menos Relay e proxy de saída. Sem DNS |
 
 Configuração: `CP_KUBE_NAMESPACE` (`ra-exec`), `CP_KUBE_RUNTIME_CLASS` (ex.: `kata`), `CP_KUBE_STORAGE_CLASS`, `CP_KUBE_WORKSPACE_SIZE` (20Gi), `CP_KUBE_HOME_SIZE` (5Gi) e `CP_KUBE_LOGIN_ACCESS_MODE`.
 
@@ -74,9 +74,10 @@ Pontos de atenção:
 
 - **Sem `CP_KUBE_RUNTIME_CLASS`, o isolamento é o de container comum**, que divide o kernel com o nó. Não use assim em produção.
 - **O CNI precisa descartar origem forjada.** A rede padrão do k3s (flannel) aplica NetworkPolicy, mas deixou root numa sandbox se passar pelo proxy. Testado com Calico. Se o cluster for só IPv4, bloqueie o IPv6 dos pods: toda interface tem um endereço IPv6 local que alcança o nó (ver `deploy/vm/setup.sh`).
+- **O CNI precisa bloquear até a política valer.** No kindnet, do kind, um pod novo sai livremente nos primeiros instantes; como a preparação do blueprint roda nessa hora, isso bastaria para vazar dados. `deploy/vm/test-isolation.py` testa esse intervalo com Calico.
 - **Inclua em `egress.blockedCIDRs` todas as redes internas**, mesmo as de faixa pública ou incomum (ex.: 172.40.0.0/16 na Magalu Cloud).
 - O volume do login é o mesmo em todas as sandboxes do usuário. Com mais de um nó, ele precisa de armazenamento `ReadWriteMany`; com `ReadWriteOnce`, sandboxes do mesmo usuário ficam presas ao mesmo nó.
-- O DNS do cluster continua acessível e pode ser usado para vazar dados em consultas. Restrinja no CNI (ex.: política de DNS do Cilium) aos nomes do Relay e do proxy.
+- **A sandbox não tem DNS**, porque consultas a nomes externos serviriam para vazar dados. O control plane resolve os nomes do Relay e do proxy a cada início e os grava no pod. Quem resolve os domínios liberados é o proxy; programas que ignoram `HTTPS_PROXY` não saem. Se esses dois Services forem recriados com outro IP, suspenda e retome as sandboxes.
 - Usamos StatefulSet em vez do `agent-sandbox` para não depender de um controlador extra; a interface `Provider` permite trocar depois.
 
 `make kube-check` instala o chart num cluster kind descartável. Ele entra pela interface, cria, suspende, retoma e apaga uma sandbox, e testa o RBAC, as políticas de rede e os snapshots.

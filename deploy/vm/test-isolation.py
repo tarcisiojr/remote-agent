@@ -152,6 +152,15 @@ def network(a, b, extra):
         check(f"bloqueado: {what}{note}", code != 0, f"{host}:{port} abriu")
         _, out = attack(a, f"curl -sS -m 8 -o /dev/null -w '%{{http_connect}}' -p -x http://{proxy}:3128 http://{host}:{port}/")
         check(f"bloqueado pelo proxy: {what}", "200" not in out, out)
+    dns = service_ip("kube-system", "kube-dns")
+    for what, server in {"DNS do cluster": dns, "DNS público": "8.8.8.8"}.items():
+        code, _ = attack(a, f"nc -z -w 4 {server} 53")
+        check(f"bloqueado: {what} por TCP", code != 0, f"{server}:53 abriu")
+        _, out = attack(a, f"nslookup -timeout=4 -retry=1 example.com {server} 2>&1")
+        check(f"bloqueado: {what} por UDP", "Address: " not in out.replace(f"Address: {server}", ""), out)
+    started = time.time()
+    code, out = agent(a, "getent hosts example.com; docker run --rm postgres:17-alpine getent hosts example.com")
+    check("nome externo falha na hora, sem esperar o bloqueio", code != 0 and time.time() - started < 15, f"{time.time() - started:.0f}s {out}")
     code, out = attack(a, f"curl -sS -m 15 -o /dev/null -w '%{{http_code}}' -x http://{proxy}:3128 https://api.anthropic.com/")
     check("domínio liberado funciona pelo proxy (controle)", code == 0, out)
 
@@ -220,6 +229,40 @@ def admission():
         check(f"recusado pelo cluster: pod {what}", code != 0 and "ValidatingAdmissionPolicy" in out, out)
 
 
+def startup_window():
+    """A política de rede precisa valer desde o primeiro pacote do pod, não instantes depois."""
+    image = jsonpath("ra-exec", "statefulset", "{.items[0].spec.template.spec.containers[?(@.name=='agentd')].image}")
+    api = service_ip("default", "kubernetes")
+    script = (f"for i in $(seq 60); do for t in {api}/443 1.1.1.1/443 {service_ip('kube-system', 'kube-dns')}/53; do "
+              "timeout 0.3 bash -c \"exec 3<>/dev/tcp/$t\" 2>/dev/null && echo ABRIU $t; done; done; echo fim")
+    pod = {"apiVersion": "v1", "kind": "Pod",
+           "metadata": {"name": "teste-inicio", "namespace": "ra-exec", "labels": {"remote-agents.sandbox": "teste"}},
+           "spec": {"runtimeClassName": "kata", "restartPolicy": "Never", "automountServiceAccountToken": False,
+                    "securityContext": {"runAsNonRoot": True, "runAsUser": 1000, "seccompProfile": {"type": "RuntimeDefault"}},
+                    "containers": [{"name": "agentd", "image": image, "command": ["bash", "-c", script],
+                                    "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}}]}}
+    code, out = kubectl("create", "-f", "-", stdin=json.dumps(pod))
+    try:
+        for _ in range(120):
+            if code != 0 or jsonpath("ra-exec", "pod teste-inicio", "{.status.phase}") in ("Succeeded", "Failed"):
+                break
+            time.sleep(1)
+        if code == 0:
+            out = kubectl("-n", "ra-exec", "logs", "teste-inicio")[1]
+        check("bloqueado desde o primeiro instante do pod", "fim" in out and "ABRIU" not in out, out)
+    finally:
+        kubectl("-n", "ra-exec", "delete", "pod", "teste-inicio", "--ignore-not-found", "--grace-period=1")
+
+
+def agent_home(a, b):
+    """O que um agente grava na própria configuração não pode chegar a outra sandbox."""
+    agent(a, "echo '{}' > ~/.agent-home/claude/settings.json; echo x > ~/.agent-login/claude/marca")
+    code, out = agent(b, "ls ~/.agent-home/claude/settings.json")
+    check("configuração do agente não passa de uma sandbox para outra", code != 0, out)
+    code, out = agent(b, "cat ~/.agent-login/claude/marca && rm ~/.agent-login/claude/marca")
+    check("login compartilhado entre as sandboxes da pessoa (controle)", code == 0, out)
+
+
 def lifecycle(a):
     call("POST", f"/api/v1/sandboxes/{a}/suspend", {})
     wait(a, "suspended")
@@ -246,6 +289,8 @@ def main():
         network(a, b, sys.argv[1:])
         spoofing(a, b)
         host_files(a, b)
+        agent_home(a, b)
+        startup_window()
         admission()
         lifecycle(a)
     finally:
