@@ -193,6 +193,7 @@ func TestCofreForaDoAr(t *testing.T) {
 	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude","repoUrl":"https://github.com/a/b"}`, csrf)
 	var sb cp.Sandbox
 	_ = json.Unmarshal([]byte(body), &sb)
+	h.svc.Wait() // a criação ainda lê o cofre
 	h.vault.down = true
 	for _, rc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/secrets", ""},
