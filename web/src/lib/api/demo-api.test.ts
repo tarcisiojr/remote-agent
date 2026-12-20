@@ -219,6 +219,22 @@ it("ajusta e restaura os tempos e limites", async () => {
   expect((await api.getLimits()).limits).toEqual(defaults)
 })
 
+it("libera, desliga e remove destinos de rede", async () => {
+  const api = createDemoApi()
+  expect((await api.listNetworkBlocks()).length).toBe(2)
+  const added = await api.allowNetworkHost("https://download.oracle.com/java")
+  expect(added).toMatchObject({ host: "download.oracle.com", source: "admin", allowed: true })
+  expect((await api.listNetworkBlocks()).map((b) => b.host)).not.toContain("download.oracle.com")
+  await api.removeNetworkHost("pypi.org")
+  expect((await api.listNetworkHosts()).find((h) => h.host === "pypi.org")).toMatchObject({ allowed: false })
+  await api.allowNetworkHost("pypi.org")
+  expect((await api.listNetworkHosts()).find((h) => h.host === "pypi.org")).toMatchObject({ allowed: true })
+  await api.removeNetworkHost("download.oracle.com")
+  await expect(api.removeNetworkHost("download.oracle.com")).rejects.toBeInstanceOf(ApiError)
+  await expect(api.allowNetworkHost("localhost")).rejects.toBeInstanceOf(ApiError)
+  expect((await api.allowNetworkHost("*.Exemplo.com")).host).toBe(".exemplo.com")
+})
+
 it("agenda, pausa, executa e remove uma tarefa", async () => {
   const api = createDemoApi()
   const req = {

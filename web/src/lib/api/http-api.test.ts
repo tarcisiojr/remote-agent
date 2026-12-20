@@ -327,6 +327,10 @@ it("chama as rotas de acesso e de login", async () => {
   await api.getLimits()
   await api.setLimits({} as never)
   await api.resetLimits()
+  await api.listNetworkHosts()
+  await api.allowNetworkHost("pypi.org")
+  await api.removeNetworkHost(".exemplo.com")
+  await api.listNetworkBlocks()
   await api.getAccess()
   await api.setLocalLogin(true)
   await api.saveLoginProvider(null, provider)
@@ -349,6 +353,10 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/v1/limits",
     "PUT /api/v1/limits",
     "DELETE /api/v1/limits",
+    "GET /api/v1/network/hosts?_limit=200",
+    "POST /api/v1/network/hosts",
+    "DELETE /api/v1/network/hosts/.exemplo.com",
+    "GET /api/v1/network/blocks?_limit=200",
     "GET /api/v1/access",
     "GET /api/v1/access/providers?_limit=200",
     "GET /api/v1/access/people?_limit=200",

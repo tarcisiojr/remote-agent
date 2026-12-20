@@ -101,6 +101,8 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/themes` | `name`, `active`, `createdAt` | `name`, `createdAt` |
 | `/access/people` | `name`, `email`, `role`, `origin`, `disabled`, `createdAt` | `name`, `email`, `createdAt` |
 | `/access/providers` | `name`, `kind`, `enabled` | `name` |
+| `/network/hosts` | `host`, `allowed`, `source`, `acceptsUploads`, `createdAt` | `host`, `createdAt` |
+| `/network/blocks` | `host`, `count`, `lastAt` | `host`, `count`, `lastAt` |
 
 ## Expansão
 
@@ -218,6 +220,10 @@ Endereços relativos a `/api/v1`.
 | `PUT /themes/active` | Ativa; `id` vazio volta ao padrão |
 | `GET /themes/{id}/theme.css` | CSS para a prévia |
 | `DELETE /themes/{id}` | Apaga |
+| `GET /network/hosts` | Destinos da internet liberados para as sandboxes (administrador); `source` é `installation` ou `admin` |
+| `POST /network/hosts` | Libera o `host` (aceita URL e `*.dominio`) ou religa um da instalação |
+| `DELETE /network/hosts/{host}` | Remove o liberado pelo administrador ou desliga um da instalação |
+| `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
 | `GET /audit` | Auditoria (administrador) |
 
 ## Para criar uma lista

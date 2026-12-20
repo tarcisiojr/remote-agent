@@ -206,6 +206,7 @@ type Store interface {
 	AuditStore
 	ThemeStore
 	LimitStore
+	NetworkStore
 	TriggerStore
 	TaskStore
 }

@@ -199,6 +199,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	}
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
+	testNetwork(t, s)
 	testSchedules(t, s, ana.ID)
 	testPageTasks(t, s, ana.ID)
 	testLinks(t, s, ana.ID)
@@ -765,6 +766,54 @@ func testLimits(t *testing.T, s cp.Store) {
 	if got, err := s.Limits(ctx); err != nil || got != nil {
 		t.Fatalf("sem ajustes: %+v %v", got, err)
 	}
+}
+
+func testNetwork(t *testing.T, s cp.Store) {
+	t.Helper()
+	ctx := context.Background()
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	for _, r := range []cp.NetworkRule{
+		{Host: ".exemplo.com", Allowed: true, CreatedBy: "ana", CreatedAt: at},
+		{Host: "pypi.org", Allowed: true, CreatedAt: at},
+		{Host: "pypi.org", Allowed: false, CreatedBy: "bia", CreatedAt: at}, // substitui
+	} {
+		if err := s.PutNetworkRule(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := s.ListNetworkRules(ctx)
+	if err != nil || len(rules) != 2 || rules[0].Host != ".exemplo.com" || rules[1].Allowed || rules[1].CreatedBy != "bia" ||
+		!rules[0].CreatedAt.Equal(at) {
+		t.Fatalf("ListNetworkRules: %+v %v", rules, err)
+	}
+	if err := s.DeleteNetworkRule(ctx, "pypi.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteNetworkRule(ctx, "pypi.org"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("apagar de novo: %v", err)
+	}
+
+	record := func(blocks []cp.NetworkBlock, since time.Time, max int) {
+		t.Helper()
+		if err := s.RecordNetworkBlocks(ctx, blocks, since, max); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record([]cp.NetworkBlock{{Host: "a.com", Count: 2, LastAt: at}, {Host: "velho.com", Count: 1, LastAt: at.Add(-48 * time.Hour)}}, at.Add(-72*time.Hour), 10)
+	record([]cp.NetworkBlock{{Host: "a.com", Count: 3, LastAt: at.Add(time.Minute)}, {Host: "b.com", Count: 1, LastAt: at.Add(-time.Minute)}}, at.Add(-24*time.Hour), 10)
+	blocks, err := s.ListNetworkBlocks(ctx)
+	if err != nil || len(blocks) != 2 || blocks[0].Host != "a.com" || blocks[0].Count != 5 || !blocks[0].LastAt.Equal(at.Add(time.Minute)) ||
+		blocks[1].Host != "b.com" {
+		t.Fatalf("bloqueios somados e o antigo apagado: %+v %v", blocks, err)
+	}
+	record(nil, at.Add(-24*time.Hour), 1)
+	if blocks, err := s.ListNetworkBlocks(ctx); err != nil || len(blocks) != 1 || blocks[0].Host != "a.com" {
+		t.Fatalf("só o mais recente fica: %+v %v", blocks, err)
+	}
+	if err := s.DeleteNetworkRule(ctx, ".exemplo.com"); err != nil {
+		t.Fatal(err)
+	}
+	record(nil, at.Add(time.Hour), 10)
 }
 
 func testDoneTasks(t *testing.T, s cp.Store, owner string) {

@@ -23,6 +23,7 @@ spec:
     - from:
         - podSelector: { matchLabels: { app: web } }
         - podSelector: { matchLabels: { app: relay } } # ferramentas dos agentes
+        - podSelector: { matchLabels: { app: egress } } # lista de Configurações > Rede
       ports: [{ protocol: TCP, port: 8090 }]
 ---
 apiVersion: networking.k8s.io/v1
@@ -55,6 +56,8 @@ spec:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
       ports: [{ protocol: TCP, port: 3128 }]
   egress:
+    - to: [{ podSelector: { matchLabels: { app: controlplane } } }] # lista de Configurações > Rede
+      ports: [{ protocol: TCP, port: 8090 }]
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

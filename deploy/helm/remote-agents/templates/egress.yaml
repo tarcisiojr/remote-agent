@@ -12,7 +12,11 @@ spec:
         - name: egress
           image: {{ .Values.images.egress }}
           {{- include "ra.containerSecurity" . | nindent 10 }}
-          env: [{ name: EGRESS_ALLOW, value: {{ join "," (ternary (concat .Values.egress.allow .Values.sandboxes.docker.allow) .Values.egress.allow .Values.sandboxes.docker.enabled) | quote }} }]
+          env:
+            - { name: EGRESS_ALLOW, value: {{ join "," (ternary (concat .Values.egress.allow .Values.sandboxes.docker.allow) .Values.egress.allow .Values.sandboxes.docker.enabled) | quote }} }
+            # O administrador libera ou desliga destinos em Configurações > Rede.
+            - { name: EGRESS_POLICY_URL, value: "http://controlplane.{{ .Release.Namespace }}.svc:8090" }
+            {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
           readinessProbe: { tcpSocket: { port: 3128 } }
 ---
 apiVersion: v1

@@ -42,6 +42,16 @@ var (
 		filters: map[string]fieldKind{"name": textField, "kind": textField, "enabled": boolField},
 		sort:    []string{"name"},
 	}
+	networkHostList = listSpec{
+		filters: map[string]fieldKind{"host": textField, "allowed": boolField, "source": textField, "acceptsUploads": boolField, "createdAt": timeField},
+		sort:    []string{"host", "createdAt"},
+		key:     "host",
+	}
+	networkBlockList = listSpec{
+		filters: map[string]fieldKind{"host": textField, "count": numberField, "lastAt": timeField},
+		sort:    []string{"host", "count", "lastAt"},
+		key:     "host",
+	}
 	personList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "email": textField, "role": textField, "origin": textField, "disabled": boolField, "createdAt": timeField,

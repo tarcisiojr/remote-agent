@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"remote-agents/internal/protocol"
@@ -62,24 +63,31 @@ var allowedPorts = map[string]bool{"80": true, "443": true}
 
 // Proxy é o servidor HTTP do proxy de egress.
 type Proxy struct {
-	Allow   Allowlist
 	Log     *slog.Logger
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Timeout time.Duration
 
 	goClient *http.Client
+	allow    atomic.Pointer[Allowlist]
+	blocked  blockLog
 }
 
 // New cria o proxy com o discador padrão.
 func New(allow Allowlist, log *slog.Logger) *Proxy {
 	d := &net.Dialer{Timeout: 10 * time.Second}
-	p := &Proxy{Allow: allow, Log: log, Dial: d.DialContext, Timeout: 30 * time.Second}
+	p := &Proxy{Log: log, Dial: d.DialContext, Timeout: 30 * time.Second}
+	p.SetAllowlist(allow)
 	p.goClient = &http.Client{CheckRedirect: checkGoRedirect, Transport: &http.Transport{
 		DialContext:           func(ctx context.Context, network, addr string) (net.Conn, error) { return p.Dial(ctx, network, addr) },
 		ResponseHeaderTimeout: p.Timeout,
 	}}
 	return p
 }
+
+// SetAllowlist troca os destinos permitidos; vale para as conexões seguintes.
+func (p *Proxy) SetAllowlist(a Allowlist) { p.allow.Store(&a) }
+
+func (p *Proxy) allowlist() Allowlist { return *p.allow.Load() }
 
 // ServeHTTP trata CONNECT (HTTPS) e requisições HTTP simples.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,17 +102,20 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.handleHTTP(w, r)
 }
 
-// check valida host e porta; devolve o endereço normalizado.
+// check valida host e porta; devolve o endereço normalizado. Um domínio fora
+// da lista fica registrado para o administrador decidir em Configurações > Rede.
 func (p *Proxy) check(hostport, defaultPort string) (string, bool) {
 	host, port, err := net.SplitHostPort(hostport)
 	if err != nil {
 		host, port = hostport, defaultPort
 	}
-	if net.ParseIP(host) != nil {
-		// IPs literais ignoram a allowlist de domínios: sempre bloqueados.
+	if net.ParseIP(host) != nil || !allowedPorts[port] {
+		// IPs literais ignoram a allowlist de domínios: sempre bloqueados. Outras
+		// portas também, e não há o que liberar na tela.
 		return "", false
 	}
-	if !allowedPorts[port] || !p.Allow.Allowed(host) {
+	if !p.allowlist().Allowed(host) {
+		p.blocked.add(host, time.Now())
 		return "", false
 	}
 	return net.JoinHostPort(host, port), true
@@ -112,7 +123,8 @@ func (p *Proxy) check(hostport, defaultPort string) (string, bool) {
 
 func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, target string) {
 	p.Log.Warn("egress bloqueado", "destino", target, "origem", r.RemoteAddr, "metodo", r.Method)
-	http.Error(w, "destino fora da allowlist de egress: "+target, http.StatusForbidden)
+	http.Error(w, "destino fora da lista de rede da plataforma: "+target+
+		". Um administrador pode liberá-lo em Configurações > Rede.", http.StatusForbidden)
 }
 
 func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {

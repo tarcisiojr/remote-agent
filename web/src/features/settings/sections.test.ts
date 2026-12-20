@@ -13,6 +13,11 @@ describe("seções das configurações", () => {
     expect(visibleSection(settingsGroups(true), "password")).toBe("gitlab")
   })
 
+  it("põe a rede no grupo da empresa", () => {
+    expect(settingsGroups(true)[2].items.map((i) => i.id)).toContain("network")
+    expect(visibleSection(settingsGroups(false), "network")).toBe("gitlab")
+  })
+
   it("volta para a primeira seção quando a pedida não é visível", () => {
     expect(visibleSection(settingsGroups(true), "audit")).toBe("audit")
     expect(visibleSection(settingsGroups(false), "audit")).toBe("gitlab")

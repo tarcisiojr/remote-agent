@@ -58,6 +58,26 @@ func (f *Faulty) Limits(ctx context.Context) (*cp.Limits, error) {
 	return query(f, "Limits", func() (*cp.Limits, error) { return f.Store.Limits(ctx) })
 }
 
+func (f *Faulty) ListNetworkRules(ctx context.Context) ([]cp.NetworkRule, error) {
+	return query(f, "ListNetworkRules", func() ([]cp.NetworkRule, error) { return f.Store.ListNetworkRules(ctx) })
+}
+
+func (f *Faulty) PutNetworkRule(ctx context.Context, r cp.NetworkRule) error {
+	return run(f, "PutNetworkRule", func() error { return f.Store.PutNetworkRule(ctx, r) })
+}
+
+func (f *Faulty) DeleteNetworkRule(ctx context.Context, host string) error {
+	return run(f, "DeleteNetworkRule", func() error { return f.Store.DeleteNetworkRule(ctx, host) })
+}
+
+func (f *Faulty) RecordNetworkBlocks(ctx context.Context, blocks []cp.NetworkBlock, since time.Time, max int) error {
+	return run(f, "RecordNetworkBlocks", func() error { return f.Store.RecordNetworkBlocks(ctx, blocks, since, max) })
+}
+
+func (f *Faulty) ListNetworkBlocks(ctx context.Context) ([]cp.NetworkBlock, error) {
+	return query(f, "ListNetworkBlocks", func() ([]cp.NetworkBlock, error) { return f.Store.ListNetworkBlocks(ctx) })
+}
+
 func (f *Faulty) SetLimits(ctx context.Context, l *cp.Limits) error {
 	return run(f, "SetLimits", func() error { return f.Store.SetLimits(ctx, l) })
 }

@@ -21,6 +21,7 @@ import (
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/themes"
@@ -104,7 +105,8 @@ func newHarness(t *testing.T) harness {
 	authn := auth.NewDev("/api/auth/callback")
 	vault := secrets.NewStore(secrets.NewMemory())
 	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins)
+	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
+		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return harness{logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}

@@ -26,7 +26,7 @@ var errRedirect = errors.New("redirecionamento para fora do espelho")
 // conferida pelo próprio Go, com o go.sum e o sum.golang.org.
 func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 	file := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(protocol.GoProxyPath, "/"))
-	if !p.Allow.Allowed(goProxyHost) {
+	if !p.allowlist().Allowed(goProxyHost) {
 		p.deny(w, r, goProxyHost)
 		return
 	}

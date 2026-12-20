@@ -7,6 +7,8 @@ export const queryKeys = {
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
   limits: ["limits"],
+  networkHosts: ["network", "hosts"],
+  networkBlocks: ["network", "blocks"],
   loginOptions: ["login-options"],
   me: ["me"],
   memories: ["memories"],

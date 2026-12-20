@@ -1,0 +1,151 @@
+package network
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/storetest"
+)
+
+type auditLog []string
+
+func (a *auditLog) Audit(_ context.Context, _ cp.User, action, target, _ string) {
+	*a = append(*a, action+" "+target)
+}
+
+var (
+	admin = cp.User{ID: "usr-ana", Name: "Ana", Role: cp.RoleAdmin}
+	dev   = cp.User{ID: "usr-bia", Name: "Bia", Role: cp.RoleDev}
+	now   = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+)
+
+func newService(t *testing.T, store cp.NetworkStore) (*Service, *auditLog) {
+	t.Helper()
+	audit := &auditLog{}
+	s := New(store, audit, cptest.QuietLog())
+	s.now = func() time.Time { return now }
+	if _, err := s.Sync(context.Background(), []string{"pypi.org", ".github.com", "pypi.org", " "}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return s, audit
+}
+
+func hosts(t *testing.T, s *Service) map[string]Host {
+	t.Helper()
+	list, err := s.Hosts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Host{}
+	for _, h := range list {
+		out[h.Host] = h
+	}
+	return out
+}
+
+func TestLiberarEDesligar(t *testing.T) {
+	ctx := context.Background()
+	s, audit := newService(t, memstore.New())
+
+	added, err := s.Allow(ctx, admin, "https://*.Exemplo.com/x")
+	if err != nil || added.Host != ".exemplo.com" || added.Source != SourceAdmin || added.CreatedBy != "Ana" || !added.CreatedAt.Equal(now) {
+		t.Fatalf("Allow: %+v %v", added, err)
+	}
+	if err := s.Remove(ctx, admin, "pypi.org"); err != nil {
+		t.Fatal(err)
+	}
+	got := hosts(t, s)
+	if len(got) != 3 || got["pypi.org"].Allowed || got["pypi.org"].Source != SourceInstallation || !got["pypi.org"].AcceptsUploads ||
+		!got[".github.com"].Allowed || !got[".exemplo.com"].Allowed {
+		t.Fatalf("Hosts: %+v", got)
+	}
+	allow, err := s.Sync(ctx, []string{"pypi.org", ".github.com"}, nil)
+	if err != nil || !slices.Equal(allow, []string{".github.com", ".exemplo.com"}) {
+		t.Fatalf("allowlist sem o desligado: %v %v", allow, err)
+	}
+
+	if h, err := s.Allow(ctx, admin, "PyPI.org"); err != nil || h.Source != SourceInstallation || !h.Allowed {
+		t.Fatalf("religar: %+v %v", h, err)
+	}
+	if err := s.Remove(ctx, admin, ".exemplo.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove(ctx, admin, ".exemplo.com"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("remover de novo: %v", err)
+	}
+	if got := hosts(t, s); len(got) != 2 || !got["pypi.org"].Allowed {
+		t.Fatalf("depois de religar e remover: %+v", got)
+	}
+	want := []string{"network.allow .exemplo.com", "network.block pypi.org", "network.allow pypi.org", "network.remove .exemplo.com"}
+	if !slices.Equal(*audit, want) {
+		t.Fatalf("auditoria: %v", *audit)
+	}
+}
+
+func TestSoAdministrador(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newService(t, memstore.New())
+	if _, err := s.Allow(ctx, dev, "exemplo.com"); !errors.Is(err, cp.ErrForbidden) {
+		t.Fatalf("Allow: %v", err)
+	}
+	if err := s.Remove(ctx, dev, "pypi.org"); !errors.Is(err, cp.ErrForbidden) {
+		t.Fatalf("Remove: %v", err)
+	}
+	if _, err := s.Allow(ctx, admin, "com.br"); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Fatalf("sufixo público: %v", err)
+	}
+}
+
+func TestBloqueios(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newService(t, memstore.New())
+	blocked := []cp.NetworkBlock{
+		{Host: "evil.example", Count: 3, LastAt: now},
+		{Host: "files.exemplo.com", Count: 1, LastAt: now.Add(-time.Minute)},
+		{Host: "api.github.com", Count: 1, LastAt: now}, // já liberado por .github.com
+	}
+	if _, err := s.Sync(ctx, []string{"pypi.org", ".github.com"}, blocked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Allow(ctx, admin, "*.exemplo.com"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Blocks(ctx)
+	if err != nil || len(list) != 1 || list[0].Host != "evil.example" || list[0].Count != 3 {
+		t.Fatalf("Blocks esconde os liberados: %+v %v", list, err)
+	}
+}
+
+func TestFalhasDoBanco(t *testing.T) {
+	ctx := context.Background()
+	store := storetest.NewFaulty(memstore.New())
+	s, _ := newService(t, store)
+	store.Fail("RecordNetworkBlocks")
+	// Os bloqueios são só informativos: a política sai mesmo sem guardá-los.
+	if allow, err := s.Sync(ctx, []string{"pypi.org"}, []cp.NetworkBlock{{Host: "x.example", Count: 1, LastAt: now}}); err != nil || len(allow) != 1 {
+		t.Fatalf("Sync sem guardar bloqueios: %v %v", allow, err)
+	}
+	store.Fail("ListNetworkRules", "ListNetworkBlocks", "PutNetworkRule", "DeleteNetworkRule", "RecordNetworkBlocks")
+	if _, err := s.Hosts(ctx); err == nil {
+		t.Fatal("Hosts sem banco")
+	}
+	if _, err := s.Blocks(ctx); err == nil {
+		t.Fatal("Blocks sem banco")
+	}
+	if _, err := s.Allow(ctx, admin, "exemplo.com"); err == nil {
+		t.Fatal("Allow sem banco")
+	}
+	if err := s.Remove(ctx, admin, "pypi.org"); err == nil {
+		t.Fatal("Remove sem banco")
+	}
+	// Sem banco o proxy não recebe política nova e mantém a que tem.
+	if _, err := s.Sync(ctx, nil, []cp.NetworkBlock{{Host: "x.example", Count: 1, LastAt: now}}); err == nil {
+		t.Fatal("Sync sem banco")
+	}
+}

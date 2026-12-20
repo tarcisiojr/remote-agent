@@ -5,6 +5,8 @@ import {
   type BlueprintProposal,
   type BlueprintVersion,
   type Memory,
+  type NetworkBlock,
+  type NetworkHost,
   type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
@@ -227,6 +229,37 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     eventsPerHour: 10,
   }
   let limits = { ...DEFAULT_LIMITS }
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const UPLOADS = ["github.com", "githubusercontent.com", "npmjs.org", "pypi.org", "amazonaws.com", "huggingface.co"]
+  const acceptsUploads = (host: string) => UPLOADS.some((u) => host.replace(/^\./, "") === u || host.endsWith(`.${u}`))
+  const installation = (host: string): NetworkHost => ({
+    host,
+    allowed: true,
+    source: "installation",
+    acceptsUploads: acceptsUploads(host),
+  })
+  let networkHosts: NetworkHost[] = [
+    ...[
+      ".anthropic.com",
+      "github.com",
+      ".githubusercontent.com",
+      "registry.npmjs.org",
+      "pypi.org",
+      "deb.debian.org",
+    ].map(installation),
+    {
+      host: ".maven.empresa.com.br",
+      allowed: true,
+      source: "admin",
+      acceptsUploads: false,
+      createdBy: "Dev Demonstração",
+      createdAt: minutesAgo(60 * 26),
+    },
+  ]
+  let networkBlocks: NetworkBlock[] = [
+    { host: "download.oracle.com", count: 4, lastAt: minutesAgo(12) },
+    { host: "api.openweathermap.org", count: 1, lastAt: minutesAgo(60 * 5) },
+  ]
   let memoryEnabled = true
   let memories: Memory[] = [
     {
@@ -327,6 +360,39 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async resetLimits() {
       limits = { ...DEFAULT_LIMITS }
     },
+    async listNetworkHosts() {
+      return structuredClone(networkHosts).sort((a, b) =>
+        a.host.replace(/^\./, "").localeCompare(b.host.replace(/^\./, ""))
+      )
+    },
+    async allowNetworkHost(raw) {
+      const host = demoHost(raw)
+      const existing = networkHosts.find((h) => h.host === host)
+      if (existing) {
+        existing.allowed = true
+        return { ...existing }
+      }
+      const added: NetworkHost = {
+        host,
+        allowed: true,
+        source: "admin",
+        acceptsUploads: acceptsUploads(host),
+        createdBy: "Dev Demonstração",
+        createdAt: new Date().toISOString(),
+      }
+      networkHosts.push(added)
+      networkBlocks = networkBlocks.filter((b) => b.host !== host && !(host.startsWith(".") && b.host.endsWith(host)))
+      return { ...added }
+    },
+    async removeNetworkHost(host) {
+      const found = networkHosts.find((h) => h.host === host)
+      if (!found) throw new ApiError(404, "not_found", "Destino não encontrado.")
+      if (found.source === "installation") found.allowed = false
+      else networkHosts = networkHosts.filter((h) => h !== found)
+    },
+    async listNetworkBlocks() {
+      return structuredClone(networkBlocks)
+    },
     async getAccess() {
       return structuredClone(access)
     },
@@ -399,7 +465,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async listAudit() {
       const at = new Date(t0 - 2_400_000).toISOString()
       const items = [
-        { id: "aud-2", at, actor: "Dev Demonstração", action: "task.start", target: "tsk-demo1", detail: "empresa/api#128" },
+        {
+          id: "aud-2",
+          at,
+          actor: "Dev Demonstração",
+          action: "task.start",
+          target: "tsk-demo1",
+          detail: "empresa/api#128",
+        },
         { id: "aud-1", at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
       ]
       return { items, nextCursor: null }
@@ -737,4 +810,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { path: `/home/dev/.remote-agents/anexos/${file.name}` }
     },
   }
+}
+
+/** Versão simples da validação do servidor, só para a demonstração. */
+function demoHost(raw: string): string {
+  let host = raw.trim().toLowerCase()
+  host = host
+    .replace(/^[a-z]+:\/\//, "")
+    .split("/")[0]
+    .replace(/:\d+$/, "")
+    .replace(/^\*\./, ".")
+  if (!host.replace(/^\./, "").includes(".")) {
+    throw new ApiError(422, "invalid_input", "Informe um domínio completo, como pypi.org.")
+  }
+  return host
 }

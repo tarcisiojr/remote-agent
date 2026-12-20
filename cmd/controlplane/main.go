@@ -39,6 +39,7 @@ import (
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memory"
+	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
@@ -154,6 +155,7 @@ func run(log *slog.Logger) error {
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
+		&api.NetworkRoutes{Network: network.New(store, svc, log), Token: must("RELAY_API_TOKEN")},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 

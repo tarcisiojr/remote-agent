@@ -92,6 +92,9 @@ services:
         repo1.maven.org,repo.maven.apache.org,api.nuget.org,repo.packagist.org,
         go.dev,dl.google.com,mise.jdx.dev,mise-versions.jdx.dev,mise-java.jdx.dev,api.adoptium.net,sh.rustup.rs,
         security.debian.org,registry.yarnpkg.com,services.gradle.org,plugins.gradle.org,releases.astral.sh,dl.deno.land,pub.dev
+      # O administrador libera ou desliga destinos em Configurações > Rede.
+      EGRESS_POLICY_URL: http://controlplane:8090
+      RELAY_API_TOKEN: ${RELAY_API_TOKEN}
     networks: [platform, sandboxes]
 
   controlplane:

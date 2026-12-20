@@ -328,6 +328,26 @@ export interface Limits {
   eventsPerHour: number
 }
 
+/** Destino da internet que as sandboxes podem acessar. */
+export interface NetworkHost {
+  /** Com ponto inicial (".exemplo.com"), vale também para os subdomínios. */
+  host: string
+  allowed: boolean
+  /** "installation" vem da instalação; "admin" foi liberado na tela. */
+  source: "installation" | "admin"
+  /** O destino recebe arquivos de qualquer pessoa: dados podem sair por ele. */
+  acceptsUploads: boolean
+  createdBy?: string
+  createdAt?: string
+}
+
+/** Domínio que o proxy recusou nos últimos dias. */
+export interface NetworkBlock {
+  host: string
+  count: number
+  lastAt: string
+}
+
 /** Tema instalado pela empresa. */
 export interface OrgTheme {
   id: string
@@ -384,6 +404,12 @@ export interface PlatformApi {
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */
   resetLimits(): Promise<void>
+  listNetworkHosts(): Promise<NetworkHost[]>
+  /** Libera o destino (aceita URL e *.dominio) ou religa um da instalação. */
+  allowNetworkHost(host: string): Promise<NetworkHost>
+  /** Remove o liberado na tela ou desliga um da instalação. */
+  removeNetworkHost(host: string): Promise<void>
+  listNetworkBlocks(): Promise<NetworkBlock[]>
   getAccess(): Promise<Access>
   setLocalLogin(enabled: boolean): Promise<void>
   /** Sem ID, cria o provedor. */

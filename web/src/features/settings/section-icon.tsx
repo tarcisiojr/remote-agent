@@ -1,4 +1,15 @@
-import { BoxesIcon, KeyRoundIcon, LockKeyholeIcon, NotebookTextIcon, PaletteIcon, ScrollTextIcon, TimerIcon, UsersRoundIcon, WebhookIcon } from "lucide-react"
+import {
+  BoxesIcon,
+  GlobeLockIcon,
+  KeyRoundIcon,
+  LockKeyholeIcon,
+  NotebookTextIcon,
+  PaletteIcon,
+  ScrollTextIcon,
+  TimerIcon,
+  UsersRoundIcon,
+  WebhookIcon,
+} from "lucide-react"
 import type { ComponentType } from "react"
 
 import { GitHubIcon, GitLabIcon } from "@/components/brand-icons"
@@ -14,6 +25,7 @@ const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = 
   automation: WebhookIcon,
   memory: NotebookTextIcon,
   limits: TimerIcon,
+  network: GlobeLockIcon,
   theme: PaletteIcon,
   audit: ScrollTextIcon,
 }
