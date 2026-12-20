@@ -174,6 +174,9 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	return name, nil
 }
 
+// enterDelay separa o texto digitado do Enter.
+const enterDelay = 400 * time.Millisecond
+
 // SendInput digita o texto literal (sem interpretar nomes de teclas) e tecla Enter.
 func (t *TmuxSessions) SendInput(ctx context.Context, name, text string) error {
 	sessions, err := t.List(ctx)
@@ -186,6 +189,12 @@ func (t *TmuxSessions) SendInput(ctx context.Context, name, text string) error {
 	target := "=" + name + ":"
 	if _, err := t.run(ctx, "send-keys", "-t", target, "-l", text); err != nil {
 		return err
+	}
+	// Junto com o texto, o agente leria o Enter como quebra de linha de um texto colado.
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(enterDelay):
 	}
 	_, err = t.run(ctx, "send-keys", "-t", target, "Enter")
 	return err

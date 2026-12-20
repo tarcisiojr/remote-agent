@@ -42,12 +42,8 @@ func (a *Automation) CommentIssue(ctx context.Context, sandboxID, text string) (
 	if text == "" || utf8.RuneCountInString(text) > maxIssueComment {
 		return Task{}, fmt.Errorf("%w: o comentário deve ter até %d caracteres", ErrInvalidInput, maxIssueComment)
 	}
-	// O comentário sai com a conta do dono: com o prefixo, o agente comandaria a si mesmo.
-	if strings.HasPrefix(text, AgentCommandPrefix) {
-		return Task{}, fmt.Errorf("%w: o comentário não pode começar com %s", ErrInvalidInput, AgentCommandPrefix)
-	}
 	return a.onIssue(ctx, sandboxID, "task.comment", "", func(c MRClient, cred GitCredential, task Task) error {
-		return c.CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, text)
+		return c.CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
 	})
 }
 

@@ -69,7 +69,7 @@ func (f *fakeCommenter) CommentMergeRequest(_ context.Context, _, token, project
 func (f *fakeCommenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if text == "recusado" {
+	if strings.HasPrefix(text, "recusado") {
 		return errors.New("sem permissão")
 	}
 	f.comments = append(f.comments, fmt.Sprintf("%s#%d!%s", project, iid, text))
@@ -255,10 +255,11 @@ func TestComentarioDoDonoContinuaATarefa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a.sessions.inputs) != 1 || !strings.HasSuffix(a.sessions.inputs[0], "|issue-7|adicione testes para o caso vazio") {
+	a.auto.Wait()
+	if len(a.sessions.inputs) != 1 || !strings.Contains(a.sessions.inputs[0], "|issue-7|Novo comentário de Ana no MR !3: adicione testes para o caso vazio Quem comentou") {
 		t.Fatalf("inputs: %v", a.sessions.inputs)
 	}
-	if len(a.commenter.comments) != 1 || !strings.HasPrefix(a.commenter.comments[0], "grupo/api!Instrução recebida") {
+	if len(a.commenter.comments) != 1 || !strings.HasPrefix(a.commenter.comments[0], "grupo/api!Recebido.") {
 		t.Fatalf("comentários: %v", a.commenter.comments)
 	}
 }
@@ -268,13 +269,13 @@ func TestComentariosIgnoradosOuRecusados(t *testing.T) {
 	tr := startedTask(t, a)
 	ctx := context.Background()
 	ignored := []cp.NoteInput{
-		{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "Ótimo trabalho!"},
-		{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "/agentes são legais"},
+		{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "Recebido.\n\n<!-- remote-agents -->"},
+		{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "@bia o que acha?"},
 		{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "/agent"},
 		{Project: "grupo/api", SourceBranch: "feature/outra", Author: "ana", Body: "/agent faça x"},
 	}
 	for _, n := range ignored {
-		if err := a.auto.HandleNote(ctx, tr, n); err != nil {
+		if err := a.auto.HandleNote(ctx, tr, n); !errors.Is(err, cp.ErrNoteIgnored) && !errors.Is(err, cp.ErrAgentNote) {
 			t.Errorf("%+v: %v", n, err)
 		}
 	}
@@ -282,6 +283,7 @@ func TestComentariosIgnoradosOuRecusados(t *testing.T) {
 	if !errors.Is(err, cp.ErrForbidden) {
 		t.Fatalf("autor que não é o dono: %v", err)
 	}
+	a.auto.Wait()
 	if len(a.sessions.inputs) != 0 {
 		t.Fatalf("nada deveria ter sido digitado: %v", a.sessions.inputs)
 	}
@@ -303,11 +305,12 @@ func TestComentarioReabreSessaoQueSumiu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.auto.Wait()
 	a.svc.Wait()
 	last := a.sessions.created[len(a.sessions.created)-1]
 	first := a.sessions.created[0]
 	id := first[strings.Index(first, "--session-id=")+len("--session-id="):][:36]
-	if !strings.Contains(last, "claude --resume="+id+" --permission-mode bypassPermissions $'continue'") {
+	if !strings.Contains(last, "claude --resume="+id+" --permission-mode bypassPermissions $'Novo comentário de ana") {
 		t.Fatalf("deveria abrir sessão continuando a conversa: %s", last)
 	}
 	sb, _ := a.store.GetSandbox(ctx, task.SandboxID)
@@ -323,8 +326,15 @@ func TestAuxiliares(t *testing.T) {
 	if got := cp.ClaudeCommand("default", "", "x"); got != "claude $'x'" {
 		t.Fatalf("modo default não passa flag: %s", got)
 	}
-	if text, ok := cp.AgentInstruction("  /agent faça isso  "); !ok || text != "faça isso" {
-		t.Fatalf("AgentInstruction = %q %v", text, ok)
+	for body, want := range map[string]string{
+		"  /agent faça isso  ": "faça isso", "/agent\r\nfaça": "faça", "?": "?", "/agentes são legais": "/agentes são legais",
+	} {
+		if text, err := cp.NoteText(body); err != nil || text != want {
+			t.Fatalf("NoteText(%q) = %q %v", body, text, err)
+		}
+	}
+	if text, _ := cp.NoteText(strings.Repeat("ç", 3000)); !strings.Contains(text, "truncado") {
+		t.Fatal("comentário longo deveria ser truncado")
 	}
 	long := cp.IssuePrompt(cp.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b", "")
 	if !strings.Contains(long, "descrição truncada") {
@@ -384,7 +394,8 @@ func TestGatilhoDoGitHub(t *testing.T) {
 	if err := a.auto.HandleNote(ctx, tr, note); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.sessions.inputs) != 1 || !strings.HasSuffix(a.sessions.inputs[0], "|issue-7|renomeie (sobre main.go:10)") {
+	a.auto.Wait()
+	if len(a.sessions.inputs) != 1 || !strings.Contains(a.sessions.inputs[0], "no PR #7, sobre main.go:10: renomeie") {
 		t.Fatalf("inputs: %v", a.sessions.inputs)
 	}
 	note.MRIID = 404

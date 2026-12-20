@@ -201,7 +201,7 @@ func TestInstrucaoQueNaoPodeSerEntregue(t *testing.T) {
 	tr := startedTask(t, a)
 	note := cp.NoteInput{Project: "grupo/api", SourceBranch: "agent/issue-7", Author: "ana", Body: "/agent continue"}
 	a.sessions.inputErr = errors.New("sessão encerrada")
-	for _, method := range []string{"FindTaskByBranch", "GetUser", "GetSandbox"} {
+	for _, method := range []string{"FindTaskByBranch", "GetUser"} {
 		db.Fail(method)
 		if err := a.auto.HandleNote(ctx, tr, note); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("%s: %v", method, err)
@@ -209,11 +209,21 @@ func TestInstrucaoQueNaoPodeSerEntregue(t *testing.T) {
 	}
 	db.Fail()
 	a.sessions.createErr = errors.New("relay fora")
-	if err := a.auto.HandleNote(ctx, tr, note); err == nil || !strings.Contains(err.Error(), "relay fora") {
-		t.Errorf("sessão nova: %v", err)
-	}
-	if len(a.commenter.comments) != 0 {
-		t.Fatalf("não pode confirmar o que não foi entregue: %v", a.commenter.comments)
+	for i, want := range []string{"relay fora", storetest.ErrInjected.Error()} {
+		if i == 1 {
+			db.Fail("GetSandbox")
+		}
+		if err := a.auto.HandleNote(ctx, tr, note); err != nil {
+			t.Fatal(err)
+		}
+		a.auto.Wait()
+		task, _ := a.store.FindTaskByIssue(ctx, tr.ID, 7)
+		if task.State != cp.TaskFailed || !strings.Contains(task.Detail, want) {
+			t.Errorf("%s: %+v", want, task)
+		}
+		if got := a.commenter.comments; len(got) != i+1 || !strings.Contains(got[i], "Não consegui") || strings.Contains(got[i], want) {
+			t.Fatalf("quem comentou precisa saber, sem os detalhes: %v", got)
+		}
 	}
 }
 

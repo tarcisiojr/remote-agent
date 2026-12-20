@@ -394,10 +394,11 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 	if _, b := hook(t, hookURL, created.Secret, intruder); !strings.Contains(b, "não autorizado") {
 		t.Fatalf("autor não autorizado: %s", b)
 	}
+	h.auto.Wait()
 	h.sessions.mu.Lock()
 	inputs := append([]string{}, h.sessions.inputs...)
 	h.sessions.mu.Unlock()
-	if len(inputs) != 1 || !strings.HasSuffix(inputs[0], "issue-11:adicione testes") {
+	if len(inputs) != 1 || !strings.Contains(inputs[0], "adicione testes") {
 		t.Fatalf("instruções entregues: %v", inputs)
 	}
 
@@ -489,7 +490,7 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if status, _ := send("ping", `{}`, "errado"); status != http.StatusUnauthorized {
 		t.Errorf("assinatura errada: %d", status)
 	}
-	if len(h.sessions.inputs) != 1 || !strings.HasSuffix(h.sessions.inputs[0], "issue-5:corrija (sobre a.go:2)") {
+	if len(h.sessions.inputs) != 1 || !strings.Contains(h.sessions.inputs[0], "no PR #8, sobre a.go:2: corrija") {
 		t.Fatalf("instruções: %v", h.sessions.inputs)
 	}
 }

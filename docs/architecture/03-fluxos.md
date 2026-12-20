@@ -56,7 +56,7 @@ sequenceDiagram
     SBX->>MCP: open_merge_request
     MCP->>GL: cria MR como draft
     GL-->>Dev: notificação
-    Dev->>GL: comenta "/agent ajuste X"
+    Dev->>GL: comenta "ajuste X"
     GL->>WI: webhook do comentário
     WI->>TE: evento
     TE->>SS: retoma a sessão com o comentário como prompt
@@ -69,7 +69,7 @@ Em modo tarefa não há humano para fazer login, então a sessão usa uma creden
 
 O dev revisa o trabalho por dois caminhos, que se complementam:
 
-1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. Comandos em comentário (`/agent ...`) retomam a sessão.
+1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. Todo comentário de quem pode acionar o gatilho, na issue ou no MR da tarefa, vai ao agente, menos os que começam com `@alguém`. Se a sessão terminou, ela é reaberta com a mesma conversa; se a sandbox foi apagada, outra é criada e o agente recomeça com a issue e o comentário. Os textos publicados pela plataforma levam uma marca invisível (`<!-- remote-agents -->`), para o agente não responder a si mesmo, e cada tarefa aceita até 30 comentários por hora.
 2. **Na plataforma:** timeline da sessão (o que o agente fez e por quê), diff ao vivo, preview da aplicação rodando na sandbox e terminal para intervir.
 
 ## D) Ciclo de vida da sessão

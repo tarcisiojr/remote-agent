@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -43,7 +42,7 @@ type GitAccounts interface {
 // Modos de permissão aceitos para tarefas autônomas.
 var permissionModes = map[string]bool{"bypassPermissions": true, "acceptEdits": true, "auto": true, "default": true}
 
-// AgentCommandPrefix inicia um comentário que fala com o agente no MR.
+// AgentCommandPrefix é opcional no começo de um comentário para o agente.
 const AgentCommandPrefix = "/agent"
 
 // Automation executa tarefas autônomas disparadas por eventos externos.
@@ -58,8 +57,10 @@ type Automation struct {
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
 	wg           sync.WaitGroup
-	events       sync.Mutex     // evita duas tarefas do mesmo evento
-	issueActions map[string]int // o que o agente já fez na issue, por tarefa
+	events       sync.Mutex             // evita duas tarefas do mesmo evento
+	issueActions map[string]int         // o que o agente já fez na issue desde a última instrução
+	notes        map[string][]time.Time // instruções recentes, por tarefa
+	taskLocks    sync.Map               // por tarefa: uma abertura ou entrega de cada vez
 }
 
 // NewAutomation cria o executor de tarefas.
@@ -341,17 +342,17 @@ func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
 
 // StartIssueTask cria a tarefa da issue e a executa em segundo plano:
 // sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
-// Uma mesma issue só dispara uma vez.
+// Uma issue tem uma tarefa só; pôr a label de novo recomeça a que parou.
 func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInput) (Task, error) {
 	if _, err := a.authorize(ctx, t, in.Author); err != nil {
 		return Task{}, err
 	}
-	if _, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
-		return Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", ErrConflict, in.IID)
-	}
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
 	if err != nil {
 		return Task{}, err
+	}
+	if old, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
+		return a.restart(ctx, owner, t, old, in)
 	}
 	id, err := randomHex(8)
 	if err != nil {
@@ -376,32 +377,31 @@ func (a *Automation) launch(owner User, t Trigger, task Task, session, prompt st
 		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), a.ReadyTimeout+time.Minute)
 		defer cancel()
-		a.run(ctx, owner, t, task, session, prompt)
+		defer a.lockTask(task.ID)()
+		_ = a.run(ctx, owner, t, task, session, prompt) // a falha já está na tarefa
 	}()
 }
 
-func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err error) {
+func (a *Automation) fail(ctx context.Context, task Task, sandboxID string, err error) error {
 	a.log.Error("tarefa autônoma falhou", "tarefa", task.ID, "erro", err)
 	_ = a.store.UpdateTask(ctx, task.ID, sandboxID, "", TaskFailed, err.Error())
+	return err
 }
 
-func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) {
+func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) error {
 	sb, err := a.svc.CreateSandbox(ctx, owner, CreateSandboxRequest{Blueprint: t.Blueprint, RepoURL: t.RepoURL})
 	if err != nil {
-		a.fail(ctx, task, "", fmt.Errorf("criando a sandbox: %w", err))
-		return
+		return a.fail(ctx, task, "", fmt.Errorf("criando a sandbox: %w", err))
 	}
 	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", TaskStarting, "")
 	if err := a.waitReady(ctx, sb.ID); err != nil {
-		a.fail(ctx, task, sb.ID, err)
-		return
+		return a.fail(ctx, task, sb.ID, err)
 	}
 	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), prompt)
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
-		a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
-		return
+		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
-	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, "")
+	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, TaskRunning, "")
 }
 
 // waitReady espera a sandbox rodar e o agentd conectar ao Relay.
@@ -425,112 +425,6 @@ func (a *Automation) waitReady(ctx context.Context, sandboxID string) error {
 		}
 	}
 	return fmt.Errorf("a sandbox %s não ficou pronta a tempo", sandboxID)
-}
-
-// NoteInput é um comentário recebido num MR ou, com IssueIID, numa issue.
-type NoteInput struct {
-	Project      string
-	MRIID        int
-	IssueIID     int
-	SourceBranch string // vazio se o evento não traz; aí é consultado
-	Author       string
-	Body         string
-	Location     string // arquivo e linha comentados, se houver
-}
-
-// AgentInstruction extrai o texto depois de "/agent"; ok=false se não for para o agente.
-func AgentInstruction(body string) (string, bool) {
-	body = strings.TrimSpace(body)
-	rest, ok := strings.CutPrefix(body, AgentCommandPrefix)
-	if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\n') {
-		return "", false
-	}
-	rest = strings.TrimSpace(rest)
-	return rest, rest != ""
-}
-
-// HandleNote entrega ao agente uma instrução comentada na issue ou no MR da tarefa.
-// Só o dono do gatilho e quem ele liberou comandam o agente.
-func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
-	text, ok := AgentInstruction(in.Body)
-	if !ok {
-		return nil
-	}
-	cred, err := a.authorize(ctx, t, in.Author)
-	if err != nil {
-		return err
-	}
-	client := a.clients[t.Provider]
-	task, err := a.noteTask(ctx, t, cred, in)
-	if errors.Is(err, ErrNotFound) {
-		return nil // conversa que não é de uma tarefa deste gatilho: ignora
-	}
-	if err != nil {
-		return err
-	}
-	if in.Location != "" {
-		text += " (sobre " + in.Location + ")"
-	}
-	owner, err := a.store.GetUser(ctx, t.OwnerID)
-	if err != nil {
-		return err
-	}
-	if err := a.deliver(ctx, owner, t, task, text); err != nil {
-		return err
-	}
-	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
-	reply := "Instrução recebida. O agente vai continuar a partir dela; acompanhe ao vivo no Remote Agents (sessão `" + task.Session + "`)."
-	comment, number := client.CommentMergeRequest, in.MRIID
-	if in.IssueIID > 0 {
-		comment, number = client.CommentIssue, in.IssueIID
-	}
-	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, reply); err != nil {
-		a.log.Warn("não foi possível responder ao comentário", "erro", err)
-	}
-	return nil
-}
-
-// noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
-func (a *Automation) noteTask(ctx context.Context, t Trigger, cred GitCredential, in NoteInput) (Task, error) {
-	if in.IssueIID > 0 {
-		return a.store.FindTaskByIssue(ctx, t.ID, in.IssueIID)
-	}
-	branch := in.SourceBranch
-	if branch == "" {
-		var err error
-		if branch, err = a.clients[t.Provider].MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
-			return Task{}, fmt.Errorf("lendo o branch do MR: %w", err)
-		}
-	}
-	return a.store.FindTaskByBranch(ctx, t.ID, branch)
-}
-
-// deliver digita a instrução na sessão; se ela não existe mais, abre outra
-// continuando a conversa anterior do Claude Code.
-func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Task, text string) error {
-	oneLine := strings.Join(strings.Fields(text), " ")
-	err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, oneLine)
-	if err == nil {
-		return nil
-	}
-	a.log.Info("sessão da tarefa indisponível; abrindo outra", "tarefa", task.ID, "erro", err)
-	sb, gerr := a.store.GetSandbox(ctx, task.SandboxID)
-	if gerr != nil {
-		return fmt.Errorf("a sandbox da tarefa não existe mais: %w", gerr)
-	}
-	if sb.State == StateSuspended || sb.State == StateFailed {
-		if _, err := a.svc.Resume(ctx, owner, sb.ID); err != nil {
-			return err
-		}
-	}
-	if err := a.waitReady(ctx, sb.ID); err != nil {
-		return err
-	}
-	session := fmt.Sprintf("issue-%d-%d", task.IssueIID, time.Now().Unix()%100000)
-	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, "--resume="+taskConversation(task.ID), text)); err != nil {
-		return err
-	}
-	return a.store.UpdateTask(ctx, task.ID, "", session, TaskRunning, "")
 }
 
 // maxDescription limita o texto da issue no prompt (o restante fica no link).
@@ -567,7 +461,7 @@ Link da issue: %s
 3. Faça commits pequenos, com mensagens claras, e envie o branch: git push -u origin %s
 4. Abra um merge request com a ferramenta open_merge_request da plataforma Remote Agents: source_branch "%s", title "%s" e uma descrição em Markdown que termine com "Closes #%d". Ele nasce como rascunho.
 5. Termine publicando na issue, com comment_issue, um resumo do que foi feito e o link do MR. Para fechar a issue ou mudar labels, use update_issue; o "Closes" do MR já a fecha no merge. Novas instruções podem chegar por comentários na issue ou no MR.`,
-		in.IID, in.Project, in.Title, desc, in.URL, unattended+" Se algo indispensável faltar, pergunte na issue com comment_issue, diga que a resposta deve começar com /agent, e termine.", steps, branch, branch, branch,
+		in.IID, in.Project, in.Title, desc, in.URL, unattended+" Se algo indispensável faltar, pergunte na issue com comment_issue e termine: a resposta chega aqui.", steps, branch, branch, branch,
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)
 }
 
@@ -611,5 +505,19 @@ func (a *Automation) ListTasks(ctx context.Context, user User) ([]Task, error) {
 	if user.IsAdmin() {
 		owner = ""
 	}
-	return a.store.ListTasks(ctx, owner)
+	tasks, err := a.store.ListTasks(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	sandboxes, err := a.store.ListSandboxes(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range tasks {
+		alive := slices.ContainsFunc(sandboxes, func(s Sandbox) bool { return s.ID == t.SandboxID })
+		if t.State == TaskRunning && !alive {
+			tasks[i].State = TaskStopped
+		}
+	}
+	return tasks, nil
 }

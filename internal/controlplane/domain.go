@@ -190,6 +190,8 @@ const (
 	TaskStarting = "starting" // criando a sandbox e a sessão
 	TaskRunning  = "running"  // o agente está trabalhando
 	TaskFailed   = "failed"
+	// TaskStopped não é gravado: a sandbox da tarefa foi apagada.
+	TaskStopped = "stopped"
 )
 
 // Task é uma execução autônoma disparada por um evento.

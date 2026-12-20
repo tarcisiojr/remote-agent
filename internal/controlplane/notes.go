@@ -1,0 +1,300 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// agentMark não aparece na página. Os comentários do agente saem com a conta
+	// do dono: sem a marca, o agente responderia a si mesmo.
+	agentMark = "<!-- remote-agents -->"
+	maxNote   = 2500
+	// maxNotesPerHour contém conversas em laço, como as de outra automação com a conta do dono.
+	maxNotesPerHour = 30
+)
+
+// Motivos para um comentário não ir ao agente.
+var (
+	// ErrAgentNote indica um comentário do próprio agente.
+	ErrAgentNote = errors.New("o comentário é do próprio agente")
+	// ErrNoteIgnored acompanha os demais motivos.
+	ErrNoteIgnored = errors.New("comentário ignorado")
+)
+
+// NoteInput é um comentário recebido num MR ou, com IssueIID, numa issue.
+type NoteInput struct {
+	Project      string
+	MRIID        int
+	IssueIID     int
+	Description  string // da issue, para recomeçar a tarefa se a sandbox sumiu
+	SourceBranch string // vazio se o evento não traz; aí é consultado
+	Author       string
+	Body         string
+	Location     string // arquivo e linha comentados, se houver
+}
+
+// NoteText tira do comentário o texto para o agente. Numa tarefa, todo
+// comentário é para ele, menos os que começam citando alguém; "/agent" é opcional.
+func NoteText(body string) (string, error) {
+	body = strings.TrimSpace(body)
+	if strings.HasSuffix(body, agentMark) {
+		return "", ErrAgentNote
+	}
+	if strings.HasPrefix(body, "@") {
+		return "", fmt.Errorf("%w: começa citando outra pessoa", ErrNoteIgnored)
+	}
+	if words := strings.Fields(body); len(words) > 0 && words[0] == AgentCommandPrefix {
+		body = strings.TrimSpace(strings.TrimPrefix(body, AgentCommandPrefix))
+	}
+	if body == "" {
+		return "", fmt.Errorf("%w: está vazio", ErrNoteIgnored)
+	}
+	if utf8.RuneCountInString(body) > maxNote {
+		body = string([]rune(body)[:maxNote]) + " [comentário truncado; leia o resto na página]"
+	}
+	return body, nil
+}
+
+// HandleNote leva ao agente, em segundo plano, um comentário na issue ou no MR
+// da tarefa. Só o dono do gatilho e quem ele liberou comandam o agente.
+func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
+	text, err := NoteText(in.Body)
+	if err != nil {
+		return err
+	}
+	cred, err := a.authorize(ctx, t, in.Author)
+	if err != nil {
+		return err
+	}
+	task, err := a.noteTask(ctx, t, cred, in)
+	if errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("%w: a conversa não é de uma tarefa deste gatilho", ErrNoteIgnored)
+	}
+	if err != nil {
+		return err
+	}
+	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	if err != nil {
+		return err
+	}
+	if !a.countNote(task.ID) {
+		return fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, maxNotesPerHour)
+	}
+	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
+	a.wg.Add(1)
+	// Reabrir a sandbox leva mais do que o servidor espera pela resposta do webhook.
+	go func() {
+		defer a.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), a.ReadyTimeout+time.Minute)
+		defer cancel()
+		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, text))
+	}()
+	return nil
+}
+
+// countNote registra uma instrução e devolve ao agente as ações na issue.
+func (a *Automation) countNote(taskID string) bool {
+	a.events.Lock()
+	defer a.events.Unlock()
+	if a.notes == nil {
+		a.notes = map[string][]time.Time{}
+	}
+	now := time.Now()
+	recent := a.notes[taskID][:0]
+	for _, at := range a.notes[taskID] {
+		if now.Sub(at) < time.Hour {
+			recent = append(recent, at)
+		}
+	}
+	if len(recent) >= maxNotesPerHour {
+		return false
+	}
+	a.notes[taskID] = append(recent, now)
+	delete(a.issueActions, taskID)
+	return true
+}
+
+// lockTask evita que dois comentários abram duas sandboxes para a mesma tarefa.
+func (a *Automation) lockTask(id string) (unlock func()) {
+	v, _ := a.taskLocks.LoadOrStore(id, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// answer conta, na mesma conversa, o que aconteceu com o comentário.
+func (a *Automation) answer(ctx context.Context, t Trigger, cred GitCredential, in NoteInput, err error) {
+	reply := "Recebido. O agente está cuidando disso e responde na issue."
+	if in.IssueIID == 0 {
+		reply = "Recebido. O agente está cuidando disso."
+	}
+	if err != nil {
+		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
+		// O motivo pode ter dados do ambiente, e a issue pode ser pública.
+		reply = "Não consegui levar este comentário ao agente. O motivo está no Remote Agents, em Configurações > Automação."
+	}
+	comment, number := a.clients[t.Provider].CommentMergeRequest, in.MRIID
+	if in.IssueIID > 0 {
+		comment, number = a.clients[t.Provider].CommentIssue, in.IssueIID
+	}
+	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)); err != nil {
+		a.log.Warn("não foi possível responder ao comentário", "erro", err)
+	}
+}
+
+// signed marca um texto como escrito pelo agente ou pela plataforma.
+func signed(text string) string { return text + "\n\n" + agentMark }
+
+// noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
+func (a *Automation) noteTask(ctx context.Context, t Trigger, cred GitCredential, in NoteInput) (Task, error) {
+	if in.IssueIID > 0 {
+		return a.store.FindTaskByIssue(ctx, t.ID, in.IssueIID)
+	}
+	branch := in.SourceBranch
+	if branch == "" {
+		var err error
+		if branch, err = a.clients[t.Provider].MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
+			return Task{}, fmt.Errorf("lendo o branch do MR: %w", err)
+		}
+	}
+	return a.store.FindTaskByBranch(ctx, t.ID, branch)
+}
+
+// notePrompt diz ao agente de onde veio o texto. Nunca começa por "/" ou "!",
+// que o Claude Code leria como comando.
+func notePrompt(provider string, in NoteInput, task Task, text string) string {
+	where := fmt.Sprintf("no MR !%d", in.MRIID)
+	if provider == ProviderGitHub {
+		where = fmt.Sprintf("no PR #%d", in.MRIID)
+	}
+	if in.IssueIID > 0 {
+		where = fmt.Sprintf("na issue #%d", in.IssueIID)
+	}
+	if in.Location != "" {
+		where += ", sobre " + in.Location
+	}
+	end := "Termine com um resumo do que fez."
+	if task.IssueIID > 0 {
+		end = fmt.Sprintf("Quem comentou não vê este terminal: ao terminar, responda na issue #%d com a ferramenta comment_issue.", task.IssueIID)
+	}
+	return fmt.Sprintf("Novo comentário de %s %s: %s\n\n%s", in.Author, where, text, end)
+}
+
+// deliver digita o comentário na sessão da tarefa. Se ela terminou, abre outra
+// com a mesma conversa; se a sandbox foi apagada, recomeça em outra.
+func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Task, in NoteInput, text string) error {
+	defer a.lockTask(task.ID)()
+	// A tarefa pode ter mudado de sessão enquanto esperava a vez.
+	task, err := a.currentTask(ctx, task)
+	if err != nil {
+		return err
+	}
+	prompt := notePrompt(t.Provider, in, task, text)
+	if task.Session != "" {
+		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
+		if err == nil {
+			return nil
+		}
+		a.log.Info("sessão da tarefa indisponível; abrindo outra", "tarefa", task.ID, "erro", err)
+	}
+	gone, err := a.sandboxGone(ctx, task)
+	if err != nil {
+		return a.fail(ctx, task, "", err)
+	}
+	session := fmt.Sprintf("%s-%d", sessionPrefix(task), time.Now().Unix()%100000)
+	if gone {
+		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL}
+		return a.run(ctx, owner, t, task, session, RestartPrompt(t, task, issue, prompt))
+	}
+	if err := a.reopen(ctx, owner, t, task, session, prompt); err != nil {
+		return a.fail(ctx, task, "", err)
+	}
+	return nil
+}
+
+func sessionPrefix(task Task) string {
+	if task.IssueIID > 0 {
+		return fmt.Sprintf("issue-%d", task.IssueIID)
+	}
+	return "evento"
+}
+
+func (a *Automation) currentTask(ctx context.Context, task Task) (Task, error) {
+	if task.IssueIID > 0 {
+		return a.store.FindTaskByIssue(ctx, task.TriggerID, task.IssueIID)
+	}
+	return a.store.FindTaskByBranch(ctx, task.TriggerID, task.Branch)
+}
+
+// sandboxGone informa se a sandbox da tarefa foi apagada ou nem chegou a existir.
+func (a *Automation) sandboxGone(ctx context.Context, task Task) (bool, error) {
+	if task.SandboxID == "" {
+		return true, nil
+	}
+	sb, err := a.store.GetSandbox(ctx, task.SandboxID)
+	if errors.Is(err, ErrNotFound) {
+		return true, nil
+	}
+	return err == nil && sb.State == StateDeleting, err
+}
+
+// reopen continua a conversa da tarefa numa sessão nova da mesma sandbox.
+func (a *Automation) reopen(ctx context.Context, owner User, t Trigger, task Task, session, prompt string) error {
+	sb, err := a.store.GetSandbox(ctx, task.SandboxID)
+	if err != nil {
+		return err
+	}
+	if sb.State == StateSuspended || sb.State == StateFailed {
+		if _, err := a.svc.Resume(ctx, owner, sb.ID); err != nil {
+			return err
+		}
+	}
+	if err := a.waitReady(ctx, sb.ID); err != nil {
+		return err
+	}
+	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, "--resume="+taskConversation(task.ID), prompt)); err != nil {
+		return err
+	}
+	return a.store.UpdateTask(ctx, task.ID, "", session, TaskRunning, "")
+}
+
+// restart recomeça a tarefa que falhou ou perdeu a sandbox, quando a label é
+// posta de novo. A que ainda tem sandbox continua por comentários.
+func (a *Automation) restart(ctx context.Context, owner User, t Trigger, task Task, in IssueInput) (Task, error) {
+	gone, err := a.sandboxGone(ctx, task)
+	if err != nil {
+		return Task{}, err
+	}
+	if !gone {
+		return Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", ErrConflict, in.IID)
+	}
+	if err := a.store.UpdateTask(ctx, task.ID, "", "", TaskStarting, ""); err != nil {
+		return Task{}, err
+	}
+	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s, de novo", in.Project, in.IID, in.Author))
+	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), RestartPrompt(t, task, in, ""))
+	task.State, task.Detail = TaskStarting, ""
+	return task, nil
+}
+
+// RestartPrompt recomeça uma tarefa cuja conversa se perdeu com a sandbox.
+func RestartPrompt(t Trigger, task Task, issue IssueInput, note string) string {
+	prompt := fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. %s", task.Title, task.Project, unattended)
+	if task.IssueIID > 0 {
+		prompt = IssuePrompt(issue, task.Branch, t.Instructions)
+	}
+	prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
+	if task.Branch != "" {
+		prompt += fmt.Sprintf(" Se o branch %s já existir no servidor, continue a partir dele.", task.Branch)
+	}
+	if note != "" {
+		prompt += " O que motivou a retomada, e vale mais que os passos acima:\n\n" + note
+	}
+	return prompt
+}

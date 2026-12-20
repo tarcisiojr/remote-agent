@@ -52,6 +52,7 @@ const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "s
   starting: { label: "preparando", variant: "secondary" },
   running: { label: "trabalhando", variant: "default" },
   failed: { label: "falhou", variant: "destructive" },
+  stopped: { label: "sandbox apagada", variant: "secondary" },
 }
 
 async function copy(text: string, what: string) {
@@ -67,7 +68,7 @@ async function copy(text: string, what: string) {
 
 /**
  * Agentes autônomos: uma issue com a label do gatilho, ou o evento de uma
- * ferramenta, abre uma sandbox; comentários "/agent …" no MR continuam o trabalho.
+ * ferramenta, abre uma sandbox; comentários na issue ou no MR continuam o trabalho.
  */
 export function AutomationSection({
   onOpenSession,
@@ -84,8 +85,8 @@ export function AutomationSection({
       description={
         <>
           Uma issue com a label do gatilho, ou um alerta do Grafana, do Datadog e de outras ferramentas, abre uma
-          sandbox, e o agente trabalha sozinho. Nos MRs e PRs que ele abrir, comente{" "}
-          <code className="font-mono">/agent</code> e a instrução para o trabalho continuar.
+          sandbox, e o agente trabalha sozinho. Para falar com ele, comente na issue ou no MR que ele abrir: mesmo que a
+          sessão tenha terminado, o trabalho continua.
         </>
       }
     >

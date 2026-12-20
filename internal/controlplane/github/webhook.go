@@ -22,6 +22,8 @@ type CommentEvent struct {
 	Number  int
 	// Issue indica que o comentário é numa issue.
 	Issue bool
+	// Description é a da issue; vazia nos pull requests.
+	Description string
 	// Branch é a origem do PR; vazio nos comentários gerais, que não a trazem.
 	Branch string
 	// Fork indica que a origem é outro repositório.
@@ -80,6 +82,9 @@ func ParseWebhook(event string, body []byte) (any, error) {
 	case "issue_comment.created":
 		comment.Issue = p.Issue.PullRequest == nil
 		comment.Number = p.Issue.Number
+		if comment.Issue {
+			comment.Description = p.Issue.Body
+		}
 		return comment, nil
 	case "pull_request_review_comment.created":
 		comment.Number = p.PullRequest.Number

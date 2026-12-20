@@ -11,7 +11,7 @@ Plataforma para operar agentes de código (começando pelo Claude Code CLI) em a
 - **Blueprints salvos**: o workspace de uma sandbox pronta vira ponto de partida para a equipe, sem credenciais.
 - **Várias sessões por sandbox**, com visão geral de status e preview, terminal, anexos (colar, arrastar ou botão) e atalhos de teclado. Cada sessão é o agente; não há shell para o usuário.
 - **GitLab e GitHub** (inclusive instalações próprias): clone e push com a conta do usuário, sem o token entrar na sandbox, e abertura de MR ou PR draft.
-- **Agentes autônomos**: uma issue com a label do gatilho abre uma sandbox, o agente implementa e abre o MR; comentários `/agent …` no MR continuam o trabalho.
+- **Agentes autônomos**: uma issue com a label do gatilho abre uma sandbox, o agente implementa e abre o MR; comentários na issue ou no MR continuam o trabalho.
 - **Segurança**: rede de sandboxes sem rota para fora, proxy de saída com allowlist, segredos no OpenBao e auditoria.
 - **Temas da empresa** instaláveis em tempo de execução, com contraste AA verificado.
 

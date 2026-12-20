@@ -169,7 +169,7 @@ func (a *AutomationRoutes) gitlabHook(s *Server) http.HandlerFunc {
 			})
 		case *gitlab.NoteEvent:
 			a.onNote(w, r, s, t, cp.NoteInput{
-				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
+				Project: ev.Project, MRIID: ev.MRIID, IssueIID: ev.IssueIID, Description: ev.Description, SourceBranch: ev.SourceBranch, Author: ev.Author, Body: ev.Body,
 			})
 		default:
 			a.accept(w, r, t.ID, otherEvent)
@@ -212,7 +212,7 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 				Project: ev.Project, MRIID: ev.Number, SourceBranch: ev.Branch, Author: ev.Author, Body: ev.Body, Location: ev.Location,
 			}
 			if ev.Issue {
-				note.MRIID, note.IssueIID = 0, ev.Number
+				note.MRIID, note.IssueIID, note.Description = 0, ev.Number, ev.Description
 			}
 			a.onNote(w, r, s, t, note)
 		default:
@@ -245,7 +245,7 @@ func githubPayload(r *http.Request, body []byte) []byte {
 // noLabel explica o que faltou para um evento de issue acionar o agente.
 func noLabel(t cp.Trigger) string { return "ignorado: a issue não recebeu a label " + t.Label }
 
-const otherEvent = "ignorado: só issues com a label e comentários /agent acionam o agente"
+const otherEvent = "ignorado: só issues com a label e comentários acionam o agente"
 
 // sameProject confere se o evento é do repositório do gatilho.
 func sameProject(t cp.Trigger, project string) bool {
@@ -261,7 +261,7 @@ func (a *AutomationRoutes) onIssue(w http.ResponseWriter, r *http.Request, s *Se
 	task, err := a.Automation.StartIssueTask(r.Context(), t, in)
 	switch {
 	case errors.Is(err, cp.ErrConflict):
-		a.accept(w, r, t.ID, "ignorado: a issue já tem uma tarefa")
+		a.accept(w, r, t.ID, "ignorado: a issue já tem uma tarefa; comente nela para falar com o agente")
 	case errors.Is(err, cp.ErrForbidden):
 		a.accept(w, r, t.ID, "ignorado: "+in.Author+" não pode acionar, autor não autorizado")
 	case err != nil:
@@ -279,12 +279,16 @@ func (a *AutomationRoutes) onNote(w http.ResponseWriter, r *http.Request, s *Ser
 	}
 	err := a.Automation.HandleNote(r.Context(), t, in)
 	switch {
+	case errors.Is(err, cp.ErrAgentNote):
+		w.WriteHeader(http.StatusAccepted) // não esconde do dono o evento anterior
+	case errors.Is(err, cp.ErrNoteIgnored):
+		a.accept(w, r, t.ID, err.Error())
 	case errors.Is(err, cp.ErrForbidden):
 		a.accept(w, r, t.ID, "ignorado: "+in.Author+" não pode acionar, autor não autorizado")
 	case err != nil:
 		s.log.Error("não foi possível entregar a instrução", "erro", err)
 		writeError(w, http.StatusBadGateway, "delivery_failed", err.Error())
 	default:
-		a.accept(w, r, t.ID, "ok: comentário lido")
+		a.accept(w, r, t.ID, "ok: comentário entregue ao agente")
 	}
 }

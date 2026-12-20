@@ -230,7 +230,7 @@ func TestWebhookComFalhas(t *testing.T) {
 	}
 	note := `{"object_kind":"note","user":{"username":"ana"},"project":{"path_with_namespace":"grupo/api"},
 		"object_attributes":{"note":"/agent continue","noteable_type":"MergeRequest"},"merge_request":{"iid":3,"source_branch":"agent/issue-7"}}`
-	if status, body := hook(t, url, tr.Secret, note); status != http.StatusBadGateway {
-		t.Errorf("instrução não entregue: %d %s", status, body)
+	if status, body := hook(t, url, tr.Secret, note); status != http.StatusAccepted || !strings.Contains(body, "ok") {
+		t.Errorf("a entrega segue em segundo plano: %d %s", status, body)
 	}
 }
