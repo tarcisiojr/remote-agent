@@ -34,6 +34,10 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 - NetworkPolicy default-deny (Cilium). Saídas permitidas: Relay e Egress Proxy.
 - Bloqueio de `169.254.169.254`.
 
+- **Docker na sandbox**: roda na microVM dela, e partimos do princípio de que o agente é root ali ([ADR 0008](../adr/0008-docker-dentro-da-microvm.md)). `deploy/vm/test-isolation.py` tenta, como root na microVM, chegar ao host, à API do cluster, a outra sandbox, aos serviços da plataforma e à internet sem o proxy, inclusive forjando endereços.
+
+> **Ainda em aberto:** a home do Claude é a mesma em todas as sandboxes da pessoa, o que permite passar de uma para outra; domínios liberados que aceitam envio (GitHub, Docker Hub) e o DNS do cluster servem para vazar dados; e uma sandbox pode encher o disco do nó se a StorageClass não limitar o volume.
+
 ### Sem shell interativo para o usuário
 
 A sandbox é operada **pelo agente**, não por um terminal livre:

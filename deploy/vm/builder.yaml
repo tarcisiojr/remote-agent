@@ -1,0 +1,33 @@
+# Constrói as imagens da plataforma na própria VM, num Docker dentro de uma microVM.
+apiVersion: v1
+kind: Namespace
+metadata: { name: ra-build }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: docker, namespace: ra-build }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 20Gi } } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: builder, namespace: ra-build }
+spec:
+  runtimeClassName: kata
+  automountServiceAccountToken: false
+  containers:
+    - name: dockerd
+      image: docker:29-dind
+      securityContext: { privileged: true }
+      command: [sh, -ec]
+      args: ["apk add -q e2fsprogs; exec sh /script/dockerd-sandbox.sh"]
+      volumeMounts:
+        - { name: disk, mountPath: /disk }
+        - { name: socket, mountPath: /run/docker }
+        - { name: script, mountPath: /script }
+      env: [{ name: DOCKER_HOST, value: unix:///run/docker/docker.sock }]
+      readinessProbe: { exec: { command: [docker, version] }, periodSeconds: 2, failureThreshold: 60 }
+      resources: { limits: { cpu: "3", memory: 3Gi } }
+  volumes:
+    - { name: disk, persistentVolumeClaim: { claimName: docker } }
+    - { name: socket, emptyDir: { medium: Memory } }
+    - { name: script, configMap: { name: dockerd-sandbox } }

@@ -1,0 +1,46 @@
+# Banco da VM de teste, com disco próprio para sobreviver ao desligamento.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres, namespace: ra-data }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 5Gi } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: ra-data }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres, key: password } }
+            - { name: PGDATA, value: /data/pg }
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2 }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes: [{ name: data, persistentVolumeClaim: { claimName: postgres } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: ra-data }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+# Só o control plane chega ao banco.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres, namespace: ra-data }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ra-control } }
+          podSelector: { matchLabels: { app: controlplane } }
+      ports: [{ protocol: TCP, port: 5432 }]

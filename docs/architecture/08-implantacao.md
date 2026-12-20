@@ -73,11 +73,19 @@ Conexão com o Relay:
 Pontos de atenção:
 
 - **Sem `CP_KUBE_RUNTIME_CLASS`, o isolamento é o de container comum**, que divide o kernel com o nó. Não use assim em produção.
+- **O CNI precisa descartar origem forjada.** A rede padrão do k3s (flannel) aplica NetworkPolicy, mas deixou root numa sandbox se passar pelo proxy. Testado com Calico. Se o cluster for só IPv4, bloqueie o IPv6 dos pods: toda interface tem um endereço IPv6 local que alcança o nó (ver `deploy/vm/setup.sh`).
+- **Inclua em `egress.blockedCIDRs` todas as redes internas**, mesmo as de faixa pública ou incomum (ex.: 172.40.0.0/16 na Magalu Cloud).
 - A home do usuário é a mesma em todas as sandboxes dele. Com mais de um nó, ela precisa de armazenamento `ReadWriteMany`; com `ReadWriteOnce`, sandboxes do mesmo usuário ficam presas ao mesmo nó.
 - O DNS do cluster continua acessível e pode ser usado para vazar dados em consultas. Restrinja no CNI (ex.: política de DNS do Cilium) aos nomes do Relay e do proxy.
 - Usamos StatefulSet em vez do `agent-sandbox` para não depender de um controlador extra; a interface `Provider` permite trocar depois.
 
 `make kube-check` instala o chart num cluster kind descartável. Ele entra pela interface, cria, suspende, retoma e apaga uma sandbox, e testa o RBAC, as políticas de rede e os snapshots.
+
+### Docker nas sandboxes
+
+`sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. Publique também `dockerd.Dockerfile` (`images.dockerd`). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.
+
+O teste completo, com microVM e tentativas de fuga, roda numa VM na nuvem: [`deploy/vm`](../../deploy/vm/README.md).
 
 ### Instalação com Helm
 

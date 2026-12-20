@@ -1,0 +1,25 @@
+# Plataforma na VM de teste. Login "dev": quem abre o túnel entra como admin.
+# O firewall só deixa o SSH do administrador chegar à VM.
+publicURL: http://localhost:8443
+existingSecret: remote-agents
+auth: { mode: dev, secureCookies: false }
+relay: { tlsSecret: relay-tls }
+sandboxes:
+  runtimeClass: kata
+  workspaceSize: 10Gi
+  homeSize: 2Gi
+  docker: { enabled: true, size: 20Gi }
+egress:
+  # Inclui 172.40.0.0/16: a rede privada da Magalu fica fora das faixas usuais,
+  # e nela há outras máquinas da conta.
+  blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 172.40.0.0/16, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+catalog:
+  blueprints:
+    linux-docker:
+      name: Linux + Docker
+      hostRequirements: { memory: 6gb }
+      features: { "ghcr.io/devcontainers/features/docker-in-docker:2": {} }
+      customizations:
+        remote-agents:
+          description: Debian com Claude Code e um Docker só da sandbox, para subir stacks completas.
+          agent: claude

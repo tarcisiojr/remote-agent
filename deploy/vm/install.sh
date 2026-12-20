@@ -1,0 +1,70 @@
+#!/bin/sh
+# Constrói e instala a plataforma na VM de teste. Roda como root, na raiz do
+# código, depois do setup.sh; pode repetir para atualizar.
+set -eu
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+TAG="${TAG:-vm-$(date +%Y%m%d%H%M%S)}"
+DIR="$(mktemp -d)"
+trap 'rm -rf "$DIR"' EXIT
+apply() { kubectl apply -f - >/dev/null; }
+
+# --- imagens, construídas fora do host (SKIP_BUILD=1 usa as de $TAG)
+if [ -z "${SKIP_BUILD:-}" ]; then
+kubectl create namespace ra-build --dry-run=client -o yaml | apply
+kubectl -n ra-build create configmap dockerd-sandbox --from-file deploy/images/dockerd-sandbox.sh --dry-run=client -o yaml | apply
+kubectl apply -f deploy/vm/builder.yaml >/dev/null
+kubectl -n ra-build wait --for=condition=Ready pod/builder --timeout=240s
+builder() { kubectl -n ra-build exec -i builder -- "$@"; }
+tar c cmd internal go.mod go.sum web deploy | builder sh -c 'rm -rf /src && mkdir /src && tar x -C /src'
+build() { builder docker build -q -t "remote-agents/$1:$TAG" -f "/src/deploy/images/$2" ${3:+--build-arg "$3"} /src; }
+for cmd in controlplane relay egress; do build "$cmd" go.Dockerfile "CMD=$cmd"; done
+build web web.Dockerfile
+build sandbox sandbox.Dockerfile
+build dockerd dockerd.Dockerfile
+builder docker save $(for i in controlplane relay egress web sandbox dockerd; do echo "remote-agents/$i:$TAG"; done) \
+  | k3s ctr -n k8s.io images import - >/dev/null
+kubectl -n ra-build delete pod builder --grace-period=20 >/dev/null   # libera a memória
+fi
+
+# --- segredos, gerados uma vez só e guardados no cluster
+for ns in ra-control ra-data; do kubectl create namespace "$ns" --dry-run=client -o yaml | apply; done
+if ! kubectl -n ra-control get secret remote-agents >/dev/null 2>&1; then
+  umask 077
+  openssl rand -hex 24 | tr -d '\n' > "$DIR/pg"
+  openssl rand -hex 32 | tr -d '\n' > "$DIR/agent"
+  openssl rand -hex 32 | tr -d '\n' > "$DIR/relay"
+  printf 'postgres://postgres:%s@postgres.ra-data:5432/postgres?sslmode=disable' "$(cat "$DIR/pg")" > "$DIR/url"
+  kubectl -n ra-data create secret generic postgres --from-file password="$DIR/pg" --dry-run=client -o yaml | apply
+  kubectl -n ra-control create secret generic remote-agents --from-file AGENT_KEY="$DIR/agent" \
+    --from-file RELAY_API_TOKEN="$DIR/relay" --from-file CP_DATABASE_URL="$DIR/url"
+fi
+if ! kubectl -n ra-control get secret relay-tls >/dev/null 2>&1; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj /CN=relay -addext "subjectAltName=DNS:relay.ra-control.svc" \
+    -keyout "$DIR/tls.key" -out "$DIR/tls.crt" 2>/dev/null
+  kubectl -n ra-control create secret generic relay-tls --from-file "$DIR/tls.crt" --from-file "$DIR/tls.key" --from-file ca.crt="$DIR/tls.crt"
+fi
+
+# --- plataforma
+kubectl apply -f deploy/vm/postgres.yaml >/dev/null
+kubectl -n ra-data rollout status deploy/postgres --timeout 180s
+set --
+for i in controlplane relay egress web sandbox dockerd; do set -- "$@" --set "images.$i=remote-agents/$i:$TAG"; done
+helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
+
+# A interface só escuta em localhost: chega-se a ela pelo túnel (vm.sh tunnel).
+cat > /etc/systemd/system/ra-web.service <<'U'
+[Unit]
+Description=Interface do Remote Agents em localhost:8443, para o túnel SSH
+After=k3s.service
+[Service]
+Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+ExecStart=/usr/local/bin/kubectl -n ra-control port-forward --address 127.0.0.1 svc/web 8443:80
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload
+systemctl enable ra-web.service
+systemctl restart ra-web.service
+kubectl -n ra-control get pods

@@ -2,6 +2,20 @@
 
 Uma VM Linux na Magalu Cloud (`BV4-16-100`, Ubuntu 24.04 LTS, `br-se1`) para testar a plataforma com Kubernetes e microVMs. Ela só deve ficar ligada durante os testes.
 
+## Instalação do zero
+
+Copie o código para a VM e rode, como root, na raiz dele:
+
+```sh
+sh deploy/vm/setup.sh                              # k3s, Calico e Kata (~4 min)
+sh deploy/vm/install.sh                            # constrói as imagens e instala a plataforma (~6 min)
+python3 deploy/vm/test-isolation.py                # prova o isolamento (~3 min); aceita alvos extras ip:porta
+```
+
+As imagens são construídas num Docker dentro de uma microVM, não no host. Depois, `vm.sh tunnel` abre a interface em <http://localhost:8443>. **O login é o de desenvolvimento**: quem chega à interface entra como administrador, por isso ela só escuta em localhost.
+
+Nesta instalação não há OpenBao, então as configurações que guardam segredos ficam indisponíveis.
+
 ## Uso
 
 Requer o `mgc` autenticado (`mgc auth login`) e uma VM chamada `poc-remote-agent` (ou `VM_NAME=...`).
