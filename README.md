@@ -1,45 +1,159 @@
 # Remote Agents
 
-Plataforma para operar agentes de código (começando pelo Claude Code CLI) em ambientes remotos, pela web, sem ambiente de desenvolvimento na máquina do dev.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-> Status: **Fase 1 (MVP) funcionando no ambiente local**, com parte da Fase 2 (agentes autônomos e temas). Ainda não está pronta para produção: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).
+Run coding agents in isolated remote environments and operate them from the browser. Remote Agents is a self-hosted platform, starting with the Claude Code CLI, for teams that want to work with agents without a development environment on each person's machine.
 
-## O que já funciona
+> **Status:** the MVP works in the local environment, along with part of the next phase (autonomous agents and themes). **It is not ready for production yet**: see [what is missing](docs/architecture/09-roadmap.md#situação-atual).
 
-- **Login por SSO (OIDC), e-mail e senha, Google ou outro provedor**, configuráveis pelo administrador, com papéis `admin` e `dev`. Localmente, um Keycloak com usuários de teste.
-- **Sandboxes sob demanda** a partir de blueprints: criar, suspender, retomar e apagar, com workspace persistente e login do Claude Code feito uma única vez por usuário.
-- **Blueprints salvos**: o workspace de uma sandbox pronta vira ponto de partida para a equipe, sem credenciais.
-- **Várias sessões por sandbox**, com visão geral de status e preview, terminal, anexos (colar, arrastar ou botão) e atalhos de teclado. Cada sessão é o agente; não há shell para o usuário.
-- **GitLab e GitHub** (inclusive instalações próprias): clone e push com a conta do usuário, sem o token entrar na sandbox, e abertura de MR ou PR draft.
-- **Agentes autônomos**: uma issue com a label do gatilho abre uma sandbox, o agente implementa e abre o MR; comentários na issue ou no MR continuam o trabalho.
-- **Segurança**: rede de sandboxes sem rota para fora, proxy de saída com allowlist, segredos no OpenBao e auditoria.
-- **Temas da empresa** instaláveis em tempo de execução, com contraste AA verificado.
+[Features](#features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Security](#security) · [Contributing](#contributing) · [Documentation](#documentation) · [License](#license)
 
-## Começando
+## Features
 
-Pré-requisitos e detalhes em [docs/development/ambiente-local.md](docs/development/ambiente-local.md).
+- **On-demand sandboxes.** Create, suspend, resume and delete environments from blueprints. The workspace persists, and each user logs in to Claude Code only once.
+- **Saved blueprints.** Turn the workspace of a configured sandbox into a starting point for the team, without credentials.
+- **Several sessions per sandbox.** Status overview with previews, full terminal, attachments (paste, drag or button) and keyboard shortcuts. Closing the browser does not stop the agent.
+- **GitLab and GitHub**, including self-hosted instances. Agents clone, push and open draft merge or pull requests with the user's account, and the token never enters the sandbox.
+- **Autonomous agents.** Label an issue and an agent implements it and opens the merge request. Comments on the issue or on the merge request continue the work. Grafana, Datadog and any tool with webhooks can also start tasks.
+- **Flexible login.** Single sign-on (OIDC), email and password, Google or other providers, configured by the administrator, with `admin` and `dev` roles.
+- **Company themes.** Install them at runtime, with AA contrast checked.
+
+## How it works
+
+```mermaid
+flowchart LR
+    browser([Browser])
+    scm[GitLab / GitHub]
+    net[Allowed domains<br/>LLM APIs, package registries]
+
+    subgraph platform[Platform]
+        cp[Control plane]
+        relay[Relay]
+        egress[Egress proxy]
+        data[(Postgres · OpenBao)]
+    end
+
+    subgraph sandbox[Sandbox]
+        agentd[agentd]
+        agent[Claude Code in tmux]
+    end
+
+    browser <-->|UI, terminal| cp
+    cp <--> relay
+    cp --- data
+    agentd ==>|outbound connection| relay
+    agentd --- agent
+    agent -->|all external traffic| egress --> net
+    scm -->|webhooks| cp
+    cp -->|git, merge requests| scm
+```
+
+1. You create a sandbox from a **blueprint**, optionally with a repository. The **control plane** starts it on Docker (local) or Kubernetes.
+2. **`agentd`**, the daemon inside the sandbox, connects out to the **Relay**. The sandbox opens no inbound ports.
+3. Each session is the agent itself running in `tmux`, streamed to your browser. It keeps working when you disconnect.
+4. Git operations on the sandbox's repository go through the platform, which adds your credential outside the sandbox.
+5. The result becomes a **draft** merge or pull request for a person to review.
+
+For autonomous tasks, a webhook replaces step 1, and review comments go back to the same session.
+
+## Getting started
+
+### Try the interface
+
+This uses demo data and needs only Node.js 22.12+ and [pnpm](https://pnpm.io):
 
 ```bash
-make up           # sobe a plataforma no Docker (control plane em localhost:8090)
-make web-dev      # interface em http://localhost:5173 (entre com admin/admin ou dev/dev)
-make web-demo     # interface com dados de demonstração, sem backend
-make check        # toda a validação (Go + frontend)
-make help         # lista os comandos
+pnpm --dir web install
+make web-demo     # http://localhost:5173
 ```
 
-## Estrutura
+### Run the whole platform
+
+You need Docker, Node.js 22.12+ and pnpm. The [local environment guide](docs/development/ambiente-local.md) was written for macOS with Docker Desktop and covers the recommended resources (6 CPUs, 12 GB of memory).
+
+```bash
+pnpm --dir web install
+make up           # generates local secrets, builds the images and starts the services
+make web-dev      # http://localhost:5173
+```
+
+Sign in with `admin` / `admin` or `dev` / `dev`. Then connect your GitLab or GitHub account in the settings, create a sandbox and log in to Claude Code in the session, with your own account or API key.
+
+> The local environment uses ordinary containers and gives the control plane access to the Docker socket. Do not use sensitive repositories or credentials in it.
+
+| Command | What it does |
+|---|---|
+| `make logs` | Follows the service logs |
+| `make down` | Stops the platform and keeps the volumes |
+| `make sandboxes-rm` | Removes the sandbox containers |
+| `make help` | Lists all commands |
+
+### Deploy to Kubernetes
+
+A Helm chart is available in [`deploy/helm/remote-agents`](deploy/helm/remote-agents). Read the [deployment guide](docs/architecture/08-implantacao.md#instalação-com-helm) first: it lists the prerequisites and the cluster settings that isolation depends on, such as Kata Containers and the network plugin.
+
+## Security
+
+Agents read untrusted content and run commands, so the platform assumes an agent can be manipulated and limits what it can reach:
+
+- **Network:** sandboxes have no direct route out. External traffic goes through a proxy with a domain allowlist.
+- **Isolation:** on Kubernetes, sandboxes can run in microVMs with Kata Containers. Without a microVM runtime, they share the node's kernel.
+- **Secrets:** stored in OpenBao. Git tokens stay outside the sandbox, but the environment variables you define are visible inside it.
+- **Review and audit:** agents open merge requests as drafts, and the platform records relevant actions.
+
+Some risks remain open, such as data leaving through allowed domains that accept uploads. The [security document](docs/architecture/04-seguranca.md) describes the threat model, the controls and the known limits.
+
+## Contributing
+
+Issues and pull requests are welcome. For larger changes, open an issue first to agree on the approach.
+
+1. Create a branch from `main`; do not push directly to it.
+2. Make the change, with tests for new behavior.
+3. Run the checks for what you changed:
+
+   | Command | What it checks |
+   |---|---|
+   | `make go-check` | Go formatting, vet and tests with the race detector (needs Go, version in [`go.mod`](go.mod), and a C compiler) |
+   | `make web-check` | Frontend lint, types, tests with coverage and build |
+   | `make check` | Both of the above |
+   | `make kube-check` | The Helm chart, in a disposable kind cluster |
+   | `make vm-check` | The cloud VM scripts, without touching the cloud |
+
+   With the platform running (`make up`), `make go-check` also tests against the local Postgres.
+4. Commit in small steps, following the style of the history: `type(scope): description`, for example `feat(ui): …` or `fix(sandbox): …`.
+5. Open a pull request explaining what changed and why.
+
+Code comments, commit messages and the detailed documentation are in Brazilian Portuguese. When you change this README, update [README.pt-BR.md](README.pt-BR.md) too. Record architecture decisions as ADRs, using the [template](docs/adr/template.md), and read [DESIGN.md](DESIGN.md) before changing the interface.
+
+Never commit secrets. Local ones live in `deploy/compose/.env`, which Git ignores.
+
+### Project structure
 
 ```
-cmd/            executáveis (controlplane, relay, agentd, egress)
-internal/       control plane, Relay, agentd, proxy de saída e protocolo
+cmd/            executables (controlplane, relay, agentd, egress)
+internal/       control plane, Relay, agentd, egress proxy and protocol
 web/            interface (Vite + React + shadcn/ui)
-deploy/         imagens, blueprints, Keycloak local e Docker Compose
-docs/           arquitetura, ADRs e guias
-PRODUCT.md      contexto de produto (usado pela skill impeccable)
-DESIGN.md       sistema visual
+deploy/         images, blueprints, Docker Compose, Helm chart and test VM
+docs/           architecture, ADRs and guides
+PRODUCT.md      product context
+DESIGN.md       visual system
 ```
 
-## Documentação
+## Documentation
 
-- [Arquitetura e ADRs](docs/README.md)
-- [Roadmap](docs/architecture/09-roadmap.md)
+These documents are in Portuguese. The architecture documents describe the target design; the roadmap shows what is already implemented.
+
+- [Overview and glossary](docs/architecture/01-visao-geral.md)
+- [Components](docs/architecture/02-componentes.md) and [flows](docs/architecture/03-fluxos.md)
+- [Security](docs/architecture/04-seguranca.md)
+- [Blueprints](docs/architecture/06-blueprints.md)
+- [Deployment](docs/architecture/08-implantacao.md)
+- [Roadmap and current status](docs/architecture/09-roadmap.md)
+- [Local environment, GitLab, GitHub and automation](docs/development/ambiente-local.md)
+- [Full index, with the ADRs](docs/README.md)
+
+## License
+
+Remote Agents is licensed under the [Apache License 2.0](LICENSE). Unless you state otherwise, contributions you submit to the project are under the same license.
+
+The license covers this repository's code. Claude Code and the other third-party tools it uses have their own terms.
