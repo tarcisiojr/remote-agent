@@ -117,7 +117,10 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
-	if err := d.createVolume(ctx, spec.HomeVolume, map[string]string{labelPrefix + "owner": spec.OwnerID}); err != nil {
+	if err := d.createVolume(ctx, spec.HomeVolume, labels); err != nil {
+		return "", err
+	}
+	if err := d.createVolume(ctx, spec.LoginVolume, map[string]string{labelPrefix + "owner": spec.OwnerID}); err != nil {
 		return "", err
 	}
 	body := map[string]any{
@@ -134,6 +137,7 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 			"Binds": []string{
 				spec.WorkspaceVolume + ":" + spec.WorkspaceMount,
 				spec.HomeVolume + ":" + spec.HomeMount,
+				spec.LoginVolume + ":" + spec.LoginMount,
 			},
 			"Memory":        int64(spec.MemoryMB) << 20,
 			"NetworkMode":   spec.Network,

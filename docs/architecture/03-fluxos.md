@@ -32,7 +32,7 @@ sequenceDiagram
     Dev->>SBX: /login com a conta corporativa (fluxo OAuth do provedor)
 ```
 
-O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-home` do usuário; a plataforma não a lê nem a armazena. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
+O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-login` do usuário; a plataforma não a lê nem a armazena. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
 
 ## B) Webhook → tarefa → MR
 

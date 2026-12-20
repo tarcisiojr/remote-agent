@@ -47,6 +47,10 @@ type Bootstrap struct {
 	GitHost     string
 	GitTokenEnv string
 	Git         Git
+	// ClaudeConfigDir e ClaudeLoginDir são a pasta de configuração da sandbox e
+	// a do login do usuário, compartilhada. Vazias, nada é preparado.
+	ClaudeConfigDir string
+	ClaudeLoginDir  string
 	// DockerConfig é o config.json do cliente Docker; vazio se a sandbox não
 	// tem Docker. DockerProxy e DockerNoProxy valem nos builds e containers.
 	DockerConfig  string
@@ -72,6 +76,9 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if err := b.configureGit(ctx); err != nil {
 		errs = append(errs, err)
 	}
+	if err := b.configureClaude(); err != nil {
+		errs = append(errs, err)
+	}
 	if err := b.configureDocker(); err != nil {
 		errs = append(errs, err)
 	}
@@ -88,6 +95,44 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// configureClaude evita que cada sandbox nova repita as telas de boas-vindas de
+// quem já entrou. Sem login, elas aparecem e levam até ele. O workspace entra
+// como confiável porque o limite de confiança é a sandbox, não a pasta.
+// Nada é copiado da pasta compartilhada: outra sandbox pode ter escrito nela.
+func (b Bootstrap) configureClaude() error {
+	if b.ClaudeConfigDir == "" || b.ClaudeLoginDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(b.ClaudeLoginDir, 0o700); err != nil {
+		return fmt.Errorf("criando a pasta do login: %w", err)
+	}
+	_, err := os.Stat(filepath.Join(b.ClaudeLoginDir, ".credentials.json"))
+	data, jsonErr := json.Marshal(map[string]any{
+		"hasCompletedOnboarding": err == nil,
+		"projects":               map[string]any{b.Workdir: map[string]any{"hasTrustDialogAccepted": true}},
+	})
+	if jsonErr != nil {
+		return jsonErr
+	}
+	return writeNew(filepath.Join(b.ClaudeConfigDir, ".claude.json"), data)
+}
+
+// writeNew grava um arquivo privado; se ele já existir, deixa como está.
+func writeNew(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("criando a pasta de %s: %w", filepath.Base(path), err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("gravando %s: %w", filepath.Base(path), err)
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
+}
+
 // configureDocker leva o proxy da sandbox aos builds e containers do Docker
 // dela. Um config.json que já existe é da pessoa e não é alterado.
 func (b Bootstrap) configureDocker() error {
@@ -100,18 +145,7 @@ func (b Bootstrap) configureDocker() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(b.DockerConfig), 0o700); err != nil {
-		return fmt.Errorf("criando a pasta do Docker: %w", err)
-	}
-	f, err := os.OpenFile(b.DockerConfig, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("configurando o proxy do Docker: %w", err)
-	}
-	_, err = f.Write(data)
-	return errors.Join(err, f.Close())
+	return writeNew(b.DockerConfig, data)
 }
 
 func (b Bootstrap) writeContext() error {

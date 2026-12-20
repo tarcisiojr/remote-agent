@@ -168,7 +168,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	if spec.Image != "img:dev" || spec.Network != "sbx-net" || spec.MemoryMB != 2048 {
 		t.Fatalf("spec: %+v", spec)
 	}
-	if spec.HomeVolume != cp.HomeVolume(e.ana.ID) || spec.WorkspaceVolume != cp.WorkspaceVolume(sb.ID) {
+	if spec.LoginVolume != cp.LoginVolume(e.ana.ID) || spec.HomeVolume != cp.HomeVolume(sb.ID) || spec.WorkspaceVolume != cp.WorkspaceVolume(sb.ID) {
 		t.Fatalf("volumes: %+v", spec)
 	}
 	envs := spec.Env
@@ -178,7 +178,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	checks := map[string]string{
 		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.empresa.com/grupo/api.git",
 		"AGENTD_RELAY_CA": "ca-pem", "AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
-		"NO_PROXY": "relay,localhost,127.0.0.1", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",
+		"NO_PROXY": "relay,localhost,127.0.0.1", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/home/dev/.agent-login/claude",
 		"NPM_TOKEN": "x", "GITLAB_TOKEN": "glpat", "AGENTD_GIT_HOST": "gitlab.empresa.com", "AGENTD_GIT_TOKEN_ENV": "GITLAB_TOKEN",
 		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.", "https_proxy": "http://egress:3128",
 	}

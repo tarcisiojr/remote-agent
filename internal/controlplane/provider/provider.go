@@ -36,10 +36,14 @@ type Spec struct {
 	// WorkspaceVolume guarda o código da sandbox (um por sandbox).
 	WorkspaceVolume string
 	WorkspaceMount  string
-	// HomeVolume guarda a home do client do usuário (login do Claude Code,
-	// histórico): é o mesmo volume em todas as sandboxes do usuário.
+	// HomeVolume guarda a configuração e o histórico do client (um por sandbox):
+	// hooks e plugins gravados numa sandbox não podem rodar em outra.
 	HomeVolume string
 	HomeMount  string
+	// LoginVolume guarda só o login do client: é o mesmo em todas as sandboxes
+	// do usuário, para ele entrar uma vez só.
+	LoginVolume string
+	LoginMount  string
 	// TemplateVolume, se definido, é copiado para o workspace na criação
 	// (blueprint configurado).
 	TemplateVolume string

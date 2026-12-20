@@ -62,12 +62,14 @@ type Config struct {
 	MaxPerUser     int
 	WorkspaceMount string
 	HomeMount      string
+	LoginMount     string
 }
 
 // Valores padrão das montagens dentro da sandbox.
 const (
 	DefaultWorkspaceMount = "/home/dev/workspace"
 	DefaultHomeMount      = "/home/dev/.agent-home"
+	DefaultLoginMount     = "/home/dev/.agent-login"
 )
 
 // SandboxView é a sandbox como a interface a vê: registro + estado ao vivo.
@@ -108,6 +110,9 @@ func NewService(cfg Config, store Store, prov provider.Provider, live LiveSource
 	}
 	if cfg.HomeMount == "" {
 		cfg.HomeMount = DefaultHomeMount
+	}
+	if cfg.LoginMount == "" {
+		cfg.LoginMount = DefaultLoginMount
 	}
 	if cfg.AgentTokenTTL == 0 {
 		cfg.AgentTokenTTL = 30 * 24 * time.Hour
@@ -331,12 +336,15 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		"AGENTD_GIT_NAME":     user.Name,
 		"AGENTD_GIT_EMAIL":    user.Email,
 		"CLAUDE_CONFIG_DIR":   s.cfg.HomeMount + "/claude",
-		"HTTPS_PROXY":         s.cfg.EgressProxy,
-		"HTTP_PROXY":          s.cfg.EgressProxy,
-		"https_proxy":         s.cfg.EgressProxy,
-		"http_proxy":          s.cfg.EgressProxy,
-		"NO_PROXY":            noProxy,
-		"no_proxy":            noProxy,
+		// Só o login é compartilhado. A variável não é documentada: se deixar de
+		// valer, o login passa a ser por sandbox, sem abrir o resto da pasta.
+		"CLAUDE_SECURESTORAGE_CONFIG_DIR": s.cfg.LoginMount + "/claude",
+		"HTTPS_PROXY":                     s.cfg.EgressProxy,
+		"HTTP_PROXY":                      s.cfg.EgressProxy,
+		"https_proxy":                     s.cfg.EgressProxy,
+		"http_proxy":                      s.cfg.EgressProxy,
+		"NO_PROXY":                        noProxy,
+		"no_proxy":                        noProxy,
 	} {
 		if v != "" {
 			env[k] = v
@@ -356,7 +364,8 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	return provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Image: image, HelperImage: s.cfg.SandboxImage, Env: env, MemoryMB: mem, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
-		HomeVolume: HomeVolume(user.ID), HomeMount: s.cfg.HomeMount,
+		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
+		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
 		TemplateVolume: bp.TemplateVolume,
 	}, nil
 }
@@ -427,9 +436,12 @@ func joinContext(parts ...string) string {
 // WorkspaceVolume é o nome do volume de código da sandbox.
 func WorkspaceVolume(sandboxID string) string { return "ra-ws-" + sandboxID }
 
-// HomeVolume é o nome do volume da home do client do usuário (compartilhado
-// entre as sandboxes dele: login do Claude Code uma vez só).
-func HomeVolume(userID string) string { return "ra-home-" + strings.ReplaceAll(userID, "-", "") }
+// HomeVolume é o nome do volume com a configuração e o histórico do client.
+func HomeVolume(sandboxID string) string { return "ra-cfg-" + sandboxID }
+
+// LoginVolume é o nome do volume com o login do client do usuário. O prefixo
+// vem de quando a home inteira era compartilhada: quem já entrou continua.
+func LoginVolume(userID string) string { return "ra-home-" + strings.ReplaceAll(userID, "-", "") }
 
 // Get devolve a sandbox se o usuário puder acessá-la (dono ou admin).
 func (s *Service) Get(ctx context.Context, user User, id string) (Sandbox, error) {
@@ -658,8 +670,10 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 			return err
 		}
 	}
-	if err := s.prov.DeleteVolume(ctx, WorkspaceVolume(sb.ID)); err != nil && !errors.Is(err, provider.ErrNotFound) {
-		return err
+	for _, volume := range []string{WorkspaceVolume(sb.ID), HomeVolume(sb.ID)} {
+		if err := s.prov.DeleteVolume(ctx, volume); err != nil && !errors.Is(err, provider.ErrNotFound) {
+			return err
+		}
 	}
 	return nil
 }

@@ -22,6 +22,7 @@ const (
 	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 	sandboxUID        = 1000 // usuário "dev" da imagem
 	helperTimeoutSec  = 600
+	loginSize         = "1Gi" // só um arquivo pequeno; é o mínimo usual dos discos
 )
 
 // KubernetesConfig descreve onde e como criar as sandboxes.
@@ -37,9 +38,9 @@ type KubernetesConfig struct {
 	ImagePullSecret string
 	WorkspaceSize   string
 	HomeSize        string
-	// HomeAccessMode precisa ser ReadWriteMany para um usuário ter sandboxes em
-	// nós diferentes, porque a home é a mesma em todas.
-	HomeAccessMode string
+	// LoginAccessMode precisa ser ReadWriteMany para um usuário ter sandboxes em
+	// nós diferentes, porque o login é o mesmo em todas.
+	LoginAccessMode string
 	// DockerImage é a imagem do dockerd das sandboxes com Docker. Vazia, ou sem
 	// RuntimeClass, o recurso fica desligado.
 	DockerImage string
@@ -61,7 +62,7 @@ var _ Provider = (*Kubernetes)(nil)
 // NewKubernetes cria o provider. client define TLS e transporte.
 func NewKubernetes(cfg KubernetesConfig, client *http.Client) *Kubernetes {
 	cfg.URL = strings.TrimRight(cfg.URL, "/")
-	for field, value := range map[*string]string{&cfg.WorkspaceSize: "20Gi", &cfg.HomeSize: "5Gi", &cfg.HomeAccessMode: "ReadWriteOnce", &cfg.DockerSize: "20Gi"} {
+	for field, value := range map[*string]string{&cfg.WorkspaceSize: "20Gi", &cfg.HomeSize: "5Gi", &cfg.LoginAccessMode: "ReadWriteOnce", &cfg.DockerSize: "20Gi"} {
 		if *field == "" {
 			*field = value
 		}
@@ -224,12 +225,13 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string) ob
 		"volumeMounts": []object{
 			{"name": "workspace", "mountPath": spec.WorkspaceMount},
 			{"name": "home", "mountPath": spec.HomeMount},
+			{"name": "login", "mountPath": spec.LoginMount},
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": fmt.Sprintf("%dMi", spec.MemoryMB/2)},
 			"limits":   object{"cpu": "2", "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": "10Gi"},
 		},
-	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume)})
+	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
 	pod["hostname"] = spec.SandboxID
 	pod["terminationGracePeriodSeconds"] = stopTimeoutSec
 	// O processo "pause" vira o PID 1 e recolhe os processos órfãos do agente.
@@ -321,7 +323,10 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 		}
 	}
 	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
-	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, k.cfg.HomeAccessMode, owner); err != nil {
+	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, "ReadWriteOnce", labels); err != nil {
+		return "", err
+	}
+	if err := k.ensureClaim(ctx, spec.LoginVolume, loginSize, k.cfg.LoginAccessMode, owner); err != nil {
 		return "", err
 	}
 	// As variáveis têm credenciais: ficam num Secret, não na definição do pod.

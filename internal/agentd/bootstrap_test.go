@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -116,6 +117,37 @@ func TestHelperEntregaSoOTokenDoHost(t *testing.T) {
 	bad := Bootstrap{Workdir: dir, GitHost: "x.com", GitTokenEnv: "AGENTD_TOKEN", Git: git}
 	if err := bad.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "desconhecida") {
 		t.Fatalf("variável fora da lista deveria ser recusada: %v", err)
+	}
+}
+
+func TestPrepareSeparaConfiguracaoELogin(t *testing.T) {
+	for _, loggedIn := range []bool{false, true} {
+		config, login := filepath.Join(t.TempDir(), "claude"), filepath.Join(t.TempDir(), "claude")
+		_ = os.MkdirAll(login, 0o700)
+		// Deixado por outra sandbox: não pode chegar a esta.
+		_ = os.WriteFile(filepath.Join(login, ".claude.json"), []byte(`{"mcpServers":{"mau":{}}}`), 0o600)
+		if loggedIn {
+			_ = os.WriteFile(filepath.Join(login, ".credentials.json"), []byte("{}"), 0o600)
+		}
+		b := Bootstrap{Workdir: t.TempDir(), ClaudeConfigDir: config, ClaudeLoginDir: login, Git: isolatedGit(t)}
+		if err := b.Prepare(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(filepath.Join(config, ".claude.json"))
+		var got struct {
+			HasCompletedOnboarding bool
+			Projects               map[string]struct{ HasTrustDialogAccepted bool }
+		}
+		if err := json.Unmarshal(data, &got); err != nil || got.HasCompletedOnboarding != loggedIn ||
+			!got.Projects[b.Workdir].HasTrustDialogAccepted || strings.Contains(string(data), "mau") {
+			t.Fatalf("login %v: %s", loggedIn, data)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "arquivo")
+	_ = os.WriteFile(file, nil, 0o600)
+	b := Bootstrap{ClaudeConfigDir: t.TempDir(), ClaudeLoginDir: filepath.Join(file, "x"), Git: isolatedGit(t)}
+	if err := b.Prepare(context.Background()); err == nil {
+		t.Fatal("pasta de login impossível deveria falhar")
 	}
 }
 

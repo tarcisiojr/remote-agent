@@ -148,7 +148,8 @@ Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob dema
 | Secrets | OpenBao |
 | Imagens | Harbor |
 | Código do usuário | PVC do workspace (`/workspace`) |
-| Home do client (credenciais do usuário, histórico) | PVC por usuário (`~/.agent-home`) |
+| Configuração e histórico do client | PVC por sandbox (`~/.agent-home`), apagado com ela |
+| Login do client | PVC por usuário (`~/.agent-login`) |
 
 ## Modelo de dados (núcleo)
 

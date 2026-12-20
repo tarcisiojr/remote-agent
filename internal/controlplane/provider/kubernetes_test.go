@@ -127,7 +127,7 @@ func setupKube(t *testing.T) (*Kubernetes, *fakeKube) {
 
 var kubeSpec = Spec{
 	SandboxID: "sbx-1", OwnerID: "u1", Image: "img", MemoryMB: 2048, Env: map[string]string{"AGENTD_TOKEN": "tok-secreto"},
-	WorkspaceVolume: "ra-ws-sbx-1", WorkspaceMount: "/ws", HomeVolume: "ra-home-u1", HomeMount: "/home",
+	WorkspaceVolume: "ra-ws-sbx-1", WorkspaceMount: "/ws", HomeVolume: "ra-cfg-sbx-1", HomeMount: "/home", LoginVolume: "ra-home-u1", LoginMount: "/login",
 }
 
 func TestKubernetesCicloDeVida(t *testing.T) {

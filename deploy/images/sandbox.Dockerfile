@@ -42,7 +42,7 @@ USER dev
 WORKDIR /home/dev
 # Instalador nativo oficial do Claude Code (canal estável).
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable \
- && mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude
+ && mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
 ENV PATH=/home/dev/.local/bin:$PATH
 
 COPY --from=build /out/agentd /usr/local/bin/agentd

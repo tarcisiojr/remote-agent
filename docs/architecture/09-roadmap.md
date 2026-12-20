@@ -39,7 +39,7 @@ Tudo que não serve a essa prova fica para depois. As interfaces de extensão (`
 | Sessões por sandbox | Várias sessões (tmux) por sandbox, com visão geral de status e preview |
 | Client | **Claude Code** em modo interativo, login do usuário dentro da sessão |
 | Terminal | Terminal web (xterm.js) via Relay, sobrevivendo à desconexão (tmux) |
-| Workspace | PVC persistente para `/workspace` e `~/.agent-home` |
+| Workspace | PVC persistente para `/workspace`, `~/.agent-home` (configuração) e `~/.agent-login` (login do usuário) |
 | Git | **GitLab** (primeiro SCM; testes em gitlab.com): clone com token de curta duração e criação de MR draft |
 | Contexto | `CLAUDE.md` da empresa injetado na sessão (uma camada só) |
 | Secrets | Variáveis de ambiente por projeto, guardadas no OpenBao |

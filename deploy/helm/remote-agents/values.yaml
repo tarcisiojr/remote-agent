@@ -41,7 +41,8 @@ sandboxes:
   storageClass: ""
   workspaceSize: 20Gi
   homeSize: 5Gi
-  homeAccessMode: ReadWriteOnce # use ReadWriteMany com mais de um nó
+  # Volume com o login do agente, o mesmo em todas as sandboxes da pessoa.
+  loginAccessMode: ReadWriteOnce # use ReadWriteMany com mais de um nó
   # Docker próprio para os blueprints que pedem a feature docker-in-docker.
   # Exige runtimeClass de microVM e Kubernetes 1.32 ou mais novo.
   docker:

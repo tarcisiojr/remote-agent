@@ -71,7 +71,7 @@ func TestKubernetesReal(t *testing.T) {
 				"AGENTD_RELAY_URL": "wss://relay.ra-control.svc:8080", "AGENTD_RELAY_CA": string(relayCA), "AGENTD_TOKEN": token, "AGENTD_SANDBOX_ID": id,
 				"AGENTD_WORKDIR": "/home/dev/workspace", "AGENTD_CONTEXT": "contexto da empresa", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude",
 			},
-			WorkspaceVolume: "ra-ws-" + id, WorkspaceMount: "/home/dev/workspace", HomeVolume: "ra-home-u1", HomeMount: "/home/dev/.agent-home",
+			WorkspaceVolume: "ra-ws-" + id, WorkspaceMount: "/home/dev/workspace", HomeVolume: "ra-cfg-" + id, HomeMount: "/home/dev/.agent-home", LoginVolume: "ra-home-u1", LoginMount: "/home/dev/.agent-login",
 		}
 	}
 	t.Cleanup(func() {
@@ -79,6 +79,7 @@ func TestKubernetesReal(t *testing.T) {
 		for _, id := range []string{"sbx-k1", "sbx-k2"} {
 			_ = k.Delete(bg, "ra-"+id)
 			_ = k.DeleteVolume(bg, "ra-ws-"+id)
+			_ = k.DeleteVolume(bg, "ra-cfg-"+id)
 		}
 		_ = k.DeleteVolume(bg, "ra-home-u1")
 		_ = k.DeleteVolume(bg, "ra-tpl-k")
@@ -112,7 +113,7 @@ func TestKubernetesReal(t *testing.T) {
 		t.Log("ok: bloqueado:", what)
 	}
 
-	mustSh(ref, "echo pronto > ~/workspace/marcador; echo login > ~/.agent-home/claude-teste; echo API_TOKEN=falso > ~/workspace/.env")
+	mustSh(ref, "echo pronto > ~/workspace/marcador; echo login > ~/.agent-login/teste; echo so-da-1 > ~/.agent-home/teste; echo API_TOKEN=falso > ~/workspace/.env")
 	if err := k.SnapshotVolume(ctx, "remote-agents/sandbox:dev", "ra-ws-sbx-k1", "ra-tpl-k"); !errors.Is(err, ErrCredentialsFound) {
 		t.Fatalf("snapshot com credencial: %v", err)
 	}
@@ -136,7 +137,7 @@ func TestKubernetesReal(t *testing.T) {
 	fromTemplate.TemplateVolume = "ra-tpl-k"
 	ref2, err := k.Create(ctx, fromTemplate)
 	check("criar a partir do blueprint", err)
-	if out := mustSh(ref2, "cat ~/workspace/marcador ~/.agent-home/claude-teste"); out != "pronto\nlogin" {
+	if out := mustSh(ref2, "cat ~/workspace/marcador ~/.agent-login/teste; ls ~/.agent-home/teste 2>/dev/null || true"); out != "pronto\nlogin" {
 		t.Fatalf("workspace do blueprint e home compartilhada: %q", out)
 	}
 	mustSh(ref2, "echo novo > ~/workspace/outro")

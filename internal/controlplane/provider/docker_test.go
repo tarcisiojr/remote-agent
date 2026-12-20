@@ -106,7 +106,7 @@ func spec() Spec {
 		SandboxID: "sbx-abc", OwnerID: "u1", Image: "img:dev", HelperImage: "img:dev", MemoryMB: 1024, Network: "net",
 		Env:             map[string]string{"B": "2", "A": "1"},
 		WorkspaceVolume: "ra-ws-sbx-abc", WorkspaceMount: "/home/dev/workspace",
-		HomeVolume: "ra-home-u1", HomeMount: "/home/dev/.agent-home",
+		HomeVolume: "ra-cfg-sbx-abc", HomeMount: "/home/dev/.agent-home", LoginVolume: "ra-home-u1", LoginMount: "/home/dev/.agent-login",
 	}
 }
 
@@ -132,7 +132,7 @@ func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 		t.Fatalf("deveria remover todas as capabilities: %v", caps)
 	}
 	binds := hc["Binds"].([]any)
-	if binds[0] != "ra-ws-sbx-abc:/home/dev/workspace" || binds[1] != "ra-home-u1:/home/dev/.agent-home" {
+	if binds[0] != "ra-ws-sbx-abc:/home/dev/workspace" || binds[1] != "ra-cfg-sbx-abc:/home/dev/.agent-home" || binds[2] != "ra-home-u1:/home/dev/.agent-login" {
 		t.Fatalf("binds: %v", binds)
 	}
 	if !fake.has("POST /containers/c1/start") {

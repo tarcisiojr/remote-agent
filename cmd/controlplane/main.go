@@ -184,7 +184,7 @@ func computeProvider() (provider.Provider, error) {
 			StorageClass:    os.Getenv("CP_KUBE_STORAGE_CLASS"),
 			WorkspaceSize:   os.Getenv("CP_KUBE_WORKSPACE_SIZE"),
 			HomeSize:        os.Getenv("CP_KUBE_HOME_SIZE"),
-			HomeAccessMode:  os.Getenv("CP_KUBE_HOME_ACCESS_MODE"),
+			LoginAccessMode: os.Getenv("CP_KUBE_LOGIN_ACCESS_MODE"),
 			DockerImage:     os.Getenv("CP_KUBE_DOCKER_IMAGE"),
 			DockerSize:      os.Getenv("CP_KUBE_DOCKER_SIZE"),
 			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),

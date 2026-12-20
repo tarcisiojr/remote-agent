@@ -91,19 +91,21 @@ func run(log *slog.Logger) error {
 		dockerConfig = filepath.Join(os.Getenv("HOME"), ".docker", "config.json")
 	}
 	boot := agentd.Bootstrap{
-		Workdir:       workdir,
-		Context:       os.Getenv("AGENTD_CONTEXT"),
-		RepoURL:       os.Getenv("AGENTD_REPO_URL"),
-		Branch:        os.Getenv("AGENTD_REPO_BRANCH"),
-		GitName:       os.Getenv("AGENTD_GIT_NAME"),
-		GitEmail:      os.Getenv("AGENTD_GIT_EMAIL"),
-		GitHost:       os.Getenv("AGENTD_GIT_HOST"),
-		GitTokenEnv:   os.Getenv("AGENTD_GIT_TOKEN_ENV"),
-		DockerConfig:  dockerConfig,
-		DockerProxy:   os.Getenv("HTTPS_PROXY"),
-		DockerNoProxy: os.Getenv("NO_PROXY"),
-		Setup:         os.Getenv("AGENTD_SETUP"),
-		SetupLog:      filepath.Join(filepath.Dir(attachments), "setup.log"),
+		Workdir:         workdir,
+		Context:         os.Getenv("AGENTD_CONTEXT"),
+		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
+		Branch:          os.Getenv("AGENTD_REPO_BRANCH"),
+		GitName:         os.Getenv("AGENTD_GIT_NAME"),
+		GitEmail:        os.Getenv("AGENTD_GIT_EMAIL"),
+		GitHost:         os.Getenv("AGENTD_GIT_HOST"),
+		GitTokenEnv:     os.Getenv("AGENTD_GIT_TOKEN_ENV"),
+		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
+		ClaudeLoginDir:  os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
+		DockerConfig:    dockerConfig,
+		DockerProxy:     os.Getenv("HTTPS_PROXY"),
+		DockerNoProxy:   os.Getenv("NO_PROXY"),
+		Setup:           os.Getenv("AGENTD_SETUP"),
+		SetupLog:        filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}
 	if err := boot.Prepare(ctx); err != nil {
 		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.
