@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -183,9 +184,9 @@ func (a *AutomationRoutes) githubHook(s *Server) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "assinatura do webhook inválida")
 			return
 		}
-		event, err := github.ParseWebhook(r.Header.Get("X-GitHub-Event"), body)
+		event, err := github.ParseWebhook(r.Header.Get("X-GitHub-Event"), githubPayload(r, body))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", err.Error()+"; use o content type application/json")
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		switch ev := event.(type) {
@@ -217,6 +218,19 @@ func readHook(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "corpo do webhook grande demais")
 	}
 	return body, err == nil
+}
+
+// githubPayload tira o JSON do formulário, que é o content type padrão do
+// GitHub ao criar um webhook. A assinatura já foi conferida sobre o corpo inteiro.
+func githubPayload(r *http.Request, body []byte) []byte {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		return body
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return body
+	}
+	return []byte(form.Get("payload"))
 }
 
 func ignoreHook(w http.ResponseWriter) {

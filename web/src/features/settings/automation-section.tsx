@@ -485,8 +485,7 @@ function WebhookSteps({ trigger }: { trigger: Trigger }) {
     <>
       {github ? (
         <p>
-          No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret e escolha o content type{" "}
-          <strong className="font-medium">application/json</strong>. Em eventos individuais, marque{" "}
+          No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret. Em eventos individuais, marque{" "}
           <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong> e{" "}
           <strong className="font-medium">Pull request review comments</strong>.
         </p>

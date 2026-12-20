@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -425,6 +426,10 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		mac.Write([]byte(body))
 		req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/hooks/github/"+tr.ID, strings.NewReader(body))
 		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("Content-Type", "application/json")
+		if strings.HasPrefix(body, "payload=") {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
 		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -447,7 +452,9 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		want              string
 	}{
 		{"ping", "ping", `{}`, 202, "ignorado"},
-		{"corpo inválido", "issues", `payload=x`, 400, "application/json"},
+		{"corpo inválido", "issues", `payload=x`, 400, "invalid_request"},
+		{"formulário torto", "issues", `payload=%zz`, 400, "invalid_request"},
+		{"formulário", "issues", "payload=" + url.QueryEscape(issue("dono/api", "agent", "visitante")), 202, "não autorizado"},
 		{"grande demais", "issues", strings.Repeat("x", maxWebhookBody+1), 413, "too_large"},
 		{"outra label", "issues", issue("dono/api", "bug", "ana-gh"), 202, "ignorado"},
 		{"outro repositório", "issues", issue("dono/outro", "agent", "ana-gh"), 202, "ignorado"},
