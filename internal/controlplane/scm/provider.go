@@ -24,6 +24,12 @@ type Client interface {
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
 	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
+	// MoveIssue põe o cartão da issue na coluna dos quadros do projeto e devolve
+	// os quadros onde ele mudou. Coluna que não existe é *ColumnError.
+	MoveIssue(ctx context.Context, base, token, project string, iid int, column string) ([]string, error)
+	// Permissions confere o que o token permite. repos são repositórios em que
+	// a pessoa usa a plataforma, para as permissões que valem por repositório.
+	Permissions(ctx context.Context, base, token string, repos []string) (TokenReport, error)
 }
 
 // HookSecret é o que a plataforma sabe do segredo de um webhook.

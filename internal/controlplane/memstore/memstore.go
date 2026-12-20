@@ -378,6 +378,11 @@ func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 	e.ID = ids.New("aud-")
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
+		// Duas entradas no mesmo instante ficariam em ordem sorteada, já que o
+		// desempate é pelo ID: o relógio da auditoria só anda para a frente.
+		if n := len(s.audit); n > 0 && !e.At.After(s.audit[n-1].At) {
+			e.At = s.audit[n-1].At.Add(time.Microsecond)
+		}
 	}
 	s.audit = append(s.audit, e)
 	return nil

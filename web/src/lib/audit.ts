@@ -54,6 +54,7 @@ const ACTIONS: Record<string, string> = {
   "task.start": "iniciou a tarefa",
   "task.comment": "agente comentou na issue",
   "task.issue": "agente mudou a issue",
+  "task.move": "agente moveu o cartão da issue",
   "task.instruction": "instruiu a tarefa",
   "task.done": "concluiu a tarefa",
   "task.rejected": "teve o MR recusado na tarefa",

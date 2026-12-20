@@ -64,6 +64,16 @@ func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"login": "ana-gh"})
 	case "POST /api/v3/repos/dono/api/issues/5/comments", "PATCH /api/v3/repos/dono/api/issues/5":
 		_, _ = w.Write([]byte(`{}`))
+	case "POST /api/graphql":
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "mutation") {
+			_, _ = w.Write([]byte(`{"data":{}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"repository":{"issue":{"projectItems":{"nodes":[{"id":"i","project":{"id":"p","title":"Sprint","field":{"id":"f","options":[{"id":"o","name":"Em revisão"}]}}}]}}}}}`))
+	case "POST /api/v3/repos/dono/api/issues", "POST /api/v3/repos/dono/api/pulls":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"message":"Validation Failed"}`))
 	case "POST /api/v3/repos/empresa/api/pulls":
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "html_url": "https://github/pull/7"})
@@ -239,6 +249,20 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 	if status != 200 || !strings.Contains(body, `"configured":false`) || !strings.Contains(body, h.gh.URL) {
 		t.Fatalf("antes: %d %s", status, body)
 	}
+	if status, _ := do(t, c, http.MethodGet, conn+"/permissions", "", nil); status != http.StatusNotFound {
+		t.Fatalf("permissões sem conta: %d", status)
+	}
+	// Um token que o GitHub passou a recusar.
+	_, meBody := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	var self struct{ ID string }
+	_ = json.Unmarshal([]byte(meBody), &self)
+	if err := h.secrets.SetCredential(ctx, scm.GitHub, self.ID, cp.GitCredential{BaseURL: h.gh.URL, Token: "vencido"}, "ana-gh"); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := do(t, c, http.MethodGet, conn+"/permissions", "", nil); status != http.StatusBadGateway || !strings.Contains(body, "github_rejected") {
+		t.Fatalf("token recusado: %d %s", status, body)
+	}
+	_ = h.secrets.DeleteCredential(ctx, scm.GitHub, self.ID)
 	for _, bad := range []string{
 		`{"token":"ruim"}`, `{"token":" "}`, `{"baseUrl":"http://github.com","token":"gh-bom"}`,
 		`{"baseUrl":"http://127.0.0.1.evil.com","token":"gh-bom"}`, `{"baseUrl":"https://a:b@github.com","token":"gh-bom"}`,
@@ -506,7 +530,19 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if out, failed := callTool(t, tools, "update_issue", map[string]any{"state": "closed"}); failed {
 		t.Errorf("fechar: %s", out)
 	}
-	for name, args := range map[string]map[string]any{"comment_issue": {"text": ""}, "update_issue": {"state": "x"}} {
+	if out, failed := callTool(t, tools, "move_issue", map[string]any{"column": "em revisão"}); failed || !strings.Contains(out, "Sprint") {
+		t.Errorf("mover: %s", out)
+	}
+	if out, failed := callTool(t, tools, "move_issue", map[string]any{"column": "Feito"}); !failed || !strings.Contains(out, "as colunas são: Em revisão") {
+		t.Errorf("coluna que não existe: %s", out)
+	}
+	status, perms := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/integrations/github/permissions", "", nil)
+	if status != http.StatusOK || !strings.Contains(perms, `"kind":"fine-grained"`) ||
+		!strings.Contains(perms, `{"key":"issues","state":"granted","detail":"Leitura e escrita em dono/api."}`) ||
+		!strings.Contains(perms, `{"key":"contents","state":"missing","detail":"Falta leitura e escrita em dono/api."}`) {
+		t.Errorf("permissões: %d %s", status, perms)
+	}
+	for name, args := range map[string]map[string]any{"comment_issue": {"text": ""}, "update_issue": {"state": "x"}, "move_issue": {"column": " "}} {
 		if out, failed := callTool(t, tools, name, args); !failed || !strings.Contains(out, "entrada inválida") {
 			t.Errorf("%s: %s", name, out)
 		}

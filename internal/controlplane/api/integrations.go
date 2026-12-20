@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -27,7 +28,58 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 		mux.Handle("GET "+path, s.User(in.getConnection(c)))
 		mux.Handle("PUT "+path, s.User(in.putConnection(s, c)))
 		mux.Handle("DELETE "+path, s.User(in.deleteConnection(s, c)))
+		mux.Handle("GET "+path+"/permissions", s.User(in.getPermissions(s, c)))
 	}
+}
+
+// getPermissions confere ao vivo o que o token da pessoa permite, nos
+// repositórios das automações dela neste servidor.
+func (in *Integrations) getPermissions(s *Server, c scm.Provider) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user := UserFrom(r)
+		cred, _, ok, err := in.Secrets.Account(r.Context(), c.ID, user.ID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusNotFound, "not_found", "a conta do "+c.Name+" não está conectada")
+			return
+		}
+		repos, err := s.triggerRepos(r, c, cred.BaseURL)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		report, err := c.Client.Permissions(r.Context(), cred.BaseURL, cred.Token, repos)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, c.ID+"_rejected", "o "+c.Name+" não respondeu: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, report)
+	}
+}
+
+// triggerRepos são os repositórios dos gatilhos da pessoa no servidor, sem repetir.
+func (s *Server) triggerRepos(r *http.Request, c scm.Provider, base string) ([]string, error) {
+	if s.automation == nil {
+		return nil, nil
+	}
+	triggers, err := s.automation.ListTriggers(r.Context(), UserFrom(r))
+	if err != nil {
+		return nil, err
+	}
+	repos := []string{}
+	for _, t := range triggers {
+		path, err := scm.ProjectPath(t.RepoURL, base)
+		if err != nil {
+			path, err = scm.ProjectPath(t.RepoURL, c.PublicURL)
+		}
+		if t.Provider == c.ID && err == nil && !slices.Contains(repos, path) {
+			repos = append(repos, path)
+		}
+	}
+	return repos, nil
 }
 
 func (in *Integrations) listSecrets(w http.ResponseWriter, r *http.Request) {

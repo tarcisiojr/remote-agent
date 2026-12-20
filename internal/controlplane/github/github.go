@@ -72,12 +72,24 @@ func apiURL(base string) string {
 	return strings.TrimRight(base, "/") + "/api/v3"
 }
 
-func (c *Client) do(ctx context.Context, base, token, method, path string, body, out any) error {
+// graphqlURL devolve o endereço da API GraphQL do servidor.
+func graphqlURL(base string) string {
+	if scm.SameHost(base, PublicURL) {
+		return "https://api.github.com/graphql"
+	}
+	return strings.TrimRight(base, "/") + "/api/graphql"
+}
+
+func headers(token string) http.Header {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
 	header.Set("Accept", "application/vnd.github+json")
 	header.Set("X-GitHub-Api-Version", "2022-11-28")
-	return c.api.Do(ctx, method, apiURL(base)+path, header, body, out)
+	return header
+}
+
+func (c *Client) do(ctx context.Context, base, token, method, path string, body, out any) error {
+	return c.api.Do(ctx, method, apiURL(base)+path, headers(token), body, out)
 }
 
 // CurrentUser devolve o usuário dono do token (valida o token).

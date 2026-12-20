@@ -149,6 +149,7 @@ flowchart LR
 | `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |
+| `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab | ✅ |
 | `get_ticket` | Lê a issue ou o ticket ligado à sessão | Planejada |
 | `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
 

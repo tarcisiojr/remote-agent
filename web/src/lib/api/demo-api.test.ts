@@ -123,14 +123,18 @@ describe("configurações na demonstração", () => {
     await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
     await expect(api.connectGitLab("https://gitlab.com", "ruim")).rejects.toMatchObject({ status: 400 })
     await expect(api.connectGitLab("https://gitlab.com", "glpat-x")).resolves.toMatchObject({ configured: true })
+    await expect(api.getScmPermissions("gitlab")).resolves.toMatchObject({ kind: "pessoal" })
     await api.disconnectGitLab()
     await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
+    await expect(api.getScmPermissions("gitlab")).rejects.toMatchObject({ status: 404 })
 
     await expect(api.connectGitHub("https://github.com", "ruim")).rejects.toMatchObject({ status: 400 })
     await api.connectGitHub("https://git.empresa.com", "github_pat_x")
     await expect(api.getGitHub()).resolves.toMatchObject({ configured: true, baseUrl: "https://git.empresa.com" })
+    await expect(api.getScmPermissions("github")).resolves.toMatchObject({ kind: "fine-grained" })
     await api.disconnectGitHub()
     await expect(api.getGitHub()).resolves.toMatchObject({ configured: false, baseUrl: "https://github.com" })
+    await expect(api.getScmPermissions("github")).rejects.toMatchObject({ status: 404 })
 
     await expect(api.putSecret("minusculo", "x")).rejects.toMatchObject({ status: 400 })
     await api.putSecret("API_KEY", "x")

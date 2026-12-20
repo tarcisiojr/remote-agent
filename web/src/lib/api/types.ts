@@ -181,6 +181,23 @@ export interface ScmStatus {
   username: string
 }
 
+/** Ação da plataforma que depende de uma permissão do token. */
+export type TokenPermissionKey = "contents" | "merge_requests" | "issues" | "boards" | "workflows"
+
+/** Se o token permite a ação; "unknown" é o que não dá para conferir sem usar. */
+export interface TokenPermission {
+  key: TokenPermissionKey
+  state: "granted" | "missing" | "unknown"
+  detail: string
+}
+
+/** O que o token conectado permite, conferido ao vivo no servidor de código. */
+export interface TokenReport {
+  /** Tipo do token, como o servidor o chama: "clássico", "fine-grained", "pessoal". */
+  kind: string
+  permissions: TokenPermission[]
+}
+
 /**
  * O que aciona o agente: comentários com a marca ("mention"), todo comentário da
  * tarefa ("task") ou toda issue e todo comentário ("all").
@@ -448,6 +465,7 @@ export interface PlatformApi {
   getGitHub(): Promise<ScmStatus>
   connectGitHub(baseUrl: string, token: string): Promise<ScmStatus>
   disconnectGitHub(): Promise<void>
+  getScmPermissions(provider: "gitlab" | "github"): Promise<TokenReport>
   listSecrets(): Promise<string[]>
   putSecret(name: string, value: string): Promise<void>
   deleteSecret(name: string): Promise<void>

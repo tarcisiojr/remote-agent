@@ -80,39 +80,72 @@ func sameHostRedirect(req *http.Request, via []*http.Request) error {
 // maxErrorBody limita quanto de uma resposta de erro é lido.
 const maxErrorBody = 64 << 10
 
+// HTTPError é uma resposta de erro do servidor. Com 401 e 403, errors.Is a
+// reconhece como ErrUnauthorized.
+type HTTPError struct {
+	Server  string
+	Status  int
+	Message string
+}
+
+func (e *HTTPError) Error() string {
+	if e.denied() {
+		// O motivo separa token vencido, permissão que falta e limite de uso.
+		return fmt.Sprintf("%s (%s respondeu %d: %s)", ErrUnauthorized, e.Server, e.Status, e.Message)
+	}
+	return fmt.Sprintf("%s respondeu %d: %s", e.Server, e.Status, e.Message)
+}
+
+func (e *HTTPError) denied() bool {
+	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
+}
+
+// Is faz errors.Is(err, ErrUnauthorized) valer para 401 e 403.
+func (e *HTTPError) Is(target error) bool { return target == ErrUnauthorized && e.denied() }
+
+// StatusOf devolve o código HTTP de um erro do servidor, ou 0.
+func StatusOf(err error) int {
+	var h *HTTPError
+	if errors.As(err, &h) {
+		return h.Status
+	}
+	return 0
+}
+
 // Do envia body como JSON (se houver) e decodifica a resposta em out (se houver).
 func (c *Caller) Do(ctx context.Context, method, endpoint string, header http.Header, body, out any) error {
+	_, err := c.DoHeader(ctx, method, endpoint, header, body, out)
+	return err
+}
+
+// DoHeader é Do que devolve também os cabeçalhos de uma resposta de sucesso.
+func (c *Caller) DoHeader(ctx context.Context, method, endpoint string, header http.Header, body, out any) (http.Header, error) {
 	var buf bytes.Buffer
 	if body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, &buf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header = header.Clone()
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s indisponível: %w", c.name, err)
+		return nil, fmt.Errorf("%s indisponível: %w", c.name, err)
 	}
 	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode >= 300:
+	if resp.StatusCode >= 300 {
 		var raw bytes.Buffer
 		_, _ = raw.ReadFrom(io.LimitReader(resp.Body, maxErrorBody))
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			// O motivo separa token vencido, permissão que falta e limite de uso.
-			return fmt.Errorf("%w (%s respondeu %d: %s)", ErrUnauthorized, c.name, resp.StatusCode, c.errorMessage(raw.Bytes()))
-		}
-		return fmt.Errorf("%s respondeu %d: %s", c.name, resp.StatusCode, c.errorMessage(raw.Bytes()))
+		return nil, &HTTPError{Server: c.name, Status: resp.StatusCode, Message: c.errorMessage(raw.Bytes())}
 	}
 	if out != nil {
-		return json.NewDecoder(resp.Body).Decode(out)
+		return resp.Header, json.NewDecoder(resp.Body).Decode(out)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // ValidBaseURL aceita só o endereço HTTPS de um servidor, sem caminho nem

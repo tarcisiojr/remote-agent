@@ -307,6 +307,15 @@ type issueOutput struct {
 	Issue string `json:"issue"`
 }
 
+type moveIssueInput struct {
+	Column string `json:"column" jsonschema:"nome da coluna de destino, como aparece no quadro (ex.: Em revisão)"`
+}
+
+type moveIssueOutput struct {
+	Issue  string   `json:"issue"`
+	Boards []string `json:"boards"`
+}
+
 // addIssueTools só existem nas sandboxes abertas por uma issue.
 func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) {
 	additive := false
@@ -326,7 +335,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "update_issue",
 		Description: fmt.Sprintf("Fecha ou reabre a issue #%d, que abriu esta sandbox, e põe ou tira labels dela. "+
-			"Nos quadros do GitLab, trocar a label move o cartão de coluna.", task.IssueIID),
+			"Para mudar o cartão de coluna num quadro, use move_issue.", task.IssueIID),
 		Annotations: &mcp.ToolAnnotations{Title: "Atualizar a issue", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIssueInput) (*mcp.CallToolResult, issueOutput, error) {
 		task, err := s.automation.UpdateIssue(ctx, sandboxID, scm.IssueChange{State: in.State, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels})
@@ -334,6 +343,20 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 			return nil, issueOutput{}, s.agentError(sandboxID, err)
 		}
 		return nil, issueOutput{Issue: task.IssueURL}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "move_issue",
+		Description: fmt.Sprintf("Move o cartão da issue #%d, que abriu esta sandbox, para uma coluna dos quadros do projeto: "+
+			"no GitHub Projects, o campo Status; no GitLab, as listas do quadro, além de Open e Closed. "+
+			"Se a coluna não existir, a resposta lista as que existem.", task.IssueIID),
+		Annotations: &mcp.ToolAnnotations{Title: "Mover o cartão da issue", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveIssueInput) (*mcp.CallToolResult, moveIssueOutput, error) {
+		task, boards, err := s.automation.MoveIssue(ctx, sandboxID, in.Column)
+		if err != nil {
+			return nil, moveIssueOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, moveIssueOutput{Issue: task.IssueURL, Boards: boards}, nil
 	})
 }
 

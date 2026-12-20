@@ -53,7 +53,21 @@ func TestAgenteComentaSoNaPropriaIssue(t *testing.T) {
 	if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, scm.IssueChange{State: scm.IssueOpen}); err == nil || !strings.Contains(err.Error(), "permissão Issues") {
 		t.Errorf("o agente precisa saber que falta permissão: %v", err)
 	}
-	for range 26 {
+	if _, boards, err := a.Auto.MoveIssue(ctx, task.SandboxID, " Em revisão "); err != nil || len(boards) != 1 || a.Commenter.Comments[2] != "grupo/api#7!coluna Em revisão" {
+		t.Fatalf("mover: %v %v %v", boards, err, a.Commenter.Comments)
+	}
+	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "Feito"); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "as colunas são: Pronto, Em revisão") {
+		t.Errorf("coluna que não existe: %v", err)
+	}
+	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "negada"); err == nil || !strings.Contains(err.Error(), "escopo project") {
+		t.Errorf("o agente precisa saber que falta acesso aos quadros: %v", err)
+	}
+	for _, bad := range []string{" ", strings.Repeat("x", 101), "a\nb"} {
+		if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, bad); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	for range 23 {
 		_, _ = a.Auto.CommentIssue(ctx, task.SandboxID, "oi")
 	}
 	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "demais"); !errors.Is(err, cp.ErrConflict) {

@@ -253,6 +253,7 @@ describe("integrações, segredos e automação", () => {
     await api.getGitHub()
     await api.connectGitHub("https://github.com", "github_pat_x")
     await api.disconnectGitHub()
+    await api.getScmPermissions("github")
     await expect(api.listSecrets()).resolves.toEqual(["A", "B"])
     await api.putSecret("NPM_TOKEN", "x")
     await api.deleteSecret("NPM_TOKEN")
@@ -278,6 +279,7 @@ describe("integrações, segredos e automação", () => {
       "GET /api/v1/integrations/github",
       "PUT /api/v1/integrations/github",
       "DELETE /api/v1/integrations/github",
+      "GET /api/v1/integrations/github/permissions",
       "GET /api/v1/secrets?_limit=200",
       "PUT /api/v1/secrets/NPM_TOKEN",
       "DELETE /api/v1/secrets/NPM_TOKEN",

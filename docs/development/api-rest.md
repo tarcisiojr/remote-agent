@@ -202,6 +202,7 @@ Endereços relativos a `/api/v1`.
 | `PUT /secrets/{name}` | Grava |
 | `DELETE /secrets/{name}` | Apaga |
 | `GET`, `PUT`, `DELETE` `/integrations/gitlab` e `/integrations/github` | Conta conectada |
+| `GET /integrations/{gitlab,github}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos e limites (administrador) |
 | `PUT /limits` | Altera |
 | `DELETE /limits` | Volta ao padrão |

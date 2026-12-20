@@ -216,6 +216,28 @@ func (f *Commenter) UpdateIssue(ctx context.Context, _, _, project string, iid i
 	return f.CommentIssue(ctx, "", "", project, iid, fmt.Sprintf("%+v", change))
 }
 
+// MoveIssue aceita as colunas "Pronto" e "Em revisão"; "negada" simula falta de permissão.
+func (f *Commenter) MoveIssue(ctx context.Context, _, _, project string, iid int, column string) ([]string, error) {
+	switch column {
+	case "negada":
+		return nil, scm.ErrUnauthorized
+	case "Pronto", "Em revisão":
+		return []string{"Quadro"}, f.CommentIssue(ctx, "", "", project, iid, "coluna "+column)
+	}
+	return nil, &scm.ColumnError{Column: column, Available: []string{"Pronto", "Em revisão"}}
+}
+
+// Permissions devolve um token clássico sem o escopo project.
+func (f *Commenter) Permissions(context.Context, string, string, []string) (scm.TokenReport, error) {
+	if f.Err != nil {
+		return scm.TokenReport{}, f.Err
+	}
+	return scm.TokenReport{Kind: "clássico", Permissions: []scm.Permission{
+		{Key: scm.KeyIssues, State: scm.PermissionGranted, Detail: "Escopo repo."},
+		{Key: scm.KeyBoards, State: scm.PermissionMissing, Detail: "Inclua o escopo project."},
+	}}, nil
+}
+
 func (f *Commenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid int) (string, error) {
 	if iid == 404 {
 		return "", errors.New("PR não encontrado")

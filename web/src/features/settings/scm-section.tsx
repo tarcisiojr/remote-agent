@@ -13,6 +13,7 @@ import type { ScmStatus } from "@/lib/api/types"
 import { SCM, type ScmProvider } from "@/lib/scm"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
+import { TokenPermissions } from "./token-permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
@@ -47,8 +48,9 @@ const CONNECTIONS: Record<ScmProvider, Connection> = {
       <>
         Crie em GitHub → Settings → Developer settings → Fine-grained tokens, com acesso aos repositórios que vai usar e
         as permissões <code className="font-mono">Contents</code>, <code className="font-mono">Pull requests</code> e{" "}
-        <code className="font-mono">Issues</code> de leitura e escrita. Com Issues, o agente comenta, fecha e põe labels
-        na issue que o acionou.
+        <code className="font-mono">Issues</code> de leitura e escrita. Para mover cartões no GitHub Projects da sua
+        conta pessoal, use um token clássico com os escopos <code className="font-mono">repo</code>,{" "}
+        <code className="font-mono">project</code> e <code className="font-mono">workflow</code>.
       </>
     ),
     get: () => api.getGitHub(),
@@ -89,22 +91,27 @@ export function ScmSection({ provider }: { provider: ScmProvider }) {
       {status.isPending && <Skeleton className="h-8 w-64" />}
       {status.isError && <LoadError what="a conexão" error={status.error} onRetry={() => void status.refetch()} />}
       {status.data?.configured ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <CheckCircle2Icon aria-hidden className="size-4 text-success" />
-          <span>
-            Conectado como <strong className="font-medium">@{status.data.username}</strong> em{" "}
-            <span className="font-mono text-muted-foreground">{status.data.baseUrl}</span>
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            className="pointer-coarse:h-11"
-            onClick={() => disconnect.mutate()}
-            disabled={disconnect.isPending}
-          >
-            <UnplugIcon data-icon="inline-start" />
-            Desconectar
-          </Button>
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="flex min-w-0 items-start gap-2">
+              <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              <span className="min-w-0 break-words">
+                Conectado como <strong className="font-medium">@{status.data.username}</strong> em{" "}
+                <span className="font-mono text-muted-foreground">{status.data.baseUrl}</span>
+              </span>
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:h-11"
+              onClick={() => disconnect.mutate()}
+              disabled={disconnect.isPending}
+            >
+              <UnplugIcon data-icon="inline-start" />
+              Desconectar
+            </Button>
+          </div>
+          <TokenPermissions provider={provider} />
         </div>
       ) : (
         status.data && (

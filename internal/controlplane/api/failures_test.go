@@ -204,6 +204,7 @@ func TestCofreForaDoAr(t *testing.T) {
 		{"GET", "/api/v1/integrations/github", ""},
 		{"PUT", "/api/v1/integrations/github", `{"token":"gh-bom"}`},
 		{"DELETE", "/api/v1/integrations/github", ""},
+		{"GET", "/api/v1/integrations/github/permissions", ""},
 		{"POST", "/api/v1/sandboxes/" + sb.ID + "/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`},
 	} {
 		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != http.StatusBadGateway {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	cp "remote-agents/internal/controlplane"
@@ -49,7 +50,7 @@ func (a *Service) CommentIssue(ctx context.Context, sandboxID, text string) (cp.
 	if text == "" || utf8.RuneCountInString(text) > maxIssueComment {
 		return cp.Task{}, fmt.Errorf("%w: o comentário deve ter até %d caracteres", cp.ErrInvalidInput, maxIssueComment)
 	}
-	return a.onIssue(ctx, sandboxID, "task.comment", "", func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
+	return a.onIssue(ctx, sandboxID, "task.comment", "", needIssues, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
 		return c.CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
 	})
 }
@@ -68,13 +69,38 @@ func (a *Service) UpdateIssue(ctx context.Context, sandboxID string, change scm.
 		}
 	}
 	detail := fmt.Sprintf(" estado=%s +%v -%v", change.State, change.AddLabels, change.RemoveLabels)
-	return a.onIssue(ctx, sandboxID, "task.issue", detail, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
+	return a.onIssue(ctx, sandboxID, "task.issue", detail, needIssues, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
 		return c.UpdateIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, change)
 	})
 }
 
+// maxColumn limita o nome de uma coluna de quadro.
+const maxColumn = 100
+
+// MoveIssue põe o cartão da issue que abriu a sandbox na coluna dos quadros do
+// projeto e devolve os quadros onde ele mudou.
+func (a *Service) MoveIssue(ctx context.Context, sandboxID, column string) (cp.Task, []string, error) {
+	column = strings.TrimSpace(column)
+	if column == "" || utf8.RuneCountInString(column) > maxColumn || strings.ContainsFunc(column, unicode.IsControl) {
+		return cp.Task{}, nil, fmt.Errorf("%w: informe a coluna, com até %d caracteres", cp.ErrInvalidInput, maxColumn)
+	}
+	var moved []string
+	task, err := a.onIssue(ctx, sandboxID, "task.move", " coluna="+column, needBoards, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
+		var err error
+		moved, err = c.MoveIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, column)
+		return err
+	})
+	return task, moved, err
+}
+
+// O que falta ao token, dito ao agente quando o servidor recusa a ação.
+const (
+	needIssues = "a permissão Issues (leitura e escrita)"
+	needBoards = "acesso aos quadros (no GitHub, o escopo project de um token clássico ou a permissão Projects da organização; no GitLab, o escopo api)"
+)
+
 // onIssue age na issue da tarefa com a conta do dono e registra na auditoria.
-func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string, do func(scm.Client, cp.GitCredential, cp.Task) error) (cp.Task, error) {
+func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need string, do func(scm.Client, cp.GitCredential, cp.Task) error) (cp.Task, error) {
 	task, err := a.IssueTask(ctx, sandboxID)
 	if err != nil {
 		return cp.Task{}, err
@@ -99,7 +125,7 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail string,
 	}
 	err = do(a.client(t), cred, task)
 	if errors.Is(err, scm.ErrUnauthorized) {
-		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite mexer em issues; peça a ela para incluir a permissão Issues (leitura e escrita) e conectar de novo em Configurações", cp.ErrConflict)
+		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite esta ação; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, need)
 	}
 	if err != nil {
 		return cp.Task{}, fmt.Errorf("%w: %s", cp.ErrConflict, err)

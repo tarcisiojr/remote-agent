@@ -180,6 +180,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getGitHub: () => request("/v1/integrations/github", undefined, fetcher),
     connectGitHub: (baseUrl, token) => mutate("/v1/integrations/github", "PUT", { baseUrl, token }, fetcher),
     disconnectGitHub: () => mutate("/v1/integrations/github", "DELETE", undefined, fetcher),
+    getScmPermissions: (provider) => request(`/v1/integrations/${provider}/permissions`, undefined, fetcher),
     async listSecrets() {
       return (await listAll<{ name: string }>("/v1/secrets", fetcher)).map((s) => s.name)
     },

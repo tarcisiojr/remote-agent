@@ -18,6 +18,8 @@ export const queryKeys = {
   sandboxes: ["sandboxes"],
   schedules: ["schedules"],
   scmAccount: (provider: "gitlab" | "github") => [provider],
+  /** Fica sob scmAccount: conectar ou desconectar confere o token de novo. */
+  scmPermissions: (provider: "gitlab" | "github") => [provider, "permissions"],
   secrets: ["secrets"],
   tasks: ["tasks"],
   themes: ["themes"],

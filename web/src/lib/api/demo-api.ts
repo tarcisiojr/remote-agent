@@ -15,6 +15,7 @@ import {
   type Limits,
   type Schedule,
   type Task,
+  type TokenReport,
   type Trigger,
 } from "./types"
 import { repoProvider } from "../scm"
@@ -119,6 +120,37 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
 }
 
 /** Transições automáticas da simulação: estados intermediários terminam no próximo ciclo. */
+/** Tokens da demonstração: o do GitHub é fine-grained, sem o que não dá para conferir. */
+const demoGitLabToken: TokenReport = {
+  kind: "pessoal",
+  permissions: (["contents", "merge_requests", "issues", "boards"] as const).map((key) => ({
+    key,
+    state: "granted",
+    detail: "Escopo api.",
+  })),
+}
+
+const demoGitHubToken: TokenReport = {
+  kind: "fine-grained",
+  permissions: [
+    { key: "contents", state: "granted", detail: "Leitura e escrita em empresa/api." },
+    { key: "merge_requests", state: "granted", detail: "Leitura e escrita em empresa/api." },
+    { key: "issues", state: "missing", detail: "Falta leitura e escrita em empresa/api." },
+    {
+      key: "boards",
+      state: "unknown",
+      detail:
+        "Com token fine-grained, o agente só move cartões em projetos de organização, com a permissão Projects da organização. Para projetos da sua conta pessoal, use um token clássico com o escopo project.",
+    },
+    {
+      key: "workflows",
+      state: "unknown",
+      detail:
+        "Para o agente mudar arquivos em .github/workflows, o token precisa da permissão Workflows. Ela não pode ser conferida sem uso.",
+    },
+  ],
+}
+
 const SETTLE: Partial<Record<SandboxState, SandboxState>> = {
   provisioning: "running",
   resuming: "running",
@@ -634,6 +666,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async disconnectGitHub() {
       github = { configured: false, baseUrl: "https://github.com", username: "" }
+    },
+    async getScmPermissions(provider) {
+      if (provider === "gitlab") {
+        if (!gitlabUser) throw new ApiError(404, "not_found", "A conta do GitLab não está conectada.")
+        return demoGitLabToken
+      }
+      if (!github.configured) throw new ApiError(404, "not_found", "A conta do GitHub não está conectada.")
+      return demoGitHubToken
     },
     async listSecrets() {
       return [...secrets].sort()
