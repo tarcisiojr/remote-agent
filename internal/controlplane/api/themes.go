@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,6 +9,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/ids"
 )
 
 // Themes instala, pré-visualiza e ativa os temas da empresa.
@@ -101,14 +101,9 @@ func (s *Server) handleInstallTheme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_theme", err.Error())
 		return
 	}
-	id := make([]byte, 4)
-	if _, err := rand.Read(id); err != nil {
-		writeDomainError(w, err)
-		return
-	}
 	user := UserFrom(r)
 	t := cp.Theme{
-		ID: "thm-" + hex.EncodeToString(id), Name: parsed.Name, Title: parsed.Title, Version: parsed.Version,
+		ID: "thm-" + ids.Hex(4), Name: parsed.Name, Title: parsed.Title, Version: parsed.Version,
 		ProductName: parsed.ProductName, Manifest: raw, CreatedBy: user.ID, CreatedAt: s.now().UTC(),
 	}
 	if err := s.store.CreateTheme(r.Context(), t); err != nil {

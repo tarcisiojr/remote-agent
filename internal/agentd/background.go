@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/protocol"
 )
 
@@ -164,7 +165,7 @@ func (c *ClaudeBackground) claude(ctx context.Context, args ...string) ([]byte, 
 	if c.Claude != nil {
 		return c.Claude(ctx, args...)
 	}
-	return exec.CommandContext(ctx, "claude", args...).Output()
+	return exec.CommandContext(ctx, claudecode.Binary, args...).Output()
 }
 
 // claudeDaemonRunning procura o supervisor que o Claude Code só inicia quando
@@ -177,7 +178,7 @@ func claudeDaemonRunning(proc string) bool {
 			continue // o processo terminou durante a busca
 		}
 		args := strings.Split(string(data), "\x00")
-		if len(args) > 2 && filepath.Base(args[0]) == "claude" && args[1] == "daemon" && args[2] == "run" {
+		if len(args) > 2 && filepath.Base(args[0]) == claudecode.Binary && args[1] == "daemon" && args[2] == "run" {
 			return true
 		}
 	}

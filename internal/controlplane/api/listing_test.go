@@ -52,7 +52,7 @@ func listFruits(t *testing.T, target string, items []fruit) (int, listAnswer, st
 	return rec.Code, out, rec.Body.String()
 }
 
-func ids(a listAnswer) string {
+func idsOf(a listAnswer) string {
 	out := ""
 	for _, r := range a.Results {
 		out += fmt.Sprint(r["id"])
@@ -72,19 +72,19 @@ func TestListaFiltraOrdenaEPagina(t *testing.T) {
 		"/f?_sort=weight":                  "acbd",
 		"/f?weight=5":                      "a",
 	} {
-		if code, got, body := listFruits(t, target, fruits); code != 200 || ids(got) != want {
-			t.Errorf("%s: %s, esperado %s (%s)", target, ids(got), want, body)
+		if code, got, body := listFruits(t, target, fruits); code != 200 || idsOf(got) != want {
+			t.Errorf("%s: %s, esperado %s (%s)", target, idsOf(got), want, body)
 		}
 	}
 
 	_, first, _ := listFruits(t, "/f?_limit=2&_sort=weight", fruits)
-	if ids(first) != "ac" || first.Meta.Page.Count != 2 || first.Meta.Links.Next == nil {
+	if idsOf(first) != "ac" || first.Meta.Page.Count != 2 || first.Meta.Links.Next == nil {
 		t.Fatalf("primeira página: %+v", first)
 	}
 	// O último entregue foi apagado: continua de onde ele estava.
 	for _, items := range [][]fruit{fruits, {fruits[0], fruits[1], fruits[3]}} {
 		_, second, body := listFruits(t, *first.Meta.Links.Next, items)
-		if ids(second) != "bd" || second.Meta.Page.NextCursor != nil || second.Meta.Links.Next != nil {
+		if idsOf(second) != "bd" || second.Meta.Page.NextCursor != nil || second.Meta.Links.Next != nil {
 			t.Fatalf("segunda página: %s", body)
 		}
 	}

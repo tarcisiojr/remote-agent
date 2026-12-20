@@ -3,11 +3,8 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -18,6 +15,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -127,10 +125,7 @@ func requestID(r *http.Request) string {
 	if id := r.Header.Get(requestIDHeader); uuidPattern.MatchString(id) {
 		return id
 	}
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)                         // nunca falha
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80 // UUID versão 4
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+	return ids.UUID()
 }
 
 // securityHeaders aplica cabeçalhos defensivos a todas as respostas.
@@ -199,14 +194,6 @@ func (s *Server) Admin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func randomToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
 func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration) {
 	http.SetCookie(w, &http.Cookie{
 		Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookies,
@@ -233,12 +220,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.loginFailed(w, r, "unavailable")
 		return
 	}
-	state, err1 := randomToken()
-	nonce, err2 := randomToken()
-	if err1 != nil || err2 != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "erro interno")
-		return
-	}
+	state, nonce := ids.Hex(32), ids.Hex(32)
 	s.setCookie(w, oauthCookie, state+"."+nonce+"."+id, 10*time.Minute)
 	http.Redirect(w, r, authn.AuthCodeURL(state, nonce), http.StatusFound)
 }
@@ -283,11 +265,8 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 // startSession registra o login e entrega o cookie da sessão.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user cp.User) error {
-	token, err := randomToken()
-	if err == nil {
-		err = s.store.CreateWebSession(r.Context(), token, user.ID, s.now().Add(s.cfg.SessionTTL))
-	}
-	if err != nil {
+	token := ids.Hex(32)
+	if err := s.store.CreateWebSession(r.Context(), token, user.ID, s.now().Add(s.cfg.SessionTTL)); err != nil {
 		return err
 	}
 	s.setCookie(w, sessionCookie, token, s.cfg.SessionTTL)

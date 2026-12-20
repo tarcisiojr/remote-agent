@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"remote-agents/internal/controlplane/toolhook"
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -103,10 +104,7 @@ func (a *Automation) StartEventTask(ctx context.Context, t Trigger, ev toolhook.
 	if err != nil {
 		return Task{}, err
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
+	id := ids.Hex(8)
 	short := id[:6]
 	task := Task{
 		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: t.Name, IssueURL: ev.URL, Title: ev.Title,

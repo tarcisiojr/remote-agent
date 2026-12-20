@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/scm"
 )
 
@@ -358,7 +359,7 @@ func (a *Automation) reopen(ctx context.Context, owner User, t Trigger, task Tas
 	if err := a.waitReady(ctx, sb.ID); err != nil {
 		return err
 	}
-	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, ClaudeCommand(t.PermissionMode, "--resume="+taskConversation(task.ID), prompt)); err != nil {
+	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, claudecode.Command(t.PermissionMode, claudecode.Resume(taskConversation(task.ID)), prompt)); err != nil {
 		// Retomar a sandbox pode ter trazido a sessão de volta, e a entrega pode ter
 		// falhado só por um instante: o nome repetido impede uma segunda.
 		if a.settle(ctx); a.sessions.SendInput(ctx, sb.ID, session, strings.Join(strings.Fields(prompt), " ")) != nil {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/ids"
 )
 
 // SaveBlueprintRequest transforma o workspace de uma sandbox em blueprint.
@@ -48,10 +49,7 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 	if err != nil {
 		return Blueprint{}, err
 	}
-	suffix, err := randomHex(4)
-	if err != nil {
-		return Blueprint{}, err
-	}
+	suffix := ids.Hex(4)
 	bp := base
 	bp.Version = 0
 	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc

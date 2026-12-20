@@ -11,6 +11,9 @@ import (
 	_ "time/tzdata" // a imagem do control plane não tem a base de fusos
 	"unicode/utf8"
 
+	"remote-agents/internal/claudecode"
+	"remote-agents/internal/ids"
+
 	"github.com/robfig/cron/v3"
 )
 
@@ -88,9 +91,9 @@ func (a *Automation) fill(ctx context.Context, t *Trigger, req ScheduleRequest) 
 		return fmt.Errorf("%w: diga o que o agente deve fazer", ErrInvalidInput)
 	}
 	if req.PermissionMode == "" {
-		req.PermissionMode = "bypassPermissions"
+		req.PermissionMode = claudecode.ModeBypass
 	}
-	if !permissionModes[req.PermissionMode] {
+	if !claudecode.ValidPermissionMode(req.PermissionMode) {
 		return fmt.Errorf("%w: modo de permissão desconhecido", ErrInvalidInput)
 	}
 	if err := validateRepo(CreateSandboxRequest{RepoURL: req.RepoURL}); err != nil {
@@ -133,10 +136,7 @@ func (a *Automation) CreateSchedule(ctx context.Context, user User, req Schedule
 	if err := a.fill(ctx, &t, req); err != nil {
 		return Trigger{}, err
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Trigger{}, err
-	}
+	id := ids.Hex(8)
 	t.ID = "trg-" + id
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, err
@@ -250,10 +250,7 @@ func (a *Automation) fire(ctx context.Context, t Trigger) error {
 }
 
 func (a *Automation) newScheduleTask(ctx context.Context, owner User, t Trigger) (Task, error) {
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
+	id := ids.Hex(8)
 	task := Task{
 		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
 		Branch: scheduleBranch(t), State: TaskStarting,

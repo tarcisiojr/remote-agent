@@ -347,12 +347,6 @@ func TestComentarioReabreSessaoQueSumiu(t *testing.T) {
 }
 
 func TestAuxiliares(t *testing.T) {
-	if got := cp.AnsiCQuote("a'b\\c\nd\te"); got != `$'a\'b\\c\nd\te'` {
-		t.Fatalf("AnsiCQuote = %s", got)
-	}
-	if got := cp.ClaudeCommand("default", "", "x"); got != "claude $'x'" {
-		t.Fatalf("modo default não passa flag: %s", got)
-	}
 	for body, want := range map[string]string{
 		"  /agent faça isso  ": "faça isso", "/agent\r\nfaça": "faça", "?": "?", "/agentes são legais": "/agentes são legais",
 	} {

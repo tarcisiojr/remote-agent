@@ -14,6 +14,7 @@ import (
 
 	"remote-agents/internal/controlplane/devcontainer"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/ids"
 )
 
 const (
@@ -217,10 +218,7 @@ func (s *Service) UpdateBlueprint(ctx context.Context, user User, id string, req
 	if !ok {
 		return BlueprintVersion{}, nil, fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", ErrInvalidInput)
 	}
-	suffix, err := randomHex(4) // evita reusar a imagem de um blueprint restaurado
-	if err != nil {
-		return BlueprintVersion{}, nil, err
-	}
+	suffix := ids.Hex(4) // evita reusar a imagem de um blueprint restaurado
 	v.Dockerfile, v.Status = req.Dockerfile, VersionBuilding
 	v.Image = fmt.Sprintf("remote-agents/blueprint-%s:%d-%s", id, v.Version, suffix)
 	if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
@@ -388,10 +386,7 @@ func (s *Service) DuplicateBlueprint(ctx context.Context, user User, id string) 
 	if err != nil {
 		return Blueprint{}, err
 	}
-	suffix, err := randomHex(4)
-	if err != nil {
-		return Blueprint{}, err
-	}
+	suffix := ids.Hex(4)
 	from := b.TemplateVolume
 	const mark = " (cópia)"
 	name := []rune(b.Name)

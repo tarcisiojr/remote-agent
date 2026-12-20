@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,9 +14,10 @@ import (
 	"unicode/utf8"
 
 	"remote-agents/internal/agenttoken"
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
-	"remote-agents/internal/egress"
+	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
 )
 
@@ -208,19 +208,6 @@ func validateRepo(req CreateSandboxRequest) error {
 	return nil
 }
 
-// newSandboxID gera "sbx-" + 6 caracteres base32 minúsculos.
-func newSandboxID() (string, error) {
-	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	for i := range b {
-		b[i] = alphabet[int(b[i])%len(alphabet)]
-	}
-	return "sbx-" + string(b), nil
-}
-
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
 func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandboxRequest) (Sandbox, error) {
 	if err := validateRepo(req); err != nil {
@@ -238,17 +225,16 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	id, err := newSandboxID()
-	if err != nil {
-		return Sandbox{}, err
-	}
+	id := "sbx-" + ids.Short(6)
 	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
+	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
+	created, err := s.store.GetSandbox(ctx, id)
 	s.async(func(ctx context.Context) { s.provision(ctx, user, sb, bp) })
-	return s.store.GetSandbox(ctx, id)
+	return created, err
 }
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
@@ -334,30 +320,29 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		saveWIP = "true"
 	}
 	for k, v := range map[string]string{
-		"AGENTD_SAVE_WIP":     saveWIP,
-		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
-		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
-		"AGENTD_TOKEN":        token,
-		"AGENTD_SANDBOX_ID":   sb.ID,
-		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
-		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      joinContext(s.cfg.OrgContext, bp.Context, docker),
-		"AGENTD_SETUP":        bp.Setup,
-		"AGENTD_REPO_URL":     sb.RepoURL,
-		"AGENTD_REPO_BRANCH":  sb.Branch,
-		"AGENTD_GIT_NAME":     user.Name,
-		"AGENTD_GIT_EMAIL":    user.Email,
-		"CLAUDE_CONFIG_DIR":   s.cfg.HomeMount + "/claude",
-		// Só o login é compartilhado. A variável não é documentada: se deixar de
-		// valer, o login passa a ser por sandbox, sem abrir o resto da pasta.
-		"CLAUDE_SECURESTORAGE_CONFIG_DIR": s.cfg.LoginMount + "/claude",
-		"HTTPS_PROXY":                     s.cfg.EgressProxy,
-		"HTTP_PROXY":                      s.cfg.EgressProxy,
-		"https_proxy":                     s.cfg.EgressProxy,
-		"http_proxy":                      s.cfg.EgressProxy,
-		"GOPROXY":                         goProxy,
-		"NO_PROXY":                        noProxy,
-		"no_proxy":                        noProxy,
+		"AGENTD_SAVE_WIP":       saveWIP,
+		"AGENTD_RELAY_URL":      s.cfg.AgentRelayURL,
+		"AGENTD_RELAY_CA":       s.cfg.RelayCA,
+		"AGENTD_TOKEN":          token,
+		"AGENTD_SANDBOX_ID":     sb.ID,
+		"AGENTD_WORKDIR":        s.cfg.WorkspaceMount,
+		"AGENTD_SESSION_INIT":   bp.SessionInit,
+		"AGENTD_CONTEXT":        joinContext(s.cfg.OrgContext, bp.Context, docker),
+		"AGENTD_SETUP":          bp.Setup,
+		"AGENTD_REPO_URL":       sb.RepoURL,
+		"AGENTD_REPO_BRANCH":    sb.Branch,
+		"AGENTD_GIT_NAME":       user.Name,
+		"AGENTD_GIT_EMAIL":      user.Email,
+		claudecode.EnvConfigDir: s.cfg.HomeMount + "/claude",
+		// Só o login é compartilhado entre as sandboxes da pessoa.
+		claudecode.EnvLoginDir: s.cfg.LoginMount + "/claude",
+		"HTTPS_PROXY":          s.cfg.EgressProxy,
+		"HTTP_PROXY":           s.cfg.EgressProxy,
+		"https_proxy":          s.cfg.EgressProxy,
+		"http_proxy":           s.cfg.EgressProxy,
+		"GOPROXY":              goProxy,
+		"NO_PROXY":             noProxy,
+		"no_proxy":             noProxy,
 	} {
 		if v != "" {
 			env[k] = v
@@ -451,7 +436,7 @@ func (s *Service) proxyAddresses() (host, goProxy string) {
 	if err != nil || u.Host == "" {
 		return "", ""
 	}
-	return u.Hostname(), strings.TrimSuffix(u.JoinPath(egress.GoPrefix).String(), "/")
+	return u.Hostname(), strings.TrimSuffix(u.JoinPath(protocol.GoProxyPath).String(), "/")
 }
 
 // dockerContext conta ao agente o que ele tem e o que não adianta tentar.
@@ -567,8 +552,8 @@ func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name string) (
 	if err != nil {
 		return "", err
 	}
-	if id, ok := protocol.BackgroundID(name); ok && strings.Fields(cmd)[0] == "claude" {
-		return "claude attach " + id, nil
+	if id, ok := protocol.BackgroundID(name); ok && claudecode.Is(cmd) {
+		return claudecode.Attach(id), nil
 	}
 	return cmd, nil
 }
@@ -604,7 +589,7 @@ func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt str
 	}
 	cmd, err := s.AgentCommand(ctx, sb)
 	if err == nil && prompt != "" {
-		cmd += " " + AnsiCQuote(prompt)
+		cmd = claudecode.WithPrompt(cmd, prompt)
 	}
 	return cmd, owner, err
 }

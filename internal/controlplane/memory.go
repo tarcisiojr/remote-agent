@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"remote-agents/internal/ids"
 )
 
 // Memory é uma nota de aprendizado dos agentes. Cada pessoa tem as suas: o que
@@ -176,10 +178,7 @@ func (s *Service) createMemory(ctx context.Context, m Memory) (Memory, error) {
 	if same >= maxMemoriesPerRepo {
 		return m, fmt.Errorf("%w: o limite é de %d notas por repositório; atualize uma que já existe", ErrInvalidInput, maxMemoriesPerRepo)
 	}
-	suffix, err := randomHex(8)
-	if err != nil {
-		return m, err
-	}
+	suffix := ids.Hex(8)
 	m.ID = "mem-" + suffix
 	return m, s.store.CreateMemory(ctx, m)
 }

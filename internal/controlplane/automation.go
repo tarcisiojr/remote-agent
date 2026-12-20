@@ -3,7 +3,6 @@ package controlplane
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -16,7 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/ids"
 )
 
 // SessionCommands cria sessões e digita nelas (implementado pelo cliente do Relay).
@@ -38,9 +39,6 @@ type MRClient interface {
 type GitAccounts interface {
 	Account(ctx context.Context, provider, userID string) (cred GitCredential, username string, ok bool, err error)
 }
-
-// Modos de permissão aceitos para tarefas autônomas.
-var permissionModes = map[string]bool{"bypassPermissions": true, "acceptEdits": true, "auto": true, "default": true}
 
 // AgentCommandPrefix é a marca padrão de um comentário para o agente.
 const AgentCommandPrefix = "/agent"
@@ -135,14 +133,6 @@ func containsFold(users []string, name string) bool {
 
 var labelPattern = regexp.MustCompile(`^[\p{L}\p{N} ._:/-]{1,64}$`)
 
-func randomHex(n int) (string, error) {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
 func hashSecret(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])
@@ -175,7 +165,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 		req.Label = "agent"
 	}
 	if req.PermissionMode == "" {
-		req.PermissionMode = "bypassPermissions"
+		req.PermissionMode = claudecode.ModeBypass
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Source != "" {
@@ -186,7 +176,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	} else {
 		req.Name = ""
 	}
-	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !permissionModes[req.PermissionMode] {
+	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !claudecode.ValidPermissionMode(req.PermissionMode) {
 		return Trigger{}, "", fmt.Errorf("%w: informe o repositório, uma label válida e um modo de permissão aceito", ErrInvalidInput)
 	}
 	if err := validateRepo(CreateSandboxRequest{RepoURL: req.RepoURL}); err != nil {
@@ -213,10 +203,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 			return Trigger{}, "", err
 		}
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Trigger{}, "", err
-	}
+	id := ids.Hex(8)
 	id = "trg-" + id
 	secret := a.hookSecret(id)
 	t := Trigger{
@@ -419,10 +406,7 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 // startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
 // comentário que a acionou, se foi um.
 func (a *Automation) startIssue(ctx context.Context, owner User, t Trigger, in IssueInput, note string) (Task, error) {
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
+	id := ids.Hex(8)
 	task := Task{
 		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: TaskStarting,
@@ -465,7 +449,7 @@ func (a *Automation) run(ctx context.Context, owner User, t Trigger, task Task, 
 	if err != nil {
 		return a.fail(ctx, task, sb.ID, err)
 	}
-	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), prompt)
+	cmd := claudecode.Command(t.PermissionMode, claudecode.NewConversation(taskConversation(task.ID)), prompt)
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
@@ -574,29 +558,7 @@ Link da issue: %s
 // uma instrução nova continua a conversa certa, mesmo com outras na sandbox.
 func taskConversation(taskID string) string {
 	sum := sha256.Sum256([]byte("conversa:" + taskID))
-	b := sum[:16]
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
-
-// ClaudeCommand monta a linha que abre o Claude Code com o prompt. conversation
-// é a opção que escolhe a conversa; vazia, ele cria uma.
-// O prompt vai entre aspas ANSI-C ($'...') para caber numa linha do shell.
-func ClaudeCommand(permissionMode, conversation, prompt string) string {
-	parts := []string{"claude"}
-	if conversation != "" {
-		parts = append(parts, conversation)
-	}
-	if permissionModes[permissionMode] && permissionMode != "default" {
-		parts = append(parts, "--permission-mode", permissionMode)
-	}
-	return strings.Join(append(parts, AnsiCQuote(prompt)), " ")
-}
-
-// AnsiCQuote coloca s em $'...' escapando barras, aspas e quebras de linha.
-func AnsiCQuote(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
-	return "$'" + r.Replace(s) + "'"
+	return ids.FormatUUID([16]byte(sum[:16]))
 }
 
 // ListTriggers devolve os gatilhos do usuário.

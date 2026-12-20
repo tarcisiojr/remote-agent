@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"remote-agents/internal/ids"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -222,8 +223,7 @@ func (l *Logins) derive(password string, salt []byte) []byte {
 }
 
 func (l *Logins) hash(password string) string {
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt) // nunca falha: crypto/rand encerra o programa
+	salt := ids.Bytes(16)
 	enc := base64.RawStdEncoding
 	return "argon2id$" + enc.EncodeToString(salt) + "$" + enc.EncodeToString(l.derive(password, salt))
 }
@@ -248,9 +248,7 @@ func (l *Logins) verify(stored, password string) bool {
 func (l *Logins) People(ctx context.Context) ([]User, error) { return l.store.ListUsers(ctx) }
 
 func newPassword() string {
-	b := make([]byte, 15)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+	return base64.RawURLEncoding.EncodeToString(ids.Bytes(15))
 }
 
 func validRole(r Role) bool { return r == RoleAdmin || r == RoleDev }
@@ -407,9 +405,7 @@ func (l *Logins) SaveProvider(ctx context.Context, actor User, p LoginProvider, 
 		if secret == "" {
 			return p, fmt.Errorf("%w: informe o segredo do client", ErrInvalidInput)
 		}
-		b := make([]byte, 6)
-		_, _ = rand.Read(b)
-		p.ID, action = fmt.Sprintf("%s%x", LoginProviderPrefix, b), "login.provider_create"
+		p.ID, action = LoginProviderPrefix+ids.Hex(6), "login.provider_create"
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {
