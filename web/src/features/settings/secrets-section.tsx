@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PencilIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -59,18 +60,7 @@ export function SecretsSection() {
       {!!list.data?.length && (
         <ul className="flex max-w-md flex-col divide-y divide-border border-y border-border">
           {list.data.map((n) => (
-            <li key={n} className="flex items-center gap-3 py-1.5">
-              <span className="font-mono text-sm">{n}</span>
-              <span className="text-xs text-muted-foreground">valor oculto</span>
-              <ConfirmDeleteButton
-                label={`Remover ${n}`}
-                title={`Remover ${n}?`}
-                description="O valor é apagado do cofre. As próximas sandboxes nascem sem esta variável."
-                confirmLabel="Remover"
-                disabled={remove.isPending}
-                onConfirm={() => remove.mutate(n)}
-              />
-            </li>
+            <SecretRow key={n} name={n} removing={remove.isPending} onRemove={() => remove.mutate(n)} />
           ))}
         </ul>
       )}
@@ -115,5 +105,87 @@ export function SecretsSection() {
         </FieldGroup>
       </form>
     </SettingsSection>
+  )
+}
+
+/** Uma variável salva. O valor não volta do cofre: editar é informar outro. */
+function SecretRow({ name, removing, onRemove }: { name: string; removing: boolean; onRemove: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState("")
+  const close = () => {
+    setEditing(false)
+    setValue("")
+  }
+  const save = useMutation({
+    mutationFn: () => api.putSecret(name, value),
+    onSuccess: () => {
+      toast.success(`${name} atualizada`, { description: "As sandboxes que já existem continuam com o valor antigo." })
+      close()
+    },
+    onError: (err) => toast.error("Não foi possível salvar", { description: err.message }),
+  })
+
+  if (editing) {
+    return (
+      <li className="py-2.5">
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (value) save.mutate()
+          }}
+          onKeyDown={(e) => e.key === "Escape" && close()}
+        >
+          <Field>
+            <FieldLabel htmlFor={`secret-${name}`}>
+              Novo valor de <span className="font-mono">{name}</span>
+            </FieldLabel>
+            <Input
+              id={`secret-${name}`}
+              type="password"
+              autoComplete="off"
+              autoFocus
+              className="font-mono"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!value || save.isPending}>
+              Salvar
+            </Button>
+            <Button type="button" size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={close}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </li>
+    )
+  }
+  return (
+    <li className="flex items-center gap-3 py-1.5">
+      <span className="min-w-0 truncate font-mono text-sm">{name}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">valor oculto</span>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="pointer-coarse:size-11"
+          aria-label={`Editar ${name}`}
+          title="Editar"
+          onClick={() => setEditing(true)}
+        >
+          <PencilIcon />
+        </Button>
+        <ConfirmDeleteButton
+          label={`Remover ${name}`}
+          title={`Remover ${name}?`}
+          description="O valor é apagado do cofre. As próximas sandboxes nascem sem esta variável."
+          confirmLabel="Remover"
+          disabled={removing}
+          onConfirm={onRemove}
+        />
+      </div>
+    </li>
   )
 }
