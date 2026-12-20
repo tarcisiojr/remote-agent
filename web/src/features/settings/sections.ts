@@ -1,4 +1,4 @@
-export type SettingsSectionId = "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "theme" | "audit"
+export type SettingsSectionId = "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "memory" | "theme" | "audit"
 
 export interface SettingsGroup {
   label: string
@@ -18,6 +18,7 @@ const AGENTS: SettingsGroup = {
   items: [
     { id: "blueprints", label: "Blueprints" },
     { id: "automation", label: "Automação" },
+    { id: "memory", label: "Memória" },
   ],
 }
 const COMPANY: SettingsGroup = {

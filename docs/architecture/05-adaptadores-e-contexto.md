@@ -124,12 +124,23 @@ flowchart LR
 | `read_blueprint` | Lê o devcontainer.json e o Dockerfile de um blueprint | ✅ |
 | `propose_blueprint_change` | Propõe mudança nesses arquivos; uma pessoa aprova | ✅ |
 | `open_session` | Abre outra sessão do agente na mesma sandbox (até 10), com registro na auditoria | ✅ |
+| `list_memory`, `read_memory`, `save_memory` | Memória dos agentes (abaixo); só aparecem se a pessoa a ligou | ✅ |
 | `report_progress` | Atualiza o status da tarefa na UI | Planejada |
 | `ask_human` | Pede uma decisão ao dev, que recebe notificação | Planejada |
 | `request_secret` | Pede acesso a um secret; exige aprovação e é auditado | Planejada |
-| `open_merge_request` | Cria MR/PR draft com o template da empresa | Planejada |
+| `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `get_ticket` | Lê a issue ou o ticket ligado à sessão | Planejada |
 | `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
+
+### Memória dos agentes
+
+Notas curtas sobre o que os agentes aprenderam. Nasce desligada; a pessoa liga em Configurações > Memória, onde lê, edita e exclui tudo.
+
+- **Aos poucos**: o agente recebe só o aviso de que há memória. `list_memory` traz título e resumo (até 40 por consulta, com busca), e `read_memory` abre uma nota. Nada entra no contexto sem o agente pedir.
+- **Dois escopos**: notas do repositório da sandbox e notas gerais. O agente não vê as de outro repositório.
+- **Por pessoa**: só os agentes dela leem e gravam. Memória comum a um time fica para depois, com aprovação, pela mesma regra abaixo.
+- **A pessoa tem a última palavra**: o agente não sobrescreve uma nota que ela escreveu ou editou.
+- Limites: 4.000 caracteres por nota e 200 notas por repositório.
 
 **Sessões em segundo plano:** o `agentd` consulta `claude agents --json` e mostra as sessões abertas com `claude --bg`. Ao abrir uma na interface, a plataforma cria uma sessão com `claude attach`; encerrar usa `claude stop`.
 

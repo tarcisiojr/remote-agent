@@ -30,6 +30,8 @@ type Store struct {
 	triggers   map[string]cp.Trigger
 	tasks      map[string]cp.Task
 	themes     []cp.Theme
+	memories   map[string]cp.Memory
+	memoryOn   map[string]bool // por usuário
 	nextUser   int
 }
 
@@ -43,6 +45,8 @@ func New() *Store {
 		proposals:  map[string]cp.BlueprintProposal{},
 		triggers:   map[string]cp.Trigger{},
 		tasks:      map[string]cp.Task{},
+		memories:   map[string]cp.Memory{},
+		memoryOn:   map[string]bool{},
 	}
 }
 
@@ -328,6 +332,18 @@ func (s *Store) SetTriggerUsers(_ context.Context, id string, users []string) er
 		return cp.ErrNotFound
 	}
 	t.AllowedUsers = users
+	s.triggers[id] = t
+	return nil
+}
+
+func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.Instructions = text
 	s.triggers[id] = t
 	return nil
 }

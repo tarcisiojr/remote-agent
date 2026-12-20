@@ -130,6 +130,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
     setTriggerUsers: (id, users) => mutate(`/v1/triggers/${encodeURIComponent(id)}/users`, "PUT", { users }, fetcher),
+    setTriggerInstructions: (id, instructions) =>
+      mutate(`/v1/triggers/${encodeURIComponent(id)}/instructions`, "PUT", { instructions }, fetcher),
+    listMemories: () => request("/v1/memories", undefined, fetcher),
+    setMemoryEnabled: (enabled) => mutate("/v1/memories/enabled", "PUT", { enabled }, fetcher),
+    getMemory: (id) => request(`/v1/memories/${encodeURIComponent(id)}`, undefined, fetcher),
+    createMemory: (req) => mutate("/v1/memories", "POST", req, fetcher),
+    updateMemory: (id, req) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "PUT", req, fetcher),
+    deleteMemory: (id) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     async listTasks() {
       return (await request<{ items: Task[] }>("/v1/tasks", undefined, fetcher)).items

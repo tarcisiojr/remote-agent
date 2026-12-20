@@ -281,17 +281,17 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, erro
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'))`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, created_at"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
-	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt)
 	return t, mapErr(err)
 }
 
@@ -317,14 +317,11 @@ func (s *Store) ListTriggers(ctx context.Context, ownerID string) ([]cp.Trigger,
 }
 
 func (s *Store) SetTriggerUsers(ctx context.Context, id string, users []string) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE triggers SET allowed_users = $2 WHERE id = $1", id, users)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return nil
+	return s.changeOne(ctx, "UPDATE triggers SET allowed_users = $2 WHERE id = $1", id, users)
+}
+
+func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string) error {
+	return s.changeOne(ctx, "UPDATE triggers SET instructions = $2 WHERE id = $1", id, text)
 }
 
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {

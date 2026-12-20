@@ -16,7 +16,8 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
-| Agentes autônomos | 🟡 Issue → MR ou PR → `/agent`, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar; testado com servidores simulados | Testar com webhook real; mais ferramentas no Platform MCP |
+| Agentes autônomos | 🟡 Issue → MR ou PR → `/agent`, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; testado com servidores simulados | Testar com webhook real; mais ferramentas no Platform MCP |
+| Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |

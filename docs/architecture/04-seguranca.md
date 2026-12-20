@@ -125,6 +125,8 @@ Consequências no desenho:
 | Tarefa headless (webhook) | Somente API key ou provedor de nuvem | OpenBao |
 
 - **Não guardar** o `claude setup-token` dos usuários no cofre da plataforma.
+- **A memória dos agentes persiste entre sandboxes**: uma nota induzida por conteúdo malicioso influenciaria tarefas futuras. Por isso ela é de cada pessoa, o agente a recebe como referência (não como ordem), e cada gravação fica na auditoria. Notas com formato de credencial ou com o valor de uma variável da pessoa são recusadas. Risco que resta: uma nota geral pode levar detalhes de um repositório a sandboxes de outro, da mesma pessoa.
+- **Instruções do gatilho**: só o dono muda, e o prompt diz que valem mais que o texto da issue. É uma orientação ao modelo, não uma barreira: quem limita o estrago continua sendo o isolamento da sandbox.
 - **Contas pessoais são permitidas** (decisão de 2026-12-19). Risco aceito e registrado: com conta pessoal, o código sai por uma conta que a empresa não controla (retenção e termos são os do plano pessoal). A plataforma registra na auditoria qual modo de autenticação cada sessão usou, quando o client permitir identificar.
 - 🔬 Confirmar com o jurídico e com a Anthropic antes de uso em escala: a política mudou várias vezes em 2026.
 

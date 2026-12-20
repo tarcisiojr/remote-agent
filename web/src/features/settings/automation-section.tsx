@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CopyIcon, ExternalLinkIcon, PlusIcon, UnplugIcon, WebhookIcon } from "lucide-react"
+import { CopyIcon, ExternalLinkIcon, PencilIcon, PlusIcon, UnplugIcon, WebhookIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
 import { api, type Task, type Trigger } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
 import { formatRelative } from "@/lib/session-status"
@@ -157,6 +158,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const [mode, setMode] = useState<string | null>("bypassPermissions")
   const [blueprint, setBlueprint] = useState<string | null>(null)
   const [users, setUsers] = useState("")
+  const [instructions, setInstructions] = useState("")
   const accounts = useScmAccounts()
   const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -171,6 +173,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         blueprint: chosen ?? "",
         permissionMode: mode ?? undefined,
         allowedUsers: parseUsernames(users),
+        instructions,
       }),
     onSuccess: async (t) => {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
@@ -254,6 +257,12 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
               </SelectContent>
             </Select>
           </Field>
+          <InstructionsField
+            id="trigger-instructions"
+            className="sm:col-span-2"
+            value={instructions}
+            onChange={setInstructions}
+          />
           <AllowedUsersField
             id="trigger-users"
             className="sm:col-span-2"
@@ -280,6 +289,88 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         </div>
       </FieldGroup>
     </form>
+  )
+}
+
+function InstructionsField({
+  id,
+  className,
+  value,
+  onChange,
+}: {
+  id: string
+  className?: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field className={className}>
+      <FieldLabel htmlFor={id}>Instruções para o agente</FieldLabel>
+      <Textarea
+        id={id}
+        className="max-h-80 min-h-24"
+        maxLength={3000}
+        placeholder="Ex.: analise a causa e responda na descrição do PR. Não mexa em migrações."
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        O que fazer ao receber uma issue. Valem mais que o texto dela e que os passos padrão: criar o branch,
+        implementar, testar e abrir o MR ou PR.
+      </FieldDescription>
+    </Field>
+  )
+}
+
+/** Mostra o começo das instruções e deixa o dono mudar sem refazer o webhook. */
+function InstructionsEditor({ trigger }: { trigger: Trigger }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const save = useMutation({
+    mutationFn: () => api.setTriggerInstructions(trigger.id, text),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["triggers"] })
+      setOpen(false)
+    },
+    onError: (err) => toast.error("Não foi possível salvar as instruções", { description: err.message }),
+  })
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setText(trigger.instructions)
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 max-w-full justify-start px-2 font-sans font-normal text-muted-foreground pointer-coarse:h-11"
+            aria-label={`Instruções do gatilho de ${trigger.repoUrl}`}
+          >
+            <PencilIcon data-icon="inline-start" />
+            <span className="truncate">{trigger.instructions || "Adicionar instruções"}</span>
+          </Button>
+        }
+      />
+      <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <InstructionsField id={`instructions-${trigger.id}`} value={text} onChange={setText} />
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+            Salvar
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -463,8 +554,11 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
       <TableBody>
         {list.data.map((t) => (
           <TableRow key={t.id}>
-            <TableCell className="w-full max-w-0 truncate font-mono text-xs" title={t.repoUrl}>
-              {t.repoUrl.replace(/^https:\/\//, "")}
+            <TableCell className="w-full max-w-0">
+              <p className="truncate font-mono text-xs" title={t.repoUrl}>
+                {t.repoUrl.replace(/^https:\/\//, "")}
+              </p>
+              <InstructionsEditor trigger={t} />
             </TableCell>
             <TableCell>
               <Badge variant="outline">{t.label}</Badge>

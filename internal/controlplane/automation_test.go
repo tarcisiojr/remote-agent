@@ -308,7 +308,7 @@ func TestAuxiliares(t *testing.T) {
 	if text, ok := cp.AgentInstruction("  /agent faça isso  "); !ok || text != "faça isso" {
 		t.Fatalf("AgentInstruction = %q %v", text, ok)
 	}
-	long := cp.IssuePrompt(cp.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b")
+	long := cp.IssuePrompt(cp.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b", "")
 	if !strings.Contains(long, "descrição truncada") {
 		t.Fatal("descrição longa deveria ser truncada")
 	}

@@ -169,7 +169,9 @@ type Trigger struct {
 	SecretHash     string `json:"-"`
 	// AllowedUsers são as contas do servidor que também acionam o gatilho. O
 	// agente age sempre com a conta do dono, que é quem as escolhe.
-	AllowedUsers []string  `json:"allowedUsers"`
+	AllowedUsers []string `json:"allowedUsers"`
+	// Instructions dizem ao agente o que fazer ao receber um evento.
+	Instructions string    `json:"instructions"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -243,6 +245,16 @@ type Store interface {
 	ListProposals(ctx context.Context, ownerID string) ([]BlueprintProposal, error)
 	DeleteProposal(ctx context.Context, id string) error
 
+	MemoryEnabled(ctx context.Context, userID string) (bool, error)
+	SetMemoryEnabled(ctx context.Context, userID string, on bool) error
+	// CreateMemory e UpdateMemory devolvem ErrConflict se o título já existir
+	// no mesmo repositório. UpdateMemory não troca o repositório.
+	CreateMemory(ctx context.Context, m Memory) error
+	UpdateMemory(ctx context.Context, m Memory) error
+	// ListMemories agrupa por repositório, com as mais recentes primeiro.
+	ListMemories(ctx context.Context, ownerID string) ([]Memory, error)
+	DeleteMemory(ctx context.Context, ownerID, id string) error
+
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context, limit int) ([]AuditEntry, error)
 
@@ -261,6 +273,7 @@ type Store interface {
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
+	SetTriggerInstructions(ctx context.Context, id, text string) error
 	DeleteTrigger(ctx context.Context, id string) error
 
 	CreateTask(ctx context.Context, t Task) error

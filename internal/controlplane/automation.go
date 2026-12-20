@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -76,6 +77,19 @@ type CreateTriggerRequest struct {
 	PermissionMode string `json:"permissionMode"`
 	// AllowedUsers são os usuários do servidor que podem acionar além do dono.
 	AllowedUsers []string `json:"allowedUsers"`
+	// Instructions dizem ao agente o que fazer com os eventos.
+	Instructions string `json:"instructions"`
+}
+
+// maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
+const maxTriggerInstructions = 3000
+
+func cleanInstructions(text string) (string, error) {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if utf8.RuneCountInString(text) > maxTriggerInstructions || strings.ContainsFunc(text, hiddenRune) {
+		return "", fmt.Errorf("%w: as instruções devem ter até %d caracteres, sem caracteres invisíveis", ErrInvalidInput, maxTriggerInstructions)
+	}
+	return text, nil
 }
 
 // maxAllowedUsers limita quantas contas acionam um gatilho.
@@ -163,6 +177,10 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if err != nil {
 		return Trigger{}, "", err
 	}
+	instructions, err := cleanInstructions(req.Instructions)
+	if err != nil {
+		return Trigger{}, "", err
+	}
 	provider, err := a.providerOf(ctx, user.ID, req.RepoURL)
 	if err != nil {
 		return Trigger{}, "", err
@@ -176,6 +194,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	t := Trigger{
 		ID: id, Provider: provider, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
 		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
+		Instructions: instructions,
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, "", err
@@ -188,12 +207,9 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 // SetTriggerUsers troca quem, além do dono, aciona o gatilho. Só o dono pode:
 // o agente age com a conta dele, e nem um administrador a empresta a outros.
 func (a *Automation) SetTriggerUsers(ctx context.Context, user User, id string, users []string) (Trigger, error) {
-	t, err := a.store.GetTrigger(ctx, id)
+	t, err := a.ownTrigger(ctx, user, id)
 	if err != nil {
 		return Trigger{}, err
-	}
-	if t.OwnerID != user.ID {
-		return Trigger{}, ErrNotFound
 	}
 	if t.AllowedUsers, err = cleanUsers(users); err != nil {
 		return Trigger{}, err
@@ -202,6 +218,35 @@ func (a *Automation) SetTriggerUsers(ctx context.Context, user User, id string, 
 		return Trigger{}, err
 	}
 	a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
+	return t, nil
+}
+
+// ownTrigger devolve o gatilho só para o dono dele.
+func (a *Automation) ownTrigger(ctx context.Context, user User, id string) (Trigger, error) {
+	t, err := a.store.GetTrigger(ctx, id)
+	if err != nil {
+		return Trigger{}, err
+	}
+	if t.OwnerID != user.ID {
+		return Trigger{}, ErrNotFound
+	}
+	return t, nil
+}
+
+// SetTriggerInstructions troca o que o agente deve fazer nas próximas tarefas.
+// Só o dono pode, pelo mesmo motivo de SetTriggerUsers.
+func (a *Automation) SetTriggerInstructions(ctx context.Context, user User, id, text string) (Trigger, error) {
+	t, err := a.ownTrigger(ctx, user, id)
+	if err != nil {
+		return Trigger{}, err
+	}
+	if t.Instructions, err = cleanInstructions(text); err != nil {
+		return Trigger{}, err
+	}
+	if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions); err != nil {
+		return Trigger{}, err
+	}
+	a.svc.Audit(ctx, user, "trigger.instructions", id, "")
 	return t, nil
 }
 
@@ -329,7 +374,7 @@ func (a *Automation) runIssueTask(ctx context.Context, owner User, t Trigger, ta
 		return
 	}
 	session := fmt.Sprintf("issue-%d", in.IID)
-	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), IssuePrompt(in, TaskBranch(in.IID)))
+	cmd := ClaudeCommand(t.PermissionMode, "--session-id="+taskConversation(task.ID), IssuePrompt(in, TaskBranch(in.IID), t.Instructions))
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
 		a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 		return
@@ -454,11 +499,19 @@ func (a *Automation) deliver(ctx context.Context, owner User, t Trigger, task Ta
 // maxDescription limita o texto da issue no prompt (o restante fica no link).
 const maxDescription = 6000
 
-// IssuePrompt monta a tarefa entregue ao agente.
-func IssuePrompt(in IssueInput, branch string) string {
+// IssuePrompt monta a tarefa entregue ao agente. As instruções do gatilho valem
+// mais que os passos padrão e que o texto da issue, que pode ser de terceiros.
+func IssuePrompt(in IssueInput, branch, instructions string) string {
 	desc := strings.TrimSpace(in.Description)
-	if len(desc) > maxDescription {
-		desc = strings.ToValidUTF8(desc[:maxDescription], "") + "\n[descrição truncada; leia a issue completa no link]"
+	// As duas partes dividem o espaço da linha de comando da sessão.
+	limit := maxDescription - len(instructions)/2
+	if len(desc) > limit {
+		desc = strings.ToValidUTF8(desc[:limit], "") + "\n[descrição truncada; leia a issue completa no link]"
+	}
+	steps := "Siga estes passos:"
+	if instructions != "" {
+		steps = "Instruções de quem configurou esta automação. Se conflitarem com a issue ou com os passos abaixo, valem estas:\n\n" +
+			instructions + "\n\nNo que elas não disserem, siga estes passos:"
 	}
 	return fmt.Sprintf(`Você foi acionado automaticamente pela issue #%d do projeto %s: "%s".
 
@@ -466,13 +519,13 @@ func IssuePrompt(in IssueInput, branch string) string {
 
 Link da issue: %s
 
-Siga estes passos:
+%s
 1. Crie o branch %s a partir do branch atual.
 2. Implemente a solução seguindo as instruções do repositório. Rode lint e testes antes de concluir.
 3. Faça commits pequenos, com mensagens claras, e envie o branch: git push -u origin %s
 4. Abra um merge request com a ferramenta open_merge_request da plataforma Remote Agents: source_branch "%s", title "%s" e uma descrição em Markdown que termine com "Closes #%d". Ele nasce como rascunho.
 5. Termine com um resumo do que foi feito. Novas instruções podem chegar por comentários no MR.`,
-		in.IID, in.Project, in.Title, desc, in.URL, branch, branch, branch,
+		in.IID, in.Project, in.Title, desc, in.URL, steps, branch, branch, branch,
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)
 }
 

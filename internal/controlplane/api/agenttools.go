@@ -39,7 +39,7 @@ type AgentTools struct {
 // Register adiciona a rota, fora de /api: a interface web não a publica.
 func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return s.agentServer(r.Header.Get(protocol.SandboxHeader))
+		return s.agentServer(r.Context(), r.Header.Get(protocol.SandboxHeader))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})
 
 	git := s.gitProxy()
@@ -142,9 +142,13 @@ type proposeOutput struct {
 
 // agentServer monta as ferramentas para uma sandbox. O id é fixo no servidor:
 // o agente não tem como agir em nome de outra.
-func (s *Server) agentServer(sandboxID string) *mcp.Server {
+func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server {
+	instructions, remembers := agentInstructions, s.memoryEnabled(ctx, sandboxID)
+	if remembers {
+		instructions = memoryInstructions + instructions
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "remote-agents", Version: "1"},
-		&mcp.ServerOptions{Instructions: agentInstructions})
+		&mcp.ServerOptions{Instructions: instructions})
 	closed, additive := false, false
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -260,6 +264,9 @@ func (s *Server) agentServer(sandboxID string) *mcp.Server {
 		s.svc.Audit(ctx, owner, "session.create_by_agent", sandboxID, name)
 		return nil, openSessionOutput{Name: name}, nil
 	})
+	if remembers {
+		s.addMemoryTools(srv, sandboxID)
+	}
 	if s.integrations != nil {
 		s.addMergeRequestTool(srv, sandboxID)
 	}

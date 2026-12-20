@@ -117,6 +117,14 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"ListTriggers", "GET", "/api/v1/triggers", ""},
 		{"ListTasks", "GET", "/api/v1/tasks", ""},
 		{"SetTriggerUsers", "PUT", "/api/v1/triggers/" + trigger.ID + "/users", `{"users":["bia"]}`},
+		{"SetTriggerInstructions", "PUT", "/api/v1/triggers/" + trigger.ID + "/instructions", `{"instructions":"x"}`},
+		{"MemoryEnabled", "GET", "/api/v1/memories", ""},
+		{"ListMemories", "GET", "/api/v1/memories", ""},
+		{"ListMemories", "GET", "/api/v1/memories/mem-1", ""},
+		{"ListMemories", "POST", "/api/v1/memories", `{"title":"t","summary":"s","content":"c"}`},
+		{"CreateMemory", "POST", "/api/v1/memories", `{"title":"t","summary":"s","content":"c"}`},
+		{"SetMemoryEnabled", "PUT", "/api/v1/memories/enabled", `{"enabled":true}`},
+		{"DeleteMemory", "DELETE", "/api/v1/memories/mem-1", ""},
 		{"DeleteTrigger", "DELETE", "/api/v1/triggers/" + trigger.ID, ""},
 	} {
 		h.db.Fail(rc.fail)
@@ -146,6 +154,12 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 	}{
 		{"POST", "/api/v1/triggers", `{`, 400},
 		{"PUT", "/api/v1/triggers/x/users", `{`, 400},
+		{"PUT", "/api/v1/triggers/x/instructions", `{`, 400},
+		{"PUT", "/api/v1/triggers/x/instructions", `{}`, 404},
+		{"POST", "/api/v1/memories", `{`, 400},
+		{"PUT", "/api/v1/memories/enabled", `{`, 400},
+		{"GET", "/api/v1/memories/mem-x", "", 404},
+		{"DELETE", "/api/v1/memories/mem-x", "", 404},
 		{"POST", "/api/v1/triggers", `{"repoUrl":"x"}`, 400},
 		{"PUT", "/api/v1/secrets/A", `{`, 400},
 		{"PUT", "/api/v1/integrations/gitlab", `{`, 400},

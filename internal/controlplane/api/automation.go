@@ -27,6 +27,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
 	mux.Handle("PUT /api/v1/triggers/{id}/users", s.User(a.setTriggerUsers))
+	mux.Handle("PUT /api/v1/triggers/{id}/instructions", s.User(a.setTriggerInstructions))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
 	// Chamado pelo GitLab: autenticado pelo segredo do gatilho, não por sessão.
@@ -80,6 +81,21 @@ func (a *AutomationRoutes) setTriggerUsers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	t, err := a.Automation.SetTriggerUsers(r.Context(), UserFrom(r), r.PathValue("id"), req.Users)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
+}
+
+func (a *AutomationRoutes) setTriggerInstructions(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Instructions string `json:"instructions"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	t, err := a.Automation.SetTriggerInstructions(r.Context(), UserFrom(r), r.PathValue("id"), req.Instructions)
 	if err != nil {
 		writeDomainError(w, err)
 		return

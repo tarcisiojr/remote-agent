@@ -127,6 +127,8 @@ export interface Trigger {
   permissionMode: string
   /** Usuários do servidor que, além do dono, podem acionar. */
   allowedUsers: string[]
+  /** O que o agente deve fazer ao receber um evento; vazio usa os passos padrão. */
+  instructions: string
   webhookUrl: string
   createdAt: string
   /** Só presente na resposta da criação: não é recuperável depois. */
@@ -140,6 +142,29 @@ export interface CreateTriggerRequest {
   blueprint: string
   permissionMode?: string
   allowedUsers?: string[]
+  instructions?: string
+}
+
+/** Nota de aprendizado dos agentes da pessoa. */
+export interface Memory {
+  id: string
+  /** Servidor/grupo/projeto; vazio vale para todos. */
+  repo: string
+  title: string
+  summary: string
+  /** Só vem ao abrir a nota. */
+  content?: string
+  /** A versão atual foi escrita por um agente. */
+  byAgent: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** Texto de uma nota; o repositório só é escolhido na criação. */
+export interface MemoryText {
+  title: string
+  summary: string
+  content: string
 }
 
 /** Tarefa autônoma disparada por um evento. */
@@ -231,7 +256,15 @@ export interface PlatformApi {
   listTriggers(): Promise<Trigger[]>
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
   setTriggerUsers(id: string, users: string[]): Promise<Trigger>
+  setTriggerInstructions(id: string, instructions: string): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
+  /** Notas sem o conteúdo, e se os agentes usam a memória. */
+  listMemories(): Promise<{ enabled: boolean; items: Memory[] }>
+  setMemoryEnabled(enabled: boolean): Promise<void>
+  getMemory(id: string): Promise<Memory>
+  createMemory(req: MemoryText & { repoUrl?: string }): Promise<Memory>
+  updateMemory(id: string, req: MemoryText): Promise<Memory>
+  deleteMemory(id: string): Promise<void>
   listTasks(): Promise<Task[]>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>

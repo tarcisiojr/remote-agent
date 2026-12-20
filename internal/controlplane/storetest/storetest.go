@@ -22,7 +22,68 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })
 	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
+	t.Run("memoria", func(t *testing.T) { testMemories(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
+}
+
+func testMemories(t *testing.T, s cp.Store) {
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|m1", Email: "m1@x.com", Name: "Ana", Role: cp.RoleDev})
+	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|m2", Email: "m2@x.com", Name: "Bia", Role: cp.RoleDev})
+	const nobody = "00000000-0000-0000-0000-999999999999"
+	if on, err := s.MemoryEnabled(ctx, ana.ID); on || err != nil {
+		t.Fatalf("a memória nasce desligada: %v %v", on, err)
+	}
+	if err := s.SetMemoryEnabled(ctx, ana.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := s.MemoryEnabled(ctx, ana.ID); !on {
+		t.Fatal("deveria estar ligada")
+	}
+	if on, _ := s.MemoryEnabled(ctx, bia.ID); on {
+		t.Fatal("ligar vale só para a pessoa")
+	}
+	if _, err := s.MemoryEnabled(ctx, nobody); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("usuário inexistente: %v", err)
+	}
+	if err := s.SetMemoryEnabled(ctx, nobody, true); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("ligar para ninguém: %v", err)
+	}
+
+	note := cp.Memory{ID: "mem-1", OwnerID: ana.ID, Repo: "h/a/b", Title: "Testes", Summary: "s", Content: "c", ByAgent: true, SandboxID: "sbx-1"}
+	same := note
+	same.ID, same.Title = "mem-2", "TESTES"
+	if err := s.CreateMemory(ctx, note); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateMemory(ctx, same); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("título repetido: %v", err)
+	}
+	same.Repo = "" // outro escopo aceita o mesmo título
+	if err := s.CreateMemory(ctx, same); err != nil {
+		t.Fatal(err)
+	}
+	note.Content, note.ByAgent, note.Repo = "novo", false, "outro"
+	if err := s.UpdateMemory(ctx, note); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListMemories(ctx, ana.ID)
+	if err != nil || len(list) != 2 || list[0].ID != "mem-2" || list[1].Content != "novo" || list[1].ByAgent ||
+		list[1].Repo != "h/a/b" || list[1].SandboxID != "sbx-1" || list[1].UpdatedAt.Before(list[1].CreatedAt) {
+		t.Fatalf("ListMemories: %+v %v", list, err)
+	}
+	if list, _ := s.ListMemories(ctx, bia.ID); len(list) != 0 {
+		t.Fatalf("notas de outra pessoa: %+v", list)
+	}
+	note.OwnerID = bia.ID
+	if err := s.UpdateMemory(ctx, note); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("editar nota alheia: %v", err)
+	}
+	if err := s.DeleteMemory(ctx, bia.ID, "mem-1"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("apagar nota alheia: %v", err)
+	}
+	if err := s.DeleteMemory(ctx, ana.ID, "mem-1"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testAutomation(t *testing.T, s cp.Store) {
@@ -80,6 +141,15 @@ func testAutomation(t *testing.T, s cp.Store) {
 	}
 	if err := s.SetTriggerUsers(ctx, "trg-404", nil); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("gatilho inexistente: %v", err)
+	}
+	if err := s.SetTriggerInstructions(ctx, "trg-1", "Só analise."); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Instructions != "Só analise." {
+		t.Fatalf("SetTriggerInstructions: %+v", got)
+	}
+	if err := s.SetTriggerInstructions(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("instruções de gatilho inexistente: %v", err)
 	}
 	if err := s.DeleteTrigger(ctx, "trg-1"); err != nil {
 		t.Fatal(err)

@@ -166,6 +166,30 @@ func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string)
 	return run(f, "SetTriggerUsers", func() error { return f.Store.SetTriggerUsers(ctx, id, users) })
 }
 
+func (f *Faulty) SetTriggerInstructions(ctx context.Context, id, text string) error {
+	return run(f, "SetTriggerInstructions", func() error { return f.Store.SetTriggerInstructions(ctx, id, text) })
+}
+
+func (f *Faulty) MemoryEnabled(ctx context.Context, userID string) (bool, error) {
+	return query(f, "MemoryEnabled", func() (bool, error) { return f.Store.MemoryEnabled(ctx, userID) })
+}
+
+func (f *Faulty) SetMemoryEnabled(ctx context.Context, userID string, on bool) error {
+	return run(f, "SetMemoryEnabled", func() error { return f.Store.SetMemoryEnabled(ctx, userID, on) })
+}
+
+func (f *Faulty) CreateMemory(ctx context.Context, m cp.Memory) error {
+	return run(f, "CreateMemory", func() error { return f.Store.CreateMemory(ctx, m) })
+}
+
+func (f *Faulty) ListMemories(ctx context.Context, owner string) ([]cp.Memory, error) {
+	return query(f, "ListMemories", func() ([]cp.Memory, error) { return f.Store.ListMemories(ctx, owner) })
+}
+
+func (f *Faulty) DeleteMemory(ctx context.Context, owner, id string) error {
+	return run(f, "DeleteMemory", func() error { return f.Store.DeleteMemory(ctx, owner, id) })
+}
+
 func (f *Faulty) DeleteTrigger(ctx context.Context, id string) error {
 	return run(f, "DeleteTrigger", func() error { return f.Store.DeleteTrigger(ctx, id) })
 }

@@ -75,6 +75,7 @@ func TestFalhaDoBancoChegaAQuemPediu(t *testing.T) {
 			return err
 		}},
 		{"SetTriggerUsers", func() error { _, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, nil); return err }},
+		{"SetTriggerInstructions", func() error { _, err := a.auto.SetTriggerInstructions(ctx, a.ana, tr.ID, "x"); return err }},
 		{"DeleteTrigger", func() error { return a.auto.DeleteTrigger(ctx, a.ana, tr.ID) }},
 		{"GetUser", start},
 		{"CreateTask", start},
@@ -217,7 +218,7 @@ func TestInstrucaoQueNaoPodeSerEntregue(t *testing.T) {
 }
 
 func TestDescricaoTruncadaNaoQuebraAcentos(t *testing.T) {
-	got := cp.IssuePrompt(cp.IssueInput{Description: "x" + strings.Repeat("ç", 4000)}, "b")
+	got := cp.IssuePrompt(cp.IssueInput{Description: "x" + strings.Repeat("ç", 4000)}, "b", "")
 	if strings.ToValidUTF8(got, "") != got || !strings.Contains(got, "descrição truncada") {
 		t.Fatal("o corte deveria respeitar os caracteres")
 	}

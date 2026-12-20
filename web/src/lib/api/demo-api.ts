@@ -3,6 +3,7 @@ import {
   type Blueprint,
   type BlueprintProposal,
   type BlueprintVersion,
+  type Memory,
   type OrgTheme,
   type PlatformApi,
   type SandboxInfo,
@@ -187,6 +188,26 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
+  let memoryEnabled = true
+  let memories: Memory[] = [
+    {
+      id: "mem-demo1",
+      repo: "gitlab.com/empresa/api",
+      title: "Testes de integração",
+      summary: "O que subir antes de rodar a suíte completa.",
+      content: "Rode `make db` antes de `make test`.\nSem o banco, os testes de repositório são pulados sem aviso.",
+      byAgent: true,
+      createdAt: new Date(t0 - 86_400_000).toISOString(),
+      updatedAt: new Date(t0 - 7_200_000).toISOString(),
+    },
+  ]
+  const findMemory = (id: string) => {
+    const note = memories.find((m) => m.id === id)
+    if (!note) {
+      throw new ApiError(404, "not_found", "Nota não encontrada.")
+    }
+    return note
+  }
   const tasks: Task[] = [
     {
       id: "tsk-demo1",
@@ -457,6 +478,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         blueprint: req.blueprint,
         permissionMode: req.permissionMode || "bypassPermissions",
         allowedUsers: req.allowedUsers ?? [],
+        instructions: req.instructions ?? "",
         webhookUrl: `https://agents.empresa/api/hooks/${provider}/trg-demo${counter}`,
         createdAt: new Date(now()).toISOString(),
       }
@@ -468,6 +490,38 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (!trigger) throw new Error("gatilho não encontrado")
       trigger.allowedUsers = users
       return { ...trigger }
+    },
+    async setTriggerInstructions(id, instructions) {
+      const trigger = triggers.find((t) => t.id === id)
+      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+      trigger.instructions = instructions
+      return { ...trigger }
+    },
+    async listMemories() {
+      return { enabled: memoryEnabled, items: memories.map((m) => ({ ...m, content: undefined })) }
+    },
+    async setMemoryEnabled(enabled) {
+      memoryEnabled = enabled
+    },
+    async getMemory(id) {
+      return { ...findMemory(id) }
+    },
+    async createMemory({ repoUrl, ...text }) {
+      counter += 1
+      const at = new Date(now()).toISOString()
+      const repo = (repoUrl ?? "").replace(/^https:\/\//, "").replace(/\.git$/, "")
+      const note: Memory = { ...text, id: `mem-demo${counter}`, repo, byAgent: false, createdAt: at, updatedAt: at }
+      memories = [note, ...memories]
+      return note
+    },
+    async updateMemory(id, text) {
+      const note = { ...findMemory(id), ...text, byAgent: false, updatedAt: new Date(now()).toISOString() }
+      memories = memories.map((m) => (m.id === id ? note : m))
+      return note
+    },
+    async deleteMemory(id) {
+      findMemory(id)
+      memories = memories.filter((m) => m.id !== id)
     },
     async deleteTrigger(id) {
       const i = triggers.findIndex((t) => t.id === id)

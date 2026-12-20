@@ -11,8 +11,8 @@ colors:
   console-shelf: "oklch(0.965 0.006 228)"
   shelf-selected: "oklch(0.925 0.01 222)"
   hairline: "oklch(0.905 0.007 225)"
-  night-room: "oklch(0.175 0.008 235)"
-  night-shelf: "oklch(0.155 0.008 235)"
+  night-room: "oklch(0.26 0.008 235)"
+  night-shelf: "oklch(0.23 0.008 235)"
   night-ink: "oklch(0.93 0.005 225)"
   signal-green: "oklch(0.52 0.13 145)"
   signal-yellow: "oklch(0.6 0.14 70)"
@@ -101,7 +101,7 @@ Neutros frios e silenciosos, com um verde-petróleo que só aparece quando há a
 - **Tinta Ardósia** (`oklch(0.21 0.012 235)`): texto principal.
 - **Tinta Quieta** (`oklch(0.48 0.014 235)`): metadados, tempos relativos, texto secundário.
 - **Fio de Cabelo** (`oklch(0.905 0.007 225)`): divisores e bordas.
-- **Sala à Noite** (`oklch(0.175 0.008 235)`), **Prateleira Noturna** (`oklch(0.155 0.008 235)`), **Tinta Noturna** (`oklch(0.93 0.005 225)`): os equivalentes do tema escuro.
+- **Sala à Noite** (`oklch(0.26 0.008 235)`), **Prateleira Noturna** (`oklch(0.23 0.008 235)`), **Tinta Noturna** (`oklch(0.93 0.005 225)`): os equivalentes do tema escuro. A interface escura fica alguns tons acima do fundo do terminal (`oklch(0.16 0.008 235)`), para que ele se destaque.
 
 ### Status
 - **Sinal Verde** (`oklch(0.52 0.13 145)`): sessão ativa (saída recente).

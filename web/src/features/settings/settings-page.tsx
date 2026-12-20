@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
+import { MemorySection } from "./memory-section"
 import { ScmSection } from "./scm-section"
 import { SectionIcon } from "./section-icon"
 import { SecretsSection } from "./secrets-section"
@@ -41,6 +42,7 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
         {current === "automation" && (
           <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />
         )}
+        {current === "memory" && <MemorySection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
       </div>

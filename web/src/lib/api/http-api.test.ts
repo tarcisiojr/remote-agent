@@ -234,6 +234,13 @@ describe("integrações, segredos e automação", () => {
     await api.deleteSecret("NPM_TOKEN")
     await expect(api.listTriggers()).resolves.toEqual([{ id: "trg-1" }])
     await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
+    await api.setTriggerInstructions("trg-1", "x")
+    await api.listMemories()
+    await api.setMemoryEnabled(true)
+    await api.getMemory("mem-1")
+    await api.createMemory({ title: "t", summary: "s", content: "c" })
+    await api.updateMemory("mem-1", { title: "t", summary: "s", content: "c" })
+    await api.deleteMemory("mem-1")
     await api.deleteTrigger("trg-1")
     await expect(api.listTasks()).resolves.toEqual([{ id: "tsk-1" }])
     await api.createMergeRequest("sbx-1", { sourceBranch: "a", targetBranch: "main", title: "t", description: "" })
@@ -251,6 +258,13 @@ describe("integrações, segredos e automação", () => {
       "DELETE /api/v1/secrets/NPM_TOKEN",
       "GET /api/v1/triggers",
       "POST /api/v1/triggers",
+      "PUT /api/v1/triggers/trg-1/instructions",
+      "GET /api/v1/memories",
+      "PUT /api/v1/memories/enabled",
+      "GET /api/v1/memories/mem-1",
+      "POST /api/v1/memories",
+      "PUT /api/v1/memories/mem-1",
+      "DELETE /api/v1/memories/mem-1",
       "DELETE /api/v1/triggers/trg-1",
       "GET /api/v1/tasks",
       "POST /api/v1/sandboxes/sbx-1/merge-requests",
