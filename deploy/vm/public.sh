@@ -65,6 +65,9 @@ oidc:
 openbaoURL: http://openbao.ra-data:8200
 V
 helm upgrade remote-agents deploy/helm/remote-agents -n ra-control --reuse-values -f "$STATE/values.yaml" --wait --timeout 5m >/dev/null
+# Os segredos entram como variáveis: só um pod novo enxerga os que mudaram.
+kubectl -n ra-control rollout restart deploy/controlplane >/dev/null
+kubectl -n ra-control rollout status deploy/controlplane --timeout 180s
 
 # --- HTTPS: só a interface e as páginas de login; o console do Keycloak não sai
 command -v caddy >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null; }
