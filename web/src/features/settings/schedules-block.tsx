@@ -1,0 +1,351 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PencilIcon, PlayIcon, PlusIcon } from "lucide-react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import { api, type Schedule, type ScheduleInput } from "@/lib/api"
+import { formatRelative } from "@/lib/session-status"
+import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { LoadError } from "./load-error"
+import { PERMISSION_MODES } from "./permission-modes"
+import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
+import { SettingsGroupBlock } from "./settings-section"
+
+const KEY = ["schedules"]
+
+/** Só o que a pessoa escolhe, sem o que o servidor calcula. */
+function toInput(s: Schedule): ScheduleInput {
+  const { name, repoUrl, blueprint, permissionMode, instructions, cron, timeZone, paused } = s
+  return { name, repoUrl, blueprint, permissionMode, instructions, cron, timeZone, paused }
+}
+
+/** Tarefas que o agente executa de tempos em tempos. */
+export function SchedulesBlock() {
+  const [editing, setEditing] = useState<Schedule | "new" | null>(null)
+  const list = useQuery({ queryKey: KEY, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
+  return (
+    <SettingsGroupBlock
+      title="Tarefas agendadas"
+      action={
+        !editing && (
+          <Button size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
+            <PlusIcon data-icon="inline-start" />
+            Agendar tarefa
+          </Button>
+        )
+      }
+    >
+      {editing && (
+        <ScheduleForm
+          key={editing === "new" ? "new" : editing.id}
+          schedule={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {list.isPending && <Skeleton className="h-8 w-full" />}
+      {list.isError && <LoadError what="as tarefas agendadas" error={list.error} onRetry={() => void list.refetch()} />}
+      {list.data?.length === 0 && !editing && (
+        <p className="max-w-[65ch] text-sm text-muted-foreground">
+          Nenhuma tarefa agendada. Use para o que se repete, como atualizar dependências ou revisar issues paradas.
+        </p>
+      )}
+      {!!list.data?.length && (
+        <ul className="divide-y border-y">
+          {list.data.map((s) => (
+            <ScheduleRow key={s.id} schedule={s} onEdit={() => setEditing(s)} />
+          ))}
+        </ul>
+      )}
+    </SettingsGroupBlock>
+  )
+}
+
+function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () => void }) {
+  const queryClient = useQueryClient()
+  const refresh = () => queryClient.invalidateQueries({ queryKey: KEY })
+  const run = useMutation({
+    mutationFn: () => api.runSchedule(s.id),
+    onSuccess: async () => {
+      await refresh()
+      toast.success("Execução iniciada", { description: "Acompanhe em Tarefas, logo abaixo." })
+    },
+    onError: (err) => toast.error("Não foi possível executar", { description: err.message }),
+  })
+  const toggle = useMutation({
+    mutationFn: (paused: boolean) => api.saveSchedule(s.id, { ...toInput(s), paused }),
+    onSuccess: refresh,
+    onError: (err) => toast.error("Não foi possível mudar a tarefa", { description: err.message }),
+  })
+  const remove = useMutation({
+    mutationFn: () => api.deleteSchedule(s.id),
+    onSuccess: refresh,
+    onError: (err) => toast.error("Não foi possível remover a tarefa", { description: err.message }),
+  })
+  const now = new Date()
+  return (
+    <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="truncate text-sm font-medium">{s.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {describeCron(s.cron)} ({s.timeZone}) ·{" "}
+          {s.nextRunAt ? `próxima ${formatNextRun(new Date(s.nextRunAt), now)}` : "pausada"}
+        </p>
+        {s.repoUrl && (
+          <p className="truncate font-mono text-xs text-muted-foreground" title={s.repoUrl}>
+            {s.repoUrl.replace(/^https:\/\//, "")}
+          </p>
+        )}
+        {s.lastEventAt && (
+          <p className="text-xs text-muted-foreground">
+            Última {formatRelative(new Date(s.lastEventAt), now)}: {s.lastEvent}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Switch
+          className="mr-2"
+          aria-label={`Tarefa ${s.name} ativa`}
+          checked={!s.paused}
+          disabled={toggle.isPending}
+          onCheckedChange={(active) => toggle.mutate(!active)}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="pointer-coarse:h-11"
+          aria-label={`Executar ${s.name} agora`}
+          disabled={run.isPending}
+          onClick={() => run.mutate()}
+        >
+          <PlayIcon data-icon="inline-start" />
+          Executar agora
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="pointer-coarse:size-11"
+          aria-label={`Editar ${s.name}`}
+          title={`Editar ${s.name}`}
+          onClick={onEdit}
+        >
+          <PencilIcon />
+        </Button>
+        <ConfirmDeleteButton
+          className=""
+          label={`Remover ${s.name}`}
+          title="Remover a tarefa agendada?"
+          description="Ela deixa de ser executada e sai da lista de tarefas. A sandbox que ela usa continua aberta, com os arquivos."
+          confirmLabel="Remover"
+          disabled={remove.isPending}
+          onConfirm={() => remove.mutate()}
+        />
+      </div>
+    </li>
+  )
+}
+
+function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints() })
+  const [draft, setDraft] = useState<ScheduleInput>(() =>
+    schedule
+      ? toInput(schedule)
+      : {
+          name: "",
+          repoUrl: "",
+          blueprint: "",
+          permissionMode: "bypassPermissions",
+          instructions: "",
+          cron: "",
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          paused: false,
+        }
+  )
+  const [recurrence, setRecurrence] = useState(() => fromCron(schedule?.cron ?? "0 9 * * 1-5"))
+  const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
+  const blueprint = draft.blueprint || blueprints.data?.[0]?.id || ""
+  const repoError = validateRepoUrl(draft.repoUrl.trim())
+  const { frequency } = recurrence
+  const cron = toCron(recurrence)
+  const valid =
+    !!draft.name.trim() && !!draft.instructions.trim() && !!blueprint && !repoError && !!cron && !!recurrence.time
+  const save = useMutation({
+    mutationFn: () =>
+      api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl: draft.repoUrl.trim(), blueprint, cron }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: KEY })
+      toast.success(schedule ? "Tarefa alterada" : "Tarefa agendada")
+      onClose()
+    },
+    onError: (err) => toast.error("Não foi possível salvar a tarefa", { description: err.message }),
+  })
+  return (
+    <form
+      className="max-w-xl"
+      aria-label={schedule ? `Editar ${schedule.name}` : "Agendar tarefa"}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) save.mutate()
+      }}
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="schedule-name">Nome</FieldLabel>
+          <Input
+            id="schedule-name"
+            maxLength={80}
+            placeholder="Atualizar dependências"
+            value={draft.name}
+            onChange={(e) => set({ name: e.target.value })}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="schedule-instructions">O que o agente deve fazer</FieldLabel>
+          <Textarea
+            id="schedule-instructions"
+            className="max-h-80 min-h-24"
+            maxLength={3000}
+            placeholder="Ex.: atualize as dependências com correções de segurança, rode os testes e abra um MR."
+            value={draft.instructions}
+            onChange={(e) => set({ instructions: e.target.value })}
+          />
+          <FieldDescription>
+            As execuções continuam a mesma conversa, na mesma sandbox: o agente lembra o que já fez.
+          </FieldDescription>
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Choice
+            id="schedule-frequency"
+            label="Quando"
+            items={FREQUENCIES}
+            value={frequency}
+            onChange={(v) => setRecurrence((r) => ({ ...r, frequency: v as Frequency, cron: r.cron || cron }))}
+          />
+          {frequency === "weekly" && (
+            <Choice
+              id="schedule-day"
+              label="Dia"
+              items={WEEK_DAYS}
+              value={recurrence.day}
+              onChange={(day) => setRecurrence((r) => ({ ...r, day }))}
+            />
+          )}
+          {frequency === "custom" && (
+            <Field>
+              <FieldLabel htmlFor="schedule-cron">Expressão cron</FieldLabel>
+              <Input
+                id="schedule-cron"
+                className="font-mono"
+                placeholder="0 9 1 * *"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={recurrence.cron}
+                onChange={(e) => setRecurrence((r) => ({ ...r, cron: e.target.value }))}
+              />
+            </Field>
+          )}
+          {["daily", "weekdays", "weekly"].includes(frequency) && (
+            <Field>
+              <FieldLabel htmlFor="schedule-time">Horário</FieldLabel>
+              <Input
+                id="schedule-time"
+                type="time"
+                required
+                value={recurrence.time}
+                onChange={(e) => setRecurrence((r) => ({ ...r, time: e.target.value }))}
+              />
+            </Field>
+          )}
+          <FieldDescription className="sm:col-span-2">
+            {frequency === "custom" &&
+              "Minuto, hora, dia do mês, mês e dia da semana; no mínimo 15 minutos entre as execuções. "}
+            No fuso {draft.timeZone}. Se a execução anterior ainda estiver em andamento, esta é pulada.
+          </FieldDescription>
+        </div>
+        <Field data-invalid={repoError ? true : undefined}>
+          <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
+          <Input
+            id="schedule-repo"
+            className="font-mono"
+            placeholder="https://github.com/grupo/projeto"
+            value={draft.repoUrl}
+            onChange={(e) => set({ repoUrl: e.target.value })}
+            aria-invalid={repoError ? true : undefined}
+          />
+          {repoError && <FieldError>{repoError}</FieldError>}
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Choice
+            id="schedule-blueprint"
+            label="Blueprint"
+            items={(blueprints.data ?? []).map((b) => ({ value: b.id, label: b.name }))}
+            value={blueprint}
+            onChange={(v) => set({ blueprint: v })}
+          />
+          <Choice
+            id="schedule-mode"
+            label="Permissões do agente"
+            items={PERMISSION_MODES}
+            value={draft.permissionMode}
+            onChange={(permissionMode) => set({ permissionMode })}
+          />
+        </div>
+        {schedule && (
+          <FieldDescription>
+            Trocar o repositório ou o blueprint começa outra sandbox e outra conversa na próxima execução.
+          </FieldDescription>
+        )}
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!valid || save.isPending}>
+            {schedule ? "Salvar" : "Agendar"}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onClose}>
+            Cancelar
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
+  )
+}
+
+function Choice({
+  id,
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  items: readonly { value: string; label: string }[]
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select items={[...items]} value={value} onValueChange={(v) => v && onChange(v)}>
+        <SelectTrigger id={id} className="w-full pointer-coarse:h-11">
+          <SelectValue placeholder="Escolha" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {items.map((i) => (
+              <SelectItem key={i.value} value={i.value}>
+                {i.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}

@@ -33,6 +33,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("PUT /api/v1/triggers/{id}/listen", s.User(a.setTriggerListen))
 	mux.Handle("PUT /api/v1/triggers/{id}/instructions", s.User(a.setTriggerInstructions))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
+	a.scheduleRoutes(mux, s)
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
 	// Chamado pelo GitLab: autenticado pelo segredo do gatilho, não por sessão.
 	mux.HandleFunc("POST /api/hooks/gitlab/{id}", a.gitlabHook(s))

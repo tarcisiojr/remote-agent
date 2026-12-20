@@ -65,11 +65,21 @@ sequenceDiagram
 
 Em modo tarefa não há humano para fazer login, então a sessão usa uma credencial de API (API key, Bedrock ou Vertex) da empresa ou do usuário, entregue pelo Credential Injector. O token do agente no GitLab **não** tem permissão de merge.
 
+### Tarefas agendadas
+
+O relógio também aciona o agente: em **Configurações → Automação**, a pessoa escreve o que fazer e escolhe a periodicidade (ou uma expressão cron) e o fuso.
+
+- Todas as execuções de um agendamento usam a mesma sandbox, a mesma sessão e a mesma conversa. Sandbox suspensa é retomada; apagada, é recriada.
+- Cada MR sai de um branch com a data da execução. Se o anterior, sobre o mesmo assunto, ainda estiver aberto, o agente é orientado a continuar nele.
+- Se a tela do agente mudou no último minuto, a execução é pulada e o motivo aparece na lista.
+- O que venceu com a plataforma desligada roda uma vez só, quando ela volta.
+- Há no mínimo 15 minutos entre as execuções e no máximo 30 agendamentos por pessoa.
+
 ## C) Revisão
 
 O dev revisa o trabalho por dois caminhos, que se complementam:
 
-1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. O dono do gatilho escolhe o que chega ao agente: só comentários com uma marca (`/agent`, `@agente`...), todo comentário da tarefa (o padrão, menos os que começam com `@alguém`) ou toda issue e todo comentário, com o agente decidindo se responde. Em todos os casos, só conta quem pode acionar o gatilho. Cada issue tem uma tarefa, uma sandbox e uma sessão só. Se a sessão terminou, ela é reaberta com o mesmo nome e a mesma conversa; se a sandbox foi apagada, outra é criada e o agente recomeça com a issue e o comentário. Os textos publicados pela plataforma levam uma marca invisível (`<!-- remote-agents -->`), para o agente não responder a si mesmo, e cada tarefa aceita até 30 comentários por hora. Quando o MR é aceito, a tarefa fica concluída: a sandbox é suspensa após alguns minutos sem atividade e apagada depois de 7 dias sem uso. Se ele for fechado sem merge, o agente é avisado e responde na issue. Um comentário novo retoma a tarefa em qualquer dos casos.
+1. **No GitLab/GitHub:** MR com diff, pipeline e comentários. O dono do gatilho escolhe o que chega ao agente: só comentários com uma marca (`/agent`, `@agente`...), todo comentário da tarefa (o padrão, menos os que começam com `@alguém`) ou toda issue e todo comentário, com o agente decidindo se responde. Em todos os casos, só conta quem pode acionar o gatilho. Cada issue tem uma tarefa, uma sandbox e uma sessão só. Se a sessão terminou, ela é reaberta com o mesmo nome e a mesma conversa; se a sandbox foi apagada, outra é criada e o agente recomeça com a issue e o comentário. Os textos publicados pela plataforma levam uma marca invisível (`<!-- remote-agents -->`), para o agente não responder a si mesmo, e cada tarefa aceita um número limitado de comentários por hora (30 por padrão). Quando o MR é aceito, a tarefa fica concluída: a sandbox é suspensa após alguns minutos sem atividade e apagada depois de 7 dias sem uso; o administrador ajusta esses tempos. Se ele for fechado sem merge, o agente é avisado e responde na issue. Um comentário novo retoma a tarefa em qualquer dos casos.
 2. **Na plataforma:** timeline da sessão (o que o agente fez e por quê), diff ao vivo, preview da aplicação rodando na sandbox e terminal para intervir.
 
 ## D) Ciclo de vida da sessão

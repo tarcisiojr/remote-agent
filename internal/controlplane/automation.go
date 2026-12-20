@@ -290,7 +290,11 @@ func (a *Automation) DeleteTrigger(ctx context.Context, user User, id string) er
 	if err := a.store.DeleteTrigger(ctx, id); err != nil {
 		return err
 	}
-	a.svc.Audit(ctx, user, "trigger.delete", id, "")
+	action := "trigger.delete"
+	if t.IsSchedule() {
+		action = "schedule.delete"
+	}
+	a.svc.Audit(ctx, user, action, id, t.Name)
 	return nil
 }
 
@@ -561,7 +565,8 @@ func AnsiCQuote(s string) string {
 
 // ListTriggers devolve os gatilhos do usuário.
 func (a *Automation) ListTriggers(ctx context.Context, user User) ([]Trigger, error) {
-	return a.store.ListTriggers(ctx, user.ID)
+	all, err := a.store.ListTriggers(ctx, user.ID)
+	return slices.DeleteFunc(all, Trigger.IsSchedule), err
 }
 
 // ListTasks devolve as tarefas do usuário (todas, se admin).

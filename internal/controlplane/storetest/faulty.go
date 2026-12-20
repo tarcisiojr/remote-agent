@@ -62,6 +62,22 @@ func (f *Faulty) SetLimits(ctx context.Context, l *cp.Limits) error {
 	return run(f, "SetLimits", func() error { return f.Store.SetLimits(ctx, l) })
 }
 
+func (f *Faulty) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
+	return run(f, "UpdateSchedule", func() error { return f.Store.UpdateSchedule(ctx, t) })
+}
+
+func (f *Faulty) DueSchedules(ctx context.Context, now time.Time) ([]cp.Trigger, error) {
+	return query(f, "DueSchedules", func() ([]cp.Trigger, error) { return f.Store.DueSchedules(ctx, now) })
+}
+
+func (f *Faulty) AdvanceSchedule(ctx context.Context, id string, from, to time.Time) (bool, error) {
+	return query(f, "AdvanceSchedule", func() (bool, error) { return f.Store.AdvanceSchedule(ctx, id, from, to) })
+}
+
+func (f *Faulty) UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error {
+	return run(f, "UpdateTask", func() error { return f.Store.UpdateTask(ctx, id, sandboxID, session, state, detail) })
+}
+
 func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
 }

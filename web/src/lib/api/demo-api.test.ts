@@ -218,3 +218,25 @@ it("ajusta e restaura os tempos e limites", async () => {
   await api.resetLimits()
   expect((await api.getLimits()).limits).toEqual(defaults)
 })
+
+it("agenda, pausa, executa e remove uma tarefa", async () => {
+  const api = createDemoApi()
+  const req = {
+    name: "Dependências",
+    repoUrl: "",
+    blueprint: "linux-claude",
+    permissionMode: "bypassPermissions",
+    instructions: "atualize",
+    cron: "0 9 * * 1",
+    timeZone: "America/Sao_Paulo",
+    paused: false,
+  }
+  const { id, nextRunAt } = await api.saveSchedule(null, req)
+  expect(nextRunAt).not.toBeNull()
+  await api.runSchedule(id)
+  await api.saveSchedule(id, { ...req, paused: true })
+  expect(await api.listSchedules()).toMatchObject([{ id, nextRunAt: null, lastEvent: "execução iniciada" }])
+  await api.deleteSchedule(id)
+  expect(await api.listSchedules()).toEqual([])
+  await expect(api.runSchedule(id)).rejects.toThrow()
+})

@@ -328,11 +328,44 @@ func (s *Store) GetTrigger(_ context.Context, id string) (cp.Trigger, error) {
 }
 
 func (s *Store) ListTriggers(_ context.Context, ownerID string) ([]cp.Trigger, error) {
+	return s.listTriggers(func(t cp.Trigger) bool { return ownerID == "" || t.OwnerID == ownerID })
+}
+
+func (s *Store) DueSchedules(_ context.Context, now time.Time) ([]cp.Trigger, error) {
+	return s.listTriggers(func(t cp.Trigger) bool { return t.NextRunAt != nil && !t.NextRunAt.After(now) })
+}
+
+func (s *Store) AdvanceSchedule(_ context.Context, id string, from, to time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok || t.NextRunAt == nil || !t.NextRunAt.Equal(from) {
+		return false, nil
+	}
+	t.NextRunAt = &to
+	s.triggers[id] = t
+	return true, nil
+}
+
+func (s *Store) UpdateSchedule(_ context.Context, next cp.Trigger) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[next.ID]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions
+	t.Cron, t.TimeZone, t.NextRunAt = next.Cron, next.TimeZone, next.NextRunAt
+	s.triggers[t.ID] = t
+	return nil
+}
+
+func (s *Store) listTriggers(match func(cp.Trigger) bool) ([]cp.Trigger, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.Trigger{}
 	for _, t := range s.triggers {
-		if ownerID == "" || t.OwnerID == ownerID {
+		if match(t) {
 			out = append(out, t)
 		}
 	}

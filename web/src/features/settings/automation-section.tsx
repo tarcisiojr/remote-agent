@@ -23,27 +23,11 @@ import { CopyRow } from "./copy-row"
 import { DEFAULT_MENTION } from "./listen"
 import { ListenEditor, ListenField } from "./listen-field"
 import { LoadError } from "./load-error"
+import { PERMISSION_MODES } from "./permission-modes"
+import { SchedulesBlock } from "./schedules-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
-export const PERMISSION_MODES = [
-  {
-    value: "bypassPermissions",
-    label: "Autônomo (sem pedir aprovação)",
-    short: "Autônomo",
-  },
-  {
-    value: "acceptEdits",
-    label: "Aceita edições, pede para comandos",
-    short: "Aceita edições",
-  },
-  {
-    value: "auto",
-    label: "Automático (classificador decide)",
-    short: "Automático",
-  },
-] as const
-
-/** De onde vêm os eventos; o servidor do repositório sai da própria URL. */
+export /** De onde vêm os eventos; o servidor do repositório sai da própria URL. */
 const SOURCES = [
   { value: "repo", label: "GitLab ou GitHub" },
   { value: "grafana", label: "Grafana" },
@@ -79,7 +63,7 @@ export function AutomationSection({
         <>
           Uma issue com a label do gatilho, ou um alerta do Grafana, do Datadog e de outras ferramentas, abre uma
           sandbox, e o agente trabalha sozinho. Para falar com ele, comente na issue ou no MR que ele abrir: mesmo que a
-          sessão tenha terminado, o trabalho continua.
+          sessão tenha terminado, o trabalho continua. Para o que se repete, agende uma tarefa.
         </>
       }
     >
@@ -106,6 +90,7 @@ export function AutomationSection({
         </Alert>
       )}
       <Triggers />
+      <SchedulesBlock />
       <TaskList onOpenSession={onOpenSession} />
     </SettingsSection>
   )
@@ -636,7 +621,7 @@ function ToolSteps({ tool, url, secret }: { tool: ToolSource; url: string; secre
       )}
       {tool === "custom" && <CopyRow label="Teste (curl)" value={curlExample(url, secret)} />}
       <p className="text-muted-foreground">
-        Chamadas sem esse token são recusadas. Cada gatilho abre até 10 tarefas por hora.
+        Chamadas sem esse token são recusadas. O administrador limita quantas tarefas cada gatilho abre por hora.
       </p>
     </>
   )
@@ -822,7 +807,8 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
       {list.isError && <LoadError what="as tarefas" error={list.error} onRetry={() => void list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
-          Nenhuma tarefa ainda. Elas aparecem aqui quando um evento aciona um gatilho.
+          Nenhuma tarefa ainda. Elas aparecem aqui quando um evento aciona um gatilho ou uma tarefa agendada é
+          executada.
         </p>
       )}
       {!!list.data?.length && (
@@ -830,10 +816,10 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
           <TableHeader>
             <TableRow>
               <TableHead>Evento</TableHead>
-              <TableHead>Estado</TableHead>
+              <TableHead className="hidden sm:table-cell">Estado</TableHead>
               <TableHead className="hidden xl:table-cell">Branch</TableHead>
-              <TableHead>Atualizada</TableHead>
-              <TableHead className="w-32">
+              <TableHead className="hidden sm:table-cell">Atualizada</TableHead>
+              <TableHead className="sm:w-32">
                 <span className="sr-only">Ações</span>
               </TableHead>
             </TableRow>
@@ -843,13 +829,17 @@ function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string, sessio
               <TableRow key={t.id}>
                 <TableCell className="w-full max-w-0">
                   <TaskTitle task={t} />
+                  <p className="flex items-center gap-2 pt-1 text-xs text-muted-foreground sm:hidden">
+                    <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>
+                    {formatRelative(new Date(t.updatedAt), now)}
+                  </p>
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
                 </TableCell>
-                <TableCell>
+                <TableCell className="hidden sm:table-cell">
                   <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>
                 </TableCell>
                 <TableCell className="hidden font-mono text-xs xl:table-cell">{t.branch}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">
+                <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
                   {formatRelative(new Date(t.updatedAt), now)}
                 </TableCell>
                 <TableCell>

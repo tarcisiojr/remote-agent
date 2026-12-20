@@ -224,6 +224,28 @@ export interface CreateTriggerRequest {
   mention?: string
 }
 
+/** Tarefa que o agente executa de tempos em tempos. */
+export interface ScheduleInput {
+  name: string
+  /** Vazio quando a tarefa não usa um repositório. */
+  repoUrl: string
+  blueprint: string
+  permissionMode: string
+  instructions: string
+  /** Minuto, hora, dia, mês e dia da semana, no fuso `timeZone`. */
+  cron: string
+  timeZone: string
+  paused: boolean
+}
+
+export interface Schedule extends ScheduleInput {
+  id: string
+  /** Nulo quando está pausada. */
+  nextRunAt: string | null
+  lastEvent: string
+  lastEventAt: string | null
+}
+
 /** Nota de aprendizado dos agentes da pessoa. */
 export interface Memory {
   id: string
@@ -371,6 +393,12 @@ export interface PlatformApi {
   setTriggerListen(id: string, listen: TriggerListen, mention: string): Promise<Trigger>
   setTriggerInstructions(id: string, instructions: string): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
+  listSchedules(): Promise<Schedule[]>
+  /** Sem ID, cria a tarefa agendada. */
+  saveSchedule(id: string | null, req: ScheduleInput): Promise<Schedule>
+  /** Executa agora, sem mexer na próxima execução. */
+  runSchedule(id: string): Promise<void>
+  deleteSchedule(id: string): Promise<void>
   /** Notas sem o conteúdo, e se os agentes usam a memória. */
   listMemories(): Promise<{ enabled: boolean; items: Memory[] }>
   setMemoryEnabled(enabled: boolean): Promise<void>

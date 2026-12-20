@@ -198,6 +198,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	}
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
+	testSchedules(t, s, ana.ID)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
 	}
@@ -511,6 +512,44 @@ func testAudit(t *testing.T, s cp.Store) {
 	got, err := s.ListAudit(ctx, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
 		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+}
+
+func testSchedules(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second)
+	tr := cp.Trigger{ID: "trg-agenda", Provider: cp.ProviderSchedule, OwnerID: owner, Name: "Ronda", Blueprint: "linux-claude",
+		PermissionMode: "auto", Cron: "0 9 * * *", TimeZone: "UTC", NextRunAt: &at}
+	if err := s.CreateTrigger(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := s.DueSchedules(ctx, at.Add(-time.Second)); err != nil || len(due) != 0 {
+		t.Fatalf("antes da hora: %+v %v", due, err)
+	}
+	due, err := s.DueSchedules(ctx, at)
+	if err != nil || len(due) != 1 || due[0].Cron != tr.Cron || due[0].TimeZone != "UTC" || !due[0].NextRunAt.Equal(at) {
+		t.Fatalf("vencido: %+v %v", due, err)
+	}
+	next := at.Add(time.Hour)
+	for _, want := range []bool{true, false} { // só o primeiro processo executa
+		if won, err := s.AdvanceSchedule(ctx, tr.ID, at, next); err != nil || won != want {
+			t.Fatalf("AdvanceSchedule: %v %v", won, err)
+		}
+	}
+	tr.Name, tr.RepoURL, tr.Instructions, tr.Cron, tr.NextRunAt = "Outra", "https://gitlab.com/g/p", "faça", "0 8 * * *", nil
+	if err := s.UpdateSchedule(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTrigger(ctx, tr.ID)
+	if err != nil || got.Name != "Outra" || got.RepoURL != tr.RepoURL || got.Instructions != "faça" || got.Cron != "0 8 * * *" || got.NextRunAt != nil {
+		t.Fatalf("UpdateSchedule: %+v %v", got, err)
+	}
+	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "trg-nenhum"}); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("inexistente: %v", err)
+	}
+	if err := s.DeleteTrigger(ctx, tr.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 

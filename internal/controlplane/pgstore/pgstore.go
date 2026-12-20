@@ -281,18 +281,18 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]cp.AuditEntry, erro
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt)
 	return t, mapErr(err)
 }
 
@@ -301,7 +301,27 @@ func (s *Store) GetTrigger(ctx context.Context, id string) (cp.Trigger, error) {
 }
 
 func (s *Store) ListTriggers(ctx context.Context, ownerID string) ([]cp.Trigger, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+triggerCols+" FROM triggers WHERE $1 = '' OR owner_id::text = $1 ORDER BY id", ownerID)
+	return s.triggers(ctx, "$1 = '' OR owner_id::text = $1", ownerID)
+}
+
+func (s *Store) DueSchedules(ctx context.Context, now time.Time) ([]cp.Trigger, error) {
+	return s.triggers(ctx, "next_run_at <= $1", now)
+}
+
+func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE triggers SET next_run_at = $3 WHERE id = $1 AND next_run_at = $2", id, from, to)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *Store) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
+	return s.changeOne(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
+		cron = $7, time_zone = $8, next_run_at = $9 WHERE id = $1`,
+		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt)
+}
+
+// triggers lista os gatilhos; where é sempre um texto fixo.
+func (s *Store) triggers(ctx context.Context, where string, args ...any) ([]cp.Trigger, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+triggerCols+" FROM triggers WHERE "+where+" ORDER BY id", args...)
 	if err != nil {
 		return nil, err
 	}

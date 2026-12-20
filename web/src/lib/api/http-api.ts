@@ -7,6 +7,7 @@ import {
   type PlatformApi,
   type SandboxInfo,
   type Task,
+  type Schedule,
   type Trigger,
   type UploadResult,
 } from "./types"
@@ -143,6 +144,15 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     putSecret: (name, value) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "PUT", { value }, fetcher),
     deleteSecret: (name) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
+    async listSchedules() {
+      return (await request<{ items: Schedule[] }>("/v1/schedules", undefined, fetcher)).items
+    },
+    saveSchedule: (id, req) =>
+      id
+        ? mutate(`/v1/schedules/${encodeURIComponent(id)}`, "PUT", req, fetcher)
+        : mutate("/v1/schedules", "POST", req, fetcher),
+    runSchedule: (id) => mutate(`/v1/schedules/${encodeURIComponent(id)}/run`, "POST", undefined, fetcher),
+    deleteSchedule: (id) => mutate(`/v1/schedules/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     async listTriggers() {
       return (await request<{ items: Trigger[] }>("/v1/triggers", undefined, fetcher)).items
     },

@@ -116,7 +116,7 @@ func (s *Service) retire(ctx context.Context, sb Sandbox, limits Limits) error {
 	return nil
 }
 
-// Watch cuida das tarefas a cada interval até ctx terminar.
+// Watch executa as tarefas agendadas e limpa as concluídas a cada interval até ctx terminar.
 func (a *Automation) Watch(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -125,6 +125,9 @@ func (a *Automation) Watch(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if err := a.RunDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				a.log.Warn("execução das tarefas agendadas falhou", "erro", err)
+			}
 			if err := a.SweepDone(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("limpeza das tarefas concluídas falhou", "erro", err)
 			}

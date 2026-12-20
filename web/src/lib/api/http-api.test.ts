@@ -292,6 +292,11 @@ it("chama as rotas de acesso e de login", async () => {
   await api.getLoginOptions()
   await api.loginWithPassword("ana@x.com", "s")
   await api.changePassword("a", "b")
+  await api.listSchedules()
+  await api.saveSchedule(null, {} as never)
+  await api.saveSchedule("trg-1", {} as never)
+  await api.runSchedule("trg-1")
+  await api.deleteSchedule("trg-1")
   await api.getLimits()
   await api.setLimits({} as never)
   await api.resetLimits()
@@ -308,6 +313,11 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/auth/options",
     "POST /api/auth/password",
     "PUT /api/v1/me/password",
+    "GET /api/v1/schedules",
+    "POST /api/v1/schedules",
+    "PUT /api/v1/schedules/trg-1",
+    "POST /api/v1/schedules/trg-1/run",
+    "DELETE /api/v1/schedules/trg-1",
     "GET /api/v1/limits",
     "PUT /api/v1/limits",
     "DELETE /api/v1/limits",

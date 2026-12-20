@@ -11,6 +11,7 @@ import {
   type SandboxState,
   type SessionInfo,
   type Limits,
+  type Schedule,
   type Task,
   type Trigger,
 } from "./types"
@@ -201,6 +202,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
+let schedules: Schedule[] = []
 const DEFAULT_LIMITS: Limits = {
   idleSuspend: 4 * 3600,
   doneSuspend: 5 * 60,
@@ -554,6 +556,28 @@ let limits = { ...DEFAULT_LIMITS }
     },
     async deleteSecret(name) {
       secrets.delete(name)
+    },
+    async listSchedules() {
+      return structuredClone(schedules)
+    },
+    async saveSchedule(id, req) {
+      counter += 1
+      const old = schedules.find((s) => s.id === id)
+      const saved: Schedule = {
+        ...(old ?? { id: `trg-demo${counter}`, lastEvent: "", lastEventAt: null }),
+        ...req,
+        nextRunAt: req.paused ? null : new Date(now() + 3600_000).toISOString(),
+      }
+      schedules = old ? schedules.map((s) => (s.id === id ? saved : s)) : [...schedules, saved]
+      return { ...saved }
+    },
+    async runSchedule(id) {
+      const schedule = schedules.find((s) => s.id === id)
+      if (!schedule) throw new ApiError(404, "not_found", "Tarefa agendada não encontrada.")
+      Object.assign(schedule, { lastEvent: "execução iniciada", lastEventAt: new Date(now()).toISOString() })
+    },
+    async deleteSchedule(id) {
+      schedules = schedules.filter((s) => s.id !== id)
     },
     async listTriggers() {
       return triggers.map((t) => ({ ...t, secret: undefined }))

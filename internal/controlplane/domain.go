@@ -187,6 +187,11 @@ type Trigger struct {
 	// LastEvent diz o que aconteceu com o último evento recebido.
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
+	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
+	// tarefa está pausada.
+	Cron      string     `json:"-"`
+	TimeZone  string     `json:"-"`
+	NextRunAt *time.Time `json:"-"`
 }
 
 // O que aciona o agente num gatilho de repositório.
@@ -326,6 +331,13 @@ type Store interface {
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error
+	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada.
+	UpdateSchedule(ctx context.Context, t Trigger) error
+	// DueSchedules traz as tarefas agendadas vencidas.
+	DueSchedules(ctx context.Context, now time.Time) ([]Trigger, error)
+	// AdvanceSchedule muda a próxima execução se ela ainda for from; devolve
+	// false quando outro processo chegou antes ou a pessoa mudou a tarefa.
+	AdvanceSchedule(ctx context.Context, id string, from, to time.Time) (bool, error)
 
 	CreateTask(ctx context.Context, t Task) error
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
