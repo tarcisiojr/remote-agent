@@ -292,6 +292,9 @@ it("chama as rotas de acesso e de login", async () => {
   await api.getLoginOptions()
   await api.loginWithPassword("ana@x.com", "s")
   await api.changePassword("a", "b")
+  await api.getLimits()
+  await api.setLimits({} as never)
+  await api.resetLimits()
   await api.getAccess()
   await api.setLocalLogin(true)
   await api.saveLoginProvider(null, provider)
@@ -305,6 +308,9 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/auth/options",
     "POST /api/auth/password",
     "PUT /api/v1/me/password",
+    "GET /api/v1/limits",
+    "PUT /api/v1/limits",
+    "DELETE /api/v1/limits",
     "GET /api/v1/access",
     "PUT /api/v1/access/local",
     "POST /api/v1/access/providers",

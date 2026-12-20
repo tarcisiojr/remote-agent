@@ -38,7 +38,8 @@ func TestMergeConcluiATarefaELiberaASandbox(t *testing.T) {
 	if sb, _ := a.store.GetSandbox(ctx, task.SandboxID); sb.State != cp.StateRunning {
 		t.Fatalf("suspendeu cedo demais: %s", sb.State)
 	}
-	a.auto.DoneIdle = -time.Second
+	// Negativos só para o teste: põem tudo no passado.
+	_ = a.store.SetLimits(ctx, &cp.Limits{DoneSuspend: -1, DoneKeep: 3600, SandboxesPerUser: 5, NotesPerHour: 5})
 	sweep()
 	sweep() // suspensa há pouco: fica
 	if sb, _ := a.store.GetSandbox(ctx, task.SandboxID); sb.State != cp.StateSuspended {
@@ -53,7 +54,7 @@ func TestMergeConcluiATarefaELiberaASandbox(t *testing.T) {
 	}
 	a.auto.Wait()
 	a.sessions.inputErr = nil
-	a.auto.DoneKeep = -time.Second
+	_ = a.store.SetLimits(ctx, &cp.Limits{DoneSuspend: -1, DoneKeep: -1, SandboxesPerUser: 5, NotesPerHour: 5})
 	sweep()
 	if sb, _ := a.store.GetSandbox(ctx, task.SandboxID); sb.State != cp.StateRunning {
 		t.Fatalf("tarefa retomada: %s", sb.State)
@@ -113,7 +114,7 @@ func TestLimpezaContinuaAteOFim(t *testing.T) {
 	a := setupAuto(t, fakeAccounts{username: "ana"})
 	tr := startedTask(t, a)
 	_ = a.auto.HandleClose(context.Background(), tr, closed(true, "ana"))
-	a.auto.DoneIdle = -time.Second
+	_ = a.store.SetLimits(context.Background(), &cp.Limits{DoneSuspend: -1})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { a.auto.Watch(ctx, time.Millisecond); close(done) }()

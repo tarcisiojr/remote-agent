@@ -59,8 +59,9 @@ type Config struct {
 	EgressProxy    string // proxy de saída das sandboxes
 	Network        string
 	SandboxImage   string
-	OrgContext     string // instruções da empresa entregues a todo agente
-	MaxPerUser     int
+	OrgContext     string        // instruções da empresa entregues a todo agente
+	MaxPerUser     int           // padrão de Limits.SandboxesPerUser
+	IdleTimeout    time.Duration // padrão de Limits.IdleSuspend
 	WorkspaceMount string
 	HomeMount      string
 	LoginMount     string
@@ -230,8 +231,12 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if len(mine) >= s.cfg.MaxPerUser {
-		return Sandbox{}, fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, s.cfg.MaxPerUser)
+	limits, err := s.Limits(ctx)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	if len(mine) >= limits.SandboxesPerUser {
+		return Sandbox{}, fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limits.SandboxesPerUser)
 	}
 	id, err := newSandboxID()
 	if err != nil {

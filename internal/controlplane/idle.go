@@ -58,8 +58,9 @@ func idleSince(sb Sandbox, live LiveSandbox, cutoff time.Time) bool {
 	return true
 }
 
-// WatchIdle roda SuspendIdle a cada interval até ctx terminar.
-func (s *Service) WatchIdle(ctx context.Context, timeout, interval time.Duration) {
+// WatchIdle roda SuspendIdle a cada interval até ctx terminar, com o tempo que
+// o administrador escolheu; 0 desliga.
+func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -67,7 +68,11 @@ func (s *Service) WatchIdle(ctx context.Context, timeout, interval time.Duration
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := s.SuspendIdle(ctx, timeout); err != nil && ctx.Err() == nil {
+			limits, err := s.Limits(ctx)
+			if err == nil && limits.IdleSuspend != 0 {
+				_, err = s.SuspendIdle(ctx, time.Duration(limits.IdleSuspend)*time.Second)
+			}
+			if err != nil && ctx.Err() == nil {
 				s.log.Warn("verificação de ociosidade falhou", "erro", err)
 			}
 		}

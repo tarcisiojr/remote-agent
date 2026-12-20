@@ -54,6 +54,14 @@ func query[T any](f *Faulty, method string, op func() (T, error)) (T, error) {
 	return op()
 }
 
+func (f *Faulty) Limits(ctx context.Context) (*cp.Limits, error) {
+	return query(f, "Limits", func() (*cp.Limits, error) { return f.Store.Limits(ctx) })
+}
+
+func (f *Faulty) SetLimits(ctx context.Context, l *cp.Limits) error {
+	return run(f, "SetLimits", func() error { return f.Store.SetLimits(ctx, l) })
+}
+
 func (f *Faulty) DoneTasks(ctx context.Context) ([]cp.Task, error) {
 	return query(f, "DoneTasks", func() ([]cp.Task, error) { return f.Store.DoneTasks(ctx) })
 }

@@ -197,6 +197,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 		t.Fatalf("ListTasks: %+v", list)
 	}
 	testDoneTasks(t, s, ana.ID)
+	testLimits(t, s)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
 	}
@@ -510,6 +511,26 @@ func testAudit(t *testing.T, s cp.Store) {
 	got, err := s.ListAudit(ctx, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[0].At.IsZero() {
 		t.Fatalf("ListAudit deveria trazer as mais recentes primeiro: %+v %v", got, err)
+	}
+}
+
+func testLimits(t *testing.T, s cp.Store) {
+	t.Helper()
+	ctx := context.Background()
+	want := cp.Limits{IdleSuspend: 3600, DoneSuspend: 60, DoneKeep: 86400, SandboxesPerUser: 3, NotesPerHour: 4, EventsPerHour: 5}
+	for _, l := range []*cp.Limits{nil, {SandboxesPerUser: 1}, &want} { // a segunda gravação substitui a primeira
+		if err := s.SetLimits(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.Limits(ctx); err != nil || got == nil || *got != want {
+		t.Fatalf("Limits: %+v %v", got, err)
+	}
+	if err := s.SetLimits(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Limits(ctx); err != nil || got != nil {
+		t.Fatalf("sem ajustes: %+v %v", got, err)
 	}
 }
 

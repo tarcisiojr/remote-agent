@@ -18,10 +18,8 @@ import (
 
 const (
 	// eventWindow é por quanto tempo o mesmo evento não abre outra tarefa.
-	eventWindow = 24 * time.Hour
-	// maxEventsPerHour contém uma ferramenta que dispara alertas sem parar.
-	maxEventsPerHour = 10
-	maxTriggerName   = 80
+	eventWindow    = 24 * time.Hour
+	maxTriggerName = 80
 )
 
 // ErrTooManyEvents indica um gatilho que já abriu tarefas demais.
@@ -80,6 +78,10 @@ func (a *Automation) StartEventTask(ctx context.Context, t Trigger, ev toolhook.
 	// Ferramentas reenviam em paralelo: a conferência e a criação são uma coisa só.
 	a.events.Lock()
 	defer a.events.Unlock()
+	limits, err := a.svc.Limits(ctx)
+	if err != nil {
+		return Task{}, err
+	}
 	now := time.Now()
 	recent, err := a.store.TriggerTasksSince(ctx, t.ID, now.Add(-eventWindow))
 	if err != nil {
@@ -94,7 +96,7 @@ func (a *Automation) StartEventTask(ctx context.Context, t Trigger, ev toolhook.
 			lastHour++
 		}
 	}
-	if lastHour >= maxEventsPerHour {
+	if lastHour >= limits.EventsPerHour {
 		return Task{}, ErrTooManyEvents
 	}
 	owner, err := a.owner(ctx, t)

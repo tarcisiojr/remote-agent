@@ -209,3 +209,12 @@ it("administra pessoas e provedores de login", async () => {
   await api.deleteLoginProvider(google.id)
   expect((await api.getAccess()).providers).toEqual([])
 })
+
+it("ajusta e restaura os tempos e limites", async () => {
+  const api = createDemoApi()
+  const { limits, defaults } = await api.getLimits()
+  await api.setLimits({ ...limits, sandboxesPerUser: 9 })
+  expect((await api.getLimits()).limits.sandboxesPerUser).toBe(9)
+  await api.resetLimits()
+  expect((await api.getLimits()).limits).toEqual(defaults)
+})

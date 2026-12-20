@@ -10,6 +10,7 @@ import {
   type SandboxInfo,
   type SandboxState,
   type SessionInfo,
+  type Limits,
   type Task,
   type Trigger,
 } from "./types"
@@ -200,6 +201,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
+const DEFAULT_LIMITS: Limits = {
+  idleSuspend: 4 * 3600,
+  doneSuspend: 5 * 60,
+  doneKeep: 7 * 24 * 3600,
+  sandboxesPerUser: 5,
+  notesPerHour: 30,
+  eventsPerHour: 10,
+}
+let limits = { ...DEFAULT_LIMITS }
   let memoryEnabled = true
   let memories: Memory[] = [
     {
@@ -291,6 +301,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async loginWithPassword() {},
     async changePassword() {},
+    async getLimits() {
+      return { limits: { ...limits }, defaults: { ...DEFAULT_LIMITS } }
+    },
+    async setLimits(next) {
+      limits = { ...next }
+    },
+    async resetLimits() {
+      limits = { ...DEFAULT_LIMITS }
+    },
     async getAccess() {
       return structuredClone(access)
     },

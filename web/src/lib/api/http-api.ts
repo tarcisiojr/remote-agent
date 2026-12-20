@@ -72,6 +72,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     loginWithPassword: (email, password, newPassword) =>
       mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
     changePassword: (current, next) => mutate("/v1/me/password", "PUT", { current, new: next }, fetcher),
+    getLimits: () => request("/v1/limits", undefined, fetcher),
+    setLimits: (limits) => mutate("/v1/limits", "PUT", limits, fetcher),
+    resetLimits: () => mutate("/v1/limits", "DELETE", undefined, fetcher),
     getAccess: () => request("/v1/access", undefined, fetcher),
     setLocalLogin: (enabled) => mutate("/v1/access/local", "PUT", { enabled }, fetcher),
     saveLoginProvider: (id, req) =>

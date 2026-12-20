@@ -57,13 +57,7 @@ type Automation struct {
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
 	// SettleTime é quanto o agente leva para ler o teclado depois de abrir.
-	SettleTime time.Duration
-	// DoneIdle é quanto esperar sem atividade para suspender a sandbox de uma
-	// tarefa concluída: o agente pode estar terminando de escrever o resumo.
-	DoneIdle time.Duration
-	// DoneKeep é por quanto tempo essa sandbox, suspensa, espera alguém voltar a
-	// ela antes de ser apagada.
-	DoneKeep     time.Duration
+	SettleTime   time.Duration
 	wg           sync.WaitGroup
 	events       sync.Mutex             // evita duas tarefas do mesmo evento
 	issueActions map[string]int         // o que o agente já fez na issue desde a última instrução
@@ -76,7 +70,6 @@ func NewAutomation(svc *Service, store Store, sessions SessionCommands, accounts
 	return &Automation{
 		svc: svc, store: store, sessions: sessions, accounts: accounts, clients: clients, log: log,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
-		DoneIdle: 5 * time.Minute, DoneKeep: 7 * 24 * time.Hour,
 	}
 }
 

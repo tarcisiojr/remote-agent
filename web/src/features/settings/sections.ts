@@ -1,4 +1,4 @@
-export type SettingsSectionId = "password" | "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "memory" | "access" | "theme" | "audit"
+export type SettingsSectionId = "password" | "gitlab" | "github" | "secrets" | "blueprints" | "automation" | "memory" | "access" | "limits" | "theme" | "audit"
 
 export interface SettingsGroup {
   label: string
@@ -26,6 +26,7 @@ const COMPANY: SettingsGroup = {
   label: "Empresa",
   items: [
     { id: "access", label: "Acesso" },
+    { id: "limits", label: "Tempos e limites" },
     { id: "theme", label: "Tema" },
     { id: "audit", label: "Auditoria" },
   ],

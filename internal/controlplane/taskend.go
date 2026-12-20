@@ -42,8 +42,8 @@ func (a *Automation) HandleClose(ctx context.Context, t Trigger, in CloseInput) 
 	if _, err := a.authorize(ctx, t, in.Author); err != nil {
 		return err
 	}
-	if !a.countNote(task.ID) {
-		return fmt.Errorf("%w: limite de %d avisos por hora nesta tarefa", ErrNoteIgnored, maxNotesPerHour)
+	if err := a.countNote(ctx, task.ID); err != nil {
+		return err
 	}
 	a.svc.Audit(ctx, owner, "task.rejected", task.ID, fmt.Sprintf("%s, MR %d fechado sem merge por %s", in.Project, in.MRIID, in.Author))
 	a.wg.Add(1)
@@ -70,9 +70,13 @@ func rejectedPrompt(in CloseInput, task Task) string {
 }
 
 // SweepDone suspende as sandboxes das tarefas concluídas e apaga as que ninguém
-// retomou em DoneKeep. Comentar na issue retoma a tarefa, e ela deixa de ser
+// retomou a tempo. Comentar na issue retoma a tarefa, e ela deixa de ser
 // concluída.
 func (a *Automation) SweepDone(ctx context.Context) error {
+	limits, err := a.svc.Limits(ctx)
+	if err != nil {
+		return err
+	}
 	tasks, err := a.store.DoneTasks(ctx)
 	if err != nil {
 		return err
@@ -81,7 +85,7 @@ func (a *Automation) SweepDone(ctx context.Context) error {
 	for _, task := range tasks {
 		sb, err := a.store.GetSandbox(ctx, task.SandboxID)
 		if err == nil {
-			err = a.svc.retire(ctx, sb, a.DoneIdle, a.DoneKeep)
+			err = a.svc.retire(ctx, sb, limits)
 		}
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			errs = append(errs, fmt.Errorf("%s: %w", task.SandboxID, err))
@@ -91,8 +95,9 @@ func (a *Automation) SweepDone(ctx context.Context) error {
 }
 
 // retire dá o próximo passo para liberar uma sandbox que já cumpriu o papel.
-func (s *Service) retire(ctx context.Context, sb Sandbox, idle, keep time.Duration) error {
-	if sb.State == StateSuspended && s.now().Sub(sb.UpdatedAt) > keep {
+func (s *Service) retire(ctx context.Context, sb Sandbox, limits Limits) error {
+	keep := time.Duration(limits.DoneKeep) * time.Second
+	if sb.State == StateSuspended && keep != 0 && s.now().Sub(sb.UpdatedAt) > keep {
 		return s.Delete(ctx, platformUser, sb.ID)
 	}
 	if sb.State != StateRunning || s.live == nil {
@@ -103,7 +108,7 @@ func (s *Service) retire(ctx context.Context, sb Sandbox, idle, keep time.Durati
 		return err
 	}
 	for _, l := range live {
-		if l.ID == sb.ID && idleSince(sb, l, s.now().Add(-idle)) {
+		if l.ID == sb.ID && idleSince(sb, l, s.now().Add(-time.Duration(limits.DoneSuspend)*time.Second)) {
 			_, err := s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_done")
 			return err
 		}

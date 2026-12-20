@@ -52,6 +52,7 @@ const ACTIONS: Record<string, string> = {
   "task.done": "concluiu a tarefa",
   "task.rejected": "teve o MR recusado na tarefa",
   "sandbox.suspend_done": "suspendeu, com a tarefa concluída, a sandbox",
+  "limits.update": "mudou os tempos e limites",
   "theme.install": "instalou o tema",
   "theme.activate": "ativou o tema",
   "theme.delete": "removeu o tema",

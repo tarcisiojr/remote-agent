@@ -313,6 +313,10 @@ type Store interface {
 	// DeleteTheme devolve ErrConflict se o tema estiver ativo.
 	DeleteTheme(ctx context.Context, id string) error
 
+	// Limits devolve nil quando valem os padrões, e SetLimits com nil volta a eles.
+	Limits(ctx context.Context) (*Limits, error)
+	SetLimits(ctx context.Context, l *Limits) error
+
 	CreateTrigger(ctx context.Context, t Trigger) error
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)

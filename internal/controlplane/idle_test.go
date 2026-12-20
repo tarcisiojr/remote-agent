@@ -73,7 +73,9 @@ func TestWatchIdle(t *testing.T) {
 	live.list = []cp.LiveSandbox{{ID: sb.ID}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { e.svc.WatchIdle(ctx, time.Nanosecond, time.Millisecond); close(done) }()
+	// Negativo só para o teste: põe tudo no passado.
+	_ = e.store.SetLimits(ctx, &cp.Limits{IdleSuspend: -1})
+	go func() { e.svc.WatchIdle(ctx, time.Millisecond); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if got, _ := e.store.GetSandbox(ctx, sb.ID); got.State == cp.StateSuspended {

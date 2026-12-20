@@ -18,8 +18,6 @@ const (
 	// do dono: sem a marca, o agente responderia a si mesmo.
 	agentMark = "<!-- remote-agents -->"
 	maxNote   = 2500
-	// maxNotesPerHour contém conversas em laço, como as de outra automação com a conta do dono.
-	maxNotesPerHour = 30
 )
 
 // Motivos para um comentário não ir ao agente.
@@ -162,8 +160,8 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 			return err
 		}
 	}
-	if !a.countNote(task.ID) {
-		return fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, maxNotesPerHour)
+	if err := a.countNote(ctx, task.ID); err != nil {
+		return err
 	}
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	a.wg.Add(1)
@@ -178,7 +176,12 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 }
 
 // countNote registra uma instrução e devolve ao agente as ações na issue.
-func (a *Automation) countNote(taskID string) bool {
+// Acima do limite por hora, devolve ErrNoteIgnored.
+func (a *Automation) countNote(ctx context.Context, taskID string) error {
+	limits, err := a.svc.Limits(ctx)
+	if err != nil {
+		return err
+	}
 	a.events.Lock()
 	defer a.events.Unlock()
 	if a.notes == nil {
@@ -191,12 +194,12 @@ func (a *Automation) countNote(taskID string) bool {
 			recent = append(recent, at)
 		}
 	}
-	if len(recent) >= maxNotesPerHour {
-		return false
+	if len(recent) >= limits.NotesPerHour {
+		return fmt.Errorf("%w: limite de %d comentários por hora nesta tarefa", ErrNoteIgnored, limits.NotesPerHour)
 	}
 	a.notes[taskID] = append(recent, now)
 	delete(a.issueActions, taskID)
-	return true
+	return nil
 }
 
 // lockTask evita que dois comentários abram duas sandboxes para a mesma tarefa.

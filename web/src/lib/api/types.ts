@@ -263,6 +263,18 @@ export interface Task {
   updatedAt: string
 }
 
+/** Tempos (em segundos) e limites ajustados pelo administrador. */
+export interface Limits {
+  /** 0 desliga a suspensão por inatividade. */
+  idleSuspend: number
+  doneSuspend: number
+  /** 0 nunca apaga. */
+  doneKeep: number
+  sandboxesPerUser: number
+  notesPerHour: number
+  eventsPerHour: number
+}
+
 /** Tema instalado pela empresa. */
 export interface OrgTheme {
   id: string
@@ -306,6 +318,10 @@ export interface PlatformApi {
   loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
   /** Troca a própria senha e encerra as outras sessões abertas. */
   changePassword(current: string, next: string): Promise<void>
+  getLimits(): Promise<{ limits: Limits; defaults: Limits }>
+  setLimits(limits: Limits): Promise<void>
+  /** Volta aos padrões da instalação. */
+  resetLimits(): Promise<void>
   getAccess(): Promise<Access>
   setLocalLogin(enabled: boolean): Promise<void>
   /** Sem ID, cria o provedor. */

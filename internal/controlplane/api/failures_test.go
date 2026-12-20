@@ -125,6 +125,9 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"CreateMemory", "POST", "/api/v1/memories", `{"title":"t","summary":"s","content":"c"}`},
 		{"SetMemoryEnabled", "PUT", "/api/v1/memories/enabled", `{"enabled":true}`},
 		{"DeleteMemory", "DELETE", "/api/v1/memories/mem-1", ""},
+		{"Limits", "GET", "/api/v1/limits", ""},
+		{"Limits", "POST", "/api/v1/sandboxes", `{"blueprint":"linux-claude"}`},
+		{"SetLimits", "DELETE", "/api/v1/limits", ""},
 		{"DeleteTrigger", "DELETE", "/api/v1/triggers/" + trigger.ID, ""},
 	} {
 		h.db.Fail(rc.fail)

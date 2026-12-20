@@ -14,6 +14,7 @@ import { AccessSection } from "./access-section"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
+import { LimitsSection } from "./limits-section"
 import { MemorySection } from "./memory-section"
 import { PasswordSection } from "./password-section"
 import { ScmSection } from "./scm-section"
@@ -46,6 +47,7 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
         {current === "memory" && <MemorySection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}
+        {current === "limits" && <LimitsSection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
       </div>

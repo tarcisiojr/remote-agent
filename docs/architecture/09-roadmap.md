@@ -7,7 +7,7 @@ Em 2026-12-20, a plataforma completa roda no ambiente local com Docker Compose. 
 | Área | Situação | O que falta para produção |
 |---|---|---|
 | Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender | Validar com o piloto |
-| Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
+| Suspensão por ociosidade | ✅ Tempo ajustável pelo administrador, com os demais limites (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM na nuvem | Repetir num cluster da empresa, com mais de um nó; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox ou propostos pelo agente | Build no CI com scan e assinatura |

@@ -35,6 +35,7 @@ type Store struct {
 	passwords  map[string]string // hash da senha, por conta própria
 	logins     []cp.LoginProvider
 	localLogin bool
+	limits     *cp.Limits
 	nextUser   int
 }
 

@@ -102,15 +102,13 @@ func run(log *slog.Logger) error {
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
+		IdleTimeout:   idleTimeout,
 	}, store, prov, relay, userSecrets, catalog.Blueprints, log)
 	if err := svc.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
-	if idleTimeout > 0 {
-		log.Info("suspensão por ociosidade ligada", "apos", idleTimeout)
-		go svc.WatchIdle(ctx, idleTimeout, time.Minute)
-	}
+	go svc.WatchIdle(ctx, time.Minute)
 
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
 	authn, err := authenticator(ctx, log, publicURL)
