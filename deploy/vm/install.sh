@@ -45,6 +45,9 @@ keep_images | sort -u > "$DIR/keep"
 while read -r image; do
   k3s ctr -n k8s.io images label "$image" io.cri-containerd.pinned=pinned >/dev/null || echo "aviso: falta a imagem $image" >&2
 done < "$DIR/keep"
+# As versões antigas que nenhuma sandbox usa sairiam só com o disco quase cheio.
+k3s ctr -n k8s.io images ls -q | grep '^docker.io/remote-agents/' | grep -vxFf "$DIR/keep" \
+  | xargs -r k3s ctr -n k8s.io images rm >/dev/null || echo "aviso: imagens antigas não removidas" >&2
 
 # --- segredos, gerados uma vez só e guardados no cluster
 for ns in ra-control ra-data; do kubectl create namespace "$ns" --dry-run=client -o yaml | apply; done
