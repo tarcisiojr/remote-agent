@@ -15,6 +15,7 @@ func setupBootstrap(t *testing.T, script string) Bootstrap {
 	return Bootstrap{
 		Workdir: t.TempDir(), Context: "Instruções.", ContextPath: filepath.Join(dir, "CLAUDE.md"),
 		Setup: script, SetupLog: filepath.Join(dir, "ra", "setup.log"),
+		Git: isolatedGit(t), // sem isto, o Prepare grava no ~/.gitconfig de quem roda os testes
 	}
 }
 
