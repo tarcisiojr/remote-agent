@@ -63,7 +63,7 @@ export function MergeRequestPopover({
           </Button>
         }
       />
-      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)]">
+      <PopoverContent aria-label="Abrir MR" align="end" className="w-96 max-w-[calc(100vw-1rem)]">
         <form
           onSubmit={(e) => {
             e.preventDefault()

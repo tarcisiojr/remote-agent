@@ -27,9 +27,8 @@ export function AutomationSection({
       title="Automação"
       description={
         <>
-          Uma issue com a label do gatilho, ou um alerta do Grafana, do Datadog e de outras ferramentas, abre uma
-          sandbox, e o agente trabalha sozinho. Para falar com ele, comente na issue ou no MR que ele abrir: mesmo que a
-          sessão tenha terminado, o trabalho continua. Para o que se repete, agende uma tarefa.
+          Uma issue com a label do gatilho, ou o alerta de uma ferramenta, abre uma sandbox e o agente trabalha sozinho.
+          Para falar com ele, comente na issue ou no MR.
         </>
       }
     >

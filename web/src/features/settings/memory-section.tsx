@@ -4,7 +4,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -48,18 +48,16 @@ function EnableMemory({ enabled }: { enabled: boolean }) {
     onError: toastError("Não foi possível mudar a memória"),
   })
   return (
-    <Field orientation="horizontal" className="max-w-xl">
+    <Field orientation="horizontal" className="max-w-[65ch]">
+      <FieldContent>
+        <FieldLabel htmlFor="memory-enabled">Agentes usam a memória</FieldLabel>
+        <FieldDescription>Vale para as sessões abertas depois de mudar. Desligar não apaga as notas.</FieldDescription>
+      </FieldContent>
       <Switch
         id="memory-enabled"
         checked={save.isPending ? save.variables : enabled}
         onCheckedChange={(on) => save.mutate(on)}
       />
-      <div className="flex flex-col gap-1">
-        <FieldLabel htmlFor="memory-enabled">Agentes usam a memória</FieldLabel>
-        <FieldDescription>
-          Vale para as sessões abertas depois de mudar. Desligar não apaga as notas.
-        </FieldDescription>
-      </div>
     </Field>
   )
 }

@@ -60,7 +60,7 @@ export function NewSessionPopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={trigger} />
-      <PopoverContent align="start" className="w-72">
+      <PopoverContent aria-label="Nova sessão" align="start" className="w-72">
         <form onSubmit={submit}>
           <FieldGroup>
             <Field data-invalid={validation ? true : undefined}>

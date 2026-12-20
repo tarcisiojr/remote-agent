@@ -144,7 +144,7 @@ function SandboxGroup({
       <SidebarGroup className="py-1">
         <SidebarGroupLabel
           render={<CollapsibleTrigger />}
-          className="gap-1.5 pr-14 text-xs text-sidebar-foreground"
+          className="gap-1.5 pr-14 text-xs text-sidebar-foreground pointer-coarse:h-11 pointer-coarse:pr-24"
           title={`${sandbox.label} (${sandbox.id})`}
         >
           <ChevronRightIcon className="transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
@@ -164,7 +164,7 @@ function SandboxGroup({
             <SidebarGroupAction
               aria-label={`Ações de ${sandbox.label}`}
               title="Ações da sandbox"
-              className="top-2.5 right-9 pointer-coarse:after:-inset-3"
+              className="top-2.5 right-9 pointer-coarse:top-4 pointer-coarse:right-14 pointer-coarse:after:-inset-3 pointer-coarse:after:block!"
             >
               <MoreHorizontalIcon />
             </SidebarGroupAction>
@@ -178,7 +178,7 @@ function SandboxGroup({
               <SidebarGroupAction
                 aria-label={`Nova sessão em ${sandbox.label}`}
                 title="Nova sessão"
-                className="top-2.5 pointer-coarse:after:-inset-3"
+                className="top-2.5 pointer-coarse:top-4 pointer-coarse:after:-inset-3 pointer-coarse:after:block!"
               >
                 <PlusIcon />
               </SidebarGroupAction>

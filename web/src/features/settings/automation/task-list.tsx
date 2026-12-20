@@ -38,7 +38,7 @@ function TaskTitle({ task }: { task: Task }) {
       href={task.issueUrl}
       target="_blank"
       rel="noreferrer"
-      className="flex items-center gap-1 truncate hover:underline"
+      className="flex items-center gap-1 truncate hover:underline pointer-coarse:min-h-11"
     >
       {text}
       <ExternalLinkIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />

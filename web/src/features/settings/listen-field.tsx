@@ -109,7 +109,7 @@ export function ListenEditor({ trigger, title }: { trigger: Trigger; title: stri
           </Button>
         }
       />
-      <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
+      <PopoverContent aria-label="Quem pode acionar" align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {

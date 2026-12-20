@@ -87,7 +87,7 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
           </Button>
         }
       />
-      <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
+      <PopoverContent aria-label="Instruções do gatilho" align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -178,7 +178,7 @@ export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; pr
           </Button>
         }
       />
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent aria-label="Quem pode acionar" align="start" className="w-80">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {

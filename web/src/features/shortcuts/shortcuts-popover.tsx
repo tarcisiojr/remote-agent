@@ -2,7 +2,14 @@ import { KeyboardIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
-import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { SHORTCUT_HINTS, type ShortcutAction } from "@/lib/shortcuts"
 
 const LABELS: Record<ShortcutAction, string> = {
@@ -20,7 +27,11 @@ export function ShortcutsPopover() {
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="sm" className="text-muted-foreground pointer-coarse:h-11">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+          >
             <KeyboardIcon data-icon="inline-start" />
             <span className="hidden lg:inline">Atalhos</span>
             <span className="sr-only lg:hidden">Atalhos de teclado</span>

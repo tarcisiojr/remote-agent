@@ -129,7 +129,11 @@ export function WebhookPopover({ trigger }: { trigger: Trigger }) {
           </Button>
         }
       />
-      <PopoverContent align="end" className="flex w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-3">
+      <PopoverContent
+        aria-label="Configurar o webhook"
+        align="end"
+        className="flex w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-3"
+      >
         {webhook.isPending && <Skeleton className="h-32 w-full" />}
         {webhook.isError && <LoadError what="o webhook" error={webhook.error} onRetry={() => void webhook.refetch()} />}
         {webhook.data && <WebhookSteps trigger={webhook.data} />}

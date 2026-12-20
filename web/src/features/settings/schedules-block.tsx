@@ -37,7 +37,7 @@ export function SchedulesBlock() {
       title="Tarefas agendadas"
       action={
         !editing && (
-          <Button size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
             <PlusIcon data-icon="inline-start" />
             Agendar tarefa
           </Button>

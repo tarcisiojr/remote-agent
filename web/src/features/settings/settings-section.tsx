@@ -29,11 +29,19 @@ export function SettingsSection({ id, title, description, children }: SettingsSe
 }
 
 /** Parte de um assunto, com título próprio e, se houver, a ação dela. */
-export function SettingsGroupBlock({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function SettingsGroupBlock({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex min-h-8 items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">{title}</h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         {action}
       </div>
       {children}

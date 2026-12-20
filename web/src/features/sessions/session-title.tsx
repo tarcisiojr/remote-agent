@@ -81,6 +81,7 @@ export function SessionTitle({
           />
         </h1>
         <PopoverContent
+          aria-label="Vínculos e atividade da sessão"
           align="start"
           className="flex max-h-[70dvh] w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-y-auto overscroll-contain"
         >

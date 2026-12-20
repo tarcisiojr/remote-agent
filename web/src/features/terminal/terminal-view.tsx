@@ -11,6 +11,7 @@ import { authLink, findLinks, recentUrls, type TerminalLink } from "@/lib/termin
 import { CLOSE_NORMAL, CLOSE_TRY_AGAIN_LATER, decodeClipboard, reconnectDelay } from "@/lib/terminal-protocol"
 import type { TerminalTransport, TransportFactory } from "@/lib/terminal-transport"
 import { AuthStrip } from "./auth-strip"
+import { TERMINAL_FONT, terminalOptions } from "./terminal-options"
 import { readTerminalTheme } from "./terminal-theme"
 import { attachTouchScroll } from "./touch-scroll"
 
@@ -31,8 +32,6 @@ export interface TerminalHandle {
 
 type ConnectionState =
   { kind: "connecting" } | { kind: "open" } | { kind: "reconnecting"; seconds: number } | { kind: "ended" }
-
-const FONT = '"Geist Mono Variable", ui-monospace, monospace'
 
 const SUBMIT_DELAY_MS = 150
 
@@ -129,19 +128,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     let attempt = 0
     let retryTimer: number | undefined
     let countdown: number | undefined
-    const term = new Terminal({
-      fontFamily: FONT,
-      fontSize: 13,
-      lineHeight: 1.15,
-      cursorBlink: true,
-      scrollback: 5000,
-      macOptionIsMeta: true,
-      // Garante leitura se o tema da empresa clarear o fundo do terminal.
-      minimumContrastRatio: 4.5,
-      // No toque rola-se com o dedo: a faixa da barra de rolagem vira colunas.
-      overviewRuler: isTouch() ? { width: 1 } : undefined,
-      theme: readTerminalTheme(),
-    })
+    const term = new Terminal(terminalOptions(isTouch(), readTerminalTheme()))
     // "Copiar" dentro do agente chega como OSC 52. Ler a área de transferência
     // pelo mesmo caminho ("?") não é atendido.
     term.parser.registerOscHandler(52, (payload) => {
@@ -218,7 +205,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     })
 
     // A fonte precisa estar carregada antes de medir as células do terminal.
-    void document.fonts.load(`13px ${FONT}`).finally(() => {
+    void document.fonts.load(`13px ${TERMINAL_FONT}`).finally(() => {
       if (disposed) {
         return
       }

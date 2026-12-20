@@ -69,7 +69,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
           </Button>
         }
       />
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent aria-label="Nova sandbox" align="start" className="w-80">
         <form
           onSubmit={(e) => {
             e.preventDefault()
