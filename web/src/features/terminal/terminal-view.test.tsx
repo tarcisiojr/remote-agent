@@ -1,0 +1,267 @@
+import { createRef } from "react"
+import { act, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import { makeSession } from "@/test/session"
+import type { TransportFactory, TransportHandlers } from "@/lib/terminal-transport"
+import { FocusView, type FocusHandle } from "./focus-view"
+import { TerminalView, type TerminalHandle } from "./terminal-view"
+
+const { toast, terms, touch, scrollTargets, upload } = vi.hoisted(() => ({
+  upload: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
+  terms: [] as FakeTerminal[],
+  touch: { value: false },
+  scrollTargets: [] as { rowHeight(): number; scroll(lines: number, at: { x: number; y: number }): void }[],
+}))
+vi.mock("sonner", () => ({ toast }))
+vi.mock("./use-attachments", () => ({ useAttachments: () => upload }))
+vi.mock("@/hooks/use-touch", () => ({ useIsTouch: () => touch.value }))
+vi.mock("./touch-scroll", () => ({
+  attachTouchScroll: (_el: HTMLElement, target: (typeof scrollTargets)[number]) => {
+    scrollTargets.push(target)
+    return () => {}
+  },
+}))
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit = vi.fn()
+  },
+}))
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    constructor() {
+      return new FakeTerminal()
+    }
+  },
+}))
+
+/** Terminal falso: o xterm de verdade precisa de canvas, que o jsdom não tem. */
+class FakeTerminal {
+  cols = 80
+  rows = 2
+  lines = ["", ""]
+  options: Record<string, unknown> = {}
+  modes = { mouseTrackingMode: "none" }
+  element = document.createElement("div")
+  buffer = {
+    active: {
+      viewportY: 0,
+      type: "normal",
+      getLine: (i: number) => ({ translateToString: () => this.lines[i] ?? "" }),
+    },
+  }
+  osc?: (payload: string) => boolean
+  linkProvider?: {
+    provideLinks(line: number, cb: (links: { text: string; activate(e: unknown, url: string): void }[]) => void): void
+  }
+  writeParsed?: () => void
+  data?: (d: string) => void
+  resize?: (s: { cols: number; rows: number }) => void
+  parser = { registerOscHandler: (_code: number, fn: (payload: string) => boolean) => (this.osc = fn) }
+  registerLinkProvider = (p: FakeTerminal["linkProvider"]) => (this.linkProvider = p)
+  onWriteParsed = (fn: () => void) => (this.writeParsed = fn)
+  onData = (fn: (d: string) => void) => (this.data = fn)
+  onResize = (fn: (s: { cols: number; rows: number }) => void) => (this.resize = fn)
+  loadAddon = vi.fn()
+  open = vi.fn()
+  write = vi.fn()
+  paste = vi.fn()
+  focus = vi.fn()
+  dispose = vi.fn()
+  scrollLines = vi.fn()
+  constructor() {
+    terms.push(this)
+  }
+}
+
+interface Fake {
+  handlers: TransportHandlers
+  send: ReturnType<typeof vi.fn>
+  resize: ReturnType<typeof vi.fn>
+  close: ReturnType<typeof vi.fn>
+}
+
+function fakeFactory() {
+  const opened: Fake[] = []
+  const factory: TransportFactory = (_target, handlers) => {
+    const t = { handlers, send: vi.fn(), resize: vi.fn(), close: vi.fn() }
+    opened.push(t)
+    return t
+  }
+  return { factory, opened }
+}
+
+beforeEach(() => {
+  terms.length = 0
+  scrollTargets.length = 0
+  touch.value = false
+  vi.clearAllMocks()
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load: () => Promise.resolve([]) } })
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function mount() {
+  const { factory, opened } = fakeFactory()
+  const ref = createRef<TerminalHandle>()
+  const view = render(<TerminalView ref={ref} sandboxId="sbx-1" session="fix" transportFactory={factory} />)
+  await waitFor(() => expect(opened).toHaveLength(1))
+  return { view, ref, opened, term: terms[0] }
+}
+
+it("liga o terminal à sessão e repassa teclas, colagens e tamanho", async () => {
+  const { ref, opened, term } = await mount()
+  expect(screen.getByText("Conectando ao terminal…")).toBeTruthy()
+  act(() => opened[0].handlers.onOpen())
+  expect(screen.queryByRole("status")).toBeNull()
+  expect(term.focus).toHaveBeenCalled()
+
+  opened[0].handlers.onOutput("olá")
+  expect(term.write).toHaveBeenCalledWith("olá")
+  term.data!("ls\r")
+  term.resize!({ cols: 100, rows: 30 })
+  expect(opened[0].send).toHaveBeenCalledWith("ls\r")
+  expect(opened[0].resize).toHaveBeenCalledWith(100, 30)
+
+  ref.current!.type("abc")
+  ref.current!.key("\x03")
+  ref.current!.paste("colado")
+  ref.current!.focus()
+  expect(opened[0].send).toHaveBeenCalledWith("abc")
+  expect(opened[0].send).toHaveBeenCalledWith("\x03")
+  expect(term.paste).toHaveBeenCalledWith("colado")
+  vi.useFakeTimers()
+  ref.current!.submit("rode")
+  vi.advanceTimersByTime(200)
+  expect(opened[0].send).toHaveBeenLastCalledWith("\r")
+})
+
+it("mostra o pedido de login, os links e copia do agente", async () => {
+  userEvent.setup()
+  const { ref, term } = await mount()
+  term.lines = ["abra https://claude.ai/oauth/authorize?c=1", "e também https://exemplo.com/docs"]
+  expect(ref.current!.links()).toEqual(["https://exemplo.com/docs", "https://claude.ai/oauth/authorize?c=1"])
+  act(() => term.writeParsed!())
+  expect(await screen.findByText("claude.ai")).toBeTruthy()
+
+  const open = vi.spyOn(window, "open").mockReturnValue(null)
+  term.linkProvider!.provideLinks(1, (links) => {
+    expect(links[0].text).toBe("https://claude.ai/oauth/authorize?c=1")
+    links[0].activate(null, links[0].text)
+  })
+  expect(open).toHaveBeenCalledWith("https://claude.ai/oauth/authorize?c=1", "_blank", "noopener,noreferrer")
+
+  expect(term.osc!(`c;${btoa("copiado")}`)).toBe(true)
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Copiado do terminal"))
+  expect(await navigator.clipboard.readText()).toBe("copiado")
+  term.osc!("c;?")
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("negado"))
+  term.osc!(`c;${btoa("x")}`)
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+})
+
+it("rola o histórico, ou manda a roda ao agente que pediu o mouse", async () => {
+  const { term } = await mount()
+  const target = scrollTargets[0]
+  expect(target.rowHeight()).toBe(0)
+  target.scroll(3, { x: 1, y: 1 })
+  expect(term.scrollLines).toHaveBeenCalledWith(3)
+  const wheel = vi.fn()
+  term.element.addEventListener("wheel", wheel)
+  term.modes.mouseTrackingMode = "any"
+  target.scroll(-2, { x: 1, y: 1 })
+  expect(wheel).toHaveBeenCalledTimes(2)
+  term.modes.mouseTrackingMode = "none"
+  term.buffer.active.type = "alternate"
+  target.scroll(1, { x: 1, y: 1 })
+  expect(term.scrollLines).toHaveBeenCalledTimes(1)
+})
+
+it("reconecta sozinho, sob pedido, e reabre o terminal fechado", async () => {
+  const { opened, view } = await mount()
+  act(() => opened[0].handlers.onClose(1006, ""))
+  expect(screen.getByText(/Tentando de novo em 1 s/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
+  await waitFor(() => expect(opened).toHaveLength(2))
+  expect(opened[0].close).toHaveBeenCalled()
+
+  act(() => opened[1].handlers.onClose(1013, ""))
+  expect(screen.getByText(/Tentando de novo em 2 s/)).toBeTruthy()
+  await waitFor(() => expect(opened).toHaveLength(3), { timeout: 3000 })
+
+  act(() => opened[2].handlers.onClose(1000, ""))
+  expect(screen.getByText("O terminal foi fechado.")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Abrir de novo" }))
+  await waitFor(() => expect(opened).toHaveLength(4))
+  view.unmount()
+  opened[3].handlers.onClose(1006, "")
+  expect(terms.at(-1)!.dispose).toHaveBeenCalled()
+})
+
+it("segue o tema da página e não abre o teclado no toque", async () => {
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList)
+  const { ref, term } = await mount()
+  expect(term.focus).not.toHaveBeenCalled()
+  ref.current!.type("x")
+  expect(term.focus).not.toHaveBeenCalled()
+  document.documentElement.classList.add("dark")
+  await waitFor(() => expect(term.options.theme).toBeTruthy())
+  document.documentElement.classList.remove("dark")
+})
+
+it("diz quando a sessão não existe mais", () => {
+  const { factory } = fakeFactory()
+  render(<FocusView session={null} requested={{ sandboxId: "sbx-1", name: "fix" }} transportFactory={factory} />)
+  expect(screen.getByText("Sessão encerrada")).toBeTruthy()
+})
+
+it("anexa arquivos soltos, colados ou escolhidos, e mostra os controles de toque", async () => {
+  touch.value = true
+  const { factory, opened } = fakeFactory()
+  const ref = createRef<FocusHandle>()
+  const { container } = render(
+    <FocusView
+      ref={ref}
+      session={makeSession({})}
+      requested={{ sandboxId: "sbx-1", name: "fix" }}
+      transportFactory={factory}
+    />
+  )
+  await waitFor(() => expect(opened).toHaveLength(1))
+  expect(screen.getByRole("toolbar", { name: "Teclas do terminal" })).toBeTruthy()
+  const area = container.firstElementChild as HTMLElement
+  const file = new File(["x"], "nota.txt", { type: "text/plain" })
+  const dataTransfer = { types: ["Files"], files: [file], items: [] }
+
+  const { fireEvent } = await import("@testing-library/react")
+  fireEvent.dragEnter(area, { dataTransfer })
+  expect(screen.getByText("Solte para anexar em fix")).toBeTruthy()
+  fireEvent.dragOver(area, { dataTransfer })
+  fireEvent.dragLeave(area, { dataTransfer, relatedTarget: null })
+  expect(screen.queryByText("Solte para anexar em fix")).toBeNull()
+  fireEvent.dragEnter(area, { dataTransfer })
+  fireEvent.drop(area, { dataTransfer })
+  expect(screen.queryByText("Solte para anexar em fix")).toBeNull()
+  fireEvent.paste(area, { clipboardData: { files: [file], items: [] } })
+
+  const input = container.querySelector('input[type="file"]') as HTMLInputElement
+  const click = vi.spyOn(input, "click")
+  act(() => ref.current!.attach())
+  expect(click).toHaveBeenCalled()
+  act(() => ref.current!.focusTerminal())
+  expect(terms[0].focus).toHaveBeenCalled()
+  await userEvent.upload(input, file)
+  expect(upload).toHaveBeenCalledTimes(3)
+})

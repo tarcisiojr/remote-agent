@@ -17,10 +17,13 @@ export default defineConfig({
       include: ["src/lib/**/*.ts", "src/features/**/*.{ts,tsx}"],
       exclude: ["**/*.test.ts", "**/*.test.tsx", "src/lib/utils.ts"],
       thresholds: {
-        // A meta de 90% vale para a lógica de negócio (lib e hooks de domínio).
+        // Meta do projeto: 95% no conjunto. Estes pisos só sobem.
+        lines: 95,
+        statements: 95,
+        functions: 95,
+        branches: 88,
         "src/{lib,features}/**/*.ts": { lines: 90, functions: 90, branches: 85, statements: 90 },
-        // As telas estão sendo cobertas aos poucos: este piso só sobe.
-        "src/features/**/*.tsx": { lines: 60, functions: 62, branches: 62, statements: 60 },
+        "src/features/**/*.tsx": { lines: 95, functions: 92, branches: 85, statements: 95 },
       },
     },
   },

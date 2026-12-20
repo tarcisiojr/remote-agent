@@ -1,0 +1,172 @@
+import type { ReactNode } from "react"
+import { screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import { ThemeProvider } from "@/components/theme-provider"
+import { SidebarProvider } from "@/components/ui/sidebar"
+import { renderWithQuery } from "@/test/render"
+import { AppSidebar } from "./app-sidebar"
+import type { SandboxView, SessionView } from "./model"
+
+const { api } = vi.hoisted(() => ({
+  api: {
+    logout: vi.fn(),
+    listProposals: vi.fn(),
+    getProductName: vi.fn(),
+    createSession: vi.fn(),
+  },
+}))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api, isDemo: true }))
+vi.mock("@/features/auth/auth-gate", () => ({
+  useMe: () => ({ id: "u", name: "Ana", email: "ana@x.com", role: "admin" }),
+}))
+vi.mock("@/features/sandboxes/new-sandbox-popover", () => ({ NewSandboxPopover: () => <button>Nova sandbox</button> }))
+
+const now = new Date("2026-12-20T12:00:00Z")
+
+const session = (p: Partial<SessionView>): SessionView => ({
+  key: "sbx-1/fix",
+  sandboxId: "sbx-1",
+  sandboxLabel: "Login",
+  name: "fix",
+  label: "fix",
+  background: false,
+  lastActivity: new Date(now.getTime() - 60_000),
+  status: "active",
+  preview: [],
+  attached: 0,
+  unseen: true,
+  ...p,
+})
+
+const sandbox = (p: Partial<SandboxView>): SandboxView => ({
+  id: "sbx-1",
+  title: "Login",
+  label: "Login",
+  state: "running",
+  connected: true,
+  saveWip: false,
+  sessions: [],
+  ...p,
+})
+
+function wrap(ui: ReactNode) {
+  return renderWithQuery(
+    <ThemeProvider>
+      <SidebarProvider>{ui}</SidebarProvider>
+    </ThemeProvider>
+  )
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.listProposals.mockResolvedValue([{ id: "p1" }, { id: "p2" }])
+  api.getProductName.mockResolvedValue("")
+  api.logout.mockResolvedValue({ logoutUrl: "" })
+})
+
+it("lista as sandboxes e as sessões, e escolhe uma", async () => {
+  const onSelect = vi.fn()
+  const onOpenSettings = vi.fn()
+  const fix = session({})
+  const pergunta = session({
+    key: "sbx-1/q",
+    name: "q",
+    label: "q",
+    background: true,
+    alert: { kind: "question", text: "fez uma pergunta", at: now, waiting: true },
+  })
+  wrap(
+    <AppSidebar
+      sandboxes={[
+        sandbox({ sessions: [fix, pergunta] }),
+        sandbox({ id: "sbx-2", label: "sbx-2", state: "failed", connected: false, lastError: "imagem não encontrada" }),
+        sandbox({ id: "sbx-3", label: "Vazia" }),
+        sandbox({ id: "sbx-4", label: "Subindo", state: "provisioning", connected: false }),
+      ]}
+      loading={false}
+      now={now}
+      selectedKey="sbx-1/fix"
+      onSelect={onSelect}
+      onCreated={vi.fn()}
+      onOpenSettings={onOpenSettings}
+      settingsActive={false}
+    />
+  )
+  expect(screen.getByText("demonstração")).toBeTruthy()
+  expect(screen.getByText("imagem não encontrada")).toBeTruthy()
+  expect(screen.getByText("Nenhuma sessão. Use + para criar.")).toBeTruthy()
+  expect(screen.getByTitle("q (em segundo plano)")).toBeTruthy()
+  expect(screen.getByText("saída nova")).toBeTruthy()
+  expect(await screen.findByLabelText("2 blueprints aguardam sua aprovação")).toBeTruthy()
+
+  await userEvent.click(screen.getByRole("button", { name: /fix/ }))
+  expect(onSelect).toHaveBeenCalledWith(fix)
+  await userEvent.click(screen.getByRole("button", { name: /Configurações/ }))
+  expect(onOpenSettings).toHaveBeenCalled()
+})
+
+it("cria uma sessão pelo +", async () => {
+  api.createSession.mockResolvedValue({ name: "testes" })
+  const onCreated = vi.fn()
+  wrap(
+    <AppSidebar
+      sandboxes={[sandbox({})]}
+      loading={false}
+      now={now}
+      selectedKey={null}
+      onSelect={vi.fn()}
+      onCreated={onCreated}
+      onOpenSettings={vi.fn()}
+      settingsActive
+    />
+  )
+  await userEvent.click(screen.getByRole("button", { name: "Nova sessão em Login" }))
+  const name = await screen.findByLabelText("Nova sessão em sbx-1")
+  await userEvent.type(name, "-ruim")
+  expect(screen.getByText(/Use letras minúsculas/)).toBeTruthy()
+  await userEvent.clear(name)
+  await userEvent.type(name, "Testes{Enter}")
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith("sbx-1", "testes"))
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes")
+})
+
+it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
+  const assign = vi.fn()
+  vi.stubGlobal("location", { ...window.location, assign })
+  const first = wrap(
+    <AppSidebar
+      sandboxes={[]}
+      loading
+      now={now}
+      selectedKey={null}
+      onSelect={vi.fn()}
+      onCreated={vi.fn()}
+      onOpenSettings={vi.fn()}
+      settingsActive={false}
+    />
+  )
+  expect(screen.queryByText(/Nenhuma sandbox ainda/)).toBeNull()
+  first.unmount()
+  wrap(
+    <AppSidebar
+      sandboxes={[]}
+      loading={false}
+      now={now}
+      selectedKey={null}
+      onSelect={vi.fn()}
+      onCreated={vi.fn()}
+      onOpenSettings={vi.fn()}
+      settingsActive={false}
+    />
+  )
+  expect(screen.getByText(/Nenhuma sandbox ainda/)).toBeTruthy()
+  expect(screen.getByText("ana@x.com · admin")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Tema escuro" }))
+  expect(document.documentElement.classList.contains("dark")).toBe(true)
+  await userEvent.click(screen.getByRole("button", { name: "Tema claro" }))
+  await userEvent.click(screen.getByRole("button", { name: "Sair" }))
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/"))
+  vi.unstubAllGlobals()
+})
