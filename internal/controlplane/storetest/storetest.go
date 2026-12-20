@@ -72,6 +72,15 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if list, _ := s.ListTasks(ctx, ana.ID); len(list) != 1 {
 		t.Fatalf("ListTasks: %+v", list)
 	}
+	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); len(got.AllowedUsers) != 2 || got.AllowedUsers[1] != "caio" {
+		t.Fatalf("SetTriggerUsers: %+v", got)
+	}
+	if err := s.SetTriggerUsers(ctx, "trg-404", nil); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("gatilho inexistente: %v", err)
+	}
 	if err := s.DeleteTrigger(ctx, "trg-1"); err != nil {
 		t.Fatal(err)
 	}

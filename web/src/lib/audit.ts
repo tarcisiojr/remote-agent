@@ -26,6 +26,7 @@ const ACTIONS: Record<string, string> = {
   "merge_request.create": "abriu MR a partir de",
   "pull_request.create": "abriu PR a partir de",
   "trigger.create": "criou o gatilho",
+  "trigger.users": "mudou quem aciona o gatilho",
   "trigger.delete": "removeu o gatilho",
   "task.start": "iniciou a tarefa",
   "task.instruction": "instruiu a tarefa",

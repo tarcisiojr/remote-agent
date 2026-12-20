@@ -99,6 +99,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"DeleteTheme":      s.DeleteTheme(ctx, "x"),
 		"GetTrigger":       query(s.GetTrigger(ctx, "x")),
 		"ListTriggers":     query(s.ListTriggers(ctx, "")),
+		"SetTriggerUsers":  s.SetTriggerUsers(ctx, "x", []string{}),
 		"DeleteTrigger":    s.DeleteTrigger(ctx, "x"),
 		"UpdateTask":       s.UpdateTask(ctx, "x", "", "", "", ""),
 		"FindTaskByBranch": query(s.FindTaskByBranch(ctx, "g/p", "b")),

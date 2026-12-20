@@ -31,3 +31,13 @@ export function repoProvider(repoUrl: string, gitHubUrl?: string): ScmProvider {
   const isGitHub = host !== null && (host === "github.com" || host === hostOf(gitHubUrl ?? ""))
   return isGitHub ? "github" : "gitlab"
 }
+
+/** Separa usuários digitados com vírgula, espaço ou quebra de linha, sem "@" e sem repetir. */
+export function parseUsernames(text: string): string[] {
+  const seen = new Map<string, string>()
+  for (const raw of text.split(/[\s,;]+/)) {
+    const name = raw.replace(/^@/, "")
+    if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name)
+  }
+  return [...seen.values()]
+}

@@ -158,15 +158,18 @@ type AuditEntry struct {
 // Trigger liga eventos de um repositório (ex.: issue com label) a tarefas
 // autônomas executadas nas sandboxes do dono do gatilho.
 type Trigger struct {
-	ID             string    `json:"id"`
-	Provider       string    `json:"provider"` // ProviderGitLab ou ProviderGitHub
-	OwnerID        string    `json:"ownerId"`
-	RepoURL        string    `json:"repoUrl"`
-	Label          string    `json:"label"`
-	Blueprint      string    `json:"blueprint"`
-	PermissionMode string    `json:"permissionMode"`
-	SecretHash     string    `json:"-"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID             string `json:"id"`
+	Provider       string `json:"provider"` // ProviderGitLab ou ProviderGitHub
+	OwnerID        string `json:"ownerId"`
+	RepoURL        string `json:"repoUrl"`
+	Label          string `json:"label"`
+	Blueprint      string `json:"blueprint"`
+	PermissionMode string `json:"permissionMode"`
+	SecretHash     string `json:"-"`
+	// AllowedUsers são as contas do servidor que também acionam o gatilho. O
+	// agente age sempre com a conta do dono, que é quem as escolhe.
+	AllowedUsers []string  `json:"allowedUsers"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
 // Servidores que disparam tarefas.
@@ -256,6 +259,7 @@ type Store interface {
 	CreateTrigger(ctx context.Context, t Trigger) error
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
+	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	DeleteTrigger(ctx context.Context, id string) error
 
 	CreateTask(ctx context.Context, t Task) error

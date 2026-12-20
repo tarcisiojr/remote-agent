@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { repoProvider, SCM } from "./scm"
+import { parseUsernames, repoProvider, SCM } from "./scm"
 
 it("reconhece o servidor do repositório e usa o termo certo", () => {
   expect(SCM[repoProvider("https://github.com/a/b")].short).toBe("PR")
@@ -16,4 +16,9 @@ it("reconhece um GitHub Enterprise Server só pelo endereço conectado", () => {
 it("não confunde hosts parecidos nem endereços inválidos", () => {
   expect(repoProvider("https://github.com.evil.com/a/b", "https://github.com")).toBe("gitlab")
   expect(repoProvider("", "")).toBe("gitlab")
+})
+
+it("separa os usuários como a pessoa os digitar", () => {
+  expect(parseUsernames("@ana, bia;caio\n Ana ")).toEqual(["ana", "bia", "caio"])
+  expect(parseUsernames(" , ")).toEqual([])
 })

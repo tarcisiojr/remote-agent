@@ -162,6 +162,10 @@ func (f *Faulty) ListTriggers(ctx context.Context, owner string) ([]cp.Trigger, 
 	return query(f, "ListTriggers", func() ([]cp.Trigger, error) { return f.Store.ListTriggers(ctx, owner) })
 }
 
+func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string) error {
+	return run(f, "SetTriggerUsers", func() error { return f.Store.SetTriggerUsers(ctx, id, users) })
+}
+
 func (f *Faulty) DeleteTrigger(ctx context.Context, id string) error {
 	return run(f, "DeleteTrigger", func() error { return f.Store.DeleteTrigger(ctx, id) })
 }

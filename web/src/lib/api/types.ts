@@ -125,6 +125,8 @@ export interface Trigger {
   label: string
   blueprint: string
   permissionMode: string
+  /** Usuários do servidor que, além do dono, podem acionar. */
+  allowedUsers: string[]
   webhookUrl: string
   createdAt: string
   /** Só presente na resposta da criação: não é recuperável depois. */
@@ -137,6 +139,7 @@ export interface CreateTriggerRequest {
   label?: string
   blueprint: string
   permissionMode?: string
+  allowedUsers?: string[]
 }
 
 /** Tarefa autônoma disparada por um evento. */
@@ -227,6 +230,7 @@ export interface PlatformApi {
   deleteSecret(name: string): Promise<void>
   listTriggers(): Promise<Trigger[]>
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
+  setTriggerUsers(id: string, users: string[]): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
   listTasks(): Promise<Task[]>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */

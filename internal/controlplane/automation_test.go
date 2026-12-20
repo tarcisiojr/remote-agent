@@ -385,3 +385,57 @@ func TestContaIlegivelNaoCriaGatilhoNemTarefa(t *testing.T) {
 		t.Errorf("tarefa: %v", err)
 	}
 }
+
+func TestDonoLiberaQuemAcionaOGatilho(t *testing.T) {
+	a := setupAuto(t, fakeAccounts{username: "ana"})
+	ctx := context.Background()
+	tr, _ := newTrigger(t, a)
+	issue := func(iid int, author string) cp.IssueInput {
+		return cp.IssueInput{Project: "grupo/api", IID: iid, Title: "x", Author: author}
+	}
+	if _, err := a.auto.StartIssueTask(ctx, tr, issue(1, "caio")); !errors.Is(err, cp.ErrForbidden) {
+		t.Fatalf("sem liberar: %v", err)
+	}
+	tr, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, []string{"@Caio", "caio ", "renovate[bot]"})
+	if err != nil || strings.Join(tr.AllowedUsers, ",") != "Caio,renovate[bot]" {
+		t.Fatalf("%v %v", tr.AllowedUsers, err)
+	}
+	if _, err := a.auto.StartIssueTask(ctx, tr, issue(1, "caio")); err != nil {
+		t.Fatal(err)
+	}
+	a.auto.Wait()
+	note := cp.NoteInput{Project: "grupo/api", SourceBranch: "agent/issue-1", Author: "caio", Body: "/agent siga"}
+	if err := a.auto.HandleNote(ctx, tr, note); err != nil {
+		t.Fatal(err)
+	}
+	for _, author := range []string{"", "cai", "intruso"} {
+		if _, err := a.auto.StartIssueTask(ctx, tr, issue(2, author)); !errors.Is(err, cp.ErrForbidden) {
+			t.Errorf("%q: %v", author, err)
+		}
+	}
+	// A conta que age é a do dono: nem outra pessoa nem um administrador a empresta.
+	for _, u := range []cp.User{a.bia, {ID: "adm", Role: cp.RoleAdmin}} {
+		if _, err := a.auto.SetTriggerUsers(ctx, u, tr.ID, []string{"bia"}); !errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("%s: %v", u.ID, err)
+		}
+	}
+	many := []string{}
+	for i := range 51 {
+		many = append(many, fmt.Sprintf("u%d", i))
+	}
+	for name, users := range map[string][]string{"vazio": {""}, "espaço": {"a b"}, "quebra": {"a\nb"}, "demais": many} {
+		if _, err := a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, users); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := a.auto.CreateTrigger(ctx, a.ana, cp.CreateTriggerRequest{
+		RepoURL: "https://gitlab.com/a/b", Blueprint: "linux-claude", AllowedUsers: []string{"a;b"},
+	}); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("criar com usuário inválido: %v", err)
+	}
+	// Retirar a pessoa vale na hora.
+	tr, _ = a.auto.SetTriggerUsers(ctx, a.ana, tr.ID, nil)
+	if err := a.auto.HandleNote(ctx, tr, note); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("depois de retirar: %v", err)
+	}
+}

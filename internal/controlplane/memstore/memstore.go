@@ -320,6 +320,18 @@ func (s *Store) ListTriggers(_ context.Context, ownerID string) ([]cp.Trigger, e
 	return out, nil
 }
 
+func (s *Store) SetTriggerUsers(_ context.Context, id string, users []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.AllowedUsers = users
+	s.triggers[id] = t
+	return nil
+}
+
 func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

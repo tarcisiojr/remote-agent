@@ -118,7 +118,7 @@ Defina em `deploy/compose/.env` e rode `make up`:
 ### GitLab e automação
 
 1. Em **Configurações → GitLab**, conecte com um token pessoal com o escopo `api`.
-2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues e comentários). Só a conta do dono do gatilho aciona o agente: quem põe a label ou comenta `/agent` precisa ser ela.
+2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues e comentários). Quem põe a label ou comenta `/agent` precisa ser o dono do gatilho ou alguém que ele liberou em **Quem aciona**. O agente age sempre com a conta do dono, então libere só quem poderia usá-la.
 3. O gitlab.com e o github.com não alcançam `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
 
 ### GitHub

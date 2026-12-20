@@ -456,11 +456,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         label: req.label || "agent",
         blueprint: req.blueprint,
         permissionMode: req.permissionMode || "bypassPermissions",
+        allowedUsers: req.allowedUsers ?? [],
         webhookUrl: `https://agents.empresa/api/hooks/${provider}/trg-demo${counter}`,
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
       return { ...trigger, secret: "segredo-de-demonstracao" }
+    },
+    async setTriggerUsers(id, users) {
+      const trigger = triggers.find((t) => t.id === id)
+      if (!trigger) throw new Error("gatilho não encontrado")
+      trigger.allowedUsers = users
+      return { ...trigger }
     },
     async deleteTrigger(id) {
       const i = triggers.findIndex((t) => t.id === id)

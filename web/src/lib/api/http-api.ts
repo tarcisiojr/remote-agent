@@ -129,6 +129,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       return (await request<{ items: Trigger[] }>("/v1/triggers", undefined, fetcher)).items
     },
     createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
+    setTriggerUsers: (id, users) => mutate(`/v1/triggers/${encodeURIComponent(id)}/users`, "PUT", { users }, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     async listTasks() {
       return (await request<{ items: Task[] }>("/v1/tasks", undefined, fetcher)).items

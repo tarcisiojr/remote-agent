@@ -26,6 +26,7 @@ type AutomationRoutes struct {
 func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
+	mux.Handle("PUT /api/v1/triggers/{id}/users", s.User(a.setTriggerUsers))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
 	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
 	// Chamado pelo GitLab: autenticado pelo segredo do gatilho, não por sessão.
@@ -69,6 +70,21 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusCreated, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
+}
+
+func (a *AutomationRoutes) setTriggerUsers(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Users []string `json:"users"`
+	}
+	if !DecodeJSON(w, r, &req) {
+		return
+	}
+	t, err := a.Automation.SetTriggerUsers(r.Context(), UserFrom(r), r.PathValue("id"), req.Users)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
 }
 
 func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request) {

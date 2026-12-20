@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,36 @@ type CreateTriggerRequest struct {
 	Label          string `json:"label"`
 	Blueprint      string `json:"blueprint"`
 	PermissionMode string `json:"permissionMode"`
+	// AllowedUsers são os usuários do servidor que podem acionar além do dono.
+	AllowedUsers []string `json:"allowedUsers"`
+}
+
+// maxAllowedUsers limita quantas contas acionam um gatilho.
+const maxAllowedUsers = 50
+
+// usernamePattern aceita os usuários do GitLab e do GitHub, inclusive "app[bot]".
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}(\[bot\])?$`)
+
+// cleanUsers confere a lista e tira o "@" inicial e as repetições.
+func cleanUsers(users []string) ([]string, error) {
+	out := []string{}
+	for _, u := range users {
+		u = strings.TrimPrefix(strings.TrimSpace(u), "@")
+		if !usernamePattern.MatchString(u) {
+			return nil, fmt.Errorf("%w: %q não é um usuário válido", ErrInvalidInput, u)
+		}
+		if !containsFold(out, u) {
+			out = append(out, u)
+		}
+	}
+	if len(out) > maxAllowedUsers {
+		return nil, fmt.Errorf("%w: até %d pessoas por gatilho", ErrInvalidInput, maxAllowedUsers)
+	}
+	return out, nil
+}
+
+func containsFold(users []string, name string) bool {
+	return slices.ContainsFunc(users, func(u string) bool { return strings.EqualFold(u, name) })
 }
 
 var labelPattern = regexp.MustCompile(`^[\p{L}\p{N} ._:/-]{1,64}$`)
@@ -128,6 +159,10 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	if _, err := a.svc.blueprint(ctx, req.Blueprint); err != nil {
 		return Trigger{}, "", err
 	}
+	users, err := cleanUsers(req.AllowedUsers)
+	if err != nil {
+		return Trigger{}, "", err
+	}
 	provider, err := a.providerOf(ctx, user.ID, req.RepoURL)
 	if err != nil {
 		return Trigger{}, "", err
@@ -140,7 +175,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	secret := a.hookSecret(id)
 	t := Trigger{
 		ID: id, Provider: provider, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
-		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret),
+		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, "", err
@@ -148,6 +183,26 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 	a.svc.Audit(ctx, user, "trigger.create", t.ID, req.RepoURL)
 	created, err := a.store.GetTrigger(ctx, t.ID)
 	return created, secret, err
+}
+
+// SetTriggerUsers troca quem, além do dono, aciona o gatilho. Só o dono pode:
+// o agente age com a conta dele, e nem um administrador a empresta a outros.
+func (a *Automation) SetTriggerUsers(ctx context.Context, user User, id string, users []string) (Trigger, error) {
+	t, err := a.store.GetTrigger(ctx, id)
+	if err != nil {
+		return Trigger{}, err
+	}
+	if t.OwnerID != user.ID {
+		return Trigger{}, ErrNotFound
+	}
+	if t.AllowedUsers, err = cleanUsers(users); err != nil {
+		return Trigger{}, err
+	}
+	if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
+		return Trigger{}, err
+	}
+	a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
+	return t, nil
 }
 
 // DeleteTrigger remove um gatilho do usuário (ou qualquer um, se admin).
@@ -193,15 +248,15 @@ func (a *Automation) VerifySignature(ctx context.Context, triggerID string, body
 	return t, nil
 }
 
-// ownerAccount devolve a conta do dono do gatilho se author for ele. Só o dono
-// comanda o agente, que age com a conta dele: num repositório público, qualquer
-// pessoa abre uma issue já com label, por um modelo.
-func (a *Automation) ownerAccount(ctx context.Context, t Trigger, author string) (GitCredential, error) {
+// authorize devolve a conta do dono do gatilho se author puder acioná-lo: o
+// próprio dono ou alguém que ele liberou. O agente age com a conta do dono, e
+// num repositório público qualquer pessoa abre uma issue já com label.
+func (a *Automation) authorize(ctx context.Context, t Trigger, author string) (GitCredential, error) {
 	cred, username, ok, err := a.accounts.Account(ctx, t.Provider, t.OwnerID)
 	if err != nil {
 		return GitCredential{}, err
 	}
-	if !ok || username == "" || !strings.EqualFold(username, author) {
+	if !ok || username == "" || !strings.EqualFold(username, author) && !containsFold(t.AllowedUsers, author) {
 		a.log.Warn("evento de autor não autorizado ignorado", "autor", author, "gatilho", t.ID)
 		return GitCredential{}, ErrForbidden
 	}
@@ -225,7 +280,7 @@ func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
 // sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
 // Uma mesma issue só dispara uma vez.
 func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInput) (Task, error) {
-	if _, err := a.ownerAccount(ctx, t, in.Author); err != nil {
+	if _, err := a.authorize(ctx, t, in.Author); err != nil {
 		return Task{}, err
 	}
 	if _, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
@@ -246,7 +301,7 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 	if err := a.store.CreateTask(ctx, task); err != nil {
 		return Task{}, err
 	}
-	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d", in.Project, in.IID))
+	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -327,13 +382,13 @@ func AgentInstruction(body string) (string, bool) {
 }
 
 // HandleNote entrega ao agente uma instrução comentada no MR da tarefa.
-// Só o dono do gatilho pode comandar o agente.
+// Só o dono do gatilho e quem ele liberou comandam o agente.
 func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) error {
 	text, ok := AgentInstruction(in.Body)
 	if !ok {
 		return nil
 	}
-	cred, err := a.ownerAccount(ctx, t, in.Author)
+	cred, err := a.authorize(ctx, t, in.Author)
 	if err != nil {
 		return err
 	}
@@ -360,7 +415,7 @@ func (a *Automation) HandleNote(ctx context.Context, t Trigger, in NoteInput) er
 	if err := a.deliver(ctx, owner, t, task, text); err != nil {
 		return err
 	}
-	a.svc.Audit(ctx, owner, "task.instruction", task.ID, text)
+	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	reply := "Instrução recebida. O agente vai continuar a partir dela; acompanhe ao vivo no Remote Agents (sessão `" + task.Session + "`)."
 	if err := client.CommentMergeRequest(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID, reply); err != nil {
 		a.log.Warn("não foi possível responder no MR", "erro", err)

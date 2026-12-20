@@ -8,11 +8,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type Task, type Trigger } from "@/lib/api"
-import { repoProvider, SCM, type ScmProvider } from "@/lib/scm"
+import { parseUsernames, repoProvider, SCM, type ScmProvider } from "@/lib/scm"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -72,8 +73,8 @@ export function AutomationSection({
       description={
         <>
           Uma issue com a label do gatilho abre uma sandbox, e o agente trabalha até abrir um MR ou PR em rascunho.
-          Comente <code className="font-mono">/agent</code> e a instrução nele para o trabalho continuar. Só a sua conta
-          aciona os seus gatilhos.
+          Comente <code className="font-mono">/agent</code> e a instrução nele para o trabalho continuar. Só você e quem
+          você liberar acionam os seus gatilhos.
         </>
       }
     >
@@ -155,6 +156,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const [label, setLabel] = useState("agent")
   const [mode, setMode] = useState<string | null>("bypassPermissions")
   const [blueprint, setBlueprint] = useState<string | null>(null)
+  const [users, setUsers] = useState("")
   const accounts = useScmAccounts()
   const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -168,6 +170,7 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         label: label.trim(),
         blueprint: chosen ?? "",
         permissionMode: mode ?? undefined,
+        allowedUsers: parseUsernames(users),
       }),
     onSuccess: async (t) => {
       await queryClient.invalidateQueries({ queryKey: ["triggers"] })
@@ -251,6 +254,13 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
               </SelectContent>
             </Select>
           </Field>
+          <AllowedUsersField
+            id="trigger-users"
+            className="sm:col-span-2"
+            provider={provider}
+            value={users}
+            onChange={setUsers}
+          />
         </div>
         <FieldDescription>
           A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão.
@@ -270,6 +280,92 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         </div>
       </FieldGroup>
     </form>
+  )
+}
+
+function AllowedUsersField({
+  id,
+  className,
+  provider,
+  value,
+  onChange,
+}: {
+  id: string
+  className?: string
+  provider: ScmProvider
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field className={className}>
+      <FieldLabel htmlFor={id}>Quem mais pode acionar</FieldLabel>
+      <Input
+        id={id}
+        className="font-mono"
+        placeholder="ana, bruno"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        Usuários do {SCM[provider].name}, separados por vírgula. O agente trabalha com a sua conta, mesmo quando outra
+        pessoa aciona.
+      </FieldDescription>
+    </Field>
+  )
+}
+
+/** Mostra quem aciona o gatilho e deixa o dono mudar sem refazer o webhook. */
+function AllowedUsersEditor({ trigger }: { trigger: Trigger }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const save = useMutation({
+    mutationFn: () => api.setTriggerUsers(trigger.id, parseUsernames(text)),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["triggers"] })
+      setOpen(false)
+    },
+    onError: (err) => toast.error("Não foi possível mudar quem aciona", { description: err.message }),
+  })
+  const others = trigger.allowedUsers.length
+  const summary = others === 0 ? "Só o dono" : `Dono e mais ${others}`
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setText(trigger.allowedUsers.join(", "))
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`${summary}: mudar quem aciona ${trigger.repoUrl}`}
+          >
+            {summary}
+          </Button>
+        }
+      />
+      <PopoverContent align="start" className="w-80">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <AllowedUsersField id={`users-${trigger.id}`} provider={trigger.provider} value={text} onChange={setText} />
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+            Salvar
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -356,7 +452,8 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
         <TableRow>
           <TableHead>Repositório</TableHead>
           <TableHead>Label</TableHead>
-          <TableHead>Permissões</TableHead>
+          <TableHead className="hidden lg:table-cell">Permissões</TableHead>
+          <TableHead>Quem aciona</TableHead>
           <TableHead>Webhook</TableHead>
           <TableHead className="w-10">
             <span className="sr-only">Ações</span>
@@ -372,8 +469,11 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
             <TableCell>
               <Badge variant="outline">{t.label}</Badge>
             </TableCell>
-            <TableCell className="text-xs">
+            <TableCell className="hidden text-xs lg:table-cell">
               {PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.short ?? t.permissionMode}
+            </TableCell>
+            <TableCell>
+              <AllowedUsersEditor trigger={t} />
             </TableCell>
             <TableCell>
               <Button
@@ -383,7 +483,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
                 onClick={() => void copy(t.webhookUrl, "URL do webhook")}
               >
                 <CopyIcon data-icon="inline-start" />
-                Copiar URL
+                <span className="sr-only lg:not-sr-only">Copiar URL</span>
               </Button>
             </TableCell>
             <TableCell>

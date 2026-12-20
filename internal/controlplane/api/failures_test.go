@@ -116,6 +116,7 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"ListThemes", "GET", "/api/v1/themes", ""},
 		{"ListTriggers", "GET", "/api/v1/triggers", ""},
 		{"ListTasks", "GET", "/api/v1/tasks", ""},
+		{"SetTriggerUsers", "PUT", "/api/v1/triggers/" + trigger.ID + "/users", `{"users":["bia"]}`},
 		{"DeleteTrigger", "DELETE", "/api/v1/triggers/" + trigger.ID, ""},
 	} {
 		h.db.Fail(rc.fail)
@@ -144,6 +145,7 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 		want               int
 	}{
 		{"POST", "/api/v1/triggers", `{`, 400},
+		{"PUT", "/api/v1/triggers/x/users", `{`, 400},
 		{"POST", "/api/v1/triggers", `{"repoUrl":"x"}`, 400},
 		{"PUT", "/api/v1/secrets/A", `{`, 400},
 		{"PUT", "/api/v1/integrations/gitlab", `{`, 400},
