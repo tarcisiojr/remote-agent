@@ -129,6 +129,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       return (await request<{ items: Trigger[] }>("/v1/triggers", undefined, fetcher)).items
     },
     createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
+    getTriggerWebhook: (id) => request(`/v1/triggers/${encodeURIComponent(id)}/webhook`, undefined, fetcher),
     setTriggerUsers: (id, users) => mutate(`/v1/triggers/${encodeURIComponent(id)}/users`, "PUT", { users }, fetcher),
     setTriggerInstructions: (id, instructions) =>
       mutate(`/v1/triggers/${encodeURIComponent(id)}/instructions`, "PUT", { instructions }, fetcher),

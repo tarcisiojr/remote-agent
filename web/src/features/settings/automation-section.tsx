@@ -273,6 +273,8 @@ function NewTriggerForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         </div>
         <FieldDescription>
           A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão.
+          Ao criar, você recebe a URL e o {provider === "github" ? "secret" : "token"} para colar no webhook do{" "}
+          {SCM[provider].name}.
         </FieldDescription>
         <div className="flex gap-2">
           <Button
@@ -461,34 +463,79 @@ function AllowedUsersEditor({ trigger }: { trigger: Trigger }) {
 }
 
 function WebhookInstructions({ trigger, onDone }: { trigger: Trigger; onDone: () => void }) {
-  const github = trigger.provider === "github"
-  const secretLabel = github ? "Secret" : "Token secreto"
   return (
     <Alert className="max-w-xl">
       <WebhookIcon />
       <AlertTitle>Configure o webhook no {SCM[trigger.provider].name}</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-3">
-        {github ? (
-          <p>
-            No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret e escolha o content type{" "}
-            <strong className="font-medium">application/json</strong>. Em eventos individuais, marque{" "}
-            <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong> e{" "}
-            <strong className="font-medium">Pull request review comments</strong>. O secret aparece só agora.
-          </p>
-        ) : (
-          <p>
-            No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
-            <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>. O
-            token aparece só agora.
-          </p>
-        )}
-        <CopyRow label="URL" value={trigger.webhookUrl} />
-        <CopyRow label={secretLabel} value={trigger.secret ?? ""} />
+        <WebhookSteps trigger={trigger} />
         <Button size="sm" variant="outline" className="self-start pointer-coarse:h-11" onClick={onDone}>
           Já configurei
         </Button>
       </AlertDescription>
     </Alert>
+  )
+}
+
+/** Onde colar a URL e o segredo no servidor do repositório. */
+function WebhookSteps({ trigger }: { trigger: Trigger }) {
+  const github = trigger.provider === "github"
+  const secretLabel = github ? "Secret" : "Token secreto"
+  return (
+    <>
+      {github ? (
+        <p>
+          No repositório, abra Settings → Webhooks → Add webhook, cole a URL e o secret e escolha o content type{" "}
+          <strong className="font-medium">application/json</strong>. Em eventos individuais, marque{" "}
+          <strong className="font-medium">Issues</strong>, <strong className="font-medium">Issue comments</strong> e{" "}
+          <strong className="font-medium">Pull request review comments</strong>.
+        </p>
+      ) : (
+        <p>
+          No projeto, abra Configurações → Webhooks, cole a URL e o token secreto e marque os eventos{" "}
+          <strong className="font-medium">Issues</strong> e <strong className="font-medium">Comentários</strong>.
+        </p>
+      )}
+      <CopyRow label="URL" value={trigger.webhookUrl} />
+      <CopyRow label={secretLabel} value={trigger.secret ?? ""} />
+      <p className="text-muted-foreground">Chamadas sem esse {github ? "secret" : "token"} são recusadas.</p>
+    </>
+  )
+}
+
+/** Mostra de novo a URL e o segredo; o segredo só sai do servidor ao abrir. */
+function WebhookPopover({ trigger }: { trigger: Trigger }) {
+  const [open, setOpen] = useState(false)
+  const webhook = useQuery({
+    queryKey: ["trigger-webhook", trigger.id],
+    queryFn: () => api.getTriggerWebhook(trigger.id),
+    enabled: open,
+    gcTime: 0,
+    retry: false,
+  })
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`Configurar o webhook de ${trigger.repoUrl}`}
+          >
+            <WebhookIcon data-icon="inline-start" />
+            URL e {trigger.provider === "github" ? "secret" : "token"}
+          </Button>
+        }
+      />
+      <PopoverContent align="end" className="flex w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-3">
+        {webhook.isPending && <Skeleton className="h-32 w-full" />}
+        {webhook.isError && (
+          <LoadError what="o webhook" error={webhook.error} onRetry={() => void webhook.refetch()} />
+        )}
+        {webhook.data && <WebhookSteps trigger={webhook.data} />}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -542,7 +589,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
       <TableHeader>
         <TableRow>
           <TableHead>Repositório</TableHead>
-          <TableHead>Label</TableHead>
+          <TableHead className="hidden sm:table-cell">Label</TableHead>
           <TableHead className="hidden lg:table-cell">Permissões</TableHead>
           <TableHead>Quem aciona</TableHead>
           <TableHead>Webhook</TableHead>
@@ -560,7 +607,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               </p>
               <InstructionsEditor trigger={t} />
             </TableCell>
-            <TableCell>
+            <TableCell className="hidden sm:table-cell">
               <Badge variant="outline">{t.label}</Badge>
             </TableCell>
             <TableCell className="hidden text-xs lg:table-cell">
@@ -570,15 +617,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               <AllowedUsersEditor trigger={t} />
             </TableCell>
             <TableCell>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="pointer-coarse:h-11"
-                onClick={() => void copy(t.webhookUrl, "URL do webhook")}
-              >
-                <CopyIcon data-icon="inline-start" />
-                <span className="sr-only lg:not-sr-only">Copiar URL</span>
-              </Button>
+              <WebhookPopover trigger={t} />
             </TableCell>
             <TableCell>
               <ConfirmDeleteButton

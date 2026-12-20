@@ -337,10 +337,19 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 	if strings.Contains(list, created.Secret) {
 		t.Fatal("o segredo não pode aparecer de novo na listagem")
 	}
+	webhookURL := h.ts.URL + "/api/v1/triggers/" + created.ID + "/webhook"
+	if s, b := do(t, c, http.MethodGet, webhookURL, "", nil); s != http.StatusOK || !strings.Contains(b, created.Secret) {
+		t.Fatalf("o dono deveria rever o segredo: %d", s)
+	}
+	if s, b := do(t, http.DefaultClient, http.MethodGet, webhookURL, "", nil); s != http.StatusUnauthorized || strings.Contains(b, created.Secret) {
+		t.Fatalf("segredo sem login: %d", s)
+	}
 
 	hookURL := h.ts.URL + "/api/hooks/gitlab/" + created.ID
-	if s, _ := hook(t, hookURL, "errado", "{}"); s != http.StatusUnauthorized {
-		t.Fatalf("segredo errado: %d", s)
+	for _, secret := range []string{"", "errado"} {
+		if s, _ := hook(t, hookURL, secret, "{}"); s != http.StatusUnauthorized {
+			t.Fatalf("segredo %q: %d", secret, s)
+		}
 	}
 	if s, _ := hook(t, hookURL, created.Secret, "{"); s != http.StatusBadRequest {
 		t.Fatalf("JSON inválido: %d", s)

@@ -28,6 +28,7 @@ const ACTIONS: Record<string, string> = {
   "trigger.create": "criou o gatilho",
   "trigger.users": "mudou quem aciona o gatilho",
   "trigger.instructions": "mudou as instruções do gatilho",
+  "trigger.secret": "consultou o secret do webhook",
   "memory.enable": "ligou a memória dos agentes de",
   "memory.disable": "desligou a memória dos agentes de",
   "memory.create": "criou a nota de memória",

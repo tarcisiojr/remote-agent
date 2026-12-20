@@ -492,6 +492,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       triggers.push(trigger)
       return { ...trigger, secret: "segredo-de-demonstracao" }
     },
+    async getTriggerWebhook(id) {
+      const trigger = triggers.find((t) => t.id === id)
+      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+      return { ...trigger, secret: "segredo-de-demonstracao" }
+    },
     async setTriggerUsers(id, users) {
       const trigger = triggers.find((t) => t.id === id)
       if (!trigger) throw new Error("gatilho não encontrado")

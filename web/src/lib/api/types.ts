@@ -133,7 +133,7 @@ export interface Trigger {
   instructions: string
   webhookUrl: string
   createdAt: string
-  /** Só presente na resposta da criação: não é recuperável depois. */
+  /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
 
@@ -257,6 +257,8 @@ export interface PlatformApi {
   deleteSecret(name: string): Promise<void>
   listTriggers(): Promise<Trigger[]>
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
+  /** URL e segredo para configurar o webhook; só o dono consulta. */
+  getTriggerWebhook(id: string): Promise<Trigger>
   setTriggerUsers(id: string, users: string[]): Promise<Trigger>
   setTriggerInstructions(id: string, instructions: string): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>

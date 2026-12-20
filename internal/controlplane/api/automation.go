@@ -26,6 +26,7 @@ type AutomationRoutes struct {
 func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
+	mux.Handle("GET /api/v1/triggers/{id}/webhook", s.User(a.triggerWebhook))
 	mux.Handle("PUT /api/v1/triggers/{id}/users", s.User(a.setTriggerUsers))
 	mux.Handle("PUT /api/v1/triggers/{id}/instructions", s.User(a.setTriggerInstructions))
 	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
@@ -43,7 +44,7 @@ func (a *AutomationRoutes) hookURL(t cp.Trigger) string {
 type triggerView struct {
 	cp.Trigger
 	WebhookURL string `json:"webhookUrl"`
-	// Secret só é preenchido na criação: depois disso não é mais recuperável.
+	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
 }
 
@@ -71,6 +72,17 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusCreated, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
+}
+
+// triggerWebhook mostra ao dono o que configurar no servidor de código.
+func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request) {
+	t, secret, err := a.Automation.WebhookSecret(r.Context(), UserFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
 }
 
 func (a *AutomationRoutes) setTriggerUsers(w http.ResponseWriter, r *http.Request) {

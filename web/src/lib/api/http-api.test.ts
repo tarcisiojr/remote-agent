@@ -234,6 +234,7 @@ describe("integrações, segredos e automação", () => {
     await api.deleteSecret("NPM_TOKEN")
     await expect(api.listTriggers()).resolves.toEqual([{ id: "trg-1" }])
     await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
+    await api.getTriggerWebhook("trg-1")
     await api.setTriggerInstructions("trg-1", "x")
     await api.listMemories()
     await api.setMemoryEnabled(true)
@@ -258,6 +259,7 @@ describe("integrações, segredos e automação", () => {
       "DELETE /api/v1/secrets/NPM_TOKEN",
       "GET /api/v1/triggers",
       "POST /api/v1/triggers",
+      "GET /api/v1/triggers/trg-1/webhook",
       "PUT /api/v1/triggers/trg-1/instructions",
       "GET /api/v1/memories",
       "PUT /api/v1/memories/enabled",

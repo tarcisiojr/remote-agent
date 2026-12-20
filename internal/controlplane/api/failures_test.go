@@ -153,6 +153,7 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 		want               int
 	}{
 		{"POST", "/api/v1/triggers", `{`, 400},
+		{"GET", "/api/v1/triggers/x/webhook", "", 404},
 		{"PUT", "/api/v1/triggers/x/users", `{`, 400},
 		{"PUT", "/api/v1/triggers/x/instructions", `{`, 400},
 		{"PUT", "/api/v1/triggers/x/instructions", `{}`, 404},

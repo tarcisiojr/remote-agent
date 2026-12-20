@@ -80,7 +80,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 
 ### Entradas externas (T6)
 
-- Webhooks com assinatura verificada (`X-Gitlab-Token`, `X-Hub-Signature-256`).
+- Webhooks com assinatura verificada (`X-Gitlab-Token`, `X-Hub-Signature-256`). O segredo é obrigatório e gerado pela plataforma; só o dono do gatilho o consulta, e a consulta vai para a auditoria.
 - Regras de gatilho com **lista de quem pode disparar** (usuários, grupos, labels).
 - Conteúdo de issues e comentários tratado como não confiável: a tarefa roda com o mesmo isolamento e egress restrito.
 

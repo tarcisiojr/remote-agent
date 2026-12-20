@@ -139,6 +139,8 @@ describe("configurações na demonstração", () => {
 
     const trigger = await api.createTrigger({ repoUrl: "https://gitlab.com/a/b", blueprint: "linux-claude" })
     expect(trigger.secret).toBeTruthy()
+    expect((await api.getTriggerWebhook(trigger.id)).secret).toBe(trigger.secret)
+    await expect(api.getTriggerWebhook("x")).rejects.toMatchObject({ status: 404 })
     const listed = await api.listTriggers()
     expect(listed).toHaveLength(1)
     expect(listed[0].secret).toBeUndefined()
