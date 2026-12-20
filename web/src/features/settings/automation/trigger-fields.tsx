@@ -1,0 +1,197 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { PencilIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Textarea } from "@/components/ui/textarea"
+import { api, type Trigger } from "@/lib/api"
+import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
+import { isTool, type ToolSource } from "@/lib/trigger-source"
+import { triggerTitle } from "./trigger-title"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
+
+export function InstructionsField({
+  id,
+  className,
+  tool,
+  value,
+  onChange,
+}: {
+  id: string
+  className?: string
+  tool?: ToolSource
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field className={className}>
+      <FieldLabel htmlFor={id}>Instruções para o agente</FieldLabel>
+      <Textarea
+        id={id}
+        className="max-h-80 min-h-24"
+        maxLength={3000}
+        placeholder={
+          tool
+            ? "Ex.: descubra a causa e corrija se for no código. Não mexa em infraestrutura."
+            : "Ex.: analise a causa e responda na descrição do PR. Não mexa em migrações."
+        }
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        {tool === "custom"
+          ? "Obrigatórias: diga o que o agente faz com cada evento. Ele recebe o conteúdo inteiro do webhook."
+          : tool
+            ? "Valem mais que os passos padrão: investigar a causa, corrigir se for no código e resumir."
+            : "O que fazer ao receber uma issue. Valem mais que o texto dela e que os passos padrão: criar o branch, implementar, testar e abrir o MR ou PR."}
+      </FieldDescription>
+    </Field>
+  )
+}
+
+/** Mostra o começo das instruções e deixa o dono mudar sem refazer o webhook. */
+export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const save = useMutation({
+    mutationFn: () => api.updateTrigger(trigger.id, { instructions: text }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
+      setOpen(false)
+    },
+    onError: toastError("Não foi possível salvar as instruções"),
+  })
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setText(trigger.instructions)
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 max-w-full justify-start px-2 font-sans font-normal text-muted-foreground pointer-coarse:h-11"
+            aria-label={`Instruções do gatilho de ${triggerTitle(trigger)}`}
+          >
+            <PencilIcon data-icon="inline-start" />
+            <span className="truncate">{trigger.instructions || "Adicionar instruções"}</span>
+          </Button>
+        }
+      />
+      <PopoverContent align="start" className="w-[28rem] max-w-[calc(100vw-2rem)]">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <InstructionsField
+            id={`instructions-${trigger.id}`}
+            tool={isTool(trigger.provider) ? trigger.provider : undefined}
+            value={text}
+            onChange={setText}
+          />
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+            Salvar
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function AllowedUsersField({
+  id,
+  className,
+  provider,
+  value,
+  onChange,
+}: {
+  id: string
+  className?: string
+  provider: ScmProvider
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field className={className}>
+      <FieldLabel htmlFor={id}>Quem mais pode acionar</FieldLabel>
+      <Input
+        id={id}
+        className="font-mono"
+        placeholder="ana, bruno"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        Usuários do {SCM[provider].name}, separados por vírgula. O agente trabalha com a sua conta, mesmo quando outra
+        pessoa aciona. Issues, labels e comentários dos demais são ignorados, mesmo em repositório público.
+      </FieldDescription>
+    </Field>
+  )
+}
+
+/** Mostra quem aciona o gatilho e deixa o dono mudar sem refazer o webhook. */
+export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; provider: ScmProvider }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const save = useMutation({
+    mutationFn: () => api.updateTrigger(trigger.id, { allowedUsers: parseUsernames(text) }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
+      setOpen(false)
+    },
+    onError: toastError("Não foi possível mudar quem aciona"),
+  })
+  const others = trigger.allowedUsers.length
+  const summary = others === 0 ? "Só o dono" : `Dono e mais ${others}`
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setText(trigger.allowedUsers.join(", "))
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`${summary}: mudar quem aciona ${trigger.repoUrl}`}
+          >
+            {summary}
+          </Button>
+        }
+      />
+      <PopoverContent align="start" className="w-80">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <AllowedUsersField id={`users-${trigger.id}`} provider={provider} value={text} onChange={setText} />
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+            Salvar
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}

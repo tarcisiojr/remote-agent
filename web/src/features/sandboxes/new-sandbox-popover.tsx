@@ -3,32 +3,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import { OptionSelect } from "@/components/option-select"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
-
-/** Valida a URL do repositório (opcional); devolve a mensagem de erro ou null. */
-export function validateRepoUrl(url: string): string | null {
-  if (url === "") {
-    return null
-  }
-  try {
-    const u = new URL(url)
-    const parts = u.pathname.split("/").filter(Boolean)
-    if (u.protocol !== "https:" || u.username || u.password || parts.length < 2) {
-      return "Use a URL HTTPS do projeto, sem usuário ou senha (ex.: https://gitlab.com/grupo/projeto.git)."
-    }
-    return null
-  } catch {
-    return "URL inválida."
-  }
-}
+import { validateRepoUrl } from "@/lib/repo-url"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /**
  * Cria uma sandbox a partir de um blueprint. Inline num popover: tudo é
@@ -43,7 +29,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [branch, setBranch] = useState("")
   const [saveWip, setSaveWip] = useState(false)
   const queryClient = useQueryClient()
-  const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints(), enabled: open })
+  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
 
@@ -57,7 +43,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
       }),
     onSuccess: async (sbx) => {
-      await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       toast.success(`Criando ${sbx.id}`, { description: "A sandbox aparece na lista assim que estiver pronta." })
       setOpen(false)
       setTitle("")
@@ -67,7 +53,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       setSaveWip(false)
       onCreated?.(sbx.id)
     },
-    onError: (err) => toast.error("Não foi possível criar a sandbox", { description: err.message }),
+    onError: toastError("Não foi possível criar a sandbox"),
   })
 
   const items = blueprintItems(blueprints.data)
@@ -108,20 +94,13 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
             </Field>
             <Field>
               <FieldLabel htmlFor="new-sandbox-blueprint">Blueprint</FieldLabel>
-              <Select items={items} value={blueprint} onValueChange={(v) => setBlueprint(v ?? AUTO_BLUEPRINT)}>
-                <SelectTrigger id="new-sandbox-blueprint" className="w-full">
-                  <SelectValue placeholder={blueprints.isPending ? "Carregando…" : "Escolha um blueprint"} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {items.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <OptionSelect
+                id="new-sandbox-blueprint"
+                options={items}
+                value={blueprint}
+                onChange={setBlueprint}
+                placeholder={blueprints.isPending ? "Carregando…" : "Escolha um blueprint"}
+              />
               {blueprints.isError && (
                 <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>
               )}

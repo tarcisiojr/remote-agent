@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -10,22 +9,21 @@ import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { ProposalsBlock } from "./proposals-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Blueprints salvos pela equipe e os do catálogo da empresa. */
 export function BlueprintsSection() {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<string | null>(null)
   const list = useQuery({
-    queryKey: ["blueprints"],
+    queryKey: queryKeys.blueprints,
     queryFn: () => api.listBlueprints(),
   })
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteBlueprint(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["blueprints"] }),
-    onError: (err) =>
-      toast.error("Não foi possível apagar o blueprint", {
-        description: err.message,
-      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.blueprints }),
+    onError: toastError("Não foi possível apagar o blueprint"),
   })
   const all = list.data ?? []
   const catalog = all.filter((b) => b.source !== "snapshot")

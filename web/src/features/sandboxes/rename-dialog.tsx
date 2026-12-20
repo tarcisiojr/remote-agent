@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +16,8 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
 import type { SandboxView } from "../sessions/model"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 interface RenameDialogProps {
   sandbox: Pick<SandboxView, "id" | "title">
@@ -42,10 +43,10 @@ function RenameForm({ sandbox, onDone }: { sandbox: RenameDialogProps["sandbox"]
   const save = useMutation({
     mutationFn: () => api.renameSandbox(sandbox.id, title.trim()),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       onDone()
     },
-    onError: (err) => toast.error("Não foi possível renomear", { description: err.message }),
+    onError: toastError("Não foi possível renomear"),
   })
   return (
     <form

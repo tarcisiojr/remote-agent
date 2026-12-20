@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { api, isUnauthenticated, type Me } from "@/lib/api"
 import { LoginScreen } from "./login-screen"
 import { useProductName } from "./use-product-name"
+import { queryKeys } from "@/lib/query-keys"
 
 const MeContext = createContext<Me | null>(null)
 
@@ -23,7 +24,7 @@ export function useMe(): Me {
 /** Mostra o login enquanto não houver sessão; depois, a aplicação. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const productName = useProductName()
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api.me(), retry: false, staleTime: 60_000 })
+  const me = useQuery({ queryKey: queryKeys.me, queryFn: () => api.me(), retry: false, staleTime: 60_000 })
   // Depois do login, o título é da aplicação: ele conta as sessões que esperam.
   const loggedIn = me.isSuccess
   useEffect(() => {

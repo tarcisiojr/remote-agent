@@ -11,6 +11,8 @@ import { api } from "@/lib/api"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 const NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 
@@ -26,7 +28,7 @@ export function validateSecretName(name: string): string | null {
 export function SecretsSection() {
   const queryClient = useQueryClient()
   const list = useQuery({
-    queryKey: ["secrets"],
+    queryKey: queryKeys.secrets,
     queryFn: () => api.listSecrets(),
   })
   const [name, setName] = useState("")
@@ -39,14 +41,14 @@ export function SecretsSection() {
       toast.success(`${name} salva`)
       setName("")
       setValue("")
-      await queryClient.invalidateQueries({ queryKey: ["secrets"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.secrets })
     },
-    onError: (err) => toast.error("Não foi possível salvar", { description: err.message }),
+    onError: toastError("Não foi possível salvar"),
   })
   const remove = useMutation({
     mutationFn: (n: string) => api.deleteSecret(n),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["secrets"] }),
-    onError: (err) => toast.error("Não foi possível remover", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.secrets }),
+    onError: toastError("Não foi possível remover"),
   })
 
   return (
@@ -122,7 +124,7 @@ function SecretRow({ name, removing, onRemove }: { name: string; removing: boole
       toast.success(`${name} atualizada`, { description: "As sandboxes que já existem continuam com o valor antigo." })
       close()
     },
-    onError: (err) => toast.error("Não foi possível salvar", { description: err.message }),
+    onError: toastError("Não foi possível salvar"),
   })
 
   if (editing) {

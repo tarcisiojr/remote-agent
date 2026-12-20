@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { MIN_PASSWORD, PasswordInput } from "@/features/auth/password-input"
 import { api } from "@/lib/api"
 import { SettingsSection } from "./settings-section"
+import { toastError } from "@/lib/toast-error"
 
 /** Troca da própria senha, nas contas da plataforma. */
 export function PasswordSection() {
@@ -20,7 +21,7 @@ export function PasswordSection() {
       setNext("")
       toast.success("Senha trocada", { description: "Os outros navegadores em que você entrou foram desconectados." })
     },
-    onError: (err) => toast.error("Não foi possível trocar a senha", { description: err.message }),
+    onError: toastError("Não foi possível trocar a senha"),
   })
   const ready = current && next.length >= MIN_PASSWORD
   return (

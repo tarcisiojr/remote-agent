@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { api, type SandboxInfo } from "@/lib/api"
 import { baselineSeen, markSeen, toSandboxViews, type SeenMap } from "./model"
 import { loadSeen, saveSeen } from "./seen-storage"
+import { queryKeys } from "@/lib/query-keys"
 
 /** Intervalo de atualização da lista de sandboxes e sessões. */
 export const SANDBOXES_REFRESH_MS = 2000
@@ -11,7 +12,7 @@ export const SANDBOXES_REFRESH_MS = 2000
 /** Sandboxes e sessões do Relay, atualizadas periodicamente. */
 export function useSandboxes() {
   return useQuery({
-    queryKey: ["sandboxes"],
+    queryKey: queryKeys.sandboxes,
     queryFn: () => api.listSandboxes(),
     refetchInterval: SANDBOXES_REFRESH_MS,
     retry: false,

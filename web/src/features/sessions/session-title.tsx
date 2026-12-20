@@ -21,6 +21,7 @@ import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import { activityLabel, LINK_STATE, linkLabel, webUrl } from "@/lib/work"
 import type { SessionView } from "./model"
 import { StatusIcon } from "./status-icon"
+import { queryKeys } from "@/lib/query-keys"
 
 const KIND_ICON: Record<WorkLink["kind"], ComponentType<{ className?: string }>> = {
   issue: CircleDotIcon,
@@ -46,7 +47,7 @@ export function SessionTitle({
 }) {
   const [open, setOpen] = useState(false)
   const work = useQuery({
-    queryKey: ["work", requested.sandboxId],
+    queryKey: queryKeys.work(requested.sandboxId),
     queryFn: () => api.getWork(requested.sandboxId),
     refetchInterval: open ? 5000 : 30_000,
     enabled: session !== null,

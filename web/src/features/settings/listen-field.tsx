@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { MessageSquareIcon } from "lucide-react"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -11,6 +10,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { api, type Trigger, type TriggerListen } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { DEFAULT_MENTION, LISTEN_OPTIONS, listenSummary } from "./listen"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Escolhe o que aciona o agente e, se for o caso, a marca dos comentários. */
 export function ListenField({
@@ -79,10 +80,10 @@ export function ListenEditor({ trigger, title }: { trigger: Trigger; title: stri
   const save = useMutation({
     mutationFn: () => api.updateTrigger(trigger.id, { listen, mention: mention.trim() }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["triggers"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
       setOpen(false)
     },
-    onError: (err) => toast.error("Não foi possível mudar o que aciona o agente", { description: err.message }),
+    onError: toastError("Não foi possível mudar o que aciona o agente"),
   })
   return (
     <Popover

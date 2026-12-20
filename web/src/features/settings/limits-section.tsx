@@ -12,10 +12,12 @@ import { api, type Limits } from "@/lib/api"
 import { DONE_KEEP_PRESETS, DONE_SUSPEND_PRESETS, durationOptions, IDLE_PRESETS } from "./limits"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Quando a plataforma suspende e apaga sandboxes, e quanto cada pessoa e tarefa pode usar. */
 export function LimitsSection() {
-  const query = useQuery({ queryKey: ["limits"], queryFn: () => api.getLimits() })
+  const query = useQuery({ queryKey: queryKeys.limits, queryFn: () => api.getLimits() })
   return (
     <SettingsSection
       id="limits"
@@ -41,10 +43,10 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
   const save = useMutation({
     mutationFn: (next: Limits | null) => (next ? api.setLimits(next) : api.resetLimits()),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["limits"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.limits })
       toast.success("Tempos e limites salvos")
     },
-    onError: (err) => toast.error("Não foi possível salvar", { description: err.message }),
+    onError: toastError("Não foi possível salvar"),
   })
   return (
     <form

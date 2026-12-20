@@ -1,6 +1,5 @@
 import { useState, type ReactElement } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -8,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { api } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
@@ -40,12 +41,12 @@ export function NewSessionPopover({
   const create = useMutation({
     mutationFn: () => api.createSession(sandboxId, name || undefined),
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["sandboxes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       setOpen(false)
       setName("")
       onCreated(sandboxId, result.name)
     },
-    onError: (err) => toast.error("Não foi possível criar a sessão", { description: err.message }),
+    onError: toastError("Não foi possível criar a sessão"),
   })
 
   const submit = (event: { preventDefault(): void }) => {

@@ -1,7 +1,6 @@
 import { useState, type ReactElement } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { CopyPlusIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react"
-import { toast } from "sonner"
 
 import {
   AlertDialog,
@@ -27,6 +26,8 @@ import { availableActions } from "@/lib/sandbox-state"
 import type { SandboxView } from "../sessions/model"
 import { RenameDialog } from "./rename-dialog"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Ações de uma sandbox: suspender, retomar, salvar como blueprint e apagar. */
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
@@ -46,8 +47,8 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
         await api.deleteSandbox(sandbox.id)
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sandboxes"] }),
-    onError: (err) => toast.error("Não foi possível concluir a ação", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
+    onError: toastError("Não foi possível concluir a ação"),
   })
 
   return (

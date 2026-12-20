@@ -13,14 +13,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type Schedule, type ScheduleInput } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
 import { formatRelative } from "@/lib/session-status"
-import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
+import { validateRepoUrl } from "@/lib/repo-url"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { PERMISSION_MODES } from "./permission-modes"
 import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
 import { SettingsGroupBlock } from "./settings-section"
-
-const KEY = ["schedules"]
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Só o que a pessoa escolhe, sem o que o servidor calcula. */
 function toInput(s: Schedule): ScheduleInput {
@@ -31,7 +31,7 @@ function toInput(s: Schedule): ScheduleInput {
 /** Tarefas que o agente executa de tempos em tempos. */
 export function SchedulesBlock() {
   const [editing, setEditing] = useState<Schedule | "new" | null>(null)
-  const list = useQuery({ queryKey: KEY, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
+  const list = useQuery({ queryKey: queryKeys.schedules, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
   return (
     <SettingsGroupBlock
       title="Tarefas agendadas"
@@ -71,24 +71,24 @@ export function SchedulesBlock() {
 
 function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () => void }) {
   const queryClient = useQueryClient()
-  const refresh = () => queryClient.invalidateQueries({ queryKey: KEY })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
   const run = useMutation({
     mutationFn: () => api.runSchedule(s.id),
     onSuccess: async () => {
       await refresh()
       toast.success("Execução iniciada", { description: "Acompanhe em Tarefas, logo abaixo." })
     },
-    onError: (err) => toast.error("Não foi possível executar", { description: err.message }),
+    onError: toastError("Não foi possível executar"),
   })
   const toggle = useMutation({
     mutationFn: (paused: boolean) => api.saveSchedule(s.id, { ...toInput(s), paused }),
     onSuccess: refresh,
-    onError: (err) => toast.error("Não foi possível mudar a tarefa", { description: err.message }),
+    onError: toastError("Não foi possível mudar a tarefa"),
   })
   const remove = useMutation({
     mutationFn: () => api.deleteSchedule(s.id),
     onSuccess: refresh,
-    onError: (err) => toast.error("Não foi possível remover a tarefa", { description: err.message }),
+    onError: toastError("Não foi possível remover a tarefa"),
   })
   const now = new Date()
   return (
@@ -155,7 +155,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
 
 function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const blueprints = useQuery({ queryKey: ["blueprints"], queryFn: () => api.listBlueprints() })
+  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
   const [draft, setDraft] = useState<ScheduleInput>(() =>
     schedule
       ? toInput(schedule)
@@ -180,11 +180,11 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   const save = useMutation({
     mutationFn: () => api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl: draft.repoUrl.trim(), cron }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
       toast.success(schedule ? "Tarefa alterada" : "Tarefa agendada")
       onClose()
     },
-    onError: (err) => toast.error("Não foi possível salvar a tarefa", { description: err.message }),
+    onError: toastError("Não foi possível salvar a tarefa"),
   })
   return (
     <form

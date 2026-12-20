@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -9,10 +8,12 @@ import { LoadError } from "./load-error"
 import { LoginProvidersBlock } from "./login-providers-block"
 import { PeopleBlock } from "./people-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Formas de entrar na plataforma e quem tem acesso; só para administradores. */
 export function AccessSection() {
-  const access = useQuery({ queryKey: ["access"], queryFn: () => api.getAccess() })
+  const access = useQuery({ queryKey: queryKeys.access, queryFn: () => api.getAccess() })
   return (
     <SettingsSection
       id="access"
@@ -43,8 +44,8 @@ function LocalLogin({ access }: { access: Access }) {
   const queryClient = useQueryClient()
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => api.setLocalLogin(enabled),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["access"] }),
-    onError: (err) => toast.error("Não foi possível mudar o login com senha", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.access }),
+    onError: toastError("Não foi possível mudar o login com senha"),
   })
   return (
     <Field orientation="horizontal" className="max-w-[65ch]">

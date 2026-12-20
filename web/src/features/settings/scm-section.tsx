@@ -13,6 +13,8 @@ import type { ScmStatus } from "@/lib/api/types"
 import { SCM, type ScmProvider } from "@/lib/scm"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 interface Connection {
   description: string
@@ -61,7 +63,7 @@ export function ScmSection({ provider }: { provider: ScmProvider }) {
   const connection = CONNECTIONS[provider]
   const queryClient = useQueryClient()
   const status = useQuery({
-    queryKey: [provider],
+    queryKey: queryKeys.scmAccount(provider),
     queryFn: connection.get,
   })
   const [baseUrl, setBaseUrl] = useState("")
@@ -71,15 +73,15 @@ export function ScmSection({ provider }: { provider: ScmProvider }) {
     mutationFn: () => connection.connect(baseUrl.trim() || status.data?.baseUrl || "", token.trim()),
     onSuccess: async (s) => {
       setToken("")
-      await queryClient.invalidateQueries({ queryKey: [provider] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.scmAccount(provider) })
       toast.success(`Conectado como @${s.username}`)
     },
-    onError: (err) => toast.error("Não foi possível conectar", { description: err.message }),
+    onError: toastError("Não foi possível conectar"),
   })
   const disconnect = useMutation({
     mutationFn: connection.disconnect,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [provider] }),
-    onError: (err) => toast.error("Não foi possível desconectar", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.scmAccount(provider) }),
+    onError: toastError("Não foi possível desconectar"),
   })
 
   return (

@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronRightIcon, PlusIcon } from "lucide-react"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -13,14 +12,16 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type Memory } from "@/lib/api"
 import { groupMemories } from "@/lib/memory"
 import { formatRelative } from "@/lib/session-status"
-import { validateRepoUrl } from "../sandboxes/new-sandbox-popover"
+import { validateRepoUrl } from "@/lib/repo-url"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** O que os agentes aprenderam: a pessoa liga, lê, corrige e apaga. */
 export function MemorySection() {
-  const list = useQuery({ queryKey: ["memories"], queryFn: () => api.listMemories() })
+  const list = useQuery({ queryKey: queryKeys.memories, queryFn: () => api.listMemories() })
   return (
     <SettingsSection
       id="memory"
@@ -43,8 +44,8 @@ function EnableMemory({ enabled }: { enabled: boolean }) {
   const queryClient = useQueryClient()
   const save = useMutation({
     mutationFn: (on: boolean) => api.setMemoryEnabled(on),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["memories"] }),
-    onError: (err) => toast.error("Não foi possível mudar a memória", { description: err.message }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.memories }),
+    onError: toastError("Não foi possível mudar a memória"),
   })
   return (
     <Field orientation="horizontal" className="max-w-xl">
@@ -145,11 +146,11 @@ function NoteRow({ note }: { note: Memory }) {
 function NoteContent({ id, title }: { id: string; title: string }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
-  const note = useQuery({ queryKey: ["memories", id], queryFn: () => api.getMemory(id) })
+  const note = useQuery({ queryKey: queryKeys.memory(id), queryFn: () => api.getMemory(id) })
   const remove = useMutation({
     mutationFn: () => api.deleteMemory(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["memories"], exact: true }),
-    onError: (err) => toast.error("Não foi possível excluir a nota", { description: err.message }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.memories, exact: true }),
+    onError: toastError("Não foi possível excluir a nota"),
   })
   return (
     <div className="flex flex-col gap-3 pb-4 pl-6">
@@ -193,10 +194,10 @@ function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
       return note ? api.updateMemory(note.id, text) : api.createMemory({ ...text, repoUrl: repoUrl.trim() })
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.memories })
       onClose()
     },
-    onError: (err) => toast.error("Não foi possível salvar a nota", { description: err.message }),
+    onError: toastError("Não foi possível salvar a nota"),
   })
   return (
     <form

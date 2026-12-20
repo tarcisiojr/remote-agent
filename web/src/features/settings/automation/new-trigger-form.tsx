@@ -1,0 +1,200 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
+import { api, type Trigger, type TriggerListen } from "@/lib/api"
+import { parseUsernames, repoProvider, SCM } from "@/lib/scm"
+import { sourceName, type ToolSource } from "@/lib/trigger-source"
+import { validateRepoUrl } from "@/lib/repo-url"
+import { DEFAULT_MENTION } from "../listen"
+import { ListenField } from "../listen-field"
+import { PERMISSION_MODES } from "../permission-modes"
+import { InstructionsField, AllowedUsersField } from "./trigger-fields"
+import { useScmAccounts } from "./use-scm-accounts"
+import { OptionSelect } from "@/components/option-select"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
+
+/** De onde vêm os eventos; o servidor do repositório sai da própria URL. */
+const SOURCES = [
+  { value: "repo", label: "GitLab ou GitHub" },
+  { value: "grafana", label: "Grafana" },
+  { value: "datadog", label: "Datadog" },
+  { value: "custom", label: "Outra ferramenta" },
+] as const
+
+export function NewTriggerForm({
+  onCancel,
+  onCreated,
+}: {
+  onCancel: () => void
+  onCreated: (trigger: Trigger) => void
+}) {
+  const queryClient = useQueryClient()
+  const blueprints = useQuery({
+    queryKey: queryKeys.blueprints,
+    queryFn: () => api.listBlueprints(),
+  })
+  const [source, setSource] = useState<ToolSource | "repo">("repo")
+  const [name, setName] = useState("")
+  const [repoUrl, setRepoUrl] = useState("")
+  const [repoTouched, setRepoTouched] = useState(false)
+  const [label, setLabel] = useState("agent")
+  const [mode, setMode] = useState("bypassPermissions")
+  const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
+  const [users, setUsers] = useState("")
+  const [instructions, setInstructions] = useState("")
+  const [listen, setListen] = useState<TriggerListen>("task")
+  const [mention, setMention] = useState(DEFAULT_MENTION)
+  const accounts = useScmAccounts()
+  const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
+  const repoError = validateRepoUrl(repoUrl.trim())
+  const shownRepoError = repoTouched ? repoError : null
+  const tool = source === "repo" ? null : source
+  const valid = !repoError && (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.createTrigger({
+        ...(tool
+          ? { source: tool, name: name.trim() }
+          : { label: label.trim(), allowedUsers: parseUsernames(users), listen, mention: mention.trim() }),
+        repoUrl: repoUrl.trim(),
+        blueprint,
+        permissionMode: mode,
+        instructions,
+      }),
+    onSuccess: async (t) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
+      onCreated(t)
+    },
+    onError: toastError("Não foi possível criar o gatilho"),
+  })
+
+  const bpItems = blueprintItems(blueprints.data)
+  const bpDescription = describeBlueprint(blueprint, blueprints.data)
+  return (
+    <form
+      className="max-w-xl"
+      aria-label="Novo gatilho"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) create.mutate()
+      }}
+    >
+      <FieldGroup>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="trigger-source">Quem envia os eventos</FieldLabel>
+            <OptionSelect
+              id="trigger-source"
+              options={SOURCES}
+              value={source}
+              onChange={(v) => setSource(v as ToolSource | "repo")}
+            />
+          </Field>
+          {tool && (
+            <Field>
+              <FieldLabel htmlFor="trigger-name">Nome</FieldLabel>
+              <Input
+                id="trigger-name"
+                maxLength={80}
+                placeholder="Alertas de produção"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+          )}
+        </div>
+        <Field data-invalid={shownRepoError ? true : undefined}>
+          <FieldLabel htmlFor="trigger-repo">{tool ? "Repositório (opcional)" : "Repositório"}</FieldLabel>
+          <Input
+            id="trigger-repo"
+            className="font-mono"
+            placeholder="https://github.com/grupo/projeto"
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+            onBlur={() => setRepoTouched(true)}
+            aria-invalid={shownRepoError ? true : undefined}
+          />
+          {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
+          {repoUrl && !repoError && accounts[provider] === false && (
+            <FieldDescription>
+              Sua conta do {SCM[provider].name} ainda não está conectada. O agente precisa dela para enviar o código.
+            </FieldDescription>
+          )}
+          {tool && !repoUrl && (
+            <FieldDescription>
+              Com ele, o agente recebe o código e pode abrir um MR ou PR com a correção.
+            </FieldDescription>
+          )}
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {!tool && (
+            <Field>
+              <FieldLabel htmlFor="trigger-label">Label que inicia a tarefa</FieldLabel>
+              <Input id="trigger-label" value={label} onChange={(e) => setLabel(e.target.value)} />
+            </Field>
+          )}
+          <Field>
+            <FieldLabel htmlFor="trigger-blueprint">Blueprint</FieldLabel>
+            <OptionSelect
+              id="trigger-blueprint"
+              options={bpItems}
+              value={blueprint}
+              onChange={setBlueprint}
+              placeholder="Escolha"
+            />
+            {bpDescription && <FieldDescription>{bpDescription}</FieldDescription>}
+          </Field>
+          <Field className={tool ? undefined : "sm:col-span-2"}>
+            <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>
+            <OptionSelect id="trigger-mode" options={PERMISSION_MODES} value={mode} onChange={setMode} />
+          </Field>
+          {!tool && (
+            <ListenField
+              id="trigger-listen"
+              className="sm:col-span-2"
+              listen={listen}
+              mention={mention}
+              onListen={setListen}
+              onMention={setMention}
+            />
+          )}
+          <InstructionsField
+            id="trigger-instructions"
+            className="sm:col-span-2"
+            tool={tool ?? undefined}
+            value={instructions}
+            onChange={setInstructions}
+          />
+          {!tool && (
+            <AllowedUsersField
+              id="trigger-users"
+              className="sm:col-span-2"
+              provider={provider}
+              value={users}
+              onChange={setUsers}
+            />
+          )}
+        </div>
+        <FieldDescription>
+          A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão. Ao
+          criar, você recebe a URL e o {!tool && provider === "github" ? "secret" : "token"} para colar{" "}
+          {tool === "custom" ? "na ferramenta" : `no webhook do ${sourceName(tool ?? provider)}`}.
+        </FieldDescription>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!valid || create.isPending}>
+            Criar gatilho
+          </Button>
+          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onCancel}>
+            Cancelar
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
+  )
+}

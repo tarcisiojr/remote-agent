@@ -14,6 +14,8 @@ import { api, type LoginProvider, type LoginProviderInput, type LoginProviderKin
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { CopyRow } from "./copy-row"
 import { SettingsGroupBlock } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 const KINDS: { value: LoginProviderKind; label: string }[] = [
   { value: "google", label: "Google" },
@@ -67,16 +69,16 @@ export function LoginProvidersBlock({ providers, callbackUrl }: { providers: Log
 
 function ProviderRow({ provider, onEdit }: { provider: LoginProvider; onEdit: () => void }) {
   const queryClient = useQueryClient()
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.access })
   const toggle = useMutation({
     mutationFn: ({ id, ...rest }: LoginProvider) => api.saveLoginProvider(id, rest),
     onSuccess: refresh,
-    onError: (err) => toast.error(`Não foi possível mudar ${provider.name}`, { description: err.message }),
+    onError: toastError(`Não foi possível mudar ${provider.name}`),
   })
   const remove = useMutation({
     mutationFn: () => api.deleteLoginProvider(provider.id),
     onSuccess: refresh,
-    onError: (err) => toast.error("Não foi possível remover", { description: err.message }),
+    onError: toastError("Não foi possível remover"),
   })
   const who = provider.allowed.length ? provider.allowed.join(", ") : "todas as contas do provedor"
   return (
@@ -154,9 +156,9 @@ function ProviderForm({
     onSuccess: async (saved) => {
       toast.success(`${saved.name} salvo`)
       onClose()
-      await queryClient.invalidateQueries({ queryKey: ["access"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.access })
     },
-    onError: (err) => toast.error("Não foi possível salvar o provedor", { description: err.message }),
+    onError: toastError("Não foi possível salvar o provedor"),
   })
   const ready =
     form.clientId.trim() &&

@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 
 /**
  * Transforma o workspace da sandbox (repositório clonado, dependências
@@ -42,7 +43,7 @@ export function SaveBlueprintDialog({
       setName("")
       setDescription("")
       toast.success(`Blueprint "${bp.name}" salvo`, { description: "Já pode ser escolhido em Nova sandbox." })
-      await queryClient.invalidateQueries({ queryKey: ["blueprints"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
     onError: (err) => {
       if (!open) toast.error("Não foi possível salvar o blueprint", { description: err.message })

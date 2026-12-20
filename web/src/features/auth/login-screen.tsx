@@ -13,11 +13,12 @@ import { API_BASE } from "@/lib/api/http-api"
 import { loginErrorMessage } from "./login-error"
 import { MIN_PASSWORD, PasswordInput } from "./password-input"
 import { useProductName } from "./use-product-name"
+import { queryKeys } from "@/lib/query-keys"
 
 /** Entrada da plataforma, com as formas de login que o administrador ligou. */
 export function LoginScreen() {
   const productName = useProductName()
-  const options = useQuery({ queryKey: ["login-options"], queryFn: () => api.getLoginOptions() })
+  const options = useQuery({ queryKey: queryKeys.loginOptions, queryFn: () => api.getLoginOptions() })
   const [error] = useState(() => loginErrorMessage(window.location.search))
   // Sem isso, recarregar a página repetiria um erro antigo.
   useEffect(() => {
@@ -91,7 +92,7 @@ function PasswordForm() {
   const [mustChange, setMustChange] = useState(false)
   const login = useMutation({
     mutationFn: () => api.loginWithPassword(email.trim(), password, mustChange ? next : undefined),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["me"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
     onError: (err) => {
       if (err instanceof ApiError && err.code === "password_change_required") setMustChange(true)
     },

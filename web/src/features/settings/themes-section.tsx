@@ -13,13 +13,15 @@ import { applyThemeCss } from "@/lib/org-theme"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { SettingsSection } from "./settings-section"
+import { queryKeys } from "@/lib/query-keys"
+import { toastError } from "@/lib/toast-error"
 
 /** Instala, pré-visualiza e ativa os temas da empresa (só administradores). */
 export function ThemesSection() {
   const queryClient = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
   const list = useQuery({
-    queryKey: ["themes"],
+    queryKey: queryKeys.themes,
     queryFn: () => api.listThemes(),
   })
   const [previewing, setPreviewingState] = useState<string | null>(null)
@@ -48,7 +50,7 @@ export function ThemesSection() {
           ? `Variáveis sem uso na plataforma foram ignoradas: ${ignored.slice(0, 5).join(", ")}${ignored.length > 5 ? "…" : ""}.`
           : "Veja a prévia antes de ativar para todos.",
       })
-      await queryClient.invalidateQueries({ queryKey: ["themes"] })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.themes })
     },
   })
   const activate = useMutation({
@@ -57,22 +59,16 @@ export function ThemesSection() {
       setPreviewing(null)
       await applyThemeCss(api.themeCssUrl(null))
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["themes"] }),
-        queryClient.invalidateQueries({ queryKey: ["product-name"] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.themes }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.productName }),
       ])
     },
-    onError: (err) =>
-      toast.error("Não foi possível trocar o tema", {
-        description: err.message,
-      }),
+    onError: toastError("Não foi possível trocar o tema"),
   })
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteTheme(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["themes"] }),
-    onError: (err) =>
-      toast.error("Não foi possível remover o tema", {
-        description: err.message,
-      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.themes }),
+    onError: toastError("Não foi possível remover o tema"),
   })
 
   const togglePreview = async (theme: OrgTheme) => {
