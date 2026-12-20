@@ -23,10 +23,14 @@ export function useMe(): Me {
 /** Mostra o login enquanto não houver sessão; depois, a aplicação. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const productName = useProductName()
-  useEffect(() => {
-    document.title = productName
-  }, [productName])
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.me(), retry: false, staleTime: 60_000 })
+  // Depois do login, o título é da aplicação: ele conta as sessões que esperam.
+  const loggedIn = me.isSuccess
+  useEffect(() => {
+    if (!loggedIn) {
+      document.title = productName
+    }
+  }, [productName, loggedIn])
 
   if (me.isPending) {
     return (

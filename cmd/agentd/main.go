@@ -18,6 +18,9 @@
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
 //	AGENTD_GIT_HOST         servidor cujo git passa pela plataforma, que tem a credencial
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
+//
+// "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
+// plataforma de que uma sessão precisa da pessoa.
 package main
 
 import (
@@ -37,6 +40,11 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		// Um aviso perdido não pode atrapalhar o agente: nada de erro para ele.
+		_ = agentd.RunHook(os.Args[2], os.Stdin)
+		return
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(log); err != nil {
 		log.Error("agentd encerrado com erro", "erro", err)
@@ -67,7 +75,7 @@ func run(log *slog.Logger) error {
 		// As sessões funcionam sem as ferramentas da plataforma.
 		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
 	}
-	manager, resume := claudeSessions(sessions, log)
+	manager, resume, onInput := claudeSessions(sessions, filepath.Dir(attachments), log)
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
@@ -75,6 +83,7 @@ func run(log *slog.Logger) error {
 		SandboxID:      sandboxID,
 		Version:        version,
 		AttachmentsDir: attachments,
+		OnInput:        onInput,
 	}, manager, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
@@ -123,21 +132,30 @@ func run(log *slog.Logger) error {
 	return runErr
 }
 
-// claudeSessions, quando o agente é o Claude Code, inclui as sessões em segundo
-// plano e retoma as conversas depois de suspender (nil nos demais agentes).
-func claudeSessions(sessions *agentd.TmuxSessions, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume) {
+// claudeSessions, quando o agente é o Claude Code, acompanha o que cada sessão
+// espera da pessoa, inclui as em segundo plano e retoma as conversas depois de
+// suspender. Nos demais agentes, resume e onInput são nil.
+func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, func(string, []byte)) {
 	if fields := strings.Fields(sessions.InitCommand); len(fields) == 0 || fields[0] != "claude" {
-		return sessions, nil
+		return sessions, nil, nil
 	}
+	self, err := os.Executable()
+	if err != nil {
+		self = "agentd"
+	}
+	hooks := &agentd.ClaudeHooks{
+		SessionManager: sessions, InitCommand: sessions.InitCommand, Dir: filepath.Join(dir, "avisos"), Agentd: self, Log: log,
+	}
+	hooks.Reset()
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
-		return &agentd.ClaudeBackground{SessionManager: sessions, Log: log}, nil
+		return &agentd.ClaudeBackground{SessionManager: hooks, Log: log}, nil, hooks.Input
 	}
 	resume := &agentd.ClaudeResume{
-		SessionManager: sessions, InitCommand: sessions.InitCommand, ConfigDir: config, Log: log,
+		SessionManager: hooks, InitCommand: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
 		StatePath: filepath.Join(filepath.Dir(config), "sessoes.json"),
 	}
-	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume
+	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks.Input
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um

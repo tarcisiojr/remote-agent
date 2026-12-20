@@ -42,6 +42,8 @@ type Config struct {
 	AttachmentsDir string
 	// ReportInterval é o intervalo do relatório de sessões (padrão 2 s).
 	ReportInterval time.Duration
+	// OnInput recebe o que é digitado em cada sessão; nil ignora.
+	OnInput func(session string, data []byte)
 }
 
 // Validate confere se a configuração está completa.
@@ -274,7 +276,7 @@ func (a *Agent) serveTerminal(ctx context.Context, msg protocol.ControlMessage) 
 		_ = copyTerminalToConn(ctx, term, conn)
 		conn.Close(websocket.StatusNormalClosure, "")
 	}()
-	err = a.copyConnToTerminal(ctx, conn, term)
+	err = a.copyConnToTerminal(ctx, conn, term, msg.Session)
 	if isExpectedEnd(err) {
 		return nil
 	}
@@ -318,7 +320,7 @@ func copyTerminalToConn(ctx context.Context, term Terminal, conn *websocket.Conn
 
 // copyConnToTerminal aplica a entrada do navegador: frames binários viram
 // teclas; frames de texto são mensagens de controle (redimensionamento).
-func (a *Agent) copyConnToTerminal(ctx context.Context, conn *websocket.Conn, term Terminal) error {
+func (a *Agent) copyConnToTerminal(ctx context.Context, conn *websocket.Conn, term Terminal, session string) error {
 	for {
 		typ, data, err := conn.Read(ctx)
 		if err != nil {
@@ -327,6 +329,9 @@ func (a *Agent) copyConnToTerminal(ctx context.Context, conn *websocket.Conn, te
 		if typ == websocket.MessageBinary {
 			if _, err := term.Write(data); err != nil {
 				return err
+			}
+			if a.cfg.OnInput != nil {
+				a.cfg.OnInput(session, data)
 			}
 			continue
 		}

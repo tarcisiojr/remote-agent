@@ -11,6 +11,8 @@ export interface SessionInfo {
   attached: number
   /** Últimas linhas com conteúdo da tela da sessão. */
   preview: string[] | null
+  /** Por que a sessão precisa da pessoa, se precisa. */
+  alert?: { kind: string; text?: string; at: string }
 }
 
 /** Estado do ciclo de vida de uma sandbox. */

@@ -29,7 +29,9 @@ type ClaudeResume struct {
 	StatePath string
 	// ConfigDir é a pasta do Claude Code, onde ficam as conversas.
 	ConfigDir string
-	Log       *slog.Logger
+	// Current diz qual é a conversa atual de uma sessão; vazia se não se sabe.
+	Current func(session string) string
+	Log     *slog.Logger
 
 	mu    sync.Mutex
 	known []savedSession
@@ -40,9 +42,6 @@ type ClaudeResume struct {
 type savedSession struct {
 	Name         string `json:"name"`
 	Conversation string `json:"conversation"`
-	// opened é a conversa com que a sessão abriu: dá nome ao arquivo em que o
-	// agente avisa qual é a atual.
-	opened string
 }
 
 var conversationPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -60,39 +59,6 @@ func withOption(command, option string) string {
 	return "claude " + option + strings.TrimPrefix(strings.TrimSpace(command), "claude")
 }
 
-// noticeDir recebe, por sessão, o aviso do agente sobre a conversa atual.
-func (c *ClaudeResume) noticeDir() string { return c.StatePath + ".d" }
-
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-// command monta o comando da sessão. O hook SessionStart roda quando o agente
-// muda de conversa (/clear, /resume), o que de fora não dá para saber.
-func (c *ClaudeResume) command(command, option, conversation string) string {
-	if !strings.Contains(command, "--settings") {
-		settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{
-			"hooks": []any{map[string]any{"type": "command", "command": "cat > " + quote(filepath.Join(c.noticeDir(), conversation))}},
-		}}}}) // só textos: não falha
-		option = quote("--settings="+string(settings)) + " " + option
-	}
-	return withOption(command, option+conversation)
-}
-
-// current lê o aviso do agente; sem um aviso válido, vale a conversa conhecida.
-func (c *ClaudeResume) current(s savedSession) string {
-	data, err := os.ReadFile(filepath.Join(c.noticeDir(), s.opened))
-	if err != nil {
-		return s.Conversation
-	}
-	var notice struct {
-		Conversation string `json:"session_id"`
-		Subagent     string `json:"agent_id"`
-	}
-	if json.Unmarshal(data, &notice) != nil || notice.Subagent != "" || !conversationPattern.MatchString(notice.Conversation) {
-		return s.Conversation
-	}
-	return notice.Conversation
-}
-
 // resumable informa se o comando é o agente do blueprint, com ou sem prompt.
 func (c *ClaudeResume) resumable(command string) bool {
 	base, _, _ := strings.Cut(strings.TrimSpace(command), " $'") // o prompt vem entre aspas ANSI-C
@@ -108,14 +74,11 @@ func (c *ClaudeResume) Create(ctx context.Context, name, command string) (string
 		return c.SessionManager.Create(ctx, name, command)
 	}
 	conversation := newConversation()
-	if err := os.MkdirAll(c.noticeDir(), 0o700); err != nil {
-		c.Log.Warn("mudanças de conversa não serão acompanhadas", "erro", err)
-	}
-	name, err := c.SessionManager.Create(ctx, name, c.command(command, "--session-id=", conversation))
+	name, err := c.SessionManager.Create(ctx, name, withOption(command, "--session-id="+conversation))
 	if err == nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.known = append(c.known, savedSession{Name: name, Conversation: conversation, opened: conversation})
+		c.known = append(c.known, savedSession{Name: name, Conversation: conversation})
 		c.save()
 	}
 	return name, err
@@ -139,11 +102,10 @@ func (c *ClaudeResume) List(ctx context.Context) ([]protocol.SessionInfo, error)
 	changed := false
 	for _, s := range c.known {
 		if !open[s.Name] {
-			_ = os.Remove(filepath.Join(c.noticeDir(), s.opened))
 			changed = true
 			continue
 		}
-		if now := c.current(s); now != s.Conversation {
+		if now := c.Current(s.Name); now != "" && now != s.Conversation {
 			s.Conversation, changed = now, true
 		}
 		kept = append(kept, s)
@@ -172,10 +134,6 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Avisos da execução anterior já estão na lista.
-	if err := errors.Join(os.RemoveAll(c.noticeDir()), os.MkdirAll(c.noticeDir(), 0o700)); err != nil {
-		c.Log.Warn("mudanças de conversa não serão acompanhadas", "erro", err)
-	}
 	for _, s := range saved[:min(len(saved), protocol.MaxSessionsReport)] {
 		if !protocol.ValidID(s.Name) || !conversationPattern.MatchString(s.Conversation) {
 			continue
@@ -185,11 +143,10 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 		if files, _ := filepath.Glob(filepath.Join(c.ConfigDir, "projects", "*", s.Conversation+".jsonl")); len(files) > 0 {
 			option = "--resume="
 		}
-		if _, err := c.SessionManager.Create(ctx, s.Name, c.command(c.InitCommand, option, s.Conversation)); err != nil {
+		if _, err := c.SessionManager.Create(ctx, s.Name, withOption(c.InitCommand, option+s.Conversation)); err != nil {
 			c.Log.Warn("sessão não retomada", "sessao", s.Name, "erro", err)
 			continue
 		}
-		s.opened = s.Conversation
 		c.known = append(c.known, s)
 	}
 	c.save()

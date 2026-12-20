@@ -30,6 +30,7 @@ import {
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
+import { AlertIcon } from "@/features/alerts/alert-icon"
 import { useMe } from "@/features/auth/auth-gate"
 import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
@@ -186,7 +187,7 @@ function SandboxGroup({
                     onClick={() => onSelect(s)}
                     className="pointer-coarse:h-11"
                   >
-                    <StatusIcon status={s.status} />
+                    {s.alert ? <AlertIcon kind={s.alert.kind} /> : <StatusIcon status={s.status} />}
                     <span
                       className="truncate font-mono"
                       title={s.background ? `${s.label} (em segundo plano)` : s.label}
@@ -194,8 +195,8 @@ function SandboxGroup({
                       {s.label}
                     </span>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                      {s.unseen && <UnseenMark />}
-                      {formatRelative(s.lastActivity, now)}
+                      {s.unseen && !s.alert && <UnseenMark />}
+                      {formatRelative(s.alert?.at ?? s.lastActivity, now)}
                     </span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

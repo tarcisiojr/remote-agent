@@ -91,6 +91,7 @@ function toPublic(s: DemoSession): SessionInfo {
     lastActivity: s.lastActivity,
     attached: s.attached,
     preview: [...(s.preview ?? [])],
+    alert: s.alert,
   }
 }
 
@@ -151,7 +152,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repoUrl: "https://github.com/empresa/web.git",
         branch: "main",
         state: "running",
-        sessions: [demoSession("ui-form", t0, 900_000, 6_000), demoSession("migracao", t0, 9_000_000, 3_000_000)],
+        sessions: [
+          demoSession("ui-form", t0, 900_000, 6_000),
+          {
+            ...demoSession("migracao", t0, 9_000_000, 3_000_000),
+            alert: { kind: "question", text: "Posso apagar a coluna antiga?", at: new Date(t0 - 3_000_000).toISOString() },
+          },
+        ],
       },
     ],
   ])

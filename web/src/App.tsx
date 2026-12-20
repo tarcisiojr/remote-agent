@@ -6,10 +6,12 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { AlertsPopover } from "@/features/alerts/alerts-popover"
+import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
 import { useSessionViews } from "@/features/sessions/hooks"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
-import { navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
+import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
 import { StatusIcon } from "@/features/sessions/status-icon"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
@@ -50,9 +52,9 @@ export function App() {
   const focused = mode === "focus" && selection !== null
 
   // Enquanto a sessão está em foco, a saída dela conta como vista.
-  const selectedActivity = selected?.lastActivity.getTime()
+  const selectedActivity = selected && Math.max(selected.lastActivity.getTime(), selected.alert?.at.getTime() ?? 0)
   useEffect(() => {
-    if (mode === "focus" && selectedKey && selectedActivity !== undefined) {
+    if (mode === "focus" && selectedKey && selectedActivity !== null) {
       markSeen(selectedKey, new Date(Math.max(Date.now(), selectedActivity)))
     }
   }, [mode, selectedKey, selectedActivity, markSeen])
@@ -69,6 +71,14 @@ export function App() {
     },
     [openBackground]
   )
+
+  const notices = useBrowserNotices()
+  useAlertNotices(order, {
+    ready: query.isSuccess,
+    focusedKey: focused ? selectedKey : null,
+    browser: notices.enabled,
+    onOpen: (s) => void open(s),
+  })
 
   // Uma proposta do agente esperando aprovação leva direto a ela.
   const proposals = useProposals().data?.length ?? 0
@@ -89,6 +99,13 @@ export function App() {
       case "next-session":
       case "previous-session": {
         const next = neighborSession(order, selectedKey, action === "next-session" ? 1 : -1)
+        if (next) {
+          void open(next)
+        }
+        break
+      }
+      case "next-alert": {
+        const next = neighborSession(alertedSessions(order), selectedKey, 1)
         if (next) {
           void open(next)
         }
@@ -138,8 +155,9 @@ export function App() {
                 <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
               </>
             )}
+            <AlertsPopover sessions={order} now={now} onOpen={(s) => void open(s)} notices={notices} />
             <ToggleGroup
-              className="ml-2"
+              className="ml-1"
               size="sm"
               variant="outline"
               value={[mode]}

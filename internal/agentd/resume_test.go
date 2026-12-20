@@ -24,7 +24,7 @@ type commandSessions struct {
 	err  error
 }
 
-var settingsPattern = regexp.MustCompile(`'--settings=.*\}\]\}\]\}\}' `)
+var settingsPattern = regexp.MustCompile(`'--settings=[^ ]*' `)
 
 func (f *commandSessions) Create(_ context.Context, name, command string) (string, error) {
 	if f.err != nil {
@@ -49,9 +49,12 @@ func (f *commandSessions) List(context.Context) ([]protocol.SessionInfo, error) 
 
 func resumeIn(dir string) (*ClaudeResume, *commandSessions) {
 	fake := &commandSessions{open: map[string]string{}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hooks := &ClaudeHooks{SessionManager: fake, InitCommand: "claude --model opus", Dir: filepath.Join(dir, "avisos"), Agentd: "/bin/agent d", Log: log}
+	hooks.Reset()
 	return &ClaudeResume{
-		SessionManager: fake, InitCommand: "claude --model opus", StatePath: filepath.Join(dir, "sessoes.json"), ConfigDir: dir,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		SessionManager: hooks, Current: hooks.Conversation, InitCommand: "claude --model opus", StatePath: filepath.Join(dir, "sessoes.json"), ConfigDir: dir,
+		Log: log,
 	}, fake
 }
 
@@ -141,25 +144,30 @@ func TestFalhasNaoImpedemAsSessoes(t *testing.T) {
 }
 
 // notify roda o hook da última sessão aberta, como o Claude Code faria.
-func notify(t *testing.T, f *commandSessions, input string) {
+func notify(t *testing.T, f *commandSessions, event, input string) {
 	t.Helper()
+	path, err := exec.Command("bash", "-c", "printf %s "+f.hook).Output() // o shell desfaz as aspas, como no tmux
+	if err != nil {
+		t.Fatal(err)
+	}
 	var settings struct {
 		Hooks map[string][]struct {
 			Hooks []struct{ Type, Command string }
 		}
 	}
-	out, err := exec.Command("bash", "-c", "printf %s "+f.hook).Output() // o shell desfaz as aspas, como no tmux
+	data, err := os.ReadFile(strings.TrimPrefix(string(path), "--settings="))
 	if err == nil {
-		err = json.Unmarshal([]byte(strings.TrimPrefix(string(out), "--settings=")), &settings)
+		err = json.Unmarshal(data, &settings)
 	}
-	if err != nil {
-		t.Fatalf("%s: %v", f.hook, err)
+	if err != nil || len(settings.Hooks[event]) != 1 {
+		t.Fatalf("%s: %v %s", event, err, data)
 	}
-	cmd := exec.Command("sh", "-c", settings.Hooks["SessionStart"][0].Hooks[0].Command)
-	cmd.Stdin = strings.NewReader(input)
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
+	args, _ := exec.Command("bash", "-c", `printf '%s\n' `+settings.Hooks[event][0].Hooks[0].Command).Output()
+	parts := strings.Split(strings.TrimSpace(string(args)), "\n")
+	if len(parts) != 3 || parts[0] != "/bin/agent d" || parts[1] != "hook" {
+		t.Fatalf("comando do hook: %q", parts)
 	}
+	_ = RunHook(parts[2], strings.NewReader(strings.Replace(input, "{", `{"hook_event_name":"`+event+`",`, 1)))
 }
 
 func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
@@ -172,13 +180,13 @@ func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
 	}
 	first := c.known[0].Conversation
 	for _, ignored := range []string{"x", `{"session_id":"x;bash"}`, `{"session_id":"` + other + `","agent_id":"sub"}`} {
-		notify(t, fake, ignored)
+		notify(t, fake, "SessionStart", ignored)
 		_, _ = c.List(ctx)
 		if got := c.known[0].Conversation; got != first {
 			t.Fatalf("%s: %s", ignored, got)
 		}
 	}
-	notify(t, fake, `{"session_id":"`+other+`","source":"clear"}`)
+	notify(t, fake, "SessionStart", `{"session_id":"`+other+`","source":"clear"}`)
 	_, _ = c.List(ctx)
 
 	c, fake = resumeIn(dir)
@@ -187,18 +195,14 @@ func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
 		t.Fatalf("retomada: %s", got)
 	}
 	// Depois de retomada, a sessão continua sendo acompanhada.
-	notify(t, fake, `{"session_id":"`+first+`","source":"resume"}`)
+	notify(t, fake, "SessionStart", `{"session_id":"`+first+`","source":"resume"}`)
 	_, _ = c.List(ctx)
 	if got := c.known[0].Conversation; got != first {
 		t.Fatalf("segunda mudança: %s", got)
 	}
 	delete(fake.open, "a")
 	_, _ = c.List(ctx)
-	if left, _ := os.ReadDir(c.noticeDir()); len(left) != 0 {
+	if left, _ := os.ReadDir(filepath.Join(dir, "avisos")); len(left) != 0 {
 		t.Fatalf("avisos de sessões encerradas: %v", left)
-	}
-	// Um --settings do blueprint não pode ser trocado pelo nosso.
-	if got := c.command("claude --settings=x", "--resume=", other); got != "claude --resume="+other+" --settings=x" {
-		t.Fatalf("%s", got)
 	}
 }

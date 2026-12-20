@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { SandboxInfo } from "@/lib/api"
-import { baselineSeen, markSeen, navigationOrder, neighborSession, sessionsByActivity, toSandboxViews } from "./model"
+import { alertedSessions, baselineSeen, markSeen, navigationOrder, neighborSession, sessionsByActivity, toSandboxViews } from "./model"
 
 const now = new Date("2026-12-19T12:00:00Z")
 const iso = (msAgo: number) => new Date(now.getTime() - msAgo).toISOString()
@@ -80,6 +80,36 @@ describe("ordens de exibição e navegação", () => {
     expect(neighborSession(order, null, 1)?.name).toBe("fix-auth")
     expect(neighborSession(order, null, -1)?.name).toBe("ui-form")
     expect(neighborSession([], null, 1)).toBeNull()
+  })
+})
+
+describe("sessões com alerta", () => {
+  it("põe antes as que esperam a pessoa, da mais antiga à mais nova", () => {
+    const session = (name: string, kind: string | null, msAgo: number) => ({
+      name,
+      createdAt: iso(0),
+      lastActivity: iso(msAgo),
+      attached: 0,
+      preview: [],
+      alert: kind ? { kind, at: iso(msAgo) } : undefined,
+    })
+    const views = toSandboxViews(
+      [
+        {
+          id: "sbx-a",
+          sessions: [
+            session("ativa", null, 0),
+            session("fim", "done", 90_000),
+            session("nova", "plan", 1_000),
+            session("velha", "approval", 60_000),
+          ],
+        },
+      ],
+      {},
+      now
+    )
+    expect(alertedSessions(views[0].sessions).map((s) => s.name)).toEqual(["velha", "nova", "fim"])
+    expect(sessionsByActivity(views).map((s) => s.name)).toEqual(["velha", "nova", "ativa", "fim"])
   })
 })
 

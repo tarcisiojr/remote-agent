@@ -37,6 +37,7 @@ O impeccable também entra na fase de desenho, para definir a direção visual e
 |---|---|
 | Sessões | Lista com status, blueprint, client, repositório, custo; ações rápidas |
 | Sessão | Timeline, terminal, diff, preview, MRs ligados, botão de IDE no navegador |
+| Alertas | Sino no cabeçalho com as sessões que precisam da pessoa, de qualquer sandbox; contagem no título da aba; notificação do sistema opcional; `Ctrl+Shift+L` vai à próxima |
 | Nova sessão | Blueprint, repositório, client, modo (interativo ou tarefa), prompt inicial |
 | Blueprints | Catálogo, versões, status do build |
 | Secrets | Escopos e referências (valores nunca são exibidos depois de salvos) |

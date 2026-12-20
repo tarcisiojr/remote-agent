@@ -1,4 +1,5 @@
 import type { SandboxInfo, SandboxState } from "@/lib/api"
+import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
 
 /** Sessão pronta para exibição: status calculado e marca de saída não vista. */
@@ -14,6 +15,8 @@ export interface SessionView {
   preview: string[]
   attached: number
   unseen: boolean
+  /** Por que a sessão precisa da pessoa, se precisa. */
+  alert?: SessionAlertView
 }
 
 /** Sandbox com suas sessões já preparadas para exibição. */
@@ -70,15 +73,27 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
             preview: s.preview ?? [],
             attached: s.attached,
             unseen: hasUnseenOutput(lastActivity, seenAt),
+            alert: toAlertView(s.alert, seenAt),
           }
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
     }))
 }
 
-/** Todas as sessões, das mais recentemente ativas para as menos. */
+/** Sessões com alerta: as que esperam a pessoa primeiro, da espera mais antiga à mais nova. */
+export function alertedSessions(sessions: SessionView[]): SessionView[] {
+  return sessions
+    .flatMap((s) => (s.alert ? [{ s, alert: s.alert }] : []))
+    .sort((a, b) => Number(b.alert.waiting) - Number(a.alert.waiting) || a.alert.at.getTime() - b.alert.at.getTime())
+    .map(({ s }) => s)
+}
+
+/** Todas as sessões: primeiro as que esperam a pessoa, depois as mais recentemente ativas. */
 export function sessionsByActivity(sandboxes: SandboxView[]): SessionView[] {
-  return sandboxes.flatMap((s) => s.sessions).sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())
+  const all = sandboxes.flatMap((s) => s.sessions)
+  const waiting = alertedSessions(all).filter((s) => s.alert?.waiting)
+  const others = all.filter((s) => !s.alert?.waiting)
+  return [...waiting, ...others.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())]
 }
 
 /** Ordem de navegação por teclado: a mesma da barra lateral. */

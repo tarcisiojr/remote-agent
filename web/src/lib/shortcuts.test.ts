@@ -18,6 +18,7 @@ describe("matchShortcut", () => {
     expect(matchShortcut(key("O"))).toBe("overview")
     expect(matchShortcut(key("f"))).toBe("focus")
     expect(matchShortcut(key("A"))).toBe("attach")
+    expect(matchShortcut(key("L"))).toBe("next-alert")
   })
 
   it("deixa passar teclas que pertencem ao terminal ou ao navegador", () => {

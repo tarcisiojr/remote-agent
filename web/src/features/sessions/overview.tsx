@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { AlertIcon } from "@/features/alerts/alert-icon"
+import { ALERT_LABEL } from "@/lib/session-alert"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import type { SandboxView, SessionView } from "./model"
 import { sessionsByActivity } from "./model"
@@ -19,7 +21,7 @@ interface OverviewProps {
   onRetry: () => void
 }
 
-/** Todas as sessões em linhas compactas, das mais recentes para as mais antigas. */
+/** Todas as sessões em linhas compactas: as que esperam a pessoa vêm primeiro. */
 export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: OverviewProps) {
   if (loading) {
     return <OverviewSkeleton />
@@ -89,10 +91,14 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
 function Summary({ sessions }: { sessions: SessionView[] }) {
   const active = sessions.filter((s) => s.status === "active").length
   const unseen = sessions.filter((s) => s.unseen).length
+  const waiting = sessions.filter((s) => s.alert?.waiting).length
   const parts = [
     `${sessions.length} ${sessions.length === 1 ? "sessão" : "sessões"}`,
     `${active} ${active === 1 ? "ativa" : "ativas"}`,
   ]
+  if (waiting > 0) {
+    parts.unshift(waiting === 1 ? "1 espera você" : `${waiting} esperam você`)
+  }
   if (unseen > 0) {
     parts.push(`${unseen} com saída nova`)
   }
@@ -106,16 +112,26 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
       onClick={() => onOpen(session)}
       className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-2.5 gap-y-1 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
-      <StatusIcon status={session.status} />
+      {session.alert ? <AlertIcon kind={session.alert.kind} /> : <StatusIcon status={session.status} />}
       <span className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-mono text-sm font-medium">{session.label}</span>
         <span className="truncate font-mono text-xs text-muted-foreground">{session.sandboxId}</span>
         {session.background && <span className="shrink-0 text-xs text-muted-foreground">em segundo plano</span>}
-        {session.unseen && <Badge className="h-4 px-1.5 text-[0.6875rem]">saída nova</Badge>}
+        {session.unseen && !session.alert && <Badge className="h-4 px-1.5 text-[0.6875rem]">saída nova</Badge>}
       </span>
       <span className="text-xs whitespace-nowrap text-muted-foreground">
-        {STATUS_LABEL[session.status]} · {formatRelative(session.lastActivity, now)}
+        {session.alert ? (
+          <>
+            <span className="font-medium text-foreground">{ALERT_LABEL[session.alert.kind]}</span> ·{" "}
+            {formatRelative(session.alert.at, now)}
+          </>
+        ) : (
+          `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}`
+        )}
       </span>
+      {session.alert?.text && (
+        <span className="col-start-2 col-end-4 line-clamp-2 text-sm break-words">{session.alert.text}</span>
+      )}
       {session.preview.length > 0 && (
         <span className="col-start-2 col-end-4 flex min-w-0 flex-col font-mono text-xs leading-5 text-muted-foreground">
           {session.preview.slice(-3).map((line, i) => (

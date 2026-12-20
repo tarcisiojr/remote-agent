@@ -1,0 +1,173 @@
+package agentd
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"remote-agents/internal/protocol"
+)
+
+// notice é um motivo para a pessoa olhar a sessão.
+type notice struct {
+	Kind string    `json:"kind"`
+	Tool string    `json:"tool,omitempty"`
+	Text string    `json:"text,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+// hookState é o que se sabe de uma sessão do Claude Code pelos hooks dele.
+type hookState struct {
+	Conversation string `json:"conversation,omitempty"`
+	// Pending guarda, por agente (vazio é o principal), o que espera resposta.
+	// Subagentes trabalham em paralelo: um não pode apagar a espera do outro.
+	Pending map[string]notice `json:"pending,omitempty"`
+	// Finished é como o último turno terminou.
+	Finished *notice `json:"finished,omitempty"`
+}
+
+// hookInput são os campos usados dos eventos do Claude Code.
+type hookInput struct {
+	Event         string `json:"hook_event_name"`
+	Conversation  string `json:"session_id"`
+	Agent         string `json:"agent_id"`
+	Tool          string `json:"tool_name"`
+	Message       string `json:"message"`
+	Error         string `json:"error"`
+	LastMessage   string `json:"last_assistant_message"`
+	BackgroundJob []any  `json:"background_tasks"`
+	ToolInput     struct {
+		Command   string `json:"command"`
+		FilePath  string `json:"file_path"`
+		URL       string `json:"url"`
+		Questions []struct {
+			Question string `json:"question"`
+		} `json:"questions"`
+	} `json:"tool_input"`
+}
+
+// hookEvents são os eventos assinados e o filtro de ferramenta de cada um.
+var hookEvents = map[string]string{
+	"SessionStart": "", "UserPromptSubmit": "", "Interrupt": "",
+	"PreToolUse":        "AskUserQuestion|ExitPlanMode",
+	"PermissionRequest": "", "PermissionDenied": "", "Elicitation": "", "ElicitationResult": "",
+	"PostToolUse": "", "PostToolUseFailure": "", "PostToolBatch": "",
+	"Stop": "", "StopFailure": "",
+}
+
+// waiting descreve o que a ferramenta espera da pessoa.
+func (in hookInput) waiting(now time.Time) notice {
+	n := notice{Kind: protocol.AlertApproval, Tool: in.Tool, At: now}
+	switch in.Tool {
+	case "AskUserQuestion":
+		n.Kind = protocol.AlertQuestion
+		if len(in.ToolInput.Questions) > 0 {
+			n.Text = in.ToolInput.Questions[0].Question
+		}
+	case "ExitPlanMode":
+		n.Kind = protocol.AlertPlan
+	default:
+		n.Text = in.Tool
+		for _, detail := range []string{in.ToolInput.Command, in.ToolInput.FilePath, in.ToolInput.URL} {
+			if detail != "" {
+				n.Text += ": " + detail
+				break
+			}
+		}
+	}
+	return n
+}
+
+// apply atualiza o estado com um evento.
+func (s *hookState) apply(in hookInput, now time.Time) {
+	if s.Pending == nil {
+		s.Pending = map[string]notice{}
+	}
+	switch in.Event {
+	case "SessionStart":
+		if in.Agent == "" {
+			*s = hookState{Conversation: in.Conversation}
+		}
+	case "UserPromptSubmit", "Interrupt":
+		s.Pending, s.Finished = nil, nil
+	case "PreToolUse", "PermissionRequest":
+		s.Pending[in.Agent] = in.waiting(now)
+	case "Elicitation":
+		s.Pending[in.Agent] = notice{Kind: protocol.AlertQuestion, Text: in.Message, At: now}
+	case "ElicitationResult", "PostToolBatch":
+		delete(s.Pending, in.Agent)
+	case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
+		// Outra ferramenta do mesmo lote pode terminar antes da que espera.
+		w, done := s.Pending[in.Agent], in.waiting(now)
+		if w.Tool == done.Tool && (w.Kind != protocol.AlertApproval || w.Text == done.Text) {
+			delete(s.Pending, in.Agent)
+		}
+	case "Stop", "StopFailure":
+		if in.Agent != "" {
+			return
+		}
+		s.Pending, s.Finished = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}
+		if in.Event == "StopFailure" {
+			s.Finished.Kind, s.Finished.Text = protocol.AlertError, in.Error
+		} else if len(in.BackgroundJob) > 0 {
+			s.Finished = nil // o agente volta sozinho quando o trabalho terminar
+		}
+	}
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+// decodeHook lê um evento. tool_input varia com a ferramenta: campos de outro
+// tipo são ignorados em vez de perder o evento.
+func decodeHook(r io.Reader) (hookInput, error) {
+	var in hookInput
+	err := json.NewDecoder(r).Decode(&in)
+	var mismatch *json.UnmarshalTypeError
+	if errors.As(err, &mismatch) {
+		err = nil
+	}
+	return in, err
+}
+
+// RunHook trata um evento do Claude Code ("agentd hook <arquivo>"), atualizando
+// o arquivo de estado da sessão.
+func RunHook(path string, stdin io.Reader) error {
+	in, err := decodeHook(stdin)
+	if err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	// Ferramentas em paralelo disparam hooks ao mesmo tempo.
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	state := readHookState(path)
+	state.apply(in, time.Now().UTC())
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return errors.Join(os.WriteFile(path+".tmp", data, 0o600), os.Rename(path+".tmp", path))
+}
+
+// readHookState lê o estado; ilegível ou ausente, devolve o vazio.
+func readHookState(path string) hookState {
+	var state hookState
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &state) != nil {
+		return hookState{}
+	}
+	return state
+}

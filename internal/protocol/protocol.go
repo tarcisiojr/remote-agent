@@ -93,6 +93,33 @@ type SessionInfo struct {
 	Attached int `json:"attached"`
 	// Preview traz as últimas linhas não vazias da tela da sessão.
 	Preview []string `json:"preview"`
+	// Alert diz por que a sessão precisa da pessoa; nil se não precisa.
+	Alert *SessionAlert `json:"alert,omitempty"`
+}
+
+// Motivos de alerta de uma sessão.
+const (
+	AlertApproval = "approval" // pede permissão para usar uma ferramenta
+	AlertQuestion = "question"
+	AlertPlan     = "plan" // espera a aprovação de um plano
+	AlertError    = "error"
+	AlertDone     = "done" // terminou e espera a próxima instrução
+)
+
+// SessionAlert é o aviso do agente de que a sessão precisa da pessoa.
+type SessionAlert struct {
+	Kind string    `json:"kind"`
+	Text string    `json:"text,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+// ValidAlertKind confere o motivo de um alerta.
+func ValidAlertKind(kind string) bool {
+	switch kind {
+	case AlertApproval, AlertQuestion, AlertPlan, AlertError, AlertDone:
+		return true
+	}
+	return false
 }
 
 // ControlMessage é a mensagem JSON do canal de controle entre agentd e Relay.
@@ -286,6 +313,9 @@ func validateSessions(sessions []SessionInfo) error {
 		}
 		if utf8.RuneCountInString(s.Title) > MaxTitleLength {
 			return fmt.Errorf("%w: título de %q grande demais", ErrInvalidMessage, s.Name)
+		}
+		if s.Alert != nil && (!ValidAlertKind(s.Alert.Kind) || utf8.RuneCountInString(s.Alert.Text) > MaxTitleLength) {
+			return fmt.Errorf("%w: alerta de %q inválido", ErrInvalidMessage, s.Name)
 		}
 		if len(s.Preview) > MaxPreviewLines {
 			return fmt.Errorf("%w: preview de %q grande demais", ErrInvalidMessage, s.Name)

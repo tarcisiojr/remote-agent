@@ -125,6 +125,8 @@ func TestValidateNovasMensagens(t *testing.T) {
 		{"sessions válido", NewSessions([]SessionInfo{{Name: "s1", Preview: []string{"x"}}}), false},
 		{"sessions com nome inválido", NewSessions([]SessionInfo{{Name: "S1"}}), true},
 		{"sessions demais", NewSessions(many), true},
+		{"sessions com alerta", NewSessions([]SessionInfo{{Name: "s1", Alert: &SessionAlert{Kind: AlertDone}}}), false},
+		{"sessions com alerta desconhecido", NewSessions([]SessionInfo{{Name: "s1", Alert: &SessionAlert{Kind: "x"}}}), true},
 		{"sessions com preview grande", NewSessions([]SessionInfo{{Name: "s1", Preview: make([]string, MaxPreviewLines+1)}}), true},
 		{"reply válido", NewReply("r1", "s1", ""), false},
 		{"reply sem requestId", NewReply("", "s1", "erro"), true},

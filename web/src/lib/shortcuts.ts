@@ -3,7 +3,7 @@
  * terminal (Ctrl+letra pertence ao shell/tmux) nem com o navegador (Cmd no macOS).
  */
 
-export type ShortcutAction = "next-session" | "previous-session" | "overview" | "focus" | "attach"
+export type ShortcutAction = "next-session" | "previous-session" | "overview" | "focus" | "attach" | "next-alert"
 
 type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">
 
@@ -13,6 +13,7 @@ const BINDINGS: Record<string, ShortcutAction> = {
   o: "overview",
   f: "focus",
   a: "attach",
+  l: "next-alert",
 }
 
 /** Descrição dos atalhos para exibir na interface. */
@@ -22,6 +23,7 @@ export const SHORTCUT_HINTS: Record<ShortcutAction, string[]> = {
   overview: ["Ctrl", "Shift", "O"],
   focus: ["Ctrl", "Shift", "F"],
   attach: ["Ctrl", "Shift", "A"],
+  "next-alert": ["Ctrl", "Shift", "L"],
 }
 
 /** Identifica a ação de um evento de teclado, ou null se não for atalho da interface. */

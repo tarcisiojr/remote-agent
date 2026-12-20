@@ -2,13 +2,13 @@
 
 ## Situação atual
 
-Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. O chart Helm foi testado à parte, num cluster kind.
+Em 2026-12-20, a plataforma completa roda no ambiente local com Docker Compose. O chart Helm foi testado à parte, num cluster kind.
 
 | Área | Situação | O que falta para produção |
 |---|---|---|
 | Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender | Validar com o piloto |
 | Suspensão por ociosidade | ✅ `CP_IDLE_TIMEOUT` (desligada no ambiente local) | Definir o tempo com o piloto |
-| Login SSO e papéis | ✅ OIDC, testado com Keycloak | Testar com o IdP da empresa |
+| Login SSO e papéis | ✅ OIDC, testado com Keycloak | Login próprio e pelo Google, configuráveis pelo administrador; testar com o IdP da empresa |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM na nuvem | Repetir num cluster da empresa, com mais de um nó; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox ou propostos pelo agente | Build no CI com scan e assinatura |
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
@@ -18,6 +18,7 @@ Em 2026-12-19, a plataforma completa roda no ambiente local com Docker Compose. 
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Agentes autônomos | 🟡 Issue → MR ou PR → `/agent`, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; testado com servidores simulados | Testar com webhook real; mais ferramentas no Platform MCP |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
+| Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado | Aviso por chat ou e-mail com a plataforma fechada |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |

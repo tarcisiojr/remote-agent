@@ -1,0 +1,122 @@
+import { useState } from "react"
+import { BellIcon } from "lucide-react"
+
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
+import { Switch } from "@/components/ui/switch"
+import { alertedSessions, type SessionView } from "@/features/sessions/model"
+import { ALERT_LABEL } from "@/lib/session-alert"
+import { formatRelative } from "@/lib/session-status"
+import { AlertIcon } from "./alert-icon"
+import type { useBrowserNotices } from "./use-alert-notices"
+
+interface AlertsPopoverProps {
+  sessions: SessionView[]
+  now: Date
+  onOpen: (session: SessionView) => void
+  notices: ReturnType<typeof useBrowserNotices>
+}
+
+/** Sino com as sessões que precisam da pessoa, de qualquer sandbox. */
+export function AlertsPopover({ sessions, now, onOpen, notices }: AlertsPopoverProps) {
+  const [open, setOpen] = useState(false)
+  const alerts = alertedSessions(sessions)
+  const waiting = alerts.filter((s) => s.alert?.waiting).length
+  const label = waiting === 0 ? "Alertas" : `Alertas: ${waiting} ${waiting === 1 ? "sessão espera" : "sessões esperam"} você`
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={label}
+            title={label}
+            className="text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+          >
+            <BellIcon />
+            {waiting > 0 && <Badge className="h-4 min-w-4 px-1 text-[0.6875rem] tabular-nums">{waiting}</Badge>}
+          </Button>
+        }
+      />
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)] gap-0 p-0">
+        <PopoverHeader className="px-3 py-2.5">
+          <PopoverTitle>Precisam de você</PopoverTitle>
+        </PopoverHeader>
+        {alerts.length === 0 ? (
+          <p className="px-3 pb-3 text-muted-foreground">
+            Nada por enquanto. Quando um agente pedir permissão, fizer uma pergunta, falhar ou terminar, a sessão
+            aparece aqui.
+          </p>
+        ) : (
+          <ul className="max-h-[min(24rem,60vh)] divide-y divide-border overflow-y-auto border-t border-border">
+            {alerts.map((s) => (
+              <li key={s.key}>
+                <AlertRow
+                  session={s}
+                  now={now}
+                  onOpen={() => {
+                    setOpen(false)
+                    onOpen(s)
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {notices.supported && <NoticesField notices={notices} />}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function AlertRow({ session, now, onOpen }: { session: SessionView; now: Date; onOpen: () => void }) {
+  const { alert } = session
+  if (!alert) {
+    return null
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-2.5 gap-y-0.5 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    >
+      <AlertIcon kind={alert.kind} />
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="truncate font-mono font-medium">{session.label}</span>
+        <span aria-hidden className="shrink-0 text-xs">
+          {ALERT_LABEL[alert.kind]}
+        </span>
+      </span>
+      <span className="text-xs whitespace-nowrap text-muted-foreground">{formatRelative(alert.at, now)}</span>
+      {alert.text && (
+        <span className="col-start-2 col-end-4 line-clamp-2 text-xs break-words text-muted-foreground">{alert.text}</span>
+      )}
+    </button>
+  )
+}
+
+function NoticesField({ notices }: Pick<AlertsPopoverProps, "notices">) {
+  return (
+    <div className="border-t border-border px-3 py-2.5">
+      <Field orientation="horizontal" data-disabled={notices.blocked}>
+        <FieldContent>
+          <FieldLabel htmlFor="browser-notices">Avisar fora desta aba</FieldLabel>
+          <FieldDescription className="text-xs">
+            {notices.blocked
+              ? "O navegador bloqueou as notificações deste endereço. Libere nas permissões do site."
+              : "Usa as notificações do sistema enquanto a plataforma estiver aberta."}
+          </FieldDescription>
+        </FieldContent>
+        <Switch
+          id="browser-notices"
+          checked={notices.enabled}
+          disabled={notices.blocked}
+          onCheckedChange={(on) => void notices.setEnabled(on)}
+        />
+      </Field>
+    </div>
+  )
+}

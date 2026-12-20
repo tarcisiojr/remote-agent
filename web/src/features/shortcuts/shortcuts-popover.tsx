@@ -8,6 +8,7 @@ import { SHORTCUT_HINTS, type ShortcutAction } from "@/lib/shortcuts"
 const LABELS: Record<ShortcutAction, string> = {
   "next-session": "Próxima sessão",
   "previous-session": "Sessão anterior",
+  "next-alert": "Próxima que espera você",
   overview: "Visão geral",
   focus: "Voltar ao terminal",
   attach: "Anexar arquivo",

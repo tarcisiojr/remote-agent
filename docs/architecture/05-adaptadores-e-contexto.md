@@ -58,6 +58,22 @@ Se o client não oferece saída estruturada no modo interativo, a sessão mostra
 | Contexto | `CLAUDE.md`, managed settings, `.mcp.json`, skills e hooks |
 | Eventos | Stream JSON no modo tarefa; hooks para enviar tool calls no modo interativo |
 
+#### Alertas da sessão
+
+O `agentd` abre cada sessão com hooks próprios (`--settings`), que avisam a plataforma quando ela precisa da pessoa:
+
+| Alerta | Quando | Some quando |
+|---|---|---|
+| `approval` | Pede permissão para usar uma ferramenta há mais de 2 s | A pessoa responde, ou o modo automático decide |
+| `question` | Faz uma pergunta ou um servidor MCP pede um dado | A pessoa responde |
+| `plan` | Apresenta um plano | A pessoa aprova ou rejeita |
+| `error` | O turno falhou (login vencido, limite de uso) | Chega uma nova instrução |
+| `done` | Terminou e espera a próxima instrução | A pessoa abre a sessão |
+
+Cada hook chama `agentd hook <arquivo>`, que atualiza o estado da sessão sem nunca atrapalhar o agente. Digitar na sessão conta como resposta. Os textos vêm da sandbox: são limpos, limitados e só exibidos.
+
+Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cujo blueprint já usa `--settings`.
+
 🔬 Antes de implementar, conferir na documentação atual do Claude Code as flags exatas, o formato do stream JSON e os pontos de hook disponíveis.
 
 ## Injeção de contexto
