@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -212,19 +211,6 @@ func validateRepo(req CreateSandboxRequest) error {
 	return nil
 }
 
-// newSandboxID gera "sbx-" + 6 caracteres base32 minúsculos.
-func newSandboxID() (string, error) {
-	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
-	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	for i := range b {
-		b[i] = alphabet[int(b[i])%len(alphabet)]
-	}
-	return "sbx-" + string(b), nil
-}
-
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
 func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandboxRequest) (Sandbox, error) {
 	if err := validateRepo(req); err != nil {
@@ -249,10 +235,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if len(mine) >= limits.SandboxesPerUser {
 		return Sandbox{}, fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limits.SandboxesPerUser)
 	}
-	id, err := newSandboxID()
-	if err != nil {
-		return Sandbox{}, err
-	}
+	id := NewID("sbx-")
 	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb); err != nil {
 		return Sandbox{}, err

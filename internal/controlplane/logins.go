@@ -407,9 +407,7 @@ func (l *Logins) SaveProvider(ctx context.Context, actor User, p LoginProvider, 
 		if secret == "" {
 			return p, fmt.Errorf("%w: informe o segredo do client", ErrInvalidInput)
 		}
-		b := make([]byte, 6)
-		_, _ = rand.Read(b)
-		p.ID, action = fmt.Sprintf("%s%x", LoginProviderPrefix, b), "login.provider_create"
+		p.ID, action = NewID(LoginProviderPrefix), "login.provider_create"
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {

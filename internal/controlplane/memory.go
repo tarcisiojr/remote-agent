@@ -176,11 +176,7 @@ func (s *Service) createMemory(ctx context.Context, m Memory) (Memory, error) {
 	if same >= maxMemoriesPerRepo {
 		return m, fmt.Errorf("%w: o limite é de %d notas por repositório; atualize uma que já existe", ErrInvalidInput, maxMemoriesPerRepo)
 	}
-	suffix, err := randomHex(8)
-	if err != nil {
-		return m, err
-	}
-	m.ID = "mem-" + suffix
+	m.ID = NewID("mem-")
 	return m, s.store.CreateMemory(ctx, m)
 }
 

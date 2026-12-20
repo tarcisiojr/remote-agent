@@ -356,7 +356,7 @@ func (s *Store) DeleteTheme(_ context.Context, id string) error {
 func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.ID = int64(len(s.audit) + 1)
+	e.ID = cp.NewID("aud-")
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}

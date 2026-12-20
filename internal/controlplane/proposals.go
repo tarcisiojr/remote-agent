@@ -151,11 +151,7 @@ func (s *Service) AgentBlueprint(ctx context.Context, sandboxID, id string) (Blu
 }
 
 func (s *Service) putProposal(ctx context.Context, owner User, p BlueprintProposal) (BlueprintProposal, error) {
-	suffix, err := randomHex(8)
-	if err != nil {
-		return BlueprintProposal{}, err
-	}
-	p.ID, p.CreatedAt = "prp-"+suffix, s.now().UTC()
+	p.ID, p.CreatedAt = NewID("prp-"), s.now().UTC()
 	if err := s.store.PutProposal(ctx, p); err != nil {
 		return BlueprintProposal{}, err
 	}

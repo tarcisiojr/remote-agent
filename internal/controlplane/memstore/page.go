@@ -3,7 +3,6 @@ package memstore
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -34,19 +33,13 @@ func page[T any](
 	return out[:min(q.Limit, len(out))]
 }
 
-func compareNumbers(a, b string) int {
-	x, _ := strconv.ParseInt(a, 10, 64)
-	y, _ := strconv.ParseInt(b, 10, 64)
-	return int(x - y)
-}
-
 // PageAudit traz um trecho da auditoria.
 func (s *Store) PageAudit(_ context.Context, q cp.PageQuery) ([]cp.AuditEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return page(s.audit, q, func(e cp.AuditEntry, name string) any {
 		return map[string]any{"actorId": e.ActorID, "actor": e.Actor, "action": e.Action, "target": e.Target, "at": e.At}[name]
-	}, func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: strconv.FormatInt(e.ID, 10)} }, compareNumbers), nil
+	}, func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} }, strings.Compare), nil
 }
 
 // PageTasks traz um trecho das tarefas.

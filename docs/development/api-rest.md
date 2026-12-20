@@ -10,7 +10,7 @@ formato de erro.
 | Assunto | Padrão |
 |---|---|
 | Endereços | Substantivos no plural, em inglês, com hífen: `/blueprint-proposals`. Até dois níveis de recurso |
-| Campos JSON | `camelCase`. IDs são texto com prefixo do tipo (`sbx-`, `trg-`, `tsk-`) |
+| Campos JSON | `camelCase`. IDs são texto com prefixo do tipo (`sbx-`, `trg-`, `tsk-`) e 128 bits sorteados (`NewID`): não são sequenciais nem dá para adivinhá-los. Trate-os como opacos, porque os antigos são mais curtos. O dono continua conferido em toda rota, e o que é de outra pessoa responde 404 |
 | Datas | RFC 3339 em UTC: `2026-12-20T14:44:06Z` |
 | Parâmetros de controle | Começam com `_`, para não se confundirem com os campos: `_limit`, `_cursor`, `_sort`, `_fields`, `_expand` |
 | O que a API não conhece | É recusado com 400, na query e no corpo. Um nome digitado errado nunca é ignorado |

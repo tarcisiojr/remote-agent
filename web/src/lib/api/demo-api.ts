@@ -399,8 +399,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async listAudit() {
       const at = new Date(t0 - 2_400_000).toISOString()
       const items = [
-        { id: 2, at, actor: "Dev Demonstração", action: "task.start", target: "tsk-demo1", detail: "empresa/api#128" },
-        { id: 1, at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
+        { id: "aud-2", at, actor: "Dev Demonstração", action: "task.start", target: "tsk-demo1", detail: "empresa/api#128" },
+        { id: "aud-1", at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
       ]
       return { items, nextCursor: null }
     },
@@ -670,7 +670,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async getWork(sandboxId) {
       const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
       const entry = (id: number, minutes: number, action: string, detail = "") => ({
-        id,
+        id: `aud-${id}`,
         at: ago(minutes),
         actorId: "demo",
         actor: "Dev Demonstração",

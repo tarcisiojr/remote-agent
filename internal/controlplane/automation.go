@@ -215,11 +215,7 @@ func (a *Automation) CreateTrigger(ctx context.Context, user User, req CreateTri
 			return Trigger{}, "", err
 		}
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Trigger{}, "", err
-	}
-	id = "trg-" + id
+	id := NewID("trg-")
 	secret := a.hookSecret(id)
 	t := Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
@@ -421,12 +417,8 @@ func (a *Automation) StartIssueTask(ctx context.Context, t Trigger, in IssueInpu
 // startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
 // comentário que a acionou, se foi um.
 func (a *Automation) startIssue(ctx context.Context, owner User, t Trigger, in IssueInput, note string) (Task, error) {
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
 	task := Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
+		ID: NewID("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: TaskStarting,
 	}
 	if err := a.store.CreateTask(ctx, task); err != nil {

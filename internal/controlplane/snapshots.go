@@ -48,13 +48,9 @@ func (s *Service) SaveBlueprint(ctx context.Context, user User, sandboxID string
 	if err != nil {
 		return Blueprint{}, err
 	}
-	suffix, err := randomHex(4)
-	if err != nil {
-		return Blueprint{}, err
-	}
 	bp := base
 	bp.Version = 0
-	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
+	bp.ID, bp.Name, bp.Description = NewID("snap-"), name, desc
 	bp.Context = joinContext(base.Context, req.Context)
 	if req.Setup != "" {
 		bp.Setup = req.Setup
@@ -99,6 +95,9 @@ func (s *Service) DeleteBlueprint(ctx context.Context, user User, id string) err
 		return ErrNotFound
 	}
 	if bp.CreatedBy != user.ID && !user.IsAdmin() {
+		if bp.Private {
+			return ErrNotFound // nem contar que ele existe
+		}
 		return ErrForbidden
 	}
 	sandboxes, err := s.store.ListSandboxes(ctx, "")

@@ -133,11 +133,7 @@ func (a *Automation) CreateSchedule(ctx context.Context, user User, req Schedule
 	if err := a.fill(ctx, &t, req); err != nil {
 		return Trigger{}, err
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Trigger{}, err
-	}
-	t.ID = "trg-" + id
+	t.ID = NewID("trg-")
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return Trigger{}, err
 	}
@@ -250,12 +246,8 @@ func (a *Automation) fire(ctx context.Context, t Trigger) error {
 }
 
 func (a *Automation) newScheduleTask(ctx context.Context, owner User, t Trigger) (Task, error) {
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
 	task := Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
+		ID: NewID("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
 		Branch: scheduleBranch(t), State: TaskStarting,
 	}
 	return task, a.store.CreateTask(ctx, task)

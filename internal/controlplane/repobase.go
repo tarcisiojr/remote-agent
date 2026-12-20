@@ -66,13 +66,9 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 	if !s.waitConnected(ctx, sb.ID) {
 		return
 	}
-	suffix, err := randomHex(6)
-	if err != nil {
-		return
-	}
 	now := s.now().UTC()
-	base := RepoBase{Volume: "ra-base-" + suffix, OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
-	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
+	base := RepoBase{Volume: NewID("ra-base-"), OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
+	err := s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
 		s.log.Info("repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
 		return

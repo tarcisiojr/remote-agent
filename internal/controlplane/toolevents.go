@@ -103,13 +103,9 @@ func (a *Automation) StartEventTask(ctx context.Context, t Trigger, ev toolhook.
 	if err != nil {
 		return Task{}, err
 	}
-	id, err := randomHex(8)
-	if err != nil {
-		return Task{}, err
-	}
-	short := id[:6]
+	short := NewID("")[:8]
 	task := Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: t.Name, IssueURL: ev.URL, Title: ev.Title,
+		ID: NewID("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: t.Name, IssueURL: ev.URL, Title: ev.Title,
 		EventKey: ev.Key, State: TaskStarting,
 	}
 	if t.RepoURL != "" {

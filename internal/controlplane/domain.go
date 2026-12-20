@@ -160,7 +160,7 @@ type Theme struct {
 
 // AuditEntry registra uma ação relevante, para rastreabilidade.
 type AuditEntry struct {
-	ID      int64     `json:"id"`
+	ID      string    `json:"id"`
 	At      time.Time `json:"at"`
 	ActorID string    `json:"actorId"`
 	Actor   string    `json:"actor"`

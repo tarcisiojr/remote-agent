@@ -341,7 +341,7 @@ export interface OrgTheme {
 
 /** Registro da auditoria. */
 export interface AuditEntry {
-  id: number
+  id: string
   at: string
   actor: string
   action: string
