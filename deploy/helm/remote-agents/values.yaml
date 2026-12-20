@@ -72,6 +72,19 @@ egress:
     - sum.golang.org
     - pypi.org
     - files.pythonhosted.org
+    - .githubusercontent.com
+    - deb.debian.org
+    - nodejs.org
+    - cdn.playwright.dev # navegadores para testes de ponta a ponta
+    - index.crates.io
+    - static.crates.io
+    - static.rust-lang.org
+    - repo1.maven.org
+    - repo.maven.apache.org
+    - api.nuget.org
+    - repo.packagist.org
+    # Não inclua armazenamento genérico (storage.googleapis.com, S3) nem registros
+    # que publicam pelo mesmo endereço (rubygems.org): servem para vazar dados.
   # O proxy não alcança a rede interna, mesmo que um domínio liberado aponte para ela.
   blockedCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
   # Exceções, ex.: ["10.1.2.3/32"] para um GitLab ou GitHub Enterprise interno.

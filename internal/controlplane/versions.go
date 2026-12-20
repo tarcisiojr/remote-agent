@@ -254,8 +254,10 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v Bl
 		}
 	}
 	log := &buildLog{now: s.now, save: func(text string) { save(VersionBuilding, text) }}
+	proxyHost, goProxy := s.proxyAddresses()
 	err := builder.BuildImage(ctx, provider.BuildRequest{
-		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy, MemoryMB: buildMemoryMB,
+		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
+		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB,
 	}, log)
 	if err != nil {
 		s.log.Warn("imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)

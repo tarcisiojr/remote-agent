@@ -64,18 +64,29 @@ type Proxy struct {
 	Log     *slog.Logger
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Timeout time.Duration
+
+	goClient *http.Client
 }
 
 // New cria o proxy com o discador padrão.
 func New(allow Allowlist, log *slog.Logger) *Proxy {
 	d := &net.Dialer{Timeout: 10 * time.Second}
-	return &Proxy{Allow: allow, Log: log, Dial: d.DialContext, Timeout: 30 * time.Second}
+	p := &Proxy{Allow: allow, Log: log, Dial: d.DialContext, Timeout: 30 * time.Second}
+	p.goClient = &http.Client{CheckRedirect: checkGoRedirect, Transport: &http.Transport{
+		DialContext:           func(ctx context.Context, network, addr string) (net.Conn, error) { return p.Dial(ctx, network, addr) },
+		ResponseHeaderTimeout: p.Timeout,
+	}}
+	return p
 }
 
 // ServeHTTP trata CONNECT (HTTPS) e requisições HTTP simples.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
+		return
+	}
+	if !r.URL.IsAbs() && strings.HasPrefix(r.URL.Path, GoPrefix) {
+		p.handleGo(w, r)
 		return
 	}
 	p.handleHTTP(w, r)
@@ -125,13 +136,27 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		upstream.Close()
 		return
 	}
-	p.Log.Info("egress permitido", "destino", addr, "origem", r.RemoteAddr)
 	_, _ = client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+	// Vários sites dividem o mesmo servidor (CDN): com outro nome no TLS, um
+	// domínio liberado levaria a qualquer um deles.
+	name, hello := serverName(client, buf.Reader)
+	if host, _, _ := net.SplitHostPort(addr); !sameHost(name, host) {
+		p.Log.Warn("egress bloqueado: o nome no TLS não é o do destino", "destino", addr, "nome", name, "origem", r.RemoteAddr)
+		client.Close()
+		upstream.Close()
+		return
+	}
+	p.Log.Info("egress permitido", "destino", addr, "origem", r.RemoteAddr)
 	if n := buf.Reader.Buffered(); n > 0 {
 		pending, _ := buf.Reader.Peek(n)
-		_, _ = upstream.Write(pending)
+		hello = append(hello, pending...)
 	}
+	_, _ = upstream.Write(hello)
 	tunnel(client, upstream)
+}
+
+func sameHost(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
 // tunnel copia bytes nos dois sentidos até um lado fechar.

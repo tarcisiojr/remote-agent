@@ -36,10 +36,12 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 
 - **Configuração do agente por sandbox**: hooks, plugins, servidores MCP e histórico ficam num volume de cada sandbox. Só o login é compartilhado, em outro volume, para a pessoa entrar uma vez. Assim, o que um agente grava na própria configuração não roda em outra sandbox.
 - **Sem DNS na sandbox** (Kubernetes): os nomes do Relay e do proxy vão gravados no pod, e só o proxy resolve os domínios liberados.
+- **Destino conferido no TLS**: o proxy compara o nome pedido no TLS com o domínio liberado. Sem isso, um domínio liberado numa CDN serviria para chegar a qualquer outro site dela.
+- **Registros só de leitura**: entram na allowlist os registros cujo endereço não aceita envio (Maven Central, crates.io, NuGet, Packagist). Armazenamento genérico, como `storage.googleapis.com`, fica de fora: aceita envio para qualquer conta. Os módulos Go, que dependem dele, passam pelo espelho do próprio proxy (`GOPROXY=http://egress:3128/go`), que só aceita GET e só segue para o depósito do Go.
 - **Disco limitado** (Kubernetes): cada volume é um disco do tamanho pedido, então encher o próprio não tira espaço do nó nem das outras sandboxes. Depende da StorageClass: as que usam uma pasta do nó (`local-path`, do k3s) ignoram o tamanho.
 - **Docker na sandbox**: roda na microVM dela, e partimos do princípio de que o agente é root ali ([ADR 0008](../adr/0008-docker-dentro-da-microvm.md)). `deploy/vm/test-isolation.py` tenta, como root na microVM, chegar ao host, à API do cluster, a outra sandbox, aos serviços da plataforma e à internet sem o proxy, inclusive forjando endereços.
 
-> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado; domínios liberados que aceitam envio (GitHub, Docker Hub) servem para vazar dados.
+> **Ainda em aberto:** o **login** do agente é o mesmo em todas as sandboxes da pessoa, então uma sandbox comprometida pode usá-lo até ele ser revogado; domínios liberados que aceitam envio (GitHub, npm, Docker Hub) servem para vazar dados.
 
 ### Sem shell interativo para o usuário
 

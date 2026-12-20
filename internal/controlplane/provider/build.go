@@ -21,6 +21,8 @@ type BuildRequest struct {
 	// Network e Proxy são os mesmos das sandboxes: o build não alcança nada além.
 	Network  string
 	Proxy    string
+	NoProxy  string
+	GoProxy  string
 	MemoryMB int
 }
 
@@ -47,6 +49,8 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 	}
 	args, err := json.Marshal(map[string]string{
 		"HTTP_PROXY": req.Proxy, "HTTPS_PROXY": req.Proxy, "http_proxy": req.Proxy, "https_proxy": req.Proxy,
+		"NO_PROXY": req.NoProxy, "no_proxy": req.NoProxy,
+		"GOPROXY": req.GoProxy, // só vale com "ARG GOPROXY" no Dockerfile
 	})
 	if err != nil {
 		return err

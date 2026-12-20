@@ -17,6 +17,7 @@ import (
 	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/egress"
 	"remote-agents/internal/protocol"
 )
 
@@ -313,7 +314,12 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 			env["AGENTD_GIT_HOST"] = u.Host
 		}
 	}
-	noProxy := strings.Join([]string{s.cfg.RelayHost, "localhost", "127.0.0.1"}, ",")
+	proxyHost, goProxy := s.proxyAddresses()
+	direct := []string{s.cfg.RelayHost, "localhost", "127.0.0.1"}
+	if proxyHost != "" {
+		direct = append(direct, proxyHost)
+	}
+	noProxy := strings.Join(direct, ",")
 	docker := ""
 	if bp.Docker {
 		docker = dockerContext
@@ -344,6 +350,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		"HTTP_PROXY":                      s.cfg.EgressProxy,
 		"https_proxy":                     s.cfg.EgressProxy,
 		"http_proxy":                      s.cfg.EgressProxy,
+		"GOPROXY":                         goProxy,
 		"NO_PROXY":                        noProxy,
 		"no_proxy":                        noProxy,
 	} {
@@ -432,11 +439,21 @@ func (s *Service) gitCredential(ctx context.Context, userID, repoURL string) (Gi
 	return GitCredential{}, "", false, nil
 }
 
+// proxyAddresses devolve o nome do proxy de saída, que a sandbox alcança direto,
+// e o espelho de módulos Go que fica nele.
+func (s *Service) proxyAddresses() (host, goProxy string) {
+	u, err := url.Parse(s.cfg.EgressProxy)
+	if err != nil || u.Host == "" {
+		return "", ""
+	}
+	return u.Hostname(), strings.TrimSuffix(u.JoinPath(egress.GoPrefix).String(), "/")
+}
+
 // dockerContext conta ao agente o que ele tem e o que não adianta tentar.
 const dockerContext = `## Docker
 
 Esta sandbox tem um Docker só dela: use docker, docker compose e docker buildx normalmente para subir a stack e rodar testes de ponta a ponta. As imagens e os volumes sobrevivem à suspensão e são apagados com a sandbox.
-A saída para a internet passa pelo proxy da empresa, já configurado para builds e containers; só os domínios liberados respondem. Se um serviço chamar outro por HTTP e a resposta vier do proxy, inclua o nome do serviço em NO_PROXY e no_proxy no compose.`
+A saída para a internet passa pelo proxy da empresa, já configurado para builds e containers; só os domínios liberados respondem. Em Dockerfile que baixa módulos Go, declare ARG GOPROXY e construa com --build-arg GOPROXY. Se um serviço chamar outro por HTTP e a resposta vier do proxy, inclua o nome do serviço em NO_PROXY e no_proxy no compose.`
 
 func joinContext(parts ...string) string {
 	var out []string

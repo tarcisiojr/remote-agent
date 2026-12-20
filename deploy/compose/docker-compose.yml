@@ -87,7 +87,9 @@ services:
         .anthropic.com,.claude.ai,.claude.com,
         gitlab.com,.gitlab.com,github.com,.github.com,.githubusercontent.com,
         registry.npmjs.org,proxy.golang.org,sum.golang.org,pypi.org,files.pythonhosted.org,
-        deb.debian.org
+        deb.debian.org,nodejs.org,cdn.playwright.dev,
+        index.crates.io,static.crates.io,static.rust-lang.org,
+        repo1.maven.org,repo.maven.apache.org,api.nuget.org,repo.packagist.org
     networks: [platform, sandboxes]
 
   controlplane:
