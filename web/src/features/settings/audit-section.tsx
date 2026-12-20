@@ -30,7 +30,7 @@ export function AuditSection() {
   const shown = (list.data ?? []).filter((e) => matches(e, filter.trim().toLowerCase()))
 
   return (
-    <SettingsSection title="Auditoria" description="As 200 ações mais recentes de todos os usuários.">
+    <SettingsSection id="audit" title="Auditoria" description="As 200 ações mais recentes de todos os usuários.">
       {list.isPending && <Skeleton className="h-24 w-full" />}
       {list.isError && <LoadError what="a auditoria" error={list.error} onRetry={() => void list.refetch()} />}
       {list.isSuccess && (

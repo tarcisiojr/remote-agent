@@ -14,6 +14,7 @@ import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation-section"
 import { BlueprintsSection } from "./blueprints-section"
 import { ScmSection } from "./scm-section"
+import { SectionIcon } from "./section-icon"
 import { SecretsSection } from "./secrets-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { ThemesSection } from "./themes-section"
@@ -69,12 +70,16 @@ function SectionNav({ groups, current, onChange }: SectionPickerProps) {
               size="sm"
               aria-current={i.id === current ? "page" : undefined}
               className={cn(
-                "h-8 justify-start px-2 font-normal pointer-coarse:h-11",
+                "h-8 justify-start gap-2.5 px-2 font-normal pointer-coarse:h-11",
                 i.id === current &&
                   "bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-accent"
               )}
               onClick={() => onChange(i.id)}
             >
+              <SectionIcon
+                section={i.id}
+                className={cn("size-4", i.id === current ? "text-primary" : "text-muted-foreground")}
+              />
               {i.label}
             </Button>
           ))}
@@ -98,6 +103,7 @@ function SectionSelect({ groups, current, onChange }: SectionPickerProps) {
               <SelectLabel>{g.label}</SelectLabel>
               {g.items.map((i) => (
                 <SelectItem key={i.id} value={i.id}>
+                  <SectionIcon section={i.id} className="size-4 text-muted-foreground" />
                   {i.label}
                 </SelectItem>
               ))}

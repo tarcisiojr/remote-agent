@@ -68,7 +68,7 @@ export function AutomationSection({
 }) {
   const accounts = useScmAccounts()
   return (
-    <SettingsSection
+    <SettingsSection id="automation"
       title="Automação"
       description={
         <>

@@ -87,7 +87,7 @@ export function ThemesSection() {
   }
 
   return (
-    <SettingsSection
+    <SettingsSection id="theme"
       title="Tema"
       description="Cores, cantos e nome do produto para toda a empresa, no formato de tema do shadcn (JSON). Temas com contraste insuficiente são recusados."
     >

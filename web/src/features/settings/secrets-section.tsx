@@ -49,7 +49,7 @@ export function SecretsSection() {
   })
 
   return (
-    <SettingsSection
+    <SettingsSection id="secrets"
       title="Variáveis de ambiente"
       description="Tokens e configurações de que o agente precisa. Valem para as sandboxes criadas depois de salvar. Os valores ficam no cofre e não são mostrados de novo."
     >

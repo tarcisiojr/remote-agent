@@ -35,7 +35,7 @@ export function BlueprintsSection() {
     return <BlueprintEditor key={editing} id={editing} onClose={() => setEditing(null)} onOpen={setEditing} />
   }
   return (
-    <SettingsSection
+    <SettingsSection id="blueprints"
       title="Blueprints"
       description="Ponto de partida das sandboxes: o que já vem instalado e qual agente as sessões abrem."
     >

@@ -82,7 +82,7 @@ export function ScmSection({ provider }: { provider: ScmProvider }) {
   })
 
   return (
-    <SettingsSection title={name} description={connection.description}>
+    <SettingsSection id={provider} title={name} description={connection.description}>
       {status.isPending && <Skeleton className="h-8 w-64" />}
       {status.isError && <LoadError what="a conexão" error={status.error} onRetry={() => void status.refetch()} />}
       {status.data?.configured ? (
