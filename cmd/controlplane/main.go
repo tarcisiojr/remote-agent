@@ -139,7 +139,7 @@ func run(log *slog.Logger) error {
 	}
 	automation := automation.New(automation.Deps{
 		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
-		SCM: cfg.SCM, Log: log,
+		SCM: cfg.SCM, Log: log, PublicURL: publicURL,
 	})
 	if err := automation.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
@@ -173,8 +173,8 @@ func run(log *slog.Logger) error {
 	if err := httpSrv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
 	svc.Wait()
-	automation.Wait()
 	return nil
 }
 

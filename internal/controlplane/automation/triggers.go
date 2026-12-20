@@ -151,8 +151,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 			return cp.Trigger{}, "", err
 		}
 	}
-	id := ids.Hex(8)
-	id = "trg-" + id
+	id := ids.New("trg-")
 	secret := a.hookSecret(id)
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,

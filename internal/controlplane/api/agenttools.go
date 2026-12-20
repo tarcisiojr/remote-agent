@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
@@ -348,8 +349,12 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(sandboxID, err)
 		}
+		description := in.Description
+		if link := automation.SessionLink(s.cfg.PublicURL, sandboxID); link != "" {
+			description = strings.TrimSpace(description) + "\n\n---\n" + link
+		}
 		mr, err := s.svc.OpenMergeRequest(ctx, owner, sb, scm.MergeRequest{
-			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: in.Description,
+			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: description,
 		})
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(sandboxID, err)

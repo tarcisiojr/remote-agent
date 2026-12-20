@@ -11,6 +11,7 @@ import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-
 import { AppSidebar } from "@/features/sessions/app-sidebar"
 import { useVisibleHeight } from "@/hooks/use-touch"
 import { useSessionViews } from "@/features/sessions/hooks"
+import { useSessionLink } from "@/features/sessions/use-session-link"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
@@ -73,6 +74,8 @@ export function App() {
     },
     [openBackground]
   )
+
+  useSessionLink({ ready: query.isSuccess, sandboxes, focused: focused ? selection : null, onOpen: (s) => void open(s) })
 
   const notices = useBrowserNotices()
   useAlertNotices(order, {

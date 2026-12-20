@@ -12,7 +12,6 @@ import (
 
 	"remote-agents/internal/claudecode"
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/scm"
 )
 
 const (
@@ -213,12 +212,7 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, cred cp.GitCredentia
 	if in.IssueIID > 0 {
 		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
-	if err := comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)); err != nil {
-		a.log.Warn("não foi possível responder ao comentário", "erro", err)
-		if errors.Is(err, scm.ErrUnauthorized) {
-			a.RecordEvent(ctx, t.ID, "atenção: o seu token não deixa o agente comentar; inclua a permissão Issues (leitura e escrita) e conecte de novo em Configurações. Motivo: "+err.Error())
-		}
-	}
+	a.commentFailed(ctx, t, comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)))
 }
 
 // signed marca um texto como escrito pelo agente ou pela plataforma.

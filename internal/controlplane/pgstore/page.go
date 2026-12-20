@@ -3,7 +3,6 @@ package pgstore
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -14,13 +13,12 @@ import (
 type pageTable struct {
 	columns map[string]string // campo do filtro → coluna
 	at, id  string            // ordenação; id desempata
-	numeric bool              // o ID é um número
 }
 
 var (
 	auditPages = pageTable{
 		columns: map[string]string{"actorId": "actor_id", "actor": "actor", "action": "action", "target": "target", "at": "at"},
-		at:      "at", id: "id", numeric: true,
+		at:      "at", id: "public_id",
 	}
 	taskPages = pageTable{
 		columns: map[string]string{
@@ -66,15 +64,7 @@ func (p pageTable) build(q cp.PageQuery, args []any) (string, []any, error) {
 		dir, after = "ASC", ">"
 	}
 	if q.After != nil {
-		var id any = q.After.ID
-		if p.numeric {
-			n, err := strconv.ParseInt(q.After.ID, 10, 64)
-			if err != nil {
-				return "", nil, fmt.Errorf("%w: posição desconhecida", cp.ErrInvalidInput)
-			}
-			id = n
-		}
-		fmt.Fprintf(&where, " AND (%s, %s) %s (%s, %s)", p.at, p.id, after, arg(q.After.At), arg(id))
+		fmt.Fprintf(&where, " AND (%s, %s) %s (%s, %s)", p.at, p.id, after, arg(q.After.At), arg(q.After.ID))
 	}
 	fmt.Fprintf(&where, " ORDER BY %s %s, %s %s LIMIT %s", p.at, dir, p.id, dir, arg(q.Limit))
 	return where.String(), args, nil

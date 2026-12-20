@@ -189,7 +189,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
-	id := "sbx-" + ids.Short(6)
+	id := ids.New("sbx-")
 	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err

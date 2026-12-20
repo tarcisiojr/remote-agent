@@ -10,9 +10,9 @@ func TestFormatos(t *testing.T) {
 		make    func() string
 		pattern string
 	}{
-		"hex":   {func() string { return Hex(4) }, `^[0-9a-f]{8}$`},
-		"curto": {func() string { return Short(6) }, `^[a-z2-7]{6}$`},
-		"uuid":  {UUID, `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`},
+		"hex":  {func() string { return Hex(4) }, `^[0-9a-f]{8}$`},
+		"novo": {func() string { return New("sbx-") }, `^sbx-[a-z2-7]{26}$`},
+		"uuid": {UUID, `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`},
 	} {
 		a, b := c.make(), c.make()
 		if !regexp.MustCompile(c.pattern).MatchString(a) {

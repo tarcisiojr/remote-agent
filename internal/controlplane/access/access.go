@@ -387,7 +387,7 @@ func (l *Service) SaveProvider(ctx context.Context, actor cp.User, p cp.LoginPro
 		if secret == "" {
 			return p, fmt.Errorf("%w: informe o segredo do client", cp.ErrInvalidInput)
 		}
-		p.ID, action = cp.LoginProviderPrefix+ids.Hex(6), "login.provider_create"
+		p.ID, action = ids.New(cp.LoginProviderPrefix), "login.provider_create"
 	}
 	if secret != "" {
 		if err := l.secrets.SetLoginSecret(ctx, p.ID, secret); err != nil {

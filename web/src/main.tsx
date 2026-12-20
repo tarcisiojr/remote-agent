@@ -10,8 +10,11 @@ import { AuthGate } from "@/features/auth/auth-gate"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { api } from "@/lib/api"
 import { applyThemeCss } from "@/lib/org-theme"
+import { rememberLink } from "@/lib/session-link"
 
 const queryClient = new QueryClient()
+
+rememberLink(window.location.hash)
 
 // O tema da empresa carrega antes da primeira pintura, para a tela não piscar.
 await applyThemeCss(api.themeCssUrl(null))

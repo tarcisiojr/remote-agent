@@ -50,10 +50,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
-	suffix := ids.Hex(4)
 	bp := base
 	bp.Version = 0
-	bp.ID, bp.Name, bp.Description = "snap-"+suffix, name, desc
+	bp.ID, bp.Name, bp.Description = ids.New("snap-"), name, desc
 	bp.Context = cp.JoinContext(base.Context, req.Context)
 	if req.Setup != "" {
 		bp.Setup = req.Setup
@@ -98,6 +97,9 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		return cp.ErrNotFound
 	}
 	if bp.CreatedBy != user.ID && !user.IsAdmin() {
+		if bp.Private {
+			return cp.ErrNotFound // nem contar que ele existe
+		}
 		return cp.ErrForbidden
 	}
 	sandboxes, err := s.store.ListSandboxes(ctx, "")

@@ -387,12 +387,11 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
-	suffix := ids.Hex(4)
 	from := b.TemplateVolume
 	const mark = " (cópia)"
 	name := []rune(b.Name)
 	b.Name = strings.TrimSpace(string(name[:min(len(name), maxBlueprintName-utf8.RuneCountInString(mark))])) + mark
-	b.ID, b.Version, b.Source, b.CreatedBy, b.CreatedAt = "bp-"+suffix, 0, cp.BlueprintSnapshot, user.ID, s.now().UTC()
+	b.ID, b.Version, b.Source, b.CreatedBy, b.CreatedAt = ids.New("bp-"), 0, cp.BlueprintSnapshot, user.ID, s.now().UTC()
 	// Duplicar é como a pessoa compartilha o que o agente preparou só para ela.
 	b.Private, b.Repo = false, ""
 	if from != "" {

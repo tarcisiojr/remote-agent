@@ -134,8 +134,7 @@ func (s *Service) AgentRead(ctx context.Context, sandboxID, id string) (Detail, 
 }
 
 func (s *Service) putProposal(ctx context.Context, owner cp.User, p cp.BlueprintProposal) (cp.BlueprintProposal, error) {
-	suffix := ids.Hex(8)
-	p.ID, p.CreatedAt = "prp-"+suffix, s.now().UTC()
+	p.ID, p.CreatedAt = ids.New("prp-"), s.now().UTC()
 	if err := s.store.PutProposal(ctx, p); err != nil {
 		return cp.BlueprintProposal{}, err
 	}

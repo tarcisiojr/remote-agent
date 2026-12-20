@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -430,7 +429,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	writePage(w, r, auditList,
 		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.svc.PageAudit(r.Context(), q) },
-		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: strconv.FormatInt(e.ID, 10)} })
+		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} })
 }
 
 // handleOpenMergeRequest abre um MR ou PR com a conta de quem pediu.

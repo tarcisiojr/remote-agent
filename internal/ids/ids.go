@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 )
 
 // Bytes sorteia n bytes.
@@ -18,15 +19,11 @@ func Bytes(n int) []byte {
 // Hex sorteia n bytes e os devolve em hexadecimal (2n caracteres).
 func Hex(n int) string { return hex.EncodeToString(Bytes(n)) }
 
-// Short sorteia n caracteres de um alfabeto fácil de ler e digitar (base32).
-func Short(n int) string {
-	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
-	b := Bytes(n)
-	for i := range b {
-		b[i] = alphabet[int(b[i])%len(alphabet)]
-	}
-	return string(b)
-}
+// New sorteia um identificador com o prefixo do tipo, como "sbx-k3f9...".
+// São 128 bits: não dá para adivinhar nem percorrer os de outras pessoas, e ele
+// não conta quantos existem nem quando foi criado. A posse continua conferida em
+// toda rota. Só usa letras minúsculas e números, para servir de nome no Kubernetes.
+func New(prefix string) string { return prefix + strings.ToLower(rand.Text()) }
 
 // UUID sorteia um UUID versão 4.
 func UUID() string { return FormatUUID([16]byte(Bytes(16))) }

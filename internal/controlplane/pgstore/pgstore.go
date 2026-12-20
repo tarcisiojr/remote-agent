@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/ids"
 )
 
 //go:embed migrations/*.sql
@@ -311,14 +312,14 @@ func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 }
 
 func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
-	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail) VALUES ($1, $2, $3, $4, $5)",
-		e.ActorID, e.Actor, e.Action, e.Target, e.Detail)
+	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail, public_id) VALUES ($1, $2, $3, $4, $5, $6)",
+		e.ActorID, e.Actor, e.Action, e.Target, e.Detail, ids.New("aud-"))
 	return err
 }
 
 // audit lista a auditoria. rest é o resto da consulta, sem valores de fora.
 func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, "SELECT id, at, actor_id, actor, action, target, detail FROM audit_log WHERE "+rest, args...)
+	rows, err := s.pool.Query(ctx, "SELECT public_id, at, actor_id, actor, action, target, detail FROM audit_log WHERE "+rest, args...)
 	if err != nil {
 		return nil, err
 	}

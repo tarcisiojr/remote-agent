@@ -1,0 +1,49 @@
+import { useEffect, useRef } from "react"
+import { toast } from "sonner"
+
+import { rememberLink, sessionHash, takeLink, type SessionLink } from "@/lib/session-link"
+import type { SandboxView, SessionView } from "./model"
+
+interface Options {
+  /** A lista de sandboxes já chegou. */
+  ready: boolean
+  sandboxes: SandboxView[]
+  /** Sessão em foco, refletida no endereço. */
+  focused: SessionLink | null
+  onOpen: (session: SessionView) => void
+}
+
+/** Abre a sessão do endereço e mantém o endereço na sessão em foco. */
+export function useSessionLink({ ready, sandboxes, focused, onOpen }: Options) {
+  const follow = useRef(() => {})
+  useEffect(() => {
+    follow.current = () => {
+      const link = ready ? takeLink() : null
+      if (!link) return
+      const sandbox = sandboxes.find((s) => s.id === link.sandboxId)
+      const session = sandbox?.sessions.find((s) => s.name === link.name) ?? sandbox?.sessions[0]
+      if (session) onOpen(session)
+      else if (sandbox)
+        toast.info(`${sandbox.label} não tem sessão aberta`, {
+          description: "Se ela estiver suspensa, retome para continuar a conversa.",
+        })
+      else toast.error("Sessão não encontrada", { description: "A sandbox foi apagada ou é de outra pessoa." })
+    }
+  })
+  useEffect(() => follow.current(), [ready])
+  useEffect(() => {
+    const onHash = () => {
+      rememberLink(window.location.hash)
+      follow.current()
+    }
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
+
+  const hash = focused ? sessionHash(focused) : ""
+  useEffect(() => {
+    if (ready && window.location.hash !== hash) {
+      window.history.replaceState(null, "", hash || window.location.pathname)
+    }
+  }, [ready, hash])
+}

@@ -133,8 +133,7 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 	if err := a.fill(ctx, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
-	id := ids.Hex(8)
-	t.ID = "trg-" + id
+	t.ID = ids.New("trg-")
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, err
 	}
@@ -243,9 +242,8 @@ func (a *Service) fire(ctx context.Context, t cp.Trigger) error {
 }
 
 func (a *Service) newScheduleTask(ctx context.Context, owner cp.User, t cp.Trigger) (cp.Task, error) {
-	id := ids.Hex(8)
 	task := cp.Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
+		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: "Agendada", Title: t.Name,
 		Branch: scheduleBranch(t), State: cp.TaskStarting,
 	}
 	return task, a.store.CreateTask(ctx, task)

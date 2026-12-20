@@ -41,6 +41,8 @@ type Deps struct {
 	Accounts   cp.GitAccounts
 	SCM        scm.Registry
 	Log        *slog.Logger
+	// PublicURL é o endereço da interface, para os links que vão às issues.
+	PublicURL string
 }
 
 // Service executa tarefas autônomas disparadas por eventos externos.
@@ -54,6 +56,8 @@ type Service struct {
 	accounts   cp.GitAccounts
 	scm        scm.Registry
 	log        *slog.Logger
+	// PublicURL é o endereço da interface; vazio não publica links.
+	PublicURL string
 	// ReadyTimeout limita a espera pela sandbox ficar pronta.
 	ReadyTimeout time.Duration
 	PollInterval time.Duration
@@ -66,7 +70,7 @@ type Service struct {
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, log: d.Log,
+		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, log: d.Log, PublicURL: d.PublicURL,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
 	}
 }
@@ -146,9 +150,8 @@ func (a *Service) StartIssueTask(ctx context.Context, t cp.Trigger, in IssueInpu
 // startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
 // comentário que a acionou, se foi um.
 func (a *Service) startIssue(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput, note string) (cp.Task, error) {
-	id := ids.Hex(8)
 	task := cp.Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
+		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting,
 	}
 	if err := a.store.CreateTask(ctx, task); err != nil {
@@ -193,7 +196,11 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
-	return a.store.UpdateTask(ctx, task.ID, sb.ID, session, cp.TaskRunning, "")
+	if err := a.store.UpdateTask(ctx, task.ID, sb.ID, session, cp.TaskRunning, ""); err != nil {
+		return err
+	}
+	a.announce(ctx, t, task, sb.ID)
+	return nil
 }
 
 // openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é

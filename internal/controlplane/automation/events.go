@@ -99,10 +99,9 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 	if err != nil {
 		return cp.Task{}, err
 	}
-	id := ids.Hex(8)
-	short := id[:6]
+	short := ids.New("")[:8]
 	task := cp.Task{
-		ID: "tsk-" + id, TriggerID: t.ID, OwnerID: owner.ID, Project: t.Name, IssueURL: ev.URL, Title: ev.Title,
+		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: t.Name, IssueURL: ev.URL, Title: ev.Title,
 		EventKey: ev.Key, State: cp.TaskStarting,
 	}
 	if t.RepoURL != "" {
