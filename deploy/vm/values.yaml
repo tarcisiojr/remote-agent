@@ -1,6 +1,8 @@
 # Plataforma na VM de teste. Login "dev": quem abre o túnel entra como admin.
 # O firewall só deixa o SSH do administrador chegar à VM.
 publicURL: http://localhost:8443
+# Pelo túnel: *.localhost aponta para o Mac, e o túnel leva à interface.
+preview: { domain: preview.localhost:8443 }
 existingSecret: remote-agents
 auth: { mode: dev, secureCookies: false }
 relay: { tlsSecret: relay-tls }

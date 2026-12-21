@@ -9,6 +9,9 @@
 //
 // O Relay não interpreta o fluxo de terminal: ele só repassa os frames preservando o tipo.
 //
+// Um fluxo de porta (preview) carrega os bytes de uma conexão TCP da sandbox em
+// frames binários, nos dois sentidos, até um dos lados fechar.
+//
 // Um fluxo de upload usa o mesmo mecanismo: o Relay envia o conteúdo em frames
 // binários, termina com UploadControl{Type: TypeEOF} e o agentd responde com
 // TypeUploadDone (caminho gravado) ou TypeUploadError.
@@ -36,6 +39,8 @@ const (
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
 	TypeSendInput     = "send_input"
+	// TypeOpenPort liga um fluxo a uma porta TCP da sandbox (preview).
+	TypeOpenPort = "open_port"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -64,6 +69,7 @@ const (
 	MaxTitleLength     = 120
 	MaxCommandSize     = 16 << 10
 	MaxInputSize       = 16 << 10
+	MaxPortsReport     = 32
 )
 
 // Limites de tamanho de terminal aceitos.
@@ -139,6 +145,10 @@ type ControlMessage struct {
 	ErrorCode string        `json:"errorCode,omitempty"`
 	Cols      uint16        `json:"cols,omitempty"`
 	Rows      uint16        `json:"rows,omitempty"`
+	// Port é a porta de um fluxo de preview.
+	Port int `json:"port,omitempty"`
+	// Ports, no relatório de sessões, são as portas TCP abertas na sandbox.
+	Ports []int `json:"ports,omitempty"`
 }
 
 // UploadControl é a mensagem JSON de controle dentro de um fluxo de upload.
@@ -230,6 +240,14 @@ func NewSessions(sessions []SessionInfo) ControlMessage {
 	return ControlMessage{Type: TypeSessions, Sessions: sessions}
 }
 
+// NewOpenPort pede ao agentd que ligue o fluxo à porta TCP da sandbox.
+func NewOpenPort(streamID string, port int) ControlMessage {
+	return ControlMessage{Type: TypeOpenPort, StreamID: streamID, Port: port}
+}
+
+// ValidPort informa se port é uma porta TCP.
+func ValidPort(port int) bool { return port >= 1 && port <= 65535 }
+
 // NewReply cria a resposta do agentd a um pedido; errMsg vazio indica sucesso.
 func NewReply(requestID, session, errMsg string) ControlMessage {
 	return ControlMessage{Type: TypeReply, RequestID: requestID, Session: session, Error: errMsg}
@@ -273,7 +291,15 @@ func (m ControlMessage) Validate() error {
 		return requireID("session", m.Session)
 	case TypeOpenUpload:
 		return validateUpload(m)
+	case TypeOpenPort:
+		if !ValidPort(m.Port) {
+			return fmt.Errorf("%w: porta %d", ErrInvalidMessage, m.Port)
+		}
+		return requireID("streamId", m.StreamID)
 	case TypeSessions:
+		if !validPorts(m.Ports) {
+			return fmt.Errorf("%w: portas", ErrInvalidMessage)
+		}
 		return validateSessions(m.Sessions)
 	case TypeReply:
 		return requireID("requestId", m.RequestID)
@@ -281,6 +307,18 @@ func (m ControlMessage) Validate() error {
 		return fmt.Errorf("%w: tipo %q desconhecido", ErrInvalidMessage, m.Type)
 	}
 	return nil
+}
+
+func validPorts(ports []int) bool {
+	if len(ports) > MaxPortsReport {
+		return false
+	}
+	for _, p := range ports {
+		if !ValidPort(p) {
+			return false
+		}
+	}
+	return true
 }
 
 func requireID(field, value string) error {

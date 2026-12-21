@@ -100,6 +100,15 @@ Com `registry.enabled=true` (exige o Docker nas sandboxes), a plataforma constr�
 
 O espaço das imagens apagadas só volta com `registry garbage-collect`, que precisa do registry parado.
 
+### Preview das portas
+
+Com `preview.domain`, o dono da sandbox abre no navegador as portas que o agente sobe, em `<sandbox>-<porta>.<domain>` ([ADR 0010](../adr/0010-preview-de-portas-da-sandbox.md)). O tráfego passa pelo control plane e pelo Relay: nada é publicado nos nós. Antes de ligar:
+
+1. Use um domínio registrável diferente do da interface (ex.: `preview.empresa-dev.com` para a interface em `agents.empresa.com`).
+2. Aponte o DNS coringa (`*.preview.empresa-dev.com`) para o ingress e crie o Secret do certificado coringa em `preview.tlsSecret`.
+
+No ambiente local o domínio é `preview.localhost:8090`; na VM de teste, `preview.localhost:8443`, pelo túnel.
+
 ### Instalação com Helm
 
 Pré-requisitos no cluster:

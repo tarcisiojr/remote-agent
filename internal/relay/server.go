@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/input", s.api(s.handleSendInput))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/terminal", s.api(s.handleTerminal))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/ports/{port}", s.api(s.handlePort))
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
@@ -215,7 +216,7 @@ func (s *Server) handleAgentMessage(session *agentSession, msg protocol.ControlM
 	}
 	switch msg.Type {
 	case protocol.TypeSessions:
-		s.hub.updateSessions(session, msg.Sessions)
+		s.hub.updateSessions(session, msg.Sessions, msg.Ports)
 	case protocol.TypeReply:
 		if !s.hub.deliverReply(msg) {
 			s.log.Warn("resposta do agentd sem destinatário", "requestId", msg.RequestID)

@@ -1,0 +1,61 @@
+package preview
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+)
+
+// Tipos de ticket: o do link vale um minuto; o do cookie, horas.
+const (
+	kindLink   = "link"
+	kindCookie = "cookie"
+)
+
+// ticket diz quem pode abrir qual porta de qual sandbox, até quando.
+type ticket struct {
+	Kind    string `json:"k"`
+	User    string `json:"u"`
+	Sandbox string `json:"s"`
+	Port    int    `json:"p"`
+	Expires int64  `json:"e"` // segundos Unix
+}
+
+// sign codifica o ticket com HMAC-SHA256. A chave é derivada só para o preview:
+// um ticket não serve em nenhum outro lugar que use a mesma chave mestra.
+func (p *Proxy) sign(t ticket) string {
+	body, _ := json.Marshal(t) // só campos simples: não falha
+	encoded := base64.RawURLEncoding.EncodeToString(body)
+	return encoded + "." + base64.RawURLEncoding.EncodeToString(p.mac(encoded))
+}
+
+func (p *Proxy) mac(data string) []byte {
+	derive := hmac.New(sha256.New, p.cfg.Key)
+	derive.Write([]byte("remote-agents preview v1"))
+	m := hmac.New(sha256.New, derive.Sum(nil))
+	m.Write([]byte(data))
+	return m.Sum(nil)
+}
+
+// open confere a assinatura, o tipo, o endereço e a validade do ticket.
+func (p *Proxy) open(value, kind, sandboxID string, port int) (ticket, bool) {
+	encoded, sig, ok := strings.Cut(value, ".")
+	if !ok {
+		return ticket{}, false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil || !hmac.Equal(got, p.mac(encoded)) {
+		return ticket{}, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	var t ticket
+	if err != nil || json.Unmarshal(raw, &t) != nil {
+		return ticket{}, false
+	}
+	if t.Kind != kind || t.User == "" || t.Sandbox != sandboxID || t.Port != port || p.now().Unix() >= t.Expires {
+		return ticket{}, false
+	}
+	return t, true
+}

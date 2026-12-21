@@ -57,6 +57,7 @@ spec:
             {{- end }}
             - { name: CP_SECURE_COOKIES, value: {{ .Values.auth.secureCookies | quote }} }
             - { name: CP_PUBLIC_URL, value: {{ .Values.publicURL | quote }} }
+            - { name: CP_PREVIEW_DOMAIN, value: {{ .Values.preview.domain | quote }} }
             - { name: CP_ALLOWED_ORIGINS, value: {{ .Values.publicURL | quote }} }
             - { name: CP_GITLAB_URL, value: {{ .Values.gitlabURL | quote }} }
             - { name: CP_GITHUB_URL, value: {{ .Values.githubURL | quote }} }

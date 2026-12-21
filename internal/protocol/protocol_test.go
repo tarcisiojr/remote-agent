@@ -44,6 +44,13 @@ func TestControlMessageValidate(t *testing.T) {
 		{"open_terminal com tamanho zero", NewOpenTerminal("abc", "s1", 0, 24), true},
 		{"open_terminal grande demais", NewOpenTerminal("abc", "s1", 80, 1001), true},
 		{"tipo desconhecido", ControlMessage{Type: "xyz"}, true},
+		{"open_port válido", NewOpenPort("abc", 8090), false},
+		{"open_port sem porta", NewOpenPort("abc", 0), true},
+		{"open_port acima de 65535", NewOpenPort("abc", 65536), true},
+		{"open_port sem fluxo", NewOpenPort("", 80), true},
+		{"portas abertas", ControlMessage{Type: TypeSessions, Ports: []int{80, 5173}}, false},
+		{"porta inválida no relatório", ControlMessage{Type: TypeSessions, Ports: []int{80, 0}}, true},
+		{"portas demais", ControlMessage{Type: TypeSessions, Ports: make([]int, MaxPortsReport+1)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

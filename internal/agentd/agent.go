@@ -44,6 +44,8 @@ type Config struct {
 	ReportInterval time.Duration
 	// OnInput recebe o que é digitado em cada sessão; nil ignora.
 	OnInput func(session string, data []byte)
+	// Ports lista as portas abertas na sandbox; nil lê /proc.
+	Ports func() []int
 }
 
 // Validate confere se a configuração está completa.
@@ -84,6 +86,9 @@ func New(cfg Config, sessions SessionManager, spawner Spawner, log *slog.Logger)
 	}
 	if cfg.ReportInterval <= 0 {
 		cfg.ReportInterval = defaultReportInterval
+	}
+	if cfg.Ports == nil {
+		cfg.Ports = func() []int { return ListeningPorts("/proc") }
 	}
 	transport, err := tlsconf.Transport(cfg.RelayCA)
 	if err != nil {
@@ -156,6 +161,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("terminal encerrado com erro", msg.StreamID, func() error { return a.serveTerminal(ctx, msg) })
 	case protocol.TypeOpenUpload:
 		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
+	case protocol.TypeOpenPort:
+		go a.logErr("preview sem conexão", msg.StreamID, func() error { return a.servePort(ctx, msg) })
 	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 		go a.answerSessionCommand(ctx, conn, msg)
 	default:
@@ -216,7 +223,8 @@ func (a *Agent) requestReport() {
 	}
 }
 
-// reportSessions envia o estado das sessões a cada ciclo, apenas quando muda.
+// reportSessions envia o estado das sessões e as portas abertas a cada ciclo,
+// apenas quando muda.
 func (a *Agent) reportSessions(ctx context.Context, conn *websocket.Conn) {
 	ticker := time.NewTicker(a.cfg.ReportInterval)
 	defer ticker.Stop()
@@ -240,11 +248,13 @@ func (a *Agent) sendReportIfChanged(ctx context.Context, conn *websocket.Conn, l
 		a.log.Warn("falha ao listar sessões", "erro", err)
 		return last
 	}
-	encoded, err := json.Marshal(sessions)
+	report := protocol.NewSessions(sessions)
+	report.Ports = a.cfg.Ports()
+	encoded, err := json.Marshal(report)
 	if err != nil || bytes.Equal(encoded, last) {
 		return last
 	}
-	if err := wsjson.Write(ctx, conn, protocol.NewSessions(sessions)); err != nil {
+	if err := wsjson.Write(ctx, conn, report); err != nil {
 		return last
 	}
 	return encoded

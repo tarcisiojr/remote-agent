@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/coder/websocket"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -127,5 +129,43 @@ func TestRelayComCAInterna(t *testing.T) {
 	}
 	if _, err := New(relay.URL, "t", "não é PEM"); err == nil {
 		t.Fatal("CA inválida deveria falhar")
+	}
+}
+
+func TestDialPort(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sandboxes/sbx-1/ports/8090" || r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "não", http.StatusForbidden)
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		_, data, err := c.Read(r.Context())
+		if err == nil {
+			_ = c.Write(r.Context(), websocket.MessageBinary, append([]byte("eco "), data...))
+		}
+		c.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer relay.Close()
+	c, err := New(relay.URL, "tok", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	conn, err := c.DialPort(ctx, "sbx-1", 8090)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte("oi"))
+	got, _ := io.ReadAll(conn)
+	if string(got) != "eco oi" {
+		t.Fatalf("%q", got)
+	}
+	if _, err := c.DialPort(ctx, "sbx-2", 8090); err == nil {
+		t.Fatal("recusa do Relay")
 	}
 }

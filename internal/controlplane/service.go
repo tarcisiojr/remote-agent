@@ -22,6 +22,8 @@ type LiveSandbox struct {
 	ID       string                 `json:"id"`
 	Version  string                 `json:"version"`
 	Sessions []protocol.SessionInfo `json:"sessions"`
+	// Ports são as portas abertas na sandbox, que a pessoa pode abrir no preview.
+	Ports []int `json:"ports,omitempty"`
 }
 
 // LiveSource consulta o Relay.
@@ -55,12 +57,14 @@ type UserSecrets interface {
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
 type Config struct {
-	SCM            scm.Registry // servidores de código em que as pessoas conectam contas
-	AgentKey       []byte
-	AgentTokenTTL  time.Duration
-	AgentRelayURL  string // como o agentd alcança o Relay (ex.: wss://relay:8080)
-	RelayCA        string // CA do Relay em PEM, entregue às sandboxes
-	RelayHost      string // host do Relay, que não passa pelo proxy
+	SCM           scm.Registry // servidores de código em que as pessoas conectam contas
+	AgentKey      []byte
+	AgentTokenTTL time.Duration
+	AgentRelayURL string // como o agentd alcança o Relay (ex.: wss://relay:8080)
+	RelayCA       string // CA do Relay em PEM, entregue às sandboxes
+	RelayHost     string // host do Relay, que não passa pelo proxy
+	// Preview diz que a pessoa abre no navegador as portas da sandbox (ADR 0010).
+	Preview        bool
 	EgressProxy    string // proxy de saída das sandboxes
 	Network        string
 	SandboxImage   string
@@ -87,6 +91,8 @@ type SandboxView struct {
 	Connected bool                   `json:"connected"`
 	Version   string                 `json:"version,omitempty"`
 	Sessions  []protocol.SessionInfo `json:"sessions"`
+	// Ports são as portas abertas, que o dono pode abrir no preview.
+	Ports []int `json:"ports"`
 }
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
@@ -300,9 +306,12 @@ func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 				names[sb.OwnerID] = u.Name
 			}
 		}
-		v := SandboxView{Sandbox: sb, OwnerName: names[sb.OwnerID], Sessions: []protocol.SessionInfo{}}
+		v := SandboxView{Sandbox: sb, OwnerName: names[sb.OwnerID], Sessions: []protocol.SessionInfo{}, Ports: []int{}}
 		if l, ok := live[sb.ID]; ok {
 			v.Connected, v.Version = true, l.Version
+			if l.Ports != nil {
+				v.Ports = l.Ports
+			}
 			if l.Sessions != nil {
 				v.Sessions = l.Sessions
 			}

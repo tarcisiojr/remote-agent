@@ -7,7 +7,7 @@
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
 //	CP_BLUEPRINTS_DIR, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
-//	CP_HOOK_BASE_URL,
+//	CP_HOOK_BASE_URL, CP_PREVIEW_DOMAIN (endereços das portas das sandboxes; vazio desliga),
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
@@ -41,6 +41,7 @@ import (
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/pgstore"
+	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/scm"
@@ -110,6 +111,7 @@ func run(log *slog.Logger) error {
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
 		RelayHost:     relayURL.Hostname(),
+		Preview:       os.Getenv("CP_PREVIEW_DOMAIN") != "",
 		EgressProxy:   os.Getenv("CP_EGRESS_PROXY"),
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
@@ -150,6 +152,11 @@ func run(log *slog.Logger) error {
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
+		Preview: preview.New(preview.Config{
+			Domain: os.Getenv("CP_PREVIEW_DOMAIN"),
+			Secure: os.Getenv("CP_SECURE_COOKIES") == "true",
+			Key:    cfg.AgentKey,
+		}, relay, previewCheck(svc)),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		api.Themes{},
@@ -313,4 +320,19 @@ func split(raw string) []string {
 		}
 	}
 	return out
+}
+
+// previewCheck confere, a cada pedido de preview, que a sandbox ainda é da
+// pessoa e está ligada.
+func previewCheck(svc *cp.Service) preview.Check {
+	return func(ctx context.Context, userID, sandboxID string) error {
+		sb, err := svc.Get(ctx, cp.User{ID: userID}, sandboxID)
+		if err != nil {
+			return err
+		}
+		if sb.State != cp.StateRunning {
+			return fmt.Errorf("a sandbox está %s", sb.State)
+		}
+		return nil
+	}
 }

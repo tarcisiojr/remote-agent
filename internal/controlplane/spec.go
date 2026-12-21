@@ -105,7 +105,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp)),
+		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp), s.previewContext()),
 		"AGENTD_RESOURCES":    ResourcesOf(bp).JSON(),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
@@ -197,6 +197,21 @@ Blueprint %s: %s de memória, %d processadores%s, %s.
 O workspace (%s) fica num volume próprio: veja o espaço livre com `+"`df -h %s`"+`. O `+"`df /`"+` mostra o disco da máquina, não o seu.
 Antes de começar, avalie se isso basta para o trabalho (subir uma stack com Docker, compilar algo grande, rodar muitos testes). Se não bastar, não insista: chame list_blueprints, escolha um com os recursos necessários e chame move_to_blueprint. A plataforma leva o workspace e esta conversa para a sandbox nova, e você continua de onde parou.`,
 		bp.Name, formatMemory(r.MemoryMB), r.CPUs, disk, docker, DefaultWorkspaceMount, DefaultWorkspaceMount)
+}
+
+// PreviewContext explica ao agente como a pessoa vê o que ele sobe.
+const PreviewContext = `## Preview das portas
+
+A pessoa abre no navegador, pela plataforma, as portas que você sobe nesta sandbox (cada porta ganha um endereço próprio). Ao subir uma aplicação para ela ver:
+- avise a porta da interface;
+- a aplicação recebe "Host: localhost:<porta>", como no notebook;
+- uma chamada do navegador para outra porta por endereço absoluto (ex.: http://localhost:8090/api) não funciona no preview: use caminhos relativos e o proxy do servidor de desenvolvimento (ex.: server.proxy do Vite).`
+
+func (s *Service) previewContext() string {
+	if !s.cfg.Preview {
+		return ""
+	}
+	return PreviewContext
 }
 
 func formatMemory(mb int) string {

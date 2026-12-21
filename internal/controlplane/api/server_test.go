@@ -97,6 +97,11 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.Use
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
+	return newHarnessWith(t, Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}})
+}
+
+func newHarnessWith(t *testing.T, cfg Config) harness {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
 	services := testServices(cp.Config{AgentKey: testKey}, store, nil, nil)
@@ -105,7 +110,7 @@ func newHarness(t *testing.T) harness {
 	authn := auth.NewDev("/api/auth/callback")
 	vault := secrets.NewStore(secrets.NewMemory())
 	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
-	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
+	srv := New(cfg, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
 		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)

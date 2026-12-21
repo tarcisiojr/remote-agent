@@ -25,6 +25,8 @@ type SandboxInfo struct {
 	Version     string                 `json:"version"`
 	ConnectedAt time.Time              `json:"connectedAt"`
 	Sessions    []protocol.SessionInfo `json:"sessions"`
+	// Ports são as portas TCP abertas na sandbox, que podem ir ao preview.
+	Ports []int `json:"ports,omitempty"`
 }
 
 // agentSession é a conexão de controle de um agentd.
@@ -86,11 +88,11 @@ func (h *Hub) unregister(s *agentSession) {
 	}
 }
 
-// updateSessions guarda o último relatório de sessões do agentd.
-func (h *Hub) updateSessions(s *agentSession, sessions []protocol.SessionInfo) {
+// updateSessions guarda o último relatório de sessões e portas do agentd.
+func (h *Hub) updateSessions(s *agentSession, sessions []protocol.SessionInfo, ports []int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s.info.Sessions = sessions
+	s.info.Sessions, s.info.Ports = sessions, ports
 }
 
 // List devolve as sandboxes conectadas, ordenadas por id.
@@ -101,6 +103,7 @@ func (h *Hub) List() []SandboxInfo {
 	for _, s := range h.agents {
 		info := s.info
 		info.Sessions = append([]protocol.SessionInfo{}, s.info.Sessions...)
+		info.Ports = append([]int(nil), s.info.Ports...)
 		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

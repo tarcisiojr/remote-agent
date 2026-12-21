@@ -171,6 +171,7 @@ Endereços relativos a `/api/v1`.
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
+| `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010) |
 | `GET /blueprints` | Lista |
 | `GET /blueprints/{id}` | Detalhe, com versões |
 | `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |

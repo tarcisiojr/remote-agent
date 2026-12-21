@@ -3,6 +3,14 @@
 # Endereço da interface no navegador (ex.: https://agents.empresa.com).
 publicURL: ""
 
+# Portas das sandboxes no navegador (ADR 0010): cada uma vira
+# <sandbox>-<porta>.<domain>. Use outro domínio registrável que o da interface
+# (ex.: preview.empresa-dev.com), com DNS e certificado coringa. Vazio desliga.
+preview:
+  domain: ""
+  # Secret TLS do certificado coringa (*.domain), para o ingress.
+  tlsSecret: ""
+
 # Secret no namespace da instalação com as chaves AGENT_KEY e RELAY_API_TOKEN
 # (32 bytes ou mais), CP_DATABASE_URL, OIDC_CLIENT_SECRET e OPENBAO_TOKEN.
 existingSecret: ""

@@ -18,6 +18,7 @@ import (
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/memory"
+	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/ids"
@@ -39,6 +40,8 @@ type Config struct {
 	PublicURL      string   // URL da interface, para onde o login volta
 	AllowedOrigins []string // Origins aceitos em WebSockets
 	SecureCookies  bool     // cookies só por HTTPS (produção)
+	// Preview atende os endereços das portas das sandboxes; nil desliga.
+	Preview *preview.Proxy
 }
 
 // Relay é o que a API usa do Relay: repasse (terminal, anexos) e comandos de sessão.
@@ -103,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
 	mux.Handle("POST /api/v1/sandboxes/{id}/blueprints", s.User(s.handleSaveBlueprint))
 	mux.Handle("POST /api/v1/sandboxes/{id}/merge-requests", s.User(s.handleOpenMergeRequest))
+	mux.Handle("POST /api/v1/sandboxes/{id}/previews", s.User(s.handlePreview))
 	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
 	mux.Handle("GET /api/v1/blueprints/{id}", s.User(s.handleBlueprintDetail))
 	mux.Handle("PUT /api/v1/blueprints/{id}", s.User(s.handleUpdateBlueprint))
@@ -127,7 +131,18 @@ func (s *Server) Handler() http.Handler {
 	for _, e := range s.ext {
 		e.Register(mux, s)
 	}
-	return s.securityHeaders(mux)
+	api := s.securityHeaders(mux)
+	if !s.cfg.Preview.Enabled() {
+		return api
+	}
+	// Os endereços de preview são de outro host: nada da API responde neles.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Preview.Matches(r.Host) {
+			s.cfg.Preview.ServeHTTP(w, r)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)

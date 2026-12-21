@@ -168,3 +168,15 @@ func TestTrocaEnsinaOModoAutomaticoDoRepositorio(t *testing.T) {
 		t.Fatalf("escolha existente mudou para %q", got)
 	}
 }
+
+func TestContextoFalaDoPreviewSoQuandoLigado(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		e := cptest.Setup(t, nil, nil)
+		e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5, Preview: on}, e.Store, e.Prov, nil, nil)
+		cptest.RunningSandbox(t, e)
+		got := e.Prov.Specs[len(e.Prov.Specs)-1].Env["AGENTD_CONTEXT"]
+		if strings.Contains(got, "## Preview das portas") != on {
+			t.Errorf("preview %v: %s", on, got)
+		}
+	}
+}

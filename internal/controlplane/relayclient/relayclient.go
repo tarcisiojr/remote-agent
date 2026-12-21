@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/coder/websocket"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/tlsconf"
@@ -134,3 +137,21 @@ func (c *Client) SendInput(ctx context.Context, sandboxID, session, text string)
 // ServeHTTP repassa a requisição (inclusive WebSocket) ao Relay.
 // Quem chama deve ter autenticado o usuário e conferido a posse da sandbox.
 func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) { c.proxy.ServeHTTP(w, r) }
+
+// DialPort abre uma conexão com a porta TCP da sandbox, pelo Relay e pelo
+// agentd. É o que o proxy de preview usa no lugar de uma conexão de rede.
+func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.Conn, error) {
+	u := *c.base
+	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
+	u.Path += fmt.Sprintf("/v1/sandboxes/%s/ports/%d", url.PathEscape(sandboxID), port)
+	conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+		HTTPClient: c.client,
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.token}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("abrindo a porta %d da sandbox: %w", port, err)
+	}
+	conn.SetReadLimit(-1)
+	// O contexto da conexão é o da própria conexão: o de ctx acaba no fim da discagem.
+	return websocket.NetConn(context.Background(), conn, websocket.MessageBinary), nil
+}
