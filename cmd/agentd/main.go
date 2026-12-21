@@ -99,6 +99,9 @@ func run(log *slog.Logger) error {
 	dockerConfig := ""
 	if os.Getenv("DOCKER_HOST") != "" {
 		dockerConfig = filepath.Join(os.Getenv("HOME"), ".docker", "config.json")
+		if err := agentd.UseProxyByIP(); err != nil {
+			log.Warn("espelho de módulos Go indisponível nos builds do Docker", "erro", err)
+		}
 	}
 	boot := agentd.Bootstrap{
 		Workdir:         workdir,

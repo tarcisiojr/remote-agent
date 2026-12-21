@@ -7,10 +7,18 @@
 #   platform   control plane, banco, Relay, IdP, cofre
 #   sandboxes  INTERNA (sem rota para fora): sandboxes, Relay e o proxy de egress.
 #              Tudo que uma sandbox acessa na internet passa pelo egress, com allowlist.
+#
+# GOPROXY, se estiver definido no ambiente, vale também nos builds.
 name: remote-agents
 
 x-secrets: &secrets
   env_file: .env
+
+# Numa máquina atrás de um proxy, o Docker o configura em todos os containers:
+# as chamadas entre os serviços precisam ir direto.
+x-no-proxy: &no-proxy
+  NO_PROXY: &internal controlplane,relay,egress,keycloak,openbao,postgres,localhost,127.0.0.1
+  no_proxy: *internal
 
 services:
   postgres:
@@ -69,8 +77,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/images/go.Dockerfile
-      args: { CMD: relay }
+      args: { CMD: relay, GOPROXY: }
     environment:
+      <<: *no-proxy
       RELAY_AGENT_KEY: ${AGENT_KEY}
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
       RELAY_PLATFORM_URL: http://controlplane:8090
@@ -81,8 +90,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/images/go.Dockerfile
-      args: { CMD: egress }
+      args: { CMD: egress, GOPROXY: }
     environment:
+      <<: *no-proxy
       EGRESS_ALLOW: >-
         .anthropic.com,.claude.ai,.claude.com,
         gitlab.com,.gitlab.com,github.com,.github.com,.githubusercontent.com,
@@ -101,13 +111,14 @@ services:
     build:
       context: ../..
       dockerfile: deploy/images/go.Dockerfile
-      args: { CMD: controlplane }
+      args: { CMD: controlplane, GOPROXY: }
     depends_on:
       postgres: { condition: service_healthy }
       openbao: { condition: service_healthy }
       keycloak: { condition: service_started }
     <<: *secrets
     environment:
+      <<: *no-proxy
       CP_ADDR: ":8090"
       CP_DATABASE_URL: postgres://ra:${PG_PASSWORD}@postgres:5432/remote_agents?sslmode=disable
       CP_RELAY_URL: http://relay:8080
@@ -144,6 +155,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/images/sandbox.Dockerfile
+      args: { GOPROXY: }
     profiles: [build]
 
 volumes:

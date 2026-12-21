@@ -204,6 +204,38 @@ func TestProxyDoDockerPorIP(t *testing.T) {
 	}
 }
 
+func TestEspelhoGoPorIP(t *testing.T) {
+	t.Setenv("GOPROXY", "http://localhost:3128/go")
+	t.Setenv("NO_PROXY", "relay,localhost")
+	t.Setenv("no_proxy", "")
+	if err := UseProxyByIP(); err != nil {
+		t.Fatal(err)
+	}
+	ip := "127.0.0.1"
+	if os.Getenv("GOPROXY") == "http://[::1]:3128/go" {
+		ip = "::1"
+	} else if got := os.Getenv("GOPROXY"); got != "http://127.0.0.1:3128/go" {
+		t.Errorf("GOPROXY = %s", got)
+	}
+	if got := os.Getenv("NO_PROXY"); got != "relay,localhost,"+ip {
+		t.Errorf("NO_PROXY = %s", got)
+	}
+	if got := os.Getenv("no_proxy"); got != ip {
+		t.Errorf("no_proxy = %s", got)
+	}
+
+	for _, raw := range []string{"", "http://nao-existe.invalid:3128/go"} {
+		t.Setenv("GOPROXY", raw)
+		t.Setenv("NO_PROXY", "relay")
+		if err := UseProxyByIP(); err != nil {
+			t.Fatal(err)
+		}
+		if os.Getenv("GOPROXY") != raw || os.Getenv("NO_PROXY") != "relay" {
+			t.Errorf("sem IP, o ambiente deveria ficar como está: %s, %s", os.Getenv("GOPROXY"), os.Getenv("NO_PROXY"))
+		}
+	}
+}
+
 func TestPrepareReportaFalhasSemParar(t *testing.T) {
 	git := isolatedGit(t)
 	workdir := t.TempDir()
