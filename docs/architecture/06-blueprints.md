@@ -35,6 +35,14 @@ O `postStartCommand` roda no workspace, sem root, antes de as sessões abrirem, 
 
 `hostRequirements` é o **limite** da sandbox, não o mínimo: até 16 processadores, de 512 MB a 16 GB de memória e de 5 a 100 GB de disco (`storage`). Sem ele, valem 2 processadores e 2 GB de memória, ou o dobro com Docker, e o disco padrão da instalação. No Kubernetes, o agente e o Docker da sandbox ficam com metade de cada recurso. O disco só é limitado no Kubernetes, com uma StorageClass que respeite o tamanho do volume; no Docker local, `storage` não tem efeito.
 
+### Quando a sandbox não basta
+
+O agente sabe o que tem: o contexto da sessão traz memória, processadores, disco e Docker da sandbox, e `get_environment` e `list_blueprints` informam os recursos de cada blueprint. Três mecanismos evitam que ele passe horas tentando num ambiente pequeno:
+
+- **O devcontainer do repositório**: depois do clone, o `agentd` lê o `.devcontainer/devcontainer.json` (ou `.devcontainer.json`) do projeto. Aqui ele é lido com tolerância: só contam `hostRequirements` e o pedido de Docker (as features `docker-in-docker` e `docker-outside-of-docker`, ou um `dockerComposeFile`). Se o repositório pede mais do que a sandbox tem, o contexto ganha um aviso com o que falta.
+- **A troca no meio do trabalho**: `move_to_blueprint` suspende a sandbox, copia o workspace (commits e mudanças não enviadas) e o histórico do agente para uma sandbox do blueprint pedido e abre nela a sessão que continua a conversa. A tarefa e a issue passam a apontar para a nova, com um comentário que explica o motivo, e a anterior é apagada. Só vale para um blueprint com mais recursos, o que impede idas e voltas; se a troca falhar, a sandbox anterior volta a rodar e o agente é avisado.
+- **A lembrança por repositório**: depois de uma troca, o modo automático daquele repositório passa a começar no blueprint maior, a menos que já houvesse uma escolha (da pessoa ou do agente, com `use_blueprint`).
+
 Um blueprint salvo herda imagem, agente, recursos, instruções e script do blueprint de origem.
 
 ### Criado pelo agente

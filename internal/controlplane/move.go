@@ -86,7 +86,28 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		return fmt.Errorf("criando a sandbox nova: %w", err)
 	}
 	s.dropMoved(ctx, user, old)
+	s.rememberBigger(ctx, user, moved)
 	return nil
+}
+
+// rememberBigger faz o modo automático do repositório começar no blueprint da
+// troca, para a próxima tarefa não esbarrar no mesmo limite. Uma escolha que
+// já exista (feita pela pessoa ou pelo agente) fica como está.
+func (s *Service) rememberBigger(ctx context.Context, user User, moved Sandbox) {
+	if moved.RepoURL == "" {
+		return
+	}
+	repo := RepoKey(moved.RepoURL)
+	_, err := s.store.RepoBlueprint(ctx, user.ID, repo)
+	if err == nil {
+		return
+	}
+	if errors.Is(err, ErrNotFound) {
+		err = s.store.SetRepoBlueprint(ctx, user.ID, repo, moved.Blueprint)
+	}
+	if err != nil {
+		s.log.Warn("não foi possível lembrar o blueprint do repositório", "sandbox", moved.ID, "erro", err)
+	}
 }
 
 // stopForMove suspende a sandbox anterior: a cópia precisa dela parada.

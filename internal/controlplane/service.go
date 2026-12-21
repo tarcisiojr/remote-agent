@@ -110,6 +110,8 @@ type ServiceStore interface {
 	GetUser(ctx context.Context, id string) (User, error)
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
+	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 }
 
 // BlueprintSource diz como nasce uma sandbox.

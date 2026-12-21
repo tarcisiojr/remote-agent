@@ -140,3 +140,31 @@ func TestRecursosDoBlueprint(t *testing.T) {
 		}
 	}
 }
+
+func TestTrocaEnsinaOModoAutomaticoDoRepositorio(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	withBigger(t, e)
+	ctx := context.Background()
+	const repo = "https://gitlab.com/grupo/api.git"
+	sb := cptest.RunningSandboxOn(t, e, e.Ana, repo)
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	if got, err := e.Store.RepoBlueprint(ctx, e.Ana.ID, cp.RepoKey(repo)); err != nil || got != "maior" {
+		t.Fatalf("blueprint do repositório = %q, %v", got, err)
+	}
+	// A próxima sandbox automática já nasce no maior.
+	next := cptest.RunningSandboxOn(t, e, e.Ana, repo)
+	if next.Blueprint != "maior" {
+		t.Fatalf("próxima = %s", next.Blueprint)
+	}
+	// Uma escolha que já existe fica: voltar ao menor não a troca.
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, next.ID, "linux-claude", nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	if got, _ := e.Store.RepoBlueprint(ctx, e.Ana.ID, cp.RepoKey(repo)); got != "maior" {
+		t.Fatalf("escolha existente mudou para %q", got)
+	}
+}

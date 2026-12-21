@@ -3,6 +3,7 @@ package controlplane
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -105,6 +106,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
 		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp)),
+		"AGENTD_RESOURCES":    ResourcesOf(bp).JSON(),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
 		"AGENTD_REPO_BRANCH":  sb.Branch,
@@ -162,6 +164,12 @@ type Resources struct {
 func ResourcesOf(bp Blueprint) Resources {
 	memoryMB, cpus := resources(bp)
 	return Resources{MemoryMB: memoryMB, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker}
+}
+
+// JSON é como o agentd recebe os recursos (AGENTD_RESOURCES).
+func (r Resources) JSON() string {
+	data, _ := json.Marshal(r) // só números e booleanos: não falha
+	return string(data)
 }
 
 // Grows diz se to dá mais que r em alguma coisa (memória, processadores, disco

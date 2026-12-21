@@ -69,6 +69,9 @@ type Bootstrap struct {
 	DockerConfig  string
 	DockerProxy   string
 	DockerNoProxy string
+	// Resources é o que a sandbox recebeu; nil desliga o aviso sobre o
+	// devcontainer.json do repositório.
+	Resources *Resources
 	// Toolchain prepara o ambiente das ferramentas, depois do clone e antes do Setup.
 	Toolchain func(workdir string) error
 	// Setup é o script de preparação do blueprint; a saída vai para SetupLog.
@@ -100,6 +103,14 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if err := b.clone(ctx); err != nil {
 		errs = append(errs, err)
 	}
+	if note, err := b.repoNeedsNote(); err != nil {
+		errs = append(errs, err)
+	} else if note != "" {
+		b.Context = JoinNote(b.Context, note)
+		if err := b.writeContext(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if b.Toolchain != nil {
 		if err := b.Toolchain(b.Workdir); err != nil {
 			errs = append(errs, err)
@@ -107,7 +118,7 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	}
 	if err := b.runSetup(ctx); err != nil {
 		errs = append(errs, err)
-		b.Context += "\n\n" + b.setupFailureNote(err)
+		b.Context = JoinNote(b.Context, b.setupFailureNote(err))
 		if err := b.writeContext(); err != nil {
 			errs = append(errs, err)
 		}
@@ -407,4 +418,12 @@ func SaveWIP(ctx context.Context, git Git, workdir, sandboxID string) (bool, err
 		return false, fmt.Errorf("enviando o WIP: %w", err)
 	}
 	return true, nil
+}
+
+// JoinNote acrescenta um aviso às instruções, separado por uma linha em branco.
+func JoinNote(context, note string) string {
+	if strings.TrimSpace(context) == "" {
+		return note
+	}
+	return context + "\n\n" + note
 }
