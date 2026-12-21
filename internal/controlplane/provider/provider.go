@@ -5,6 +5,8 @@ package provider
 import (
 	"context"
 	"errors"
+
+	"remote-agents/internal/protocol"
 )
 
 // ErrNotFound indica container ou volume inexistente.
@@ -52,7 +54,19 @@ type Spec struct {
 	// TemplateVolume, se definido, é copiado para o workspace na criação
 	// (blueprint configurado).
 	TemplateVolume string
+	// Agents são os agentes cadastrados instalados, cada um montado só para
+	// leitura em protocol.AgentsDir/<ID>, sem que o blueprint mude.
+	Agents []AgentImage
 }
+
+// AgentImage é a imagem com a instalação de um agente cadastrado.
+type AgentImage struct {
+	ID    string
+	Image string
+}
+
+// agentMount é onde a imagem do agente aparece na sandbox.
+func agentMount(a AgentImage) string { return protocol.AgentsDir + "/" + a.ID }
 
 // Provider cria e controla sandboxes num tipo de infraestrutura.
 type Provider interface {

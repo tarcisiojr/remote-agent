@@ -222,7 +222,7 @@ func errorCode(err error) string {
 		return protocol.ErrCodeSessionExists
 	case errors.Is(err, ErrSessionNotFound):
 		return protocol.ErrCodeSessionNotFound
-	case errors.Is(err, ErrInvalidSessionName), errors.Is(err, ErrNoAgentCommand):
+	case errors.Is(err, ErrInvalidSessionName), errors.Is(err, ErrNoAgentCommand), errors.Is(err, ErrAgentMissing):
 		return protocol.ErrCodeInvalid
 	default:
 		return protocol.ErrCodeInternal

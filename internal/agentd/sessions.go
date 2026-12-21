@@ -25,6 +25,10 @@ var ErrInvalidSessionName = errors.New("nome de sessão inválido")
 // ErrNoAgentCommand indica uma sessão sem agente: sessões nunca abrem um shell.
 var ErrNoAgentCommand = errors.New("a sessão precisa de um agente (comando inicial)")
 
+// ErrAgentMissing indica um agente que não está nesta sandbox: instalado
+// depois que ela foi criada, ou fora da imagem do blueprint.
+var ErrAgentMissing = errors.New("o agente não está instalado nesta sandbox; crie uma sandbox nova para usá-lo")
+
 // ErrSessionExists indica que já existe uma sessão com o nome pedido.
 var ErrSessionExists = errors.New("sessão já existe")
 
@@ -64,6 +68,9 @@ type TmuxSessions struct {
 	PreviewLines int
 	// Run substitui a execução do tmux (testes); nil usa o binário real.
 	Run Runner
+	// LookPath acha o executável do agente antes de abrir a sessão, que sem
+	// ele terminaria na hora; nil não confere.
+	LookPath func(file string) (string, error)
 
 	mu sync.Mutex
 	// created guarda, por nome, o terminal de cada sessão aberta por Create.
@@ -140,6 +147,11 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	if strings.TrimSpace(program) == "" {
 		return "", ErrNoAgentCommand
 	}
+	if t.LookPath != nil {
+		if binary := strings.Fields(program)[0]; !t.installed(binary) {
+			return "", fmt.Errorf("%w: %s", ErrAgentMissing, binary)
+		}
+	}
 	existing, err := t.List(ctx)
 	if err != nil {
 		return "", err
@@ -183,6 +195,11 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	}
 	t.created[name] = strings.TrimSpace(string(pane))
 	return name, nil
+}
+
+func (t *TmuxSessions) installed(binary string) bool {
+	_, err := t.LookPath(binary)
+	return err == nil
 }
 
 // enterDelay separa o texto digitado do Enter.

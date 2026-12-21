@@ -1,0 +1,193 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/ids"
+	"remote-agents/internal/protocol"
+)
+
+const (
+	agentBuildTimeout  = 30 * time.Minute
+	agentBuildMemoryMB = 4096
+	agentBuildLogLimit = 16 << 10
+)
+
+// fromLine acha um FROM: a instalação são só os passos, sobre a imagem base.
+var fromLine = regexp.MustCompile(`(?im)^\s*FROM\s`)
+
+func checkInstall(install string) error {
+	if strings.ContainsFunc(install, HiddenRune) {
+		return fmt.Errorf("%w: a instalação tem caracteres invisíveis ou de controle", ErrInvalidInput)
+	}
+	if fromLine.MatchString(install) {
+		return fmt.Errorf("%w: a instalação são só os passos (RUN, ENV...); a imagem de partida é a da plataforma", ErrInvalidInput)
+	}
+	return nil
+}
+
+// agentDockerfile monta a imagem do agente. Os passos rodam sobre a imagem
+// base, com AGENT_HOME (e o prefixo do npm) no caminho em que o agente será
+// montado; só essa pasta vai para a imagem final. Assim o agente vale em
+// qualquer blueprint, sem reconstruí-lo.
+func agentDockerfile(base string, a Agent) string {
+	home := protocol.AgentsDir + "/" + a.ID
+	binary := a.Args[0] // só letras, números e . _ + - (checkAgentArgs)
+	return fmt.Sprintf(`FROM %[1]s AS install
+LABEL %[5]s=true
+USER root
+ENV AGENT_HOME=%[2]s NPM_CONFIG_PREFIX=%[2]s PATH=%[2]s/bin:$PATH
+RUN mkdir -p %[2]s/bin
+%[3]s
+RUN test -x %[2]s/bin/%[4]s || { echo "a instalação precisa deixar o executável %[4]s em $AGENT_HOME/bin"; exit 1; }
+FROM scratch
+COPY --from=install %[2]s /
+`, base, home, a.Install, binary, provider.InstallStageLabel)
+}
+
+// imageBuilder devolve quem constrói imagens nesta instalação, se houver.
+func (s *Service) imageBuilder() (provider.ImageBuilder, bool) {
+	builder, ok := s.prov.(provider.ImageBuilder)
+	return builder, ok && builder.CanBuild()
+}
+
+// planInstall decide, ao salvar, se a instalação roda de novo: quando os passos
+// mudam ou a última tentativa falhou. Sem passos, o agente vem do blueprint.
+func (s *Service) planInstall(prev Agent, a *Agent) (bool, error) {
+	a.Image, a.Build, a.BuildLog = prev.Image, prev.Build, prev.BuildLog
+	if prev.Build == AgentBuilding {
+		return false, fmt.Errorf("%w: a instalação do agente ainda está rodando", ErrConflict)
+	}
+	if a.Install == "" {
+		a.Image, a.Build, a.BuildLog = "", "", ""
+		return false, nil
+	}
+	if a.Install == prev.Install && prev.Build != AgentFailed {
+		return false, nil
+	}
+	if _, ok := s.imageBuilder(); !ok {
+		return false, fmt.Errorf("%w: esta instalação não constrói imagens; deixe a instalação vazia e ponha o agente no blueprint", ErrInvalidInput)
+	}
+	a.Build, a.BuildLog = AgentBuilding, ""
+	return true, nil
+}
+
+// startInstall constrói a imagem do agente em segundo plano. Até ela ficar
+// pronta, vale a anterior.
+func (s *Service) startInstall(a Agent) {
+	builder, _ := s.imageBuilder()
+	s.Go(agentBuildTimeout, func(ctx context.Context) {
+		tag := builder.ImageName(fmt.Sprintf("remote-agents/agent-%s:%s", a.ID, ids.Hex(4)))
+		var log logTail
+		proxyHost, goProxy := s.cfg.ProxyAddresses()
+		err := builder.BuildImage(ctx, provider.BuildRequest{
+			Tag: tag, Dockerfile: agentDockerfile(s.cfg.SandboxImage, a), Network: s.cfg.Network,
+			Proxy: s.cfg.EgressProxy, NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: agentBuildMemoryMB, Volume: true,
+		}, &log)
+		status := AgentReady
+		if err != nil {
+			s.log.Warn("agente não instalado", "agente", a.ID, "erro", err)
+			_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
+			status = AgentFailed
+		}
+		// O resultado precisa ser gravado mesmo se o prazo do build acabou.
+		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		s.finishInstall(done, builder, a.ID, tag, status, log.String())
+	})
+}
+
+// finishInstall grava o resultado e apaga a imagem que deixou de valer. Se o
+// agente foi apagado durante o build, a imagem nova também vai embora.
+func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuilder, id, tag, status, log string) {
+	custom, err := s.store.CustomAgents(ctx)
+	if err != nil {
+		s.log.Error("falha ao gravar a instalação do agente", "agente", id, "erro", err)
+		return
+	}
+	i := slices.IndexFunc(custom, func(a Agent) bool { return a.ID == id })
+	if i < 0 {
+		s.dropAgentImage(ctx, builder, tag)
+		return
+	}
+	a, old := custom[i], custom[i].Image
+	a.Build, a.BuildLog = status, log
+	if status == AgentReady {
+		a.Image = tag
+	}
+	if err := s.store.SaveCustomAgent(ctx, a); err != nil {
+		s.log.Error("falha ao gravar a instalação do agente", "agente", id, "erro", err)
+		return
+	}
+	if status == AgentReady && old != "" {
+		s.dropAgentImage(ctx, builder, old)
+	} else if status != AgentReady {
+		s.dropAgentImage(ctx, builder, tag)
+	}
+}
+
+// dropAgentImage apaga a imagem; as sandboxes que a montaram não a perdem
+// (o Docker recusa com ErrInUse, ou guarda o conteúdo até o container sair).
+func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuilder, image string) {
+	if builder == nil || image == "" {
+		return
+	}
+	err := builder.RemoveImage(ctx, image)
+	if err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrInUse) {
+		s.log.Warn("imagem de agente não removida", "imagem", image, "erro", err)
+	}
+}
+
+// agentImages são as instalações que uma sandbox nova monta: a de cada
+// agente homologado que tem uma pronta.
+func (s *Service) agentImages(ctx context.Context) ([]provider.AgentImage, error) {
+	agents, err := s.Agents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var images []provider.AgentImage
+	for _, a := range agents {
+		if a.Enabled && a.Image != "" {
+			images = append(images, provider.AgentImage{ID: a.ID, Image: a.Image})
+		}
+	}
+	return images, nil
+}
+
+// logTail guarda o fim da saída do build, sem cores nem caracteres de controle.
+type logTail struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (l *logTail) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.data = append(l.data, p...)
+	if extra := len(l.data) - agentBuildLogLimit; extra > 0 {
+		l.data = l.data[extra:]
+	}
+	return len(p), nil
+}
+
+var ansiCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func (l *logTail) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	text := ansiCodes.ReplaceAllString(strings.ToValidUTF8(string(l.data), ""), "")
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if HiddenRune(r) || r == '\uFFFD' {
+			return -1
+		}
+		return r
+	}, text))
+}

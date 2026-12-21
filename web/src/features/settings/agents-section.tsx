@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { api, type Agent, type AgentSettings } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -15,9 +16,16 @@ import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
+const INSTALL_REFRESH_MS = 5_000
+
 /** Os agentes que as pessoas podem abrir nas sessões, e o padrão. */
 export function AgentsSection() {
-  const query = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() })
+  const query = useQuery({
+    queryKey: queryKeys.agents,
+    queryFn: () => api.listAgents(),
+    // Acompanha a instalação até ela terminar.
+    refetchInterval: (q) => (q.state.data?.some((a) => a.build === "building") ? INSTALL_REFRESH_MS : false),
+  })
   // null: a lista; "new": cadastro; o id: edição de um cadastrado.
   const [editing, setEditing] = useState<string | null>(null)
   if (editing) {
@@ -120,13 +128,15 @@ function AgentRow({
   onEdit: () => void
   onDelete: () => void
 }) {
+  const installing = agent.build === "building"
   return (
-    <li className="flex items-center gap-3 py-2.5">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex items-center gap-2 text-sm font-medium">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
+      <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
           {agent.name}
           {agent.default && <Badge variant="secondary">padrão</Badge>}
           {agent.custom && <Badge variant="outline">cadastrado</Badge>}
+          <InstallBadge build={agent.build} />
         </span>
         <span className="text-xs text-pretty break-words text-muted-foreground">
           <span className="font-mono">{agent.command}</span>
@@ -164,12 +174,32 @@ function AgentRow({
         )}
         <Switch
           aria-label={`Homologar ${agent.name}`}
-          title={agent.default ? "Torne outro agente o padrão antes de desligar este" : undefined}
+          title={switchHint(agent)}
           checked={agent.enabled}
-          disabled={pending || agent.default}
+          disabled={pending || agent.default || (installing && !agent.enabled)}
           onCheckedChange={onToggle}
         />
       </div>
     </li>
   )
+}
+
+function switchHint(agent: Agent): string | undefined {
+  if (agent.default) return "Torne outro agente o padrão antes de desligar este"
+  if (agent.build === "building" && !agent.enabled) return "Homologue quando a instalação terminar"
+  return undefined
+}
+
+/** O estado da instalação, quando ainda não está pronta. */
+function InstallBadge({ build }: { build?: Agent["build"] }) {
+  if (build === "building") {
+    return (
+      <Badge variant="outline">
+        <Spinner data-icon="inline-start" />
+        instalando
+      </Badge>
+    )
+  }
+  if (build === "failed") return <Badge variant="destructive">instalação falhou</Badge>
+  return null
 }

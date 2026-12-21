@@ -19,6 +19,13 @@ const (
 	PromptNone     = "none"     // o agente não recebe mensagem ao abrir
 )
 
+// Estados da instalação de um agente cadastrado.
+const (
+	AgentBuilding = "building"
+	AgentReady    = "ready"
+	AgentFailed   = "failed"
+)
+
 // Agent é um client de agente que a plataforma sabe operar. O agente é
 // escolhido na sessão: o blueprint define só o ambiente e, se quiser, o padrão.
 type Agent struct {
@@ -41,8 +48,15 @@ type Agent struct {
 	// Env são as variáveis de que ele precisa (chaves de API), que cada
 	// pessoa salva em Variáveis.
 	Env []string `json:"env"`
-	// Install são os passos de instalação, no formato do Dockerfile.
+	// Install são os passos de instalação, no formato do Dockerfile. Viram uma
+	// imagem própria, montada só para leitura em cada sandbox nova.
 	Install string `json:"install,omitempty"`
+	// Image é a imagem da última instalação que deu certo: é a que vale.
+	Image string `json:"image,omitempty"`
+	// Build é o estado da última instalação (AgentBuilding, AgentReady ou
+	// AgentFailed) e BuildLog, o fim da saída dela.
+	Build    string `json:"build,omitempty"`
+	BuildLog string `json:"buildLog,omitempty"`
 	// Custom diz se foi cadastrado pelo administrador (os outros vêm com a
 	// plataforma e não mudam).
 	Custom    bool      `json:"custom"`
@@ -130,8 +144,12 @@ func (a AgentSettings) check(catalog []Agent) error {
 		return fmt.Errorf("%w: homologue ao menos um agente", ErrInvalidInput)
 	}
 	for i, id := range a.Enabled {
-		if !slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID == id }) {
+		agent := catalogAgent(catalog, id)
+		if agent.ID == "" {
 			return fmt.Errorf("%w: a plataforma não conhece o agente %q", ErrInvalidInput, id)
+		}
+		if agent.Install != "" && agent.Image == "" {
+			return fmt.Errorf("%w: o agente %q ainda não foi instalado", ErrInvalidInput, id)
 		}
 		if slices.Contains(a.Enabled[:i], id) {
 			return fmt.Errorf("%w: o agente %q aparece duas vezes", ErrInvalidInput, id)

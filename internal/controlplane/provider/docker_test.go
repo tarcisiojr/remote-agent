@@ -77,6 +77,8 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]bool{"Running": f.running[id]}})
 	case r.Method == http.MethodDelete:
 		w.WriteHeader(http.StatusNoContent)
+	case call == "POST /images/prune" && strings.Contains(r.URL.Query().Get("filters"), "remote-agents.install-stage"):
+		_, _ = w.Write([]byte(`{"ImagesDeleted":[]}`))
 	default:
 		w.WriteHeader(http.StatusTeapot)
 	}
@@ -112,7 +114,9 @@ func spec() Spec {
 
 func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 	d, fake := setup(t)
-	ref, err := d.Create(context.Background(), spec())
+	withAgent := spec()
+	withAgent.Agents = []AgentImage{{ID: "acme", Image: "remote-agents/agent-acme:1"}}
+	ref, err := d.Create(context.Background(), withAgent)
 	if err != nil || ref != "c1" {
 		t.Fatalf("Create = %q, %v", ref, err)
 	}
@@ -134,6 +138,11 @@ func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 	binds := hc["Binds"].([]any)
 	if binds[0] != "ra-ws-sbx-abc:/home/dev/workspace" || binds[1] != "ra-cfg-sbx-abc:/home/dev/.agent-home" || binds[2] != "ra-home-u1:/home/dev/.agent-login" {
 		t.Fatalf("binds: %v", binds)
+	}
+	mounts := hc["Mounts"].([]any)
+	if m := mounts[0].(map[string]any); len(mounts) != 1 || m["Type"] != "image" || m["Source"] != "remote-agents/agent-acme:1" ||
+		m["Target"] != "/opt/agents/acme" || m["ReadOnly"] != true {
+		t.Fatalf("o agente é montado só para leitura: %v", mounts)
 	}
 	if !fake.has("POST /containers/c1/start") {
 		t.Fatal("container deveria ser iniciado")

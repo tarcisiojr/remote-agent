@@ -226,3 +226,24 @@ func TestNextSessionName(t *testing.T) {
 		t.Fatalf("nextSessionName = %q", got)
 	}
 }
+
+func TestSessaoDeAgenteQueNaoEstaNaSandbox(t *testing.T) {
+	var calls int
+	tmux := &TmuxSessions{
+		Socket: "x", InitCommand: "claude",
+		Run: func(context.Context, ...string) ([]byte, error) { calls++; return nil, nil },
+		LookPath: func(file string) (string, error) {
+			if file == "claude" {
+				return "/usr/local/bin/claude", nil
+			}
+			return "", errors.New("não achou")
+		},
+	}
+	ctx := context.Background()
+	if _, err := tmux.Create(ctx, "a", "acme launch claude"); !errors.Is(err, ErrAgentMissing) || !strings.Contains(err.Error(), "acme") || calls != 0 {
+		t.Fatalf("sem o executável, a sessão nem abre: %v (%d chamadas)", err, calls)
+	}
+	if _, err := tmux.Create(ctx, "a", ""); err != nil {
+		t.Fatalf("o agente padrão está instalado: %v", err)
+	}
+}

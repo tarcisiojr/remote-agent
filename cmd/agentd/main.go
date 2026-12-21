@@ -29,6 +29,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -71,6 +72,7 @@ func run(log *slog.Logger) error {
 		Socket:      envOr("AGENTD_TMUX_SOCKET", "remote-agents"),
 		Dir:         workdir,
 		InitCommand: os.Getenv("AGENTD_SESSION_INIT"),
+		LookPath:    exec.LookPath,
 	}
 	tools := agentd.PlatformTools{
 		Dir: filepath.Dir(attachments), RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"),

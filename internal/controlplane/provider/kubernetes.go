@@ -267,6 +267,16 @@ func (k *Kubernetes) podSpec(container object, volumes []object) object {
 	return spec
 }
 
+// addAgents monta a imagem de cada agente só para leitura (volume de imagem).
+func addAgents(pod object, agents []AgentImage) {
+	agent := pod["containers"].([]object)[0]
+	for _, a := range agents {
+		name := "agent-" + a.ID
+		pod["volumes"] = append(pod["volumes"].([]object), object{"name": name, "image": object{"reference": a.Image, "pullPolicy": "IfNotPresent"}})
+		agent["volumeMounts"] = append(agent["volumeMounts"].([]object), object{"name": name, "mountPath": agentMount(a), "readOnly": true})
+	}
+}
+
 func claimVolume(name, claim string) object {
 	return object{"name": name, "persistentVolumeClaim": object{"claimName": claim}}
 }
@@ -308,6 +318,7 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 			"limits":   object{"cpu": fmt.Sprint(spec.CPUs), "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": agentScratch},
 		},
 	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
+	addAgents(pod, spec.Agents)
 	pod["hostname"] = spec.SandboxID
 	pod["hostAliases"] = aliases
 	// Nada escuta ali: a consulta falha na hora, em vez de esperar o bloqueio.

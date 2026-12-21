@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"remote-agents/internal/protocol"
 )
 
 // idiomaticTools são as linguagens cuja versão o mise lê dos arquivos do
@@ -61,5 +63,22 @@ func UseToolchain(workdir string) error {
 		}
 	}
 	bins := []string{filepath.Join(dir, "mise", "shims"), filepath.Join(dir, "go", "bin"), filepath.Join(dir, "cargo", "bin")}
-	return os.Setenv("PATH", strings.Join(append(bins, os.Getenv("PATH")), string(os.PathListSeparator)))
+	path := append(append(bins, os.Getenv("PATH")), agentBins(agentsDir)...)
+	return os.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
+}
+
+// agentsDir é onde a plataforma monta os agentes cadastrados.
+var agentsDir = protocol.AgentsDir
+
+// agentBins são as pastas bin/ dos agentes montados. Vêm no fim do PATH: as
+// ferramentas do projeto (o Node dele, por exemplo) têm precedência.
+func agentBins(root string) []string {
+	dirs, _ := filepath.Glob(filepath.Join(root, "*", "bin")) // o padrão é fixo e válido
+	bins := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if info, err := os.Stat(d); err == nil && info.IsDir() {
+			bins = append(bins, d)
+		}
+	}
+	return bins
 }

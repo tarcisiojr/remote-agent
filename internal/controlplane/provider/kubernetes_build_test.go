@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,8 +24,13 @@ var buildReq = BuildRequest{Tag: "10.43.250.250:5000/remote-agents/blueprint-a:1
 // buildPodOf devolve o pod de build criado, que o provider já apagou ao terminar.
 func buildPodOf(t *testing.T, k *Kubernetes) map[string]any {
 	t.Helper()
+	return buildPodFor(t, k, buildReq)
+}
+
+func buildPodFor(t *testing.T, k *Kubernetes, req BuildRequest) map[string]any {
+	t.Helper()
 	var pod map[string]any
-	data, _ := json.Marshal(k.buildPod("ra-build-x", buildReq, []object{{"ip": "10.43.0.7", "hostnames": []string{"egress"}}}))
+	data, _ := json.Marshal(k.buildPod("ra-build-x", req, []object{{"ip": "10.43.0.7", "hostnames": []string{"egress"}}}))
 	if err := json.Unmarshal(data, &pod); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +75,15 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 	}
 	if !strings.Contains(dockerdEnv(dockerd), "INSECURE_REGISTRY=10.43.250.250:5000") {
 		t.Fatalf("o dockerd precisa aceitar o registry sem TLS: %v", dockerd["env"])
+	}
+	if env["CHECK"] == "" {
+		t.Fatal("a imagem de blueprint é conferida")
+	}
+	agent := buildReq
+	agent.Volume = true
+	builder := buildPodFor(t, k, agent)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+	if strings.Contains(dockerdEnv(builder), "CHECK=test") || !strings.Contains(dockerdEnv(builder), "CHECK= ") {
+		t.Fatalf("a imagem de um agente não roda para ser conferida: %v", builder["env"])
 	}
 }
 
@@ -125,9 +140,24 @@ func TestKubernetesApagaAImagemDoRegistry(t *testing.T) {
 	}))
 	t.Cleanup(reg.Close)
 	u, _ := url.Parse(reg.URL)
-	k, _ := setupBuilder(t)
+	k, fake := setupBuilder(t)
 	k.cfg.Registry, k.cfg.RegistryIP = "reg.local:"+u.Port(), u.Hostname()
 	ctx := context.Background()
+	// Uma sandbox suspensa ainda monta a imagem do agente: ela fica.
+	agent := k.ImageName("remote-agents/agent-acme:1")
+	suspended := kubeSpec
+	suspended.Agents = []AgentImage{{ID: "acme", Image: agent}}
+	if _, err := k.Create(ctx, suspended); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.RemoveImage(ctx, agent); !errors.Is(err, ErrInUse) || len(calls) != 0 {
+		t.Fatalf("imagem em uso: %v %v", err, calls)
+	}
+	fake.failCall = "GET statefulsets"
+	if err := k.RemoveImage(ctx, agent); err == nil || len(calls) != 0 {
+		t.Fatalf("sem saber se está em uso, não apaga: %v", err)
+	}
+	fake.failCall = ""
 	if err := k.RemoveImage(ctx, k.ImageName("remote-agents/blueprint-a:1")); err != nil {
 		t.Fatal(err)
 	}

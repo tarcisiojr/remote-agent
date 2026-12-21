@@ -211,8 +211,8 @@ Endereços relativos a `/api/v1`.
 | `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |
 | `PUT /agents` | Homologa: `enabled` (ids) e `default` (administrador) |
 | `DELETE /agents` | Volta aos da instalação: os que vêm com a plataforma, com o Claude Code como padrão |
-| `POST /agents/custom` | Cadastra um agente (administrador): `id`, `name`, `args` (executável e opções), `base`, `prompt` (`argument`, `option` com `promptFlag`, `none`), `hosts`, `env`, `install`. Nasce fora da homologação |
-| `PUT /agents/custom/{id}` | Altera um agente cadastrado |
+| `POST /agents/custom` | Cadastra um agente (administrador): `id`, `name`, `args` (executável e opções), `base`, `prompt` (`argument`, `option` com `promptFlag`, `none`), `hosts`, `env`, `install`. Nasce fora da homologação. Com `install`, a instalação roda em segundo plano: `build` vai de `building` a `ready` ou `failed`, com o fim da saída em `buildLog` (só para o administrador); só depois de `ready` o agente pode ser homologado |
+| `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /access` | Como se entra na plataforma (administrador) |
 | `PATCH /access` | Liga ou desliga o login com senha (`local`) |

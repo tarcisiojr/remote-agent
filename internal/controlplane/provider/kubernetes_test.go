@@ -52,6 +52,16 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if data, _ := io.ReadAll(r.Body); len(data) > 0 {
 		_ = json.Unmarshal(data, &body)
 	}
+	if r.Method == http.MethodGet && path == "statefulsets" {
+		items := []any{}
+		for p, o := range f.objects {
+			if strings.HasPrefix(p, "statefulsets/") {
+				items = append(items, o)
+			}
+		}
+		f.reply(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
 	obj, exists := f.objects[path]
 	if pod, ok := strings.CutSuffix(path, "/log"); ok && f.objects[pod] != nil {
 		_, _ = io.WriteString(w, "Step 1/2 : FROM base\nStep 2/2 : RUN make\n")
@@ -161,7 +171,9 @@ var kubeSpec = Spec{
 func TestKubernetesCicloDeVida(t *testing.T) {
 	ctx := context.Background()
 	k, fake := setupKube(t)
-	ref, err := k.Create(ctx, kubeSpec)
+	withAgent := kubeSpec
+	withAgent.Agents = []AgentImage{{ID: "acme", Image: "10.43.250.250:5000/remote-agents/agent-acme:1"}}
+	ref, err := k.Create(ctx, withAgent)
 	if err != nil || ref != "ra-sbx-1" {
 		t.Fatalf("Create = %q, %v", ref, err)
 	}
@@ -174,6 +186,8 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 		`"runAsNonRoot":true`, `"drop":["ALL"]`, `"allowPrivilegeEscalation":false`, `"type":"RuntimeDefault"`,
 		`"automountServiceAccountToken":false`, `"runtimeClassName":"kata"`, `"imagePullSecrets":[{"name":"registry"}]`, `"cpu":"3"`, `"memory":"2048Mi"`, `"claimName":"ra-home-u1"`,
 		`"secretRef":{"name":"ra-sbx-1"}`, `"dnsPolicy":"None"`, `"hostAliases":[{"hostnames":["relay.ra.svc"],"ip":"10.43.0.7"}]`,
+		`{"image":{"pullPolicy":"IfNotPresent","reference":"10.43.250.250:5000/remote-agents/agent-acme:1"},"name":"agent-acme"}`,
+		`{"mountPath":"/opt/agents/acme","name":"agent-acme","readOnly":true}`,
 	} {
 		if !strings.Contains(set, want) {
 			t.Errorf("faltou %s em %s", want, set)

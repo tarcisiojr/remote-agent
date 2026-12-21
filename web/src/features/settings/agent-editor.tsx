@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, CircleAlertIcon, CircleCheckIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -35,14 +35,12 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
   const commandError = args === null ? "Feche as aspas." : null
   const save = useMutation({
     mutationFn: (input: AgentInput) => (agent ? api.updateAgent(agent.id, input) : api.createAgent(input)),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.agents }),
         queryClient.invalidateQueries({ queryKey: queryKeys.networkHosts }),
       ])
-      toast.success(agent ? "Agente salvo" : "Agente cadastrado", {
-        description: agent ? undefined : "Ligue-o na lista para as pessoas poderem escolher.",
-      })
+      toast.success(agent ? "Agente salvo" : "Agente cadastrado", { description: savedHint(saved, !agent) })
       onClose()
     },
     onError: toastError("Não foi possível salvar o agente"),
@@ -173,16 +171,54 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
             placeholder="RUN npm install -g @acme/cli@1.2.0"
             onChange={(install) => set({ install })}
           >
-            Passos no formato do Dockerfile, guardados para a instalação por imagem própria. Até ela chegar, o
-            executável precisa estar na imagem do blueprint.
+            Passos do Dockerfile (RUN, ENV) sobre a imagem base da plataforma. O que ficar em $AGENT_HOME/bin entra no
+            PATH, e o npm install -g já instala lá. Vira uma imagem do agente, montada nas sandboxes criadas depois.
+            Vazio, o executável precisa estar na imagem do blueprint.
           </AreaField>
+          {agent?.build && <InstallStatus agent={agent} />}
         </FieldGroup>
-        <Button type="submit" className="self-start pointer-coarse:h-11" disabled={!ready || save.isPending}>
+        <Button
+          type="submit"
+          className="self-start pointer-coarse:h-11"
+          disabled={!ready || save.isPending || agent?.build === "building"}
+        >
           {save.isPending && <Spinner data-icon="inline-start" />}
           {agent ? "Salvar" : "Cadastrar agente"}
         </Button>
       </form>
     </section>
+  )
+}
+
+/** O que a pessoa precisa saber depois de salvar. */
+function savedHint(saved: Agent, created: boolean): string | undefined {
+  if (saved.build === "building") return "A instalação começou; a lista mostra quando terminar."
+  return created ? "Ligue-o na lista para as pessoas poderem escolher." : undefined
+}
+
+/** Como está a última instalação; se falhou, o fim da saída dela. */
+function InstallStatus({ agent }: { agent: Agent }) {
+  const text = {
+    building: "Instalando. Dá para salvar de novo quando terminar.",
+    ready: "Instalado. As sandboxes criadas depois da instalação recebem o agente.",
+    failed: "A última instalação falhou. Corrija os passos e salve para tentar de novo.",
+  }[agent.build ?? "ready"]
+  return (
+    <div className="flex flex-col gap-2" role="status">
+      <p className="flex items-start gap-2 text-sm">
+        {agent.build === "building" && <Spinner className="mt-0.5 shrink-0" />}
+        {agent.build === "ready" && <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />}
+        {agent.build === "failed" && (
+          <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+        )}
+        {text}
+      </p>
+      {agent.build === "failed" && agent.buildLog && (
+        <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted/50 p-3 font-mono text-xs break-words whitespace-pre-wrap">
+          {agent.buildLog}
+        </pre>
+      )}
+    </div>
   )
 }
 

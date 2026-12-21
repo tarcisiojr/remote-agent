@@ -42,15 +42,24 @@ type Env struct {
 func Setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) Env {
 	t.Helper()
 	e := Env{Store: memstore.New(), Prov: NewProvider()}
-	e.Build(cp.Config{
-		AgentKey: Key, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
-		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
-	}, e.Store, e.Prov, live, secrets)
+	e.Build(config(), e.Store, e.Prov, live, secrets)
 	ctx := context.Background()
 	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
 	e.Bia, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "b", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev})
 	e.Admin, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "c", Email: "ops@x.com", Name: "Ops", Role: cp.RoleAdmin})
 	return e
+}
+
+func config() cp.Config {
+	return cp.Config{
+		AgentKey: Key, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
+		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
+	}
+}
+
+// WithBuilder troca o provider por um que constrói imagens, sobre db.
+func (e *Env) WithBuilder(db cp.Store, build func(provider.BuildRequest, io.Writer) error) {
+	e.Build(config(), db, &Builder{Provider: e.Prov, Build: build}, nil, nil)
 }
 
 // Build troca os serviços por outros com estas dependências; os dados ficam.

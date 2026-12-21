@@ -43,8 +43,10 @@ RUN apt-get update \
 # sandbox consegue criar ou apagar um managed-settings.json posto pela empresa.
 
 COPY deploy/images/tmux.conf /etc/tmux.conf
-# O shell de login refaz o PATH: devolve o das ferramentas instaladas.
-RUN echo '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' > /etc/profile.d/remote-agents.sh
+# O shell de login refaz o PATH: devolve o das ferramentas instaladas e, no fim,
+# o dos agentes cadastrados, montados em /opt/agents.
+RUN printf '%s\n' '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' \
+      'for d in /opt/agents/*/bin; do if [ -d "$d" ]; then PATH="$PATH:$d"; fi; done' > /etc/profile.d/remote-agents.sh
 
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \

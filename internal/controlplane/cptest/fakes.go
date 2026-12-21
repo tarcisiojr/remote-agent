@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 
@@ -92,6 +93,22 @@ func (f *Provider) CopyVolume(_ context.Context, _, from, to string) error {
 func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
 	return f.Record("snapshot " + from + " " + to)
 }
+
+// Builder é um provider que também constrói imagens; Build decide o resultado.
+type Builder struct {
+	*Provider
+	Build func(req provider.BuildRequest, log io.Writer) error
+}
+
+func (f *Builder) CanBuild() bool { return true }
+
+func (f *Builder) ImageName(name string) string { return name }
+
+func (f *Builder) BuildImage(_ context.Context, req provider.BuildRequest, log io.Writer) error {
+	return f.Build(req, log)
+}
+
+func (f *Builder) RemoveImage(_ context.Context, tag string) error { return f.Record("rmi " + tag) }
 
 // Live é um Relay com as sandboxes de Connected.
 type Live struct {

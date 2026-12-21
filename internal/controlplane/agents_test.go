@@ -3,12 +3,14 @@ package controlplane_test
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/provider"
 )
 
 func TestAdministradorHomologaOsAgentes(t *testing.T) {
@@ -81,6 +83,7 @@ func TestAdministradorHomologaOsAgentes(t *testing.T) {
 func TestAdministradorCadastraUmLauncher(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)
+	e.WithBuilder(e.Store, func(provider.BuildRequest, io.Writer) error { return nil })
 	acme := cp.Agent{
 		ID: "acme", Name: "  Acme   Launcher ", Args: []string{"acme", "launch", "claude", "--perfil=dev time"},
 		Base: "claude", Prompt: cp.PromptNone, PromptFlag: "--ignorada",

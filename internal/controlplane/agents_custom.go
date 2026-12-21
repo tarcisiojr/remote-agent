@@ -45,12 +45,31 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 	if slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID != a.ID && c.Command == a.Command }) {
 		return Agent{}, fmt.Errorf("%w: outro agente já usa o comando %s", ErrInvalidInput, a.Command)
 	}
+	prev := catalogAgent(catalog, a.ID)
+	install, err := s.planInstall(prev, &a)
+	if err != nil {
+		return Agent{}, err
+	}
 	a.Custom, a.UpdatedBy, a.UpdatedAt = true, user.Name, s.now()
 	if err := s.store.SaveCustomAgent(ctx, a); err != nil {
 		return Agent{}, err
 	}
 	s.Audit(ctx, user, "agents.save", a.ID, auditLine(a.Name+": "+a.Command))
+	if install {
+		s.startInstall(a)
+	} else if prev.Image != a.Image {
+		builder, _ := s.imageBuilder()
+		s.dropAgentImage(ctx, builder, prev.Image)
+	}
 	return a, nil
+}
+
+// catalogAgent devolve o agente do catálogo com o id; o valor zero se não houver.
+func catalogAgent(catalog []Agent, id string) Agent {
+	if i := slices.IndexFunc(catalog, func(c Agent) bool { return c.ID == id }); i >= 0 {
+		return catalog[i]
+	}
+	return Agent{}
 }
 
 // checkAgentSlot confere o id: novo e livre, ou um cadastrado que existe.
@@ -96,10 +115,10 @@ func cleanAgent(a Agent) (Agent, error) {
 		a.Env = []string{} // a interface lê uma lista, nunca null
 	}
 	a.Install = strings.TrimSpace(a.Install)
-	if utf8.RuneCountInString(a.Install) > maxAgentInstall || strings.ContainsRune(a.Install, 0) {
+	if utf8.RuneCountInString(a.Install) > maxAgentInstall {
 		return a, fmt.Errorf("%w: a instalação passa de %d caracteres", ErrInvalidInput, maxAgentInstall)
 	}
-	return a, nil
+	return a, checkInstall(a.Install)
 }
 
 // checkAgentArgs exige um executável pelo nome (sem caminho, que viria da
@@ -192,6 +211,9 @@ func (s *Service) DeleteAgent(ctx context.Context, user User, id string) error {
 	if err := s.store.DeleteCustomAgent(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	// Uma instalação em andamento apaga a própria imagem ao terminar.
+	builder, _ := s.imageBuilder()
+	s.dropAgentImage(ctx, builder, catalogAgent(catalog, id).Image)
 	s.Audit(ctx, user, "agents.delete", id, "")
 	return nil
 }

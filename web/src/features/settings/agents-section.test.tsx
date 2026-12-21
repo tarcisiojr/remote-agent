@@ -196,3 +196,37 @@ it("avisa quando não cadastra nem apaga", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
 })
+
+it("acompanha a instalação do agente", async () => {
+  const installing = { ...acme, build: "building" }
+  api.listAgents.mockResolvedValueOnce([claude, installing]).mockResolvedValue([claude, { ...acme, build: "ready" }])
+  renderWithQuery(<AgentsSection />)
+  const row = (await screen.findByText("Acme")).closest("li")!
+  expect(within(row).getByText("instalando")).toBeTruthy()
+  const toggle = within(row).getByRole("switch", { name: "Homologar Acme" })
+  expect(toggle.getAttribute("aria-disabled")).toBe("true")
+  expect(toggle.getAttribute("title")).toBe("Homologue quando a instalação terminar")
+
+  await userEvent.click(within(row).getByRole("button", { name: "Editar Acme" }))
+  expect(screen.getByText(/^Instalando/)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true)
+  // A lista volta a consultar até a instalação terminar.
+  await waitFor(() => expect(screen.getByText(/^Instalado/)).toBeTruthy(), { timeout: 7_000 })
+}, 10_000)
+
+it("mostra o log da instalação que falhou", async () => {
+  api.listAgents.mockResolvedValue([claude, { ...acme, build: "failed", buildLog: "npm ERR! 404 @acme/cli" }])
+  api.updateAgent.mockImplementation(async (_id, a) => ({ ...a, custom: true, build: "building" }))
+  renderWithQuery(<AgentsSection />)
+  const row = (await screen.findByText("Acme")).closest("li")!
+  expect(within(row).getByText("instalação falhou")).toBeTruthy()
+  await userEvent.click(within(row).getByRole("button", { name: "Editar Acme" }))
+  expect(screen.getByText(/última instalação falhou/)).toBeTruthy()
+  expect(screen.getByText("npm ERR! 404 @acme/cli")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith("Agente salvo", {
+      description: "A instalação começou; a lista mostra quando terminar.",
+    })
+  )
+})

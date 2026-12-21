@@ -291,6 +291,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ...structuredClone(a),
     command: a.args.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replaceAll("'", "'\\''")}'`)).join(" "),
     custom: true,
+    // A demonstração não constrói imagens: a instalação fica pronta na hora.
+    build: a.install?.trim() ? "ready" : undefined,
     updatedBy: "Dev Demonstração",
     updatedAt: new Date().toISOString(),
   })
@@ -453,7 +455,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async updateAgent(id, input) {
       const agent = { ...toAgent(input), id }
       agents = agents.map((a) => (a.id === id ? agent : a))
-      return { ...structuredClone(agent), enabled: agentSettings.enabled.includes(id), default: agentSettings.default === id }
+      return {
+        ...structuredClone(agent),
+        enabled: agentSettings.enabled.includes(id),
+        default: agentSettings.default === id,
+      }
     },
     async deleteAgent(id) {
       if (agentSettings.default === id) {

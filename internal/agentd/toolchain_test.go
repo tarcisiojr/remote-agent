@@ -34,3 +34,26 @@ func TestFerramentasFicamNoVolumeDoWorkspace(t *testing.T) {
 		t.Fatal("pasta que não pode ser criada")
 	}
 }
+
+func TestAgentesMontadosEntramNoFimDoPath(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"acme/bin", "vazio", "beta/bin"} {
+		_ = os.MkdirAll(filepath.Join(root, dir), 0o755)
+	}
+	_ = os.MkdirAll(filepath.Join(root, "arquivo"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "arquivo", "bin"), nil, 0o600)
+	old := agentsDir
+	agentsDir = root
+	t.Cleanup(func() { agentsDir = old })
+	for name := range toolchainEnv("x", "y") {
+		t.Setenv(name, "")
+	}
+	t.Setenv("PATH", "/usr/bin")
+	if err := UseToolchain(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	want := ":/usr/bin:" + filepath.Join(root, "acme", "bin") + ":" + filepath.Join(root, "beta", "bin")
+	if path := os.Getenv("PATH"); !strings.HasSuffix(path, want) {
+		t.Fatalf("PATH: %s", path)
+	}
+}

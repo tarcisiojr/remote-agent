@@ -50,6 +50,10 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 			}
 		}
 	}
+	agents, err := s.agentImages(ctx)
+	if err != nil {
+		return provider.Spec{}, err
+	}
 	memoryMB, cpus := resources(bp)
 	return provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
@@ -58,7 +62,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
-		TemplateVolume: bp.TemplateVolume,
+		TemplateVolume: bp.TemplateVolume, Agents: agents,
 	}, nil
 }
 

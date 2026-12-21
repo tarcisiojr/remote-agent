@@ -33,8 +33,18 @@ func (s *Server) handleSaveAgent(create bool) http.HandlerFunc {
 			writeDomainError(w, err)
 			return
 		}
-		writeJSON(w, status, saved)
+		writeJSON(w, status, publicAgent(saved, true))
 	}
+}
+
+// publicAgent tira o endereço interno da imagem e, para quem não administra,
+// os detalhes da instalação: o que interessa é se o agente está pronto.
+func publicAgent(a cp.Agent, admin bool) cp.Agent {
+	a.Image = ""
+	if !admin {
+		a.Install, a.BuildLog = "", ""
+	}
+	return a
 }
 
 func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +60,10 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	admin := UserFrom(r).IsAdmin()
+	for i := range agents {
+		agents[i] = publicAgent(agents[i], admin)
 	}
 	writeJSON(w, http.StatusOK, map[string][]cp.Agent{"items": agents})
 }

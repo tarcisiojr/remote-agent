@@ -104,6 +104,15 @@ func envList(env map[string]string) []string {
 	return out
 }
 
+// agentMounts monta a imagem de cada agente só para leitura (exige o Docker 28).
+func agentMounts(agents []AgentImage) []map[string]any {
+	mounts := make([]map[string]any, 0, len(agents))
+	for _, a := range agents {
+		mounts = append(mounts, map[string]any{"Type": "image", "Source": a.Image, "Target": agentMount(a), "ReadOnly": true})
+	}
+	return mounts
+}
+
 // Create cria volumes (copiando o template, se houver), o container e o inicia.
 func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 	if spec.Docker {
@@ -140,6 +149,7 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 				spec.HomeVolume + ":" + spec.HomeMount,
 				spec.LoginVolume + ":" + spec.LoginMount,
 			},
+			"Mounts": agentMounts(spec.Agents),
 			"Memory": int64(spec.MemoryMB) << 20,
 			// NanoCpus recusaria um limite acima dos processadores da máquina.
 			"CpuPeriod":     cpuPeriod,

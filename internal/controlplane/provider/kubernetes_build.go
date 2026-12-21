@@ -2,7 +2,10 @@ package provider
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,8 +35,10 @@ DOCKER_BUILDKIT=0 docker build --rm --force-rm --memory="$MEMORY" $ADD_HOSTS \
   --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg http_proxy="$HTTP_PROXY" --build-arg https_proxy="$HTTPS_PROXY" \
   --build-arg NO_PROXY --build-arg no_proxy="$NO_PROXY" --build-arg GOPROXY \
   -t "$TAG" /tmp/ctx
-echo "Conferindo a imagem..."
-docker run --rm --network none --entrypoint sh "$TAG" -c "$CHECK" >/dev/null || exit ` + "42" + `
+if [ -n "$CHECK" ]; then
+  echo "Conferindo a imagem..."
+  docker run --rm --network none --entrypoint sh "$TAG" -c "$CHECK" >/dev/null || exit ` + "42" + `
+fi
 echo "Enviando a imagem ao registry..."
 docker push -q "$TAG" || exit ` + "43" + `
 `
@@ -77,6 +82,14 @@ func (k *Kubernetes) BuildImage(ctx context.Context, req BuildRequest, log io.Wr
 	return buildError(code)
 }
 
+// buildCheck é o que confere a imagem; a de um agente não roda sozinha.
+func buildCheck(req BuildRequest) string {
+	if req.Volume {
+		return ""
+	}
+	return checkScript
+}
+
 func buildError(code int) error {
 	switch code {
 	case 0:
@@ -110,7 +123,7 @@ func (k *Kubernetes) buildPod(name string, req BuildRequest, aliases []object) o
 			{"name": "HOME", "value": "/tmp"},
 			{"name": "DOCKERFILE", "value": req.Dockerfile},
 			{"name": "TAG", "value": req.Tag},
-			{"name": "CHECK", "value": checkScript},
+			{"name": "CHECK", "value": buildCheck(req)},
 			// Aviso do dockerd de que os passos RUN já não alcançam o registry.
 			{"name": "CLOSED", "value": dockerSocketDir + "/registry-closed"},
 			{"name": "MEMORY", "value": fmt.Sprintf("%dm", req.MemoryMB)},
@@ -259,10 +272,24 @@ func (k *Kubernetes) followLog(ctx context.Context, name string, log io.Writer) 
 
 // RemoveImage tira a imagem do registry. O espaço só volta na coleta de lixo
 // do registry, que a instalação agenda.
+// imageInUse diz se alguma sandbox, rodando ou suspensa, ainda usa a imagem (do
+// blueprint ou de um agente): ao retomá-la, o nó pode precisar baixá-la de novo.
+func (k *Kubernetes) imageInUse(ctx context.Context, image string) (bool, error) {
+	var sets json.RawMessage
+	if err := k.do(ctx, http.MethodGet, k.statefulSet(""), nil, &sets); err != nil {
+		return false, err
+	}
+	quoted, err := json.Marshal(image)
+	return bytes.Contains(sets, quoted), err
+}
+
 func (k *Kubernetes) RemoveImage(ctx context.Context, tag string) error {
 	repo, ok := strings.CutPrefix(tag, k.cfg.Registry+"/")
 	if !ok || k.cfg.RegistryIP == "" {
 		return nil // não está no registry do cluster
+	}
+	if inUse, err := k.imageInUse(ctx, tag); err != nil || inUse {
+		return cmp.Or(err, ErrInUse)
 	}
 	repo, ref, _ := strings.Cut(repo, ":")
 	base := "http://" + k.cfg.RegistryIP + registryPort(k.cfg.Registry) + "/v2/" + repo + "/manifests/"

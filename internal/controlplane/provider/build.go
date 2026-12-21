@@ -24,7 +24,15 @@ type BuildRequest struct {
 	NoProxy  string
 	GoProxy  string
 	MemoryMB int
+	// Volume diz que a imagem não é de sandbox, e sim montada numa (a de um
+	// agente): não há o que rodar nela para conferir.
+	Volume bool
 }
+
+// InstallStageLabel marca a etapa intermediária do build de um agente (o
+// Dockerfile a declara com LABEL): o Docker local a guarda sem nome, e ela é
+// apagada ao fim do build.
+const InstallStageLabel = labelPrefix + "install-stage"
 
 // ImageBuilder é implementado pelos providers que sabem construir imagens.
 type ImageBuilder interface {
@@ -88,12 +96,25 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 	if err := copyBuildLog(resp.Body, log); err != nil {
 		return err
 	}
+	if req.Volume {
+		return d.pruneInstallStages(ctx)
+	}
 	code, err := d.runHelper(ctx, req.Tag, nil, checkScript)
 	if err != nil {
 		return fmt.Errorf("conferindo a imagem: %w", err)
 	}
 	if code != 0 {
 		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
+	}
+	return nil
+}
+
+// pruneInstallStages apaga as etapas intermediárias que os builds de agentes
+// deixam sem nome; a imagem final e as de blueprint não têm o rótulo.
+func (d *Docker) pruneInstallStages(ctx context.Context) error {
+	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + `"]}`
+	if err := d.do(ctx, http.MethodPost, "/images/prune?filters="+url.QueryEscape(filters), nil, nil); err != nil {
+		return fmt.Errorf("apagando a etapa intermediária: %w", err)
 	}
 	return nil
 }

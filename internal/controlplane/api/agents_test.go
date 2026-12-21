@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
+
+	cp "remote-agents/internal/controlplane"
 )
 
 func TestAgentesHomologadosSaoDoAdministrador(t *testing.T) {
@@ -61,5 +64,25 @@ func TestAdministradorCadastraAgentes(t *testing.T) {
 		if status, got := do(t, c, s.method, s.url, s.body, csrf); status != s.status || !strings.Contains(got, s.want) {
 			t.Errorf("%s %s: %d %s", s.method, s.url, status, got)
 		}
+	}
+}
+
+func TestInstalacaoDoAgenteSoParaOAdministrador(t *testing.T) {
+	h := newFullHarness(t)
+	installed := cp.Agent{
+		ID: "acme", Name: "Acme", Args: []string{"acme"}, Command: "acme", Prompt: cp.PromptNone, Custom: true,
+		Install: "RUN npm i -g @acme/cli", Image: "10.0.0.1:5000/remote-agents/agent-acme:1", Build: cp.AgentReady, BuildLog: "ok",
+	}
+	if err := h.store.SaveCustomAgent(context.Background(), installed); err != nil {
+		t.Fatal(err)
+	}
+	url := h.ts.URL + "/api/v1/agents"
+	_, dev := do(t, h.login(t, ana), http.MethodGet, url, "", nil)
+	_, admin := do(t, h.login(t, ops), http.MethodGet, url, "", nil)
+	if strings.Contains(dev+admin, "10.0.0.1") || strings.Contains(dev, "npm") || !strings.Contains(dev, `"build":"ready"`) {
+		t.Fatalf("o endereço da imagem não sai; quem não administra vê só se está pronto: %s", dev)
+	}
+	if !strings.Contains(admin, `"install":"RUN npm i -g @acme/cli"`) || !strings.Contains(admin, `"buildLog":"ok"`) {
+		t.Fatalf("o administrador vê os passos e o log: %s", admin)
 	}
 }

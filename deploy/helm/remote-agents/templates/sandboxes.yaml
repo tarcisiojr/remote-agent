@@ -21,7 +21,8 @@ metadata:
   name: sandbox-manager
   namespace: {{ .Values.sandboxes.namespace }}
 rules:
-  - { apiGroups: [apps], resources: [statefulsets], verbs: [create, get, patch, delete] }
+  # list: antes de apagar uma imagem do registry, confere se alguma sandbox a usa.
+  - { apiGroups: [apps], resources: [statefulsets], verbs: [create, get, list, patch, delete] }
   - { apiGroups: [""], resources: [pods], verbs: [create, get, delete] }
   {{- if .Values.registry.enabled }}
   - { apiGroups: [""], resources: [pods/log], verbs: [get] } # saída do build de blueprints

@@ -360,7 +360,14 @@ export interface Agent extends AgentInput {
   enabled: boolean
   /** O das sessões abertas sem escolha, quando o blueprint não define um homologado. */
   default: boolean
+  /** Estado da última instalação por imagem própria; ausente sem instalação. */
+  build?: AgentBuild
+  /** Fim da saída da última instalação (só para o administrador). */
+  buildLog?: string
 }
+
+/** Estado da instalação de um agente cadastrado. */
+export type AgentBuild = "building" | "ready" | "failed"
 
 /** Como a primeira mensagem chega ao agente. */
 export type AgentPrompt = "argument" | "option" | "none"

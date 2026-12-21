@@ -14,28 +14,12 @@ import (
 	"remote-agents/internal/controlplane/storetest"
 )
 
-// fakeBuilder é um provider que também constrói imagens.
-type fakeBuilder struct {
-	*cptest.Provider
-	build func(req provider.BuildRequest, log io.Writer) error
-}
-
-func (f *fakeBuilder) CanBuild() bool { return true }
-
-func (f *fakeBuilder) ImageName(name string) string { return name }
-
-func (f *fakeBuilder) BuildImage(_ context.Context, req provider.BuildRequest, log io.Writer) error {
-	return f.build(req, log)
-}
-
-func (f *fakeBuilder) RemoveImage(_ context.Context, tag string) error { return f.Record("rmi " + tag) }
-
 // withBuilder troca o serviço por um que constrói imagens, com falhas no banco sob demanda.
 func withBuilder(e cptest.Env, build func(provider.BuildRequest, io.Writer) error) (cptest.Env, *storetest.Faulty) {
 	db := storetest.NewFaulty(e.Store)
 	e.Build(cp.Config{
 		AgentKey: cptest.Key, SandboxImage: "img:dev", Network: "sbx-net", EgressProxy: "http://egress:3128", MaxPerUser: 5,
-	}, db, &fakeBuilder{e.Prov, build}, nil, nil)
+	}, db, &cptest.Builder{Provider: e.Prov, Build: build}, nil, nil)
 	return e, db
 }
 

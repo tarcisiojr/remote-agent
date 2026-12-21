@@ -65,6 +65,16 @@ func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
 	if err := build(io.Discard); err == nil {
 		t.Error("falha ao conferir")
 	}
+	fake.failPath = ""
+	req.Volume = true
+	if err := build(io.Discard); err != nil || !fake.has("POST /images/prune") {
+		t.Errorf("a imagem de um agente não roda para ser conferida, e a etapa intermediária sai: %v", err)
+	}
+	fake.failPath = "POST /images/prune"
+	if err := build(io.Discard); err == nil {
+		t.Error("falha ao apagar a etapa intermediária")
+	}
+	req.Volume = false
 	for _, out := range []string{`{"error":"apt falhou"}`, `{`} {
 		output = out
 		if err := build(io.Discard); err == nil {
