@@ -55,8 +55,8 @@ Link da issue: %s
 2. Implemente a solução seguindo as instruções do repositório. Rode lint e testes antes de concluir.
 3. Faça commits pequenos, com mensagens claras, e envie o branch: git push -u origin %s
 4. Abra um merge request com a ferramenta open_merge_request da plataforma Remote Agents: source_branch "%s", title "%s" e uma descrição em Markdown que termine com "Closes #%d". Ele nasce como rascunho.
-5. Termine publicando na issue, com comment_issue, um resumo do que foi feito e o link do MR. Para fechar a issue ou mudar labels, use update_issue; para mudar o cartão de coluna no quadro, move_issue; o "Closes" do MR já a fecha no merge. Novas instruções podem chegar por comentários na issue ou no MR.`,
-		in.IID, in.Project, in.Title, desc, in.URL, unattended+" Se algo indispensável faltar, pergunte na issue com comment_issue e termine: a resposta chega aqui.", steps, branch, branch, branch,
+5. Termine publicando na issue, com comment_issue, um resumo do que foi feito e o link do MR. Para fechar a issue ou mudar labels, use update_issue; para mudar o cartão de coluna no quadro, move_issue; o "Closes" do MR já a fecha no merge. Novas instruções podem chegar por comentários na issue ou no MR; para reler a issue e os comentários mais recentes, use get_ticket.`,
+		in.IID, in.Project, in.Title, desc, in.URL, unattended+" Se algo indispensável faltar, pergunte com ask_human, que publica na issue e avisa a pessoa na plataforma, e termine: a resposta chega aqui.", steps, branch, branch, branch,
 		strings.ReplaceAll(in.Title, `"`, `'`), in.IID)
 }
 

@@ -101,20 +101,9 @@ const (
 
 // onIssue age na issue da tarefa com a conta do dono e registra na auditoria.
 func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need string, do func(scm.Client, cp.GitCredential, cp.Task) error) (cp.Task, error) {
-	task, err := a.IssueTask(ctx, sandboxID)
+	task, t, cred, _, err := a.issueAccess(ctx, sandboxID)
 	if err != nil {
 		return cp.Task{}, err
-	}
-	t, err := a.store.GetTrigger(ctx, task.TriggerID)
-	if err != nil {
-		return cp.Task{}, err
-	}
-	cred, _, ok, err := a.accounts.Account(ctx, t.Provider, task.OwnerID)
-	if err != nil {
-		return cp.Task{}, err
-	}
-	if !ok {
-		return cp.Task{}, fmt.Errorf("%w: a conta da pessoa não está mais conectada", cp.ErrConflict)
 	}
 	allowed, err := a.store.CountIssueAction(ctx, task.ID, maxIssueActions)
 	if err != nil {
@@ -134,4 +123,20 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need s
 		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s", task.Project, task.IssueIID, detail))
 	}
 	return task, nil
+}
+
+// issueAccess acha a tarefa de issue da sandbox, o gatilho dela e a conta do
+// dono, com o nome de usuário dele no servidor.
+func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Task, t cp.Trigger, cred cp.GitCredential, username string, err error) {
+	if task, err = a.IssueTask(ctx, sandboxID); err != nil {
+		return
+	}
+	if t, err = a.store.GetTrigger(ctx, task.TriggerID); err != nil {
+		return
+	}
+	var ok bool
+	if cred, username, ok, err = a.accounts.Account(ctx, t.Provider, task.OwnerID); err == nil && !ok {
+		err = fmt.Errorf("%w: a conta da pessoa não está mais conectada", cp.ErrConflict)
+	}
+	return
 }

@@ -151,7 +151,7 @@ flowchart LR
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |
 | `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab | ✅ |
-| `get_ticket` | Lê a issue ou o ticket ligado à sessão | Planejada |
+| `get_ticket` | Lê a issue que abriu a sandbox como está agora: texto, estado, labels e os 20 comentários mais recentes. Cada texto diz se o autor pode dar instruções ao agente (o dono do gatilho ou quem ele liberou); o resto é informação de terceiros | ✅ |
 | `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
 
 ### Memória dos agentes

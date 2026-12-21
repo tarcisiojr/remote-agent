@@ -201,6 +201,20 @@ func (f *Commenter) CommentMergeRequest(_ context.Context, _, _, project string,
 	return nil
 }
 
+// GetIssue devolve uma issue com os comentários já feitos por CommentIssue.
+func (f *Commenter) GetIssue(_ context.Context, _, _, project string, iid int) (scm.Issue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Err != nil {
+		return scm.Issue{}, f.Err
+	}
+	out := scm.Issue{Title: "Bug", Body: strings.Repeat("x", 30000), State: scm.IssueOpen, Labels: []string{"agent"}, Author: "visitante", URL: fmt.Sprintf("https://%s/issues/%d", project, iid)}
+	for _, c := range f.Comments {
+		out.Comments = append(out.Comments, scm.IssueComment{Author: "ana", Body: c})
+	}
+	return out, nil
+}
+
 func (f *Commenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

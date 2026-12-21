@@ -191,3 +191,26 @@ func ProjectPath(repoURL, base string) (string, error) {
 	}
 	return path, nil
 }
+
+// MaxIssueComments é quantos comentários, os mais recentes, vêm com a issue.
+const MaxIssueComments = 20
+
+// Issue é o que se lê de uma issue para o agente.
+type Issue struct {
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	State  string   `json:"state"` // IssueOpen ou IssueClosed
+	Labels []string `json:"labels"`
+	Author string   `json:"author"`
+	URL    string   `json:"url"`
+	// Comments são os mais recentes, do mais antigo ao mais novo, sem os
+	// registros automáticos do servidor.
+	Comments []IssueComment `json:"comments"`
+}
+
+// IssueComment é um comentário de issue.
+type IssueComment struct {
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}

@@ -62,6 +62,10 @@ func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v3/user":
 		_ = json.NewEncoder(w).Encode(map[string]string{"login": "ana-gh"})
+	case "GET /api/v3/repos/dono/api/issues/5":
+		_, _ = w.Write([]byte(`{"title":"Bug","body":"Corrija o login","state":"open","user":{"login":"visitante"},"comments":1}`))
+	case "GET /api/v3/repos/dono/api/issues/5/comments":
+		_, _ = w.Write([]byte(`[{"user":{"login":"ana-gh"},"body":"Use o Postgres"}]`))
 	case "POST /api/v3/repos/dono/api/issues/5/comments", "PATCH /api/v3/repos/dono/api/issues/5":
 		_, _ = w.Write([]byte(`{}`))
 	case "POST /api/graphql":
@@ -526,6 +530,10 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	tools := connectTools(t, h.ts.URL, tasks[0].SandboxID)
 	if out, failed := callTool(t, tools, "comment_issue", map[string]any{"text": "Feito"}); failed || !strings.Contains(out, "issue") {
 		t.Errorf("comentar: %s", out)
+	}
+	if out, failed := callTool(t, tools, "get_ticket", map[string]any{}); failed || !strings.Contains(out, `\"authorInstructs\":false`) ||
+		!strings.Contains(out, `\"author\":\"ana-gh\",\"body\":\"Use o Postgres\",\"instructs\":true`) || !strings.Contains(out, "Corrija o login") {
+		t.Errorf("ler a issue: %s", out)
 	}
 	if out, failed := callTool(t, tools, "ask_human", map[string]any{"question": "Pode mudar a API?", "options": []string{"Sim"}}); failed || !strings.Contains(out, "issue") {
 		t.Errorf("perguntar na issue: %s", out)

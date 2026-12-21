@@ -20,6 +20,8 @@ type Client interface {
 	// CreateMergeRequest abre o MR ou PR sempre como rascunho.
 	CreateMergeRequest(ctx context.Context, base, token, project string, mr MergeRequest) (CreatedMR, error)
 	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
+	// GetIssue lê a issue com os comentários mais recentes.
+	GetIssue(ctx context.Context, base, token, project string, iid int) (Issue, error)
 	UpdateIssue(ctx context.Context, base, token, project string, iid int, change IssueChange) error
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.

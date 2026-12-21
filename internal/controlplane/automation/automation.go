@@ -96,8 +96,13 @@ func (a *Service) commands(ctx context.Context, t cp.Trigger, account string) (c
 	if err != nil {
 		return cp.GitCredential{}, false, err
 	}
-	ok = ok && username != "" && account != "" && (strings.EqualFold(username, account) || containsFold(t.AllowedUsers, account))
-	return cred, ok, nil
+	return cred, ok && canCommand(t, username, account), nil
+}
+
+// canCommand diz se a conta comanda o agente: é a do dono (username) ou uma
+// que ele liberou.
+func canCommand(t cp.Trigger, username, account string) bool {
+	return username != "" && account != "" && (strings.EqualFold(username, account) || containsFold(t.AllowedUsers, account))
 }
 
 // IssueInput é o que a automação precisa de uma issue.
