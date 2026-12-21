@@ -23,6 +23,9 @@ metadata:
 rules:
   - { apiGroups: [apps], resources: [statefulsets], verbs: [create, get, patch, delete] }
   - { apiGroups: [""], resources: [pods], verbs: [create, get, delete] }
+  {{- if .Values.registry.enabled }}
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] } # saída do build de blueprints
+  {{- end }}
   - { apiGroups: [""], resources: [persistentvolumeclaims], verbs: [create, get, delete] }
   {{- if .Values.sandboxes.snapshotClass }}
   - { apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots], verbs: [create, get, delete] }
@@ -67,3 +70,25 @@ spec:
           podSelector: { matchLabels: { app: {{ $app }} } }
       ports: [{ protocol: TCP, port: {{ $port }} }]
     {{- end }}
+{{- if .Values.registry.enabled }}
+---
+# Pods que constroem imagens de blueprints: baixam pelo proxy de saída, como as
+# sandboxes, e enviam a imagem pronta ao registry do cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: build-egress
+  namespace: {{ .Values.sandboxes.namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: remote-agents.build, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    {{- range $app, $port := dict "egress" 3128 "registry" (int .Values.registry.port) }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Release.Namespace }} } }
+          podSelector: { matchLabels: { app: {{ $app }} } }
+      ports: [{ protocol: TCP, port: {{ $port }} }]
+    {{- end }}
+{{- end }}

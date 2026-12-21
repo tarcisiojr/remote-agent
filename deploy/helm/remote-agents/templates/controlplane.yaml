@@ -80,6 +80,10 @@ spec:
             - { name: CP_KUBE_DOCKER_IMAGE, value: {{ .Values.images.dockerd | quote }} }
             - { name: CP_KUBE_DOCKER_SIZE, value: {{ .Values.sandboxes.docker.size | quote }} }
             {{- end }}
+            {{- if .Values.registry.enabled }}
+            - { name: CP_KUBE_REGISTRY, value: "{{ .Values.registry.clusterIP }}:{{ .Values.registry.port }}" }
+            - { name: CP_KUBE_REGISTRY_IP, value: {{ .Values.registry.clusterIP | quote }} }
+            {{- end }}
             - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
           readinessProbe: { httpGet: { path: /api/healthz, port: 8090 } }
           volumeMounts:

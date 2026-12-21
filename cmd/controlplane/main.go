@@ -221,6 +221,8 @@ func computeProvider() (provider.Provider, error) {
 			LoginAccessMode: os.Getenv("CP_KUBE_LOGIN_ACCESS_MODE"),
 			DockerImage:     os.Getenv("CP_KUBE_DOCKER_IMAGE"),
 			DockerSize:      os.Getenv("CP_KUBE_DOCKER_SIZE"),
+			Registry:        os.Getenv("CP_KUBE_REGISTRY"),
+			RegistryIP:      os.Getenv("CP_KUBE_REGISTRY_IP"),
 			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
 		})
 	default:

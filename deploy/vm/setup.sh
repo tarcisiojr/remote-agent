@@ -57,6 +57,12 @@ systemctl daemon-reload
 systemctl enable --now ra-shm.service
 mkdir -p /etc/rancher/k3s/config.yaml.d
 echo 'kubelet-arg: ["system-reserved=memory=1536Mi"]' > /etc/rancher/k3s/config.yaml.d/ra.yaml
+# O registry do cluster (registry.clusterIP do chart) não tem TLS: o containerd
+# baixa dele por HTTP as imagens construídas dos blueprints.
+REGISTRY=10.43.250.250:5000
+if ! grep -qF "$REGISTRY" /etc/rancher/k3s/registries.yaml 2>/dev/null; then
+  printf 'mirrors:\n  "%s":\n    endpoint: ["http://%s"]\n' "$REGISTRY" "$REGISTRY" > /etc/rancher/k3s/registries.yaml
+fi
 
 # Sem Traefik nem balanceador: nada é publicado, o acesso é por túnel SSH.
 if ! k3s --version 2>/dev/null | grep -qF "$K3S_VERSION"; then
@@ -68,7 +74,9 @@ if ! k3s --version 2>/dev/null | grep -qF "$K3S_VERSION"; then
 fi
 until kubectl get nodes >/dev/null 2>&1; do sleep 2; done
 # Numa instalação antiga, a reserva de memória só vale depois de reiniciar.
-if [ /etc/rancher/k3s/config.yaml.d/ra.yaml -nt /proc/"$(systemctl show -p MainPID --value k3s)" ]; then systemctl restart k3s; fi
+for conf in /etc/rancher/k3s/config.yaml.d/ra.yaml /etc/rancher/k3s/registries.yaml; do
+  if [ "$conf" -nt /proc/"$(systemctl show -p MainPID --value k3s)" ]; then systemctl restart k3s; break; fi
+done
 
 # Calico, e não a rede padrão do k3s: nela os pods dividem uma rede local, e root
 # numa microVM consegue forjar o endereço do proxy ou do control plane. No

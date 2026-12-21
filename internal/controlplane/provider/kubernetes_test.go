@@ -53,6 +53,10 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(data, &body)
 	}
 	obj, exists := f.objects[path]
+	if pod, ok := strings.CutSuffix(path, "/log"); ok && f.objects[pod] != nil {
+		_, _ = io.WriteString(w, "Step 1/2 : FROM base\nStep 2/2 : RUN make\n")
+		return
+	}
 	switch r.Method {
 	case http.MethodPost:
 		path += "/" + body["metadata"].(map[string]any)["name"].(string)
@@ -94,6 +98,14 @@ func (f *fakeKube) sync() {
 			}
 			obj["status"] = map[string]any{"phase": phase, "containerStatuses": []any{
 				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}}}}
+		} else if isPod && strings.HasPrefix(name, "ra-build-") {
+			state := map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}
+			if f.waiting != "" {
+				state = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
+			}
+			obj["status"] = map[string]any{"phase": "Running", "containerStatuses": []any{
+				map[string]any{"name": "dockerd", "state": map[string]any{"running": map[string]any{}}},
+				map[string]any{"name": "build", "state": state}}}
 		} else if isPod && f.objects["statefulsets/"+strings.TrimSuffix(name, "-0")] == nil {
 			delete(f.objects, path)
 		}

@@ -1,0 +1,83 @@
+{{- if .Values.registry.enabled }}
+{{- if not .Values.sandboxes.docker.enabled }}
+{{- fail "registry.enabled exige sandboxes.docker.enabled: o build de blueprints usa o dockerd da microVM" }}
+{{- end }}
+# Registry sem TLS e sem senha: o endereço só existe dentro do cluster, e as
+# políticas de rede só deixam chegar os pods de build, o control plane e os nós.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: registry }
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.registry.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.registry.size }} } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: registry }
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # o volume é de um pod só
+  selector: { matchLabels: { app: registry } }
+  template:
+    metadata: { labels: { app: registry } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: registry
+          image: {{ .Values.registry.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            # Apagar só remove a referência; o espaço volta com garbage-collect.
+            - { name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true" }
+            - { name: REGISTRY_HTTP_ADDR, value: ":{{ .Values.registry.port }}" }
+          ports: [{ containerPort: {{ .Values.registry.port }} }]
+          readinessProbe: { httpGet: { path: /v2/, port: {{ .Values.registry.port }} } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: registry } }
+        - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: registry }
+spec:
+  clusterIP: {{ .Values.registry.clusterIP }}
+  selector: { app: registry }
+  ports: [{ port: {{ .Values.registry.port }} }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: registry }
+spec:
+  podSelector: { matchLabels: { app: registry } }
+  ingress:
+    # O nó em que o registry roda sempre chega; os demais nós entram por
+    # registry.nodeCIDRs, para o containerd baixar as imagens.
+    - from:
+        - podSelector: { matchLabels: { app: controlplane } } # apaga imagens sem uso
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
+          podSelector: { matchExpressions: [{ key: remote-agents.build, operator: Exists }] }
+        {{- range .Values.registry.nodeCIDRs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports: [{ protocol: TCP, port: {{ .Values.registry.port }} }]
+{{- end }}

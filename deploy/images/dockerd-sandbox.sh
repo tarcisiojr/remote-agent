@@ -31,5 +31,21 @@ rm -f /run/docker/docker.sock
 # ela falha na hora. Nomes do compose continuam valendo.
 dns=
 if grep -q '^nameserver 127.0.0.1$' /etc/resolv.conf; then dns=--dns=127.0.0.1; fi
+# Só o pod que constrói blueprints recebe INSECURE_REGISTRY: o registry do
+# cluster não tem TLS e só esses pods o alcançam. Como espelho do Docker Hub,
+# ele entrega a imagem base da plataforma ao FROM, sem sair do cluster.
+registry=
+rm -f /run/docker/registry-closed
+if [ -n "${INSECURE_REGISTRY:-}" ]; then
+  registry="--insecure-registry=$INSECURE_REGISTRY --registry-mirror=http://$INSECURE_REGISTRY"
+  # Os passos RUN do Dockerfile não podem falar com o registry: sobrescreveriam
+  # imagens de outras pessoas. Só o próprio dockerd baixa e envia (OUTPUT, não
+  # FORWARD). O build espera o aviso; se a regra não entrar, ele não começa.
+  (
+    until iptables -L DOCKER-USER >/dev/null 2>&1; do sleep 1; done
+    iptables -I DOCKER-USER -d "${INSECURE_REGISTRY%:*}" -j DROP
+    touch /run/docker/registry-closed
+  ) &
+fi
 # shellcheck disable=SC2086 # vazio não pode virar argumento
-exec dockerd-entrypoint.sh dockerd --host=unix:///run/docker/docker.sock --group=1000 --mtu="$mtu" $dns
+exec dockerd-entrypoint.sh dockerd --host=unix:///run/docker/docker.sock --group=1000 --mtu="$mtu" $dns $registry

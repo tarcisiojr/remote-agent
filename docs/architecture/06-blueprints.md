@@ -118,6 +118,8 @@ flowchart LR
     reg --> pool[Warm pool]
 ```
 
+> **Implementado hoje:** no Docker local, o próprio Docker constrói a imagem. No Kubernetes, um pod descartável na microVM constrói com o `dockerd` das sandboxes e envia ao registry do cluster, de onde os nós baixam (ADR 0009). Scan e assinatura ainda não existem.
+
 - O cluster de execução só aceita imagens assinadas (política de admissão).
 - Uma nova versão não substitui a anterior em sessões ativas; vale para as próximas.
 - Rebuild periódico para receber atualizações de segurança.

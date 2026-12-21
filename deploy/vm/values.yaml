@@ -11,6 +11,8 @@ sandboxes:
   workspaceSize: 10Gi
   homeSize: 2Gi
   docker: { enabled: true, size: 10Gi }
+# Imagens construídas dos blueprints; o setup.sh põe o espelho no k3s.
+registry: { enabled: true, size: 15Gi, storageClass: ra-sandboxes }
 egress:
   # Inclui 172.40.0.0/16: a rede privada da Magalu fica fora das faixas usuais,
   # e nela há outras máquinas da conta.

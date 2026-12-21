@@ -58,6 +58,11 @@ type KubernetesConfig struct {
 	// RuntimeClass, o recurso fica desligado.
 	DockerImage string
 	DockerSize  string
+	// Registry é o nome (com porta) do registry do cluster, como os nós o
+	// conhecem; RegistryIP, o endereço do serviço. Com os dois, mais o
+	// DockerImage, a plataforma constrói as imagens dos blueprints.
+	Registry   string
+	RegistryIP string
 	// Hosts são os nomes que a sandbox alcança (Relay e proxy de saída). Eles são
 	// gravados no pod, que fica sem DNS: consultas serviriam para vazar dados.
 	Hosts []string

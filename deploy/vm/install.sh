@@ -76,6 +76,15 @@ set --
 for i in controlplane relay egress web sandbox dockerd; do set -- "$@" --set "images.$i=remote-agents/$i:$TAG"; done
 helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
 
+# A imagem base vai também ao registry do cluster: o build de blueprints parte
+# dela (FROM), e o dockerd de build a busca lá, como espelho do Docker Hub.
+REGISTRY=10.43.250.250:5000
+base="$REGISTRY/remote-agents/sandbox:$TAG"
+k3s ctr -n k8s.io images tag --force "docker.io/remote-agents/sandbox:$TAG" "$base" >/dev/null
+k3s ctr -n k8s.io images push --plain-http "$base" >"$DIR/push.log" 2>&1 \
+  || { echo "aviso: a imagem base não foi ao registry; o build de blueprints vai falhar" >&2; tail -3 "$DIR/push.log" >&2; }
+k3s ctr -n k8s.io images rm "$base" >/dev/null
+
 # Só depois da troca: até aqui, a versão anterior ainda estava no ar.
 k3s ctr -n k8s.io images ls -q 'name~=^docker.io/remote-agents/' | grep -vxFf "$DIR/keep" | while read -r image; do
   k3s ctr -n k8s.io images rm "$image" >/dev/null
