@@ -3,6 +3,8 @@
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# Sem valor, vale o padrão da imagem do Go.
+ARG GOPROXY
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal

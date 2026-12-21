@@ -195,6 +195,30 @@ func resolveHost(raw string) string {
 	return u.String()
 }
 
+// UseProxyByIP põe no ambiente o espelho de módulos Go pelo IP, para que o
+// GOPROXY repassado a um build do Docker também funcione lá dentro. O IP entra no
+// NO_PROXY porque o espelho só responde a pedidos diretos.
+func UseProxyByIP() error {
+	raw := os.Getenv("GOPROXY")
+	resolved := resolveHost(raw)
+	if resolved == raw {
+		return nil
+	}
+	u, err := url.Parse(resolved)
+	if err != nil {
+		return fmt.Errorf("lendo o endereço do espelho Go: %w", err)
+	}
+	errs := []error{os.Setenv("GOPROXY", resolved)}
+	for _, name := range []string{"NO_PROXY", "no_proxy"} {
+		direct := u.Hostname()
+		if current := os.Getenv(name); current != "" {
+			direct = current + "," + direct
+		}
+		errs = append(errs, os.Setenv(name, direct))
+	}
+	return errors.Join(errs...)
+}
+
 func (b Bootstrap) writeContext() error {
 	if strings.TrimSpace(b.Context) == "" {
 		return nil
