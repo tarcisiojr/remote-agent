@@ -67,7 +67,7 @@ function HostRow({ host }: { host: NetworkHost }) {
         </Badge>
       )}
       <div className="ml-auto flex shrink-0 items-center">
-        {host.source === "installation" ? <InstallationToggle host={host} /> : <RemoveHost host={host.host} />}
+        {host.source === "admin" ? <RemoveHost host={host.host} /> : <InstallationToggle host={host} />}
       </div>
     </li>
   )
@@ -78,7 +78,8 @@ function origin(host: NetworkHost): string {
     const when = host.createdAt ? `, ${formatRelative(new Date(host.createdAt), new Date())}` : ""
     return `Liberado por ${host.createdBy || "um administrador"}${when}`
   }
-  return host.allowed ? "Da instalação" : "Da instalação, desligado"
+  const from = host.source === "agent" ? "De um agente homologado" : "Da instalação"
+  return host.allowed ? from : `${from}, desligado`
 }
 
 function InstallationToggle({ host }: { host: NetworkHost }) {

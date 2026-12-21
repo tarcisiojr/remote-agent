@@ -27,9 +27,11 @@ const maven = {
   createdAt: new Date().toISOString(),
 }
 
+const opencode = { host: "opencode.ai", allowed: false, source: "agent", acceptsUploads: false }
+
 beforeEach(() => {
   vi.clearAllMocks()
-  api.listNetworkHosts.mockResolvedValue([pypi, maven])
+  api.listNetworkHosts.mockResolvedValue([pypi, maven, opencode])
   api.listNetworkBlocks.mockResolvedValue([{ host: "evil.example", count: 3, lastAt: new Date().toISOString() }])
   api.allowNetworkHost.mockImplementation(async (host: string) => ({
     ...maven,
@@ -98,4 +100,12 @@ it("filtra quando há muitos destinos e explica a lista vazia de recusados", asy
   await user.type(screen.getByLabelText("Filtrar destinos"), "zz")
   expect(screen.getByText("Nenhum destino com esse nome.")).toBeTruthy()
   expect(screen.getByText(/Quando um agente tentar/)).toBeTruthy()
+})
+
+it("mostra os destinos dos agentes, que o administrador pode desligar", async () => {
+  renderWithQuery(<NetworkSection />)
+  const row = (await screen.findByText("opencode.ai")).closest("li")!
+  expect(within(row).getByText("De um agente homologado, desligado")).toBeTruthy()
+  await userEvent.click(within(row).getByRole("switch", { name: "Permitir opencode.ai" }))
+  await waitFor(() => expect(api.allowNetworkHost).toHaveBeenCalledWith("opencode.ai"))
 })

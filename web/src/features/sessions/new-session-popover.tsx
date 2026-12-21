@@ -1,14 +1,18 @@
 import { useState, type ReactElement } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { api } from "@/lib/api"
+import { api, type Agent } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+
+/** Sem escolha: o agente do blueprint, se homologado, ou o padrão da empresa. */
+const ENVIRONMENT_AGENT = "ambiente"
 
 const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
@@ -22,7 +26,8 @@ export function validateSessionName(name: string): string | null {
 
 /**
  * Cria uma sessão numa sandbox. Inline num popover, sem modal: o nome é
- * opcional e Enter confirma.
+ * opcional e Enter confirma. Com mais de um agente homologado, a pessoa
+ * escolhe qual abrir.
  */
 export function NewSessionPopover({
   sandboxId,
@@ -35,15 +40,19 @@ export function NewSessionPopover({
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
+  const [agent, setAgent] = useState(ENVIRONMENT_AGENT)
   const queryClient = useQueryClient()
+  const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents(), enabled: open })
+  const choices = (agents.data ?? []).filter((a) => a.enabled)
   const validation = validateSessionName(name)
 
   const create = useMutation({
-    mutationFn: () => api.createSession(sandboxId, name || undefined),
+    mutationFn: () => api.createSession(sandboxId, name || undefined, agent === ENVIRONMENT_AGENT ? undefined : agent),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       setOpen(false)
       setName("")
+      setAgent(ENVIRONMENT_AGENT)
       onCreated(sandboxId, result.name)
     },
     onError: toastError("Não foi possível criar a sessão"),
@@ -80,6 +89,9 @@ export function NewSessionPopover({
                 <FieldDescription>Opcional. Sem nome, a sandbox escolhe um.</FieldDescription>
               )}
             </Field>
+            {choices.length > 1 && (
+              <AgentField id={`${inputId}-agent`} agents={choices} value={agent} onChange={setAgent} />
+            )}
             <Button type="submit" size="sm" disabled={!!validation || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sessão
@@ -88,5 +100,45 @@ export function NewSessionPopover({
         </form>
       </PopoverContent>
     </Popover>
+  )
+}
+
+function AgentField({
+  id,
+  agents,
+  value,
+  onChange,
+}: {
+  id: string
+  agents: Agent[]
+  value: string
+  onChange: (agent: string) => void
+}) {
+  const fallback = agents.find((a) => a.default)?.name
+  const items = [
+    { value: ENVIRONMENT_AGENT, label: "O do ambiente" },
+    ...agents.map((a) => ({ value: a.id, label: a.name })),
+  ]
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Agente</FieldLabel>
+      <Select items={items} value={value} onValueChange={(v) => v && onChange(v)}>
+        <SelectTrigger id={id} className="w-full pointer-coarse:h-11">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {items.map((i) => (
+              <SelectItem key={i.value} value={i.value}>
+                {i.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {value === ENVIRONMENT_AGENT && (
+        <FieldDescription>O do blueprint{fallback ? `; sem ele, ${fallback}` : ""}.</FieldDescription>
+      )}
+    </Field>
   )
 }

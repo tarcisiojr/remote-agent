@@ -4,6 +4,7 @@
  */
 export const queryKeys = {
   access: ["access"],
+  agents: ["agents"],
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
   limits: ["limits"],

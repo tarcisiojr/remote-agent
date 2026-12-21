@@ -15,6 +15,7 @@ const { api } = vi.hoisted(() => ({
     listProposals: vi.fn(),
     getProductName: vi.fn(),
     createSession: vi.fn(),
+    listAgents: vi.fn(),
   },
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api, isDemo: true }))
@@ -110,6 +111,7 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
 
 it("cria uma sessão pelo +", async () => {
   api.createSession.mockResolvedValue({ name: "testes" })
+  api.listAgents.mockResolvedValue([{ id: "claude", name: "Claude Code", enabled: true, default: true }])
   const onCreated = vi.fn()
   wrap(
     <AppSidebar
@@ -130,7 +132,36 @@ it("cria uma sessão pelo +", async () => {
   await userEvent.clear(name)
   await userEvent.type(name, "Testes{Enter}")
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith("sbx-1", "testes"))
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes")
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes", undefined)
+  expect(screen.queryByLabelText("Agente")).toBeNull()
+})
+
+it("escolhe o agente da sessão quando há mais de um homologado", async () => {
+  api.createSession.mockResolvedValue({ name: "s2" })
+  api.listAgents.mockResolvedValue([
+    { id: "claude", name: "Claude Code", enabled: true, default: true },
+    { id: "opencode", name: "OpenCode", enabled: true, default: false },
+    { id: "codex", name: "Codex", enabled: false, default: false },
+  ])
+  wrap(
+    <AppSidebar
+      sandboxes={[sandbox({})]}
+      loading={false}
+      now={now}
+      selectedKey={null}
+      onSelect={vi.fn()}
+      onCreated={vi.fn()}
+      onOpenSettings={vi.fn()}
+      settingsActive
+    />
+  )
+  await userEvent.click(screen.getByRole("button", { name: "Nova sessão em Login" }))
+  expect(await screen.findByText("O do blueprint; sem ele, Claude Code.")).toBeTruthy()
+  await userEvent.click(screen.getByLabelText("Agente"))
+  expect(screen.queryByRole("option", { name: "Codex" })).toBeNull()
+  await userEvent.click(await screen.findByRole("option", { name: "OpenCode" }))
+  await userEvent.click(screen.getByRole("button", { name: "Criar sessão" }))
+  await waitFor(() => expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode"))
 })
 
 it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {

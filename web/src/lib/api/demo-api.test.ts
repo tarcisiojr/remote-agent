@@ -216,6 +216,16 @@ it("administra pessoas e provedores de login", async () => {
 
 it("ajusta e restaura os tempos e limites", async () => {
   const api = createDemoApi()
+  const agents = await api.listAgents()
+  expect(agents.map((a) => [a.id, a.enabled, a.default])).toEqual([
+    ["claude", true, true],
+    ["opencode", true, false],
+  ])
+  await expect(api.setAgents({ enabled: ["claude"], default: "opencode" })).rejects.toBeInstanceOf(ApiError)
+  await api.setAgents({ enabled: ["opencode"], default: "opencode" })
+  expect((await api.listAgents()).map((a) => a.enabled)).toEqual([false, true])
+  await api.resetAgents()
+  expect((await api.listAgents()).every((a) => a.enabled)).toBe(true)
   const { limits, defaults } = await api.getLimits()
   await api.setLimits({ ...limits, sandboxesPerUser: 9 })
   expect((await api.getLimits()).limits.sandboxesPerUser).toBe(9)

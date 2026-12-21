@@ -1,4 +1,5 @@
 import {
+  BotIcon,
   BoxesIcon,
   GlobeLockIcon,
   KeyRoundIcon,
@@ -18,6 +19,7 @@ import type { SettingsSectionId } from "./sections"
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
   password: LockKeyholeIcon,
   access: UsersRoundIcon,
+  agents: BotIcon,
   gitlab: GitLabIcon,
   github: GitHubIcon,
   secrets: KeyRoundIcon,

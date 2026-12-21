@@ -7,6 +7,7 @@ export type SettingsSectionId =
   | "automation"
   | "memory"
   | "access"
+  | "agents"
   | "limits"
   | "network"
   | "theme"
@@ -38,6 +39,7 @@ const COMPANY: SettingsGroup = {
   label: "Empresa",
   items: [
     { id: "access", label: "Acesso" },
+    { id: "agents", label: "Agentes homologados" },
     { id: "limits", label: "Tempos e limites" },
     { id: "network", label: "Rede" },
     { id: "theme", label: "Tema" },

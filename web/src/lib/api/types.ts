@@ -348,13 +348,33 @@ export interface Limits {
   eventsPerHour: number
 }
 
+/** Client de agente que a plataforma sabe operar; o agente é escolhido na sessão. */
+export interface Agent {
+  id: string
+  name: string
+  /** Executável na sandbox. */
+  command: string
+  /** Destinos da internet de que ele precisa, liberados enquanto homologado. */
+  hosts: string[]
+  /** Homologado pelo administrador: aparece na Nova sessão. */
+  enabled: boolean
+  /** O das sessões abertas sem escolha, quando o blueprint não define um homologado. */
+  default: boolean
+}
+
+/** Agentes homologados e o padrão, como o administrador salva. */
+export interface AgentSettings {
+  enabled: string[]
+  default: string
+}
+
 /** Destino da internet que as sandboxes podem acessar. */
 export interface NetworkHost {
   /** Com ponto inicial (".exemplo.com"), vale também para os subdomínios. */
   host: string
   allowed: boolean
-  /** "installation" vem da instalação; "admin" foi liberado na tela. */
-  source: "installation" | "admin"
+  /** "installation" vem da instalação; "agent", de um agente homologado; "admin" foi liberado na tela. */
+  source: "installation" | "agent" | "admin"
   /** O destino recebe arquivos de qualquer pessoa: dados podem sair por ele. */
   acceptsUploads: boolean
   createdBy?: string
@@ -424,6 +444,10 @@ export interface PlatformApi {
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */
   resetLimits(): Promise<void>
+  listAgents(): Promise<Agent[]>
+  setAgents(settings: AgentSettings): Promise<void>
+  /** Volta aos da instalação: todos homologados, Claude Code como padrão. */
+  resetAgents(): Promise<void>
   listNetworkHosts(): Promise<NetworkHost[]>
   /** Libera o destino (aceita URL e *.dominio) ou religa um da instalação. */
   allowNetworkHost(host: string): Promise<NetworkHost>
@@ -459,7 +483,8 @@ export interface PlatformApi {
   suspendSandbox(id: string): Promise<SandboxInfo>
   resumeSandbox(id: string): Promise<SandboxInfo>
   deleteSandbox(id: string): Promise<void>
-  createSession(sandboxId: string, name?: string): Promise<{ name: string }>
+  /** Abre uma sessão; sem `agent`, vale o do blueprint, se homologado, ou o padrão. */
+  createSession(sandboxId: string, name?: string, agent?: string): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
   getGitLab(): Promise<ScmStatus>

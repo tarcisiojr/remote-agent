@@ -12,6 +12,7 @@ import {
   type SandboxInfo,
   type SandboxState,
   type SessionInfo,
+  type AgentSettings,
   type Limits,
   type Schedule,
   type Task,
@@ -265,6 +266,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     eventsPerHour: 10,
   }
   let limits = { ...DEFAULT_LIMITS }
+  const DEFAULT_AGENTS: AgentSettings = { enabled: ["claude", "opencode"], default: "claude" }
+  let agentSettings = structuredClone(DEFAULT_AGENTS)
+  const AGENTS = [
+    { id: "claude", name: "Claude Code", command: "claude", hosts: [".anthropic.com", ".claude.ai", ".claude.com"] },
+    { id: "opencode", name: "OpenCode", command: "opencode", hosts: ["opencode.ai", ".opencode.ai"] },
+  ]
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
   const UPLOADS = ["github.com", "githubusercontent.com", "npmjs.org", "pypi.org", "amazonaws.com", "huggingface.co"]
   const acceptsUploads = (host: string) => UPLOADS.some((u) => host.replace(/^\./, "") === u || host.endsWith(`.${u}`))
@@ -395,6 +402,23 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async resetLimits() {
       limits = { ...DEFAULT_LIMITS }
+    },
+    async listAgents() {
+      return AGENTS.map((a) => ({
+        ...a,
+        hosts: [...a.hosts],
+        enabled: agentSettings.enabled.includes(a.id),
+        default: agentSettings.default === a.id,
+      }))
+    },
+    async setAgents(next) {
+      if (!next.enabled.includes(next.default)) {
+        throw new ApiError(422, "invalid_input", "O agente padrão precisa estar homologado.")
+      }
+      agentSettings = structuredClone(next)
+    },
+    async resetAgents() {
+      agentSettings = structuredClone(DEFAULT_AGENTS)
     },
     async listNetworkHosts() {
       return structuredClone(networkHosts).sort((a, b) =>
@@ -627,7 +651,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       find(id)
       sandboxes.delete(id)
     },
-    async createSession(sandboxId, name) {
+    async createSession(sandboxId, name, agent) {
       const sbx = find(sandboxId)
       const finalName = name || `s${sbx.sessions.length + 1}`
       if (sbx.sessions.some((s) => s.name === finalName)) {
@@ -636,8 +660,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const t = now()
       sbx.sessions.push({
         ...demoSession(finalName, t, 0, 0),
-        preview: ["$ claude"],
-        script: ["$ claude", "Claude Code", "> "],
+        preview: [`$ ${agent ?? "claude"}`],
+        script: [`$ ${agent ?? "claude"}`, agent === "opencode" ? "OpenCode" : "Claude Code", "> "],
       })
       return { name: finalName }
     },

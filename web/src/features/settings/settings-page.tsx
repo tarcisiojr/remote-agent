@@ -11,6 +11,7 @@ import {
 import { useMe } from "@/features/auth/auth-gate"
 import { cn } from "@/lib/utils"
 import { AccessSection } from "./access-section"
+import { AgentsSection } from "./agents-section"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
@@ -50,6 +51,7 @@ export function SettingsPage({ section, secretName, onSectionChange, onOpenSessi
         {current === "memory" && <MemorySection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}
+        {current === "agents" && <AgentsSection />}
         {current === "limits" && <LimitsSection />}
         {current === "network" && <NetworkSection />}
         {current === "theme" && <ThemesSection />}

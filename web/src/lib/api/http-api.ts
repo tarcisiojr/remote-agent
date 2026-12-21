@@ -7,6 +7,7 @@ import {
   type LoginProvider,
   type Memory,
   type NetworkBlock,
+  type Agent,
   type NetworkHost,
   type OrgTheme,
   type Page,
@@ -105,6 +106,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
     changePassword: (current, next) => mutate("/v1/me/password", "PUT", { current, new: next }, fetcher),
     getLimits: () => request("/v1/limits", undefined, fetcher),
+    listAgents: async () => (await request<{ items: Agent[] }>("/v1/agents", undefined, fetcher)).items,
+    setAgents: (settings) => mutate("/v1/agents", "PUT", settings, fetcher),
+    resetAgents: () => mutate("/v1/agents", "DELETE", undefined, fetcher),
     listNetworkHosts: () => listAll<NetworkHost>("/v1/network/hosts", fetcher),
     allowNetworkHost: (host) => mutate("/v1/network/hosts", "POST", { host }, fetcher),
     removeNetworkHost: (host) => mutate(`/v1/network/hosts/${encodeURIComponent(host)}`, "DELETE", undefined, fetcher),
@@ -171,7 +175,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
     resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),
     deleteSandbox: (id) => mutate(sbx(id), "DELETE", undefined, fetcher),
-    createSession: (sandboxId, name) => mutate(`${sbx(sandboxId)}/sessions`, "POST", name ? { name } : {}, fetcher),
+    createSession: (sandboxId, name, agent) =>
+      mutate(`${sbx(sandboxId)}/sessions`, "POST", { ...(name && { name }), ...(agent && { agent }) }, fetcher),
     killSession: (sandboxId, name) =>
       mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
     getGitLab: () => request("/v1/integrations/gitlab", undefined, fetcher),

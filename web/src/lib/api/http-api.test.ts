@@ -75,9 +75,25 @@ describe("createHttpApi", () => {
     const api = createHttpApi(fetcher)
     await api.createSession("sbx-api", "fix-auth")
     await api.createSession("sbx-api")
+    await api.createSession("sbx-api", undefined, "opencode")
     expect(fetcher.mock.calls[0][0]).toBe("/api/v1/sandboxes/sbx-api/sessions")
     expect(fetcher.mock.calls[0][1].body).toBe('{"name":"fix-auth"}')
     expect(fetcher.mock.calls[1][1].body).toBe("{}")
+    expect(fetcher.mock.calls[2][1].body).toBe('{"agent":"opencode"}')
+  })
+
+  it("lê e salva os agentes homologados", async () => {
+    const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, { items: [{ id: "claude" }] }))
+    const api = createHttpApi(fetcher)
+    await expect(api.listAgents()).resolves.toEqual([{ id: "claude" }])
+    fetcher.mockImplementation(async () => jsonResponse(204))
+    await api.setAgents({ enabled: ["claude"], default: "claude" })
+    await api.resetAgents()
+    expect(fetcher.mock.calls.map((c) => [c[0], c[1]?.method ?? "GET"])).toEqual([
+      ["/api/v1/agents", "GET"],
+      ["/api/v1/agents", "PUT"],
+      ["/api/v1/agents", "DELETE"],
+    ])
   })
 
   it("encerra sessão com DELETE", async () => {
