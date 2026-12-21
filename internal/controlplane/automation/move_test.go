@@ -10,6 +10,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/protocol"
 )
 
 // bigger cria um blueprint com Docker e mais memória, visível para todos.
@@ -144,5 +145,49 @@ func TestTrocaForaDeTarefaContinuaAConversaMaisRecente(t *testing.T) {
 	}
 	if spec := a.Prov.Specs[len(a.Prov.Specs)-1]; spec.Env[cp.MovedContinueEnv] != "true" {
 		t.Fatalf("o agentd precisa saber que continua: %v", spec.Env)
+	}
+}
+
+func TestTrocaQueFalhaForaDeTarefaAvisaNaSessaoQueVoltou(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	// A sandbox que volta reabre a sessão guardada, com a conversa do agente.
+	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov,
+		cptest.LiveAll{Store: a.Store, Sessions: []protocol.SessionInfo{{Name: "s1"}}}, nil)
+	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	ctx := context.Background()
+	sb := cptest.RunningSandbox(t, a.Env)
+	a.Prov.Fail["copy"] = errors.New("disco cheio")
+
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	if len(a.Sessions.Inputs) != 1 || !strings.Contains(a.Sessions.Inputs[0], "s1") || !strings.Contains(a.Sessions.Inputs[0], "disco cheio") {
+		t.Fatalf("aviso: %v", a.Sessions.Inputs)
+	}
+	for _, created := range a.Sessions.Created {
+		if strings.HasPrefix(created, sb.ID+"|") {
+			t.Fatalf("nenhuma sessão nova sobre a mesma conversa: %s", created)
+		}
+	}
+}
+
+func TestTrocaQueFalhaSemSessaoAbreUmaQueContinua(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	ctx := context.Background()
+	sb := cptest.RunningSandbox(t, a.Env)
+	a.Prov.Fail["create"] = errors.New("sem memória")
+
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	last := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if !strings.HasPrefix(last, sb.ID+"|continua|claude --continue $'") || !strings.Contains(last, "sem memória") {
+		t.Fatalf("sessão: %s", last)
 	}
 }

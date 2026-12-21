@@ -102,16 +102,33 @@ func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target 
 	if moveErr == nil {
 		return // o agentd da sandbox nova já continuou a conversa
 	}
-	cmd, err := a.svc.AgentCommand(ctx, target)
-	if err == nil && claudecode.Is(cmd) {
+	if err := a.tellMoveFailed(ctx, target, prompt); err != nil {
+		a.log.Error("não foi possível avisar o agente da troca que falhou", "sandbox", target.ID, "erro", err)
+	}
+}
+
+// tellMoveFailed avisa o agente na sandbox anterior, que voltou. O agentd dela
+// reabre as sessões guardadas: com uma só, o aviso vai nela, sem abrir outra
+// sessão sobre a mesma conversa. Com várias, não há como saber qual pediu a
+// troca, e uma sessão nova continua a conversa mais recente.
+func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt string) error {
+	live, _, err := a.svc.Live(ctx, sb.ID)
+	if err != nil {
+		return err
+	}
+	if len(live.Sessions) == 1 {
+		a.settle(ctx)
+		return a.sessions.SendInput(ctx, sb.ID, live.Sessions[0].Name, strings.Join(strings.Fields(prompt), " "))
+	}
+	cmd, err := a.svc.AgentCommand(ctx, sb)
+	if err != nil {
+		return err
+	}
+	if claudecode.Is(cmd) {
 		cmd = claudecode.WithPrompt(claudecode.WithOption(cmd, claudecode.Continue), prompt)
 	}
-	if err == nil {
-		_, err = a.sessions.CreateSession(ctx, target.ID, movedSession, cmd)
-	}
-	if err != nil {
-		a.log.Error("não foi possível continuar na sandbox nova", "sandbox", target.ID, "erro", err)
-	}
+	_, err = a.sessions.CreateSession(ctx, sb.ID, movedSession, cmd)
+	return err
 }
 
 // continueTask retoma a conversa da tarefa e avisa na issue.

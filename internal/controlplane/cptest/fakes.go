@@ -10,6 +10,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/protocol"
 )
 
 // Provider registra as chamadas e pode falhar sob demanda.
@@ -101,14 +102,18 @@ type Live struct {
 func (f Live) List(context.Context) ([]cp.LiveSandbox, error) { return f.Connected, f.Err }
 
 // LiveAll considera conectada qualquer sandbox que o store diga estar rodando.
-type LiveAll struct{ Store cp.SandboxStore }
+type LiveAll struct {
+	Store cp.SandboxStore
+	// Sessions são as sessões que toda sandbox ligada informa.
+	Sessions []protocol.SessionInfo
+}
 
 func (l LiveAll) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 	sbs, _ := l.Store.ListSandboxes(ctx, "")
 	out := []cp.LiveSandbox{}
 	for _, s := range sbs {
 		if s.State == cp.StateRunning {
-			out = append(out, cp.LiveSandbox{ID: s.ID})
+			out = append(out, cp.LiveSandbox{ID: s.ID, Sessions: l.Sessions})
 		}
 	}
 	return out, nil
