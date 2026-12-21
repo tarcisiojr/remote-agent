@@ -41,8 +41,8 @@ const askNext = "Termine a sua vez agora, sem seguir por conta própria no que d
 	"A resposta chega como a próxima mensagem desta sessão."
 
 // addHumanTools contam à pessoa o andamento e pedem a ela o que o agente não decide sozinho.
-func (s *Server) addHumanTools(srv *mcp.Server, sandboxID string) {
-	s.addSecretTool(srv, sandboxID)
+func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
+	s.addSecretTool(srv, sandboxID, session)
 	additive, closed := false, false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "report_progress",
@@ -67,6 +67,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, askOutput{}, s.agentError(sandboxID, err)
 		}
+		s.svc.NoteSessionLater(sandboxID, session, q.Text, "")
 		out := askOutput{Status: "enviada", Next: askNext}
 		if s.automation == nil {
 			return nil, out, nil
@@ -84,7 +85,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID string) {
 }
 
 // addSecretTool deixa o agente pedir uma credencial sem que o valor passe pela conversa.
-func (s *Server) addSecretTool(srv *mcp.Server, sandboxID string) {
+func (s *Server) addSecretTool(srv *mcp.Server, sandboxID, session string) {
 	additive := false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "request_secret",
@@ -101,6 +102,7 @@ func (s *Server) addSecretTool(srv *mcp.Server, sandboxID string) {
 		if req.Delivered {
 			return nil, askOutput{Status: "entregue", Next: "A pessoa já tinha a variável. Carregue no shell antes de usar: " + load}, nil
 		}
+		s.svc.NoteSessionLater(sandboxID, session, cp.SecretNote(req.Name, req.Reason), req.Name)
 		out := askOutput{Status: "pedida", Next: "Termine a sua vez agora. Quando a pessoa salvar a variável, uma mensagem nesta sessão avisa, com o comando para carregá-la."}
 		if s.automation == nil {
 			return nil, out, nil

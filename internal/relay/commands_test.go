@@ -53,7 +53,7 @@ func (fa *fakeAgent) loop(ctx context.Context) {
 			return
 		}
 		switch msg.Type {
-		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput, protocol.TypeSetEnv:
+		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput, protocol.TypeSetEnv, protocol.TypeSessionNote:
 			if reply := fa.reply(msg); reply.RequestID != "" {
 				_ = wsjson.Write(ctx, fa.control, reply)
 			}
@@ -373,6 +373,28 @@ func TestVariavelChegaASandboxLigada(t *testing.T) {
 		"grande demais": {url, `{"value":"` + strings.Repeat("x", protocol.MaxEnvValue+1) + `"}`},
 	} {
 		if resp, data := doJSON(t, http.MethodPut, c.url, strings.NewReader(c.body)); errorCode(t, data) != codeInvalidRequest {
+			t.Errorf("%s: %d %s", name, resp.StatusCode, data)
+		}
+	}
+}
+
+func TestAnotacaoChegaASessao(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	fa := startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
+	got := make(chan protocol.ControlMessage, 1)
+	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		got <- m
+		return protocol.NewReply(m.RequestID, "", "")
+	}
+	url := ts.URL + "/v1/sandboxes/sbx-1/sessions/s1/notes"
+	if resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(`{"text":"Pede a variável X","want":"X"}`)); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("anotar: %d %s", resp.StatusCode, data)
+	}
+	if m := <-got; m.Type != protocol.TypeSessionNote || m.Session != "s1" || m.EnvName != "X" || m.Text != "Pede a variável X" {
+		t.Fatalf("anotação: %+v", m)
+	}
+	for name, body := range map[string]string{"corpo torto": `{`, "vazia": `{"text":""}`} {
+		if resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(body)); errorCode(t, data) != codeInvalidRequest {
 			t.Errorf("%s: %d %s", name, resp.StatusCode, data)
 		}
 	}

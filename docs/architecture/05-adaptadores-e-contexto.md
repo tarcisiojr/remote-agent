@@ -84,6 +84,14 @@ O `agentd` abre cada sessão com hooks próprios (`--settings`), que avisam a pl
 
 Cada hook chama `agentd hook <arquivo>`, que atualiza o estado da sessão sem nunca atrapalhar o agente. Digitar na sessão conta como resposta. Os textos vêm da sandbox: são limpos, limitados e só exibidos.
 
+Para qualquer agente, com ou sem hooks, as perguntas (`ask_human`) e os pedidos de variável (`request_secret`) também viram alerta pelas próprias chamadas ao Platform MCP:
+
+1. O `agentd` abre cada sessão com a variável `AGENTD_SESSION` (o nome dela), e a configuração MCP de cada agente a envia no cabeçalho `X-Remote-Agents-Session`.
+2. O control plane, depois de registrar o pedido, manda ao `agentd` uma anotação (`session_note`) para aquela sessão, em segundo plano: a ferramenta do agente não espera por ela.
+3. O `agentd` mostra a anotação como alerta `question` quando os hooks não trazem outro. Ela some quando a pessoa digita na sessão; a de variável, quando a variável chega e a sessão é avisada.
+
+O cabeçalho vem da sandbox, mas só alcança sessões dela: a sandbox é a que o Relay autenticou pelo token.
+
 Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cujo blueprint já usa `--settings`.
 
 🔬 Antes de implementar, conferir na documentação atual do Claude Code as flags exatas, o formato do stream JSON e os pontos de hook disponíveis.
@@ -96,9 +104,9 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 | Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
 | Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
-| Alertas | Ainda não. O OpenCode não tem hooks como os do Claude Code, e a API de plugins dele está mudando; o plano é a plataforma saber das perguntas e dos pedidos de variável pelas próprias chamadas ao Platform MCP, o que vale para qualquer agente |
+| Alertas | Pergunta e pedido de variável, pelas chamadas ao Platform MCP (ver "Alertas da sessão"). Sem hooks, não há alerta de permissão, de plano nem de fim de turno |
 
-O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Sem alertas, uma variável salva chega à sandbox, mas a sessão que a pediu não é avisada: é preciso dizer ao agente que ela chegou.
+O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Uma variável salva chega à sandbox, e a sessão que a pediu é avisada, como no Claude Code.
 
 ## Injeção de contexto
 

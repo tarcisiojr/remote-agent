@@ -41,7 +41,7 @@ func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, 
 			"type":    "remote",
 			"url":     u.JoinPath(protocol.AgentMCPPath).String(),
 			"oauth":   false,
-			"headers": map[string]string{"Authorization": "Bearer {env:AGENTD_TOKEN}"},
+			"headers": map[string]string{"Authorization": "Bearer {env:AGENTD_TOKEN}", protocol.SessionHeader: "{env:" + protocol.SessionEnv + "}"},
 		}}},
 	}
 	if instructions != "" {

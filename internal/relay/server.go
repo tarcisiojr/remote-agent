@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sandboxes/{id}/ports/{port}", s.api(s.handlePort))
 	mux.HandleFunc("PUT /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)

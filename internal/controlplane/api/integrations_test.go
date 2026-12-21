@@ -581,3 +581,6 @@ type envSink struct{}
 
 func (envSink) SetEnv(context.Context, string, string, string) error { return nil }
 func (envSink) UnsetEnv(context.Context, string, string) error       { return nil }
+func (envSink) NoteSession(context.Context, string, string, string, string) error {
+	return nil
+}

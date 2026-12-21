@@ -151,7 +151,10 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 			return "", fmt.Errorf("%w: %s", ErrSessionExists, name)
 		}
 	}
-	args := []string{"new-session", "-d", "-P", "-F", paneFormat, "-s", name, "-x", "200", "-y", "50"}
+	// A sessão se identifica nas chamadas ao Platform MCP (SessionEnv vai no
+	// cabeçalho), para os pedidos do agente virarem alerta dela.
+	args := []string{"new-session", "-d", "-P", "-F", paneFormat, "-s", name, "-x", "200", "-y", "50",
+		"-e", protocol.SessionEnv + "=" + name}
 	if t.Dir != "" {
 		args = append(args, "-c", t.Dir)
 	}

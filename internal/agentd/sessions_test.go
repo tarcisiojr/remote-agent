@@ -61,7 +61,7 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	}
 
 	// Sessão com comando próprio e texto digitado depois.
-	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio; cat"); err != nil {
+	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio $AGENTD_SESSION; cat"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tmux.SendInput(ctx, "tarefa", "continua aqui"); err != nil {
@@ -71,7 +71,8 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 		list, _ := tmux.List(ctx)
 		for _, s := range list {
 			joined := strings.Join(s.Preview, "\n")
-			if s.Name == "tarefa" && strings.Contains(joined, "continua aqui") {
+			// A sessão se identifica ao Platform MCP pela variável.
+			if s.Name == "tarefa" && strings.Contains(joined, "comando-proprio tarefa") && strings.Contains(joined, "continua aqui") {
 				return true
 			}
 		}

@@ -14,6 +14,9 @@ import (
 // errNoEnvFile recusa variáveis quando o agentd não tem onde gravá-las.
 var errNoEnvFile = errors.New("sandbox sem arquivo de variáveis")
 
+// errNoNotes recusa anotações quando o agentd não as mostra.
+var errNoNotes = errors.New("sandbox sem anotações de sessão")
+
 // answerEnv grava a variável, responde ao Relay e avisa as sessões que pediram
 // por ela. O valor não vai para o log.
 func (a *Agent) answerEnv(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
@@ -48,4 +51,19 @@ func (a *Agent) notifyEnv(ctx context.Context, name string) {
 		}
 		cancel()
 	}
+}
+
+// answerNote anota o pedido do agente na sessão e responde ao Relay. O alerta
+// sai no próximo relatório, que vai logo.
+func (a *Agent) answerNote(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if a.cfg.OnNote == nil {
+		reply.Error, reply.ErrorCode = errNoNotes.Error(), protocol.ErrCodeInternal
+	} else {
+		a.cfg.OnNote(msg.Session, msg.Text, msg.EnvName)
+	}
+	if werr := wsjson.Write(ctx, conn, reply); werr != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", werr)
+	}
+	a.requestReport()
 }

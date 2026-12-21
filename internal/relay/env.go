@@ -37,3 +37,26 @@ func (s *Server) handleSetEnv(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
+
+// handleSessionNote anota numa sessão o que o agente pediu à pessoa.
+func (s *Server) handleSessionNote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+		Want string `json:"want"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*protocol.MaxNoteText)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "informe a anotação")
+		return
+	}
+	session := r.PathValue("name")
+	msg := func(requestID string) protocol.ControlMessage {
+		return protocol.NewSessionNote(requestID, session, req.Text, req.Want)
+	}
+	if err := msg("x").Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "anotação inválida")
+		return
+	}
+	if _, ok := s.sessionCommand(w, r, msg); ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

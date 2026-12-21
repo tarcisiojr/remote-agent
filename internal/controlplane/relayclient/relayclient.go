@@ -144,6 +144,12 @@ func (c *Client) UnsetEnv(ctx context.Context, sandboxID, name string) error {
 	return c.call(ctx, http.MethodDelete, envPath(sandboxID, name), nil, nil)
 }
 
+// NoteSession anota na sessão uma pergunta do agente ou a variável que ela espera.
+func (c *Client) NoteSession(ctx context.Context, sandboxID, session, text, want string) error {
+	path := "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/sessions/" + url.PathEscape(session) + "/notes"
+	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text, "want": want}, nil)
+}
+
 func envPath(sandboxID, name string) string {
 	return "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/env/" + url.PathEscape(name)
 }

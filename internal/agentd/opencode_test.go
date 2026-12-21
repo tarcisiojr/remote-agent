@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"remote-agents/internal/protocol"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,7 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 	server := cfg.MCP.Servers[platformServer]
 	if cfg.Update != "disable" || cfg.Share != "disabled" || cfg.Instructions[0] != "/etc/claude-code/CLAUDE.md" ||
 		server.Type != "remote" || server.URL != "https://relay:8080/v1/agent/mcp" ||
-		server.Headers["Authorization"] != "Bearer {env:AGENTD_TOKEN}" {
+		server.Headers["Authorization"] != "Bearer {env:AGENTD_TOKEN}" || server.Headers[protocol.SessionHeader] != "{env:AGENTD_SESSION}" {
 		t.Fatalf("configuração: %s", data)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {

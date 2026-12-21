@@ -175,7 +175,7 @@ func TestVariaveisDaSandbox(t *testing.T) {
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		got = append(got, r.Method+" "+r.URL.Path+" "+body["value"])
+		got = append(got, r.Method+" "+r.URL.Path+" "+body["value"]+body["text"]+body["want"])
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer relay.Close()
@@ -187,7 +187,10 @@ func TestVariaveisDaSandbox(t *testing.T) {
 	if err := c.UnsetEnv(ctx, "sbx-1", "A"); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != "PUT /v1/sandboxes/sbx-1/env/A 1" || got[1] != "DELETE /v1/sandboxes/sbx-1/env/A " {
+	if err := c.NoteSession(ctx, "sbx-1", "s1", "q", "A"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0] != "PUT /v1/sandboxes/sbx-1/env/A 1" || got[1] != "DELETE /v1/sandboxes/sbx-1/env/A " || got[2] != "POST /v1/sandboxes/sbx-1/sessions/s1/notes qA" {
 		t.Fatalf("chamadas: %q", got)
 	}
 }

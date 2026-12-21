@@ -7,12 +7,16 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"remote-agents/internal/protocol"
 )
 
 // EnvCommands entrega variáveis às sandboxes que já estão ligadas (o Relay).
 type EnvCommands interface {
 	SetEnv(ctx context.Context, sandboxID, name, value string) error
 	UnsetEnv(ctx context.Context, sandboxID, name string) error
+	// NoteSession anota na sessão o que o agente pediu à pessoa.
+	NoteSession(ctx context.Context, sandboxID, session, text, want string) error
 }
 
 // AuditSecretRequest registra o pedido de uma variável pelo agente.
@@ -130,3 +134,25 @@ func (s *Service) deliverSaved(ctx context.Context, owner User, sandboxID, name 
 	}
 	return true, nil
 }
+
+// noteLimit é o prazo da anotação: ela só acende o alerta, e a ferramenta do
+// agente não espera por ela.
+const noteLimit = 10 * time.Second
+
+// NoteSessionLater anota, em segundo plano, o pedido do agente na sessão que o
+// fez, para virar alerta dela em qualquer agente. Sem sessão (um agente que não
+// se identifica) não faz nada: o pedido já está na atividade da sandbox.
+func (s *Service) NoteSessionLater(sandboxID, session, text, want string) {
+	if s.env == nil || !protocol.ValidID(session) {
+		return
+	}
+	s.Go(noteLimit, func(ctx context.Context) {
+		if err := s.env.NoteSession(ctx, sandboxID, session, text, want); err != nil {
+			s.log.Warn("pedido do agente sem alerta na sessão", "sandbox", sandboxID, "sessao", session, "erro", err)
+		}
+	})
+}
+
+// SecretNote é o texto do alerta de uma variável pedida; a interface reconhece
+// o formato para levar a pessoa ao formulário com o nome preenchido.
+func SecretNote(name, reason string) string { return "Pede a variável " + name + ": " + reason }

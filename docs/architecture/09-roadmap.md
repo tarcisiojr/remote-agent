@@ -118,7 +118,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 ### Fase 3 — Multi-client e Windows
 
-- 🟡 Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções; agente escolhido na sessão entre os homologados pelo administrador, com os destinos de cada um na allowlist. Faltam os alertas, que devem vir das chamadas ao Platform MCP para valerem em qualquer client, a escolha do agente nas tarefas e o pacote de agentes fora da imagem base.
+- 🟡 Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções; agente escolhido na sessão entre os homologados pelo administrador, com os destinos de cada um na allowlist. Pergunta e pedido de variável viram alerta pelas chamadas ao Platform MCP, em qualquer agente. Faltam o cadastro de agentes pela interface (inclusive launchers, "baseado em" um agente conhecido), a escolha do agente nas tarefas e o pacote de agentes fora da imagem base.
 - Contexto em camadas completo (empresa, time, repositório, tarefa).
 - `KubeVirtProvider` e blueprints Windows.
 - IDE no navegador.

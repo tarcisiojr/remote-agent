@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -56,5 +58,40 @@ func TestAgenteContaOAndamentoEPergunta(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `"action":"agent.progress"`) || !strings.Contains(body, `"detail":"Testes passando"`) ||
 		!strings.Contains(body, `"detail":"Qual banco usar? O projeto não diz."`) {
 		t.Fatalf("atividade: %d %s", status, body)
+	}
+}
+
+// noteSink grava as anotações que chegariam às sessões.
+type noteSink struct {
+	envSink
+	mu    sync.Mutex
+	notes []string
+}
+
+func (n *noteSink) NoteSession(_ context.Context, sandboxID, session, text, want string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.notes = append(n.notes, sandboxID+" "+session+" "+want+" "+text)
+	return nil
+}
+
+func TestPedidoDoAgenteViraAlertaDaSessao(t *testing.T) {
+	h := newHarness(t)
+	sb := newSandbox(t, h, h.login(t, ana))
+	sink := &noteSink{}
+	h.svc.UseEnv(sink)
+
+	tools := connectSession(t, h.ts.URL, sb.ID, "s1")
+	callTool(t, tools, "ask_human", map[string]any{"question": "Qual banco usar?"})
+	callTool(t, tools, "request_secret", map[string]any{"name": "STRIPE_KEY", "reason": "Testes"})
+	anonymous := connectSession(t, h.ts.URL, sb.ID, "")
+	callTool(t, anonymous, "ask_human", map[string]any{"question": "Sem sessão"})
+	forged := connectSession(t, h.ts.URL, sb.ID, "../s1")
+	callTool(t, forged, "ask_human", map[string]any{"question": "Sessão inválida"})
+	h.svc.Wait()
+
+	want := []string{sb.ID + " s1  Qual banco usar?", sb.ID + " s1 STRIPE_KEY Pede a variável STRIPE_KEY: Testes"}
+	if !slices.Equal(sink.notes, want) {
+		t.Fatalf("anotações: %q", sink.notes)
 	}
 }

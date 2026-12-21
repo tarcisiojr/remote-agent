@@ -23,7 +23,7 @@ func TestInstalarFerramentasDaPlataforma(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), `"https://relay:8080/v1/agent/mcp"`) || !strings.Contains(string(data), "${AGENTD_TOKEN}") || strings.Contains(string(data), "segredo") {
+	if !strings.Contains(string(data), `"https://relay:8080/v1/agent/mcp"`) || !strings.Contains(string(data), "${AGENTD_TOKEN}") || !strings.Contains(string(data), "${AGENTD_SESSION:-}") || strings.Contains(string(data), "segredo") {
 		t.Fatalf("configuração: %s", data)
 	}
 	bundle, _ := os.ReadFile(os.Getenv("NODE_EXTRA_CA_CERTS"))

@@ -44,6 +44,10 @@ const (
 	// TypeSetEnv grava (ou, com Unset, apaga) uma variável da pessoa na sandbox
 	// que já está ligada: as demais chegam na criação.
 	TypeSetEnv = "set_env"
+	// TypeSessionNote anota numa sessão o que o agente pediu à pessoa pelo
+	// Platform MCP: uma pergunta (Text) ou uma variável (EnvName). Vale para
+	// qualquer agente, com ou sem hooks próprios.
+	TypeSessionNote = "session_note"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -257,6 +261,14 @@ func NewSetEnv(requestID, name, value string) ControlMessage {
 	return ControlMessage{Type: TypeSetEnv, RequestID: requestID, EnvName: name, Text: value}
 }
 
+// NewSessionNote anota na sessão uma pergunta ou a variável que ela espera.
+func NewSessionNote(requestID, session, text, want string) ControlMessage {
+	return ControlMessage{Type: TypeSessionNote, RequestID: requestID, Session: session, Text: text, EnvName: want}
+}
+
+// MaxNoteText limita o texto de uma anotação, que vira o texto do alerta.
+const MaxNoteText = 1024
+
 // NewUnsetEnv pede ao agentd que apague a variável.
 func NewUnsetEnv(requestID, name string) ControlMessage {
 	return ControlMessage{Type: TypeSetEnv, RequestID: requestID, EnvName: name, Unset: true}
@@ -319,6 +331,14 @@ func (m ControlMessage) Validate() error {
 	case TypeSetEnv:
 		if !envName.MatchString(m.EnvName) || len(m.Text) > MaxEnvValue || (m.Unset && m.Text != "") {
 			return fmt.Errorf("%w: variável", ErrInvalidMessage)
+		}
+		return requireID("requestId", m.RequestID)
+	case TypeSessionNote:
+		if (m.Text == "" && m.EnvName == "") || len(m.Text) > MaxNoteText || (m.EnvName != "" && !envName.MatchString(m.EnvName)) {
+			return fmt.Errorf("%w: anotação", ErrInvalidMessage)
+		}
+		if err := requireID("session", m.Session); err != nil {
+			return err
 		}
 		return requireID("requestId", m.RequestID)
 	case TypeSessions:

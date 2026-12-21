@@ -52,6 +52,8 @@ type Config struct {
 	Env *EnvFile
 	// WaitingFor diz quais sessões pediram uma variável; nil não avisa ninguém.
 	WaitingFor func(name string) []string
+	// OnNote recebe o que o agente pediu à pessoa numa sessão; nil recusa.
+	OnNote func(session, text, want string)
 }
 
 // Validate confere se a configuração está completa.
@@ -175,6 +177,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.answerSessionCommand(ctx, conn, msg)
 	case protocol.TypeSetEnv:
 		go a.answerEnv(ctx, conn, msg)
+	case protocol.TypeSessionNote:
+		go a.answerNote(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
 	}

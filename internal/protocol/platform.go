@@ -12,6 +12,11 @@ const (
 	PlatformGitPath = "/internal/git/"
 	// SandboxHeader informa ao control plane qual sandbox o Relay autenticou.
 	SandboxHeader = "X-Remote-Agents-Sandbox"
+	// SessionHeader diz de qual sessão vem a chamada do agente. Vem da própria
+	// sandbox (a variável SessionEnv), então só vale dentro dela.
+	SessionHeader = "X-Remote-Agents-Session"
+	// SessionEnv é a variável com o nome da sessão, que o agentd põe em cada uma.
+	SessionEnv = "AGENTD_SESSION"
 	// EgressPolicyPath é a rota interna do control plane que o proxy de saída
 	// consulta: envia os destinos da instalação e os bloqueios, recebe a
 	// allowlist que vale.

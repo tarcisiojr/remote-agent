@@ -34,6 +34,10 @@ func (r *envRelay) UnsetEnv(_ context.Context, sandboxID, name string) error {
 	return r.record(sandboxID, "unset "+name)
 }
 
+func (r *envRelay) NoteSession(_ context.Context, sandboxID, session, text, want string) error {
+	return r.record(sandboxID, "note "+session+" "+want+" "+text)
+}
+
 func (r *envRelay) record(sandboxID, what string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -157,5 +161,20 @@ func TestAgentePedeVariavelSemVerOValor(t *testing.T) {
 
 	if _, err := e.Svc.AgentRequestSecret(ctx, "sbx-nada", "A", "x"); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("sandbox inexistente: %v", err)
+	}
+}
+
+func TestAnotacaoDaSessaoEhDeMelhorEsforco(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	e.Svc.NoteSessionLater("sbx-1", "s1", "sem Relay", "") // sem entrega ligada, nada acontece
+	relay := &envRelay{fail: "sbx-2"}
+	e.Svc.UseEnv(relay)
+	e.Svc.NoteSessionLater("sbx-1", "s1", cp.SecretNote("A", "testes"), "A")
+	e.Svc.NoteSessionLater("sbx-1", "", "sem sessão", "")
+	e.Svc.NoteSessionLater("sbx-1", "../s1", "sessão inválida", "")
+	e.Svc.NoteSessionLater("sbx-2", "s1", "desconectada só vira log", "")
+	e.Svc.Wait()
+	if len(relay.got) != 1 || relay.got[0] != "sbx-1 note s1 A Pede a variável A: testes" {
+		t.Fatalf("anotações: %q", relay.got)
 	}
 }

@@ -31,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -83,10 +84,11 @@ func run(log *slog.Logger) error {
 		log.Warn("configuração do OpenCode incompleta", "erro", err)
 	}
 	manager, resume, hooks := claudeSessions(sessions, filepath.Dir(attachments), log)
-	var onInput func(string, []byte)
-	var waitingFor func(string) []string
+	// Os pedidos feitos pelo Platform MCP viram alerta em qualquer agente.
+	notes := &agentd.SessionNotes{SessionManager: manager}
+	onInput, waitingFor := notes.Input, notes.WaitingFor
 	if hooks != nil {
-		onInput, waitingFor = hooks.Input, hooks.WaitingFor
+		onInput, waitingFor = bothInputs(hooks.Input, notes.Input), bothWaiting(hooks.WaitingFor, notes.WaitingFor)
 	}
 	env := &agentd.EnvFile{Path: filepath.Join(filepath.Dir(attachments), "env")}
 	if err := env.Reset(); err != nil {
@@ -102,7 +104,8 @@ func run(log *slog.Logger) error {
 		OnInput:        onInput,
 		Env:            env,
 		WaitingFor:     waitingFor,
-	}, manager, agentd.PTYSpawner{
+		OnNote:         notes.Note,
+	}, notes, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
 	}, log)
@@ -244,4 +247,18 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// bothInputs entrega o que foi digitado aos hooks e às anotações.
+func bothInputs(a, b func(string, []byte)) func(string, []byte) {
+	return func(session string, data []byte) { a(session, data); b(session, data) }
+}
+
+// bothWaiting junta as sessões que esperam a variável, sem repetir.
+func bothWaiting(a, b func(string) []string) func(string) []string {
+	return func(name string) []string {
+		out := append(a(name), b(name)...)
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
 }

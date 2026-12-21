@@ -16,20 +16,29 @@ import (
 const relayToken = "token-do-relay"
 
 // asRelay envia o que o Relay acrescentaria às chamadas de um agente.
-type asRelay struct{ sandbox string }
+type asRelay struct{ sandbox, session string }
 
 func (a asRelay) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+relayToken)
 	r.Header.Set(protocol.SandboxHeader, a.sandbox)
+	if a.session != "" {
+		r.Header.Set(protocol.SessionHeader, a.session)
+	}
 	return http.DefaultTransport.RoundTrip(r)
 }
 
 func connectTools(t *testing.T, url, sandbox string) *mcp.ClientSession {
 	t.Helper()
+	return connectSession(t, url, sandbox, "")
+}
+
+// connectSession conecta como o agente de uma sessão, que se identifica.
+func connectSession(t *testing.T, url, sandbox, caller string) *mcp.ClientSession {
+	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "teste", Version: "1"}, nil)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
-		Endpoint: url + protocol.PlatformMCPPath, HTTPClient: &http.Client{Transport: asRelay{sandbox}}, DisableStandaloneSSE: true,
+		Endpoint: url + protocol.PlatformMCPPath, HTTPClient: &http.Client{Transport: asRelay{sandbox, caller}}, DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
