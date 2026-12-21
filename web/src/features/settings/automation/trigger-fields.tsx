@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, type Trigger } from "@/lib/api"
 import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
@@ -204,8 +205,9 @@ export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
   const agents = useTaskAgents()
   const [open, setOpen] = useState(false)
   const [agent, setAgent] = useState("")
+  const [warm, setWarm] = useState(0)
   const save = useMutation({
-    mutationFn: () => api.updateTrigger(trigger.id, { agent }),
+    mutationFn: () => api.updateTrigger(trigger.id, { agent, warm }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
       setOpen(false)
@@ -214,12 +216,16 @@ export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
   })
   const name = taskAgentName(trigger.agent, agents)
   const mode = PERMISSION_MODES.find((m) => m.value === trigger.permissionMode)?.short ?? trigger.permissionMode
-  const summary = usesPermissionMode(trigger.agent ?? "", agents) ? `${name} · ${mode}` : name
+  const agentSummary = usesPermissionMode(trigger.agent ?? "", agents) ? `${name} · ${mode}` : name
+  const summary = trigger.warm > 0 ? `${agentSummary} · ${trigger.warm} de reserva` : agentSummary
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (next) setAgent(trigger.agent ?? "")
+        if (next) {
+          setAgent(trigger.agent ?? "")
+          setWarm(trigger.warm ?? 0)
+        }
         setOpen(next)
       }}
     >
@@ -235,7 +241,7 @@ export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
           </Button>
         }
       />
-      <PopoverContent aria-label="Agente do gatilho" align="start" className="w-80">
+      <PopoverContent aria-label="Agente e reservas do gatilho" align="start" className="w-80">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -244,11 +250,39 @@ export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
           }}
         >
           <TaskAgentField id={`agent-${trigger.id}`} agents={agents} value={agent} onChange={setAgent} />
+          <WarmField id={`warm-${trigger.id}`} value={warm} onChange={setWarm} />
           <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
             Salvar
           </Button>
         </form>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Quantas sandboxes o gatilho deixa clonadas e preparadas, à espera de tarefa. */
+function WarmField({ id, value, onChange }: { id: string; value: number; onChange: (n: number) => void }) {
+  return (
+    <Field>
+      <FieldLabel id={id}>Sandboxes de reserva</FieldLabel>
+      <ToggleGroup
+        aria-labelledby={id}
+        variant="outline"
+        size="sm"
+        className="self-start"
+        value={[String(value)]}
+        onValueChange={(next: string[]) => next[0] && onChange(Number(next[0]))}
+      >
+        {["0", "1", "2"].map((n) => (
+          <ToggleGroupItem key={n} value={n} className="px-3 pointer-coarse:h-11">
+            {n === "0" ? "Nenhuma" : n}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <FieldDescription>
+        Ficam clonadas, preparadas e desligadas: a tarefa começa sem esperar o clone. Cada uma conta no seu limite de
+        sandboxes.
+      </FieldDescription>
+    </Field>
   )
 }

@@ -126,6 +126,9 @@ func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 			if err := a.SweepDone(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("limpeza das tarefas concluídas falhou", "erro", err)
 			}
+			if err := a.KeepWarm(ctx); err != nil && ctx.Err() == nil {
+				a.log.Warn("as reservas dos gatilhos não foram repostas", "erro", err)
+			}
 		}
 	}
 }

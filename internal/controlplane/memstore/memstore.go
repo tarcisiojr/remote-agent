@@ -158,6 +158,27 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	return nil
 }
 
+func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint string) (cp.Sandbox, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found *cp.Sandbox
+	for _, sb := range s.sandboxes {
+		ready := sb.State == cp.StateRunning || sb.State == cp.StateSuspended
+		if pool == "" || sb.Pool != pool || sb.Blueprint != blueprint || !ready {
+			continue
+		}
+		if found == nil || sb.CreatedAt.Before(found.CreatedAt) || sb.CreatedAt.Equal(found.CreatedAt) && sb.ID < found.ID {
+			found = &sb
+		}
+	}
+	if found == nil {
+		return cp.Sandbox{}, cp.ErrNotFound
+	}
+	found.Pool, found.UpdatedAt = "", time.Now().UTC()
+	s.sandboxes[found.ID] = *found
+	return *found, nil
+}
+
 func (s *Store) SetSandboxTitle(_ context.Context, id, title string, byUser bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -490,6 +511,18 @@ func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error
 		return cp.ErrNotFound
 	}
 	t.Instructions = text
+	s.triggers[id] = t
+	return nil
+}
+
+func (s *Store) SetTriggerWarm(_ context.Context, id string, warm int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.Warm = warm
 	s.triggers[id] = t
 	return nil
 }

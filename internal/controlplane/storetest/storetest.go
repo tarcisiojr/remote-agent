@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
 	t.Run("memoria", func(t *testing.T) { testMemories(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })
+	t.Run("reservas", func(t *testing.T) { testWarmSandboxes(t, newStore(t)) })
 }
 
 func testLogins(t *testing.T, s cp.Store) {
@@ -237,6 +239,15 @@ func testAutomation(t *testing.T, s cp.Store) {
 	}
 	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Agent != "opencode" {
 		t.Fatalf("SetTriggerAgent: %+v", got)
+	}
+	if err := s.SetTriggerWarm(ctx, "trg-1", 2); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Warm != 2 {
+		t.Fatalf("SetTriggerWarm: %+v", got)
+	}
+	if err := s.SetTriggerWarm(ctx, "trg-404", 1); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("reserva de gatilho inexistente: %v", err)
 	}
 	if err := s.SetTriggerAgent(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("agente de gatilho inexistente: %v", err)
@@ -961,5 +972,46 @@ func testConcurrentSandboxes(t *testing.T, s cp.Store, owner string) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func testWarmSandboxes(t *testing.T, s cp.Store) {
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|w", Email: "w@x.com", Name: "Wal", Role: cp.RoleDev})
+	for _, sb := range []cp.Sandbox{
+		{ID: "sbx-w1", Pool: "trg-1", Blueprint: "linux", State: cp.StateSuspended},
+		{ID: "sbx-w2", Pool: "trg-1", Blueprint: "linux", State: cp.StateRunning},
+		{ID: "sbx-w3", Pool: "trg-1", Blueprint: "linux", State: cp.StateProvisioning},
+		{ID: "sbx-w4", Pool: "trg-1", Blueprint: "go", State: cp.StateRunning},
+		{ID: "sbx-w5", Blueprint: "linux", State: cp.StateRunning},
+	} {
+		sb.OwnerID = ana.ID
+		if err := s.CreateSandbox(ctx, sb, 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond) // a mais antiga sai primeiro
+	}
+	if got, _ := s.GetSandbox(ctx, "sbx-w1"); got.Pool != "trg-1" {
+		t.Fatalf("a reserva foi guardada: %+v", got)
+	}
+	var claimed []string
+	for range 3 {
+		sb, err := s.ClaimWarmSandbox(ctx, "trg-1", "linux")
+		if errors.Is(err, cp.ErrNotFound) {
+			break
+		}
+		if err != nil || sb.Pool != "" {
+			t.Fatalf("ClaimWarmSandbox: %+v %v", sb, err)
+		}
+		claimed = append(claimed, sb.ID)
+	}
+	// Em preparação ainda não serve; a de outro blueprint e a sem reserva, nunca.
+	if strings.Join(claimed, " ") != "sbx-w1 sbx-w2" {
+		t.Fatalf("reservas tiradas: %v", claimed)
+	}
+	if got, _ := s.GetSandbox(ctx, "sbx-w1"); got.Pool != "" {
+		t.Fatalf("a tirada deixa a reserva: %+v", got)
+	}
+	if _, err := s.ClaimWarmSandbox(ctx, "", "linux"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("sem gatilho não há reserva: %v", err)
 	}
 }

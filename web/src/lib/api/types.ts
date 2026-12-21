@@ -274,6 +274,8 @@ export interface Trigger {
   blueprint: string
   /** Agente homologado que executa as tarefas; vazio, o do ambiente. */
   agent: string
+  /** Sandboxes de reserva já clonadas e preparadas para as tarefas (0 a 2). */
+  warm: number
   permissionMode: string
   /** Usuários do servidor que, além do dono, podem acionar. */
   allowedUsers: string[]
@@ -525,7 +527,7 @@ export interface Page<T> {
   nextCursor: string | null
 }
 
-export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent">>
+export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm">>
 
 /** Contrato de dados da plataforma usado pela interface. */
 export interface PlatformApi {

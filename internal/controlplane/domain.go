@@ -152,7 +152,10 @@ type Sandbox struct {
 	TitleByUser bool `json:"-"`
 	// SaveWIP envia o trabalho não commitado a um branch do repositório quando
 	// a sandbox para. Desligado por padrão: o repositório pode ser público.
-	SaveWIP     bool         `json:"saveWip,omitempty"`
+	SaveWIP bool `json:"saveWip,omitempty"`
+	// Pool é o gatilho de que a sandbox é reserva: clonada e preparada à
+	// espera de uma tarefa. Reservas não aparecem na lista da pessoa.
+	Pool        string       `json:"-"`
 	State       SandboxState `json:"state"`
 	ProviderRef string       `json:"-"`
 	LastError   string       `json:"lastError,omitempty"`
@@ -226,7 +229,9 @@ type Trigger struct {
 	// Listen diz o que aciona o agente: ListenMention, ListenTask ou ListenAll.
 	Listen string `json:"listen"`
 	// Mention é a marca dos comentários, só com ListenMention.
-	Mention   string    `json:"mention"`
+	Mention string `json:"mention"`
+	// Warm é quantas sandboxes de reserva o gatilho mantém (0 a MaxWarm).
+	Warm      int       `json:"warm"`
 	CreatedAt time.Time `json:"createdAt"`
 	// LastEvent diz o que aconteceu com o último evento recebido.
 	LastEvent   string     `json:"lastEvent"`

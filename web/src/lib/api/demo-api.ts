@@ -812,6 +812,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         label: req.source ? "" : req.label || "agent",
         blueprint: req.blueprint,
         agent: req.agent ?? "",
+        warm: 0,
         permissionMode: req.permissionMode || "bypassPermissions",
         allowedUsers: req.allowedUsers ?? [],
         instructions: req.instructions ?? "",

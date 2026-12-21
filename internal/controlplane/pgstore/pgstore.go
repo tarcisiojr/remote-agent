@@ -152,13 +152,13 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 	return err
 }
 
-const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at"
+const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool"
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
-		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt)
+		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool)
 	sb.State = cp.SandboxState(state)
 	return sb, mapErr(err)
 }
@@ -179,11 +179,20 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 			}
 		}
 		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool)
 		return mapErr(err)
 	})
+}
+
+func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint string) (cp.Sandbox, error) {
+	// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
+	return scanSandbox(s.pool.QueryRow(ctx, `
+		UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
+			SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND state IN ('running', 'suspended')
+			ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING `+sandboxCols, pool, blueprint))
 }
 
 func (s *Store) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {
@@ -343,12 +352,12 @@ func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm)
 	return t, mapErr(err)
 }
 
@@ -403,6 +412,10 @@ func (s *Store) SetTriggerListen(ctx context.Context, id, listen, mention string
 
 func (s *Store) SetTriggerAgent(ctx context.Context, id, agent string) error {
 	return s.changeOne(ctx, "UPDATE triggers SET agent = $2 WHERE id = $1", id, agent)
+}
+
+func (s *Store) SetTriggerWarm(ctx context.Context, id string, warm int) error {
+	return s.changeOne(ctx, "UPDATE triggers SET warm = $2 WHERE id = $1", id, warm)
 }
 
 func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string) error {

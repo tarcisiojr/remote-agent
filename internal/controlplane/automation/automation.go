@@ -26,6 +26,7 @@ type Store interface {
 	cp.TaskStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
+	ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox, error)
 	SetLinkState(ctx context.Context, ownerID, url, state string) error
 }
 
@@ -215,6 +216,9 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 // openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é
 // apagada, e o erro vem com a sandbox que falhou.
 func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint string) (cp.Sandbox, error) {
+	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint); ok {
+		return sb, nil
+	}
 	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)

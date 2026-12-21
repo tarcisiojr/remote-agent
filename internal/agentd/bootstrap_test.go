@@ -404,3 +404,69 @@ func TestSaveWIPSemRepositorioOuSemRemoto(t *testing.T) {
 		t.Fatalf("sem remoto o push deveria falhar: %v", err)
 	}
 }
+
+func TestSandboxIntocadaVoltaComOCodigoNovo(t *testing.T) {
+	git := isolatedGit(t)
+	ctx := context.Background()
+	bare := originRepo(t, git)
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := git(ctx, dir, nil, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	prepare := func(dir string) error {
+		return Bootstrap{Workdir: dir, SandboxID: "sbx-1", RepoURL: bare, GitName: "Ana", GitEmail: "a@x.com", Git: git}.Prepare(ctx)
+	}
+	advance := func(name string) {
+		other := t.TempDir()
+		run(other, "clone", bare, ".")
+		_ = os.WriteFile(filepath.Join(other, name), nil, 0o644)
+		run(other, "add", ".")
+		run(other, "-c", "user.email=o@x.com", "-c", "user.name=O", "commit", "-m", name)
+		run(other, "push", "origin", "main")
+	}
+	workdir := t.TempDir()
+	if err := prepare(workdir); err != nil {
+		t.Fatal(err)
+	}
+	advance("novo.txt")
+	if err := prepare(workdir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(workdir, "novo.txt")); err != nil {
+		t.Fatalf("a sandbox intocada deveria avançar: %v", err)
+	}
+
+	// Com trabalho local, nada muda: nem commit nem mudança se perdem.
+	_ = os.WriteFile(filepath.Join(workdir, "README.md"), []byte("mudou\n"), 0o644)
+	advance("outro.txt")
+	if err := prepare(workdir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(workdir, "outro.txt")); err == nil {
+		t.Fatal("com mudança local, o workspace fica como está")
+	}
+	run(workdir, "-c", "user.email=a@x.com", "-c", "user.name=A", "commit", "-am", "local")
+	if err := prepare(workdir); err != nil {
+		t.Fatal(err)
+	}
+	if run(workdir, "log", "-1", "--format=%s") != "local" {
+		t.Fatal("o commit local continua no topo")
+	}
+
+	// Branch sem remoto: fica como está.
+	run(workdir, "checkout", "-q", "-b", "so-local")
+	if err := prepare(workdir); err != nil {
+		t.Fatal(err)
+	}
+	// Remoto fora do ar: avisa.
+	run(workdir, "checkout", "-q", "main")
+	run(workdir, "reset", "-q", "--hard", "origin/main")
+	run(workdir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "sumiu.git"))
+	if err := (Bootstrap{Workdir: workdir, SandboxID: "sbx-1", RepoURL: "https://x/y", GitName: "Ana", GitEmail: "a@x.com", Git: git}).catchUp(ctx); err == nil {
+		t.Fatal("remoto fora do ar deveria falhar")
+	}
+}

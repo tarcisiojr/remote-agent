@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,8 @@ type CreateSandboxRequest struct {
 	SaveWIP   bool   `json:"saveWip"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
+	// Pool cria a sandbox como reserva do gatilho (só a automação).
+	Pool string `json:"-"`
 }
 
 // ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
@@ -207,7 +210,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		return Sandbox{}, err
 	}
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
@@ -284,6 +287,8 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 	if err != nil {
 		return nil, err
 	}
+	// As reservas dos gatilhos aparecem quando uma tarefa as pega.
+	sbs = slices.DeleteFunc(sbs, func(sb Sandbox) bool { return sb.Pool != "" })
 	return s.views(ctx, sbs), nil
 }
 

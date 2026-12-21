@@ -113,7 +113,8 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 - ✅ Platform MCP: MR ou PR, issue e cartões, blueprints, memória, troca de sandbox, andamento, perguntas à pessoa, pedido de variáveis e endereços de preview (lista em [05](05-adaptadores-e-contexto.md)).
 - ✅ Timeline estruturada e diff na UI (painel "Mudanças": o que o agente fez, commits e arquivos, com o diff de cada um).
 - ✅ Token git fora da sandbox: o push passa pela plataforma, que injeta a credencial.
-- Warm pools e pipeline de blueprints com scan e assinatura.
+- ✅ Warm pools por gatilho: reservas clonadas, preparadas e desligadas que as tarefas pegam prontas ([02](02-componentes.md)).
+- Pipeline de blueprints com scan e assinatura.
 - ✅ Temas instaláveis.
 
 ### Fase 3 — Multi-client e Windows

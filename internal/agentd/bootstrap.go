@@ -293,7 +293,10 @@ func (b Bootstrap) clone(ctx context.Context) error {
 		return nil
 	}
 	if isRepo(b.Workdir) {
-		return b.refreshCopy(ctx)
+		if err := b.refreshCopy(ctx); err != nil {
+			return err
+		}
+		return b.catchUp(ctx)
 	}
 	// Discos formatados em ext4 nascem com esta pasta. Só sai se estiver vazia.
 	_ = os.Remove(filepath.Join(b.Workdir, "lost+found"))
@@ -371,6 +374,30 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	}
 	if _, err := b.Git(ctx, b.Workdir, nil, "checkout", "-B", branch, "origin/"+branch); err != nil {
 		return fmt.Errorf("trocando o workspace do blueprint para %s: %w", branch, err)
+	}
+	return nil
+}
+
+// catchUp traz o código novo do remoto quando a sandbox volta intocada: sem
+// mudanças nem commits locais, avançar é só fast-forward e nada se perde. É o
+// caso das reservas dos gatilhos, que esperam desligadas até uma tarefa.
+func (b Bootstrap) catchUp(ctx context.Context) error {
+	changed, err := b.Git(ctx, b.Workdir, nil, "status", "--porcelain", "--untracked-files=no")
+	if err != nil || changed != "" {
+		return nil
+	}
+	head, err := b.Git(ctx, b.Workdir, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return nil
+	}
+	if upstream, err := b.Git(ctx, b.Workdir, nil, "rev-parse", "@{upstream}"); err != nil || upstream != head {
+		return nil // sem branch remoto, ou com trabalho local ainda não enviado
+	}
+	if _, err := b.Git(ctx, b.Workdir, nil, "fetch", "--prune", "origin"); err != nil {
+		return fmt.Errorf("atualizando o workspace: %w", err)
+	}
+	if _, err := b.Git(ctx, b.Workdir, nil, "merge", "--ff-only", "@{upstream}"); err != nil {
+		return fmt.Errorf("avançando o workspace para o remoto: %w", err)
 	}
 	return nil
 }

@@ -186,7 +186,7 @@ Endereços relativos a `/api/v1`.
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos |
 | `GET /triggers` | Lista |
 | `POST /triggers` | Cria; a resposta traz o segredo. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
-| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen`, `mention` e `agent` |
+| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas |

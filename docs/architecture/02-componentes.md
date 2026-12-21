@@ -52,7 +52,7 @@ flowchart TB
 
 > A tabela descreve a arquitetura-alvo. No código, quase tudo é um processo só, o `controlplane`, dividido em pacotes: veja [Organização do código](../development/organizacao-do-codigo.md).
 >
-> **Ainda não existem:** warm pools, os providers KubeVirt e Orchard, o Adapter Registry como serviço (os adaptadores do Claude Code e do OpenCode estão em `internal/adapter`), os Channel Connectors, scan e assinatura de imagens, NATS e MinIO.
+> **Ainda não existem:** warm pools genéricos (há as reservas por gatilho, abaixo), os providers KubeVirt e Orchard, o Adapter Registry como serviço (os adaptadores do Claude Code e do OpenCode estão em `internal/adapter`), os Channel Connectors, scan e assinatura de imagens, NATS e MinIO.
 
 | Componente | Responsabilidade |
 |---|---|
@@ -142,6 +142,15 @@ API do Relay para a interface:
 Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
 
 Cada sessão é uma sessão tmux num socket próprio do `agentd`; o terminal do navegador é um cliente tmux anexado. Fechar o navegador só desanexa: o agente continua trabalhando.
+
+### Reservas dos gatilhos (warm pool)
+
+O ambiente de uma sandbox (variáveis da pessoa, token do agentd, volumes) é fixado na criação, então não existe sandbox "de ninguém" esperando dono. A reserva é por **gatilho**: mesmo dono, blueprint e repositório das tarefas que ele abre.
+
+- O dono escolhe de 0 a 2 reservas no gatilho. A automação, a cada volta (20 s), cria as que faltam, **desliga** as que já ficaram prontas (o agentd só conecta depois de clonar e rodar a preparação, então o disco guarda o clone e as dependências) e apaga as que sobraram, as de gatilhos apagados e as de outro blueprint ou repositório.
+- A tarefa pega a reserva mais antiga numa operação atômica (`FOR UPDATE SKIP LOCKED`), troca o título e a liga. Se a reserva não subir, ela é apagada e a tarefa segue com uma sandbox nova.
+- Ao ligar, o agentd traz o código novo do remoto quando o workspace está intocado (sem mudanças nem commits locais): só fast-forward, nada se perde. Vale para qualquer sandbox que volta assim.
+- Reservas não aparecem na lista da pessoa, mas contam no limite de sandboxes dela.
 
 ### Linha do tempo e diff
 

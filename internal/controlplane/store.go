@@ -53,6 +53,10 @@ type SandboxStore interface {
 	// não estiver mais em from: outra operação chegou antes.
 	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
 	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
+	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
+	// blueprint, ligada ou desligada. Duas tarefas nunca pegam a mesma; sem
+	// reserva, devolve ErrNotFound.
+	ClaimWarmSandbox(ctx context.Context, pool, blueprint string) (Sandbox, error)
 	DeleteSandbox(ctx context.Context, id string) error
 }
 
@@ -173,6 +177,7 @@ type TriggerStore interface {
 	SetTriggerInstructions(ctx context.Context, id, text string) error
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	SetTriggerAgent(ctx context.Context, id, agent string) error
+	SetTriggerWarm(ctx context.Context, id string, warm int) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error

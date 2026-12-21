@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -52,8 +52,20 @@ it("troca o agente do gatilho", async () => {
   await userEvent.click(screen.getByRole("combobox", { name: "Agente" }))
   await userEvent.click(await screen.findByRole("option", { name: "OpenCode" }))
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
-  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { agent: "opencode" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { agent: "opencode", warm: 0 }))
   await waitFor(() => expect(screen.queryByRole("combobox", { name: "Agente" })).toBeNull())
+})
+
+it("liga as sandboxes de reserva do gatilho", async () => {
+  renderWithQuery(<TaskAgentEditor trigger={{ ...trigger, warm: 1 }} />)
+  await userEvent.click(await screen.findByRole("button", { name: /· 1 de reserva: trocar o agente/ }))
+  const group = screen.getByRole("group", { name: "Sandboxes de reserva" })
+  expect(within(group).getByRole("button", { name: "1", pressed: true })).toBeTruthy()
+  await userEvent.click(within(group).getByRole("button", { name: "2" }))
+  // Clicar de novo no escolhido não deixa o campo vazio.
+  await userEvent.click(within(group).getByRole("button", { name: "2" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { agent: "", warm: 2 }))
 })
 
 it("avisa quando não consegue trocar o agente", async () => {

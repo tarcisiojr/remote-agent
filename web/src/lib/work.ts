@@ -38,6 +38,7 @@ export function webUrl(url: string): string | null {
 
 const ACTIVITY: Record<string, string> = {
   "sandbox.create": "Sandbox criada",
+  "sandbox.claim": "Tarefa começou numa sandbox de reserva",
   "sandbox.suspend": "Sandbox suspensa",
   "sandbox.suspend_idle": "Sandbox suspensa por inatividade",
   "sandbox.suspend_done": "Sandbox suspensa com a tarefa concluída",

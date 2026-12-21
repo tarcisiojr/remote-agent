@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -180,6 +181,8 @@ type TriggerPatch struct {
 	Mention      *string   `json:"mention"`
 	// Agent troca o agente das próximas tarefas; "" volta ao padrão.
 	Agent *string `json:"agent"`
+	// Warm é quantas sandboxes de reserva o gatilho mantém prontas (0 a 2).
+	Warm *int `json:"warm"`
 }
 
 // UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
@@ -210,6 +213,16 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 		t.Agent = *p.Agent
+	}
+	if p.Warm != nil && (*p.Warm < 0 || *p.Warm > cp.MaxWarm) {
+		return cp.Trigger{}, fmt.Errorf("%w: as reservas vão de 0 a %d", cp.ErrInvalidInput, cp.MaxWarm)
+	}
+	if p.Warm != nil {
+		if err := a.store.SetTriggerWarm(ctx, id, *p.Warm); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.Warm = *p.Warm
+		a.svc.Audit(ctx, user, "trigger.warm", id, strconv.Itoa(t.Warm))
 	}
 	if p.AllowedUsers != nil {
 		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {

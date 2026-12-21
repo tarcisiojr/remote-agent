@@ -333,6 +333,16 @@ func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string)
 	return run(f, "SetTriggerUsers", func() error { return f.Store.SetTriggerUsers(ctx, id, users) })
 }
 
+func (f *Faulty) SetTriggerWarm(ctx context.Context, id string, warm int) error {
+	return run(f, "SetTriggerWarm", func() error { return f.Store.SetTriggerWarm(ctx, id, warm) })
+}
+
+func (f *Faulty) ClaimWarmSandbox(ctx context.Context, pool, blueprint string) (cp.Sandbox, error) {
+	var sb cp.Sandbox
+	err := run(f, "ClaimWarmSandbox", func() (err error) { sb, err = f.Store.ClaimWarmSandbox(ctx, pool, blueprint); return err })
+	return sb, err
+}
+
 func (f *Faulty) SetTriggerAgent(ctx context.Context, id, agent string) error {
 	return run(f, "SetTriggerAgent", func() error { return f.Store.SetTriggerAgent(ctx, id, agent) })
 }

@@ -1,0 +1,152 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// claimWarm tenta começar a tarefa numa sandbox da reserva do gatilho. Se a
+// reserva não subir, ela é apagada e a tarefa segue com uma sandbox nova.
+func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint string) (cp.Sandbox, bool) {
+	if t.Warm == 0 {
+		return cp.Sandbox{}, false
+	}
+	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
+	if err != nil {
+		return cp.Sandbox{}, false
+	}
+	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, taskTitle(task.Title))
+	if errors.Is(err, cp.ErrNotFound) {
+		return cp.Sandbox{}, false
+	}
+	if err == nil {
+		_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", cp.TaskStarting, "")
+		err = a.waitReady(ctx, sb.ID)
+	}
+	if err != nil {
+		a.log.Warn("a reserva do gatilho não subiu; criando uma sandbox nova", "gatilho", t.ID, "sandbox", sb.ID, "erro", err)
+		if sb.ID != "" {
+			a.discard(ctx, owner, sb.ID)
+		}
+		return cp.Sandbox{}, false
+	}
+	return sb, true
+}
+
+// KeepWarm repõe as reservas dos gatilhos: cria as que faltam, desliga as que
+// já ficaram prontas (o disco guarda o clone e a preparação) e apaga as que
+// sobraram, as de gatilhos apagados e as de outro blueprint ou repositório.
+func (a *Service) KeepWarm(ctx context.Context) error {
+	triggers, err := a.store.ListTriggers(ctx, "")
+	if err != nil {
+		return err
+	}
+	sandboxes, err := a.store.ListSandboxes(ctx, "")
+	if err != nil {
+		return err
+	}
+	pools := map[string][]cp.Sandbox{}
+	for _, sb := range sandboxes {
+		if sb.Pool != "" {
+			pools[sb.Pool] = append(pools[sb.Pool], sb)
+		}
+	}
+	var errs []error
+	for _, t := range triggers {
+		if t.Warm > 0 || len(pools[t.ID]) > 0 {
+			errs = append(errs, a.keepPool(ctx, t, pools[t.ID]))
+		}
+		delete(pools, t.ID)
+	}
+	for _, orphans := range pools {
+		for _, sb := range orphans {
+			errs = append(errs, a.dropWarm(ctx, sb))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// keepPool deixa o gatilho com t.Warm reservas válidas.
+func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox) error {
+	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	if err != nil {
+		return err
+	}
+	blueprint, err := a.svc.ChooseBlueprint(ctx, owner, t.Blueprint, t.RepoURL)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	kept := 0
+	for _, sb := range pool {
+		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.State == cp.StateFailed {
+			errs = append(errs, a.dropWarm(ctx, sb))
+			continue
+		}
+		kept++
+		errs = append(errs, a.parkWarm(ctx, owner, sb))
+	}
+	for range t.Warm - kept {
+		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
+			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, Pool: t.ID,
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("criando a reserva do gatilho %s: %w", t.ID, err))
+			break // no limite de sandboxes, as outras também falhariam
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// parkWarm desliga a reserva que já ficou pronta: o agentd só conecta ao Relay
+// depois de clonar e rodar a preparação.
+func (a *Service) parkWarm(ctx context.Context, owner cp.User, sb cp.Sandbox) error {
+	if sb.State != cp.StateRunning {
+		return nil
+	}
+	if _, connected, _ := a.svc.Live(ctx, sb.ID); !connected || !a.stillWarm(ctx, sb) {
+		return nil
+	}
+	_, err := a.svc.Suspend(ctx, owner, sb.ID)
+	return ignoreBusy(err)
+}
+
+func (a *Service) dropWarm(ctx context.Context, sb cp.Sandbox) error {
+	if !a.stillWarm(ctx, sb) {
+		return nil
+	}
+	owner, err := a.store.GetUser(ctx, sb.OwnerID)
+	if err != nil {
+		return err
+	}
+	return ignoreBusy(a.svc.Delete(ctx, owner, sb.ID))
+}
+
+// stillWarm confere, logo antes de mexer, que nenhuma tarefa pegou a reserva
+// depois da lista.
+func (a *Service) stillWarm(ctx context.Context, sb cp.Sandbox) bool {
+	now, err := a.store.GetSandbox(ctx, sb.ID)
+	return err == nil && now.Pool == sb.Pool
+}
+
+// ignoreBusy deixa para a próxima volta a sandbox que está mudando de estado
+// ou que outra tarefa acabou de pegar.
+func ignoreBusy(err error) error {
+	if errors.Is(err, cp.ErrInvalidTransition) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// triggerName é como a reserva aparece no título: o nome do gatilho ou o repositório.
+func triggerName(t cp.Trigger) string {
+	for _, name := range []string{t.Name, t.RepoURL, t.ID} {
+		if name != "" {
+			return name
+		}
+	}
+	return ""
+}
