@@ -17,9 +17,9 @@
       "secret": "${OIDC_CLIENT_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:5173/api/auth/callback"],
+      "redirectUris": ["http://localhost:${WEB_PORT}/api/auth/callback"],
       "webOrigins": [],
-      "attributes": { "post.logout.redirect.uris": "http://localhost:5173/*" },
+      "attributes": { "post.logout.redirect.uris": "http://localhost:${WEB_PORT}/*" },
       "protocolMappers": [
         {
           "name": "roles",
