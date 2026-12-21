@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,12 +21,17 @@ import (
 // ClaudeResume reabre, com a mesma conversa, as sessões do Claude Code que
 // estavam abertas quando a sandbox parou.
 //
-// Só entram as sessões abertas com o agente do blueprint (InitCommand): as
-// tarefas autônomas têm permissões próprias, e quem as continua é o control plane.
+// Só entram as sessões abertas com o comando padrão do Claude (InitCommand): as
+// tarefas autônomas têm permissões próprias, e quem as continua é o control
+// plane. As de outros agentes passam direto.
 type ClaudeResume struct {
 	SessionManager
-	// InitCommand é o agente do blueprint, com as opções dele.
+	// InitCommand é o Claude Code das sessões: o do blueprint, com as opções
+	// dele, ou só o executável quando o blueprint usa outro agente.
 	InitCommand string
+	// Default é o agente das sessões abertas sem comando, que pode não ser o
+	// Claude; vazio, é InitCommand.
+	Default string
 	// StatePath guarda quais sessões estão abertas; fica num volume da sandbox.
 	StatePath string
 	// ConfigDir é a pasta do Claude Code, onde ficam as conversas.
@@ -59,7 +65,7 @@ func (c *ClaudeResume) resumable(command string) bool {
 // Create abre a sessão com uma conversa de id conhecido, para poder retomá-la.
 func (c *ClaudeResume) Create(ctx context.Context, name, command string) (string, error) {
 	if command == "" {
-		command = c.InitCommand
+		command = cmp.Or(c.Default, c.InitCommand)
 	}
 	if !c.resumable(command) {
 		return c.SessionManager.Create(ctx, name, command)

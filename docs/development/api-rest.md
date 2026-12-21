@@ -166,7 +166,7 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
 | `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint |
-| `POST /sandboxes/{id}/sessions` | Abre uma sessão |
+| `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
@@ -208,6 +208,9 @@ Endereços relativos a `/api/v1`.
 | `GET /limits` | Tempos e limites (administrador) |
 | `PUT /limits` | Altera |
 | `DELETE /limits` | Volta ao padrão |
+| `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |
+| `PUT /agents` | Homologa: `enabled` (ids) e `default` (administrador) |
+| `DELETE /agents` | Volta aos da instalação: todos, com o Claude Code como padrão |
 | `GET /access` | Como se entra na plataforma (administrador) |
 | `PATCH /access` | Liga ou desliga o login com senha (`local`) |
 | `GET /access/providers` | Provedores de login |

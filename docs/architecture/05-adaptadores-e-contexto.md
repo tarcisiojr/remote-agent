@@ -4,6 +4,16 @@
 
 > **Em andamento.** O Claude Code e o OpenCode funcionam hoje; a interface abaixo ainda não existe no código e deve nascer quando os dois tiverem o mesmo alcance. O que a plataforma sabe sobre o Claude Code está em `internal/claudecode` e no `agentd`; sobre o OpenCode, em `internal/agentd/opencode.go`.
 
+### Agente por sessão
+
+O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre os **homologados** pelo administrador (Configurações > Agentes, `PUT /agents`). Assim, N ambientes e M agentes não viram N × M blueprints, e a mesma sandbox pode ter uma sessão do Claude Code e outra do OpenCode sobre o mesmo código.
+
+- O catálogo dos agentes que a plataforma sabe operar fica em `internal/controlplane/agents.go`: nome, executável e destinos da internet de cada um. Um agente novo entra ali, na imagem base e no `agentd`.
+- Sem escolha, a sessão usa o `agent` do blueprint (com as opções dele), se estiver homologado; senão, o padrão do administrador. Escolhido o agente do próprio blueprint, as opções dele valem.
+- Os destinos de um agente entram na allowlist enquanto ele estiver homologado, com a origem "agente" em Configurações > Rede, onde o administrador também pode desligá-los.
+- Todos os agentes estão na imagem base, de que todo blueprint parte (`FROM`). O passo seguinte é um pacote de agentes numa imagem separada, montada só para leitura, para atualizar versões sem reconstruir os blueprints.
+- No blueprint, `agent` só aceita o executável exato de um agente conhecido (ou o de um blueprint do catálogo): o comando é digitado num shell, e `claude && bash` abriria esse shell.
+
 O Claude Code é o primeiro client, mas não o único. Cada client entra na plataforma por um **adaptador**, que esconde as diferenças de instalação, autenticação, execução e formato de saída.
 
 ```go
@@ -83,9 +93,9 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 | Item | Abordagem |
 |---|---|
 | Instalação | Instalador oficial na imagem base, com versão fixa (`OPENCODE_VERSION`) |
-| Interativo | `opencode` dentro do `tmux`; blueprint `linux-opencode` |
+| Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
-| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
+| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
 | Alertas | Ainda não. O OpenCode não tem hooks como os do Claude Code, e a API de plugins dele está mudando; o plano é a plataforma saber das perguntas e dos pedidos de variável pelas próprias chamadas ao Platform MCP, o que vale para qualquer agente |
 
 O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Sem alertas, uma variável salva chega à sandbox, mas a sessão que a pediu não é avisada: é preciso dizer ao agente que ela chegou.

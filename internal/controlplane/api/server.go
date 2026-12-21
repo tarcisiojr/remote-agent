@@ -118,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
+	s.agentRoutes(mux)
 	mux.Handle("GET /api/v1/audit", s.User(s.Admin(s.handleAudit)))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
@@ -496,6 +497,8 @@ func (s *Server) runningSandbox(w http.ResponseWriter, r *http.Request) (cp.Sand
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
+		// Agent é o id de um agente homologado; vazio, vale o padrão.
+		Agent string `json:"agent"`
 	}
 	if !DecodeJSON(w, r, &req) {
 		return
@@ -504,7 +507,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cmd, err := s.svc.SessionCommand(r.Context(), sb, req.Name)
+	cmd, err := s.svc.SessionCommand(r.Context(), sb, req.Name, req.Agent)
 	if err != nil {
 		writeDomainError(w, err)
 		return

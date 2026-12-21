@@ -149,3 +149,46 @@ func TestFalhasDoBanco(t *testing.T) {
 		t.Fatal("Sync sem banco")
 	}
 }
+
+func TestDestinosDosAgentesHomologados(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newService(t, memstore.New())
+	agents := []string{"opencode.ai", "pypi.org"}
+	var agentsErr error
+	s.Agents = func(context.Context) ([]string, error) { return agents, agentsErr }
+
+	got := hosts(t, s)
+	if got["opencode.ai"].Source != SourceAgent || !got["opencode.ai"].Allowed || got["pypi.org"].Source != SourceInstallation {
+		t.Fatalf("o agente soma o que a instalação não traz: %+v", got)
+	}
+	if allow, _ := s.allowlist(ctx); !slices.Contains(allow, "opencode.ai") {
+		t.Fatalf("allowlist: %v", allow)
+	}
+	if err := s.Remove(ctx, admin, "opencode.ai"); err != nil {
+		t.Fatal(err)
+	}
+	if allow, _ := s.allowlist(ctx); slices.Contains(allow, "opencode.ai") {
+		t.Fatal("o administrador desliga o destino de um agente como o da instalação")
+	}
+	if h, err := s.Allow(ctx, admin, "opencode.ai"); err != nil || h.Source != SourceAgent {
+		t.Fatalf("religado: %+v %v", h, err)
+	}
+
+	agents = nil
+	if _, ok := hosts(t, s)["opencode.ai"]; ok {
+		t.Fatal("agente desligado leva os destinos dele")
+	}
+	agentsErr = errors.New("banco fora")
+	if _, err := s.Hosts(ctx); err == nil {
+		t.Fatal("Hosts")
+	}
+	if _, err := s.Allow(ctx, admin, "x.com"); err == nil {
+		t.Fatal("Allow")
+	}
+	if err := s.Remove(ctx, admin, "x.com"); err == nil {
+		t.Fatal("Remove")
+	}
+	if _, err := s.allowlist(ctx); err == nil {
+		t.Fatal("allowlist")
+	}
+}

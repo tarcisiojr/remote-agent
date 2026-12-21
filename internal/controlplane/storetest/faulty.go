@@ -58,6 +58,10 @@ func (f *Faulty) Limits(ctx context.Context) (*cp.Limits, error) {
 	return query(f, "Limits", func() (*cp.Limits, error) { return f.Store.Limits(ctx) })
 }
 
+func (f *Faulty) AgentSettings(ctx context.Context) (*cp.AgentSettings, error) {
+	return query(f, "AgentSettings", func() (*cp.AgentSettings, error) { return f.Store.AgentSettings(ctx) })
+}
+
 func (f *Faulty) ListNetworkRules(ctx context.Context) ([]cp.NetworkRule, error) {
 	return query(f, "ListNetworkRules", func() ([]cp.NetworkRule, error) { return f.Store.ListNetworkRules(ctx) })
 }
@@ -80,6 +84,10 @@ func (f *Faulty) ListNetworkBlocks(ctx context.Context) ([]cp.NetworkBlock, erro
 
 func (f *Faulty) SetLimits(ctx context.Context, l *cp.Limits) error {
 	return run(f, "SetLimits", func() error { return f.Store.SetLimits(ctx, l) })
+}
+
+func (f *Faulty) SetAgentSettings(ctx context.Context, a *cp.AgentSettings) error {
+	return run(f, "SetAgentSettings", func() error { return f.Store.SetAgentSettings(ctx, a) })
 }
 
 func (f *Faulty) UpdateSchedule(ctx context.Context, t cp.Trigger) error {

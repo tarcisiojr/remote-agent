@@ -164,7 +164,7 @@ func run(log *slog.Logger) error {
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
-		&api.NetworkRoutes{Network: network.New(store, svc, log), Token: must("RELAY_API_TOKEN")},
+		&api.NetworkRoutes{Network: networkService(store, svc, log), Token: must("RELAY_API_TOKEN")},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 
@@ -337,4 +337,11 @@ func previewCheck(svc *cp.Service) preview.Check {
 		}
 		return nil
 	}
+}
+
+// networkService soma à allowlist os destinos dos agentes homologados.
+func networkService(store cp.NetworkStore, svc *cp.Service, log *slog.Logger) *network.Service {
+	n := network.New(store, svc, log)
+	n.Agents = svc.AgentHosts
+	return n
 }

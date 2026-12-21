@@ -27,13 +27,16 @@ const (
 const (
 	SourceInstallation = "installation"
 	SourceAdmin        = "admin"
+	// SourceAgent é um destino de que um agente homologado precisa.
+	SourceAgent = "agent"
 )
 
 // Host é um destino como a tela mostra.
 type Host struct {
 	Host    string `json:"host"`
 	Allowed bool   `json:"allowed"`
-	// Source diz se o destino vem da instalação ou foi liberado pelo administrador.
+	// Source diz se o destino vem da instalação, de um agente homologado ou do
+	// administrador.
 	Source string `json:"source"`
 	// AcceptsUploads avisa que o destino recebe arquivos de qualquer pessoa.
 	AcceptsUploads bool      `json:"acceptsUploads"`
@@ -43,6 +46,9 @@ type Host struct {
 
 // Service guarda as regras e responde ao proxy de saída.
 type Service struct {
+	// Agents devolve os destinos dos agentes homologados; nil não soma nada.
+	Agents func(ctx context.Context) ([]string, error)
+
 	store cp.NetworkStore
 	audit cp.Auditor
 	log   *slog.Logger
@@ -63,15 +69,42 @@ func (s *Service) installation() []string {
 	return s.base
 }
 
+// builtin são os destinos que valem sem regra do administrador, com a origem
+// de cada um: os da instalação e os dos agentes homologados.
+func (s *Service) builtin(ctx context.Context) ([]string, map[string]string, error) {
+	hosts := slices.Clone(s.installation())
+	source := map[string]string{}
+	for _, h := range hosts {
+		source[h] = SourceInstallation
+	}
+	if s.Agents == nil {
+		return hosts, source, nil
+	}
+	agents, err := s.Agents(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range agents {
+		if _, ok := source[h]; !ok {
+			hosts, source[h] = append(hosts, h), SourceAgent
+		}
+	}
+	return hosts, source, nil
+}
+
 // Hosts devolve os destinos da instalação e os do administrador, em ordem.
 func (s *Service) Hosts(ctx context.Context) ([]Host, error) {
 	rules, err := s.store.ListNetworkRules(ctx)
 	if err != nil {
 		return nil, err
 	}
+	base, source, err := s.builtin(ctx)
+	if err != nil {
+		return nil, err
+	}
 	byHost := map[string]Host{}
-	for _, h := range s.installation() {
-		byHost[h] = Host{Host: h, Allowed: true, Source: SourceInstallation}
+	for _, h := range base {
+		byHost[h] = Host{Host: h, Allowed: true, Source: source[h]}
 	}
 	for _, r := range rules {
 		h, fromBase := byHost[r.Host]
@@ -103,12 +136,16 @@ func (s *Service) Allow(ctx context.Context, user cp.User, raw string) (Host, er
 	if err != nil {
 		return Host{}, err
 	}
-	if slices.Contains(s.installation(), host) {
+	_, source, err := s.builtin(ctx)
+	if err != nil {
+		return Host{}, err
+	}
+	if from, ok := source[host]; ok {
 		if err := s.store.DeleteNetworkRule(ctx, host); err != nil && !errors.Is(err, cp.ErrNotFound) {
 			return Host{}, err
 		}
 		s.audit.Audit(ctx, user, "network.allow", host, "destino da instalação religado")
-		return Host{Host: host, Allowed: true, Source: SourceInstallation, AcceptsUploads: AcceptsUploads(host)}, nil
+		return Host{Host: host, Allowed: true, Source: from, AcceptsUploads: AcceptsUploads(host)}, nil
 	}
 	rule := cp.NetworkRule{Host: host, Allowed: true, CreatedBy: user.Name, CreatedAt: s.now().UTC()}
 	if err := s.store.PutNetworkRule(ctx, rule); err != nil {
@@ -123,7 +160,11 @@ func (s *Service) Remove(ctx context.Context, user cp.User, host string) error {
 	if !user.IsAdmin() {
 		return cp.ErrForbidden
 	}
-	if slices.Contains(s.installation(), host) {
+	_, source, err := s.builtin(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := source[host]; ok {
 		rule := cp.NetworkRule{Host: host, Allowed: false, CreatedBy: user.Name, CreatedAt: s.now().UTC()}
 		if err := s.store.PutNetworkRule(ctx, rule); err != nil {
 			return err
@@ -180,7 +221,8 @@ func (s *Service) setInstallation(base []string) {
 	s.mu.Unlock()
 }
 
-// allowlist é a instalação, sem os desligados, mais o que o administrador liberou.
+// allowlist é a instalação e os agentes homologados, sem os desligados, mais o
+// que o administrador liberou.
 func (s *Service) allowlist(ctx context.Context) ([]string, error) {
 	rules, err := s.store.ListNetworkRules(ctx)
 	if err != nil {
@@ -195,8 +237,12 @@ func (s *Service) allowlist(ctx context.Context) ([]string, error) {
 			off[r.Host] = true
 		}
 	}
+	base, _, err := s.builtin(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []string{}
-	for _, h := range s.installation() {
+	for _, h := range base {
 		if !off[h] {
 			out = append(out, h)
 		}

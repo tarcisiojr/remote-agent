@@ -129,7 +129,8 @@ func (l *Library) Default(ctx context.Context) (cp.Blueprint, error) {
 	return l.ByID(ctx, l.builtin[0].ID)
 }
 
-// hasAgent diz se o agente está no catálogo da empresa.
+// hasAgent diz se o comando é um agente que a plataforma conhece ou o de um
+// blueprint do catálogo da empresa.
 func (l *Library) hasAgent(command string) bool {
-	return slices.ContainsFunc(l.builtin, func(b cp.Blueprint) bool { return b.SessionInit == command })
+	return cp.KnownAgentCommand(command) || slices.ContainsFunc(l.builtin, func(b cp.Blueprint) bool { return b.SessionInit == command })
 }

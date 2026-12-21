@@ -112,6 +112,7 @@ type ServiceStore interface {
 	RepoBaseStore
 	LinkStore
 	LimitStore
+	AgentStore
 	AuditStore
 	GetUser(ctx context.Context, id string) (User, error)
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
@@ -326,20 +327,23 @@ func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 // AgentCommand devolve o agente que as sessões da sandbox executam. Sessões
 // sempre rodam um agente: blueprints sem agente não abrem sessões.
 func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (string, error) {
+	return s.agentCommand(ctx, sb, "")
+}
+
+// agentCommand é o comando do agente escolhido (vazio: o padrão da sandbox).
+func (s *Service) agentCommand(ctx context.Context, sb Sandbox, agent string) (string, error) {
 	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(bp.SessionInit) == "" {
-		return "", fmt.Errorf("%w: o blueprint %q não define um agente", ErrConflict, bp.ID)
-	}
-	return bp.SessionInit, nil
+	return s.sessionAgentCommand(ctx, bp, agent)
 }
 
-// SessionCommand devolve o comando de uma sessão nova. O nome de um agente em
-// segundo plano ("bg-<id>") abre esse agente em vez de começar outro.
-func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name string) (string, error) {
-	cmd, err := s.AgentCommand(ctx, sb)
+// SessionCommand devolve o comando de uma sessão nova, com o agente escolhido
+// (vazio: o padrão). O nome de um agente em segundo plano ("bg-<id>") abre
+// esse agente em vez de começar outro.
+func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name, agent string) (string, error) {
+	cmd, err := s.agentCommand(ctx, sb, agent)
 	if err != nil {
 		return "", err
 	}
@@ -376,7 +380,7 @@ func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt str
 	}
 	cmd, err := s.AgentCommand(ctx, sb)
 	if err == nil && prompt != "" {
-		cmd = claudecode.WithPrompt(cmd, prompt)
+		cmd = WithAgentPrompt(cmd, prompt)
 	}
 	return cmd, owner, err
 }

@@ -145,6 +145,14 @@ type LimitStore interface {
 	SetLimits(ctx context.Context, l *Limits) error
 }
 
+// AgentStore guarda os agentes homologados pelo administrador.
+type AgentStore interface {
+	// AgentSettings devolve nil quando valem os da instalação, e SetAgentSettings
+	// com nil volta a eles.
+	AgentSettings(ctx context.Context) (*AgentSettings, error)
+	SetAgentSettings(ctx context.Context, a *AgentSettings) error
+}
+
 // TriggerStore guarda os gatilhos e as tarefas agendadas.
 type TriggerStore interface {
 	CreateTrigger(ctx context.Context, t Trigger) error
@@ -206,6 +214,7 @@ type Store interface {
 	AuditStore
 	ThemeStore
 	LimitStore
+	AgentStore
 	NetworkStore
 	TriggerStore
 	TaskStore

@@ -78,10 +78,9 @@ func run(log *slog.Logger) error {
 		// As sessões funcionam sem as ferramentas da plataforma.
 		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
 	}
-	if agentd.IsOpenCode(sessions.InitCommand) {
-		if _, err := tools.InstallOpenCode(openCodeConfigDir(), agentd.DefaultContextPath); err != nil {
-			log.Warn("configuração do OpenCode incompleta", "erro", err)
-		}
+	// O agente é escolhido em cada sessão: os dois ficam configurados.
+	if _, err := tools.InstallOpenCode(openCodeConfigDir(), agentd.DefaultContextPath); err != nil {
+		log.Warn("configuração do OpenCode incompleta", "erro", err)
 	}
 	manager, resume, hooks := claudeSessions(sessions, filepath.Dir(attachments), log)
 	var onInput func(string, []byte)
@@ -159,13 +158,10 @@ func run(log *slog.Logger) error {
 	return runErr
 }
 
-// claudeSessions, quando o agente é o Claude Code, acompanha o que cada sessão
-// espera da pessoa, inclui as em segundo plano e retoma as conversas depois de
-// suspender. Nos demais agentes, resume e onInput são nil.
+// claudeSessions acompanha o que cada sessão do Claude Code espera da pessoa,
+// inclui as em segundo plano e retoma as conversas depois de suspender. As
+// sessões de outros agentes passam direto: cada camada olha o comando.
 func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, *agentd.ClaudeHooks) {
-	if !claudecode.Is(sessions.InitCommand) {
-		return sessions, nil, nil
-	}
 	self, err := os.Executable()
 	if err != nil {
 		self = "agentd"
@@ -179,13 +175,22 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 		return &agentd.ClaudeBackground{SessionManager: hooks, Log: log}, nil, hooks
 	}
 	resume := &agentd.ClaudeResume{
-		SessionManager: hooks, InitCommand: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
+		SessionManager: hooks, InitCommand: claudeCommand(sessions.InitCommand), Default: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
 		StatePath: filepath.Join(filepath.Dir(config), "sessoes.json"),
 	}
 	if os.Getenv("AGENTD_MOVED_CONTINUE") == "true" {
 		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
 	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks
+}
+
+// claudeCommand é o comando com que as conversas do Claude Code voltam: o do
+// blueprint, se for o Claude, com as opções dele; senão, o executável.
+func claudeCommand(initCommand string) string {
+	if claudecode.Is(initCommand) {
+		return initCommand
+	}
+	return claudecode.Binary
 }
 
 // openCodeConfigDir é a pasta global do OpenCode, que segue o XDG.

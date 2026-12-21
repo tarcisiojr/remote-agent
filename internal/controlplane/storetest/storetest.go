@@ -199,6 +199,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	}
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
+	testAgentSettings(t, s)
 	testNetwork(t, s)
 	testSchedules(t, s, ana.ID)
 	testPageTasks(t, s, ana.ID)
@@ -765,6 +766,29 @@ func testLimits(t *testing.T, s cp.Store) {
 	}
 	if got, err := s.Limits(ctx); err != nil || got != nil {
 		t.Fatalf("sem ajustes: %+v %v", got, err)
+	}
+}
+
+func testAgentSettings(t *testing.T, s cp.Store) {
+	t.Helper()
+	ctx := context.Background()
+	if got, err := s.AgentSettings(ctx); err != nil || got != nil {
+		t.Fatalf("sem ajustes: %+v %v", got, err)
+	}
+	for _, a := range []*cp.AgentSettings{{Enabled: []string{"claude"}, Default: "claude"}, {Enabled: []string{"opencode", "claude"}, Default: "opencode"}} {
+		if err := s.SetAgentSettings(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.AgentSettings(ctx)
+	if err != nil || got == nil || got.Default != "opencode" || !slices.Equal(got.Enabled, []string{"opencode", "claude"}) {
+		t.Fatalf("AgentSettings: %+v %v", got, err)
+	}
+	if err := s.SetAgentSettings(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.AgentSettings(ctx); err != nil || got != nil {
+		t.Fatalf("de volta à instalação: %+v %v", got, err)
 	}
 }
 
