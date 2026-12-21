@@ -28,4 +28,7 @@ export const queryKeys = {
   triggers: ["triggers"],
   triggerWebhook: (id: string) => ["trigger-webhook", id],
   work: (sandboxId: string) => ["work", sandboxId],
+  changes: (sandboxId: string) => ["changes", sandboxId],
+  /** Fica sob changes: atualizar as mudanças atualiza os diffs. */
+  fileDiff: (sandboxId: string, path: string) => ["changes", sandboxId, path],
 }

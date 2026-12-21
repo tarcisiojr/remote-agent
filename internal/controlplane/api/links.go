@@ -45,6 +45,18 @@ func (s *Server) handleGetSandbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleChanges devolve o que mudou no workspace (commits, arquivos e o diário
+// do agente) ou, com ?path=, o diff de um arquivo.
+func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
+	data, err := s.svc.Changes(r.Context(), UserFrom(r), r.PathValue("id"), r.URL.Query().Get("path"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
 type linkInput struct {
 	URL    string `json:"url" jsonschema:"endereço http(s) que a pessoa abre no navegador"`
 	Kind   string `json:"kind" jsonschema:"issue (issue, cartão ou ticket), change (MR, PR ou equivalente), document ou link"`

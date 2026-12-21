@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"github.com/coder/websocket"
 	"io"
 	"net/http"
@@ -192,5 +193,27 @@ func TestVariaveisDaSandbox(t *testing.T) {
 	}
 	if len(got) != 3 || got[0] != "PUT /v1/sandboxes/sbx-1/env/A 1" || got[1] != "DELETE /v1/sandboxes/sbx-1/env/A " || got[2] != "POST /v1/sandboxes/sbx-1/sessions/s1/notes qA" {
 		t.Fatalf("chamadas: %q", got)
+	}
+}
+
+func TestMudancasDoWorkspace(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("path") == "nada" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"não mudou"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"path":"` + r.URL.Path + "?" + r.URL.RawQuery + `"}`))
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	var out json.RawMessage
+	if err := c.Workspace(context.Background(), "sbx-1", "a b.go", &out); err != nil || string(out) != `{"path":"/v1/sandboxes/sbx-1/workspace?path=a+b.go"}` {
+		t.Fatalf("workspace: %s %v", out, err)
+	}
+	err := c.Workspace(context.Background(), "sbx-1", "nada", &out)
+	var status *StatusError
+	if !errors.As(err, &status) || status.HTTPStatus() != http.StatusNotFound || err.Error() != "o Relay respondeu 404: não mudou" {
+		t.Fatalf("recusa: %v", err)
 	}
 }

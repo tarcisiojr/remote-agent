@@ -108,6 +108,7 @@ func run(log *slog.Logger) error {
 		Env:            env,
 		WaitingFor:     waitingFor,
 		OnNote:         notes.Note,
+		Workspace:      agentd.Workspace{Dir: workdir, Activity: hooks.Activity}.Answer,
 	}, notes, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},

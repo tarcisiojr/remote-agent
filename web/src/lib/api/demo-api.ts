@@ -870,6 +870,46 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async renameSandbox(id, title) {
       find(id).title = title
     },
+    async getChanges(sandboxId) {
+      find(sandboxId)
+      const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
+      return {
+        repo: true,
+        branch: "fix/login-timeout",
+        base: "origin/main",
+        commits: [{ hash: "3f2a7c1e9b", at: ago(12), subject: "Aumenta o tempo limite do login" }],
+        files: [
+          { path: "src/auth/login.ts", status: "modified", added: 4, removed: 1 },
+          { path: "src/auth/login.test.ts", status: "untracked", added: 12, removed: 0 },
+        ],
+        activity: [
+          { at: ago(30), session: "principal", kind: "prompt", detail: "O login expira rápido demais; ajuste o tempo limite." },
+          { at: ago(25), session: "principal", kind: "edit", tool: "Edit", detail: "/home/dev/workspace/src/auth/login.ts" },
+          { at: ago(20), session: "principal", kind: "command", tool: "Bash", detail: "npm test -- login" },
+          { at: ago(10), session: "principal", kind: "done", detail: "Ajustei o tempo limite e os testes passam." },
+        ],
+      }
+    },
+    async getFileDiff(sandboxId, path) {
+      find(sandboxId)
+      return {
+        path,
+        patch: [
+          `diff --git a/${path} b/${path}`,
+          `--- a/${path}`,
+          `+++ b/${path}`,
+          "@@ -10,4 +10,7 @@ export function login() {",
+          "   const session = start()",
+          "-  session.timeout = 60",
+          "+  // Uma hora: o SSO renova antes de expirar.",
+          "+  session.timeout = 3600",
+          "+  session.renew = true",
+          "   return session",
+          " }",
+          "",
+        ].join("\n"),
+      }
+    },
     async getWork(sandboxId) {
       const ago = (minutes: number) => new Date(t0 - minutes * 60_000).toISOString()
       const entry = (id: number, minutes: number, action: string, detail = "") => ({

@@ -54,6 +54,8 @@ type Config struct {
 	WaitingFor func(name string) []string
 	// OnNote recebe o que o agente pediu à pessoa numa sessão; nil recusa.
 	OnNote func(session, text, want string)
+	// Workspace responde o que mudou no workspace (Workspace.Answer); nil recusa.
+	Workspace func(ctx context.Context, path string) (json.RawMessage, error)
 }
 
 // Validate confere se a configuração está completa.
@@ -179,6 +181,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.answerEnv(ctx, conn, msg)
 	case protocol.TypeSessionNote:
 		go a.answerNote(ctx, conn, msg)
+	case protocol.TypeWorkspace:
+		go a.answerWorkspace(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
 	}
@@ -404,4 +408,22 @@ func isExpectedEnd(err error) bool {
 		return true
 	}
 	return false
+}
+
+// answerWorkspace responde o que mudou no workspace.
+func (a *Agent) answerWorkspace(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if a.cfg.Workspace == nil {
+		reply.Error, reply.ErrorCode = "esta sandbox não informa as mudanças", protocol.ErrCodeInvalid
+	} else if data, err := a.cfg.Workspace(ctx, msg.Text); err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
+		if errors.Is(err, ErrNotChanged) {
+			reply.ErrorCode = protocol.ErrCodeSessionNotFound
+		}
+	} else {
+		reply.Data = data
+	}
+	if err := wsjson.Write(ctx, conn, reply); err != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", err)
+	}
 }

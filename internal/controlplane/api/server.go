@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/sandboxes", s.User(s.handleListSandboxes))
 	mux.Handle("POST /api/v1/sandboxes", s.User(s.handleCreateSandbox))
 	mux.Handle("GET /api/v1/sandboxes/{id}", s.User(s.handleGetSandbox))
+	mux.Handle("GET /api/v1/sandboxes/{id}/changes", s.User(s.handleChanges))
 	mux.Handle("PATCH /api/v1/sandboxes/{id}", s.User(s.handlePatchSandbox))
 	mux.Handle("POST /api/v1/sandboxes/{id}/suspend", s.User(s.handleSuspend))
 	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))

@@ -227,6 +227,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     renameSandbox: (id, title) => mutate(sbx(id), "PATCH", { title }, fetcher),
     getWork: (sandboxId) => request(`${sbx(sandboxId)}?_expand=links,activity`, undefined, fetcher),
+    getChanges: (sandboxId) => request(`${sbx(sandboxId)}/changes`, undefined, fetcher),
+    getFileDiff: (sandboxId, path) =>
+      request(`${sbx(sandboxId)}/changes?path=${encodeURIComponent(path)}`, undefined, fetcher),
     listTasks(cursor) {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },

@@ -60,3 +60,18 @@ func (s *Server) handleSessionNote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
+
+// handleWorkspace pergunta à sandbox o que mudou no workspace: o resumo ou,
+// com ?path=, o diff de um arquivo. A resposta do agentd vai como veio.
+func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	msg := func(requestID string) protocol.ControlMessage { return protocol.NewWorkspace(requestID, path) }
+	if err := msg("x").Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "caminho inválido")
+		return
+	}
+	if reply, ok := s.sessionCommand(w, r, msg); ok {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(reply.Data)
+	}
+}

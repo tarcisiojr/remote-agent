@@ -18,6 +18,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -48,6 +49,9 @@ const (
 	// Platform MCP: uma pergunta (Text) ou uma variável (EnvName). Vale para
 	// qualquer agente, com ou sem hooks próprios.
 	TypeSessionNote = "session_note"
+	// TypeWorkspace pede o que mudou no workspace: o resumo (Text vazio) ou o
+	// diff de um arquivo (Text é o caminho). A resposta vem em Data.
+	TypeWorkspace = "workspace"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -160,6 +164,20 @@ type ControlMessage struct {
 	// EnvName é a variável de set_env; o valor vai em Text.
 	EnvName string `json:"envName,omitempty"`
 	Unset   bool   `json:"unset,omitempty"`
+	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// Limites do pedido de workspace: a resposta cabe num frame do canal de
+// controle (1 MiB), e o caminho é o de um arquivo do repositório.
+const (
+	MaxWorkspaceData = 768 << 10
+	MaxWorkspacePath = 1024
+)
+
+// NewWorkspace pede o resumo das mudanças (path vazio) ou o diff do arquivo.
+func NewWorkspace(requestID, path string) ControlMessage {
+	return ControlMessage{Type: TypeWorkspace, RequestID: requestID, Text: path}
 }
 
 // UploadControl é a mensagem JSON de controle dentro de um fluxo de upload.
@@ -346,7 +364,15 @@ func (m ControlMessage) Validate() error {
 			return fmt.Errorf("%w: portas", ErrInvalidMessage)
 		}
 		return validateSessions(m.Sessions)
+	case TypeWorkspace:
+		if len(m.Text) > MaxWorkspacePath || strings.ContainsFunc(m.Text, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return fmt.Errorf("%w: caminho", ErrInvalidMessage)
+		}
+		return requireID("requestId", m.RequestID)
 	case TypeReply:
+		if len(m.Data) > MaxWorkspaceData {
+			return fmt.Errorf("%w: resposta grande demais", ErrInvalidMessage)
+		}
 		return requireID("requestId", m.RequestID)
 	default:
 		return fmt.Errorf("%w: tipo %q desconhecido", ErrInvalidMessage, m.Type)

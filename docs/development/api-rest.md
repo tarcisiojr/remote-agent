@@ -165,6 +165,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /sandboxes/{id}` | Apaga (202) |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
+| `GET /sandboxes/{id}/changes` | O que mudou no workspace da sandbox ligada: `{repo, branch, base, commits, files, truncated, activity}`. `base` é a branch padrão do remoto (vazia: só o que não foi commitado); `files` traz `status` (`added`, `modified`, `deleted`, `renamed`, `untracked`), `added` e `removed`; `activity` é o diário do agente (instruções, arquivos editados, comandos, ferramentas da plataforma, fim do turno), do Claude Code e dos launchers dele. Com `?path=`, o diff do arquivo: `{path, patch, binary, truncated}` (404 se o arquivo não mudou; 409 com a sandbox desligada) |
 | `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint |
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |

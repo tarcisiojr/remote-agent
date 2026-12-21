@@ -15,6 +15,7 @@ import { useSessionLink } from "@/features/sessions/use-session-link"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
 import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
+import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import type { FocusHandle } from "@/features/terminal/focus-view"
@@ -170,6 +171,7 @@ export function App() {
             {focused && selected && (
               <>
                 <AttachButton onAttach={() => focusRef.current?.attach()} />
+                <ChangesSheet sandboxId={selected.sandboxId} now={now} />
                 {selectedRepo && <MergeRequestPopover sandboxId={selected.sandboxId} repoUrl={selectedRepo} />}
                 <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
               </>

@@ -167,3 +167,20 @@ func TestValidateNovasMensagens(t *testing.T) {
 		})
 	}
 }
+
+func TestPedidoDeWorkspace(t *testing.T) {
+	for msg, ok := range map[*ControlMessage]bool{
+		ptr(NewWorkspace("r1", "")):                                                true,
+		ptr(NewWorkspace("r1", "src/a.go")):                                        true,
+		ptr(NewWorkspace("r1", "a\nb")):                                            false,
+		ptr(NewWorkspace("r1", strings.Repeat("a", MaxWorkspacePath+1))):           false,
+		ptr(NewWorkspace("", "a")):                                                 false,
+		{Type: TypeReply, RequestID: "r1", Data: make([]byte, MaxWorkspaceData+1)}: false,
+	} {
+		if err := msg.Validate(); (err == nil) != ok {
+			t.Errorf("%s %q: %v", msg.Type, msg.Text, err)
+		}
+	}
+}
+
+func ptr(m ControlMessage) *ControlMessage { return &m }

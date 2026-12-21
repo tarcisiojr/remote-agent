@@ -142,6 +142,7 @@ type Service struct {
 	secrets    UserSecrets
 	blueprints BlueprintSource
 	env        EnvCommands
+	workspace  WorkspaceReader
 	egressSync func(ctx context.Context) error
 	notices    notices
 	log        *slog.Logger

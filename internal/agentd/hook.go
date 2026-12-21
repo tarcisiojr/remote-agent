@@ -57,12 +57,16 @@ type hookInput struct {
 	Message       string `json:"message"`
 	Error         string `json:"error"`
 	LastMessage   string `json:"last_assistant_message"`
+	Prompt        string `json:"prompt"` // de UserPromptSubmit
 	BackgroundJob []any  `json:"background_tasks"`
 	ToolInput     struct {
-		Command   string `json:"command"`
-		FilePath  string `json:"file_path"`
-		URL       string `json:"url"`
-		Questions []struct {
+		Command      string `json:"command"`
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		URL          string `json:"url"`
+		Query        string `json:"query"`
+		Description  string `json:"description"`
+		Questions    []struct {
 			Question string `json:"question"`
 		} `json:"questions"`
 		Question string `json:"question"` // de ask_human
@@ -196,13 +200,19 @@ func RunHook(path string, stdin io.Reader) error {
 	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
+	now := time.Now().UTC()
 	state := readHookState(path)
-	state.apply(in, time.Now().UTC())
+	state.apply(in, now)
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	return errors.Join(os.WriteFile(path+".tmp", data, 0o600), os.Rename(path+".tmp", path))
+	err = errors.Join(os.WriteFile(path+".tmp", data, 0o600), os.Rename(path+".tmp", path))
+	if a, ok := in.activity(now); ok {
+		// O diário é para a pessoa revisar depois: sem ele, o alerta continua.
+		err = errors.Join(err, appendJournal(path+".log", a))
+	}
+	return err
 }
 
 // readHookState lê o estado; ilegível ou ausente, devolve o vazio.

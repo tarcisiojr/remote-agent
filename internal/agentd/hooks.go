@@ -42,9 +42,17 @@ type ClaudeHooks struct {
 	answered map[string]time.Time
 }
 
-// Reset apaga o estado da execução anterior.
+// Reset apaga o estado da execução anterior. Os diários de atividade ficam:
+// a pessoa revisa o que o agente fez mesmo depois de a sandbox voltar.
 func (c *ClaudeHooks) Reset() {
-	if err := errors.Join(os.RemoveAll(c.Dir), os.MkdirAll(c.Dir, 0o700)); err != nil {
+	err := os.MkdirAll(c.Dir, 0o700)
+	entries, _ := os.ReadDir(c.Dir)
+	for _, e := range entries {
+		if name := e.Name(); !strings.HasSuffix(name, ".log") && !strings.HasSuffix(name, ".log.1") {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(c.Dir, name)))
+		}
+	}
+	if err != nil {
 		c.Log.Warn("sem avisos das sessões", "erro", err)
 	}
 }
@@ -185,4 +193,16 @@ func (c *ClaudeHooks) Conversation(name string) string {
 		return id
 	}
 	return ""
+}
+
+// Activity devolve o que os agentes fizeram nas sessões, do mais antigo ao
+// mais novo, inclusive nas que já terminaram.
+func (c *ClaudeHooks) Activity() []Activity {
+	c.mu.Lock()
+	sessions := map[string]string{}
+	for name, file := range c.files {
+		sessions[file] = name
+	}
+	c.mu.Unlock()
+	return readJournals(c.Dir, func(file string) string { return sessions[file] })
 }

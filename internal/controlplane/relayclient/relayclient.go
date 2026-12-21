@@ -110,7 +110,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 			} `json:"error"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&e)
-		return fmt.Errorf("o Relay respondeu %d: %s", resp.StatusCode, e.Error.Message)
+		return &StatusError{Status: resp.StatusCode, Message: e.Error.Message}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -150,6 +150,12 @@ func (c *Client) NoteSession(ctx context.Context, sandboxID, session, text, want
 	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text, "want": want}, nil)
 }
 
+// Workspace pergunta à sandbox o que mudou: o resumo (path vazio) ou o diff
+// do arquivo. out recebe o JSON do agentd.
+func (c *Client) Workspace(ctx context.Context, sandboxID, path string, out any) error {
+	return c.call(ctx, http.MethodGet, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/workspace?path="+url.QueryEscape(path), nil, out)
+}
+
 func envPath(sandboxID, name string) string {
 	return "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/env/" + url.PathEscape(name)
 }
@@ -175,3 +181,16 @@ func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.
 	// O contexto da conexão é o da própria conexão: o de ctx acaba no fim da discagem.
 	return websocket.NetConn(context.Background(), conn, websocket.MessageBinary), nil
 }
+
+// StatusError é a recusa do Relay, com o status HTTP dela.
+type StatusError struct {
+	Status  int
+	Message string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("o Relay respondeu %d: %s", e.Status, e.Message)
+}
+
+// HTTPStatus é o status da resposta do Relay.
+func (e *StatusError) HTTPStatus() int { return e.Status }

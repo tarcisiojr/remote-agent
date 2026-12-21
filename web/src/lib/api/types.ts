@@ -184,6 +184,55 @@ export interface ScmStatus {
   username: string
 }
 
+/** Passo do agente numa sessão, do diário que o agentd guarda. */
+export interface AgentActivity {
+  at: string
+  session?: string
+  kind: "prompt" | "edit" | "command" | "web" | "subagent" | "platform" | "failure" | "done" | "error"
+  tool?: string
+  detail?: string
+  /** Passo de um subagente, e não do agente da sessão. */
+  subagent?: boolean
+}
+
+/** Commit da branch da sandbox que não está na base. */
+export interface WorkspaceCommit {
+  hash: string
+  at: string
+  subject: string
+}
+
+/** Arquivo diferente da base, commitado ou não. */
+export interface ChangedFile {
+  path: string
+  oldPath?: string
+  status: "added" | "modified" | "deleted" | "renamed" | "untracked"
+  added: number
+  removed: number
+  binary?: boolean
+}
+
+/** O que mudou no workspace desde a branch de base. */
+export interface WorkspaceChanges {
+  /** Falso quando o workspace não é um repositório git. */
+  repo: boolean
+  branch?: string
+  /** Branch com que se compara (ex.: origin/main); vazia, só o que não foi commitado. */
+  base?: string
+  commits: WorkspaceCommit[]
+  files: ChangedFile[]
+  truncated?: boolean
+  activity: AgentActivity[]
+}
+
+/** Diff de um arquivo, no formato unificado do git. */
+export interface FileDiff {
+  path: string
+  patch: string
+  binary?: boolean
+  truncated?: boolean
+}
+
 /** Onde a pessoa recebe os avisos da plataforma (o webhook nunca volta). */
 export interface NotificationSettings {
   googleChat: boolean
@@ -578,6 +627,9 @@ export interface PlatformApi {
   /** Vazio devolve a escolha do título ao agente. */
   renameSandbox(id: string, title: string): Promise<void>
   getWork(sandboxId: string): Promise<Work>
+  /** O que mudou no workspace: commits, arquivos e o diário do agente (sandbox ligada). */
+  getChanges(sandboxId: string): Promise<WorkspaceChanges>
+  getFileDiff(sandboxId: string, path: string): Promise<FileDiff>
   /** Nome do produto definido pelo tema ativo; vazio usa o padrão. */
   getProductName(): Promise<string>
   listThemes(): Promise<OrgTheme[]>

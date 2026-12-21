@@ -123,7 +123,7 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env` (Relay → agentd) |
+| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 API do Relay para a interface:
@@ -136,11 +136,18 @@ API do Relay para a interface:
 | `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
+| `GET /v1/sandboxes/{id}/workspace?path=` | O que mudou no workspace (commits, arquivos e o diário do agente) ou, com `path`, o diff de um arquivo. Resposta de até 768 KB: o diff grande vem cortado |
 | `PUT`, `DELETE /v1/sandboxes/{id}/env/{name}` | Grava ou apaga, na sandbox ligada, uma variável que a pessoa salvou depois de criá-la (`{"value"}`); o agentd a escreve em `~/.remote-agents/env` |
 
 Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
 
 Cada sessão é uma sessão tmux num socket próprio do `agentd`; o terminal do navegador é um cliente tmux anexado. Fechar o navegador só desanexa: o agente continua trabalhando.
+
+### Linha do tempo e diff
+
+Os hooks do Claude Code que já avisam a plataforma (pergunta, aprovação, fim do turno) também escrevem um **diário** ao lado de cada aviso: instrução recebida, arquivo editado, comando rodado, consulta à internet, subagente, ferramenta da plataforma, falha e fim do turno. Leituras e buscas ficam de fora, para o diário mostrar o que mudou algo. Cada linha é cortada em 300 caracteres e o arquivo gira em 256 KB; o diário sobrevive ao reinício da sandbox.
+
+O `agentd` responde `workspace` juntando o diário com o `git` do workspace: commits da branch desde a branch padrão do remoto (merge-base), arquivos alterados com `+`/`−` e os novos fora do git. Como o repositório é do agente, o `git` roda sem nada que o repositório possa executar (`core.fsmonitor`, hooks, `diff.external` e textconv desligados), não segue links simbólicos e só mostra o diff de arquivos da lista de mudados. Na interface, tudo o que vem da sandbox é texto.
 
 Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas da aplicação, que o dono abre no navegador pelo preview, sempre via Relay.
 
