@@ -137,6 +137,7 @@ function SandboxGroup({
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
 }) {
+  const me = useMe()
   const status = sandboxStatusText(sandbox.state, sandbox.connected)
   const open = canOpenSessions(sandbox)
   return (
@@ -160,6 +161,7 @@ function SandboxGroup({
         </SidebarGroupLabel>
         <SandboxMenu
           sandbox={sandbox}
+          mine={!sandbox.ownerId || sandbox.ownerId === me.id}
           trigger={
             <SidebarGroupAction
               aria-label={`Ações de ${sandbox.label}`}

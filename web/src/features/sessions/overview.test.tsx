@@ -16,6 +16,7 @@ const sandbox = (sessions: SandboxView["sessions"]): SandboxView => ({
   connected: true,
   saveWip: false,
   sessions,
+  ports: [],
 })
 
 const props = { loading: false, error: null, now, onOpen: vi.fn(), onRetry: vi.fn() }

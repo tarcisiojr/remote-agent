@@ -39,6 +39,7 @@ interface DemoSandbox {
   saveWip?: boolean
   state: SandboxState
   sessions: DemoSession[]
+  ports?: number[]
 }
 
 const SCRIPTS: Record<string, string[]> = {
@@ -114,8 +115,10 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     saveWip: sbx.saveWip,
     state: sbx.state,
     connected: running,
+    ownerId: "demo",
     ownerName: "Dev Demonstração",
     sessions: running ? sbx.sessions.map(toPublic) : [],
+    ports: running ? (sbx.ports ?? []) : [],
   }
 }
 
@@ -182,6 +185,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         branch: "main",
         state: "running",
         sessions: [demoSession("fix-auth", t0, 2_400_000, 2_000), demoSession("testes", t0, 5_000_000, 240_000)],
+        ports: [5173, 8090],
       },
     ],
     [
@@ -844,6 +848,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
       const path = repoProvider(repo, github.baseUrl) === "github" ? "pull" : "-/merge_requests"
       return { iid: 42, webUrl: `${repo}/${path}/42` }
+    },
+    async openPreview(sandboxId, port) {
+      find(sandboxId)
+      // Na demonstração não há sandbox: a página em branco faz o papel da aplicação.
+      return { url: `about:blank#${sandboxId}-${port}` }
     },
     async uploadAttachment(sandboxId, file) {
       find(sandboxId)

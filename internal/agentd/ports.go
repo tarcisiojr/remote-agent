@@ -106,14 +106,26 @@ func readListening(path string) []int {
 	return ports
 }
 
+// reachable são os endereços locais (em hexadecimal, como em /proc/net/tcp)
+// que o preview alcança: ele conecta em 127.0.0.1 e ::1. Ficam de fora, por
+// exemplo, o DNS interno do Docker (127.0.0.11) e o que escuta só no IP do pod.
+var reachable = map[string]bool{
+	"0100007F":                         true, // 127.0.0.1
+	"00000000":                         true, // 0.0.0.0
+	"00000000000000000000000000000000": true, // ::
+	"00000000000000000000000001000000": true, // ::1
+	"0000000000000000FFFF00000100007F": true, // ::ffff:127.0.0.1
+	"0000000000000000FFFF000000000000": true, // ::ffff:0.0.0.0
+}
+
 // listeningPort extrai a porta de uma linha em LISTEN ("0100007F:1F90 ... 0A").
 func listeningPort(line string) (int, bool) {
 	fields := strings.Fields(line)
 	if len(fields) < 4 || fields[3] != tcpListen {
 		return 0, false
 	}
-	_, hex, ok := strings.Cut(fields[1], ":")
-	if !ok {
+	addr, hex, ok := strings.Cut(fields[1], ":")
+	if !ok || !reachable[strings.ToUpper(addr)] {
 		return 0, false
 	}
 	port, err := strconv.ParseUint(hex, 16, 16)

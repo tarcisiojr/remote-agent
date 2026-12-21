@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
     deleteSandbox: vi.fn(),
     renameSandbox: vi.fn(),
     saveBlueprint: vi.fn(),
+    openPreview: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -29,11 +30,12 @@ const sandbox = (p: Partial<SandboxView> = {}): SandboxView => ({
   branch: "main",
   saveWip: false,
   sessions: [],
+  ports: [],
   ...p,
 })
 
-function open(s: SandboxView) {
-  renderWithQuery(<SandboxMenu sandbox={s} trigger={<button>Ações</button>} />)
+function open(s: SandboxView, mine = false) {
+  renderWithQuery(<SandboxMenu sandbox={s} mine={mine} trigger={<button>Ações</button>} />)
   return userEvent.click(screen.getByRole("button", { name: "Ações" }))
 }
 
@@ -105,4 +107,40 @@ it("salva o workspace como blueprint", async () => {
   await userEvent.click(save)
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Blueprint "API pronta" salvo', expect.anything()))
   expect(api.saveBlueprint).toHaveBeenLastCalledWith("sbx-abc", "API pronta", "Com dependências")
+})
+
+it("abre no navegador as portas da sandbox de quem é dono", async () => {
+  const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() }
+  const windowOpen = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
+  api.openPreview.mockResolvedValue({ url: "http://sbx-abc-8090.preview.localhost/" })
+  await open(sandbox({ ports: [5173, 8090] }), true)
+  expect(await screen.findByText("Abrir no navegador")).toBeTruthy()
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Porta 8090" }))
+  await waitFor(() => expect(tab.location.href).toBe("http://sbx-abc-8090.preview.localhost/"))
+  expect(api.openPreview).toHaveBeenCalledWith("sbx-abc", 8090)
+  expect(tab.opener).toBeNull()
+
+  api.openPreview.mockRejectedValue(new Error("porta fechada"))
+  await userEvent.click(screen.getByRole("button", { name: "Ações" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Porta 5173" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  expect(tab.close).toHaveBeenCalled()
+  windowOpen.mockRestore()
+})
+
+it("sem porta aberta, diz isso", async () => {
+  await open(sandbox(), true)
+  expect(await screen.findByRole("menuitem", { name: "Nenhuma porta aberta" })).toBeTruthy()
+})
+
+it("não mostra as portas de quem não é dono", async () => {
+  await open(sandbox({ ports: [8090] }))
+  await screen.findByRole("menuitem", { name: "Renomear" })
+  expect(screen.queryByText("Abrir no navegador")).toBeNull()
+})
+
+it("não mostra as portas de uma sandbox suspensa", async () => {
+  await open(sandbox({ state: "suspended", ports: [8090] }), true)
+  await screen.findByRole("menuitem", { name: "Renomear" })
+  expect(screen.queryByText("Abrir no navegador")).toBeNull()
 })

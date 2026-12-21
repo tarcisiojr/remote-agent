@@ -220,6 +220,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },
     createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
+    openPreview: (sandboxId, port) => mutate(`${sbx(sandboxId)}/previews`, "POST", { port }, fetcher),
     uploadAttachment(sandboxId, file) {
       if (file.size > MAX_UPLOAD_BYTES) {
         return Promise.reject(new ApiError(413, "too_large", "O arquivo passa do limite de 25 MB."))

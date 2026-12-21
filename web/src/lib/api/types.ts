@@ -33,8 +33,11 @@ export interface SandboxInfo {
   /** Ao parar, envia o trabalho não commitado a um branch do repositório. */
   saveWip?: boolean
   connected?: boolean
+  ownerId?: string
   ownerName?: string
   lastError?: string
+  /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
+  ports?: number[]
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -506,6 +509,8 @@ export interface PlatformApi {
   themeCssUrl(id: string | null): string
   listAudit(cursor?: string): Promise<Page<AuditEntry>>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
+  /** Link de um minuto que abre a porta da sandbox no navegador (só o dono). */
+  openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }
 
 /** Erro devolvido pela API, com código estável para a interface decidir o que mostrar. */

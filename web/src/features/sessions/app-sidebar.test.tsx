@@ -48,6 +48,7 @@ const sandbox = (p: Partial<SandboxView>): SandboxView => ({
   connected: true,
   saveWip: false,
   sessions: [],
+  ports: [],
   ...p,
 })
 

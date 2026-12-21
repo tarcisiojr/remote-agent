@@ -37,6 +37,10 @@ export interface SandboxView {
   saveWip: boolean
   lastError?: string
   sessions: SessionView[]
+  /** Dono da sandbox; ausente quando a API não informa. */
+  ownerId?: string
+  /** Portas abertas, que o dono abre no navegador. */
+  ports: number[]
 }
 
 /** Uma sandbox aceita sessões quando está rodando e o agentd conectou. */
@@ -73,6 +77,8 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       branch: sbx.branch,
       saveWip: sbx.saveWip ?? false,
       lastError: sbx.lastError,
+      ownerId: sbx.ownerId,
+      ports: sbx.ports ?? [],
       sessions: (sbx.sessions ?? [])
         .map((s) => {
           const key = sessionKey(sbx.id, s.name)

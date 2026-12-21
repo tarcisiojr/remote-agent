@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CopyPlusIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react"
+import { CopyPlusIcon, ExternalLinkIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react"
 
 import {
   AlertDialog,
@@ -22,15 +22,27 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { api } from "@/lib/api"
+import { openPreview } from "@/lib/preview"
 import { availableActions } from "@/lib/sandbox-state"
-import type { SandboxView } from "../sessions/model"
+import { canOpenSessions, type SandboxView } from "../sessions/model"
 import { RenameDialog } from "./rename-dialog"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
-/** Ações de uma sandbox: suspender, retomar, salvar como blueprint e apagar. */
-export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
+/**
+ * Ações de uma sandbox: suspender, retomar, salvar como blueprint e apagar. A
+ * quem é dono (`mine`), também abre no navegador as portas da sandbox.
+ */
+export function SandboxMenu({
+  sandbox,
+  trigger,
+  mine = false,
+}: {
+  sandbox: SandboxView
+  trigger: ReactElement
+  mine?: boolean
+}) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -49,6 +61,10 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
     onError: toastError("Não foi possível concluir a ação"),
+  })
+  const preview = useMutation({
+    mutationFn: (port: number) => openPreview(() => api.openPreview(sandbox.id, port).then((r) => r.url)),
+    onError: toastError("Não foi possível abrir a porta"),
   })
 
   return (
@@ -97,6 +113,23 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
             )}
             {actions.length === 0 && <DropdownMenuItem disabled>Aguarde a operação em andamento</DropdownMenuItem>}
           </DropdownMenuGroup>
+          {mine && canOpenSessions(sandbox) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                  Abrir no navegador
+                </DropdownMenuLabel>
+                {sandbox.ports.map((port) => (
+                  <DropdownMenuItem key={port} onClick={() => preview.mutate(port)}>
+                    <ExternalLinkIcon />
+                    Porta <span className="font-mono">{port}</span>
+                  </DropdownMenuItem>
+                ))}
+                {sandbox.ports.length === 0 && <DropdownMenuItem disabled>Nenhuma porta aberta</DropdownMenuItem>}
+              </DropdownMenuGroup>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 
