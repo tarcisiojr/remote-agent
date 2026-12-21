@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"remote-agents/internal/claudecode"
 	cp "remote-agents/internal/controlplane"
 )
 
@@ -120,14 +119,9 @@ func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt stri
 		a.settle(ctx)
 		return a.sessions.SendInput(ctx, sb.ID, live.Sessions[0].Name, strings.Join(strings.Fields(prompt), " "))
 	}
-	cmd, err := a.svc.AgentCommand(ctx, sb)
+	// O agente que não sabe continuar recebe o aviso da troca numa conversa nova.
+	cmd, err := a.svc.ContinueCommand(ctx, sb, prompt)
 	if err != nil {
-		return err
-	}
-	if claudecode.Is(cmd) {
-		cmd = claudecode.WithPrompt(claudecode.WithOption(cmd, claudecode.Continue), prompt)
-	} else if cmd, err = a.svc.AgentWithPrompt(ctx, cmd, prompt); err != nil {
-		// Sem a conversa anterior, o aviso da troca vai como primeira mensagem.
 		return err
 	}
 	_, err = a.sessions.CreateSession(ctx, sb.ID, movedSession, cmd)

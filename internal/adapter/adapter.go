@@ -1,0 +1,103 @@
+// Package adapter reúne o que a plataforma sabe de cada agente de código que
+// vem com ela. O control plane e o agentd perguntam ao adaptador, em vez de
+// conferir se o agente é o Claude Code: um agente novo é um adaptador novo.
+//
+//	a := adapter.Of("claude --model opus")
+//	if a.Conversations() {
+//		command += " " + a.TaskOptions(adapter.ModeAutonomous, id, false)
+//	}
+package adapter
+
+import "strings"
+
+// Adapter traduz o que a plataforma pede (tarefa, retomada, ferramentas) para
+// a linha de comando de um agente.
+type Adapter interface {
+	// ID é o identificador no catálogo, também usado como base dos launchers.
+	ID() string
+	Name() string
+	// Binary é o executável, a primeira palavra do comando.
+	Binary() string
+	// Hosts são os endereços de que o agente precisa na allowlist.
+	Hosts() []string
+	// PromptFlag é a opção que recebe a primeira mensagem; vazia, a mensagem
+	// vai como argumento.
+	PromptFlag() string
+	// Conversations diz se o agente guarda a conversa pelo id e recebe o modo
+	// de permissão: as tarefas continuam a mesma conversa.
+	Conversations() bool
+	// TaskOptions são as opções de uma tarefa autônoma: a conversa (nova ou
+	// retomada) e o modo de permissão. Vazias se o agente não as aceita.
+	TaskOptions(permissionMode, conversation string, resume bool) string
+	// ContinueLatest é o comando que continua a conversa mais recente da pasta;
+	// ok é falso se o agente não sabe continuar.
+	ContinueLatest(command string) (continued string, ok bool)
+	// Attach é o comando que abre um agente em segundo plano; vazio se não há.
+	Attach(id string) string
+	// WithTools liga as ferramentas da plataforma (MCP) pela linha de comando.
+	// O agente que as lê de um arquivo de configuração volta igual.
+	WithTools(command, mcpConfig string) string
+	// LauncherOptions é o que um launcher baseado neste agente acrescenta para
+	// falar com a plataforma; o valor é lido do ambiente da sessão.
+	LauncherOptions() string
+	// Env são as pastas de configuração e de login do agente, dentro dos
+	// volumes da pessoa: home é da sandbox, login é de todas as dela.
+	Env(home, login string) map[string]string
+}
+
+// builtin são os agentes que vêm com a plataforma, na ordem do catálogo: o
+// primeiro é o padrão das instalações novas.
+var builtin = []Adapter{claude{}, openCode{}}
+
+// All devolve os adaptadores da plataforma.
+func All() []Adapter { return append([]Adapter(nil), builtin...) }
+
+// Default é o agente das instalações novas.
+func Default() Adapter { return builtin[0] }
+
+// ByID devolve o adaptador do id e se ele existe. Sem adaptador, vale o
+// genérico, que só abre o agente.
+func ByID(id string) (Adapter, bool) {
+	for _, a := range builtin {
+		if a.ID() == id {
+			return a, true
+		}
+	}
+	return generic{}, false
+}
+
+// Of devolve o adaptador do agente que o comando abre, ou o genérico.
+func Of(command string) Adapter {
+	fields := strings.Fields(command)
+	for _, a := range builtin {
+		if len(fields) > 0 && fields[0] == a.Binary() {
+			return a
+		}
+	}
+	return generic{}
+}
+
+// IDs lista os ids dos adaptadores, para as mensagens de erro.
+func IDs() []string {
+	ids := make([]string, len(builtin))
+	for i, a := range builtin {
+		ids[i] = a.ID()
+	}
+	return ids
+}
+
+// generic é o agente que a plataforma só sabe abrir: um cadastrado sem base.
+type generic struct{}
+
+func (generic) ID() string                              { return "" }
+func (generic) Name() string                            { return "" }
+func (generic) Binary() string                          { return "" }
+func (generic) Hosts() []string                         { return nil }
+func (generic) PromptFlag() string                      { return "" }
+func (generic) Conversations() bool                     { return false }
+func (generic) TaskOptions(string, string, bool) string { return "" }
+func (generic) ContinueLatest(string) (string, bool)    { return "", false }
+func (generic) Attach(string) string                    { return "" }
+func (generic) WithTools(command, _ string) string      { return command }
+func (generic) LauncherOptions() string                 { return "" }
+func (generic) Env(string, string) map[string]string    { return nil }

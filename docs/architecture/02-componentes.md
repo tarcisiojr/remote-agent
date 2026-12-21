@@ -52,7 +52,7 @@ flowchart TB
 
 > A tabela descreve a arquitetura-alvo. No código, quase tudo é um processo só, o `controlplane`, dividido em pacotes: veja [Organização do código](../development/organizacao-do-codigo.md).
 >
-> **Ainda não existem:** warm pools, os providers KubeVirt e Orchard, o Adapter Registry, os Channel Connectors, scan e assinatura de imagens, NATS e MinIO.
+> **Ainda não existem:** warm pools, os providers KubeVirt e Orchard, o Adapter Registry como serviço (os adaptadores do Claude Code e do OpenCode estão em `internal/adapter`), os Channel Connectors, scan e assinatura de imagens, NATS e MinIO.
 
 | Componente | Responsabilidade |
 |---|---|

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"remote-agents/internal/adapter"
 )
 
 // Limites do cadastro de agentes.
@@ -101,8 +103,8 @@ func cleanAgent(a Agent) (Agent, error) {
 		return a, err
 	}
 	a.Command = commandLine(a.Args)
-	if a.Base != "" && a.Base != "claude" && a.Base != "opencode" {
-		return a, fmt.Errorf("%w: a base deve ser claude, opencode ou nenhuma", ErrInvalidInput)
+	if _, known := adapter.ByID(a.Base); a.Base != "" && !known {
+		return a, fmt.Errorf("%w: a base deve ser %s ou nenhuma", ErrInvalidInput, strings.Join(adapter.IDs(), ", "))
 	}
 	if err := checkAgentPrompt(&a); err != nil {
 		return a, err

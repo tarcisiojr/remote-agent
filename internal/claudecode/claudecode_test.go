@@ -12,7 +12,6 @@ func TestMontaALinhaDeComando(t *testing.T) {
 		WithOption("  claude --model opus $'oi'", "--settings=x"): "claude --settings=x --model opus $'oi'",
 		WithoutPrompt("claude --model opus $'diga $'isto'"):       "claude --model opus",
 		Attach("e7be4f3b"):                                        "claude attach e7be4f3b",
-		Quote("d'água"):                                           `'d'\''água'`,
 	} {
 		if got != want {
 			t.Errorf("%s, esperado %s", got, want)

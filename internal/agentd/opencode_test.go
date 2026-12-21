@@ -68,14 +68,3 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 		}
 	}
 }
-
-func TestReconheceOOpenCode(t *testing.T) {
-	for command, want := range map[string]bool{
-		"opencode": true, "opencode --model opencode/x": true, "  opencode": true,
-		"opencode-outro": false, "claude": false, "": false,
-	} {
-		if IsOpenCode(command) != want {
-			t.Errorf("%q: %v", command, !want)
-		}
-	}
-}

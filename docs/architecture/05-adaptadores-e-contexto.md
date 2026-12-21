@@ -2,13 +2,13 @@
 
 ## Adaptadores de client
 
-> **Em andamento.** O Claude Code e o OpenCode funcionam hoje; a interface abaixo ainda não existe no código e deve nascer quando os dois tiverem o mesmo alcance. O que a plataforma sabe sobre o Claude Code está em `internal/claudecode` e no `agentd`; sobre o OpenCode, em `internal/agentd/opencode.go`.
+> **Em andamento.** O Claude Code e o OpenCode funcionam hoje, cada um com um adaptador em `internal/adapter` (interface `adapter.Adapter`, descrita abaixo em "Interface no código"). O control plane e o `agentd` perguntam ao adaptador, em vez de conferir se o agente é o Claude Code; um teste impede o control plane de importar `internal/claudecode`. A interface mais ampla da seção seguinte (instalação, eventos normalizados, contexto) é o destino.
 
 ### Agente por sessão
 
 O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre os **homologados** pelo administrador (Configurações > Agentes, `PUT /agents`). Assim, N ambientes e M agentes não viram N × M blueprints, e a mesma sandbox pode ter uma sessão do Claude Code e outra do OpenCode sobre o mesmo código.
 
-- O catálogo soma os agentes que vêm com a plataforma (Claude Code e OpenCode, em `internal/controlplane/agents.go`) e os **cadastrados** pelo administrador em Configurações > Agentes homologados (`POST /agents/custom`). Um agente cadastrado nasce fora da homologação.
+- O catálogo soma os agentes que vêm com a plataforma (Claude Code e OpenCode, um por adaptador em `internal/adapter`) e os **cadastrados** pelo administrador em Configurações > Agentes homologados (`POST /agents/custom`). Um agente cadastrado nasce fora da homologação.
 - O cadastro tem o executável e as opções fixas como lista de argumentos: a plataforma põe as aspas, então nenhum argumento vira outro comando, e o executável é só um nome, sem caminho. Também tem a forma da primeira mensagem (argumento, opção como `--prompt` ou nenhuma), os destinos da internet, as variáveis de que ele precisa e os passos de instalação.
 - **Launcher.** Um client que abre outro (como `acme launch claude`) é cadastrado "baseado em" um agente conhecido. Baseado no Claude Code, a sessão recebe `--mcp-config="$AGENTD_MCP_CONFIG"`, que o launcher precisa repassar; o `agentd` põe essa variável em cada sessão. Baseado no OpenCode, a configuração global dele já vale. Os alertas de pergunta e de variável vêm das chamadas ao Platform MCP e funcionam em qualquer caso; os que dependem dos hooks do Claude Code (permissão, plano, fim de turno) e a retomada da conversa, não.
 - **Instalação por imagem própria.** Os passos de instalação (RUN, ENV) rodam sobre a imagem base, no mesmo build isolado dos blueprints, com `AGENT_HOME` (e o prefixo do npm) em `/opt/agents/<id>`. Só essa pasta vai para a imagem do agente, que precisa deixar o executável em `bin/`. Ela é montada só para leitura em cada sandbox criada depois (volume de imagem no Kubernetes, `--mount type=image` no Docker), e o `agentd` põe `/opt/agents/*/bin` no fim do PATH das sessões: as ferramentas do projeto têm precedência. Um pacote npm usa o Node do blueprint.
@@ -23,6 +23,23 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 - Os destinos de um agente entram na allowlist enquanto ele estiver homologado, com a origem "agente" em Configurações > Rede, onde o administrador também pode desligá-los.
 - Os agentes que vêm com a plataforma estão na imagem base, de que todo blueprint parte (`FROM`). O passo seguinte é levá-los também para imagens próprias, como os cadastrados, para atualizar versões sem reconstruir os blueprints.
 - No blueprint, `agent` só aceita o executável exato de um agente conhecido (ou o de um blueprint do catálogo): o comando é digitado num shell, e `claude && bash` abriria esse shell.
+
+### Interface no código
+
+`adapter.Adapter` (`internal/adapter`) diz o que cada agente que vem com a plataforma sabe fazer:
+
+| Método | Claude Code | OpenCode |
+|---|---|---|
+| `ID`, `Name`, `Binary`, `Hosts`, `PromptFlag` | entrada do catálogo; mensagem como argumento | entrada do catálogo; mensagem por `--prompt` |
+| `Conversations`, `TaskOptions` | conversa da tarefa pelo id (`--session-id`, `--resume`) e modo de permissão | não: a tarefa que continua recebe o contexto na mensagem |
+| `ContinueLatest` | `--continue`, usado depois da troca de sandbox | não: o aviso da troca vai numa conversa nova |
+| `Attach` | `claude attach <id>`, para os agentes em segundo plano | não há |
+| `WithTools`, `LauncherOptions` | Platform MCP por `--mcp-config`, também nos launchers | lido da configuração que o `agentd` grava |
+| `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
+
+Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
+
+### Destino
 
 O Claude Code é o primeiro client, mas não o único. Cada client entra na plataforma por um **adaptador**, que esconde as diferenças de instalação, autenticação, execução e formato de saída.
 

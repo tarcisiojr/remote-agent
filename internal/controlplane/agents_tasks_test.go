@@ -118,3 +118,23 @@ func TestAgenteAbreSessaoComOutroAgente(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuaAConversaMaisRecente(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	sb := cptest.RunningSandbox(t, e)
+	if got, err := e.Svc.ContinueCommand(ctx, sb, "mudou"); err != nil || got != "claude --continue $'mudou'" {
+		t.Fatalf("Claude continua: %q %v", got, err)
+	}
+	// Sem o Claude homologado, a sandbox usa o OpenCode, que não continua.
+	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"opencode"}, Default: "opencode"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.Svc.ContinueCommand(ctx, sb, "mudou"); err != nil || got != "opencode --prompt $'mudou'" {
+		t.Fatalf("OpenCode recebe o aviso numa conversa nova: %q %v", got, err)
+	}
+	sb.Blueprint = "sem-agente"
+	if _, err := e.Svc.ContinueCommand(ctx, sb, "mudou"); err == nil {
+		t.Fatal("blueprint desconhecido deveria falhar")
+	}
+}

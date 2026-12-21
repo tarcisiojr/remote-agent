@@ -29,7 +29,7 @@ Em 2026-12-21, a plataforma completa roda no ambiente local com Docker Compose e
 
 O MVP precisa provar **uma** coisa: *um dev consegue trabalhar com o Claude Code num ambiente remoto, só pelo navegador, e entregar o resultado como MR, sem colocar a rede da empresa em risco.*
 
-Tudo que não serve a essa prova fica para depois. A interface de infraestrutura (`provider.Provider`) já existe no código; a de clients (`AgentAdapter`) nasce com o segundo client.
+Tudo que não serve a essa prova fica para depois. A interface de infraestrutura (`provider.Provider`) e a de clients (`adapter.Adapter`) já existem no código.
 
 ## Escopo do MVP
 
@@ -118,7 +118,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 ### Fase 3 — Multi-client e Windows
 
-- 🟡 Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções; agente escolhido na sessão entre os homologados pelo administrador, com os destinos de cada um na allowlist. Pergunta e pedido de variável viram alerta pelas chamadas ao Platform MCP, em qualquer agente. O administrador cadastra agentes novos, inclusive launchers "baseados em" um agente conhecido. Cada agente cadastrado é instalado numa imagem própria, montada só para leitura nas sandboxes novas. Um client com login próprio tem uma entrada de login na Nova sessão e uma pasta de estado que vale em todas as sandboxes da pessoa. Gatilhos e tarefas agendadas escolhem o agente que executa as tarefas; o Claude Code e os launchers dele retomam a conversa pelo id, e os demais recomeçam com o contexto da tarefa. O agente também escolhe o agente das sessões que abre pelo Platform MCP. Falta levar os agentes da plataforma para fora da imagem base.
+- 🟡 Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções; agente escolhido na sessão entre os homologados pelo administrador, com os destinos de cada um na allowlist. Pergunta e pedido de variável viram alerta pelas chamadas ao Platform MCP, em qualquer agente. O administrador cadastra agentes novos, inclusive launchers "baseados em" um agente conhecido. Cada agente cadastrado é instalado numa imagem própria, montada só para leitura nas sandboxes novas. Um client com login próprio tem uma entrada de login na Nova sessão e uma pasta de estado que vale em todas as sandboxes da pessoa. Gatilhos e tarefas agendadas escolhem o agente que executa as tarefas; o Claude Code e os launchers dele retomam a conversa pelo id, e os demais recomeçam com o contexto da tarefa. O agente também escolhe o agente das sessões que abre pelo Platform MCP. O control plane e o `agentd` perguntam ao adaptador de cada agente (`internal/adapter`) em vez de conferir se é o Claude Code. Falta levar os agentes da plataforma para fora da imagem base.
 - Contexto em camadas completo (empresa, time, repositório, tarefa).
 - `KubeVirtProvider` e blueprints Windows.
 - IDE no navegador.

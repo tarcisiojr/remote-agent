@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"strings"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/agenttoken"
-	"remote-agents/internal/claudecode"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/protocol"
 )
@@ -92,7 +93,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	return env, nil
 }
 
-// agentEnv configura o agentd e o Claude Code. Valores vazios ficam de fora.
+// agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.
 func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) map[string]string {
 	docker, saveWIP := "", ""
 	if bp.Docker {
@@ -101,7 +102,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 	if sb.SaveWIP {
 		saveWIP = "true"
 	}
-	return map[string]string{
+	env := map[string]string{
 		"AGENTD_SAVE_WIP":     saveWIP,
 		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
 		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
@@ -116,11 +117,19 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_REPO_BRANCH":  sb.Branch,
 		"AGENTD_GIT_NAME":     user.Name,
 		"AGENTD_GIT_EMAIL":    user.Email,
-
-		claudecode.EnvConfigDir: s.cfg.HomeMount + "/claude",
-		// Só o login é compartilhado entre as sandboxes da pessoa.
-		claudecode.EnvLoginDir: s.cfg.LoginMount + "/claude",
 	}
+	maps.Copy(env, s.adapterEnv())
+	return env
+}
+
+// adapterEnv são as pastas de cada agente nos volumes da pessoa: só o login é
+// compartilhado entre as sandboxes dela.
+func (s *Service) adapterEnv() map[string]string {
+	env := map[string]string{}
+	for _, ad := range adapter.All() {
+		maps.Copy(env, ad.Env(s.cfg.HomeMount, s.cfg.LoginMount))
+	}
+	return env
 }
 
 // networkEnv manda o tráfego da sandbox pelo proxy de saída, menos o do Relay.

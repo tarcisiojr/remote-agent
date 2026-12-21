@@ -15,6 +15,7 @@ import (
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/shell"
 )
 
 // approvalGrace evita alertar sobre um pedido que se resolve sozinho: o modo
@@ -58,7 +59,7 @@ func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
 	hooks := map[string]any{}
 	for event, matcher := range hookEvents {
 		hooks[event] = []any{map[string]any{"matcher": matcher, "hooks": []any{
-			map[string]any{"type": "command", "command": claudecode.Quote(c.Agentd) + " hook " + claudecode.Quote(file), "timeout": 5},
+			map[string]any{"type": "command", "command": shell.Quote(c.Agentd) + " hook " + shell.Quote(file), "timeout": 5},
 		}}}
 	}
 	options := map[string]any{"hooks": hooks}
@@ -74,7 +75,7 @@ func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
 		c.Log.Warn("sessão sem avisos", "erro", err)
 		return command, ""
 	}
-	return claudecode.WithOption(command, claudecode.Quote("--settings="+file+".json")), file
+	return claudecode.WithOption(command, shell.Quote("--settings="+file+".json")), file
 }
 
 // Create abre a sessão com os hooks que avisam a plataforma.

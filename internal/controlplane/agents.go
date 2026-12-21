@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
+	"remote-agents/internal/shell"
 )
 
 // Formas de entregar a primeira mensagem ao agente.
@@ -81,23 +82,35 @@ type Agent struct {
 	Default bool `json:"default"`
 }
 
-// builtinAgents são os clients que vêm com a plataforma: estão na imagem base
-// e o agentd os configura.
-var builtinAgents = []Agent{
-	{
-		ID: "claude", Name: "Claude Code", Args: []string{claudecode.Binary}, Prompt: PromptArgument,
-		Hosts: []string{".anthropic.com", ".claude.ai", ".claude.com"}, Env: []string{},
-	},
-	{
-		ID: "opencode", Name: "OpenCode", Args: []string{"opencode"}, Prompt: PromptOption, PromptFlag: "--prompt",
-		Hosts: []string{"opencode.ai", ".opencode.ai"}, Env: []string{},
-	},
+// builtinAgents são os clients que vêm com a plataforma, um por adaptador:
+// estão na imagem base e o agentd os configura.
+var builtinAgents = builtinCatalog()
+
+func builtinCatalog() []Agent {
+	var agents []Agent
+	for _, ad := range adapter.All() {
+		a := Agent{
+			ID: ad.ID(), Name: ad.Name(), Args: []string{ad.Binary()}, Prompt: PromptArgument,
+			Hosts: ad.Hosts(), Env: []string{},
+		}
+		if flag := ad.PromptFlag(); flag != "" {
+			a.Prompt, a.PromptFlag = PromptOption, flag
+		}
+		a.Command = commandLine(a.Args)
+		agents = append(agents, a)
+	}
+	return agents
 }
 
-func init() {
-	for i := range builtinAgents {
-		builtinAgents[i].Command = commandLine(builtinAgents[i].Args)
+// adapterOf é o adaptador do agente: o dele, se vem com a plataforma, ou o da
+// base, num launcher. Sem nenhum, o genérico, que só abre o agente.
+func adapterOf(a Agent) adapter.Adapter {
+	id := a.ID
+	if a.Custom {
+		id = a.Base
 	}
+	ad, _ := adapter.ByID(id)
+	return ad
 }
 
 // AgentSettings são os agentes que o administrador homologou.
@@ -126,7 +139,7 @@ func commandLine(args []string) string {
 	for i, a := range args {
 		words[i] = a
 		if !plainWord.MatchString(a) {
-			words[i] = claudecode.Quote(a)
+			words[i] = shell.Quote(a)
 		}
 	}
 	return strings.Join(words, " ")
@@ -304,11 +317,10 @@ func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent s
 }
 
 // withBaseOptions acrescenta o que o agente-base precisa para falar com a
-// plataforma. Um launcher do Claude Code repassa a configuração do Platform
-// MCP, que o agentd informa a cada sessão em AGENTD_MCP_CONFIG.
+// plataforma (ex.: um launcher do Claude Code repassa o Platform MCP).
 func withBaseOptions(a Agent) string {
-	if a.Custom && a.Base == "claude" {
-		return a.Command + ` --mcp-config="$AGENTD_MCP_CONFIG"`
+	if options := adapterOf(a).LauncherOptions(); a.Custom && options != "" {
+		return a.Command + " " + options
 	}
 	return a.Command
 }
@@ -328,10 +340,10 @@ func (s *Service) AgentWithPrompt(ctx context.Context, command, prompt string) (
 func withPrompt(a Agent, command, prompt string) string {
 	switch a.Prompt {
 	case PromptOption:
-		return claudecode.WithPrompt(command+" "+a.PromptFlag, prompt)
+		return shell.WithMessage(command+" "+a.PromptFlag, prompt)
 	case PromptNone:
 		return command
 	default:
-		return claudecode.WithPrompt(command, prompt)
+		return shell.WithMessage(command, prompt)
 	}
 }

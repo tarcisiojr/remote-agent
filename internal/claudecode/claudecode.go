@@ -3,7 +3,11 @@
 // pelo control plane, que escolhe o comando, e pelo agentd, que o completa.
 package claudecode
 
-import "strings"
+import (
+	"strings"
+
+	"remote-agents/internal/shell"
+)
 
 // Binary é o executável do Claude Code.
 const Binary = "claude"
@@ -65,7 +69,7 @@ func Options(permissionMode, conversation string) string {
 
 // WithPrompt acrescenta a primeira mensagem ao comando. Ela vai entre aspas
 // ANSI-C ($'...') para caber numa linha do shell.
-func WithPrompt(command, prompt string) string { return command + " " + ansiQuote(prompt) }
+func WithPrompt(command, prompt string) string { return shell.WithMessage(command, prompt) }
 
 // WithoutPrompt devolve o comando sem a primeira mensagem.
 func WithoutPrompt(command string) string {
@@ -92,13 +96,4 @@ func WithOption(command, option string) string {
 func Autonomous(command string) bool {
 	options, _, _ := strings.Cut(command, "'")
 	return strings.Contains(strings.Join(strings.Fields(options), " "), "--permission-mode "+ModeBypass)
-}
-
-// Quote protege um argumento no shell.
-func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-// ansiQuote coloca s em $'...' escapando barras, aspas e quebras de linha.
-func ansiQuote(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
-	return "$'" + r.Replace(s) + "'"
 }

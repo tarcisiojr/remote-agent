@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
@@ -115,7 +115,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 		req.Label = "agent"
 	}
 	if req.PermissionMode == "" {
-		req.PermissionMode = claudecode.ModeBypass
+		req.PermissionMode = adapter.ModeAutonomous
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Source != "" {
@@ -126,7 +126,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	} else {
 		req.Name = ""
 	}
-	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !claudecode.ValidPermissionMode(req.PermissionMode) {
+	if req.Source == "" && (req.RepoURL == "" || !labelPattern.MatchString(req.Label)) || !adapter.ValidPermissionMode(req.PermissionMode) {
 		return cp.Trigger{}, "", fmt.Errorf("%w: informe o repositório, uma label válida e um modo de permissão aceito", cp.ErrInvalidInput)
 	}
 	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {

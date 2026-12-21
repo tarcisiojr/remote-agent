@@ -37,6 +37,7 @@ import (
 	"syscall"
 	"time"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/agentd"
 	"remote-agents/internal/claudecode"
 )
@@ -205,7 +206,7 @@ func openCodeConfigDir() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, agentd.OpenCodeBinary)
+	return filepath.Join(base, adapter.OpenCodeBinary)
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um

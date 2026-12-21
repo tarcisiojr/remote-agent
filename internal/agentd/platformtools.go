@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/protocol"
 )
 
@@ -83,12 +83,8 @@ func (p PlatformTools) Install() (string, error) {
 	return path, nil
 }
 
-// withTools acrescenta a configuração MCP ao comando do Claude Code; outros
-// agentes ficam como estão. A forma "--opção=valor" importa: a opção aceita
-// vários arquivos e, separada por espaço, engoliria o prompt que vem depois.
+// withTools liga as ferramentas da plataforma ao agente do comando, se ele as
+// recebe pela linha de comando; os outros as leem da configuração dele.
 func withTools(command, mcpConfig string) string {
-	if mcpConfig == "" || !claudecode.Starts(command) {
-		return command
-	}
-	return claudecode.WithOption(command, claudecode.Quote("--mcp-config="+mcpConfig))
+	return adapter.Of(command).WithTools(command, mcpConfig)
 }

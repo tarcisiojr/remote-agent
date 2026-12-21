@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
+	"remote-agents/internal/shell"
 )
 
 // TaskCommandRequest descreve o comando de uma tarefa autônoma.
@@ -24,9 +25,9 @@ type TaskCommandRequest struct {
 	Fresh string
 }
 
-// TaskCommand monta o comando que abre o agente de uma tarefa. O Claude Code,
-// e os launchers dele, guardam a conversa pelo id e recebem o modo de
-// permissão; os outros agentes recebem só a mensagem, no formato de cada um.
+// TaskCommand monta o comando que abre o agente de uma tarefa. O agente que
+// guarda a conversa pelo id (e os launchers dele) recebe a conversa e o modo
+// de permissão; os outros recebem só a mensagem, no formato de cada um.
 func (s *Service) TaskCommand(ctx context.Context, sb Sandbox, req TaskCommandRequest) (string, error) {
 	command, err := s.agentCommand(ctx, sb, req.Agent)
 	if err != nil {
@@ -37,12 +38,8 @@ func (s *Service) TaskCommand(ctx context.Context, sb Sandbox, req TaskCommandRe
 		return "", err
 	}
 	a, _ := agentOfCommand(catalog, command)
-	if claudeFamily(a) {
-		conversation := claudecode.NewConversation(req.Conversation)
-		if req.Resume {
-			conversation = claudecode.Resume(req.Conversation)
-		}
-		return claudecode.WithPrompt(command+" "+claudecode.Options(req.PermissionMode, conversation), req.Prompt), nil
+	if ad := adapterOf(a); ad.Conversations() {
+		return shell.WithMessage(command+" "+ad.TaskOptions(req.PermissionMode, req.Conversation, req.Resume), req.Prompt), nil
 	}
 	if a.Prompt == PromptNone {
 		return "", fmt.Errorf("%w: o agente %q não recebe instruções e não executa tarefas", ErrInvalidInput, a.Name)
@@ -52,11 +49,6 @@ func (s *Service) TaskCommand(ctx context.Context, sb Sandbox, req TaskCommandRe
 		prompt = req.Fresh
 	}
 	return withPrompt(a, command, prompt), nil
-}
-
-// claudeFamily diz se o agente é o Claude Code ou um launcher dele.
-func claudeFamily(a Agent) bool {
-	return a.ID == builtinAgents[0].ID || a.Custom && a.Base == builtinAgents[0].ID
 }
 
 // checkSessionAgent confere o agente de uma sessão que o próprio agente abre:
@@ -96,8 +88,22 @@ func (s *Service) CheckTaskAgent(ctx context.Context, id string) error {
 	switch {
 	case a.ID == "" || !a.Enabled || a.LoginOf != "":
 		return fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, id)
-	case a.Prompt == PromptNone && !claudeFamily(a):
+	case a.Prompt == PromptNone && !adapterOf(a).Conversations():
 		return fmt.Errorf("%w: o agente %q não recebe instruções e não executa tarefas", ErrInvalidInput, a.Name)
 	}
 	return nil
+}
+
+// ContinueCommand abre o agente da sandbox na conversa mais recente da pasta,
+// com a mensagem. O agente que não sabe continuar recebe a mensagem numa
+// conversa nova.
+func (s *Service) ContinueCommand(ctx context.Context, sb Sandbox, prompt string) (string, error) {
+	command, err := s.AgentCommand(ctx, sb)
+	if err != nil {
+		return "", err
+	}
+	if continued, ok := adapter.Of(command).ContinueLatest(command); ok {
+		return shell.WithMessage(continued, prompt), nil
+	}
+	return s.AgentWithPrompt(ctx, command, prompt)
 }

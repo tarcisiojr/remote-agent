@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
@@ -349,8 +349,10 @@ func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name, agent st
 	if err != nil {
 		return "", err
 	}
-	if id, ok := protocol.BackgroundID(name); ok && claudecode.Is(cmd) {
-		return claudecode.Attach(id), nil
+	if id, ok := protocol.BackgroundID(name); ok {
+		if attach := adapter.Of(cmd).Attach(id); attach != "" {
+			return attach, nil
+		}
 	}
 	return cmd, nil
 }

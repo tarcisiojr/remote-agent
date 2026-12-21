@@ -5,19 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"remote-agents/internal/protocol"
 )
-
-// OpenCodeBinary é o executável do OpenCode.
-const OpenCodeBinary = "opencode"
-
-// IsOpenCode informa se o comando abre o OpenCode.
-func IsOpenCode(command string) bool {
-	fields := strings.Fields(command)
-	return len(fields) > 0 && fields[0] == OpenCodeBinary
-}
 
 // InstallOpenCode grava a configuração global do OpenCode em configDir: as
 // ferramentas da plataforma, as instruções da empresa e o que não pode valer

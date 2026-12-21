@@ -11,7 +11,7 @@ import (
 	_ "time/tzdata" // a imagem do control plane não tem a base de fusos
 	"unicode/utf8"
 
-	"remote-agents/internal/claudecode"
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/ids"
 
 	"github.com/robfig/cron/v3"
@@ -90,9 +90,9 @@ func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) 
 		return fmt.Errorf("%w: diga o que o agente deve fazer", cp.ErrInvalidInput)
 	}
 	if req.PermissionMode == "" {
-		req.PermissionMode = claudecode.ModeBypass
+		req.PermissionMode = adapter.ModeAutonomous
 	}
-	if !claudecode.ValidPermissionMode(req.PermissionMode) {
+	if !adapter.ValidPermissionMode(req.PermissionMode) {
 		return fmt.Errorf("%w: modo de permissão desconhecido", cp.ErrInvalidInput)
 	}
 	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
