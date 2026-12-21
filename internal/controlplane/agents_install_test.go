@@ -411,3 +411,30 @@ func TestImagemDeAgenteEmUsoSaiDepois(t *testing.T) {
 		t.Fatalf("não lembrada: %v", got)
 	}
 }
+
+func TestAgentesDaPlataformaVemDaImagemPropria(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	images, err := cp.ParseAgentImages(" claude = r/agent-claude:v1 ,, opencode=r/agent-opencode:v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Build(cp.Config{AgentKey: cptest.Key, AgentImages: images}, e.Store, e.Prov, nil, nil)
+	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"claude"}, Default: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	cptest.RunningSandbox(t, e)
+	spec := e.Prov.Specs[len(e.Prov.Specs)-1]
+	if !slices.Equal(spec.Agents, []provider.AgentImage{{ID: "claude", Image: "r/agent-claude:v1"}}) {
+		t.Fatalf("só o agente homologado é montado: %+v", spec.Agents)
+	}
+
+	for _, bad := range []string{"codex=r/x:v1", "claude=", "claude", "claude=r/x v1"} {
+		if _, err := cp.ParseAgentImages(bad); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%q deveria ser recusado: %v", bad, err)
+		}
+	}
+	if got, err := cp.ParseAgentImages(""); err != nil || len(got) != 0 {
+		t.Fatalf("sem imagens, os agentes vêm do blueprint: %v %v", got, err)
+	}
+}

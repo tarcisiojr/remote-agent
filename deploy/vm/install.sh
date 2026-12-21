@@ -34,7 +34,9 @@ for cmd in controlplane relay egress; do build "$cmd" go.Dockerfile "CMD=$cmd"; 
 build web web.Dockerfile
 build sandbox sandbox.Dockerfile
 build dockerd dockerd.Dockerfile
-builder docker save $(for i in controlplane relay egress web sandbox dockerd; do echo "remote-agents/$i:$TAG"; done) \
+build agent-claude agent-claude.Dockerfile
+build agent-opencode agent-opencode.Dockerfile
+builder docker save $(for i in controlplane relay egress web sandbox dockerd agent-claude agent-opencode; do echo "remote-agents/$i:$TAG"; done) \
   | k3s ctr -n k8s.io images import - >/dev/null
 # O disco do construtor cresceria a cada versão. O fstrim devolve o espaço ao host.
 builder sh -c 'docker image prune -af && docker builder prune -f --max-used-space 5GB && fstrim /var/lib/docker' >"$DIR/prune.log" 2>&1 \
@@ -46,7 +48,7 @@ fi
 # pod usa no momento, e a próxima sandbox não iniciaria. "pinned" impede isso.
 # Sandboxes suspensas continuam precisando da imagem com que nasceram.
 keep_images() {
-  for i in controlplane relay egress web sandbox dockerd; do echo "docker.io/remote-agents/$i:$TAG"; done
+  for i in controlplane relay egress web sandbox dockerd agent-claude agent-opencode; do echo "docker.io/remote-agents/$i:$TAG"; done
   kubectl get statefulsets -A -o jsonpath='{range .items[*]}{range .spec.template.spec.initContainers[*]}{.image}{"\n"}{end}{range .spec.template.spec.containers[*]}{.image}{"\n"}{end}{end}' \
     | sed -n 's#^\(docker.io/\)\{0,1\}remote-agents/#docker.io/remote-agents/#p'
 }
@@ -83,19 +85,26 @@ set --
 # Deixado pelo public.sh: endereço, login e cofre.
 [ ! -f /var/lib/remote-agents/values.yaml ] || set -- -f /var/lib/remote-agents/values.yaml
 for i in controlplane relay egress web sandbox dockerd; do set -- "$@" --set "images.$i=remote-agents/$i:$TAG"; done
+REGISTRY=10.43.250.250:5000
+# Os agentes da plataforma são volumes de imagem: o kubelet os baixa do registry
+# do cluster, o único que a política de admissão aceita.
+for i in claude opencode; do set -- "$@" --set "images.agents.$i=$REGISTRY/remote-agents/agent-$i:$TAG"; done
+to_registry() {
+  k3s ctr -n k8s.io images rm "$2" >/dev/null 2>&1 || true
+  k3s ctr -n k8s.io images convert --platform linux/amd64 "docker.io/remote-agents/$1:$TAG" "$2" >/dev/null
+  k3s ctr -n k8s.io images push --plain-http "$2" >"$DIR/push.log" 2>&1 \
+    || { echo "aviso: $1 não foi ao registry" >&2; tail -3 "$DIR/push.log" >&2; }
+  k3s ctr -n k8s.io images rm "$2" >/dev/null
+}
+# Antes do helm: o control plane novo já monta estas imagens nas sandboxes.
+for i in claude opencode; do to_registry "agent-$i" "$REGISTRY/remote-agents/agent-$i:$TAG"; done
 helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
 
 # A imagem base vai também ao registry do cluster: o build de blueprints parte
 # dela (FROM), e o dockerd de build a busca lá, como espelho do Docker Hub.
-REGISTRY=10.43.250.250:5000
-base="$REGISTRY/remote-agents/sandbox:$TAG"
 # Só a plataforma da VM: o índice que o build gera cita atestados que o import
 # não traz, e o registry recusaria o envio.
-k3s ctr -n k8s.io images rm "$base" >/dev/null 2>&1 || true
-k3s ctr -n k8s.io images convert --platform linux/amd64 "docker.io/remote-agents/sandbox:$TAG" "$base" >/dev/null
-k3s ctr -n k8s.io images push --plain-http "$base" >"$DIR/push.log" 2>&1 \
-  || { echo "aviso: a imagem base não foi ao registry; o build de blueprints vai falhar" >&2; tail -3 "$DIR/push.log" >&2; }
-k3s ctr -n k8s.io images rm "$base" >/dev/null
+to_registry sandbox "$REGISTRY/remote-agents/sandbox:$TAG"
 
 # Só depois da troca: até aqui, a versão anterior ainda estava no ar.
 k3s ctr -n k8s.io images ls -q 'name~=^docker.io/remote-agents/' | grep -vxFf "$DIR/keep" | while read -r image; do

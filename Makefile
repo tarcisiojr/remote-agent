@@ -25,7 +25,7 @@ env: ## Gera/completa os segredos locais em deploy/compose/.env
 
 .PHONY: up
 up: env ## Sobe a plataforma e espera ela ficar pronta (API em localhost:8090; UI via make web-dev)
-	$(COMPOSE) --profile build build sandbox-image
+	$(COMPOSE) --profile build build sandbox-image agent-claude-image agent-opencode-image
 	$(COMPOSE) up -d --build --remove-orphans --wait --wait-timeout 600
 
 .PHONY: compose-up
@@ -63,7 +63,7 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 .PHONY: kube-check
 kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	helm lint deploy/helm/remote-agents -f deploy/k8s/test-values.yaml
-	$(COMPOSE) --profile build build -q sandbox-image relay egress controlplane
+	$(COMPOSE) --profile build build -q sandbox-image agent-claude-image agent-opencode-image relay egress controlplane
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 

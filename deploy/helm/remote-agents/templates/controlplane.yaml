@@ -67,6 +67,9 @@ spec:
             - { name: CP_RELAY_CA_FILE, value: /relay-ca/ca.crt }
             - { name: CP_EGRESS_PROXY, value: "http://egress.{{ .Release.Namespace }}.svc:3128" }
             - { name: CP_SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }} }
+            {{- $agents := list }}
+            {{- range $id, $image := .Values.images.agents }}{{ if $image }}{{ $agents = append $agents (printf "%s=%s" $id $image) }}{{ end }}{{ end }}
+            - { name: CP_AGENT_IMAGES, value: {{ join "," $agents | quote }} }
             - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
             - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
             - { name: CP_PROVIDER, value: kubernetes }

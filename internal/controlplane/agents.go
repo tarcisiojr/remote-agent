@@ -224,6 +224,9 @@ func (s *Service) agentCatalog(ctx context.Context) ([]Agent, error) {
 	}
 	slices.SortFunc(custom, func(a, b Agent) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	catalog := slices.Clone(builtinAgents)
+	for i := range catalog {
+		catalog[i].Image = s.cfg.AgentImages[catalog[i].ID]
+	}
 	for _, a := range custom {
 		catalog = append(catalog, a)
 		if len(a.Login) > 0 {

@@ -7,6 +7,7 @@ images:
   egress: remote-agents-egress:latest
   web: remote-agents/web:dev
   sandbox: remote-agents/sandbox:dev
+  agents: { claude: remote-agents/agent-claude:dev, opencode: remote-agents/agent-opencode:dev }
 auth: { mode: dev, secureCookies: false }
 relay: { tlsSecret: relay-tls }
 sandboxes: { workspaceSize: 1Gi, homeSize: 1Gi }

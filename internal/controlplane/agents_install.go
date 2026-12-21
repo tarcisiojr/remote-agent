@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
@@ -257,4 +259,22 @@ func (l *logTail) String() string {
 		}
 		return r
 	}, text))
+}
+
+// ParseAgentImages lê a imagem de cada agente da plataforma no formato
+// "id=imagem,id=imagem" (ex.: "claude=remote-agents/agent-claude:v1").
+func ParseAgentImages(raw string) (map[string]string, error) {
+	images := map[string]string{}
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		id, image, _ := strings.Cut(item, "=")
+		id, image = strings.TrimSpace(id), strings.TrimSpace(image)
+		if _, known := adapter.ByID(id); !known || image == "" || strings.ContainsFunc(image, unicode.IsSpace) {
+			return nil, fmt.Errorf("%w: imagem de agente inválida %q; use id=imagem, com id entre %s", ErrInvalidInput, item, strings.Join(adapter.IDs(), ", "))
+		}
+		images[id] = image
+	}
+	return images, nil
 }

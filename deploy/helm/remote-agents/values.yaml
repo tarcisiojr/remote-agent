@@ -22,6 +22,13 @@ images:
   web: remote-agents/web:0.1.0
   sandbox: remote-agents/sandbox:0.1.0
   dockerd: remote-agents/dockerd:0.1.0
+  # Imagens do Claude Code e do OpenCode (deploy/images/agent-*.Dockerfile),
+  # montadas só para leitura em cada sandbox nova. Vazia, o agente precisa estar
+  # na imagem do blueprint. Com sandboxes.docker, a política de admissão só
+  # aceita as do registry do cluster (<registry>/remote-agents/agent-*).
+  agents:
+    claude: ""
+    opencode: ""
   pullPolicy: IfNotPresent
   # Secret de acesso ao registry, criado nos DOIS namespaces.
   pullSecret: ""

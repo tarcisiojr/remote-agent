@@ -1,4 +1,5 @@
-# Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git + Claude Code e OpenCode.
+# Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git. Os
+# agentes da plataforma vêm em imagens próprias (agent-*.Dockerfile).
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
 # CAs da empresa, se houver (deploy/certs/README.md).
@@ -51,7 +52,7 @@ RUN apt-get update \
 
 COPY deploy/images/tmux.conf /etc/tmux.conf
 # O shell de login refaz o PATH: devolve o das ferramentas instaladas e, no fim,
-# o dos agentes cadastrados, montados em /opt/agents.
+# o dos agentes, montados em /opt/agents.
 RUN printf '%s\n' '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' \
       'for d in /opt/agents/*/bin; do if [ -d "$d" ]; then PATH="$PATH:$d"; fi; done' > /etc/profile.d/remote-agents.sh
 
@@ -65,23 +66,9 @@ ENV LANG=en_US.UTF-8 \
 
 USER dev
 WORKDIR /home/dev
-# Instalador nativo oficial do Claude Code (canal estável). Baixar antes de
-# rodar faz o build falhar quando o download falha; com `curl | bash`, o bash
-# recebia uma entrada vazia e o passo passava sem instalar nada.
-RUN curl -fsSL https://claude.ai/install.sh -o /tmp/install.sh \
- && bash /tmp/install.sh stable && rm /tmp/install.sh \
- && test -x /home/dev/.local/bin/claude \
- && mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
-# OpenCode, com versão fixa: a configuração que o agentd grava segue esta versão.
-# O binário vem direto da release: o instalador oficial busca a versão em outros
-# endereços, e o passo passava sem instalar nada quando um deles falhava.
-ARG OPENCODE_VERSION=2.6.6
-RUN arch="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')" \
- && mkdir -p /home/dev/.opencode/bin \
- && curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${arch}.tar.gz" \
-    | tar -xz -C /home/dev/.opencode/bin opencode \
- && /home/dev/.opencode/bin/opencode --version | grep -qF "${OPENCODE_VERSION}"
-ENV PATH=/home/dev/.local/bin:/home/dev/.opencode/bin:$PATH
+# O Claude Code e o OpenCode vêm em imagens próprias (agent-*.Dockerfile),
+# montadas em /opt/agents como as dos agentes cadastrados.
+RUN mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
 
 COPY --from=build /out/agentd /usr/local/bin/agentd
 ENV AGENTD_WORKDIR=/home/dev/workspace

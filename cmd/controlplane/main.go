@@ -5,6 +5,7 @@
 //
 //	CP_ADDR, CP_DATABASE_URL, CP_RELAY_URL, RELAY_API_TOKEN, AGENT_KEY,
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
+//	CP_AGENT_IMAGES (imagens dos agentes da plataforma: claude=imagem,opencode=imagem),
 //	CP_BLUEPRINTS_DIR, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
 //	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
 //	CP_HOOK_BASE_URL, CP_PREVIEW_DOMAIN (endereços das portas das sandboxes; vazio desliga),
@@ -102,6 +103,10 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
+	agentImages, err := cp.ParseAgentImages(os.Getenv("CP_AGENT_IMAGES"))
+	if err != nil {
+		return err
+	}
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
@@ -116,6 +121,7 @@ func run(log *slog.Logger) error {
 		EgressProxy:   os.Getenv("CP_EGRESS_PROXY"),
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
+		AgentImages:   agentImages,
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,

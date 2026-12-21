@@ -135,6 +135,7 @@ services:
       CP_AGENT_RELAY_URL: ws://relay:8080
       CP_EGRESS_PROXY: http://egress:3128
       CP_SANDBOX_IMAGE: remote-agents/sandbox:dev
+      CP_AGENT_IMAGES: claude=remote-agents/agent-claude:dev,opencode=remote-agents/agent-opencode:dev
       CP_SANDBOX_NETWORK: remote-agents-sandboxes
       CP_BLUEPRINTS_DIR: /etc/remote-agents/blueprints
       CP_ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-5173},http://localhost:8090
@@ -168,6 +169,16 @@ services:
       context: ../..
       dockerfile: deploy/images/sandbox.Dockerfile
       args: { GOPROXY: }
+    profiles: [build]
+
+  # Os agentes da plataforma, montados em /opt/agents de cada sandbox nova.
+  agent-claude-image:
+    image: remote-agents/agent-claude:dev
+    build: { context: ../.., dockerfile: deploy/images/agent-claude.Dockerfile }
+    profiles: [build]
+  agent-opencode-image:
+    image: remote-agents/agent-opencode:dev
+    build: { context: ../.., dockerfile: deploy/images/agent-opencode.Dockerfile }
     profiles: [build]
 
 volumes:

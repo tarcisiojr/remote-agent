@@ -22,6 +22,7 @@ else
 fi
 docker image inspect postgres:17-alpine >/dev/null 2>&1 || docker pull -q postgres:17-alpine
 kind load docker-image --name "$CLUSTER" remote-agents/sandbox:dev remote-agents/web:dev \
+  remote-agents/agent-claude:dev remote-agents/agent-opencode:dev \
   remote-agents-relay:latest remote-agents-egress:latest remote-agents-controlplane:latest
 # A imagem do Postgres tem várias arquiteturas; o kind só carrega a local.
 docker save --platform "linux/$(docker version -f '{{.Server.Arch}}')" postgres:17-alpine -o "$DIR/postgres.tar"

@@ -115,7 +115,7 @@ Pré-requisitos no cluster:
 
 - Um CNI que aplique NetworkPolicy (ex.: Cilium, Calico).
 - PostgreSQL, OpenBao (com o motor KV v2 em `secret/`) e um provedor OIDC. O chart não instala nenhum deles. O cliente OIDC precisa aceitar o retorno em `<publicURL>/api/auth/callback`.
-- As imagens publicadas no registry da empresa: `deploy/images/go.Dockerfile` (com `CMD` = `controlplane`, `relay` ou `egress`), `web.Dockerfile` e `sandbox.Dockerfile`.
+- As imagens publicadas no registry da empresa: `deploy/images/go.Dockerfile` (com `CMD` = `controlplane`, `relay` ou `egress`), `web.Dockerfile`, `sandbox.Dockerfile` e as dos agentes da plataforma, `agent-claude.Dockerfile` e `agent-opencode.Dockerfile` (em `images.agents.claude` e `images.agents.opencode`; vazias, o agente precisa estar no blueprint). Os agentes são volumes de imagem (o recurso `ImageVolume` precisa estar ligado no cluster), e, com `sandboxes.docker`, as imagens deles ficam no registry do cluster, com o nome `remote-agents/agent-*`, como no `deploy/vm/install.sh`.
 
 ```bash
 kubectl create namespace ra-control

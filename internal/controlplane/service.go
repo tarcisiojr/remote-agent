@@ -64,10 +64,14 @@ type Config struct {
 	RelayCA       string // CA do Relay em PEM, entregue às sandboxes
 	RelayHost     string // host do Relay, que não passa pelo proxy
 	// Preview diz que a pessoa abre no navegador as portas da sandbox (ADR 0010).
-	Preview        bool
-	EgressProxy    string // proxy de saída das sandboxes
-	Network        string
-	SandboxImage   string
+	Preview      bool
+	EgressProxy  string // proxy de saída das sandboxes
+	Network      string
+	SandboxImage string
+	// AgentImages é a imagem de cada agente que vem com a plataforma (id →
+	// imagem), montada como a dos cadastrados. Sem ela, o agente precisa
+	// estar na imagem do blueprint.
+	AgentImages    map[string]string
 	OrgContext     string        // instruções da empresa entregues a todo agente
 	MaxPerUser     int           // padrão de Limits.SandboxesPerUser
 	IdleTimeout    time.Duration // padrão de Limits.IdleSuspend

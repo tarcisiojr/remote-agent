@@ -21,7 +21,7 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 - **Tarefas autônomas.** Gatilhos e tarefas agendadas também escolhem o agente (`agent`; vazio, o mesmo critério da sessão). O Claude Code e os launchers dele começam a conversa da tarefa com um id e a retomam por ele a cada comentário, com o modo de permissão do gatilho. Os outros agentes recebem só a instrução, no formato de cada um; ao retomar, recebem também o contexto da tarefa (título, projeto e branch), porque a conversa anterior não volta. Um agente sem primeira mensagem (como a entrada de login) não executa tarefas. Se o agente sair da homologação, a próxima tarefa falha com o motivo e a sandbox dela é apagada.
 - Pelo Platform MCP, o agente abre sessões com o padrão da sandbox ou com outro agente homologado (`open_session` com `agent`); a entrada de login fica de fora, porque espera a pessoa no terminal.
 - Os destinos de um agente entram na allowlist enquanto ele estiver homologado, com a origem "agente" em Configurações > Rede, onde o administrador também pode desligá-los.
-- Os agentes que vêm com a plataforma estão na imagem base, de que todo blueprint parte (`FROM`). O passo seguinte é levá-los também para imagens próprias, como os cadastrados, para atualizar versões sem reconstruir os blueprints.
+- **Agentes da plataforma em imagens próprias.** O Claude Code e o OpenCode não estão na imagem base: cada um tem a sua (`deploy/images/agent-claude.Dockerfile` e `agent-opencode.Dockerfile`), construída junto com as imagens da plataforma e montada em `/opt/agents/<id>` como a dos cadastrados (`CP_AGENT_IMAGES`, no Helm `images.agents`). Trocar a versão é reconstruir essa imagem e reimplantar, sem reconstruir os blueprints; a sandbox nova pega a versão nova. Sem a imagem configurada, o agente precisa estar na imagem do blueprint. Um blueprint construído sobre uma imagem base antiga ainda traz o agente dele em `~/.local/bin`, que vem antes no PATH: reconstrua-o para usar a versão da plataforma.
 - No blueprint, `agent` só aceita o executável exato de um agente conhecido (ou o de um blueprint do catálogo): o comando é digitado num shell, e `claude && bash` abriria esse shell.
 
 ### Interface no código
@@ -90,7 +90,7 @@ Se o client não oferece saída estruturada no modo interativo, a sessão mostra
 
 | Item | Abordagem |
 |---|---|
-| Instalação | Instalador oficial, versão fixada no blueprint |
+| Instalação | Instalador nativo oficial (canal estável) numa imagem própria, montada em `/opt/agents/claude` |
 | Interativo | `claude` dentro do `tmux` |
 | Tarefa | `claude -p` com saída em stream JSON |
 | Auth | Login interativo do usuário; `ANTHROPIC_API_KEY`; Bedrock/Vertex via variáveis do provedor |
@@ -127,7 +127,7 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 
 | Item | Abordagem |
 |---|---|
-| Instalação | Instalador oficial na imagem base, com versão fixa (`OPENCODE_VERSION`) |
+| Instalação | Binário da release numa imagem própria, com versão fixa (`OPENCODE_VERSION`), montada em `/opt/agents/opencode` |
 | Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
 | Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
