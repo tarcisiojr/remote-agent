@@ -8,6 +8,15 @@ DIR="$(mktemp -d)"
 trap 'rm -rf "$DIR"' EXIT
 apply() { kubectl apply -f - >/dev/null; }
 
+# As atualizações automáticas de segurança continuam, mas sem reiniciar o k3s a
+# cada pacote: numa atualização grande, o needrestart o reiniciou dezenas de
+# vezes e derrubou o deploy que rodava ao mesmo tempo. O k3s pega as
+# bibliotecas novas no próximo boot.
+mkdir -p /etc/needrestart/conf.d
+cat > /etc/needrestart/conf.d/remote-agents.conf <<'U'
+$nrconf{override_rc}{qr(^k3s)} = 0;
+U
+
 # --- imagens, construídas fora do host (SKIP_BUILD=1 usa as de $TAG)
 if [ -z "${SKIP_BUILD:-}" ]; then
 kubectl create namespace ra-build --dry-run=client -o yaml | apply
