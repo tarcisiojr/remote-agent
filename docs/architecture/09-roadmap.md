@@ -18,9 +18,9 @@ Em 2026-12-21, a plataforma completa roda no ambiente local com Docker Compose e
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
-| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais; aviso por chat ou e-mail das perguntas do agente |
+| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
-| Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado | Aviso por chat ou e-mail com a plataforma fechada |
+| Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |
@@ -126,7 +126,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 ### Fase 4 — Canais de interação (chat)
 
-- Conector de chat (Google Chat primeiro; Slack/Teams depois): conversar com uma sessão pelo chat, receber avisos ("o agente precisa de você", "MR aberto") e aprovar ações.
+- Conector de chat (Google Chat primeiro; Slack/Teams depois): conversar com uma sessão pelo chat e aprovar ações. Os avisos de saída ("o agente precisa de você", "MR aberto", "tarefa falhou") já chegam por webhook do Google Chat (Configurações → Avisos).
 - Mesmo modelo dos webhooks: o chat é mais um canal de entrada e saída do Trigger Engine e do Platform MCP (`ask_human` responde por onde o dev estiver).
 
 ### Fase 5 — macOS e escala

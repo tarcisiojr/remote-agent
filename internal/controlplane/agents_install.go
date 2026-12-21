@@ -173,16 +173,48 @@ func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuild
 	}
 }
 
-// dropAgentImage apaga a imagem; as sandboxes que a montaram não a perdem
-// (o Docker recusa com ErrInUse, ou guarda o conteúdo até o container sair).
+// dropAgentImage apaga a imagem de agente que ninguém mais monta. Se uma
+// sandbox ainda a usa, ela fica na lista de sobras e sai depois, quando
+// PruneAgentImages encontrar a sandbox apagada.
 func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuilder, image string) {
 	if builder == nil || image == "" {
 		return
 	}
 	err := builder.RemoveImage(ctx, image)
-	if err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrInUse) {
+	switch {
+	case errors.Is(err, provider.ErrInUse):
+		if err := s.store.AddAgentLeftover(ctx, image); err != nil {
+			s.log.Warn("imagem de agente em uso não guardada para remover depois", "imagem", image, "erro", err)
+		}
+	case err != nil && !errors.Is(err, provider.ErrNotFound):
 		s.log.Warn("imagem de agente não removida", "imagem", image, "erro", err)
 	}
+}
+
+// PruneAgentImages tenta de novo remover as imagens de agentes que estavam
+// em uso. Sai da lista a que foi removida ou já não existe; a que ainda está
+// em uso, ou que falhou, espera a próxima vez.
+func (s *Service) PruneAgentImages(ctx context.Context) error {
+	builder, ok := s.imageBuilder()
+	if !ok {
+		return nil
+	}
+	leftovers, err := s.store.AgentLeftovers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, image := range leftovers {
+		err := builder.RemoveImage(ctx, image)
+		switch {
+		case err == nil || errors.Is(err, provider.ErrNotFound):
+			if err := s.store.DeleteAgentLeftover(ctx, image); err != nil {
+				return err
+			}
+		case !errors.Is(err, provider.ErrInUse):
+			s.log.Warn("imagem de agente não removida", "imagem", image, "erro", err)
+		}
+	}
+	return nil
 }
 
 // agentImages são as instalações que uma sandbox nova monta: a de cada

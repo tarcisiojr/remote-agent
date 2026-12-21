@@ -344,3 +344,70 @@ func TestAgenteComLoginEPastaDeEstado(t *testing.T) {
 		t.Fatal("sem comando de login, a entrada some")
 	}
 }
+
+func TestImagemDeAgenteEmUsoSaiDepois(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	if err := e.Svc.PruneAgentImages(ctx); err != nil {
+		t.Fatalf("sem builder, nada a fazer: %v", err)
+	}
+	db := storetest.NewFaulty(e.Store)
+	e.WithBuilder(db, (&builds{results: []error{nil, nil}}).run)
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, acmeLauncher("RUN true"), true); err != nil {
+		t.Fatal(err)
+	}
+	image := customAgent(t, e, "acme").Image
+
+	// Uma sandbox ainda monta a imagem: ela fica para depois.
+	e.Prov.Fail["rmi"] = provider.ErrInUse
+	if err := e.Svc.DeleteAgent(ctx, e.Admin, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Store.AgentLeftovers(ctx); len(got) != 1 || got[0] != image {
+		t.Fatalf("guardada para remover depois: %v", got)
+	}
+	if err := e.Svc.PruneAgentImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Store.AgentLeftovers(ctx); len(got) != 1 {
+		t.Fatalf("ainda em uso, continua na lista: %v", got)
+	}
+	e.Prov.Fail["rmi"] = errors.New("registry fora")
+	if err := e.Svc.PruneAgentImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Store.AgentLeftovers(ctx); len(got) != 1 {
+		t.Fatalf("falha passageira, tenta de novo depois: %v", got)
+	}
+
+	// A sandbox foi apagada: a imagem sai e deixa a lista.
+	delete(e.Prov.Fail, "rmi")
+	for _, method := range []string{"AgentLeftovers", "DeleteAgentLeftover"} {
+		db.Fail(method)
+		if err := e.Svc.PruneAgentImages(ctx); err == nil {
+			t.Errorf("%s: o banco fora deveria falhar", method)
+		}
+		db.Fail()
+	}
+	if err := e.Svc.PruneAgentImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Store.AgentLeftovers(ctx); len(got) != 0 {
+		t.Fatalf("removida: %v", got)
+	}
+
+	// Sem conseguir guardar, a imagem só não é lembrada: apagar o agente segue.
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, acmeLauncher("RUN true"), true); err != nil {
+		t.Fatal(err)
+	}
+	customAgent(t, e, "acme")
+	e.Prov.Fail["rmi"] = provider.ErrInUse
+	db.Fail("AddAgentLeftover")
+	if err := e.Svc.DeleteAgent(ctx, e.Admin, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	db.Fail()
+	if got, _ := e.Store.AgentLeftovers(ctx); len(got) != 0 {
+		t.Fatalf("não lembrada: %v", got)
+	}
+}

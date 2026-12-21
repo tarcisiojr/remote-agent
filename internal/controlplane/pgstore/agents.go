@@ -60,3 +60,24 @@ func (s *Store) DeleteCustomAgent(ctx context.Context, id string) error {
 	}
 	return err
 }
+
+// AgentLeftovers devolve as imagens de agentes à espera de remoção.
+func (s *Store) AgentLeftovers(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, "SELECT image FROM agent_leftovers ORDER BY image")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// AddAgentLeftover guarda a imagem para remover depois; repetir não muda nada.
+func (s *Store) AddAgentLeftover(ctx context.Context, image string) error {
+	_, err := s.pool.Exec(ctx, "INSERT INTO agent_leftovers (image) VALUES ($1) ON CONFLICT DO NOTHING", image)
+	return err
+}
+
+// DeleteAgentLeftover tira a imagem da lista; ausente, não faz nada.
+func (s *Store) DeleteAgentLeftover(ctx context.Context, image string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM agent_leftovers WHERE image = $1", image)
+	return err
+}

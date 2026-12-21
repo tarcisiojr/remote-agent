@@ -827,6 +827,24 @@ func testCustomAgents(t *testing.T, s cp.Store) {
 		t.Fatalf("de novo: %v", err)
 	}
 	_ = s.DeleteCustomAgent(ctx, "acme")
+
+	for _, image := range []string{"agent-b:2", "agent-a:1", "agent-b:2"} {
+		if err := s.AddAgentLeftover(ctx, image); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.AgentLeftovers(ctx); err != nil || len(got) != 2 || got[0] != "agent-a:1" {
+		t.Fatalf("AgentLeftovers: %v %v", got, err)
+	}
+	for range 2 {
+		if err := s.DeleteAgentLeftover(ctx, "agent-a:1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = s.DeleteAgentLeftover(ctx, "agent-b:2")
+	if got, _ := s.AgentLeftovers(ctx); len(got) != 0 {
+		t.Fatalf("sem sobras: %v", got)
+	}
 }
 
 func testNetwork(t *testing.T, s cp.Store) {

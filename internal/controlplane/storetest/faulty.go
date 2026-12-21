@@ -94,6 +94,18 @@ func (f *Faulty) SaveCustomAgent(ctx context.Context, a cp.Agent) error {
 	return run(f, "SaveCustomAgent", func() error { return f.Store.SaveCustomAgent(ctx, a) })
 }
 
+func (f *Faulty) AgentLeftovers(ctx context.Context) ([]string, error) {
+	return query(f, "AgentLeftovers", func() ([]string, error) { return f.Store.AgentLeftovers(ctx) })
+}
+
+func (f *Faulty) AddAgentLeftover(ctx context.Context, image string) error {
+	return run(f, "AddAgentLeftover", func() error { return f.Store.AddAgentLeftover(ctx, image) })
+}
+
+func (f *Faulty) DeleteAgentLeftover(ctx context.Context, image string) error {
+	return run(f, "DeleteAgentLeftover", func() error { return f.Store.DeleteAgentLeftover(ctx, image) })
+}
+
 func (f *Faulty) DeleteCustomAgent(ctx context.Context, id string) error {
 	return run(f, "DeleteCustomAgent", func() error { return f.Store.DeleteCustomAgent(ctx, id) })
 }

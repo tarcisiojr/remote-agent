@@ -1,4 +1,5 @@
 import {
+  BellIcon,
   BotIcon,
   BoxesIcon,
   GlobeLockIcon,
@@ -23,6 +24,7 @@ const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = 
   gitlab: GitLabIcon,
   github: GitHubIcon,
   secrets: KeyRoundIcon,
+  notifications: BellIcon,
   blueprints: BoxesIcon,
   automation: WebhookIcon,
   memory: NotebookTextIcon,

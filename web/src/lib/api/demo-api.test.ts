@@ -293,3 +293,13 @@ it("renomeia a sandbox", async () => {
   await api.renameSandbox("sbx-web", "Novo menu")
   expect((await api.listSandboxes()).find((s) => s.id === "sbx-web")?.title).toBe("Novo menu")
 })
+
+it("liga e desliga os avisos no Google Chat", async () => {
+  const api = createDemoApi()
+  expect(await api.getNotifications()).toEqual({ googleChat: false })
+  await expect(api.connectGoogleChat("https://evil.com")).rejects.toBeInstanceOf(ApiError)
+  await api.connectGoogleChat("https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t")
+  expect(await api.getNotifications()).toEqual({ googleChat: true })
+  await api.disconnectGoogleChat()
+  expect(await api.getNotifications()).toEqual({ googleChat: false })
+})

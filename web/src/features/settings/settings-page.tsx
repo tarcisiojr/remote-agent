@@ -21,6 +21,7 @@ import { NetworkSection } from "./network/network-section"
 import { PasswordSection } from "./password-section"
 import { ScmSection } from "./scm-section"
 import { SectionIcon } from "./section-icon"
+import { NotificationsSection } from "./notifications-section"
 import { SecretsSection } from "./secrets-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { ThemesSection } from "./themes-section"
@@ -46,6 +47,7 @@ export function SettingsPage({ section, secretName, onSectionChange, onOpenSessi
       <div key={current} className="min-h-0 min-w-0 flex-1 overflow-auto">
         {(current === "gitlab" || current === "github") && <ScmSection provider={current} />}
         {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
+        {current === "notifications" && <NotificationsSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />}
         {current === "memory" && <MemorySection />}

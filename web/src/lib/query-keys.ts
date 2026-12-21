@@ -14,6 +14,7 @@ export const queryKeys = {
   me: ["me"],
   memories: ["memories"],
   memory: (id: string) => ["memories", id],
+  notifications: ["notifications"],
   productName: ["product-name"],
   proposals: ["blueprint-proposals"],
   sandboxes: ["sandboxes"],

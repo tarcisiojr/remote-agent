@@ -71,3 +71,34 @@ func cloneAgent(a cp.Agent) cp.Agent {
 	a.Enabled, a.Default = false, false
 	return a
 }
+
+// AgentLeftovers devolve as imagens de agentes à espera de remoção, em ordem.
+func (s *Store) AgentLeftovers(context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.agentLeftovers))
+	for image := range s.agentLeftovers {
+		out = append(out, image)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// AddAgentLeftover guarda a imagem para remover depois.
+func (s *Store) AddAgentLeftover(_ context.Context, image string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agentLeftovers == nil {
+		s.agentLeftovers = map[string]bool{}
+	}
+	s.agentLeftovers[image] = true
+	return nil
+}
+
+// DeleteAgentLeftover tira a imagem da lista.
+func (s *Store) DeleteAgentLeftover(_ context.Context, image string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.agentLeftovers, image)
+	return nil
+}

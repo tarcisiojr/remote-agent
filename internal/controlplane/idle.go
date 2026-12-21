@@ -78,6 +78,9 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 			if err := s.PruneRepoBases(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("limpeza das bases de repositório falhou", "erro", err)
 			}
+			if err := s.PruneAgentImages(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("limpeza das imagens de agentes falhou", "erro", err)
+			}
 		}
 	}
 }

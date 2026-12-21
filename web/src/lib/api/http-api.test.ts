@@ -272,6 +272,9 @@ describe("integrações, segredos e automação", () => {
     await api.getGitLab()
     await api.connectGitLab("https://gitlab.com", "glpat")
     await api.disconnectGitLab()
+    await api.getNotifications()
+    await api.connectGoogleChat("https://chat.googleapis.com/v1/spaces/A/messages")
+    await api.disconnectGoogleChat()
     await api.getGitHub()
     await api.connectGitHub("https://github.com", "github_pat_x")
     await api.disconnectGitHub()
@@ -298,6 +301,9 @@ describe("integrações, segredos e automação", () => {
       "GET /api/v1/integrations/gitlab",
       "PUT /api/v1/integrations/gitlab",
       "DELETE /api/v1/integrations/gitlab",
+      "GET /api/v1/notifications",
+      "PUT /api/v1/notifications/google-chat",
+      "DELETE /api/v1/notifications/google-chat",
       "GET /api/v1/integrations/github",
       "PUT /api/v1/integrations/github",
       "DELETE /api/v1/integrations/github",

@@ -40,6 +40,7 @@ import (
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
+	"remote-agents/internal/controlplane/notify"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/provider"
@@ -130,6 +131,9 @@ func run(log *slog.Logger) error {
 	go svc.WatchIdle(ctx, time.Minute)
 
 	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
+	chat := notify.New(userSecrets)
+	svc.UseNotifier(chat, publicURL)
+	go svc.WatchAlerts(ctx, 15*time.Second)
 	authn, err := authenticator(ctx, log, publicURL)
 	if err != nil {
 		return err
@@ -161,6 +165,7 @@ func run(log *slog.Logger) error {
 		}, relay, previewCheck(svc)),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
+		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},

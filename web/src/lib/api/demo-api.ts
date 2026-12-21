@@ -216,6 +216,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   ])
 
   let gitlabUser = ""
+  let googleChat = false
   let github = { configured: false, baseUrl: "https://github.com", username: "" }
   const blueprints: Blueprint[] = [
     ...DEMO_BLUEPRINTS,
@@ -729,6 +730,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async disconnectGitLab() {
       gitlabUser = ""
+    },
+    async getNotifications() {
+      return { googleChat }
+    },
+    async connectGoogleChat(url) {
+      if (!url.trim().startsWith("https://chat.googleapis.com/v1/spaces/")) {
+        throw new ApiError(422, "validation_failed", "Use o endereço do webhook de um espaço do Google Chat.")
+      }
+      googleChat = true
+    },
+    async disconnectGoogleChat() {
+      googleChat = false
     },
     async getGitHub() {
       return { ...github }

@@ -157,6 +157,11 @@ type AgentStore interface {
 	SaveCustomAgent(ctx context.Context, a Agent) error
 	// DeleteCustomAgent devolve ErrNotFound se ele não existir.
 	DeleteCustomAgent(ctx context.Context, id string) error
+	// AgentLeftovers são as imagens de agentes trocadas ou apagadas que uma
+	// sandbox ainda usava: saem quando ninguém mais as usa.
+	AgentLeftovers(ctx context.Context) ([]string, error)
+	AddAgentLeftover(ctx context.Context, image string) error
+	DeleteAgentLeftover(ctx context.Context, image string) error
 }
 
 // TriggerStore guarda os gatilhos e as tarefas agendadas.

@@ -203,6 +203,9 @@ Endereços relativos a `/api/v1`.
 | `GET /secrets` | Nomes dos segredos, nunca os valores |
 | `PUT /secrets/{name}` | Grava |
 | `DELETE /secrets/{name}` | Apaga |
+| `GET /notifications` | Onde a pessoa recebe os avisos (`{googleChat: bool}`); o webhook não volta |
+| `PUT /notifications/google-chat` | Liga os avisos num espaço do Google Chat (`{url}`, só `https://chat.googleapis.com/v1/spaces/.../messages`). Manda uma mensagem de boas-vindas e só guarda o webhook, no cofre, se o espaço aceitar (422 se recusar) |
+| `DELETE /notifications/google-chat` | Desliga os avisos |
 | `GET`, `PUT`, `DELETE` `/integrations/gitlab` e `/integrations/github` | Conta conectada |
 | `GET /integrations/{gitlab,github}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos e limites (administrador) |

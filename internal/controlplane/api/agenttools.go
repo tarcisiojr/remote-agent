@@ -417,6 +417,7 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(sandboxID, err)
 		}
+		s.svc.NotifyChange(sb, in.Title, mr.WebURL)
 		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, nil
 	})
 }

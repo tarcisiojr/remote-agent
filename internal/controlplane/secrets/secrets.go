@@ -234,6 +234,25 @@ func (s *Store) DeleteEnv(ctx context.Context, userID, name string) error {
 	return s.kv.Write(ctx, envPath(userID), env)
 }
 
+func notifyPath(userID string) string { return "users/" + userID + "/notify" }
+
+// ChatWebhook devolve o webhook do Google Chat em que a pessoa recebe os
+// avisos; vazio se ela não escolheu um.
+func (s *Store) ChatWebhook(ctx context.Context, userID string) (string, error) {
+	data, err := s.kv.Read(ctx, notifyPath(userID))
+	return data["googleChat"], err
+}
+
+// SetChatWebhook grava o webhook do Google Chat da pessoa.
+func (s *Store) SetChatWebhook(ctx context.Context, userID, webhook string) error {
+	return s.kv.Write(ctx, notifyPath(userID), map[string]string{"googleChat": webhook})
+}
+
+// DeleteChatWebhook para os avisos da pessoa no Google Chat.
+func (s *Store) DeleteChatWebhook(ctx context.Context, userID string) error {
+	return s.kv.Delete(ctx, notifyPath(userID))
+}
+
 func loginPath(providerID string) string { return "login/" + providerID }
 
 // LoginSecret devolve o segredo do client de um provedor de login.

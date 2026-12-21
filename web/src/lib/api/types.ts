@@ -184,6 +184,11 @@ export interface ScmStatus {
   username: string
 }
 
+/** Onde a pessoa recebe os avisos da plataforma (o webhook nunca volta). */
+export interface NotificationSettings {
+  googleChat: boolean
+}
+
 /** Ação da plataforma que depende de uma permissão do token. */
 export type TokenPermissionKey = "contents" | "merge_requests" | "issues" | "boards" | "workflows"
 
@@ -537,6 +542,10 @@ export interface PlatformApi {
   getGitLab(): Promise<ScmStatus>
   connectGitLab(baseUrl: string, token: string): Promise<ScmStatus>
   disconnectGitLab(): Promise<void>
+  getNotifications(): Promise<NotificationSettings>
+  /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */
+  connectGoogleChat(url: string): Promise<void>
+  disconnectGoogleChat(): Promise<void>
   getGitHub(): Promise<ScmStatus>
   connectGitHub(baseUrl: string, token: string): Promise<ScmStatus>
   disconnectGitHub(): Promise<void>

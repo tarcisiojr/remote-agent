@@ -120,6 +120,22 @@ func TestStoreDeSegredos(t *testing.T) {
 			if cred, _, ok, err := s.Account(ctx, cp.ProviderGitHub, "u1"); err != nil || !ok || cred.Token != "ghp" {
 				t.Fatalf("GitHub = %+v %v %v", cred, ok, err)
 			}
+
+			if hook, err := s.ChatWebhook(ctx, "u1"); err != nil || hook != "" {
+				t.Fatalf("sem avisos ainda: %q %v", hook, err)
+			}
+			if err := s.SetChatWebhook(ctx, "u1", "https://chat.googleapis.com/v1/spaces/X/messages?key=k&token=t"); err != nil {
+				t.Fatal(err)
+			}
+			if hook, _ := s.ChatWebhook(ctx, "u1"); !strings.Contains(hook, "spaces/X") {
+				t.Fatalf("webhook: %q", hook)
+			}
+			if err := s.DeleteChatWebhook(ctx, "u1"); err != nil {
+				t.Fatal(err)
+			}
+			if hook, _ := s.ChatWebhook(ctx, "u1"); hook != "" {
+				t.Fatalf("apagado: %q", hook)
+			}
 		})
 	}
 }

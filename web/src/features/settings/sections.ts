@@ -3,6 +3,7 @@ export type SettingsSectionId =
   | "gitlab"
   | "github"
   | "secrets"
+  | "notifications"
   | "blueprints"
   | "automation"
   | "memory"
@@ -24,6 +25,7 @@ const PERSONAL: SettingsGroup = {
     { id: "gitlab", label: "GitLab" },
     { id: "github", label: "GitHub" },
     { id: "secrets", label: "Variáveis de ambiente" },
+    { id: "notifications", label: "Avisos" },
   ],
 }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
