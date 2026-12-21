@@ -74,7 +74,7 @@ O Docker Desktop precisa estar **em execução** antes do `make up`.
 ## Subindo o ambiente
 
 ```bash
-make up            # gera/completa deploy/compose/.env, constrói as imagens e sobe tudo
+make up            # gera/completa deploy/compose/.env, constrói as imagens e sobe tudo; termina com a API pronta (make compose-up é o mesmo)
 make web-dev       # interface em http://localhost:5173 (proxy /api → localhost:8090)
 make logs          # logs dos serviços
 make down          # para os serviços (os volumes são mantidos)
@@ -87,6 +87,7 @@ make web-demo      # só a interface, com dados fictícios (pare o web-dev antes
 | Interface | http://localhost:5173 | `make web-dev` |
 | Control plane | http://localhost:8090 | única porta de entrada da interface |
 | Keycloak | http://localhost:8081 | realm `remote-agents` |
+| Preview das portas | http://`<sandbox>`-`<porta>`.preview.localhost:8090 | aberto pelo menu da sandbox, "Abrir no navegador" (ADR 0010) |
 | Postgres | localhost:5432 | usado também pelos testes do `pgstore` |
 | Relay, egress, OpenBao | só na rede interna | |
 

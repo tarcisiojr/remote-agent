@@ -123,24 +123,25 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `open_upload` (Relay → agentd) |
-| Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error` |
+| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port` (Relay → agentd) |
+| Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 API do Relay para a interface:
 
 | Método e rota | Função |
 |---|---|
-| `GET /v1/sandboxes` | Sandboxes conectadas com sessões, atividade e preview |
+| `GET /v1/sandboxes` | Sandboxes conectadas com sessões, atividade, últimas linhas da tela e portas abertas |
 | `POST /v1/sandboxes/{id}/sessions` | Cria sessão (`{"name"}` opcional) |
 | `DELETE /v1/sandboxes/{id}/sessions/{name}` | Encerra sessão |
 | `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
+| `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
 
 Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
 
 Cada sessão é uma sessão tmux num socket próprio do `agentd`; o terminal do navegador é um cliente tmux anexado. Fechar o navegador só desanexa: o agente continua trabalhando.
 
-Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas de preview da aplicação, expostas somente via Relay.
+Outros processos opcionais na sandbox: `code-server` (IDE no navegador, sob demanda) e as portas da aplicação, que o dono abre no navegador pelo preview, sempre via Relay.
 
 ## Armazenamento
 

@@ -2,22 +2,23 @@
 
 ## Situação atual
 
-Em 2026-12-20, a plataforma completa roda no ambiente local com Docker Compose. O chart Helm foi testado à parte, num cluster kind.
+Em 2026-12-21, a plataforma completa roda no ambiente local com Docker Compose e, pelo chart Helm, numa VM de teste na nuvem com k3s, Calico e microVMs Kata. O chart também é testado num cluster kind descartável (`make kube-check`).
 
 | Área | Situação | O que falta para produção |
 |---|---|---|
 | Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender | Validar com o piloto |
-| Preview das portas | ✅ O dono abre no navegador, também no celular, as portas que o agente sobe na sandbox (ADR 0010) | Domínio de preview próprio, com DNS e certificado coringa |
+| Preview das portas | ✅ O dono abre no navegador as portas que o agente sobe na sandbox, pelo menu da sandbox (ADR 0010). Testado no ambiente local | Domínio de preview próprio, com DNS e certificado coringa; só então funciona no celular |
+| Recursos da sandbox | ✅ O agente sabe a memória, os processadores, o disco e se há Docker, compara com o `devcontainer.json` do repositório e, se faltar, troca sozinho por uma sandbox maior (`move_to_blueprint`), levando o workspace e a conversa. Testado na VM | Testar a troca pedida numa tarefa autônoma |
 | Suspensão por ociosidade | ✅ Tempo ajustável pelo administrador, com os demais limites (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM na nuvem | Repetir num cluster da empresa, com mais de um nó; publicar as imagens pelo CI; mais de uma réplica do control plane e do Relay |
-| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático) | Build no CI com scan e assinatura |
+| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Build no CI com scan e assinatura; limpeza periódica do registry |
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
-| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas. GitHub testado com webhook real | Mover cartões no GitHub Projects; testar com Grafana e Datadog reais; mais ferramentas no Platform MCP |
+| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais; mais ferramentas no Platform MCP |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado | Aviso por chat ou e-mail com a plataforma fechada |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
@@ -107,20 +108,21 @@ O escopo descrito acima. Ordem sugerida:
 
 Objetivo explícito do produto: além do uso interativo, os agentes trabalham de forma **autônoma**, disparados por eventos externos. Criam o código e abrem o MR; o dev valida e responde **no próprio MR**, e o agente continua a partir do comentário.
 
-- Webhooks, Trigger Engine, modo tarefa headless com credencial de API.
-- Retomada da sessão por comentário na issue ou no MR.
-- Platform MCP (`report_progress`, `ask_human`, `open_merge_request`).
+- ✅ Webhooks, Trigger Engine e tarefas autônomas.
+- ✅ Retomada da sessão por comentário na issue ou no MR.
+- 🟡 Platform MCP: MR ou PR, issue e cartões, blueprints, memória e troca de sandbox prontos; `report_progress`, `ask_human` e `request_secret` planejadas (lista em [05](05-adaptadores-e-contexto.md)).
 - Timeline estruturada e diff na UI.
-- Credential Injector no Egress Proxy.
+- ✅ Token git fora da sandbox: o push passa pela plataforma, que injeta a credencial.
 - Warm pools e pipeline de blueprints com scan e assinatura.
-- Temas instaláveis.
+- ✅ Temas instaláveis.
 
 ### Fase 3 — Multi-client e Windows
 
 - Segundo adaptador de client (valida a abstração).
 - Contexto em camadas completo (empresa, time, repositório, tarefa).
 - `KubeVirtProvider` e blueprints Windows.
-- IDE no navegador e preview de portas.
+- IDE no navegador.
+- ✅ Preview das portas (adiantado: ADR 0010).
 
 ### Fase 4 — Canais de interação (chat)
 

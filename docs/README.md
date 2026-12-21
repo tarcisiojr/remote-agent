@@ -38,5 +38,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0006](adr/0006-frontend-shadcn-ui.md) | shadcn/ui (Base UI + Tailwind v4) e validação com impeccable | Aceito |
 | [0007](adr/0007-temas-como-dados.md) | Temas instaláveis em tempo de execução, apenas como dados | Aceito |
 | [0008](adr/0008-docker-dentro-da-microvm.md) | Docker da sandbox dentro da microVM dela | Aceito |
+| [0009](adr/0009-registry-do-cluster-para-blueprints.md) | Registry do cluster para as imagens dos blueprints, construídas num pod descartável na microVM |
+| [0010](adr/0010-preview-de-portas-da-sandbox.md) | Preview das portas da sandbox: um endereço por sandbox e porta, pelo Relay, só para o dono |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

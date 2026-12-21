@@ -16,6 +16,8 @@ Run coding agents in isolated remote environments and operate them from the brow
 - **GitLab and GitHub**, including self-hosted instances. Agents clone, push and open draft merge or pull requests with the user's account, and the token never enters the sandbox.
 - **Autonomous agents.** Label an issue and an agent implements it and opens the merge request. Comments on the issue or on the merge request continue the work. Grafana, Datadog and any tool with webhooks can also start tasks.
 - **Flexible login.** Single sign-on (OIDC), email and password, Google or other providers, configured by the administrator, with `admin` and `dev` roles.
+- **Port preview.** Open in the browser the app the agent started in a sandbox, at its own address per sandbox and port. Several people can run the same project without port clashes.
+- **Right-sized sandboxes.** The agent knows its memory, CPUs, disk and Docker, checks them against the repository's `devcontainer.json` and moves itself to a bigger sandbox when needed, keeping the workspace and the conversation.
 - **Company themes.** Install them at runtime, with AA contrast checked.
 
 ## How it works
