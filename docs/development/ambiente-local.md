@@ -65,6 +65,32 @@ Em **Settings → Resources**, reservar ao menos:
 
 O Docker Desktop precisa estar **em execução** antes do `make up`.
 
+### Outros runtimes de container
+
+O control plane cria as sandboxes pela API do Docker e precisa de três coisas dela: construir imagens numa rede interna (a instalação de blueprints e agentes só sai pelo proxy de saída), montar uma imagem como volume só para leitura (os agentes cadastrados) e abrir o socket de dentro de um container.
+
+- **Colima** funciona, e serve a quem não pode usar o Docker Desktop:
+
+  ```bash
+  brew install colima docker docker-compose
+  colima start --cpu 6 --memory 12 --disk 100
+  ```
+
+  O Colima cria o contexto `colima` do Docker e o ativa. Para usá-lo só neste projeto, sem trocar o contexto da máquina, inicie com `--activate=false` e exporte `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock` no terminal do `make up`.
+- **Podman rootless não funciona**: o build pela API compatível ignora a rede interna e sai direto pela rede do host, a montagem de imagem só para leitura é recusada, e o SELinux da VM bloqueia o socket dentro do container.
+
+### Rede corporativa com inspeção de TLS
+
+Numa rede que troca os certificados dos sites pelos de uma CA da empresa, o `make up` falha ao baixar dependências (`x509: certificate signed by unknown authority`) e os agentes não conectam de dentro da sandbox (`SELF_SIGNED_CERT_IN_CHAIN`). Copie a CA, em PEM e com a extensão `.crt`, para `deploy/certs/` e rode `make up`: as imagens dos serviços e da sandbox passam a confiar nela ([detalhes](../../deploy/certs/README.md)). As sandboxes já criadas continuam com a imagem antiga.
+
+O daemon do Docker também precisa da CA para baixar as imagens base. No Docker Desktop, ele usa as do macOS. No Colima, instale-a na VM:
+
+```bash
+colima ssh -- sudo tee /usr/local/share/ca-certificates/empresa.crt < deploy/certs/empresa.crt > /dev/null
+colima ssh -- sudo update-ca-certificates
+colima ssh -- sudo systemctl restart docker
+```
+
 ## GitLab para testes
 
 - Conta em gitlab.com já autenticada no `glab`.
@@ -82,9 +108,11 @@ make sandboxes-rm  # remove os containers de sandbox
 make web-demo      # só a interface, com dados fictícios (pare o web-dev antes)
 ```
 
+Se a porta 5173 estiver ocupada, escolha outra com `WEB_PORT`: na linha de comando (`WEB_PORT=5273 make up` e `WEB_PORT=5273 make web-dev`) ou numa linha `WEB_PORT=5273` em `deploy/compose/.env`. O `make up` libera a origem nova no control plane e no Relay e recria o Keycloak com o endereço de retorno do login.
+
 | Serviço | Endereço local | Observação |
 |---|---|---|
-| Interface | http://localhost:5173 | `make web-dev` |
+| Interface | http://localhost:5173 | `make web-dev`; a porta muda com `WEB_PORT` |
 | Control plane | http://localhost:8090 | única porta de entrada da interface |
 | Keycloak | http://localhost:8081 | realm `remote-agents` |
 | Preview das portas | http://`<sandbox>`-`<porta>`.preview.localhost:8090 | aberto pelo menu da sandbox, "Abrir no navegador" (ADR 0010) |

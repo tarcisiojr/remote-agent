@@ -29,6 +29,18 @@ export function splitArgs(text: string): string[] | null {
   return args
 }
 
+/**
+ * O que há de errado com o comando de login, ou null: ele é opcional, mas usa o
+ * mesmo executável do agente, com outras opções.
+ */
+export function loginError(args: string[] | null, login: string[] | null): string | null {
+  if (login === null) return "Feche as aspas."
+  if (login.length === 0 || !args?.length) return null
+  if (login[0] !== args[0]) return `O login usa o mesmo executável do agente (${args[0]}).`
+  if (joinArgs(login) === joinArgs(args)) return "O comando de login precisa ser diferente do comando do agente."
+  return null
+}
+
 /** Mostra os argumentos como o administrador os digitaria. */
 export function joinArgs(args: string[]): string {
   return args.map((a) => (a === "" || /[\s"']/.test(a) ? `"${a.replaceAll('"', "'")}"` : a)).join(" ")
@@ -63,6 +75,9 @@ export interface Draft {
   hosts: string
   env: string
   install: string
+  installHosts: string
+  login: string
+  stateEnv: string
 }
 
 /** Preenche o formulário com um agente cadastrado, ou vazio. */
@@ -77,11 +92,14 @@ export function draftOf(agent?: Agent): Draft {
     hosts: agent?.hosts.join("\n") ?? "",
     env: agent?.env.join(", ") ?? "",
     install: agent?.install ?? "",
+    installHosts: agent?.installHosts?.join("\n") ?? "",
+    login: agent?.login ? joinArgs(agent.login) : "",
+    stateEnv: agent?.stateEnv ?? "",
   }
 }
 
-/** Converte o formulário no que a API recebe. */
-export function inputOf(d: Draft, args: string[]): AgentInput {
+/** Converte o formulário no que a API recebe; `login` são os argumentos do comando de login, já separados. */
+export function inputOf(d: Draft, args: string[], login: string[] = []): AgentInput {
   return {
     id: d.id,
     name: d.name.trim(),
@@ -92,5 +110,8 @@ export function inputOf(d: Draft, args: string[]): AgentInput {
     hosts: splitList(d.hosts),
     env: splitList(d.env),
     install: d.install,
+    installHosts: splitList(d.installHosts),
+    login,
+    stateEnv: d.stateEnv.trim(),
   }
 }

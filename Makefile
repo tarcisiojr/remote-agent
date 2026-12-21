@@ -8,6 +8,11 @@ WEB     := pnpm --dir web
 PG_PASSWORD       := $(shell grep '^PG_PASSWORD=' deploy/compose/.env 2>/dev/null | cut -d= -f2)
 TEST_DATABASE_URL := $(if $(PG_PASSWORD),postgres://ra:$(PG_PASSWORD)@127.0.0.1:5432/remote_agents?sslmode=disable)
 
+# Porta da interface no ambiente local: a variável WEB_PORT, ou a linha WEB_PORT=
+# de deploy/compose/.env. O make up libera essa origem e o login volta para ela.
+WEB_PORT ?= $(or $(shell grep '^WEB_PORT=' deploy/compose/.env 2>/dev/null | cut -d= -f2),5173)
+export WEB_PORT
+
 .PHONY: help
 help: ## Lista os alvos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -39,7 +44,7 @@ sandboxes-rm: ## Remove todos os containers de sandbox criados pelo control plan
 	docker ps -aq --filter label=remote-agents.sandbox | xargs -r docker rm -f
 
 .PHONY: web-dev
-web-dev: ## Interface ligada ao control plane local (http://localhost:5173)
+web-dev: ## Interface ligada ao control plane local (http://localhost:5173, ou WEB_PORT)
 	$(WEB) dev
 
 .PHONY: web-demo

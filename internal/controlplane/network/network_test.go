@@ -192,3 +192,40 @@ func TestDestinosDosAgentesHomologados(t *testing.T) {
 		t.Fatal("allowlist")
 	}
 }
+
+func TestEsperaAProximaSincronizacaoDoProxy(t *testing.T) {
+	s, _ := newService(t, memstore.New())
+	ctx := context.Background()
+
+	expired, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := s.WaitSync(expired); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a sincronização de antes não conta: %v", err)
+	}
+
+	done := make(chan error, 1)
+	waiting := s.started
+	go func() { done <- s.WaitSync(ctx) }()
+	// Só sincroniza depois que a espera anotou de onde parte.
+	for range 200 {
+		s.mu.RLock()
+		parked := s.applied == waiting
+		s.mu.RUnlock()
+		if parked {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if _, err := s.Sync(ctx, []string{"pypi.org"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a espera não voltou depois da sincronização")
+	}
+}

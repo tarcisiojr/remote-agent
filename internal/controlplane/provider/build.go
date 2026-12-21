@@ -27,6 +27,9 @@ type BuildRequest struct {
 	// Volume diz que a imagem não é de sandbox, e sim montada numa (a de um
 	// agente): não há o que rodar nela para conferir.
 	Volume bool
+	// NoCache refaz todos os passos: a instalação de um agente baixa o que
+	// houver de novo, e um passo que falhou em silêncio não fica guardado.
+	NoCache bool
 }
 
 // InstallStageLabel marca a etapa intermediária do build de um agente (o
@@ -77,6 +80,9 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 		"t": {req.Tag}, "version": {"1"}, "networkmode": {req.Network}, "buildargs": {string(args)},
 		"rm": {"1"}, "forcerm": {"1"}, "memory": {strconv.Itoa(req.MemoryMB << 20)},
 		"labels": {`{"` + labelPrefix + `blueprint":"true"}`},
+	}
+	if req.NoCache {
+		query.Set("nocache", "1")
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, d.base+"/build?"+query.Encode(), buildCtx)
 	if err != nil {

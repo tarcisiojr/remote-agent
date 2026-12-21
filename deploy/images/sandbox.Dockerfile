@@ -1,6 +1,9 @@
 # Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git + Claude Code e OpenCode.
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
+# CAs da empresa, se houver (deploy/certs/README.md).
+COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
 COPY go.mod go.sum ./
 # Sem valor, vale o padrão da imagem do Go.
 ARG GOPROXY
@@ -16,6 +19,8 @@ FROM docker:29-cli AS docker
 # tenta adivinhar quais.
 FROM debian:bookworm-slim AS mise
 ARG MISE_VERSION=v2026.12.14
+# A instalação do ca-certificates já soma as CAs desta pasta às do sistema.
+COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
  && arch="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')" \
  && cd /tmp && curl -fsSLO "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-${arch}" \
@@ -28,6 +33,8 @@ FROM debian:bookworm-slim
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+# CAs da empresa, se houver: a instalação do ca-certificates as soma às do sistema.
+COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tmux git curl ca-certificates less procps openssh-client locales \
@@ -48,18 +55,32 @@ COPY deploy/images/tmux.conf /etc/tmux.conf
 RUN printf '%s\n' '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' \
       'for d in /opt/agents/*/bin; do if [ -d "$d" ]; then PATH="$PATH:$d"; fi; done' > /etc/profile.d/remote-agents.sh
 
+# Node e Python trazem as próprias CAs: apontam para as do sistema, que incluem
+# as da empresa. O agentd soma a do Relay a NODE_EXTRA_CA_CERTS.
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \
-    DISABLE_AUTOUPDATER=1
+    DISABLE_AUTOUPDATER=1 \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
 USER dev
 WORKDIR /home/dev
-# Instalador nativo oficial do Claude Code (canal estável).
-RUN curl -fsSL https://claude.ai/install.sh | bash -s stable \
+# Instalador nativo oficial do Claude Code (canal estável). Baixar antes de
+# rodar faz o build falhar quando o download falha; com `curl | bash`, o bash
+# recebia uma entrada vazia e o passo passava sem instalar nada.
+RUN curl -fsSL https://claude.ai/install.sh -o /tmp/install.sh \
+ && bash /tmp/install.sh stable && rm /tmp/install.sh \
+ && test -x /home/dev/.local/bin/claude \
  && mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
 # OpenCode, com versão fixa: a configuração que o agentd grava segue esta versão.
+# O binário vem direto da release: o instalador oficial busca a versão em outros
+# endereços, e o passo passava sem instalar nada quando um deles falhava.
 ARG OPENCODE_VERSION=2.6.6
-RUN curl -fsSL https://opencode.ai/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path
+RUN arch="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')" \
+ && mkdir -p /home/dev/.opencode/bin \
+ && curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${arch}.tar.gz" \
+    | tar -xz -C /home/dev/.opencode/bin opencode \
+ && /home/dev/.opencode/bin/opencode --version | grep -qF "${OPENCODE_VERSION}"
 ENV PATH=/home/dev/.local/bin:/home/dev/.opencode/bin:$PATH
 
 COPY --from=build /out/agentd /usr/local/bin/agentd

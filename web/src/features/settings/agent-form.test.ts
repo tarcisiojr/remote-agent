@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { agentSlug, joinArgs, splitArgs, splitList } from "./agent-form"
+import { agentSlug, draftOf, inputOf, joinArgs, loginError, splitArgs, splitList } from "./agent-form"
 
 it("separa o comando como o shell", () => {
   expect(splitArgs(`acme  launch --perfil "dev time" 'a"b' ""`)).toEqual([
@@ -27,4 +27,40 @@ it("sugere o identificador pelo nome", () => {
 
 it("separa listas", () => {
   expect(splitList("a.com\nb.com, c.com  ")).toEqual(["a.com", "b.com", "c.com"])
+})
+
+it("confere o comando de login", () => {
+  const args = ["acme", "launch"]
+  expect(loginError(args, [])).toBeNull()
+  expect(loginError(args, ["acme", "login"])).toBeNull()
+  expect(loginError(args, null)).toBe("Feche as aspas.")
+  expect(loginError(args, ["bash"])).toContain("mesmo executável")
+  expect(loginError(args, ["acme", "launch"])).toContain("diferente")
+  expect(loginError(null, ["acme", "login"])).toBeNull()
+})
+
+it("leva o login, o estado e os destinos de instalação do agente ao formulário e de volta", () => {
+  const agent = {
+    id: "acme",
+    name: "Acme",
+    args: ["acme", "launch"],
+    command: "acme launch",
+    prompt: "argument" as const,
+    hosts: [],
+    env: [],
+    custom: true,
+    enabled: false,
+    default: false,
+    installHosts: ["a.acme.com", "b.acme.com"],
+    login: ["acme", "login", "dev time"],
+    stateEnv: "ACME_HOME",
+  }
+  const draft = draftOf(agent)
+  expect(draft).toMatchObject({ installHosts: "a.acme.com\nb.acme.com", login: 'acme login "dev time"' })
+  expect(inputOf(draft, agent.args, agent.login)).toMatchObject({
+    installHosts: agent.installHosts,
+    login: agent.login,
+    stateEnv: "ACME_HOME",
+  })
+  expect(inputOf(draftOf(), ["acme"])).toMatchObject({ installHosts: [], login: [], stateEnv: "" })
 })

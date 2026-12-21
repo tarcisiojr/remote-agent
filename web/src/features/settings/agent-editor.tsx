@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type Agent, type AgentInput, type AgentPrompt } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
-import { agentSlug, draftOf, inputOf, splitArgs, type Draft } from "./agent-form"
+import { agentSlug, draftOf, inputOf, loginError, splitArgs, type Draft } from "./agent-form"
 
 const BASES = [
   { value: "none", label: "Nenhum" },
@@ -45,7 +45,9 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
     },
     onError: toastError("Não foi possível salvar o agente"),
   })
-  const ready = draft.name.trim() !== "" && draft.id !== "" && !!args?.length
+  const login = splitArgs(draft.login)
+  const loginProblem = loginError(args, login)
+  const ready = draft.name.trim() !== "" && draft.id !== "" && !!args?.length && !loginProblem
 
   return (
     <section className="flex max-w-4xl flex-col gap-6 px-6 py-5 lg:px-8">
@@ -66,7 +68,7 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
         className="flex max-w-xl flex-col gap-8"
         onSubmit={(e) => {
           e.preventDefault()
-          if (ready && args) save.mutate(inputOf(draft, args))
+          if (ready && args) save.mutate(inputOf(draft, args, login ?? []))
         }}
       >
         <FieldGroup>
@@ -175,7 +177,52 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
             PATH, e o npm install -g já instala lá. Vira uma imagem do agente, montada nas sandboxes criadas depois.
             Vazio, o executável precisa estar na imagem do blueprint.
           </AreaField>
+          <AreaField
+            id="agent-install-hosts"
+            label="Destinos só da instalação"
+            mono
+            rows={2}
+            value={draft.installHosts}
+            placeholder="downloads.acme.com.br"
+            onChange={(installHosts) => set({ installHosts })}
+          >
+            Um por linha: de onde a instalação baixa o executável. São liberados na rede só enquanto ela roda, e as
+            sandboxes não os alcançam depois.
+          </AreaField>
           {agent?.build && <InstallStatus agent={agent} />}
+        </FieldGroup>
+        <FieldGroup>
+          <Field data-invalid={loginProblem ? true : undefined}>
+            <FieldLabel htmlFor="agent-login">Comando de login</FieldLabel>
+            <Input
+              id="agent-login"
+              className="font-mono"
+              placeholder="acme login --remote"
+              value={draft.login}
+              aria-invalid={loginProblem ? true : undefined}
+              onChange={(e) => set({ login: e.target.value })}
+            />
+            {loginProblem ? (
+              <FieldError>{loginProblem}</FieldError>
+            ) : (
+              <FieldDescription>
+                Para um client com login próprio. Aparece na Nova sessão como "{draft.name.trim() || "Agente"}: entrar",
+                homologado junto com o agente: a pessoa abre essa sessão uma vez e depois usa o agente. Vazio, não há
+                login.
+              </FieldDescription>
+            )}
+          </Field>
+          <TextField
+            id="agent-state-env"
+            label="Variável da pasta de estado"
+            mono
+            value={draft.stateEnv}
+            placeholder="ACME_HOME"
+            onChange={(stateEnv) => set({ stateEnv: stateEnv.toUpperCase() })}
+          >
+            A variável em que o client lê onde guardar o login e a configuração. A plataforma a aponta para uma pasta da
+            pessoa que vale em todas as sandboxes dela; sem isso, o login se perde a cada sandbox.
+          </TextField>
         </FieldGroup>
         <Button
           type="submit"

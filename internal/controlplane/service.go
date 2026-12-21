@@ -138,6 +138,7 @@ type Service struct {
 	secrets    UserSecrets
 	blueprints BlueprintSource
 	env        EnvCommands
+	egressSync func(ctx context.Context) error
 	log        *slog.Logger
 	now        func() time.Time
 }

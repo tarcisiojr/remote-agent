@@ -364,6 +364,8 @@ export interface Agent extends AgentInput {
   build?: AgentBuild
   /** Fim da saída da última instalação (só para o administrador). */
   buildLog?: string
+  /** Na entrada de login ("<nome>: entrar"), o agente a que ela pertence; ela acompanha a homologação dele. */
+  loginOf?: string
 }
 
 /** Estado da instalação de um agente cadastrado. */
@@ -389,6 +391,12 @@ export interface AgentInput {
   env: string[]
   /** Passos de instalação, no formato do Dockerfile. */
   install?: string
+  /** Destinos de que só a instalação precisa: valem só enquanto ela roda. */
+  installHosts?: string[]
+  /** Comando que autentica a pessoa no agente (mesmo executável); vazio, não há login próprio. */
+  login?: string[]
+  /** Variável que a plataforma aponta para a pasta de estado do agente, no volume de login da pessoa. */
+  stateEnv?: string
 }
 
 /** Agentes homologados e o padrão, como o administrador salva. */

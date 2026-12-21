@@ -42,17 +42,17 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	agents, err := s.Agents(ctx)
+	if err != nil {
+		return provider.Spec{}, err
+	}
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentEnv(user, sb, bp, token), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, token), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
 			}
 		}
-	}
-	agents, err := s.agentImages(ctx)
-	if err != nil {
-		return provider.Spec{}, err
 	}
 	memoryMB, cpus := resources(bp)
 	return provider.Spec{
@@ -62,7 +62,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
-		TemplateVolume: bp.TemplateVolume, Agents: agents,
+		TemplateVolume: bp.TemplateVolume, Agents: agentImages(agents),
 	}, nil
 }
 

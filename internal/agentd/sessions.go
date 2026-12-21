@@ -180,7 +180,7 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	}
 	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
 	// linha; quando o agente termina, a janela e a sessão fecham.
-	args = append(args, withTools(program, t.MCPConfig))
+	args = append(args, keepFailure(withTools(program, t.MCPConfig)))
 	pane, err := t.run(ctx, args...)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate session") { // feita por fora: não aparece na lista
@@ -195,6 +195,23 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	}
 	t.created[name] = strings.TrimSpace(string(pane))
 	return name, nil
+}
+
+// Um agente que sai com erro, ou logo ao abrir, deixa a mensagem dele na tela
+// por failureHold; antes, a sessão fechava e o motivo se perdia.
+const (
+	failureQuick = 5 // segundos: sair antes disso conta como não ter aberto
+	failureHold  = 10 * time.Minute
+)
+
+// keepFailure acrescenta à linha do agente a espera pelo Enter quando ele
+// termina com erro ou em menos de failureQuick segundos. Continua sem shell: a
+// linha só lê a entrada (ou espera o prazo) e acaba. Um agente fechado pela
+// pessoa depois de usado sai com zero e a sessão fecha na hora, como antes.
+func keepFailure(line string) string {
+	return fmt.Sprintf(`%s; code=$?; if [ "$code" -ne 0 ] || [ "$SECONDS" -lt %d ]; then `+
+		`printf '\n[O agente terminou (código %%s). Pressione Enter para fechar a sessão.]\n' "$code"; `+
+		`read -r -t %d _; fi`, line, failureQuick, int(failureHold.Seconds()))
 }
 
 func (t *TmuxSessions) installed(binary string) bool {

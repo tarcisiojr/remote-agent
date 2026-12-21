@@ -67,6 +67,8 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      # Porta da interface (make web-dev), para onde o login volta.
+      WEB_PORT: ${WEB_PORT:-5173}
     volumes:
       - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
     # A imagem não tem curl: o bash fala HTTP direto com a porta de gestão.
@@ -90,7 +92,7 @@ services:
       RELAY_AGENT_KEY: ${AGENT_KEY}
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
       RELAY_PLATFORM_URL: http://controlplane:8090
-      RELAY_ALLOWED_ORIGINS: localhost:5173,localhost:8090
+      RELAY_ALLOWED_ORIGINS: localhost:${WEB_PORT:-5173},localhost:8090
     networks: [platform, sandboxes]
 
   egress:
@@ -135,8 +137,8 @@ services:
       CP_SANDBOX_IMAGE: remote-agents/sandbox:dev
       CP_SANDBOX_NETWORK: remote-agents-sandboxes
       CP_BLUEPRINTS_DIR: /etc/remote-agents/blueprints
-      CP_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8090
-      CP_PUBLIC_URL: http://localhost:5173
+      CP_ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-5173},http://localhost:8090
+      CP_PUBLIC_URL: http://localhost:${WEB_PORT:-5173}
       # Portas das sandboxes no navegador (ADR 0010): *.localhost aponta para esta máquina.
       CP_PREVIEW_DOMAIN: preview.localhost:8090
       CP_AUTH_MODE: ${CP_AUTH_MODE:-oidc}

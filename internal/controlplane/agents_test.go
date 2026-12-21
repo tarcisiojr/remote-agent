@@ -99,6 +99,7 @@ func TestAdministradorCadastraUmLauncher(t *testing.T) {
 		saved.Install != "RUN npm i -g @acme/cli@1.2" || !saved.Custom || saved.UpdatedBy == "" {
 		t.Fatalf("cadastro: %+v %v", saved, err)
 	}
+	e.Svc.Wait() // a instalação termina antes das próximas mudanças
 	if bare, err := e.Svc.SaveAgent(ctx, e.Admin, cp.Agent{ID: "bare", Name: "Bare", Args: []string{"bare"}, Prompt: cp.PromptNone}, true); err != nil ||
 		bare.Env == nil || bare.Hosts == nil {
 		t.Fatalf("listas vazias, não nulas: %+v %v", bare, err)

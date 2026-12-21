@@ -99,8 +99,9 @@ func TestSessaoSemAgenteERecusadaEAgenteQueSaiEncerraASessao(t *testing.T) {
 	if _, err := tmux.Create(ctx, "sem-agente", ""); !errors.Is(err, ErrNoAgentCommand) {
 		t.Fatalf("sessão sem agente deveria ser recusada: %v", err)
 	}
-	// Um "agente" que termina logo: a sessão some, sem cair num shell.
-	if _, err := tmux.Create(ctx, "efemera", "true"); err != nil {
+	// Um "agente" que termina depois de usado: a sessão some, sem cair num
+	// shell (SECONDS adianta o relógio do bash; sair na hora seguraria a tela).
+	if _, err := tmux.Create(ctx, "efemera", "SECONDS=60; true"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
@@ -246,4 +247,49 @@ func TestSessaoDeAgenteQueNaoEstaNaSandbox(t *testing.T) {
 	if _, err := tmux.Create(ctx, "a", ""); err != nil {
 		t.Fatalf("o agente padrão está instalado: %v", err)
 	}
+}
+
+func TestSessaoQueMorreMostraOMotivo(t *testing.T) {
+	tmux := realTmux(t)
+	ctx := context.Background()
+	preview := func(name string) (string, bool) {
+		list, _ := tmux.List(ctx)
+		for _, s := range list {
+			if s.Name == name {
+				return strings.Join(s.Preview, "\n"), true
+			}
+		}
+		return "", false
+	}
+	shows := func(name, text string) func() bool {
+		return func() bool { got, _ := preview(name); return strings.Contains(got, text) }
+	}
+	gone := func(name string) func() bool {
+		return func() bool { _, open := preview(name); return !open }
+	}
+
+	// Sai com erro depois de dizer por quê: a mensagem fica na tela.
+	if _, err := tmux.Create(ctx, "erro", "echo sem-login; SECONDS=60; (exit 3)"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, shows("erro", "O agente terminou (código 3)"))
+	if got, _ := preview("erro"); !strings.Contains(got, "sem-login") {
+		t.Fatalf("o que o agente disse continua visível: %q", got)
+	}
+	if err := tmux.SendInput(ctx, "erro", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, gone("erro"))
+
+	// Sai na hora, mesmo sem erro: também não chegou a abrir.
+	if _, err := tmux.Create(ctx, "relampago", "true"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, shows("relampago", "O agente terminou (código 0)"))
+
+	// Fechado pela pessoa depois de usado: a sessão acaba, como sempre.
+	if _, err := tmux.Create(ctx, "normal", "SECONDS=60; true"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, gone("normal"))
 }

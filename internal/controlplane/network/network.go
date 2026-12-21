@@ -56,11 +56,15 @@ type Service struct {
 
 	mu   sync.RWMutex
 	base []string // destinos da instalação, informados pelo proxy
+	// started conta as sincronizações do proxy; applied é a mais recente que
+	// terminou, e wake avisa quem espera por uma.
+	started, applied uint64
+	wake             chan struct{}
 }
 
 // New cria o serviço.
 func New(store cp.NetworkStore, audit cp.Auditor, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, log: log, now: time.Now}
+	return &Service{store: store, audit: audit, log: log, now: time.Now, wake: make(chan struct{})}
 }
 
 func (s *Service) installation() []string {
@@ -196,6 +200,10 @@ func (s *Service) Blocks(ctx context.Context) ([]cp.NetworkBlock, error) {
 // Sync recebe do proxy os destinos da instalação e os bloqueios desde a última
 // vez, e devolve a allowlist que ele deve aplicar.
 func (s *Service) Sync(ctx context.Context, base []string, blocked []cp.NetworkBlock) ([]string, error) {
+	s.mu.Lock()
+	s.started++
+	turn := s.started
+	s.mu.Unlock()
 	s.setInstallation(base)
 	if len(blocked) > maxBlocks {
 		blocked = blocked[:maxBlocks]
@@ -206,7 +214,42 @@ func (s *Service) Sync(ctx context.Context, base []string, blocked []cp.NetworkB
 			s.log.Warn("falha ao guardar os bloqueios do proxy", "erro", err)
 		}
 	}
-	return s.allowlist(ctx)
+	allow, err := s.allowlist(ctx)
+	if err == nil {
+		s.syncDone(turn)
+	}
+	return allow, err
+}
+
+// syncDone anota que o proxy recebeu a allowlist lida na sincronização turn.
+func (s *Service) syncDone(turn uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.applied = max(s.applied, turn)
+	close(s.wake)
+	s.wake = make(chan struct{})
+}
+
+// WaitSync espera o proxy buscar a allowlist numa sincronização que comece
+// depois desta chamada: só então o que acabou de mudar (um destino liberado,
+// os de uma instalação) vale nele.
+func (s *Service) WaitSync(ctx context.Context) error {
+	s.mu.RLock()
+	after := s.started
+	s.mu.RUnlock()
+	for {
+		s.mu.RLock()
+		applied, wake := s.applied, s.wake
+		s.mu.RUnlock()
+		if applied > after {
+			return nil
+		}
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (s *Service) setInstallation(base []string) {

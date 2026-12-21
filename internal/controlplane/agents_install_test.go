@@ -207,3 +207,140 @@ func TestImagemDeAgenteQueNaoSai(t *testing.T) {
 		t.Fatalf("a falha ao remover a imagem não impede apagar o agente: %v", err)
 	}
 }
+
+func TestInstalacaoSemCacheComDestinosProprios(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	gate := make(chan struct{})
+	b := &builds{results: []error{nil}, gate: gate}
+	e.WithBuilder(e.Store, b.run)
+	synced := make(chan struct{}, 1)
+	e.Svc.UseEgressSync(func(context.Context) error {
+		// O proxy só é consultado com os destinos da instalação já valendo.
+		if hosts, _ := e.Svc.AgentHosts(ctx); !slices.Contains(hosts, "downloads.acme.com") {
+			t.Errorf("a instalação esperou o proxy sem os destinos dela: %v", hosts)
+		}
+		synced <- struct{}{}
+		return nil
+	})
+
+	a := acmeLauncher("RUN curl -fsSL https://downloads.acme.com/install.sh | sh")
+	a.Hosts, a.InstallHosts = []string{"llm.acme.com"}, []string{"Downloads.Acme.com", "downloads.acme.com"}
+	saved, err := e.Svc.SaveAgent(ctx, e.Admin, a, true)
+	if err != nil || !slices.Equal(saved.InstallHosts, []string{"downloads.acme.com"}) {
+		t.Fatalf("destinos de instalação normalizados: %+v %v", saved, err)
+	}
+	<-synced
+	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts, "llm.acme.com") {
+		t.Fatalf("os destinos de uso só valem com o agente homologado: %v", hosts)
+	}
+	close(gate)
+	if ready := customAgent(t, e, "acme"); ready.Build != cp.AgentReady || !b.reqs[0].NoCache {
+		t.Fatalf("a instalação roda sem cache: %+v %+v", ready, b.reqs[0])
+	}
+	if hosts, _ := e.Svc.AgentHosts(ctx); slices.Contains(hosts, "downloads.acme.com") {
+		t.Fatalf("terminada a instalação, os destinos dela saem: %v", hosts)
+	}
+
+	a.InstallHosts = []string{"não é um destino"}
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, a, false); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Fatalf("destino de instalação inválido: %v", err)
+	}
+}
+
+func TestAgenteComLoginEPastaDeEstado(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	a := acmeLauncher("")
+	a.Login, a.StateEnv = []string{"acme", "login", "--remote"}, "ACME_HOME"
+	for name, change := range map[string]func(*cp.Agent){
+		"outro executável":  func(a *cp.Agent) { a.Login = []string{"bash", "-c", "acme login"} },
+		"igual ao comando":  func(a *cp.Agent) { a.Login = []string{"acme", "launch", "claude"} },
+		"variável inválida": func(a *cp.Agent) { a.StateEnv = "acme home" },
+		"variável da casa":  func(a *cp.Agent) { a.StateEnv = "AGENTD_TOKEN" },
+	} {
+		bad := a
+		change(&bad)
+		if _, err := e.Svc.SaveAgent(ctx, e.Admin, bad, true); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, a, true); err != nil {
+		t.Fatal(err)
+	}
+
+	find := func(id string) cp.Agent {
+		t.Helper()
+		agents, err := e.Svc.Agents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(agents, func(a cp.Agent) bool { return a.ID == id })
+		if i < 0 {
+			t.Fatalf("o agente %s não está no catálogo: %+v", id, agents)
+		}
+		return agents[i]
+	}
+	login := find("acme-login")
+	if login.Name != "Acme: entrar" || login.Command != "acme login --remote" || login.LoginOf != "acme" ||
+		login.Prompt != cp.PromptNone || login.Enabled {
+		t.Fatalf("a entrada de login nasce com o agente, fora da homologação: %+v", login)
+	}
+	sb := cptest.RunningSandbox(t, e)
+	if _, err := e.Svc.SessionCommand(ctx, sb, "", "acme-login"); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Fatalf("login de agente não homologado não abre: %v", err)
+	}
+	if env := e.Prov.Specs[0].Env; env["ACME_HOME"] != "" {
+		t.Fatalf("sem homologação, a sandbox não ganha a pasta de estado: %q", env["ACME_HOME"])
+	}
+
+	settings := &cp.AgentSettings{Enabled: []string{"claude", "acme", "acme-login"}, Default: "claude"}
+	if err := e.Svc.SetAgents(ctx, e.Admin, settings); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Fatalf("a entrada de login não se homologa sozinha: %v", err)
+	}
+	settings.Enabled = []string{"claude", "acme"}
+	if err := e.Svc.SetAgents(ctx, e.Admin, settings); err != nil {
+		t.Fatal(err)
+	}
+	if !find("acme-login").Enabled {
+		t.Fatal("homologado o agente, o login dele também vale")
+	}
+	if cmd, err := e.Svc.SessionCommand(ctx, sb, "", "acme-login"); err != nil || cmd != "acme login --remote" {
+		t.Fatalf("a sessão de login roda só o comando de login: %q %v", cmd, err)
+	}
+	if cmd, err := e.Svc.AgentWithPrompt(ctx, "acme login --remote", "oi"); err != nil || cmd != "acme login --remote" {
+		t.Fatalf("o login não recebe mensagem: %q %v", cmd, err)
+	}
+	created, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, e, created.ID, cp.StateRunning)
+	if env := e.Prov.Specs[len(e.Prov.Specs)-1].Env; env["ACME_HOME"] != cp.DefaultLoginMount+"/acme" {
+		t.Fatalf("a pasta de estado fica no volume de login da pessoa: %q", env["ACME_HOME"])
+	}
+
+	for name, try := range map[string]func() error{
+		"editar": func() error {
+			_, err := e.Svc.SaveAgent(ctx, e.Admin, cp.Agent{ID: "acme-login", Name: "x", Args: []string{"x"}}, false)
+			return err
+		},
+		"apagar": func() error { return e.Svc.DeleteAgent(ctx, e.Admin, "acme-login") },
+	} {
+		if err := try(); !errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("%s a entrada de login: %v", name, err)
+		}
+	}
+	taken := cp.Agent{ID: "acme-login", Name: "Outro", Args: []string{"outro"}, Prompt: cp.PromptNone}
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, taken, true); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("o identificador do login está tomado: %v", err)
+	}
+
+	a.Login = nil
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if agents, _ := e.Svc.Agents(ctx); slices.ContainsFunc(agents, func(a cp.Agent) bool { return a.ID == "acme-login" }) {
+		t.Fatal("sem comando de login, a entrada some")
+	}
+}

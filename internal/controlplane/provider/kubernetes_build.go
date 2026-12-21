@@ -31,7 +31,7 @@ const (
 const buildScript = `set -eu
 until docker version >/dev/null 2>&1 && test -e "$CLOSED"; do sleep 1; done
 mkdir -p /tmp/ctx && printf '%s' "$DOCKERFILE" > /tmp/ctx/Dockerfile
-DOCKER_BUILDKIT=0 docker build --rm --force-rm --memory="$MEMORY" $ADD_HOSTS \
+DOCKER_BUILDKIT=0 docker build --rm --force-rm --memory="$MEMORY" $ADD_HOSTS $NO_CACHE \
   --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg http_proxy="$HTTP_PROXY" --build-arg https_proxy="$HTTPS_PROXY" \
   --build-arg NO_PROXY --build-arg no_proxy="$NO_PROXY" --build-arg GOPROXY \
   -t "$TAG" /tmp/ctx
@@ -90,6 +90,14 @@ func buildCheck(req BuildRequest) string {
 	return checkScript
 }
 
+// noCacheFlag é a opção do docker build para refazer todos os passos.
+func noCacheFlag(req BuildRequest) string {
+	if req.NoCache {
+		return "--no-cache"
+	}
+	return ""
+}
+
 func buildError(code int) error {
 	switch code {
 	case 0:
@@ -128,6 +136,7 @@ func (k *Kubernetes) buildPod(name string, req BuildRequest, aliases []object) o
 			{"name": "CLOSED", "value": dockerSocketDir + "/registry-closed"},
 			{"name": "MEMORY", "value": fmt.Sprintf("%dm", req.MemoryMB)},
 			{"name": "ADD_HOSTS", "value": strings.Join(addHosts, " ")},
+			{"name": "NO_CACHE", "value": noCacheFlag(req)},
 			{"name": "HTTP_PROXY", "value": req.Proxy},
 			{"name": "HTTPS_PROXY", "value": req.Proxy},
 			{"name": "NO_PROXY", "value": noProxy},

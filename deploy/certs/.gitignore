@@ -1,0 +1,4 @@
+# Os certificados são de cada ambiente: não entram no repositório.
+*
+!.gitignore
+!README.md
