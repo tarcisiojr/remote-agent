@@ -53,7 +53,7 @@ func (fa *fakeAgent) loop(ctx context.Context) {
 			return
 		}
 		switch msg.Type {
-		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
+		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput, protocol.TypeSetEnv:
 			if reply := fa.reply(msg); reply.RequestID != "" {
 				_ = wsjson.Write(ctx, fa.control, reply)
 			}
@@ -342,6 +342,38 @@ func TestEnviarInstrucaoParaSessao(t *testing.T) {
 	for _, body := range []string{`{"text":""}`, `{`, `{"text":"` + strings.Repeat("x", protocol.MaxInputSize+maxSessionBody) + `"}`} {
 		if resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(body)); errorCode(t, data) != codeInvalidRequest {
 			t.Errorf("status %d, corpo %s", resp.StatusCode, data)
+		}
+	}
+}
+
+func TestVariavelChegaASandboxLigada(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	fa := startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
+	got := make(chan protocol.ControlMessage, 2)
+	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		got <- m
+		return protocol.NewReply(m.RequestID, "", "")
+	}
+	url := ts.URL + "/v1/sandboxes/sbx-1/env/STRIPE_KEY"
+	if resp, data := doJSON(t, http.MethodPut, url, strings.NewReader(`{"value":"sk_1"}`)); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("gravar: %d %s", resp.StatusCode, data)
+	}
+	if m := <-got; m.Type != protocol.TypeSetEnv || m.EnvName != "STRIPE_KEY" || m.Text != "sk_1" || m.Unset {
+		t.Fatalf("gravar: %+v", m)
+	}
+	if resp, data := doJSON(t, http.MethodDelete, url, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("apagar: %d %s", resp.StatusCode, data)
+	}
+	if m := <-got; !m.Unset || m.Text != "" {
+		t.Fatalf("apagar: %+v", m)
+	}
+	for name, c := range map[string]struct{ url, body string }{
+		"corpo torto":   {url, `{`},
+		"nome de shell": {ts.URL + "/v1/sandboxes/sbx-1/env/A-B", `{"value":"1"}`},
+		"grande demais": {url, `{"value":"` + strings.Repeat("x", protocol.MaxEnvValue+1) + `"}`},
+	} {
+		if resp, data := doJSON(t, http.MethodPut, c.url, strings.NewReader(c.body)); errorCode(t, data) != codeInvalidRequest {
+			t.Errorf("%s: %d %s", name, resp.StatusCode, data)
 		}
 	}
 }

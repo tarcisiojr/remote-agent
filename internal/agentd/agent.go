@@ -23,7 +23,9 @@ import (
 const (
 	readBufferSize  = 16 * 1024
 	streamReadLimit = 1 << 20
-	dialTimeout     = 10 * time.Second
+	// controlReadLimit comporta o maior comando escapado (6 × MaxInputSize).
+	controlReadLimit = 8 * protocol.MaxInputSize
+	dialTimeout      = 10 * time.Second
 )
 
 const (
@@ -46,6 +48,10 @@ type Config struct {
 	OnInput func(session string, data []byte)
 	// Ports lista as portas abertas na sandbox; nil lê /proc.
 	Ports func() []int
+	// Env recebe as variáveis salvas pela pessoa com a sandbox ligada; nil as recusa.
+	Env *EnvFile
+	// WaitingFor diz quais sessões pediram uma variável; nil não avisa ninguém.
+	WaitingFor func(name string) []string
 }
 
 // Validate confere se a configuração está completa.
@@ -129,6 +135,8 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 		return err
 	}
 	defer conn.CloseNow()
+	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
+	conn.SetReadLimit(controlReadLimit)
 
 	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
@@ -165,6 +173,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("preview sem conexão", msg.StreamID, func() error { return a.servePort(ctx, msg) })
 	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 		go a.answerSessionCommand(ctx, conn, msg)
+	case protocol.TypeSetEnv:
+		go a.answerEnv(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
 	}

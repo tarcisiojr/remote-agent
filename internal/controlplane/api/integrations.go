@@ -113,6 +113,7 @@ func (in *Integrations) putSecret(s *Server) http.HandlerFunc {
 			return
 		}
 		s.svc.Audit(r.Context(), user, "secret.put", name, "")
+		s.svc.PushEnv(r.Context(), user, name, &body.Value)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -125,6 +126,7 @@ func (in *Integrations) deleteSecret(s *Server) http.HandlerFunc {
 			return
 		}
 		s.svc.Audit(r.Context(), user, "secret.delete", name, "")
+		s.svc.PushEnv(r.Context(), user, name, nil)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

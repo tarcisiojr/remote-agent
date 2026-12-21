@@ -1,0 +1,39 @@
+package relay
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"remote-agents/internal/protocol"
+)
+
+// maxEnvBody comporta o maior valor com o envelope JSON e escapes.
+const maxEnvBody = 2*protocol.MaxEnvValue + 1024
+
+// handleSetEnv entrega à sandbox ligada uma variável que a pessoa salvou ou
+// apagou depois de criá-la. O valor não é registrado em lugar nenhum aqui.
+func (s *Server) handleSetEnv(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Value string `json:"value"`
+	}
+	if r.Method == http.MethodPut {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEnvBody)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, "informe o valor")
+			return
+		}
+	}
+	msg := func(requestID string) protocol.ControlMessage {
+		if r.Method == http.MethodDelete {
+			return protocol.NewUnsetEnv(requestID, name)
+		}
+		return protocol.NewSetEnv(requestID, name, req.Value)
+	}
+	if err := msg("x").Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "nome ou valor de variável inválido")
+		return
+	}
+	if _, ok := s.sessionCommand(w, r, msg); ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

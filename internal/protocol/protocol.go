@@ -41,6 +41,9 @@ const (
 	TypeSendInput     = "send_input"
 	// TypeOpenPort liga um fluxo a uma porta TCP da sandbox (preview).
 	TypeOpenPort = "open_port"
+	// TypeSetEnv grava (ou, com Unset, apaga) uma variável da pessoa na sandbox
+	// que já está ligada: as demais chegam na criação.
+	TypeSetEnv = "set_env"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -70,6 +73,7 @@ const (
 	MaxCommandSize     = 16 << 10
 	MaxInputSize       = 16 << 10
 	MaxPortsReport     = 32
+	MaxEnvValue        = 8 << 10
 )
 
 // Limites de tamanho de terminal aceitos.
@@ -149,6 +153,9 @@ type ControlMessage struct {
 	Port int `json:"port,omitempty"`
 	// Ports, no relatório de sessões, são as portas TCP abertas na sandbox.
 	Ports []int `json:"ports,omitempty"`
+	// EnvName é a variável de set_env; o valor vai em Text.
+	EnvName string `json:"envName,omitempty"`
+	Unset   bool   `json:"unset,omitempty"`
 }
 
 // UploadControl é a mensagem JSON de controle dentro de um fluxo de upload.
@@ -245,6 +252,19 @@ func NewOpenPort(streamID string, port int) ControlMessage {
 	return ControlMessage{Type: TypeOpenPort, StreamID: streamID, Port: port}
 }
 
+// NewSetEnv pede ao agentd que grave a variável.
+func NewSetEnv(requestID, name, value string) ControlMessage {
+	return ControlMessage{Type: TypeSetEnv, RequestID: requestID, EnvName: name, Text: value}
+}
+
+// NewUnsetEnv pede ao agentd que apague a variável.
+func NewUnsetEnv(requestID, name string) ControlMessage {
+	return ControlMessage{Type: TypeSetEnv, RequestID: requestID, EnvName: name, Unset: true}
+}
+
+// envName é o formato aceito pelo shell: o agentd escreve export NOME=...
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
 // ValidPort informa se port é uma porta TCP.
 func ValidPort(port int) bool { return port >= 1 && port <= 65535 }
 
@@ -296,6 +316,11 @@ func (m ControlMessage) Validate() error {
 			return fmt.Errorf("%w: porta %d", ErrInvalidMessage, m.Port)
 		}
 		return requireID("streamId", m.StreamID)
+	case TypeSetEnv:
+		if !envName.MatchString(m.EnvName) || len(m.Text) > MaxEnvValue || (m.Unset && m.Text != "") {
+			return fmt.Errorf("%w: variável", ErrInvalidMessage)
+		}
+		return requireID("requestId", m.RequestID)
 	case TypeSessions:
 		if !validPorts(m.Ports) {
 			return fmt.Errorf("%w: portas", ErrInvalidMessage)

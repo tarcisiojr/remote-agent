@@ -63,6 +63,7 @@ const ACTIVITY: Record<string, string> = {
   "sandbox.preview": "Porta aberta no navegador",
   "agent.progress": "Andamento",
   "agent.ask": "Pergunta do agente",
+  "agent.secret_request": "Variável pedida pelo agente",
 }
 
 /** Um registro da auditoria, contado do ponto de vista da sessão. */

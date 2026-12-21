@@ -44,6 +44,14 @@ func TestAgenteContaOAndamentoEPergunta(t *testing.T) {
 		t.Errorf("opção vazia: %s", out)
 	}
 
+	out, failed = callTool(t, tools, "request_secret", map[string]any{"name": "STRIPE_KEY", "reason": "Testes de pagamento"})
+	if failed || !strings.Contains(out, "pedida") || strings.Contains(out, `"issue"`) {
+		t.Fatalf("pedir variável: %s", out)
+	}
+	if out, failed := callTool(t, tools, "request_secret", map[string]any{"name": "AGENTD_TOKEN", "reason": "x"}); !failed || !strings.Contains(out, "entrada inválida") {
+		t.Fatalf("nome reservado: %s", out)
+	}
+
 	status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"?_expand=activity", "", nil)
 	if status != http.StatusOK || !strings.Contains(body, `"action":"agent.progress"`) || !strings.Contains(body, `"detail":"Testes passando"`) ||
 		!strings.Contains(body, `"detail":"Qual banco usar? O projeto não diz."`) {

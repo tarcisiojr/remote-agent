@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -140,6 +141,20 @@ func (s hookState) alert(answered, now time.Time) *protocol.SessionAlert {
 		return nil
 	}
 	return &protocol.SessionAlert{Kind: oldest.Kind, Text: cleanTitle(oldest.Text), At: oldest.At}
+}
+
+// WaitingFor devolve as sessões que pediram a variável e ainda esperam por ela.
+func (c *ClaudeHooks) WaitingFor(name string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for session, file := range c.files {
+		if slices.Contains(readHookState(file).Wants, name) {
+			out = append(out, session)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Input registra o que a pessoa digitou numa sessão. Uma tecla responde ao que

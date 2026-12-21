@@ -24,7 +24,7 @@ export function validateSecretName(name: string): string | null {
   return "Use MAIÚSCULAS, números e _ (começando por letra ou _)."
 }
 
-/** Variáveis de ambiente do usuário, injetadas em todas as suas sandboxes novas. */
+/** Variáveis de ambiente do usuário, injetadas nas sandboxes novas e entregues às ligadas. */
 export function SecretsSection() {
   const queryClient = useQueryClient()
   const list = useQuery({
@@ -54,7 +54,7 @@ export function SecretsSection() {
   return (
     <SettingsSection id="secrets"
       title="Variáveis de ambiente"
-      description="Tokens e configurações de que o agente precisa. Valem para as sandboxes criadas depois de salvar. Os valores ficam no cofre e não são mostrados de novo."
+      description="Tokens e configurações de que o agente precisa. Ao salvar, chegam também às sandboxes ligadas, e o agente que pediu a variável é avisado. Os valores ficam no cofre e não são mostrados de novo."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-md" />}
       {list.isError && <LoadError what="as variáveis" error={list.error} onRetry={() => void list.refetch()} />}
@@ -182,7 +182,7 @@ function SecretRow({ name, removing, onRemove }: { name: string; removing: boole
         <ConfirmDeleteButton
           label={`Remover ${name}`}
           title={`Remover ${name}?`}
-          description="O valor é apagado do cofre. As próximas sandboxes nascem sem esta variável."
+          description="O valor é apagado do cofre. As próximas sandboxes nascem sem esta variável; as ligadas a perdem ao ser suspensas e retomadas."
           confirmLabel="Remover"
           disabled={removing}
           onConfirm={onRemove}

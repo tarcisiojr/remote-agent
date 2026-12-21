@@ -538,6 +538,16 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if out, failed := callTool(t, tools, "ask_human", map[string]any{"question": "Pode mudar a API?", "options": []string{"Sim"}}); failed || !strings.Contains(out, "issue") {
 		t.Errorf("perguntar na issue: %s", out)
 	}
+	if out, failed := callTool(t, tools, "request_secret", map[string]any{"name": "STRIPE_KEY", "reason": "Testes de pagamento"}); failed || !strings.Contains(out, "issue") {
+		t.Errorf("pedir variável na issue: %s", out)
+	}
+	h.svc.UseEnv(&envSink{})
+	if err := h.secrets.SetEnv(context.Background(), tr.OwnerID, "JA_TEM", "segredo"); err != nil {
+		t.Fatal(err)
+	}
+	if out, failed := callTool(t, tools, "request_secret", map[string]any{"name": "JA_TEM", "reason": "Deploy"}); failed || !strings.Contains(out, "entregue") || strings.Contains(out, "segredo") {
+		t.Errorf("variável que já existia: %s", out)
+	}
 	if out, failed := callTool(t, tools, "update_issue", map[string]any{"state": "closed"}); failed {
 		t.Errorf("fechar: %s", out)
 	}
@@ -565,3 +575,9 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 		t.Fatalf("instruções: %v", h.sessions.inputs)
 	}
 }
+
+// envSink aceita as variáveis entregues às sandboxes ligadas.
+type envSink struct{}
+
+func (envSink) SetEnv(context.Context, string, string, string) error { return nil }
+func (envSink) UnsetEnv(context.Context, string, string) error       { return nil }

@@ -71,6 +71,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 - **Limite**: com o servidor git liberado no egress, um agente malicioso ainda pode enviar dados para lá com uma credencial que não é da pessoa. Onde o git é só o da empresa, tire-o de `egress.allow`: clone e push do repositório da sandbox continuam pela plataforma.
 - **Credential Injector** no Egress Proxy: o proxy adiciona o token às requisições para hosts permitidos, então o segredo não entra na sandbox. 🔬 Validar com git sobre HTTPS e com cada client.
 - Secrets que precisam estar no ambiente (ex.: variáveis de teste) vêm do OpenBao com TTL e escopo, e são auditados.
+- Quando falta uma, o agente a pede com `request_secret`: só o nome e o motivo passam pela conversa. A pessoa salva o valor na plataforma, que o entrega às sandboxes ligadas dela num arquivo `0600`, sem passar pelo modelo nem pelos logs do Relay e do agentd. O agente consegue ler o valor dentro da sandbox, como qualquer variável dela: não salve ali o que o agente não deve usar.
 
 ### Integridade do código (T4)
 

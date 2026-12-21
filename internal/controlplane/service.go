@@ -136,6 +136,7 @@ type Service struct {
 	live       LiveSource
 	secrets    UserSecrets
 	blueprints BlueprintSource
+	env        EnvCommands
 	log        *slog.Logger
 	now        func() time.Time
 }

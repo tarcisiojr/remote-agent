@@ -123,7 +123,7 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port` (Relay → agentd) |
+| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 API do Relay para a interface:
@@ -136,6 +136,7 @@ API do Relay para a interface:
 | `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
+| `PUT`, `DELETE /v1/sandboxes/{id}/env/{name}` | Grava ou apaga, na sandbox ligada, uma variável que a pessoa salvou depois de criá-la (`{"value"}`); o agentd a escreve em `~/.remote-agents/env` |
 
 Erros seguem o envelope `{"error": {"code", "message"}}`, com códigos estáveis (`session_exists`, `session_not_found`, `sandbox_not_found`, `agent_timeout`…).
 

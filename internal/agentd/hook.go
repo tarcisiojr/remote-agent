@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -17,8 +18,11 @@ import (
 // ferramentas dele de mcp__<servidor>__<ferramenta>.
 const platformServer = "remote-agents"
 
-// askTool é a ferramenta com que o agente pede uma decisão à pessoa.
-const askTool = "mcp__" + platformServer + "__ask_human"
+// Ferramentas da plataforma que fazem a sessão esperar pela pessoa.
+const (
+	askTool    = "mcp__" + platformServer + "__ask_human"
+	secretTool = "mcp__" + platformServer + "__request_secret"
+)
 
 // notice é um motivo para a pessoa olhar a sessão.
 type notice struct {
@@ -39,6 +43,9 @@ type hookState struct {
 	// Asked é a pergunta feita com ask_human neste turno: quando ele termina, a
 	// sessão espera a resposta, em vez de só ter terminado.
 	Asked *notice `json:"asked,omitempty"`
+	// Wants são as variáveis pedidas com request_secret: quando chegam, o
+	// agentd avisa a sessão. Uma nova instrução encerra a espera.
+	Wants []string `json:"wants,omitempty"`
 }
 
 // hookInput são os campos usados dos eventos do Claude Code.
@@ -59,6 +66,8 @@ type hookInput struct {
 			Question string `json:"question"`
 		} `json:"questions"`
 		Question string `json:"question"` // de ask_human
+		Name     string `json:"name"`     // de request_secret
+		Reason   string `json:"reason"`
 	} `json:"tool_input"`
 }
 
@@ -105,7 +114,7 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 			*s = hookState{Conversation: in.Conversation}
 		}
 	case "UserPromptSubmit", "Interrupt":
-		s.Pending, s.Finished, s.Asked = nil, nil, nil
+		s.Pending, s.Finished, s.Asked, s.Wants = nil, nil, nil, nil
 	case "PreToolUse", "PermissionRequest":
 		s.Pending[in.Agent] = in.waiting(now)
 	case "Elicitation":
@@ -113,8 +122,8 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 	case "ElicitationResult", "PostToolBatch":
 		delete(s.Pending, in.Agent)
 	case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
-		if in.Event == "PostToolUse" && in.Tool == askTool && in.ToolInput.Question != "" {
-			s.Asked = &notice{Kind: protocol.AlertQuestion, Text: firstLine(in.ToolInput.Question), At: now}
+		if in.Event == "PostToolUse" {
+			s.askedHuman(in, now)
 		}
 		// Outra ferramenta do mesmo lote pode terminar antes da que espera.
 		w, done := s.Pending[in.Agent], in.waiting(now)
@@ -133,6 +142,23 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 			s.Finished = &notice{Kind: asked.Kind, Text: asked.Text, At: now}
 		} else if len(in.BackgroundJob) > 0 {
 			s.Finished = nil // o agente volta sozinho quando o trabalho terminar
+		}
+	}
+}
+
+// askedHuman guarda o que o agente pediu à pessoa pelas ferramentas da plataforma.
+func (s *hookState) askedHuman(in hookInput, now time.Time) {
+	switch {
+	case in.Tool == askTool && in.ToolInput.Question != "":
+		s.Asked = &notice{Kind: protocol.AlertQuestion, Text: firstLine(in.ToolInput.Question), At: now}
+	case in.Tool == secretTool && in.ToolInput.Name != "":
+		text := "Pede a variável " + in.ToolInput.Name
+		if reason := firstLine(in.ToolInput.Reason); reason != "" {
+			text += ": " + reason
+		}
+		s.Asked = &notice{Kind: protocol.AlertQuestion, Text: text, At: now}
+		if !slices.Contains(s.Wants, in.ToolInput.Name) {
+			s.Wants = append(s.Wants, in.ToolInput.Name)
 		}
 	}
 }

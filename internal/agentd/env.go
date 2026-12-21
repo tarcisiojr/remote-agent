@@ -1,0 +1,51 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"remote-agents/internal/protocol"
+)
+
+// errNoEnvFile recusa variáveis quando o agentd não tem onde gravá-las.
+var errNoEnvFile = errors.New("sandbox sem arquivo de variáveis")
+
+// answerEnv grava a variável, responde ao Relay e avisa as sessões que pediram
+// por ela. O valor não vai para o log.
+func (a *Agent) answerEnv(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	err := errNoEnvFile
+	if a.cfg.Env != nil {
+		err = a.cfg.Env.Set(msg.EnvName, msg.Text, msg.Unset)
+	}
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
+		a.log.Warn("variável não gravada", "nome", msg.EnvName, "erro", err)
+	}
+	if werr := wsjson.Write(ctx, conn, reply); werr != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", werr)
+	}
+	if err == nil && !msg.Unset {
+		a.notifyEnv(ctx, msg.EnvName)
+	}
+}
+
+// notifyEnv digita nas sessões que pediram a variável que ela chegou, e como
+// carregá-la: o agente segue sem a pessoa precisar voltar ao terminal.
+func (a *Agent) notifyEnv(ctx context.Context, name string) {
+	if a.cfg.WaitingFor == nil {
+		return
+	}
+	text := fmt.Sprintf("A pessoa salvou a variável %s. Carregue no shell antes de usar: %s", name, a.cfg.Env.LoadCommand())
+	for _, session := range a.cfg.WaitingFor(name) {
+		cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+		if err := a.sessions.SendInput(cmdCtx, session, text); err != nil {
+			a.log.Warn("sessão não avisada da variável", "sessao", session, "erro", err)
+		}
+		cancel()
+	}
+}

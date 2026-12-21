@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -27,12 +28,21 @@ type askOutput struct {
 	Next  string `json:"next"`
 }
 
+type secretInput struct {
+	Name   string `json:"name" jsonschema:"nome da variável de ambiente, em MAIÚSCULAS (ex.: STRIPE_TEST_KEY)"`
+	Reason string `json:"reason" jsonschema:"para que serve e onde a pessoa a encontra, numa linha"`
+}
+
+// secretFile é onde o agentd grava as variáveis salvas com a sandbox ligada.
+const secretFile = "~/.remote-agents/env"
+
 // askNext diz ao agente o que fazer depois de perguntar.
 const askNext = "Termine a sua vez agora, sem seguir por conta própria no que depende da resposta. " +
 	"A resposta chega como a próxima mensagem desta sessão."
 
 // addHumanTools contam à pessoa o andamento e pedem a ela o que o agente não decide sozinho.
 func (s *Server) addHumanTools(srv *mcp.Server, sandboxID string) {
+	s.addSecretTool(srv, sandboxID)
 	additive, closed := false, false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "report_progress",
@@ -68,6 +78,38 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID string) {
 		case !errors.Is(err, cp.ErrNotFound): // ErrNotFound: a sandbox não nasceu de uma issue
 			// A pergunta já chegou à plataforma; a issue é um canal a mais.
 			s.log.Warn("pergunta do agente fora da issue", "sandbox", sandboxID, "erro", err)
+		}
+		return nil, out, nil
+	})
+}
+
+// addSecretTool deixa o agente pedir uma credencial sem que o valor passe pela conversa.
+func (s *Server) addSecretTool(srv *mcp.Server, sandboxID string) {
+	additive := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "request_secret",
+		Description: "Pede à pessoa uma variável de ambiente que falta (chave de API, senha de teste). " +
+			"Ela salva o valor na plataforma, que o entrega a esta sandbox em " + secretFile + ": o valor nunca passa por esta conversa. " +
+			"Não peça valores no chat nem por ask_human, e não imprima o valor depois de carregá-lo.",
+		Annotations: &mcp.ToolAnnotations{Title: "Pedir uma variável", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in secretInput) (*mcp.CallToolResult, askOutput, error) {
+		req, err := s.svc.AgentRequestSecret(ctx, sandboxID, strings.TrimSpace(in.Name), in.Reason)
+		if err != nil {
+			return nil, askOutput{}, s.agentError(sandboxID, err)
+		}
+		load := "set -a; . " + secretFile + "; set +a"
+		if req.Delivered {
+			return nil, askOutput{Status: "entregue", Next: "A pessoa já tinha a variável. Carregue no shell antes de usar: " + load}, nil
+		}
+		out := askOutput{Status: "pedida", Next: "Termine a sua vez agora. Quando a pessoa salvar a variável, uma mensagem nesta sessão avisa, com o comando para carregá-la."}
+		if s.automation == nil {
+			return nil, out, nil
+		}
+		text := fmt.Sprintf("O agente precisa da variável `%s`: %s\n\nSalve o valor na plataforma, em Configurações > Variáveis. Não escreva o valor aqui.", req.Name, req.Reason)
+		if task, err := s.automation.CommentIssue(ctx, sandboxID, text); err == nil {
+			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
+		} else if !errors.Is(err, cp.ErrNotFound) {
+			s.log.Warn("pedido de variável fora da issue", "sandbox", sandboxID, "erro", err)
 		}
 		return nil, out, nil
 	})

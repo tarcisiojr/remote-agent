@@ -1,0 +1,125 @@
+package controlplane_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
+)
+
+// envRelay registra o que chegaria às sandboxes ligadas.
+type envRelay struct {
+	mu   sync.Mutex
+	got  []string
+	fail string // sandbox que não recebe
+}
+
+func (r *envRelay) SetEnv(_ context.Context, sandboxID, name, value string) error {
+	return r.record(sandboxID, "set "+name+"="+value)
+}
+
+func (r *envRelay) UnsetEnv(_ context.Context, sandboxID, name string) error {
+	return r.record(sandboxID, "unset "+name)
+}
+
+func (r *envRelay) record(sandboxID, what string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if sandboxID == r.fail {
+		return errors.New("desconectada")
+	}
+	r.got = append(r.got, sandboxID+" "+what)
+	return nil
+}
+
+func TestVariavelSalvaChegaAsSandboxesLigadasDaPessoa(t *testing.T) {
+	e := cptest.Setup(t, nil, cptest.Secrets{Vars: map[string]string{}})
+	ctx := context.Background()
+	relay := &envRelay{}
+	value := "sk_1"
+	if n := e.Svc.PushEnv(ctx, e.Ana, "STRIPE_KEY", &value); n != 0 {
+		t.Fatal("sem entrega ligada, nada chega")
+	}
+	e.Svc.UseEnv(relay)
+	a, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	b, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	other, _ := e.Svc.CreateSandbox(ctx, e.Bia, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	e.Svc.Wait()
+	if _, err := e.Svc.Suspend(ctx, e.Ana, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+
+	if n := e.Svc.PushEnv(ctx, e.Ana, "STRIPE_KEY", &value); n != 1 || relay.got[0] != a.ID+" set STRIPE_KEY=sk_1" {
+		t.Fatalf("entrega: %d %v", n, relay.got)
+	}
+	if n := e.Svc.PushEnv(ctx, e.Ana, "STRIPE_KEY", nil); n != 1 || relay.got[1] != a.ID+" unset STRIPE_KEY" {
+		t.Fatalf("apagar: %d %v", n, relay.got)
+	}
+	if n := e.Svc.PushEnv(ctx, e.Ana, "AGENTD_TOKEN", &value); n != 0 {
+		t.Fatal("nome reservado não chega")
+	}
+	relay.fail = a.ID
+	if n := e.Svc.PushEnv(ctx, e.Ana, "STRIPE_KEY", &value); n != 0 {
+		t.Fatal("falha numa sandbox não conta")
+	}
+	for _, got := range relay.got {
+		if strings.HasPrefix(got, other.ID) {
+			t.Fatal("a variável é só das sandboxes da pessoa")
+		}
+	}
+}
+
+func TestAgentePedeVariavelSemVerOValor(t *testing.T) {
+	secrets := cptest.Secrets{Vars: map[string]string{"JA_TEM": "segredo"}}
+	e := cptest.Setup(t, nil, secrets)
+	ctx := context.Background()
+	relay := &envRelay{}
+	e.Svc.UseEnv(relay)
+	sb, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	e.Svc.Wait()
+
+	req, err := e.Svc.AgentRequestSecret(ctx, sb.ID, "STRIPE_KEY", " Testes\\n de pagamento ")
+	if err != nil || req.Delivered || req.Reason != "Testes\\n de pagamento" || len(relay.got) != 0 {
+		t.Fatalf("pedido: %+v %v %v", req, err, relay.got)
+	}
+	req, err = e.Svc.AgentRequestSecret(ctx, sb.ID, "JA_TEM", "Para o deploy")
+	if err != nil || !req.Delivered || relay.got[0] != sb.ID+" set JA_TEM=segredo" {
+		t.Fatalf("já existia: %+v %v %v", req, err, relay.got)
+	}
+	for name, reason := range map[string]string{"AGENTD_TOKEN": "x", "minuscula": "x", "OK": "", "LONGO": strings.Repeat("a", 301)} {
+		if _, err := e.Svc.AgentRequestSecret(ctx, sb.ID, name, reason); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	relay.fail = sb.ID
+	if _, err := e.Svc.AgentRequestSecret(ctx, sb.ID, "JA_TEM", "x"); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("entrega falhou: %v", err)
+	}
+	e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, nil, cptest.Secrets{Err: errors.New("cofre fora")})
+	e.Svc.UseEnv(relay)
+	if _, err := e.Svc.AgentRequestSecret(ctx, sb.ID, "A", "x"); err == nil || !strings.Contains(err.Error(), "variáveis da pessoa") {
+		t.Errorf("cofre fora: %v", err)
+	}
+	audit, _ := e.Store.TargetAudit(ctx, []string{sb.ID}, 10)
+	var details []string
+	for _, a := range audit {
+		if a.Action == cp.AuditSecretRequest {
+			details = append(details, a.Detail)
+			if strings.Contains(a.Detail, "segredo") {
+				t.Fatal("o valor nunca vai para a auditoria")
+			}
+		}
+	}
+	if len(details) != 2 {
+		t.Fatalf("auditoria: %v", details)
+	}
+
+	if _, err := e.Svc.AgentRequestSecret(ctx, "sbx-nada", "A", "x"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("sandbox inexistente: %v", err)
+	}
+}

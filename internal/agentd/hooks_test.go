@@ -43,6 +43,7 @@ func TestOQueASessaoEsperaDaPessoa(t *testing.T) {
 	bash := `{"tool_name":"Bash","tool_input":{"command":"rm x"}}`
 	sub := `{"agent_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}`
 	askHuman := `{"tool_name":"mcp__remote-agents__ask_human","tool_input":{"question":"Qual banco?\nDetalhes"}}`
+	secret := `{"tool_name":"mcp__remote-agents__request_secret","tool_input":{"name":"STRIPE_KEY","reason":"Testes de pagamento"}}`
 	for name, c := range map[string]struct {
 		events []string
 		want   string
@@ -74,6 +75,8 @@ func TestOQueASessaoEsperaDaPessoa(t *testing.T) {
 		"pergunta respondida já": {[]string{"PostToolUse " + askHuman, "UserPromptSubmit {}", "Stop {}"}, "done "},
 		"pergunta e falha":       {[]string{"PostToolUse " + askHuman, `StopFailure {"error":"x"}`}, "error x"},
 		"pergunta que falhou":    {[]string{"PostToolUseFailure " + askHuman, "Stop {}"}, "done "},
+		"pediu variável":         {[]string{"PostToolUse " + secret, "Stop {}"}, "question Pede a variável STRIPE_KEY: Testes de pagamento"},
+		"pediu sem motivo":       {[]string{`PostToolUse {"tool_name":"mcp__remote-agents__request_secret","tool_input":{"name":"A"}}`, "Stop {}"}, "question Pede a variável A"},
 	} {
 		got := ""
 		if a := feed(c.events...).alert(time.Time{}, time.Unix(1000, 0)); a != nil {
@@ -178,5 +181,30 @@ func TestSessoesSemHooks(t *testing.T) {
 		if RunHook(path, strings.NewReader(input)) == nil {
 			t.Errorf("%s deveria falhar", path)
 		}
+	}
+}
+
+func TestSessaoEsperaAVariavelQuePediu(t *testing.T) {
+	secret := `PostToolUse {"tool_name":"mcp__remote-agents__request_secret","tool_input":{"name":"STRIPE_KEY"}}`
+	if s := feed(secret, secret, "Stop {}"); len(s.Wants) != 1 || s.Wants[0] != "STRIPE_KEY" {
+		t.Fatalf("espera: %v", s.Wants)
+	}
+	if s := feed(secret, "Stop {}", "UserPromptSubmit {}"); s.Wants != nil {
+		t.Fatal("uma nova instrução encerra a espera")
+	}
+
+	ctx := context.Background()
+	c, fake := hooksIn(t.TempDir())
+	for _, name := range []string{"a", "b"} {
+		if _, err := c.Create(ctx, name, "claude --model opus"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notify(t, fake, "PostToolUse", `{"tool_name":"mcp__remote-agents__request_secret","tool_input":{"name":"STRIPE_KEY"}}`)
+	if got := c.WaitingFor("STRIPE_KEY"); len(got) != 1 {
+		t.Fatalf("quem espera: %v", got)
+	}
+	if got := c.WaitingFor("OUTRA"); len(got) != 0 {
+		t.Fatalf("ninguém espera outra: %v", got)
 	}
 }

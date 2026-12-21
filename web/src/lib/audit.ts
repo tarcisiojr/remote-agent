@@ -19,6 +19,7 @@ const ACTIONS: Record<string, string> = {
   "sandbox.preview": "abriu no navegador uma porta de",
   "agent.progress": "recebeu do agente o andamento de",
   "agent.ask": "recebeu do agente uma pergunta em",
+  "agent.secret_request": "recebeu do agente o pedido de uma variável em",
   "session.create": "abriu sessão em",
   "session.create_by_agent": "teve uma sessão aberta pelo agente em",
   "session.kill": "encerrou sessão em",

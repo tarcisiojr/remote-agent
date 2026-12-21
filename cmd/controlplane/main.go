@@ -121,6 +121,7 @@ func run(log *slog.Logger) error {
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
+	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)

@@ -78,7 +78,16 @@ func run(log *slog.Logger) error {
 		// As sessões funcionam sem as ferramentas da plataforma.
 		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
 	}
-	manager, resume, onInput := claudeSessions(sessions, filepath.Dir(attachments), log)
+	manager, resume, hooks := claudeSessions(sessions, filepath.Dir(attachments), log)
+	var onInput func(string, []byte)
+	var waitingFor func(string) []string
+	if hooks != nil {
+		onInput, waitingFor = hooks.Input, hooks.WaitingFor
+	}
+	env := &agentd.EnvFile{Path: filepath.Join(filepath.Dir(attachments), "env")}
+	if err := env.Reset(); err != nil {
+		log.Warn("arquivo de variáveis da execução anterior", "erro", err)
+	}
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
@@ -87,6 +96,8 @@ func run(log *slog.Logger) error {
 		Version:        version,
 		AttachmentsDir: attachments,
 		OnInput:        onInput,
+		Env:            env,
+		WaitingFor:     waitingFor,
 	}, manager, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
@@ -146,7 +157,7 @@ func run(log *slog.Logger) error {
 // claudeSessions, quando o agente é o Claude Code, acompanha o que cada sessão
 // espera da pessoa, inclui as em segundo plano e retoma as conversas depois de
 // suspender. Nos demais agentes, resume e onInput são nil.
-func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, func(string, []byte)) {
+func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, *agentd.ClaudeHooks) {
 	if !claudecode.Is(sessions.InitCommand) {
 		return sessions, nil, nil
 	}
@@ -160,7 +171,7 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 	hooks.Reset()
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
-		return &agentd.ClaudeBackground{SessionManager: hooks, Log: log}, nil, hooks.Input
+		return &agentd.ClaudeBackground{SessionManager: hooks, Log: log}, nil, hooks
 	}
 	resume := &agentd.ClaudeResume{
 		SessionManager: hooks, InitCommand: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
@@ -169,7 +180,7 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 	if os.Getenv("AGENTD_MOVED_CONTINUE") == "true" {
 		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
-	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks.Input
+	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um

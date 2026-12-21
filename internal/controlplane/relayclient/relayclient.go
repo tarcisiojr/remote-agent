@@ -134,6 +134,20 @@ func (c *Client) SendInput(ctx context.Context, sandboxID, session, text string)
 	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text}, nil)
 }
 
+// SetEnv grava a variável da pessoa na sandbox ligada.
+func (c *Client) SetEnv(ctx context.Context, sandboxID, name, value string) error {
+	return c.call(ctx, http.MethodPut, envPath(sandboxID, name), map[string]string{"value": value}, nil)
+}
+
+// UnsetEnv apaga a variável da sandbox ligada.
+func (c *Client) UnsetEnv(ctx context.Context, sandboxID, name string) error {
+	return c.call(ctx, http.MethodDelete, envPath(sandboxID, name), nil, nil)
+}
+
+func envPath(sandboxID, name string) string {
+	return "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/env/" + url.PathEscape(name)
+}
+
 // ServeHTTP repassa a requisição (inclusive WebSocket) ao Relay.
 // Quem chama deve ter autenticado o usuário e conferido a posse da sandbox.
 func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) { c.proxy.ServeHTTP(w, r) }

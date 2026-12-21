@@ -169,3 +169,25 @@ func TestDialPort(t *testing.T) {
 		t.Fatal("recusa do Relay")
 	}
 }
+
+func TestVariaveisDaSandbox(t *testing.T) {
+	var got []string
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+body["value"])
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	ctx := context.Background()
+	if err := c.SetEnv(ctx, "sbx-1", "A", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.UnsetEnv(ctx, "sbx-1", "A"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "PUT /v1/sandboxes/sbx-1/env/A 1" || got[1] != "DELETE /v1/sandboxes/sbx-1/env/A " {
+		t.Fatalf("chamadas: %q", got)
+	}
+}

@@ -146,7 +146,7 @@ flowchart LR
 | `list_memory`, `read_memory`, `save_memory` | Memória dos agentes (abaixo); só aparecem se a pessoa a ligou | ✅ |
 | `report_progress` | Registra o andamento (plano pronto, testes passando) na atividade da sandbox, que a pessoa acompanha sem abrir o terminal | ✅ |
 | `ask_human` | Pede uma decisão à pessoa e termina a vez do agente: a sessão fica com o alerta de pergunta, com o texto, e a pergunta também vai para a issue de origem, se houver. A resposta chega como a próxima mensagem (pelo terminal ou por comentário na issue) | ✅ |
-| `request_secret` | Pede acesso a um secret; exige aprovação e é auditado | Planejada |
+| `request_secret` | Pede à pessoa uma variável que falta (nome e motivo), com registro na auditoria e, se houver, comentário na issue de origem, sem valor. A pessoa salva em Configurações > Variáveis; a plataforma entrega às sandboxes ligadas dela em `~/.remote-agents/env`, e o agentd avisa a sessão que pediu. O valor nunca passa pela conversa. Se ela já tinha a variável, a entrega é imediata. Nomes da plataforma são recusados | ✅ |
 | `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |
