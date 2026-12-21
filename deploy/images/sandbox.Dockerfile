@@ -1,4 +1,4 @@
-# Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git + Claude Code.
+# Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git + Claude Code e OpenCode.
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -55,7 +55,10 @@ WORKDIR /home/dev
 # Instalador nativo oficial do Claude Code (canal estável).
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable \
  && mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
-ENV PATH=/home/dev/.local/bin:$PATH
+# OpenCode, com versão fixa: a configuração que o agentd grava segue esta versão.
+ARG OPENCODE_VERSION=2.6.6
+RUN curl -fsSL https://opencode.ai/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path
+ENV PATH=/home/dev/.local/bin:/home/dev/.opencode/bin:$PATH
 
 COPY --from=build /out/agentd /usr/local/bin/agentd
 ENV AGENTD_WORKDIR=/home/dev/workspace

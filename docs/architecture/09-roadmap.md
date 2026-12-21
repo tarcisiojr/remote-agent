@@ -118,7 +118,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 ### Fase 3 — Multi-client e Windows
 
-- Segundo adaptador de client (valida a abstração).
+- 🟡 Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções, blueprint `linux-opencode`. Faltam os alertas, que devem vir das chamadas ao Platform MCP para valerem em qualquer client.
 - Contexto em camadas completo (empresa, time, repositório, tarefa).
 - `KubeVirtProvider` e blueprints Windows.
 - IDE no navegador.

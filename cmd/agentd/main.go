@@ -8,7 +8,7 @@
 //	AGENTD_TOKEN            segredo compartilhado com o relay — obrigatório
 //	AGENTD_SANDBOX_ID       id da sandbox (padrão: hostname em minúsculas)
 //	AGENTD_WORKDIR          diretório inicial das sessões (padrão: diretório atual)
-//	AGENTD_SESSION_INIT     comando digitado ao criar uma sessão (ex.: "claude")
+//	AGENTD_SESSION_INIT     comando digitado ao criar uma sessão (ex.: "claude", "opencode")
 //	AGENTD_TMUX_SOCKET      nome do socket tmux (padrão: "remote-agents")
 //	AGENTD_ATTACHMENTS_DIR  pasta dos anexos (padrão: ~/.remote-agents/anexos)
 //	AGENTD_CONTEXT          instruções da empresa (vão para /etc/claude-code/CLAUDE.md)
@@ -77,6 +77,11 @@ func run(log *slog.Logger) error {
 	if sessions.MCPConfig, err = tools.Install(); err != nil {
 		// As sessões funcionam sem as ferramentas da plataforma.
 		log.Warn("ferramentas da plataforma indisponíveis", "erro", err)
+	}
+	if agentd.IsOpenCode(sessions.InitCommand) {
+		if _, err := tools.InstallOpenCode(openCodeConfigDir(), agentd.DefaultContextPath); err != nil {
+			log.Warn("configuração do OpenCode incompleta", "erro", err)
+		}
 	}
 	manager, resume, hooks := claudeSessions(sessions, filepath.Dir(attachments), log)
 	var onInput func(string, []byte)
@@ -181,6 +186,16 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
 	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks
+}
+
+// openCodeConfigDir é a pasta global do OpenCode, que segue o XDG.
+func openCodeConfigDir() string {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(base, agentd.OpenCodeBinary)
 }
 
 // saveWIP salva o trabalho não commitado antes de a sandbox parar. Usa um

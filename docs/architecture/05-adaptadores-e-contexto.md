@@ -2,7 +2,7 @@
 
 ## Adaptadores de client
 
-> **Planejado.** Só o Claude Code é suportado hoje, e a interface abaixo ainda não existe no código: ela deve nascer com o segundo client. O que a plataforma sabe sobre o Claude Code está em `internal/claudecode` e no `agentd`.
+> **Em andamento.** O Claude Code e o OpenCode funcionam hoje; a interface abaixo ainda não existe no código e deve nascer quando os dois tiverem o mesmo alcance. O que a plataforma sabe sobre o Claude Code está em `internal/claudecode` e no `agentd`; sobre o OpenCode, em `internal/agentd/opencode.go`.
 
 O Claude Code é o primeiro client, mas não o único. Cada client entra na plataforma por um **adaptador**, que esconde as diferenças de instalação, autenticação, execução e formato de saída.
 
@@ -77,6 +77,18 @@ Cada hook chama `agentd hook <arquivo>`, que atualiza o estado da sessão sem nu
 Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cujo blueprint já usa `--settings`.
 
 🔬 Antes de implementar, conferir na documentação atual do Claude Code as flags exatas, o formato do stream JSON e os pontos de hook disponíveis.
+
+### Adaptador `opencode` (segundo)
+
+| Item | Abordagem |
+|---|---|
+| Instalação | Instalador oficial na imagem base, com versão fixa (`OPENCODE_VERSION`) |
+| Interativo | `opencode` dentro do `tmux`; blueprint `linux-opencode` |
+| Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
+| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
+| Alertas | Ainda não. O OpenCode não tem hooks como os do Claude Code, e a API de plugins dele está mudando; o plano é a plataforma saber das perguntas e dos pedidos de variável pelas próprias chamadas ao Platform MCP, o que vale para qualquer agente |
+
+O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Sem alertas, uma variável salva chega à sandbox, mas a sessão que a pediu não é avisada: é preciso dizer ao agente que ela chegou.
 
 ## Injeção de contexto
 

@@ -97,6 +97,8 @@ egress:
     - .anthropic.com
     - .claude.ai
     - .claude.com
+    - opencode.ai # OpenCode Zen e a lista de modelos do OpenCode
+    - .opencode.ai
     - gitlab.com
     - .gitlab.com
     - github.com
@@ -168,4 +170,12 @@ catalog:
         remote-agents:
           description: Debian com git, tmux e Claude Code. As sessões já abrem o Claude Code.
           agent: claude
+          instructions: Ambiente Linux genérico. O código fica em ~/workspace.
+    linux-opencode:
+      name: Linux + OpenCode
+      hostRequirements: { memory: 2gb }
+      customizations:
+        remote-agents:
+          description: Debian com git, tmux e OpenCode. As sessões já abrem o OpenCode, com os modelos gratuitos dele.
+          agent: opencode
           instructions: Ambiente Linux genérico. O código fica em ~/workspace.

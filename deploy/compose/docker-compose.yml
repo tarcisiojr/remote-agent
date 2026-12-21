@@ -101,7 +101,7 @@ services:
     environment:
       <<: *no-proxy
       EGRESS_ALLOW: >-
-        .anthropic.com,.claude.ai,.claude.com,
+        .anthropic.com,.claude.ai,.claude.com,opencode.ai,.opencode.ai,
         gitlab.com,.gitlab.com,github.com,.github.com,.githubusercontent.com,
         registry.npmjs.org,proxy.golang.org,sum.golang.org,pypi.org,files.pythonhosted.org,
         deb.debian.org,nodejs.org,cdn.playwright.dev,

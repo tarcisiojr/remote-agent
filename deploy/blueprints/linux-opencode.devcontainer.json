@@ -1,0 +1,13 @@
+// Formato Dev Container (https://containers.dev). Sem "image", usa a imagem
+// padrão da plataforma. "agent" é obrigatório: toda sessão é um agente, nunca um shell.
+{
+  "name": "Linux + OpenCode",
+  "hostRequirements": { "memory": "2gb" },
+  "customizations": {
+    "remote-agents": {
+      "description": "Debian com git, tmux e OpenCode. As sessões já abrem o OpenCode, com os modelos gratuitos dele.",
+      "agent": "opencode",
+      "instructions": "Ambiente Linux genérico. O código fica em ~/workspace."
+    }
+  }
+}
