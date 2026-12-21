@@ -79,6 +79,8 @@ make up           # generates local secrets, builds the images and starts the se
 make web-dev      # http://localhost:5173
 ```
 
+If port 5173 is taken, set `WEB_PORT` for both commands. Behind a corporate proxy that inspects TLS, put the company CA in `deploy/certs/` before `make up`. Colima works in place of Docker Desktop; rootless Podman does not. The guide has the details.
+
 Sign in with `admin` / `admin` or `dev` / `dev`. Then connect your GitLab or GitHub account in the settings, create a sandbox and log in to Claude Code in the session, with your own account or API key.
 
 > The local environment uses ordinary containers and gives the control plane access to the Docker socket. Do not use sensitive repositories or credentials in it.
