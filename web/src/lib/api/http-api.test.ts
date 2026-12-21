@@ -89,10 +89,16 @@ describe("createHttpApi", () => {
     fetcher.mockImplementation(async () => jsonResponse(204))
     await api.setAgents({ enabled: ["claude"], default: "claude" })
     await api.resetAgents()
+    await api.createAgent({} as never)
+    await api.updateAgent("a b", {} as never)
+    await api.deleteAgent("acme")
     expect(fetcher.mock.calls.map((c) => [c[0], c[1]?.method ?? "GET"])).toEqual([
       ["/api/v1/agents", "GET"],
       ["/api/v1/agents", "PUT"],
       ["/api/v1/agents", "DELETE"],
+      ["/api/v1/agents/custom", "POST"],
+      ["/api/v1/agents/custom/a%20b", "PUT"],
+      ["/api/v1/agents/custom/acme", "DELETE"],
     ])
   })
 

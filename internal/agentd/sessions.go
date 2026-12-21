@@ -28,6 +28,10 @@ var ErrNoAgentCommand = errors.New("a sessão precisa de um agente (comando inic
 // ErrSessionExists indica que já existe uma sessão com o nome pedido.
 var ErrSessionExists = errors.New("sessão já existe")
 
+// MCPConfigEnv é a variável de cada sessão com o caminho da configuração do
+// Platform MCP no formato do Claude Code.
+const MCPConfigEnv = "AGENTD_MCP_CONFIG"
+
 // SessionManager cria, lista e encerra as sessões de uma sandbox.
 type SessionManager interface {
 	List(ctx context.Context) ([]protocol.SessionInfo, error)
@@ -155,6 +159,10 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 	// cabeçalho), para os pedidos do agente virarem alerta dela.
 	args := []string{"new-session", "-d", "-P", "-F", paneFormat, "-s", name, "-x", "200", "-y", "50",
 		"-e", protocol.SessionEnv + "=" + name}
+	if t.MCPConfig != "" {
+		// Um launcher do Claude Code repassa a configuração com --mcp-config.
+		args = append(args, "-e", MCPConfigEnv+"="+t.MCPConfig)
+	}
 	if t.Dir != "" {
 		args = append(args, "-c", t.Dir)
 	}

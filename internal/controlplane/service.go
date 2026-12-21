@@ -380,7 +380,7 @@ func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt str
 	}
 	cmd, err := s.AgentCommand(ctx, sb)
 	if err == nil && prompt != "" {
-		cmd = WithAgentPrompt(cmd, prompt)
+		cmd, err = s.AgentWithPrompt(ctx, cmd, prompt)
 	}
 	return cmd, owner, err
 }

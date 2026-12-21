@@ -349,17 +349,39 @@ export interface Limits {
 }
 
 /** Client de agente que a plataforma sabe operar; o agente é escolhido na sessão. */
-export interface Agent {
-  id: string
-  name: string
-  /** Executável na sandbox. */
+export interface Agent extends AgentInput {
+  /** Linha que a plataforma digita na sessão, montada dos argumentos. */
   command: string
-  /** Destinos da internet de que ele precisa, liberados enquanto homologado. */
-  hosts: string[]
+  /** Cadastrado pelo administrador; os outros vêm com a plataforma e não mudam. */
+  custom: boolean
+  updatedBy?: string
+  updatedAt?: string
   /** Homologado pelo administrador: aparece na Nova sessão. */
   enabled: boolean
   /** O das sessões abertas sem escolha, quando o blueprint não define um homologado. */
   default: boolean
+}
+
+/** Como a primeira mensagem chega ao agente. */
+export type AgentPrompt = "argument" | "option" | "none"
+
+/** O que o administrador informa ao cadastrar um agente. */
+export interface AgentInput {
+  id: string
+  name: string
+  /** Executável (só o nome) e opções fixas; a plataforma põe as aspas. */
+  args: string[]
+  /** Agente conhecido de que herda a integração com a plataforma (um launcher). */
+  base?: "" | "claude" | "opencode"
+  prompt: AgentPrompt
+  /** A opção da primeira mensagem, quando `prompt` é "option". */
+  promptFlag?: string
+  /** Destinos da internet de que ele precisa, liberados enquanto homologado. */
+  hosts: string[]
+  /** Variáveis de que ele precisa, que cada pessoa salva em Variáveis. */
+  env: string[]
+  /** Passos de instalação, no formato do Dockerfile. */
+  install?: string
 }
 
 /** Agentes homologados e o padrão, como o administrador salva. */
@@ -448,6 +470,11 @@ export interface PlatformApi {
   setAgents(settings: AgentSettings): Promise<void>
   /** Volta aos da instalação: todos homologados, Claude Code como padrão. */
   resetAgents(): Promise<void>
+  /** Cadastra um agente, que nasce fora da homologação. */
+  createAgent(agent: AgentInput): Promise<Agent>
+  updateAgent(id: string, agent: AgentInput): Promise<Agent>
+  /** Apaga um agente cadastrado; o padrão não sai. */
+  deleteAgent(id: string): Promise<void>
   listNetworkHosts(): Promise<NetworkHost[]>
   /** Libera o destino (aceita URL e *.dominio) ou religa um da instalação. */
   allowNetworkHost(host: string): Promise<NetworkHost>

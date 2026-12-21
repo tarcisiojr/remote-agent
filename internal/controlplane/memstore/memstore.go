@@ -42,6 +42,7 @@ type Store struct {
 	localLogin     bool
 	limits         *cp.Limits
 	agents         *cp.AgentSettings
+	customAgents   map[string]cp.Agent
 	networkRules   map[string]cp.NetworkRule
 	networkBlocks  map[string]cp.NetworkBlock
 	links          map[string][]cp.Link // por sandbox

@@ -86,6 +86,18 @@ func (f *Faulty) SetLimits(ctx context.Context, l *cp.Limits) error {
 	return run(f, "SetLimits", func() error { return f.Store.SetLimits(ctx, l) })
 }
 
+func (f *Faulty) CustomAgents(ctx context.Context) ([]cp.Agent, error) {
+	return query(f, "CustomAgents", func() ([]cp.Agent, error) { return f.Store.CustomAgents(ctx) })
+}
+
+func (f *Faulty) SaveCustomAgent(ctx context.Context, a cp.Agent) error {
+	return run(f, "SaveCustomAgent", func() error { return f.Store.SaveCustomAgent(ctx, a) })
+}
+
+func (f *Faulty) DeleteCustomAgent(ctx context.Context, id string) error {
+	return run(f, "DeleteCustomAgent", func() error { return f.Store.DeleteCustomAgent(ctx, id) })
+}
+
 func (f *Faulty) SetAgentSettings(ctx context.Context, a *cp.AgentSettings) error {
 	return run(f, "SetAgentSettings", func() error { return f.Store.SetAgentSettings(ctx, a) })
 }

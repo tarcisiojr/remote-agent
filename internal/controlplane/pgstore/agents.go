@@ -29,3 +29,34 @@ func (s *Store) SetAgentSettings(ctx context.Context, a *cp.AgentSettings) error
 		ON CONFLICT (id) DO UPDATE SET settings = $1, updated_at = now()`, a)
 	return err
 }
+
+// CustomAgents devolve os agentes cadastrados.
+func (s *Store) CustomAgents(ctx context.Context) ([]cp.Agent, error) {
+	rows, err := s.pool.Query(ctx, "SELECT agent FROM custom_agents ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.Agent, error) {
+		var a cp.Agent
+		err := row.Scan(&a)
+		a.Enabled, a.Default = false, false
+		return a, err
+	})
+}
+
+// SaveCustomAgent cria ou substitui o agente com o mesmo id.
+func (s *Store) SaveCustomAgent(ctx context.Context, a cp.Agent) error {
+	a.Enabled, a.Default = false, false
+	_, err := s.pool.Exec(ctx, `INSERT INTO custom_agents (id, agent) VALUES ($1, $2)
+		ON CONFLICT (id) DO UPDATE SET agent = $2, updated_at = now()`, a.ID, a)
+	return err
+}
+
+// DeleteCustomAgent apaga o agente cadastrado.
+func (s *Store) DeleteCustomAgent(ctx context.Context, id string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM custom_agents WHERE id = $1", id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return err
+}

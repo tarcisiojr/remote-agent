@@ -27,6 +27,7 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	tmux := realTmux(t)
 	// O "agente" do teste: escreve e fica vivo lendo a entrada, como um REPL.
 	tmux.InitCommand = "echo pronto-para-trabalhar; cat"
+	tmux.MCPConfig = "/plataforma/mcp.json"
 	ctx := context.Background()
 
 	if list, err := tmux.List(ctx); err != nil || len(list) != 0 {
@@ -61,7 +62,7 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	}
 
 	// Sessão com comando próprio e texto digitado depois.
-	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio $AGENTD_SESSION; cat"); err != nil {
+	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio $AGENTD_SESSION $AGENTD_MCP_CONFIG; cat"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tmux.SendInput(ctx, "tarefa", "continua aqui"); err != nil {
@@ -72,7 +73,7 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 		for _, s := range list {
 			joined := strings.Join(s.Preview, "\n")
 			// A sessão se identifica ao Platform MCP pela variável.
-			if s.Name == "tarefa" && strings.Contains(joined, "comando-proprio tarefa") && strings.Contains(joined, "continua aqui") {
+			if s.Name == "tarefa" && strings.Contains(joined, "comando-proprio tarefa /plataforma/mcp.json") && strings.Contains(joined, "continua aqui") {
 				return true
 			}
 		}

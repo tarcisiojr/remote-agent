@@ -1,4 +1,6 @@
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PencilIcon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -8,12 +10,20 @@ import { Switch } from "@/components/ui/switch"
 import { api, type Agent, type AgentSettings } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { AgentEditor } from "./agent-editor"
+import { ConfirmDeleteButton } from "./confirm-delete-button"
 import { LoadError } from "./load-error"
-import { SettingsSection } from "./settings-section"
+import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
 /** Os agentes que as pessoas podem abrir nas sessões, e o padrão. */
 export function AgentsSection() {
   const query = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() })
+  // null: a lista; "new": cadastro; o id: edição de um cadastrado.
+  const [editing, setEditing] = useState<string | null>(null)
+  if (editing) {
+    const agent = query.data?.find((a) => a.id === editing)
+    return <AgentEditor key={editing} agent={agent} onClose={() => setEditing(null)} />
+  }
   return (
     <SettingsSection
       id="agents"
@@ -22,7 +32,21 @@ export function AgentsSection() {
     >
       {query.isPending && <Skeleton className="h-32 w-full max-w-xl" />}
       {query.isError && <LoadError what="os agentes" error={query.error} onRetry={() => void query.refetch()} />}
-      {query.data && <AgentList agents={query.data} />}
+      {query.data && (
+        <div className="max-w-xl">
+          <SettingsGroupBlock
+            title="Agentes"
+            action={
+              <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
+                <PlusIcon data-icon="inline-start" />
+                Cadastrar agente
+              </Button>
+            }
+          >
+            <AgentList agents={query.data} onEdit={setEditing} />
+          </SettingsGroupBlock>
+        </div>
+      )}
     </SettingsSection>
   )
 }
@@ -39,7 +63,7 @@ export function settingsWith(
   return { enabled, default: change.default ?? current }
 }
 
-function AgentList({ agents }: { agents: Agent[] }) {
+function AgentList({ agents, onEdit }: { agents: Agent[]; onEdit: (id: string) => void }) {
   const queryClient = useQueryClient()
   const save = useMutation({
     mutationFn: (next: AgentSettings) => api.setAgents(next),
@@ -53,13 +77,26 @@ function AgentList({ agents }: { agents: Agent[] }) {
     },
     onError: toastError("Não foi possível salvar"),
   })
+  const remove = useMutation({
+    mutationFn: (id: string) => api.deleteAgent(id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.agents }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.networkHosts }),
+      ])
+      toast.success("Agente apagado")
+    },
+    onError: toastError("Não foi possível apagar o agente"),
+  })
   return (
-    <ul className="flex max-w-xl flex-col divide-y divide-border border-y border-border">
+    <ul className="flex flex-col divide-y divide-border border-y border-border">
       {agents.map((agent) => (
         <AgentRow
           key={agent.id}
           agent={agent}
-          pending={save.isPending}
+          pending={save.isPending || remove.isPending}
+          onEdit={() => onEdit(agent.id)}
+          onDelete={() => remove.mutate(agent.id)}
           onToggle={(on) => save.mutate(settingsWith(agents, on ? { enable: agent.id } : { disable: agent.id }))}
           onDefault={() => save.mutate(settingsWith(agents, { default: agent.id }))}
         />
@@ -73,11 +110,15 @@ function AgentRow({
   pending,
   onToggle,
   onDefault,
+  onEdit,
+  onDelete,
 }: {
   agent: Agent
   pending: boolean
   onToggle: (on: boolean) => void
   onDefault: () => void
+  onEdit: () => void
+  onDelete: () => void
 }) {
   return (
     <li className="flex items-center gap-3 py-2.5">
@@ -85,16 +126,41 @@ function AgentRow({
         <span className="flex items-center gap-2 text-sm font-medium">
           {agent.name}
           {agent.default && <Badge variant="secondary">padrão</Badge>}
+          {agent.custom && <Badge variant="outline">cadastrado</Badge>}
         </span>
         <span className="text-xs text-pretty break-words text-muted-foreground">
-          <span className="font-mono">{agent.command}</span> · {agent.hosts.join(", ")}
+          <span className="font-mono">{agent.command}</span>
+          {agent.hosts.length > 0 && ` · ${agent.hosts.join(", ")}`}
+          {agent.env.length > 0 && ` · precisa de ${agent.env.join(", ")}`}
         </span>
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         {agent.enabled && !agent.default && (
           <Button variant="ghost" size="sm" disabled={pending} onClick={onDefault}>
             Tornar padrão
           </Button>
+        )}
+        {agent.custom && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Editar ${agent.name}`}
+              disabled={pending}
+              onClick={onEdit}
+            >
+              <PencilIcon />
+            </Button>
+            <ConfirmDeleteButton
+              label={`Apagar ${agent.name}`}
+              title={`Apagar ${agent.name}?`}
+              description="Ele sai da lista e da Nova sessão. As sessões abertas com ele continuam até serem encerradas."
+              confirmLabel="Apagar"
+              className=""
+              disabled={pending || agent.default}
+              onConfirm={onDelete}
+            />
+          </>
         )}
         <Switch
           aria-label={`Homologar ${agent.name}`}

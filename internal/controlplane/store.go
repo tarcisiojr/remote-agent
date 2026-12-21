@@ -151,6 +151,12 @@ type AgentStore interface {
 	// com nil volta a eles.
 	AgentSettings(ctx context.Context) (*AgentSettings, error)
 	SetAgentSettings(ctx context.Context, a *AgentSettings) error
+	// CustomAgents são os agentes cadastrados pelo administrador.
+	CustomAgents(ctx context.Context) ([]Agent, error)
+	// SaveCustomAgent cria ou substitui o agente com o mesmo id.
+	SaveCustomAgent(ctx context.Context, a Agent) error
+	// DeleteCustomAgent devolve ErrNotFound se ele não existir.
+	DeleteCustomAgent(ctx context.Context, id string) error
 }
 
 // TriggerStore guarda os gatilhos e as tarefas agendadas.

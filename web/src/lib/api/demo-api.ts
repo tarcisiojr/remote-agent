@@ -12,6 +12,9 @@ import {
   type SandboxInfo,
   type SandboxState,
   type SessionInfo,
+  type Agent,
+  type AgentInput,
+  type AgentPrompt,
   type AgentSettings,
   type Limits,
   type Schedule,
@@ -266,12 +269,31 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     eventsPerHour: 10,
   }
   let limits = { ...DEFAULT_LIMITS }
+  type DemoAgent = Omit<Agent, "enabled" | "default">
   const DEFAULT_AGENTS: AgentSettings = { enabled: ["claude", "opencode"], default: "claude" }
   let agentSettings = structuredClone(DEFAULT_AGENTS)
-  const AGENTS = [
-    { id: "claude", name: "Claude Code", command: "claude", hosts: [".anthropic.com", ".claude.ai", ".claude.com"] },
-    { id: "opencode", name: "OpenCode", command: "opencode", hosts: ["opencode.ai", ".opencode.ai"] },
+  const builtin = (id: string, name: string, prompt: AgentPrompt, hosts: string[], promptFlag?: string): DemoAgent => ({
+    id,
+    name,
+    args: [id],
+    command: id,
+    prompt,
+    promptFlag,
+    hosts,
+    env: [],
+    custom: false,
+  })
+  let agents: DemoAgent[] = [
+    builtin("claude", "Claude Code", "argument", [".anthropic.com", ".claude.ai", ".claude.com"]),
+    builtin("opencode", "OpenCode", "option", ["opencode.ai", ".opencode.ai"], "--prompt"),
   ]
+  const toAgent = (a: AgentInput): DemoAgent => ({
+    ...structuredClone(a),
+    command: a.args.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replaceAll("'", "'\\''")}'`)).join(" "),
+    custom: true,
+    updatedBy: "Dev Demonstração",
+    updatedAt: new Date().toISOString(),
+  })
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
   const UPLOADS = ["github.com", "githubusercontent.com", "npmjs.org", "pypi.org", "amazonaws.com", "huggingface.co"]
   const acceptsUploads = (host: string) => UPLOADS.some((u) => host.replace(/^\./, "") === u || host.endsWith(`.${u}`))
@@ -404,7 +426,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       limits = { ...DEFAULT_LIMITS }
     },
     async listAgents() {
-      return AGENTS.map((a) => ({
+      return agents.map((a) => ({
         ...a,
         hosts: [...a.hosts],
         enabled: agentSettings.enabled.includes(a.id),
@@ -419,6 +441,26 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async resetAgents() {
       agentSettings = structuredClone(DEFAULT_AGENTS)
+    },
+    async createAgent(input) {
+      if (agents.some((a) => a.id === input.id)) {
+        throw new ApiError(409, "conflict", `Já existe um agente "${input.id}".`)
+      }
+      const agent = toAgent(input)
+      agents = [...agents, agent]
+      return { ...structuredClone(agent), enabled: false, default: false }
+    },
+    async updateAgent(id, input) {
+      const agent = { ...toAgent(input), id }
+      agents = agents.map((a) => (a.id === id ? agent : a))
+      return { ...structuredClone(agent), enabled: agentSettings.enabled.includes(id), default: agentSettings.default === id }
+    },
+    async deleteAgent(id) {
+      if (agentSettings.default === id) {
+        throw new ApiError(409, "conflict", "Torne outro agente o padrão antes de apagar este.")
+      }
+      agents = agents.filter((a) => a.id !== id)
+      agentSettings.enabled = agentSettings.enabled.filter((e) => e !== id)
     },
     async listNetworkHosts() {
       return structuredClone(networkHosts).sort((a, b) =>

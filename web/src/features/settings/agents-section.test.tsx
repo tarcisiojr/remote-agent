@@ -6,13 +6,17 @@ import { renderWithQuery } from "@/test/render"
 import { AgentsSection, settingsWith } from "./agents-section"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { listAgents: vi.fn(), setAgents: vi.fn() },
+  api: { listAgents: vi.fn(), setAgents: vi.fn(), createAgent: vi.fn(), updateAgent: vi.fn(), deleteAgent: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
 vi.mock("sonner", () => ({ toast }))
 
 const claude = {
+  args: ["claude"],
+  prompt: "argument" as const,
+  env: [] as string[],
+  custom: false,
   id: "claude",
   name: "Claude Code",
   command: "claude",
@@ -21,6 +25,10 @@ const claude = {
   default: true,
 }
 const opencode = {
+  args: ["opencode"],
+  prompt: "option" as const,
+  env: [] as string[],
+  custom: false,
   id: "opencode",
   name: "OpenCode",
   command: "opencode",
@@ -29,6 +37,10 @@ const opencode = {
   default: false,
 }
 const codex = {
+  args: ["codex"],
+  prompt: "argument" as const,
+  env: [] as string[],
+  custom: false,
   id: "codex",
   name: "Codex",
   command: "codex",
@@ -37,10 +49,29 @@ const codex = {
   default: false,
 }
 
+const acme = {
+  id: "acme",
+  name: "Acme",
+  args: ["acme", "launch", "dev time"],
+  command: "acme launch 'dev time'",
+  base: "claude",
+  prompt: "option",
+  promptFlag: "--msg",
+  hosts: ["llm.acme.com"],
+  env: ["ACME_TOKEN"],
+  install: "RUN true",
+  custom: true,
+  enabled: false,
+  default: false,
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   api.listAgents.mockResolvedValue([claude, opencode, codex])
   api.setAgents.mockResolvedValue(undefined)
+  api.createAgent.mockImplementation(async (a) => ({ ...a, custom: true }))
+  api.updateAgent.mockImplementation(async (_id, a) => ({ ...a, custom: true }))
+  api.deleteAgent.mockResolvedValue(undefined)
 })
 
 it("monta a configuração com uma mudança", () => {
@@ -85,4 +116,83 @@ it("avisa quando não salva e quando não carrega", async () => {
   api.listAgents.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<AgentsSection />)
   expect(await screen.findByText(/os agentes/)).toBeTruthy()
+})
+
+it("cadastra um launcher", async () => {
+  renderWithQuery(<AgentsSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Cadastrar agente" }))
+  const save = screen.getByRole("button", { name: "Cadastrar agente" })
+  expect(save.hasAttribute("disabled")).toBe(true)
+  await userEvent.type(screen.getByLabelText("Nome"), "Acme Launcher")
+  expect((screen.getByLabelText("Identificador") as HTMLInputElement).value).toBe("acme-launcher")
+  await userEvent.type(screen.getByLabelText("Comando"), `acme launch "dev`)
+  expect(screen.getByText("Feche as aspas.")).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("Comando"), ` time"`)
+  await userEvent.click(screen.getByLabelText("Baseado em"))
+  await userEvent.click(await screen.findByRole("option", { name: "Claude Code" }))
+  await userEvent.click(screen.getByLabelText("Primeira mensagem"))
+  await userEvent.click(await screen.findByRole("option", { name: "Por uma opção" }))
+  await userEvent.clear(screen.getByLabelText("Opção da mensagem"))
+  await userEvent.type(screen.getByLabelText("Opção da mensagem"), "--msg")
+  await userEvent.type(screen.getByLabelText("Destinos da internet"), "llm.acme.com{Enter}*.acme.com")
+  await userEvent.type(screen.getByLabelText("Variáveis de que ele precisa"), "ACME_TOKEN")
+  await userEvent.click(save)
+  await waitFor(() =>
+    expect(api.createAgent).toHaveBeenCalledWith({
+      id: "acme-launcher",
+      name: "Acme Launcher",
+      args: ["acme", "launch", "dev time"],
+      base: "claude",
+      prompt: "option",
+      promptFlag: "--msg",
+      hosts: ["llm.acme.com", "*.acme.com"],
+      env: ["ACME_TOKEN"],
+      install: "",
+    })
+  )
+  expect(toast.success).toHaveBeenCalledWith("Agente cadastrado", expect.anything())
+  expect(await screen.findByRole("button", { name: "Cadastrar agente" })).toBeTruthy()
+})
+
+it("edita, apaga e volta sem salvar", async () => {
+  api.listAgents.mockResolvedValue([claude, acme])
+  renderWithQuery(<AgentsSection />)
+  const row = (await screen.findByText("Acme")).closest("li")!
+  expect(within(row).getByText("cadastrado")).toBeTruthy()
+  expect(within(row).getByText(/precisa de ACME_TOKEN/)).toBeTruthy()
+  expect(within(screen.getByText("Claude Code").closest("li")!).queryByRole("button", { name: /Editar/ })).toBeNull()
+
+  await userEvent.click(within(row).getByRole("button", { name: "Editar Acme" }))
+  expect((screen.getByLabelText("Comando") as HTMLInputElement).value).toBe(`acme launch "dev time"`)
+  expect(screen.queryByLabelText("Identificador")).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Agentes homologados" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Acme" }))
+  await userEvent.click(screen.getByLabelText("Primeira mensagem"))
+  await userEvent.click(await screen.findByRole("option", { name: "Não envia" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.updateAgent).toHaveBeenCalledWith(
+      "acme",
+      expect.objectContaining({ prompt: "none", promptFlag: "", base: "claude" })
+    )
+  )
+
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar Acme" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(api.deleteAgent).toHaveBeenCalledWith("acme"))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Agente apagado"))
+})
+
+it("avisa quando não cadastra nem apaga", async () => {
+  api.listAgents.mockResolvedValue([claude, acme])
+  api.updateAgent.mockRejectedValue(new Error("fora do ar"))
+  api.deleteAgent.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<AgentsSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Acme" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+  await userEvent.click(screen.getByRole("button", { name: "Agentes homologados" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar Acme" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
 })

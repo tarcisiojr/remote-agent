@@ -6,14 +6,17 @@ import (
 	"testing"
 )
 
-// agentStore só responde os agentes homologados.
+// agentStore só responde os agentes homologados e os cadastrados.
 type agentStore struct {
 	ServiceStore
-	settings *AgentSettings
-	err      error
+	settings  *AgentSettings
+	custom    []Agent
+	err       error
+	customErr error
 }
 
 func (a agentStore) AgentSettings(context.Context) (*AgentSettings, error) { return a.settings, a.err }
+func (a agentStore) CustomAgents(context.Context) ([]Agent, error)         { return a.custom, a.customErr }
 
 func TestComandoDaSessaoSegueOAgenteEscolhido(t *testing.T) {
 	ctx := context.Background()
@@ -68,14 +71,54 @@ func TestSoComandoExatoDeAgenteEntraNoBlueprint(t *testing.T) {
 	}
 }
 
+// launcher é um agente cadastrado: um launcher da empresa que abre o Claude Code.
+var launcher = Agent{
+	ID: "acme", Name: "Acme", Args: []string{"acme", "launch", "claude"}, Command: "acme launch claude",
+	Base: "claude", Prompt: PromptNone, Custom: true,
+}
+
 func TestPromptNoFormatoDeCadaAgente(t *testing.T) {
+	ctx := context.Background()
+	svc := &Service{store: agentStore{custom: []Agent{launcher}}}
 	for command, want := range map[string]string{
 		"claude":              "claude $'faça o deploy\\n'",
 		"claude --model opus": "claude --model opus $'faça o deploy\\n'",
 		"opencode":            "opencode --prompt $'faça o deploy\\n'",
+		"acme launch claude":  "acme launch claude",
+		"desconhecido --x":    "desconhecido --x $'faça o deploy\\n'",
 	} {
-		if got := WithAgentPrompt(command, "faça o deploy\n"); got != want {
-			t.Errorf("%q: %s", command, got)
+		if got, err := svc.AgentWithPrompt(ctx, command, "faça o deploy\n"); err != nil || got != want {
+			t.Errorf("%q: %s %v", command, got, err)
 		}
+	}
+	broken := &Service{store: agentStore{customErr: errors.New("banco fora")}}
+	if _, err := broken.AgentWithPrompt(ctx, "claude", "x"); err == nil {
+		t.Error("sem o catálogo, não monta")
+	}
+}
+
+func TestLauncherRecebeAConfiguracaoDaPlataforma(t *testing.T) {
+	ctx := context.Background()
+	svc := &Service{store: agentStore{
+		custom:   []Agent{launcher, {ID: "solo", Args: []string{"solo"}, Command: "solo", Custom: true}},
+		settings: &AgentSettings{Enabled: []string{"acme", "solo"}, Default: "acme"},
+	}}
+	for agent, want := range map[string]string{
+		"":     `acme launch claude --mcp-config="$AGENTD_MCP_CONFIG"`,
+		"solo": "solo",
+	} {
+		if got, err := svc.sessionAgentCommand(ctx, Blueprint{SessionInit: "claude"}, agent); err != nil || got != want {
+			t.Errorf("%q: %s %v", agent, got, err)
+		}
+	}
+	broken := &Service{store: agentStore{customErr: errors.New("banco fora")}}
+	if _, err := broken.sessionAgentCommand(ctx, Blueprint{}, ""); err == nil {
+		t.Error("sem o catálogo, não abre")
+	}
+}
+
+func TestComandoComAspasSoOndePrecisa(t *testing.T) {
+	if got := commandLine([]string{"acme", "--model=x/y", "a b", "it's"}); got != `acme --model=x/y 'a b' 'it'\''s'` {
+		t.Fatal(got)
 	}
 }

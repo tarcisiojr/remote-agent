@@ -12,6 +12,37 @@ func (s *Server) agentRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agents", s.User(s.handleAgents))
 	mux.Handle("PUT /api/v1/agents", s.User(s.Admin(s.handleSetAgents)))
 	mux.Handle("DELETE /api/v1/agents", s.User(s.Admin(s.handleResetAgents)))
+	mux.Handle("POST /api/v1/agents/custom", s.User(s.Admin(s.handleSaveAgent(true))))
+	mux.Handle("PUT /api/v1/agents/custom/{id}", s.User(s.Admin(s.handleSaveAgent(false))))
+	mux.Handle("DELETE /api/v1/agents/custom/{id}", s.User(s.Admin(s.handleDeleteAgent)))
+}
+
+// handleSaveAgent cadastra (create) ou altera um agente.
+func (s *Server) handleSaveAgent(create bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var a cp.Agent
+		if !DecodeJSON(w, r, &a) {
+			return
+		}
+		status := http.StatusCreated
+		if !create {
+			a.ID, status = r.PathValue("id"), http.StatusOK
+		}
+		saved, err := s.svc.SaveAgent(r.Context(), UserFrom(r), a, create)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, status, saved)
+	}
+}
+
+func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.DeleteAgent(r.Context(), UserFrom(r), r.PathValue("id")); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {

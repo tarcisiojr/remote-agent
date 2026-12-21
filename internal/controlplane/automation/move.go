@@ -126,9 +126,9 @@ func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt stri
 	}
 	if claudecode.Is(cmd) {
 		cmd = claudecode.WithPrompt(claudecode.WithOption(cmd, claudecode.Continue), prompt)
-	} else {
+	} else if cmd, err = a.svc.AgentWithPrompt(ctx, cmd, prompt); err != nil {
 		// Sem a conversa anterior, o aviso da troca vai como primeira mensagem.
-		cmd = cp.WithAgentPrompt(cmd, prompt)
+		return err
 	}
 	_, err = a.sessions.CreateSession(ctx, sb.ID, movedSession, cmd)
 	return err

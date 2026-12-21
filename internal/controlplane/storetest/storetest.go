@@ -200,6 +200,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	testDoneTasks(t, s, ana.ID)
 	testLimits(t, s)
 	testAgentSettings(t, s)
+	testCustomAgents(t, s)
 	testNetwork(t, s)
 	testSchedules(t, s, ana.ID)
 	testPageTasks(t, s, ana.ID)
@@ -790,6 +791,33 @@ func testAgentSettings(t *testing.T, s cp.Store) {
 	if got, err := s.AgentSettings(ctx); err != nil || got != nil {
 		t.Fatalf("de volta à instalação: %+v %v", got, err)
 	}
+}
+
+func testCustomAgents(t *testing.T, s cp.Store) {
+	t.Helper()
+	ctx := context.Background()
+	if got, err := s.CustomAgents(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("nenhum: %+v %v", got, err)
+	}
+	acme := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme", "launch"}, Command: "acme launch", Hosts: []string{"llm.acme.com"},
+		Env: []string{"ACME_TOKEN"}, Prompt: cp.PromptNone, Custom: true, Enabled: true, Default: true}
+	for _, a := range []cp.Agent{{ID: "acme", Name: "Velho"}, acme, {ID: "beta", Name: "Beta"}} {
+		if err := s.SaveCustomAgent(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.CustomAgents(ctx)
+	if err != nil || len(got) != 2 || got[0].Name != "Acme" || got[0].Command != "acme launch" || got[0].Env[0] != "ACME_TOKEN" ||
+		got[0].Enabled || got[0].Default {
+		t.Fatalf("CustomAgents: %+v %v", got, err)
+	}
+	if err := s.DeleteCustomAgent(ctx, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteCustomAgent(ctx, "beta"); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("de novo: %v", err)
+	}
+	_ = s.DeleteCustomAgent(ctx, "acme")
 }
 
 func testNetwork(t *testing.T, s cp.Store) {

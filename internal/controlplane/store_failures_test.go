@@ -172,3 +172,42 @@ func TestParadaQueFalhaNaoImpedeApagar(t *testing.T) {
 		t.Fatalf("a sandbox deveria ter sido apagada: %v", err)
 	}
 }
+
+func TestAgentesComOBancoFora(t *testing.T) {
+	ctx := context.Background()
+	a, db := cptest.SetupFaulty(t, nil)
+	acme := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme"}, Prompt: cp.PromptArgument}
+	all := &cp.AgentSettings{Enabled: []string{"claude", "acme"}, Default: "claude"}
+	for _, c := range []struct {
+		method string
+		call   func() error
+	}{
+		{"AgentSettings", func() error { _, err := a.Svc.Agents(ctx); return err }},
+		{"CustomAgents", func() error { _, err := a.Svc.Agents(ctx); return err }},
+		{"AgentSettings", func() error { _, err := a.Svc.AgentHosts(ctx); return err }},
+		{"CustomAgents", func() error { return a.Svc.SetAgents(ctx, a.Admin, all) }},
+		{"SetAgentSettings", func() error { return a.Svc.SetAgents(ctx, a.Admin, nil) }},
+		{"CustomAgents", func() error { _, err := a.Svc.SaveAgent(ctx, a.Admin, acme, true); return err }},
+		{"SaveCustomAgent", func() error { _, err := a.Svc.SaveAgent(ctx, a.Admin, acme, true); return err }},
+		{"CustomAgents", func() error { return a.Svc.DeleteAgent(ctx, a.Admin, "acme") }},
+	} {
+		db.Fail(c.method)
+		if err := c.call(); err == nil {
+			t.Errorf("%s: deveria falhar", c.method)
+		}
+		db.Fail()
+	}
+	if _, err := a.Svc.SaveAgent(ctx, a.Admin, acme, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Svc.SetAgents(ctx, a.Admin, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"AgentSettings", "SetAgentSettings", "DeleteCustomAgent"} {
+		db.Fail(method)
+		if err := a.Svc.DeleteAgent(ctx, a.Admin, "acme"); err == nil {
+			t.Errorf("apagar com %s fora: deveria falhar", method)
+		}
+		db.Fail()
+	}
+}

@@ -1,12 +1,22 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"remote-agents/internal/claudecode"
+)
+
+// Formas de entregar a primeira mensagem ao agente.
+const (
+	PromptArgument = "argument" // como argumento: agente "mensagem"
+	PromptOption   = "option"   // por uma opção: agente --prompt "mensagem"
+	PromptNone     = "none"     // o agente não recebe mensagem ao abrir
 )
 
 // Agent é um client de agente que a plataforma sabe operar. O agente é
@@ -14,22 +24,53 @@ import (
 type Agent struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Command é o executável, que já está na imagem base.
+	// Args são o executável e as opções fixas; a plataforma põe as aspas.
+	Args []string `json:"args"`
+	// Command é a linha que a plataforma digita na sessão, montada de Args.
 	Command string `json:"command"`
+	// Base é o agente conhecido de que este herda a integração com a
+	// plataforma (um launcher do Claude Code, por exemplo); vazio, nenhum.
+	Base string `json:"base,omitempty"`
+	// Prompt é como a primeira mensagem chega (PromptArgument, PromptOption
+	// ou PromptNone); PromptFlag é a opção, no caso de PromptOption.
+	Prompt     string `json:"prompt"`
+	PromptFlag string `json:"promptFlag,omitempty"`
 	// Hosts são os destinos da internet de que ele precisa; entram na
 	// allowlist enquanto ele estiver homologado.
 	Hosts []string `json:"hosts"`
+	// Env são as variáveis de que ele precisa (chaves de API), que cada
+	// pessoa salva em Variáveis.
+	Env []string `json:"env"`
+	// Install são os passos de instalação, no formato do Dockerfile.
+	Install string `json:"install,omitempty"`
+	// Custom diz se foi cadastrado pelo administrador (os outros vêm com a
+	// plataforma e não mudam).
+	Custom    bool      `json:"custom"`
+	UpdatedBy string    `json:"updatedBy,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 	// Enabled diz se o administrador o homologou; Default, se é o das sessões
 	// abertas sem escolha.
 	Enabled bool `json:"enabled"`
 	Default bool `json:"default"`
 }
 
-// builtinAgents são os clients que a plataforma sabe instalar e configurar.
-// Um novo entra aqui, na imagem base e no agentd.
+// builtinAgents são os clients que vêm com a plataforma: estão na imagem base
+// e o agentd os configura.
 var builtinAgents = []Agent{
-	{ID: "claude", Name: "Claude Code", Command: "claude", Hosts: []string{".anthropic.com", ".claude.ai", ".claude.com"}},
-	{ID: "opencode", Name: "OpenCode", Command: "opencode", Hosts: []string{"opencode.ai", ".opencode.ai"}},
+	{
+		ID: "claude", Name: "Claude Code", Args: []string{claudecode.Binary}, Prompt: PromptArgument,
+		Hosts: []string{".anthropic.com", ".claude.ai", ".claude.com"}, Env: []string{},
+	},
+	{
+		ID: "opencode", Name: "OpenCode", Args: []string{"opencode"}, Prompt: PromptOption, PromptFlag: "--prompt",
+		Hosts: []string{"opencode.ai", ".opencode.ai"}, Env: []string{},
+	},
+}
+
+func init() {
+	for i := range builtinAgents {
+		builtinAgents[i].Command = commandLine(builtinAgents[i].Args)
+	}
 }
 
 // AgentSettings são os agentes que o administrador homologou.
@@ -38,7 +79,8 @@ type AgentSettings struct {
 	Default string   `json:"default"`
 }
 
-// DefaultAgentSettings homologa todos, com o Claude Code como padrão.
+// DefaultAgentSettings homologa os que vêm com a plataforma, com o Claude
+// Code como padrão.
 func DefaultAgentSettings() AgentSettings {
 	ids := make([]string, len(builtinAgents))
 	for i, a := range builtinAgents {
@@ -47,40 +89,48 @@ func DefaultAgentSettings() AgentSettings {
 	return AgentSettings{Enabled: ids, Default: builtinAgents[0].ID}
 }
 
-func builtinAgent(id string) (Agent, bool) {
-	i := slices.IndexFunc(builtinAgents, func(a Agent) bool { return a.ID == id })
-	if i < 0 {
-		return Agent{}, false
+// plainWord é o que o shell lê como uma palavra só, sem aspas.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// commandLine junta os argumentos numa linha de shell, com aspas onde preciso:
+// nenhum argumento vira outro comando.
+func commandLine(args []string) string {
+	words := make([]string, len(args))
+	for i, a := range args {
+		words[i] = a
+		if !plainWord.MatchString(a) {
+			words[i] = claudecode.Quote(a)
+		}
 	}
-	return builtinAgents[i], true
+	return strings.Join(words, " ")
 }
 
-// KnownAgentCommand diz se o comando é exatamente o de um agente que a
-// plataforma conhece, sem opções. O comando é digitado num shell: aceitar
+// KnownAgentCommand diz se o comando é exatamente o de um agente que vem com
+// a plataforma, sem opções. O comando é digitado num shell: aceitar
 // "claude && bash" abriria esse shell para quem abrisse a sessão.
 func KnownAgentCommand(command string) bool {
 	return slices.ContainsFunc(builtinAgents, func(a Agent) bool { return a.Command == command })
 }
 
-// agentOfCommand diz de qual agente é um comando já aceito (o de um blueprint).
-func agentOfCommand(command string) (Agent, bool) {
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return Agent{}, false
+// agentOfCommand diz de qual agente do catálogo é um comando já aceito: o
+// próprio comando do agente, seguido ou não de opções. Vale o mais longo.
+func agentOfCommand(catalog []Agent, command string) (Agent, bool) {
+	command = strings.TrimSpace(command)
+	var found Agent
+	for _, a := range catalog {
+		if (command == a.Command || strings.HasPrefix(command, a.Command+" ")) && len(a.Command) > len(found.Command) {
+			found = a
+		}
 	}
-	i := slices.IndexFunc(builtinAgents, func(a Agent) bool { return a.Command == fields[0] })
-	if i < 0 {
-		return Agent{}, false
-	}
-	return builtinAgents[i], true
+	return found, found.ID != ""
 }
 
-func (a AgentSettings) check() error {
+func (a AgentSettings) check(catalog []Agent) error {
 	if len(a.Enabled) == 0 {
 		return fmt.Errorf("%w: homologue ao menos um agente", ErrInvalidInput)
 	}
 	for i, id := range a.Enabled {
-		if _, ok := builtinAgent(id); !ok {
+		if !slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID == id }) {
 			return fmt.Errorf("%w: a plataforma não conhece o agente %q", ErrInvalidInput, id)
 		}
 		if slices.Contains(a.Enabled[:i], id) {
@@ -102,18 +152,32 @@ func (s *Service) agentSettings(ctx context.Context) (AgentSettings, error) {
 	return *a, nil
 }
 
-// Agents lista os agentes que a plataforma conhece, com os homologados marcados.
+// Agents lista os agentes que a plataforma conhece, com os homologados marcados:
+// primeiro os que vêm com ela, depois os cadastrados, por nome.
 func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 	settings, err := s.agentSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	agents := slices.Clone(builtinAgents)
+	agents, err := s.agentCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range agents {
 		agents[i].Enabled = slices.Contains(settings.Enabled, agents[i].ID)
 		agents[i].Default = agents[i].ID == settings.Default
 	}
 	return agents, nil
+}
+
+// agentCatalog são os agentes que vêm com a plataforma e os cadastrados.
+func (s *Service) agentCatalog(ctx context.Context) ([]Agent, error) {
+	custom, err := s.store.CustomAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(custom, func(a, b Agent) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return append(slices.Clone(builtinAgents), custom...), nil
 }
 
 // SetAgents muda os agentes homologados; nil volta aos da instalação.
@@ -123,7 +187,11 @@ func (s *Service) SetAgents(ctx context.Context, user User, a *AgentSettings) er
 	}
 	detail := "padrão da instalação"
 	if a != nil {
-		if err := a.check(); err != nil {
+		catalog, err := s.agentCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		if err := a.check(catalog); err != nil {
 			return err
 		}
 		detail = fmt.Sprintf("homologados: %s; padrão: %s", strings.Join(a.Enabled, ", "), a.Default)
@@ -151,36 +219,56 @@ func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
 }
 
 // sessionAgentCommand escolhe o comando de uma sessão. Sem escolha, vale o
-// agente do blueprint ou, se ele não tiver um homologado, o padrão. Escolhido o agente do
-// próprio blueprint, ficam as opções dele.
+// agente do blueprint ou, se ele não tiver um homologado, o padrão. Escolhido
+// o agente do próprio blueprint, ficam as opções dele.
 func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent string) (string, error) {
 	settings, err := s.agentSettings(ctx)
 	if err != nil {
 		return "", err
 	}
-	fromBlueprint, hasBlueprintAgent := agentOfCommand(bp.SessionInit)
+	catalog, err := s.agentCatalog(ctx)
+	if err != nil {
+		return "", err
+	}
+	fromBlueprint, hasBlueprintAgent := agentOfCommand(catalog, bp.SessionInit)
 	if agent == "" && hasBlueprintAgent && slices.Contains(settings.Enabled, fromBlueprint.ID) {
 		agent = fromBlueprint.ID
 	}
-	if agent == "" {
-		agent = settings.Default
-	}
-	chosen, ok := builtinAgent(agent)
-	if !ok || !slices.Contains(settings.Enabled, agent) {
+	agent = cmp.Or(agent, settings.Default)
+	i := slices.IndexFunc(catalog, func(a Agent) bool { return a.ID == agent })
+	if i < 0 || !slices.Contains(settings.Enabled, agent) {
 		return "", fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, agent)
 	}
-	if hasBlueprintAgent && fromBlueprint.ID == chosen.ID {
+	if hasBlueprintAgent && fromBlueprint.ID == agent {
 		return strings.TrimSpace(bp.SessionInit), nil
 	}
-	return chosen.Command, nil
+	return withBaseOptions(catalog[i]), nil
 }
 
-// WithAgentPrompt acrescenta a primeira mensagem no formato do agente: o Claude
-// Code a recebe como argumento; o OpenCode, por --prompt (o argumento dele é a
-// pasta do projeto).
-func WithAgentPrompt(command, prompt string) string {
-	if a, ok := agentOfCommand(command); ok && a.ID == "opencode" {
-		return claudecode.WithPrompt(command+" --prompt", prompt)
+// withBaseOptions acrescenta o que o agente-base precisa para falar com a
+// plataforma. Um launcher do Claude Code repassa a configuração do Platform
+// MCP, que o agentd informa a cada sessão em AGENTD_MCP_CONFIG.
+func withBaseOptions(a Agent) string {
+	if a.Custom && a.Base == "claude" {
+		return a.Command + ` --mcp-config="$AGENTD_MCP_CONFIG"`
 	}
-	return claudecode.WithPrompt(command, prompt)
+	return a.Command
+}
+
+// AgentWithPrompt acrescenta a primeira mensagem no formato do agente do
+// comando: como argumento, por uma opção ou, se ele não aceitar, nada.
+func (s *Service) AgentWithPrompt(ctx context.Context, command, prompt string) (string, error) {
+	catalog, err := s.agentCatalog(ctx)
+	if err != nil {
+		return "", err
+	}
+	a, _ := agentOfCommand(catalog, command)
+	switch a.Prompt {
+	case PromptOption:
+		return claudecode.WithPrompt(command+" "+a.PromptFlag, prompt), nil
+	case PromptNone:
+		return command, nil
+	default:
+		return claudecode.WithPrompt(command, prompt), nil
+	}
 }

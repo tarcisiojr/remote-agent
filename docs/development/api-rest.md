@@ -210,7 +210,10 @@ Endereços relativos a `/api/v1`.
 | `DELETE /limits` | Volta ao padrão |
 | `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |
 | `PUT /agents` | Homologa: `enabled` (ids) e `default` (administrador) |
-| `DELETE /agents` | Volta aos da instalação: todos, com o Claude Code como padrão |
+| `DELETE /agents` | Volta aos da instalação: os que vêm com a plataforma, com o Claude Code como padrão |
+| `POST /agents/custom` | Cadastra um agente (administrador): `id`, `name`, `args` (executável e opções), `base`, `prompt` (`argument`, `option` com `promptFlag`, `none`), `hosts`, `env`, `install`. Nasce fora da homologação |
+| `PUT /agents/custom/{id}` | Altera um agente cadastrado |
+| `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /access` | Como se entra na plataforma (administrador) |
 | `PATCH /access` | Liga ou desliga o login com senha (`local`) |
 | `GET /access/providers` | Provedores de login |
