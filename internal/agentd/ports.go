@@ -72,13 +72,23 @@ func splice(a, b net.Conn) {
 	<-done
 }
 
+// defaultEphemeralStart é o início da faixa de portas aleatórias do Linux.
+const defaultEphemeralStart = 32768
+
 // ListeningPorts lê as portas TCP em escuta na rede da sandbox, em ordem. Vazio
 // se /proc não estiver disponível (ex.: fora do Linux).
+//
+// Ficam de fora as portas da faixa efêmera: são as sorteadas pelo sistema, de
+// servidores internos (o do próprio Claude Code, o DNS do Docker), não as que a
+// pessoa quer abrir. O preview abre qualquer porta; só a lista as omite.
 func ListeningPorts(procDir string) []int {
+	ephemeral := ephemeralStart(procDir)
 	seen := map[int]bool{}
 	for _, name := range []string{"tcp", "tcp6"} {
 		for _, p := range readListening(filepath.Join(procDir, "net", name)) {
-			seen[p] = true
+			if p < ephemeral {
+				seen[p] = true
+			}
 		}
 	}
 	ports := make([]int, 0, len(seen))
@@ -87,6 +97,23 @@ func ListeningPorts(procDir string) []int {
 	}
 	slices.Sort(ports)
 	return ports[:min(len(ports), protocol.MaxPortsReport)]
+}
+
+// ephemeralStart lê o início da faixa efêmera ("32768\t60999").
+func ephemeralStart(procDir string) int {
+	data, err := os.ReadFile(filepath.Join(procDir, "sys", "net", "ipv4", "ip_local_port_range"))
+	if err != nil {
+		return defaultEphemeralStart
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) == 0 {
+		return defaultEphemeralStart
+	}
+	start, err := strconv.Atoi(fields[0])
+	if err != nil || !protocol.ValidPort(start) {
+		return defaultEphemeralStart
+	}
+	return start
 }
 
 // readListening lê um arquivo no formato de /proc/net/tcp.

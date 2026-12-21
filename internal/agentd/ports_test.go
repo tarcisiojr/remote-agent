@@ -109,7 +109,8 @@ func TestPortasEmEscuta(t *testing.T) {
 		"   4: 0100007F:ZZZZ 00000000:0000 0A\n" +
 		"   5: 0100007F 00000000:0000 0A\n" +
 		"   6: 0B00007F:89F3 00000000:0000 0A\n" + // DNS do Docker (127.0.0.11): o preview não alcança
-		"   7: 0A00000A:0050 00000000:0000 0A\n" // só no IP do pod
+		"   7: 0A00000A:0050 00000000:0000 0A\n" + // só no IP do pod
+		"   8: 0100007F:A5B3 00000000:0000 0A\n" // 42419, sorteada: servidor interno do agente
 	tcp6 := header + "   0: 00000000000000000000000001000000:1435 00000000000000000000000000000000:0000 0A 0 0 0 1000 0 4\n" +
 		"   1: 00000000000000000000000001000000:0BB8 00000000000000000000000000000000:0000 0A 0 0 0 1000 0 5\n" // 3000
 	_ = os.WriteFile(filepath.Join(dir, "net", "tcp"), []byte(tcp), 0o600)
@@ -120,6 +121,15 @@ func TestPortasEmEscuta(t *testing.T) {
 	if got := ListeningPorts(t.TempDir()); len(got) != 0 {
 		t.Fatalf("sem /proc: %v", got)
 	}
+	// A faixa efêmera vem do kernel; ilegível, vale a padrão.
+	_ = os.MkdirAll(filepath.Join(dir, "sys", "net", "ipv4"), 0o700)
+	for content, want := range map[string][]int{"5000\t60999\n": {3000}, "lixo": {3000, 5173, 8090}, "": {3000, 5173, 8090}} {
+		_ = os.WriteFile(filepath.Join(dir, "sys", "net", "ipv4", "ip_local_port_range"), []byte(content), 0o600)
+		if got := ListeningPorts(dir); !slices.Equal(got, want) {
+			t.Fatalf("faixa %q: %v", content, got)
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, "sys", "net", "ipv4", "ip_local_port_range"))
 	var many strings.Builder
 	many.WriteString(header)
 	for p := 1; p <= protocol.MaxPortsReport+5; p++ {

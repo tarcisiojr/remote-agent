@@ -39,6 +39,15 @@ systemctl daemon-reload
 systemctl enable pods-sem-ipv6.service
 systemctl restart pods-sem-ipv6.service
 
+# As atualizações automáticas de segurança continuam, mas sem reiniciar o k3s a
+# cada pacote: numa atualização grande, o needrestart o reiniciou dezenas de
+# vezes e derrubou a instalação que rodava ao mesmo tempo. O k3s pega as
+# bibliotecas novas no próximo boot.
+mkdir -p /etc/needrestart/conf.d
+cat > /etc/needrestart/conf.d/remote-agents.conf <<'U'
+$nrconf{override_rc}{qr(^k3s)} = 0;
+U
+
 # A memória das microVMs fica em /dev/shm, que por padrão tem metade da RAM: cheio,
 # ele trava todas as microVMs do host. Quem impede a soma de passar da RAM é o
 # cluster, que reserva a memória inteira de cada sandbox; daí a parte do sistema.
