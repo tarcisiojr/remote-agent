@@ -65,9 +65,16 @@ services:
       # O navegador usa localhost:8081; o control plane, keycloak:8080.
       KC_HOSTNAME: http://localhost:8081
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
     volumes:
       - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    # A imagem não tem curl: o bash fala HTTP direto com a porta de gestão.
+    healthcheck:
+      test: ["CMD-SHELL", 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3 && grep -q UP <&3']
+      interval: 5s
+      start_period: 20s
+      retries: 60
     ports:
       - "127.0.0.1:8081:8080"
     mem_limit: 1g
@@ -115,7 +122,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       openbao: { condition: service_healthy }
-      keycloak: { condition: service_started }
+      # Sem o Keycloak pronto, a API recusaria conexões até ele subir.
+      keycloak: { condition: service_healthy }
     <<: *secrets
     environment:
       <<: *no-proxy

@@ -19,9 +19,12 @@ env: ## Gera/completa os segredos locais em deploy/compose/.env
 	@sh deploy/compose/env.sh deploy/compose/.env
 
 .PHONY: up
-up: env ## Sobe a plataforma (control plane em localhost:8090; UI via make web-dev)
+up: env ## Sobe a plataforma e espera ela ficar pronta (API em localhost:8090; UI via make web-dev)
 	$(COMPOSE) --profile build build sandbox-image
-	$(COMPOSE) up -d --build --remove-orphans
+	$(COMPOSE) up -d --build --remove-orphans --wait --wait-timeout 600
+
+.PHONY: compose-up
+compose-up: up ## O mesmo que make up
 
 .PHONY: down
 down: ## Para a plataforma (mantém volumes; sandboxes criadas continuam paradas)
