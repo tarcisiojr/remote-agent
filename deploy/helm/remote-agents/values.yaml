@@ -58,7 +58,9 @@ sandboxes:
     size: 20Gi
     # Somados a egress.allow. O Docker Hub aceita envio de imagens: se isso for
     # um risco, troque por um espelho interno.
-    allow: [registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com, production.cloudfront.docker.com]
+    # O quay.io guarda imagens como a do Keycloak.
+    allow:
+      [registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com, production.cloudfront.docker.com, .quay.io]
 
 relay:
   # Secret com tls.crt, tls.key e ca.crt (formato do cert-manager), válido para
@@ -83,6 +85,7 @@ egress:
     - .githubusercontent.com
     - deb.debian.org
     - nodejs.org
+    - dl.google.com # versões do Go baixadas pelo mise
     - cdn.playwright.dev # navegadores para testes de ponta a ponta
     - index.crates.io
     - static.crates.io
