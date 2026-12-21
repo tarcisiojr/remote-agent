@@ -74,7 +74,7 @@ func TestFerramentasSoEntramNoClaude(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	if _, err := tmux.Create(context.Background(), "a", "claude"); err != nil || created[len(created)-1] != "claude "+cfg {
+	if _, err := tmux.Create(context.Background(), "a", "claude"); err != nil || created[len(created)-1] != keepFailure("claude "+cfg) {
 		t.Fatalf("sessão: %v %v", created, err)
 	}
 }
