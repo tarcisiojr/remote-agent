@@ -271,7 +271,11 @@ func (k *Kubernetes) RemoveImage(ctx context.Context, tag string) error {
 	if err != nil {
 		return err
 	}
-	head.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json")
+	// Sem o tipo certo no Accept, o registry responde 404 e a imagem ficaria.
+	head.Header.Set("Accept", strings.Join([]string{
+		"application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+		"application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json",
+	}, ", "))
 	resp, err := client.Do(head)
 	if err != nil {
 		return fmt.Errorf("consultando o registry: %w", err)

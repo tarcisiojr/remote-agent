@@ -90,6 +90,16 @@ Pontos de atenção:
 
 O teste completo, com microVM e tentativas de fuga, roda numa VM na nuvem: [`deploy/vm`](../../deploy/vm/README.md).
 
+### Build de blueprints
+
+Com `registry.enabled=true` (exige o Docker nas sandboxes), a plataforma constrói os blueprints com Dockerfile num pod descartável na microVM e guarda as imagens num registry do cluster ([ADR 0009](../adr/0009-registry-do-cluster-para-blueprints.md)). Antes de ligar:
+
+1. Escolha um IP livre da faixa de Services para `registry.clusterIP` (no k3s, `10.43.0.0/16`).
+2. Configure em cada nó um espelho HTTP para `<clusterIP>:<porta>` (no k3s, `/etc/rancher/k3s/registries.yaml`) e ponha em `registry.nodeCIDRs` os nós além daquele em que o registry roda.
+3. Publique a imagem base (`images.sandbox`) no registry, com o mesmo nome: o build a busca lá, como espelho do Docker Hub.
+
+O espaço das imagens apagadas só volta com `registry garbage-collect`, que precisa do registry parado.
+
 ### Instalação com Helm
 
 Pré-requisitos no cluster:

@@ -80,7 +80,10 @@ helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f 
 # dela (FROM), e o dockerd de build a busca lá, como espelho do Docker Hub.
 REGISTRY=10.43.250.250:5000
 base="$REGISTRY/remote-agents/sandbox:$TAG"
-k3s ctr -n k8s.io images tag --force "docker.io/remote-agents/sandbox:$TAG" "$base" >/dev/null
+# Só a plataforma da VM: o índice que o build gera cita atestados que o import
+# não traz, e o registry recusaria o envio.
+k3s ctr -n k8s.io images rm "$base" >/dev/null 2>&1 || true
+k3s ctr -n k8s.io images convert --platform linux/amd64 "docker.io/remote-agents/sandbox:$TAG" "$base" >/dev/null
 k3s ctr -n k8s.io images push --plain-http "$base" >"$DIR/push.log" 2>&1 \
   || { echo "aviso: a imagem base não foi ao registry; o build de blueprints vai falhar" >&2; tail -3 "$DIR/push.log" >&2; }
 k3s ctr -n k8s.io images rm "$base" >/dev/null

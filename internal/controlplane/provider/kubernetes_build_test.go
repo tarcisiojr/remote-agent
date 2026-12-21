@@ -115,6 +115,8 @@ func TestKubernetesApagaAImagemDoRegistry(t *testing.T) {
 		switch {
 		case missing:
 			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodHead && !strings.Contains(r.Header.Get("Accept"), "application/vnd.oci.image.index.v1+json"):
+			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodHead:
 			w.Header().Set("Docker-Content-Digest", "sha256:abc")
 		case r.Method == http.MethodDelete:
