@@ -18,7 +18,7 @@ Em 2026-12-21, a plataforma completa roda no ambiente local com Docker Compose e
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
-| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais; mais ferramentas no Platform MCP |
+| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais; aviso por chat ou e-mail das perguntas do agente |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado | Aviso por chat ou e-mail com a plataforma fechada |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
@@ -110,7 +110,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 
 - ✅ Webhooks, Trigger Engine e tarefas autônomas.
 - ✅ Retomada da sessão por comentário na issue ou no MR.
-- 🟡 Platform MCP: MR ou PR, issue e cartões, blueprints, memória e troca de sandbox prontos; `report_progress`, `ask_human` e `request_secret` planejadas (lista em [05](05-adaptadores-e-contexto.md)).
+- ✅ Platform MCP: MR ou PR, issue e cartões, blueprints, memória, troca de sandbox, andamento, perguntas à pessoa, pedido de variáveis e endereços de preview (lista em [05](05-adaptadores-e-contexto.md)).
 - Timeline estruturada e diff na UI.
 - ✅ Token git fora da sandbox: o push passa pela plataforma, que injeta a credencial.
 - Warm pools e pipeline de blueprints com scan e assinatura.
