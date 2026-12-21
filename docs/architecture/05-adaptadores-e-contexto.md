@@ -136,8 +136,9 @@ flowchart LR
 
 | Ferramenta | Função | Estado |
 |---|---|---|
-| `get_environment` | Descreve a sandbox: blueprint, repositório, nomes das variáveis, proposta pendente | ✅ |
-| `list_blueprints` | Lista os blueprints | ✅ |
+| `get_environment` | Descreve a sandbox: blueprint e recursos (memória, processadores, disco, Docker), repositório, nomes das variáveis, proposta pendente | ✅ |
+| `list_blueprints` | Lista os blueprints, com os recursos de cada um | ✅ |
+| `move_to_blueprint` | Continua o trabalho numa sandbox de um blueprint com mais recursos: leva o workspace e a conversa, abre a sessão que segue de onde parou, aponta a tarefa e a issue para ela e apaga a anterior. Só aceita um blueprint maior; se a troca falhar, o agente volta à sandbox anterior | ✅ |
 | `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
 | `read_blueprint` | Lê o devcontainer.json e o Dockerfile de um blueprint | ✅ |
 | `propose_blueprint_change` | Propõe mudança nesses arquivos; uma pessoa aprova | ✅ |

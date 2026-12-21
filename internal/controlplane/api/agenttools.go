@@ -86,15 +86,26 @@ type openMROutput struct {
 }
 
 type blueprintInfo struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Agent       string `json:"agent" jsonschema:"programa que as sessões abrem"`
-	Source      string `json:"source" jsonschema:"builtin (catálogo da empresa) ou snapshot (salvo pela equipe)"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Agent       string       `json:"agent" jsonschema:"programa que as sessões abrem"`
+	Source      string       `json:"source" jsonschema:"builtin (catálogo da empresa) ou snapshot (salvo pela equipe)"`
+	Resources   cp.Resources `json:"resources" jsonschema:"memória (MB), processadores, disco (GB; ausente = padrão da instalação) e se há Docker"`
 }
 
 func toBlueprintInfo(b cp.Blueprint) blueprintInfo {
-	return blueprintInfo{ID: b.ID, Name: b.Name, Description: b.Description, Agent: b.SessionInit, Source: b.Source}
+	return blueprintInfo{ID: b.ID, Name: b.Name, Description: b.Description, Agent: b.SessionInit, Source: b.Source, Resources: cp.ResourcesOf(b)}
+}
+
+type moveSandboxInput struct {
+	Blueprint string `json:"blueprint" jsonschema:"id do blueprint, de list_blueprints, com mais recursos que o atual"`
+	Reason    string `json:"reason" jsonschema:"por que a sandbox atual não basta, em até 500 caracteres; vai para a issue da tarefa"`
+}
+
+type moveSandboxOutput struct {
+	Sandbox string `json:"sandbox"`
+	Message string `json:"message"`
 }
 
 type environmentOutput struct {
@@ -200,6 +211,9 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 	})
 
 	s.addRepoBlueprintTools(srv, sandboxID)
+	if s.automation != nil {
+		s.addMoveTool(srv, sandboxID)
+	}
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "propose_blueprint",
@@ -422,4 +436,24 @@ func (s *Server) handleRejectProposal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// addMoveTool deixa o agente pedir uma sandbox maior sem esperar ninguém: só
+// mexe nos recursos da própria pessoa, dentro dos limites do administrador.
+func (s *Server) addMoveTool(srv *mcp.Server, sandboxID string) {
+	additive := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "move_to_blueprint",
+		Description: "Continua o trabalho numa sandbox nova, de um blueprint com mais recursos (memória, processadores, disco ou Docker). " +
+			"A plataforma suspende esta sandbox, leva o workspace (com commits e mudanças) e esta conversa, e abre na nova uma sessão que segue de onde você parou; " +
+			"a tarefa e a issue passam a apontar para ela, e esta é apagada. Use assim que perceber que os recursos não bastam, em vez de insistir. " +
+			"Esta sessão termina logo depois da chamada: não comece outra coisa.",
+		Annotations: &mcp.ToolAnnotations{Title: "Trocar por uma sandbox maior", DestructiveHint: &additive},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveSandboxInput) (*mcp.CallToolResult, moveSandboxOutput, error) {
+		moved, err := s.automation.MoveSandbox(ctx, sandboxID, in.Blueprint, in.Reason)
+		if err != nil {
+			return nil, moveSandboxOutput{}, s.agentError(sandboxID, err)
+		}
+		return nil, moveSandboxOutput{Sandbox: moved.ID, Message: "A troca começou. Esta sandbox vai parar em instantes; a conversa continua em " + moved.ID + "."}, nil
+	})
 }

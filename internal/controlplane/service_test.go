@@ -48,7 +48,7 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 		"AGENTD_RELAY_CA": "ca-pem", "AGENTD_REPO_BRANCH": "main", "AGENTD_GIT_EMAIL": "ana@x.com", "HTTPS_PROXY": "http://egress:3128",
 		"NO_PROXY": "relay,localhost,127.0.0.1,egress", "GOPROXY": "http://egress:3128/go", "CLAUDE_CONFIG_DIR": "/home/dev/.agent-home/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/home/dev/.agent-login/claude",
 		"NPM_TOKEN": "x", "GITLAB_TOKEN": "", "AGENTD_GIT_HOST": "gitlab.empresa.com",
-		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.", "https_proxy": "http://egress:3128",
+		"AGENTD_CONTEXT": "Siga o guia da empresa.\n\nUse pt-BR.\n\n" + cp.ResourcesContext(cptest.Builtin[0]), "https_proxy": "http://egress:3128",
 	}
 	for k, want := range checks {
 		if envs[k] != want {

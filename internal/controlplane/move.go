@@ -1,0 +1,122 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/ids"
+)
+
+// MovedEnv avisa o agentd de que o workspace veio da sandbox anterior da mesma
+// tarefa: ele fica como está, com os commits e as mudanças do agente.
+const MovedEnv = "AGENTD_MOVED_FROM"
+
+// MoveDone recebe o resultado da troca, já com a sandbox nova criada (ou não).
+type MoveDone func(ctx context.Context, moved Sandbox, err error)
+
+// MoveSandbox continua o trabalho de uma sandbox noutra, com outro blueprint:
+// para a atual, copia o workspace e o histórico do agente e cria a nova. A
+// anterior só é apagada quando a nova sobe; se ela falhar, a antiga fica
+// suspensa, com tudo dentro, e done recebe o erro.
+//
+// Exemplo: o agente percebe que precisa de Docker e pede o blueprint com ele.
+//
+//	moved, err := svc.MoveSandbox(ctx, owner, "sbx-a", "linux-docker", nil)
+func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID string, done MoveDone) (Sandbox, error) {
+	old, err := s.Get(ctx, user, id)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	if old.State != StateRunning && old.State != StateSuspended {
+		return Sandbox{}, fmt.Errorf("%w: a sandbox está %s; espere ela terminar a operação", ErrConflict, old.State)
+	}
+	bp, err := s.blueprints.Choose(ctx, user, blueprintID, old.RepoURL)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	if bp.ID == old.Blueprint {
+		return Sandbox{}, fmt.Errorf("%w: a sandbox já usa o blueprint %s", ErrInvalidInput, bp.ID)
+	}
+	limits, err := s.Limits(ctx)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	moved := Sandbox{
+		ID: ids.New("sbx-"), OwnerID: old.OwnerID, Title: old.Title, TitleByUser: old.TitleByUser,
+		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, State: StateProvisioning,
+	}
+	// A anterior some no fim: ela não conta contra o limite da pessoa.
+	if err := s.store.CreateSandbox(ctx, moved, limits.SandboxesPerUser+1); err != nil {
+		return Sandbox{}, err
+	}
+	s.Audit(ctx, user, "sandbox.move", moved.ID, fmt.Sprintf("de %s para blueprint=%s", old.ID, bp.ID))
+	created, err := s.store.GetSandbox(ctx, moved.ID)
+	s.async(func(ctx context.Context) {
+		err := s.move(ctx, user, old, moved, bp)
+		if done != nil {
+			current, getErr := s.store.GetSandbox(ctx, moved.ID)
+			if getErr != nil {
+				current = moved
+			}
+			done(ctx, current, err)
+		}
+	})
+	return created, err
+}
+
+// move faz a troca em segundo plano.
+func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint) error {
+	err := s.stopForMove(ctx, old)
+	var spec provider.Spec
+	if err == nil {
+		spec, err = s.buildSpec(ctx, user, moved, bp)
+	}
+	if err == nil {
+		err = s.prov.CopyVolume(ctx, s.cfg.SandboxImage, HomeVolume(old.ID), HomeVolume(moved.ID))
+	}
+	var ref string
+	if err == nil {
+		spec.TemplateVolume, spec.Env[MovedEnv] = WorkspaceVolume(old.ID), old.ID
+		ref, err = s.prov.Create(ctx, spec)
+	}
+	s.finish(ctx, moved.ID, StateProvisioning, ref, err)
+	if err != nil {
+		return fmt.Errorf("criando a sandbox nova: %w", err)
+	}
+	s.dropMoved(ctx, user, old)
+	return nil
+}
+
+// stopForMove suspende a sandbox anterior: a cópia precisa dela parada.
+func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
+	if old.State == StateSuspended {
+		return nil
+	}
+	if err := s.store.UpdateSandbox(ctx, old.ID, StateRunning, StateSuspending, "", ""); err != nil {
+		return err
+	}
+	err := s.prov.Stop(ctx, old.ProviderRef)
+	s.finish(ctx, old.ID, StateSuspending, "", err)
+	if err != nil {
+		return fmt.Errorf("parando a sandbox anterior: %w", err)
+	}
+	return nil
+}
+
+// dropMoved apaga a sandbox anterior depois que a nova subiu.
+func (s *Service) dropMoved(ctx context.Context, user User, old Sandbox) {
+	if err := s.store.UpdateSandbox(ctx, old.ID, StateSuspended, StateDeleting, "", ""); err != nil {
+		s.log.Error("falha ao marcar a sandbox anterior para apagar", "sandbox", old.ID, "erro", err)
+		return
+	}
+	s.Audit(ctx, user, "sandbox.delete", old.ID, "substituída por outra sandbox")
+	if err := s.destroy(ctx, old); err != nil {
+		s.finish(ctx, old.ID, StateDeleting, "", err)
+		return
+	}
+	if err := s.store.DeleteSandbox(ctx, old.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		s.log.Error("falha ao apagar registro da sandbox", "sandbox", old.ID, "erro", err)
+	}
+}

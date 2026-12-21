@@ -28,6 +28,10 @@ type BuildRequest struct {
 
 // ImageBuilder é implementado pelos providers que sabem construir imagens.
 type ImageBuilder interface {
+	// CanBuild diz se a instalação tem o que o build precisa.
+	CanBuild() bool
+	// ImageName é o nome completo com que a imagem é guardada e baixada.
+	ImageName(name string) string
 	// BuildImage constrói e confere a imagem, escrevendo o progresso em log.
 	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error
 	// RemoveImage apaga a imagem; pode devolver ErrInUse se uma
@@ -39,6 +43,12 @@ var _ ImageBuilder = (*Docker)(nil)
 
 // checkScript confere se a imagem ainda serve de sandbox.
 const checkScript = `test -x /usr/local/bin/agentd && command -v tmux && command -v git && test -d /home/dev && id -u dev`
+
+// CanBuild: o Docker local sempre constrói.
+func (d *Docker) CanBuild() bool { return true }
+
+// ImageName: a imagem fica no próprio Docker, com o nome dado.
+func (d *Docker) ImageName(name string) string { return name }
 
 // BuildImage usa o construtor clássico da API do Docker, o único que aceita a
 // rede das sandboxes (sem saída direta) durante o RUN.

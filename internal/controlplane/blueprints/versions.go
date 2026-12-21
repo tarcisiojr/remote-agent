@@ -93,7 +93,8 @@ func (s *Service) Detail(ctx context.Context, user cp.User, id string) (Detail, 
 	if err != nil {
 		return Detail{}, err
 	}
-	_, canBuild := s.prov.(provider.ImageBuilder)
+	builder, canBuild := s.prov.(provider.ImageBuilder)
+	canBuild = canBuild && builder.CanBuild()
 	d := Detail{
 		Blueprint: b, Devcontainer: s.render(b), Versions: versions[:min(len(versions), maxVersionsShown)],
 		Editable: editable(b, user), CanBuild: canBuild, BaseImage: s.cfg.SandboxImage,
@@ -216,12 +217,12 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		return v, warnings, nil
 	}
 	builder, ok := s.prov.(provider.ImageBuilder)
-	if !ok {
+	if !ok || !builder.CanBuild() {
 		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", cp.ErrInvalidInput)
 	}
 	suffix := ids.Hex(4) // evita reusar a imagem de um blueprint restaurado
 	v.Dockerfile, v.Status = req.Dockerfile, cp.VersionBuilding
-	v.Image = fmt.Sprintf("remote-agents/blueprint-%s:%d-%s", id, v.Version, suffix)
+	v.Image = builder.ImageName(fmt.Sprintf("remote-agents/blueprint-%s:%d-%s", id, v.Version, suffix))
 	if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
@@ -282,7 +283,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 // Docker recusa a remoção (ErrInUse) ou guarda o conteúdo até o container sair.
 func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersion) {
 	builder, ok := s.prov.(provider.ImageBuilder)
-	if !ok {
+	if !ok || !builder.CanBuild() {
 		return
 	}
 	current, err := s.All(ctx)

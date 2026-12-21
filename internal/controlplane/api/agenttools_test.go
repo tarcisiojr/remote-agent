@@ -209,3 +209,30 @@ func TestAgenteCriaEEscolheBlueprintDoRepositorio(t *testing.T) {
 		t.Fatal("sem nome")
 	}
 }
+
+func TestAgenteVeOsRecursosETrocaPorSandboxMaior(t *testing.T) {
+	h := newFullHarness(t)
+	c := h.login(t, ana)
+	sb := newSandbox(t, h.harness, c)
+	h.svc.Wait()
+	err := h.store.CreateBlueprint(context.Background(), cp.Blueprint{ID: "maior", Name: "Com Docker", SessionInit: "claude", MemoryMB: 6144, Docker: true, Source: cp.BlueprintSnapshot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := connectTools(t, h.ts.URL, sb.ID)
+	if out, _ := callTool(t, tools, "get_environment", nil); !strings.Contains(out, `memoryMb\":2048`) || !strings.Contains(out, `docker\":false`) {
+		t.Fatalf("ambiente sem recursos: %s", out)
+	}
+	if out, _ := callTool(t, tools, "list_blueprints", nil); !strings.Contains(out, `memoryMb\":6144`) {
+		t.Fatalf("lista sem recursos: %s", out)
+	}
+	if out, failed := callTool(t, tools, "move_to_blueprint", map[string]any{"blueprint": "linux-claude", "reason": "mais memória"}); !failed || !strings.Contains(out, "não tem mais recursos") {
+		t.Fatalf("blueprint igual: %s", out)
+	}
+	out, failed := callTool(t, tools, "move_to_blueprint", map[string]any{"blueprint": "maior", "reason": "subir a stack com Docker"})
+	if failed || !strings.Contains(out, "A troca começou") {
+		t.Fatalf("trocar: %s", out)
+	}
+	h.svc.Wait()
+	h.auto.Wait()
+}

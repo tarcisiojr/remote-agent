@@ -48,9 +48,12 @@ type Bootstrap struct {
 	// RepoBase indica que o workspace é uma cópia feita pela plataforma logo
 	// depois do clone: nada do que veio a mais nela precisa ser mantido.
 	RepoBase bool
-	Branch   string
-	GitName  string
-	GitEmail string
+	// MovedFrom é a sandbox anterior da mesma tarefa, quando a plataforma trocou
+	// de sandbox no meio do trabalho: o workspace fica como o agente deixou.
+	MovedFrom string
+	Branch    string
+	GitName   string
+	GitEmail  string
 	// GitHost é o servidor cujo git passa pela plataforma, que tem a credencial.
 	// Vazio, o git vai direto. RelayCAFile é a CA do Relay, se não for pública.
 	GitHost     string
@@ -293,6 +296,9 @@ func (b Bootstrap) refreshCopy(ctx context.Context) error {
 	owner, err := os.ReadFile(b.workspaceMark())
 	if b.SandboxID == "" || string(owner) == b.SandboxID {
 		return nil
+	}
+	if b.MovedFrom != "" {
+		return b.markWorkspace()
 	}
 	if err != nil { // workspace anterior a esta marca: pode ser o próprio
 		return b.markWorkspace()

@@ -1,0 +1,163 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"remote-agents/internal/claudecode"
+	cp "remote-agents/internal/controlplane"
+)
+
+const (
+	maxMoveReason = 500
+	// movedSession é o nome da sessão que continua o trabalho fora de uma tarefa.
+	movedSession = "continua"
+)
+
+// MoveSandbox atende o agente que precisa de mais recursos: a plataforma leva o
+// workspace e a conversa para uma sandbox do blueprint pedido e, quando ela
+// sobe, abre a sessão que continua o trabalho. Uma tarefa passa a apontar para
+// a sandbox nova, e a issue fica sabendo. Se a troca falhar, o agente volta à
+// sandbox anterior, avisado do motivo.
+func (a *Service) MoveSandbox(ctx context.Context, sandboxID, blueprintID, reason string) (cp.Sandbox, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || utf8.RuneCountInString(reason) > maxMoveReason || strings.ContainsFunc(reason, isControl) {
+		return cp.Sandbox{}, fmt.Errorf("%w: diga em até %d caracteres por que a sandbox atual não basta", cp.ErrInvalidInput, maxMoveReason)
+	}
+	sb, owner, err := a.svc.AgentSandbox(ctx, sandboxID)
+	if err != nil {
+		return cp.Sandbox{}, err
+	}
+	if err := a.checkGrowth(ctx, owner, sb, blueprintID); err != nil {
+		return cp.Sandbox{}, err
+	}
+	task, hasTask := a.sandboxTask(ctx, sb)
+	return a.svc.MoveSandbox(ctx, owner, sb.ID, blueprintID, func(ctx context.Context, moved cp.Sandbox, err error) {
+		target := moved
+		if err != nil {
+			target, err = a.backToOld(ctx, owner, sb, err)
+		}
+		a.continueMoved(ctx, owner, sb, target, task, hasTask, reason, err)
+	})
+}
+
+// checkGrowth só aceita um blueprint que dê mais do que a sandbox já tem.
+func (a *Service) checkGrowth(ctx context.Context, owner cp.User, sb cp.Sandbox, blueprintID string) error {
+	current, err := a.blueprints.ByID(ctx, sb.Blueprint)
+	if err != nil {
+		return err
+	}
+	next, err := a.blueprints.Choose(ctx, owner, blueprintID, sb.RepoURL)
+	if err != nil {
+		return err
+	}
+	if !cp.ResourcesOf(current).Grows(cp.ResourcesOf(next)) {
+		return fmt.Errorf("%w: %s não tem mais recursos que o blueprint atual (%s); escolha um maior em list_blueprints", cp.ErrInvalidInput, next.Name, current.Name)
+	}
+	return nil
+}
+
+// sandboxTask acha a tarefa que roda na sandbox, se houver.
+func (a *Service) sandboxTask(ctx context.Context, sb cp.Sandbox) (cp.Task, bool) {
+	tasks, err := a.store.ListTasks(ctx, sb.OwnerID)
+	if err != nil {
+		a.log.Warn("não foi possível ler as tarefas da sandbox", "sandbox", sb.ID, "erro", err)
+		return cp.Task{}, false
+	}
+	for _, t := range tasks {
+		if t.SandboxID == sb.ID {
+			return t, true
+		}
+	}
+	return cp.Task{}, false
+}
+
+// backToOld religa a sandbox anterior quando a nova não subiu.
+func (a *Service) backToOld(ctx context.Context, owner cp.User, old cp.Sandbox, moveErr error) (cp.Sandbox, error) {
+	a.log.Warn("a troca de sandbox falhou; voltando à anterior", "sandbox", old.ID, "erro", moveErr)
+	if _, err := a.svc.Resume(ctx, owner, old.ID); err != nil {
+		return old, errors.Join(moveErr, err)
+	}
+	return old, moveErr
+}
+
+// continueMoved abre, na sandbox que ficou, a sessão que segue a conversa.
+func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target cp.Sandbox, task cp.Task, hasTask bool, reason string, moveErr error) {
+	if err := a.waitReady(ctx, target.ID); err != nil {
+		a.log.Error("a sandbox da troca não ficou pronta", "sandbox", target.ID, "erro", err)
+		if hasTask {
+			_ = a.fail(ctx, task, target.ID, err)
+		}
+		return
+	}
+	prompt := movedPrompt(old, target, moveErr)
+	if hasTask {
+		a.continueTask(ctx, owner, task, target, reason, prompt, moveErr)
+		return
+	}
+	cmd, err := a.svc.AgentCommand(ctx, target)
+	if err == nil && claudecode.Is(cmd) {
+		cmd = claudecode.WithPrompt(claudecode.WithOption(cmd, claudecode.Continue), prompt)
+	}
+	if err == nil {
+		_, err = a.sessions.CreateSession(ctx, target.ID, movedSession, cmd)
+	}
+	if err != nil {
+		a.log.Error("não foi possível continuar na sandbox nova", "sandbox", target.ID, "erro", err)
+	}
+}
+
+// continueTask retoma a conversa da tarefa e avisa na issue.
+func (a *Service) continueTask(ctx context.Context, owner cp.User, task cp.Task, target cp.Sandbox, reason, prompt string, moveErr error) {
+	defer a.lockTask(task.ID)()
+	t, err := a.store.GetTrigger(ctx, task.TriggerID)
+	if err != nil {
+		_ = a.fail(ctx, task, target.ID, err)
+		return
+	}
+	session := sessionName(task)
+	cmd := claudecode.Command(t.PermissionMode, claudecode.Resume(taskConversation(task.ID)), prompt)
+	if _, err := a.sessions.CreateSession(ctx, target.ID, session, cmd); err != nil {
+		_ = a.fail(ctx, task, target.ID, fmt.Errorf("abrindo a sessão na sandbox nova: %w", err))
+		return
+	}
+	if err := a.store.UpdateTask(ctx, task.ID, target.ID, session, cp.TaskRunning, ""); err != nil {
+		a.log.Error("não foi possível apontar a tarefa para a sandbox nova", "tarefa", task.ID, "erro", err)
+	}
+	if moveErr == nil {
+		a.svc.Audit(ctx, owner, "task.move_sandbox", task.ID, "sandbox="+target.ID)
+		a.tellMoved(ctx, t, task, target.ID, reason)
+	}
+}
+
+// tellMoved conta na issue por que o trabalho mudou de lugar e onde acompanhar.
+func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, sandboxID, reason string) {
+	if task.IssueIID == 0 || a.client(t) == nil {
+		return
+	}
+	cred, _, ok, err := a.accounts.Account(ctx, t.Provider, task.OwnerID)
+	if err != nil || !ok {
+		return
+	}
+	text := "Continuei o trabalho numa sandbox com mais recursos. Motivo: " + reason
+	if link := SessionLink(a.PublicURL, sandboxID); link != "" {
+		text += "\n\n" + link
+	}
+	err = a.client(t).CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
+	a.commentFailed(ctx, t, err)
+}
+
+// movedPrompt é a primeira mensagem depois da troca.
+func movedPrompt(old, target cp.Sandbox, moveErr error) string {
+	if moveErr != nil {
+		return "A troca de sandbox falhou (" + moveErr.Error() + "). Você continua na mesma sandbox, com os mesmos recursos. " +
+			"Siga de onde parou; se não houver como, explique o que falta."
+	}
+	return "Você está numa sandbox nova (" + target.ID + "), com o blueprint " + target.Blueprint + ", no lugar de " + old.ID +
+		". O workspace e esta conversa vieram junto. Confira o que estava em andamento e siga de onde parou."
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

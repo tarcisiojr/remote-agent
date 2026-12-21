@@ -104,7 +104,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker),
+		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp)),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
 		"AGENTD_REPO_BRANCH":  sb.Branch,
@@ -147,6 +147,54 @@ func resources(bp Blueprint) (memoryMB, cpus int) {
 		memoryMB, cpus = 2*memoryMB, 2*cpus
 	}
 	return cmp.Or(bp.MemoryMB, memoryMB), cmp.Or(bp.CPUs, cpus)
+}
+
+// Resources é o que uma sandbox do blueprint recebe.
+type Resources struct {
+	MemoryMB int `json:"memoryMb"`
+	CPUs     int `json:"cpus"`
+	// DiskGB é zero quando vale o padrão da instalação.
+	DiskGB int  `json:"diskGb,omitempty"`
+	Docker bool `json:"docker"`
+}
+
+// ResourcesOf diz o que a sandbox do blueprint recebe, já com os padrões.
+func ResourcesOf(bp Blueprint) Resources {
+	memoryMB, cpus := resources(bp)
+	return Resources{MemoryMB: memoryMB, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker}
+}
+
+// Grows diz se to dá mais que r em alguma coisa (memória, processadores, disco
+// ou Docker). Trocar de sandbox só faz sentido assim, e isso impede idas e voltas.
+func (r Resources) Grows(to Resources) bool {
+	return to.MemoryMB > r.MemoryMB || to.CPUs > r.CPUs || to.Docker && !r.Docker ||
+		r.DiskGB > 0 && to.DiskGB > r.DiskGB
+}
+
+// ResourcesContext conta ao agente o que a sandbox tem e o que fazer quando
+// não bastar: trocar de sandbox cedo custa menos que insistir num ambiente pequeno.
+func ResourcesContext(bp Blueprint) string {
+	r := ResourcesOf(bp)
+	docker := "sem Docker"
+	if r.Docker {
+		docker = "com Docker (que fica com metade da memória e dos processadores)"
+	}
+	disk := ""
+	if r.DiskGB > 0 {
+		disk = fmt.Sprintf(", %d GB de disco", r.DiskGB)
+	}
+	return fmt.Sprintf(`## Recursos desta sandbox
+
+Blueprint %s: %s de memória, %d processadores%s, %s.
+Antes de começar, avalie se isso basta para o trabalho (subir uma stack com Docker, compilar algo grande, rodar muitos testes). Se não bastar, não insista: chame list_blueprints, escolha um com os recursos necessários e chame move_to_blueprint. A plataforma leva o workspace e esta conversa para a sandbox nova, e você continua de onde parou.`,
+		bp.Name, formatMemory(r.MemoryMB), r.CPUs, disk, docker)
+}
+
+func formatMemory(mb int) string {
+	if mb%1024 == 0 {
+		return fmt.Sprintf("%d GB", mb/1024)
+	}
+	return fmt.Sprintf("%.1f GB", float64(mb)/1024)
 }
 
 // ProxyAddresses devolve o nome do proxy de saída, que a sandbox alcança direto,

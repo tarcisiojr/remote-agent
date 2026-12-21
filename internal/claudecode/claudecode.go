@@ -73,6 +73,9 @@ func NewConversation(id string) string { return "--session-id=" + id }
 // Resume é a opção que continua a conversa deste id.
 func Resume(id string) string { return "--resume=" + id }
 
+// Continue é a opção que retoma a conversa mais recente da pasta.
+const Continue = "--continue"
+
 // WithOption põe uma opção logo depois do executável, antes do prompt.
 func WithOption(command, option string) string {
 	return Binary + " " + option + strings.TrimPrefix(strings.TrimSpace(command), Binary)

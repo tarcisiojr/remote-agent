@@ -1,0 +1,142 @@
+package automation_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/cptest"
+)
+
+// bigger cria um blueprint com Docker e mais memória, visível para todos.
+func bigger(t *testing.T, a cptest.AutoEnv) {
+	t.Helper()
+	err := a.Store.CreateBlueprint(context.Background(), cp.Blueprint{
+		ID: "maior", Name: "Linux + Docker", SessionInit: "claude", MemoryMB: 6144, Docker: true, Source: cp.BlueprintSnapshot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runningTask abre a tarefa da issue 7 e espera ela rodar.
+func runningTask(t *testing.T, a cptest.AutoEnv) (cp.Trigger, cp.Task) {
+	t.Helper()
+	ctx := context.Background()
+	tr, _ := cptest.NewTrigger(t, a)
+	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 7, Author: "ana", Title: "Subir a stack"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Auto.Wait()
+	a.Svc.Wait()
+	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	if task.State != cp.TaskRunning {
+		t.Fatalf("tarefa: %+v", task)
+	}
+	return tr, task
+}
+
+func TestAgenteTrocaPorSandboxMaiorSemPerderATarefa(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.Auto.PublicURL = "https://agentes.exemplo"
+	bigger(t, a)
+	ctx := context.Background()
+	tr, task := runningTask(t, a)
+	old := task.SandboxID
+
+	moved, err := a.Auto.MoveSandbox(ctx, old, "maior", "o projeto sobe Postgres e Keycloak com Docker")
+	if err != nil || moved.ID == old || moved.Blueprint != "maior" {
+		t.Fatalf("MoveSandbox = %+v, %v", moved, err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+
+	got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	if got.SandboxID != moved.ID || got.State != cp.TaskRunning || got.Session != "issue-7" {
+		t.Fatalf("a tarefa deveria seguir na sandbox nova: %+v", got)
+	}
+	if _, err := a.Store.GetSandbox(ctx, old); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("a sandbox anterior deveria sumir: %v", err)
+	}
+	for _, call := range []string{"stop ref-" + old, "copy ra-cfg-" + old + " ra-cfg-" + moved.ID, "create " + moved.ID} {
+		if !slices.Contains(a.Prov.Calls, call) {
+			t.Errorf("faltou %q em %v", call, a.Prov.Calls)
+		}
+	}
+	spec := a.Prov.Specs[len(a.Prov.Specs)-1]
+	if spec.TemplateVolume != "ra-ws-"+old || spec.Env[cp.MovedEnv] != old || !spec.Docker || spec.MemoryMB != 6144 {
+		t.Fatalf("spec da sandbox nova: %+v", spec)
+	}
+	last := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if !strings.HasPrefix(last, moved.ID+"|issue-7|claude --resume=") || !strings.Contains(last, "siga de onde parou") {
+		t.Fatalf("sessão na sandbox nova: %s", last)
+	}
+	comment := a.Commenter.Comments[len(a.Commenter.Comments)-1]
+	if !strings.Contains(comment, "o projeto sobe Postgres") || !strings.Contains(comment, "agentes.exemplo/#/sandbox/"+moved.ID) {
+		t.Fatalf("comentário: %s", comment)
+	}
+}
+
+func TestTrocaDeSandboxRecusaPedidosRuins(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	ctx := context.Background()
+	_, task := runningTask(t, a)
+	for name, call := range map[string][2]string{
+		"sem motivo":      {"maior", " "},
+		"mesmo blueprint": {"linux-claude", "mais memória"},
+		"inexistente":     {"nao-existe", "mais memória"},
+	} {
+		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, call[0], call[1]); err == nil {
+			t.Errorf("%s: deveria recusar", name)
+		}
+	}
+	if _, err := a.Auto.MoveSandbox(ctx, "sbx-nao-existe", "maior", "mais memória"); err == nil {
+		t.Error("sandbox inexistente")
+	}
+}
+
+func TestTrocaQueFalhaVoltaParaASandboxAnterior(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	ctx := context.Background()
+	tr, task := runningTask(t, a)
+	a.Prov.Fail["copy"] = errors.New("disco cheio")
+
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+
+	got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	sb, _ := a.Store.GetSandbox(ctx, task.SandboxID)
+	if got.SandboxID != task.SandboxID || sb.State != cp.StateRunning {
+		t.Fatalf("deveria voltar à sandbox anterior: tarefa %+v, sandbox %s", got, sb.State)
+	}
+	last := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if !strings.HasPrefix(last, task.SandboxID+"|issue-7|") || !strings.Contains(last, "disco cheio") {
+		t.Fatalf("sessão de volta: %s", last)
+	}
+}
+
+func TestTrocaForaDeTarefaContinuaAConversaMaisRecente(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	ctx := context.Background()
+	sb := cptest.RunningSandbox(t, a.Env)
+
+	moved, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "compilar o projeto precisa de mais memória")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	last := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if !strings.HasPrefix(last, moved.ID+"|continua|claude --continue $'") {
+		t.Fatalf("sessão: %s", last)
+	}
+}

@@ -106,6 +106,7 @@ func run(log *slog.Logger) error {
 		SandboxID:       os.Getenv("AGENTD_SANDBOX_ID"),
 		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
 		RepoBase:        os.Getenv("AGENTD_REPO_BASE") == "true",
+		MovedFrom:       os.Getenv("AGENTD_MOVED_FROM"),
 		Branch:          os.Getenv("AGENTD_REPO_BRANCH"),
 		GitName:         os.Getenv("AGENTD_GIT_NAME"),
 		GitEmail:        os.Getenv("AGENTD_GIT_EMAIL"),

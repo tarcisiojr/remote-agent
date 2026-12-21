@@ -300,6 +300,16 @@ func TestWorkspaceDeBlueprintNasceAtualizado(t *testing.T) {
 	if err := prepare(foreign, "sbx-nova", ""); err != nil || run(foreign, "branch", "--show-current") != "agent/issue-1" {
 		t.Fatalf("workspace de outro repositório: %v", err)
 	}
+	// Trocada no meio da tarefa: o branch e as mudanças do agente ficam.
+	moved := copyOf()
+	_ = os.WriteFile(filepath.Join(moved, "README.md"), []byte("em andamento\n"), 0o644)
+	err = Bootstrap{Workdir: moved, SandboxID: "sbx-maior", RepoURL: bare, MovedFrom: "sbx-nova", GitName: "Ana", GitEmail: "a@x.com", Git: git}.Prepare(ctx)
+	if err != nil || run(moved, "branch", "--show-current") != "agent/issue-1" || run(moved, "status", "--porcelain") == "" {
+		t.Fatalf("workspace trocado de sandbox: %v", err)
+	}
+	if mark, _ := os.ReadFile(filepath.Join(moved, ".git", "remote-agents-sandbox")); string(mark) != "sbx-maior" {
+		t.Fatalf("marca do workspace: %q", mark)
+	}
 	old := copyOf()
 	_ = os.Remove(filepath.Join(old, ".git", "remote-agents-sandbox"))
 	if err := prepare(old, "sbx-nova", ""); err != nil || run(old, "branch", "--show-current") != "agent/issue-1" {

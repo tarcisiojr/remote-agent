@@ -20,6 +20,10 @@ type fakeBuilder struct {
 	build func(req provider.BuildRequest, log io.Writer) error
 }
 
+func (f *fakeBuilder) CanBuild() bool { return true }
+
+func (f *fakeBuilder) ImageName(name string) string { return name }
+
 func (f *fakeBuilder) BuildImage(_ context.Context, req provider.BuildRequest, log io.Writer) error {
 	return f.build(req, log)
 }
@@ -58,7 +62,7 @@ func TestEditarBlueprintComImagemPronta(t *testing.T) {
 	}
 	cptest.RunningSandbox(t, e)
 	got := e.Prov.Specs[0]
-	if got.Env["AGENTD_SETUP"] != "npm ci" || !strings.HasSuffix(got.Env["AGENTD_CONTEXT"], "Leia o README.") ||
+	if got.Env["AGENTD_SETUP"] != "npm ci" || !strings.Contains(got.Env["AGENTD_CONTEXT"], "Leia o README.\n\n## Recursos desta sandbox") ||
 		got.Env["AGENTD_SESSION_INIT"] != "claude" || got.Image != "img:dev" || got.HelperImage != "img:dev" {
 		t.Fatalf("sandbox nova: %+v", got)
 	}
