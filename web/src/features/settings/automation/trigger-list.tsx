@@ -12,9 +12,8 @@ import { formatRelative } from "@/lib/session-status"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
-import { PERMISSION_MODES } from "../permission-modes"
 import { SettingsGroupBlock } from "../settings-section"
-import { InstructionsEditor, AllowedUsersEditor } from "./trigger-fields"
+import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
 import { NewTriggerForm } from "./new-trigger-form"
 import { triggerTitle } from "./trigger-title"
@@ -85,7 +84,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
         <TableRow>
           <TableHead>Origem</TableHead>
           <TableHead className="hidden sm:table-cell">Label</TableHead>
-          <TableHead className="hidden lg:table-cell">Permissões</TableHead>
+          <TableHead className="hidden lg:table-cell">Agente</TableHead>
           <TableHead className="hidden sm:table-cell">Quem aciona</TableHead>
           <TableHead>Webhook</TableHead>
           <TableHead className="w-10">
@@ -113,6 +112,9 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
                   <AllowedUsersEditor trigger={t} provider={t.provider} />
                 </div>
               )}
+              <div className="-ml-2 lg:hidden">
+                <TaskAgentEditor trigger={t} />
+              </div>
               <p className="text-xs whitespace-normal text-muted-foreground">
                 {t.lastEventAt
                   ? `Último evento ${formatRelative(new Date(t.lastEventAt), now)}: ${t.lastEvent}`
@@ -122,8 +124,8 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
             <TableCell className="hidden sm:table-cell">
               {t.label && <Badge variant="outline">{t.label}</Badge>}
             </TableCell>
-            <TableCell className="hidden text-xs lg:table-cell">
-              {PERMISSION_MODES.find((m) => m.value === t.permissionMode)?.short ?? t.permissionMode}
+            <TableCell className="hidden lg:table-cell">
+              <TaskAgentEditor trigger={t} />
             </TableCell>
             <TableCell className="hidden sm:table-cell">
               {isTool(t.provider) ? (

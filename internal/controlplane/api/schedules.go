@@ -30,7 +30,7 @@ func viewSchedule(t cp.Trigger) scheduleView {
 	return scheduleView{
 		ID: t.ID, NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
-			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, PermissionMode: t.PermissionMode,
+			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, Agent: t.Agent, PermissionMode: t.PermissionMode,
 			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil,
 		},
 	}

@@ -265,6 +265,7 @@ it("agenda, pausa, executa e remove uma tarefa", async () => {
     name: "Dependências",
     repoUrl: "",
     blueprint: "linux-claude",
+    agent: "",
     permissionMode: "bypassPermissions",
     instructions: "atualize",
     cron: "0 9 * * 1",

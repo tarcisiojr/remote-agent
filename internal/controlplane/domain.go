@@ -206,13 +206,16 @@ type AuditEntry struct {
 // Trigger liga eventos de um repositório (ex.: issue com label) a tarefas
 // autônomas executadas nas sandboxes do dono do gatilho.
 type Trigger struct {
-	ID             string `json:"id"`
-	Provider       string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
-	Name           string `json:"name"`     // só nos gatilhos de ferramentas
-	OwnerID        string `json:"ownerId"`
-	RepoURL        string `json:"repoUrl"`
-	Label          string `json:"label"`
-	Blueprint      string `json:"blueprint"`
+	ID        string `json:"id"`
+	Provider  string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
+	Name      string `json:"name"`     // só nos gatilhos de ferramentas
+	OwnerID   string `json:"ownerId"`
+	RepoURL   string `json:"repoUrl"`
+	Label     string `json:"label"`
+	Blueprint string `json:"blueprint"`
+	// Agent é o agente homologado que executa as tarefas; vazio, o padrão da
+	// sandbox (o do blueprint ou o da plataforma).
+	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	SecretHash     string `json:"-"`
 	// AllowedUsers são as contas do servidor que também acionam o gatilho. O

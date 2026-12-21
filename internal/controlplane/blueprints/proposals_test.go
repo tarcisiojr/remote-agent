@@ -127,7 +127,7 @@ func TestLimiteDeSessoesAbertasPeloAgente(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)
 	sb := cptest.RunningSandbox(t, e)
-	if _, _, err := e.Svc.AgentSessionCommand(ctx, "sbx-nada", ""); !errors.Is(err, cp.ErrNotFound) {
+	if _, _, err := e.Svc.AgentSessionCommand(ctx, "sbx-nada", "", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("sandbox inexistente: %v", err)
 	}
 	for name, live := range map[string]cptest.Live{
@@ -135,7 +135,7 @@ func TestLimiteDeSessoesAbertasPeloAgente(t *testing.T) {
 		"relay sem rede": {Err: errors.New("fora")},
 	} {
 		e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, live, nil)
-		if _, _, err := e.Svc.AgentSessionCommand(ctx, sb.ID, ""); err == nil {
+		if _, _, err := e.Svc.AgentSessionCommand(ctx, sb.ID, "", ""); err == nil {
 			t.Errorf("%s: deveria falhar", name)
 		}
 	}

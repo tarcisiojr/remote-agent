@@ -143,8 +143,11 @@ func (a *Service) continueTask(ctx context.Context, owner cp.User, task cp.Task,
 		return
 	}
 	session := sessionName(task)
-	cmd := claudecode.Command(t.PermissionMode, claudecode.Resume(taskConversation(task.ID)), prompt)
-	if _, err := a.sessions.CreateSession(ctx, target.ID, session, cmd); err != nil {
+	cmd, err := a.taskCommand(ctx, t, task, target, true, prompt)
+	if err == nil {
+		_, err = a.sessions.CreateSession(ctx, target.ID, session, cmd)
+	}
+	if err != nil {
 		_ = a.fail(ctx, task, target.ID, fmt.Errorf("abrindo a sessão na sandbox nova: %w", err))
 		return
 	}

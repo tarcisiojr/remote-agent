@@ -26,6 +26,8 @@ func TestTarefasAgendadas(t *testing.T) {
 		{http.MethodPost, base, "{", http.StatusBadRequest, ""},
 		{http.MethodPost, base, strings.Replace(body, "0 9", "* *", 1), http.StatusUnprocessableEntity, "15 minutos"},
 		{http.MethodGet, base, "", http.StatusOK, `"name":"Ronda"`},
+		{http.MethodPut, one, strings.Replace(body, `"name"`, `"agent":"aider","name"`, 1), http.StatusUnprocessableEntity, "homologado"},
+		{http.MethodPut, one, strings.Replace(body, `"name"`, `"agent":"opencode","name"`, 1), http.StatusOK, `"agent":"opencode"`},
 		{http.MethodPut, one, strings.Replace(body, `"name"`, `"paused":true,"name"`, 1), http.StatusOK, `"nextRunAt":null`},
 		{http.MethodPost, one + "/run", "", http.StatusAccepted, ""},
 		{http.MethodPost, base + "/trg-nenhum/run", "", http.StatusNotFound, ""},

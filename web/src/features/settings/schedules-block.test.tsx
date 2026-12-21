@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
     runSchedule: vi.fn(),
     deleteSchedule: vi.fn(),
     listBlueprints: vi.fn(),
+    listAgents: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -24,6 +25,7 @@ const deps: Schedule = {
   name: "Dependências",
   repoUrl: "https://github.com/dono/api",
   blueprint: "auto",
+  agent: "",
   permissionMode: "bypassPermissions",
   instructions: "Atualize as dependências",
   cron: "0 9 * * 1",
@@ -42,6 +44,10 @@ beforeEach(() => {
   ])
   api.listBlueprints.mockResolvedValue([
     { id: "bp-api", name: "API", description: "", sessionInit: "", memoryMb: 0, source: "snapshot" },
+  ])
+  api.listAgents.mockResolvedValue([
+    { id: "claude", name: "Claude Code", prompt: "argument", enabled: true, default: true, custom: false },
+    { id: "opencode", name: "OpenCode", prompt: "option", enabled: true, default: false, custom: false },
   ])
   api.saveSchedule.mockResolvedValue(deps)
   api.runSchedule.mockResolvedValue(undefined)
@@ -131,4 +137,19 @@ it("avisa quando não consegue ler as tarefas", async () => {
   api.listSchedules.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<SchedulesBlock />)
   expect(await screen.findByText("Não foi possível carregar as tarefas agendadas: fora do ar")).toBeTruthy()
+})
+
+it("agenda com outro agente e mostra qual na lista", async () => {
+  api.listSchedules.mockResolvedValue([{ ...deps, agent: "opencode" }])
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText(/· OpenCode$/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Editar Dependências" }))
+  const form = screen.getByRole("form", { name: "Editar Dependências" })
+  expect(within(form).getByText(/cada uma começa uma conversa nova/)).toBeTruthy()
+  expect(within(form).queryByLabelText("Permissões do agente")).toBeNull()
+  await choose("Agente", "O do ambiente")
+  expect(within(form).getByText(/continuam a mesma conversa/)).toBeTruthy()
+  expect(within(form).getByLabelText("Permissões do agente")).toBeTruthy()
+  await userEvent.click(within(form).getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ agent: "" })))
 })

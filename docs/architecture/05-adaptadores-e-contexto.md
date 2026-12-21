@@ -18,6 +18,8 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 - **Pasta de estado.** `stateEnv` é a variável em que o client lê onde guardar o login e a configuração (como `ACME_HOME`). Com o agente homologado, cada sandbox nova a recebe apontando para `<volume de login>/<id>`, compartilhado entre as sandboxes da pessoa: o login é feito uma vez.
 - No Kubernetes, a política de admissão das sandboxes só aceita volume de imagem com as imagens de agentes do registry da plataforma.
 - Sem escolha, a sessão usa o `agent` do blueprint (com as opções dele), se estiver homologado; senão, o padrão do administrador. Escolhido o agente do próprio blueprint, as opções dele valem.
+- **Tarefas autônomas.** Gatilhos e tarefas agendadas também escolhem o agente (`agent`; vazio, o mesmo critério da sessão). O Claude Code e os launchers dele começam a conversa da tarefa com um id e a retomam por ele a cada comentário, com o modo de permissão do gatilho. Os outros agentes recebem só a instrução, no formato de cada um; ao retomar, recebem também o contexto da tarefa (título, projeto e branch), porque a conversa anterior não volta. Um agente sem primeira mensagem (como a entrada de login) não executa tarefas. Se o agente sair da homologação, a próxima tarefa falha com o motivo e a sandbox dela é apagada.
+- Pelo Platform MCP, o agente abre sessões com o padrão da sandbox ou com outro agente homologado (`open_session` com `agent`); a entrada de login fica de fora, porque espera a pessoa no terminal.
 - Os destinos de um agente entram na allowlist enquanto ele estiver homologado, com a origem "agente" em Configurações > Rede, onde o administrador também pode desligá-los.
 - Os agentes que vêm com a plataforma estão na imagem base, de que todo blueprint parte (`FROM`). O passo seguinte é levá-los também para imagens próprias, como os cadastrados, para atualizar versões sem reconstruir os blueprints.
 - No blueprint, `agent` só aceita o executável exato de um agente conhecido (ou o de um blueprint do catálogo): o comando é digitado num shell, e `claude && bash` abriria esse shell.
@@ -180,7 +182,7 @@ flowchart LR
 | `propose_blueprint` | Propõe um blueprint com o workspace atual; uma pessoa aprova | ✅ |
 | `read_blueprint` | Lê o devcontainer.json e o Dockerfile de um blueprint | ✅ |
 | `propose_blueprint_change` | Propõe mudança nesses arquivos; uma pessoa aprova | ✅ |
-| `open_session` | Abre outra sessão do agente na mesma sandbox (até 10), com registro na auditoria | ✅ |
+| `open_session` | Abre outra sessão na mesma sandbox (até 10), com o agente padrão ou outro homologado (`agent`), com registro na auditoria | ✅ |
 | `list_memory`, `read_memory`, `save_memory` | Memória dos agentes (abaixo); só aparecem se a pessoa a ligou | ✅ |
 | `report_progress` | Registra o andamento (plano pronto, testes passando) na atividade da sandbox, que a pessoa acompanha sem abrir o terminal | ✅ |
 | `ask_human` | Pede uma decisão à pessoa e termina a vez do agente: a sessão fica com o alerta de pergunta, com o texto, e a pergunta também vai para a issue de origem, se houver. A resposta chega como a próxima mensagem (pelo terminal ou por comentário na issue) | ✅ |

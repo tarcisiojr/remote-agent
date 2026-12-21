@@ -20,11 +20,13 @@ import (
 // CreateTriggerRequest é o pedido de um novo gatilho.
 type CreateTriggerRequest struct {
 	// Source é a ferramenta que envia os eventos; vazio é o servidor do repositório.
-	Source         string `json:"source"`
-	Name           string `json:"name"`
-	RepoURL        string `json:"repoUrl"`
-	Label          string `json:"label"`
-	Blueprint      string `json:"blueprint"`
+	Source    string `json:"source"`
+	Name      string `json:"name"`
+	RepoURL   string `json:"repoUrl"`
+	Label     string `json:"label"`
+	Blueprint string `json:"blueprint"`
+	// Agent é o agente homologado das tarefas; vazio, o padrão da sandbox.
+	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	// AllowedUsers são os usuários do servidor que podem acionar além do dono.
 	AllowedUsers []string `json:"allowedUsers"`
@@ -133,6 +135,9 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err := a.blueprints.Check(ctx, user, req.Blueprint); err != nil {
 		return cp.Trigger{}, "", err
 	}
+	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
+		return cp.Trigger{}, "", err
+	}
 	users, err := cleanUsers(req.AllowedUsers)
 	if err != nil {
 		return cp.Trigger{}, "", err
@@ -155,7 +160,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	secret := a.hookSecret(id)
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
-		Blueprint: req.Blueprint, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
+		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 		Instructions: instructions, Listen: listen, Mention: mention,
 	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
@@ -173,6 +178,8 @@ type TriggerPatch struct {
 	Instructions *string   `json:"instructions"`
 	Listen       *string   `json:"listen"`
 	Mention      *string   `json:"mention"`
+	// Agent troca o agente das próximas tarefas; "" volta ao padrão.
+	Agent *string `json:"agent"`
 }
 
 // UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
@@ -198,6 +205,12 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 	}
+	if p.Agent != nil {
+		if err := a.svc.CheckTaskAgent(ctx, *p.Agent); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.Agent = *p.Agent
+	}
 	if p.AllowedUsers != nil {
 		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
 			return cp.Trigger{}, err
@@ -215,6 +228,12 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 		a.svc.Audit(ctx, user, "trigger.listen", id, strings.TrimSpace(t.Listen+" "+t.Mention))
+	}
+	if p.Agent != nil {
+		if err := a.store.SetTriggerAgent(ctx, id, t.Agent); err != nil {
+			return cp.Trigger{}, err
+		}
+		a.svc.Audit(ctx, user, "trigger.agent", id, t.Agent)
 	}
 	return t, nil
 }

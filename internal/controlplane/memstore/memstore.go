@@ -451,7 +451,7 @@ func (s *Store) UpdateSchedule(_ context.Context, next cp.Trigger) error {
 		return cp.ErrNotFound
 	}
 	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions
-	t.Cron, t.TimeZone, t.NextRunAt = next.Cron, next.TimeZone, next.NextRunAt
+	t.Cron, t.TimeZone, t.NextRunAt, t.Agent = next.Cron, next.TimeZone, next.NextRunAt, next.Agent
 	s.triggers[t.ID] = t
 	return nil
 }
@@ -489,6 +489,18 @@ func (s *Store) SetTriggerInstructions(_ context.Context, id, text string) error
 		return cp.ErrNotFound
 	}
 	t.Instructions = text
+	s.triggers[id] = t
+	return nil
+}
+
+func (s *Store) SetTriggerAgent(_ context.Context, id, agent string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.Agent = agent
 	s.triggers[id] = t
 	return nil
 }

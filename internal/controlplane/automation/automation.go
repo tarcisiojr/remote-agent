@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"remote-agents/internal/claudecode"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/scm"
@@ -196,7 +195,11 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 	if err != nil {
 		return a.fail(ctx, task, sb.ID, err)
 	}
-	cmd := claudecode.Command(t.PermissionMode, claudecode.NewConversation(taskConversation(task.ID)), prompt)
+	cmd, err := a.taskCommand(ctx, t, task, sb, false, prompt)
+	if err != nil {
+		a.discard(ctx, owner, sb.ID)
+		return a.fail(ctx, task, sb.ID, fmt.Errorf("escolhendo o agente da tarefa: %w", err))
+	}
 	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
@@ -254,6 +257,15 @@ func (a *Service) waitReady(ctx context.Context, sandboxID string) error {
 		}
 	}
 	return fmt.Errorf("a sandbox %s não ficou pronta a tempo", sandboxID)
+}
+
+// taskCommand monta o comando do agente do gatilho para a tarefa. resume
+// continua a conversa dela em vez de começá-la.
+func (a *Service) taskCommand(ctx context.Context, t cp.Trigger, task cp.Task, sb cp.Sandbox, resume bool, prompt string) (string, error) {
+	return a.svc.TaskCommand(ctx, sb, cp.TaskCommandRequest{
+		Agent: t.Agent, PermissionMode: t.PermissionMode, Conversation: taskConversation(task.ID),
+		Resume: resume, Prompt: prompt, Fresh: resumePrompt(task, prompt),
+	})
 }
 
 // taskConversation é o id (UUID) da conversa da tarefa no Claude Code. Com ele,

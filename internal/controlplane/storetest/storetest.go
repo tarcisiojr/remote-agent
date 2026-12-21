@@ -232,6 +232,15 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err := s.SetTriggerListen(ctx, "trg-404", cp.ListenAll, ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("gatilho inexistente: %v", err)
 	}
+	if err := s.SetTriggerAgent(ctx, "trg-1", "opencode"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTrigger(ctx, "trg-1"); got.Agent != "opencode" {
+		t.Fatalf("SetTriggerAgent: %+v", got)
+	}
+	if err := s.SetTriggerAgent(ctx, "trg-404", ""); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("agente de gatilho inexistente: %v", err)
+	}
 	if err := s.SetTriggerEvent(ctx, "trg-1", "ignorado"); err != nil {
 		t.Fatal(err)
 	}
@@ -717,7 +726,7 @@ func testSchedules(t *testing.T, s cp.Store, owner string) {
 	ctx := context.Background()
 	at := time.Now().UTC().Truncate(time.Second)
 	tr := cp.Trigger{ID: "trg-agenda", Provider: cp.ProviderSchedule, OwnerID: owner, Name: "Ronda", Blueprint: "linux-claude",
-		PermissionMode: "auto", Cron: "0 9 * * *", TimeZone: "UTC", NextRunAt: &at}
+		PermissionMode: "auto", Cron: "0 9 * * *", TimeZone: "UTC", NextRunAt: &at, Agent: "claude"}
 	if err := s.CreateTrigger(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +734,7 @@ func testSchedules(t *testing.T, s cp.Store, owner string) {
 		t.Fatalf("antes da hora: %+v %v", due, err)
 	}
 	due, err := s.DueSchedules(ctx, at)
-	if err != nil || len(due) != 1 || due[0].Cron != tr.Cron || due[0].TimeZone != "UTC" || !due[0].NextRunAt.Equal(at) {
+	if err != nil || len(due) != 1 || due[0].Agent != "claude" || due[0].Cron != tr.Cron || due[0].TimeZone != "UTC" || !due[0].NextRunAt.Equal(at) {
 		t.Fatalf("vencido: %+v %v", due, err)
 	}
 	next := at.Add(time.Hour)
@@ -734,12 +743,12 @@ func testSchedules(t *testing.T, s cp.Store, owner string) {
 			t.Fatalf("AdvanceSchedule: %v %v", won, err)
 		}
 	}
-	tr.Name, tr.RepoURL, tr.Instructions, tr.Cron, tr.NextRunAt = "Outra", "https://gitlab.com/g/p", "faça", "0 8 * * *", nil
+	tr.Name, tr.RepoURL, tr.Instructions, tr.Cron, tr.NextRunAt, tr.Agent = "Outra", "https://gitlab.com/g/p", "faça", "0 8 * * *", nil, "opencode"
 	if err := s.UpdateSchedule(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.GetTrigger(ctx, tr.ID)
-	if err != nil || got.Name != "Outra" || got.RepoURL != tr.RepoURL || got.Instructions != "faça" || got.Cron != "0 8 * * *" || got.NextRunAt != nil {
+	if err != nil || got.Name != "Outra" || got.RepoURL != tr.RepoURL || got.Instructions != "faça" || got.Cron != "0 8 * * *" || got.NextRunAt != nil || got.Agent != "opencode" {
 		t.Fatalf("UpdateSchedule: %+v %v", got, err)
 	}
 	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "trg-nenhum"}); !errors.Is(err, cp.ErrNotFound) {

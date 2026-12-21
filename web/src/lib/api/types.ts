@@ -218,6 +218,8 @@ export interface Trigger {
   repoUrl: string
   label: string
   blueprint: string
+  /** Agente homologado que executa as tarefas; vazio, o do ambiente. */
+  agent: string
   permissionMode: string
   /** Usuários do servidor que, além do dono, podem acionar. */
   allowedUsers: string[]
@@ -243,6 +245,7 @@ export interface CreateTriggerRequest {
   repoUrl: string
   label?: string
   blueprint: string
+  agent?: string
   permissionMode?: string
   allowedUsers?: string[]
   instructions?: string
@@ -281,6 +284,8 @@ export interface ScheduleInput {
   /** Vazio quando a tarefa não usa um repositório. */
   repoUrl: string
   blueprint: string
+  /** Agente homologado das execuções; vazio, o do ambiente. */
+  agent: string
   permissionMode: string
   instructions: string
   /** Minuto, hora, dia, mês e dia da semana, no fuso `timeZone`. */
@@ -466,7 +471,7 @@ export interface Page<T> {
   nextCursor: string | null
 }
 
-export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention">>
+export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent">>
 
 /** Contrato de dados da plataforma usado pela interface. */
 export interface PlatformApi {

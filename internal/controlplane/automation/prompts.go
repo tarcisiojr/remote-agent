@@ -109,6 +109,17 @@ func RestartPrompt(t cp.Trigger, task cp.Task, issue IssueInput, note string) st
 	return prompt
 }
 
+// resumePrompt retoma a tarefa num agente que não guarda a conversa pelo id:
+// sem ela, ele precisa saber o que estava fazendo e onde está o trabalho.
+func resumePrompt(task cp.Task, prompt string) string {
+	where := "no workspace desta sandbox"
+	if task.Branch != "" {
+		where += " e no branch " + task.Branch
+	}
+	return fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. A conversa anterior não ficou guardada: o que já foi feito está %s. %s\n\n%s",
+		task.Title, task.Project, where, unattended, prompt)
+}
+
 // judge deixa com o agente a decisão de agir, quando ele recebe tudo.
 const judge = "Você recebe todas as issues e todos os comentários deste repositório, também os que não são para você. Avalie primeiro se há algo útil a dizer ou fazer. Se não houver, termine sem comentar nem mudar nada."
 

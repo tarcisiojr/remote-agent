@@ -337,18 +337,18 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent)
 	return t, mapErr(err)
 }
 
@@ -371,8 +371,8 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 
 func (s *Store) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
 	return s.changeOne(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
-		cron = $7, time_zone = $8, next_run_at = $9 WHERE id = $1`,
-		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt)
+		cron = $7, time_zone = $8, next_run_at = $9, agent = $10 WHERE id = $1`,
+		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent)
 }
 
 // triggers lista os gatilhos; where é sempre um texto fixo.
@@ -399,6 +399,10 @@ func (s *Store) SetTriggerUsers(ctx context.Context, id string, users []string) 
 
 func (s *Store) SetTriggerListen(ctx context.Context, id, listen, mention string) error {
 	return s.changeOne(ctx, "UPDATE triggers SET listen = $2, mention = $3 WHERE id = $1", id, listen, mention)
+}
+
+func (s *Store) SetTriggerAgent(ctx context.Context, id, agent string) error {
+	return s.changeOne(ctx, "UPDATE triggers SET agent = $2 WHERE id = $1", id, agent)
 }
 
 func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string) error {

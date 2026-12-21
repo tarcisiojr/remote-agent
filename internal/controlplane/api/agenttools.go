@@ -154,6 +154,7 @@ type proposeChangeInput struct {
 type openSessionInput struct {
 	Name   string `json:"name,omitempty" jsonschema:"nome curto: letras minúsculas, números e hífens (ex.: revisar-testes)"`
 	Prompt string `json:"prompt,omitempty" jsonschema:"primeira instrução da sessão nova; ela não vê esta conversa, então inclua o contexto necessário"`
+	Agent  string `json:"agent,omitempty" jsonschema:"id de um agente homologado (ex.: claude, opencode) para a sessão nova; omita para o padrão da sandbox"`
 }
 
 type openSessionOutput struct {
@@ -286,7 +287,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		if in.Name != "" && !protocol.ValidID(in.Name) {
 			return nil, openSessionOutput{}, errors.New("nome inválido: use letras minúsculas, números e hífens")
 		}
-		cmd, owner, err := s.svc.AgentSessionCommand(ctx, sandboxID, in.Prompt)
+		cmd, owner, err := s.svc.AgentSessionCommand(ctx, sandboxID, in.Agent, in.Prompt)
 		if err != nil {
 			return nil, openSessionOutput{}, s.agentError(sandboxID, err)
 		}

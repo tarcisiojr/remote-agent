@@ -184,12 +184,12 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos |
 | `GET /triggers` | Lista |
-| `POST /triggers` | Cria; a resposta traz o segredo |
-| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen` e `mention` |
+| `POST /triggers` | Cria; a resposta traz o segredo. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
+| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen`, `mention` e `agent` |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas |
-| `POST /schedules` | Cria |
+| `POST /schedules` | Cria; aceita `agent`, como os gatilhos |
 | `PUT /schedules/{id}` | Altera, pausa ou retoma |
 | `POST /schedules/{id}/run` | Executa agora (202) |
 | `DELETE /schedules/{id}` | Apaga |

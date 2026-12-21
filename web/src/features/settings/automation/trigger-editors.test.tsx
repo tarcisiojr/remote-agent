@@ -5,10 +5,10 @@ import { beforeEach, expect, it, vi } from "vitest"
 import type { Trigger } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
 import { ListenEditor } from "../listen-field"
-import { AllowedUsersEditor, InstructionsEditor, InstructionsField } from "./trigger-fields"
+import { AllowedUsersEditor, InstructionsEditor, InstructionsField, TaskAgentEditor } from "./trigger-fields"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { updateTrigger: vi.fn() },
+  api: { updateTrigger: vi.fn(), listAgents: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -36,6 +36,34 @@ const trigger = {
 beforeEach(() => {
   vi.clearAllMocks()
   api.updateTrigger.mockResolvedValue(trigger)
+  api.listAgents.mockResolvedValue([
+    { id: "claude", name: "Claude Code", prompt: "argument", enabled: true, default: true, custom: false },
+    { id: "opencode", name: "OpenCode", prompt: "option", enabled: true, default: false, custom: false },
+  ])
+})
+
+it("troca o agente do gatilho", async () => {
+  renderWithQuery(<TaskAgentEditor trigger={{ ...trigger, agent: "sumiu" }} />)
+  await userEvent.click(await screen.findByRole("button", { name: /^sumiu: trocar o agente/ }))
+  expect(await screen.findByText(/As próximas tarefas falham/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("combobox", { name: "Agente" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Claude Code" }))
+  expect(screen.getByText("Retoma a conversa da tarefa a cada comentário novo.")).toBeTruthy()
+  await userEvent.click(screen.getByRole("combobox", { name: "Agente" }))
+  await userEvent.click(await screen.findByRole("option", { name: "OpenCode" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { agent: "opencode" }))
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Agente" })).toBeNull())
+})
+
+it("avisa quando não consegue trocar o agente", async () => {
+  api.updateTrigger.mockRejectedValue(new Error("fora da homologação"))
+  renderWithQuery(<TaskAgentEditor trigger={trigger} />)
+  await userEvent.click(await screen.findByRole("button", { name: /trocar o agente/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível trocar o agente", { description: "fora da homologação" })
+  )
 })
 
 it("muda as instruções do gatilho", async () => {

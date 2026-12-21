@@ -33,9 +33,11 @@ var ErrBusy = fmt.Errorf("%w: a execução anterior ainda está em andamento", c
 
 // ScheduleRequest cria ou altera uma tarefa agendada.
 type ScheduleRequest struct {
-	Name           string `json:"name"`
-	RepoURL        string `json:"repoUrl"`
-	Blueprint      string `json:"blueprint"`
+	Name      string `json:"name"`
+	RepoURL   string `json:"repoUrl"`
+	Blueprint string `json:"blueprint"`
+	// Agent é o agente homologado das execuções; vazio, o padrão da sandbox.
+	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	Instructions   string `json:"instructions"`
 	// Cron tem cinco campos (minuto, hora, dia, mês, dia da semana), no fuso TimeZone.
@@ -99,13 +101,16 @@ func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) 
 	if err := a.blueprints.Check(ctx, cp.User{ID: t.OwnerID}, req.Blueprint); err != nil {
 		return err
 	}
+	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
+		return err
+	}
 	expr := strings.Join(strings.Fields(req.Cron), " ")
 	now := time.Now()
 	schedule, err := parseCron(expr, req.TimeZone, now)
 	if err != nil {
 		return err
 	}
-	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint
+	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint, t.Agent = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint, req.Agent
 	t.Cron, t.TimeZone, t.NextRunAt = expr, req.TimeZone, nil
 	if !req.Paused {
 		next := schedule.Next(now).UTC()

@@ -21,7 +21,7 @@ export function OptionSelect({
 }) {
   return (
     <Select items={[...options]} value={value} onValueChange={(v) => v !== null && onChange(v)}>
-      <SelectTrigger id={id} className="w-full">
+      <SelectTrigger id={id} className="w-full pointer-coarse:h-11">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

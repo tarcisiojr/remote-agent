@@ -167,6 +167,7 @@ type TriggerStore interface {
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	SetTriggerInstructions(ctx context.Context, id, text string) error
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
+	SetTriggerAgent(ctx context.Context, id, agent string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error

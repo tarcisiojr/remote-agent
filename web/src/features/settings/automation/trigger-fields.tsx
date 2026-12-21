@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type Trigger } from "@/lib/api"
 import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
+import { PERMISSION_MODES } from "../permission-modes"
+import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import { triggerTitle } from "./trigger-title"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -187,6 +189,61 @@ export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; pr
           }}
         >
           <AllowedUsersField id={`users-${trigger.id}`} provider={provider} value={text} onChange={setText} />
+          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+            Salvar
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Mostra o agente das tarefas e deixa o dono trocar sem refazer o webhook. */
+export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
+  const queryClient = useQueryClient()
+  const agents = useTaskAgents()
+  const [open, setOpen] = useState(false)
+  const [agent, setAgent] = useState("")
+  const save = useMutation({
+    mutationFn: () => api.updateTrigger(trigger.id, { agent }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
+      setOpen(false)
+    },
+    onError: toastError("Não foi possível trocar o agente"),
+  })
+  const name = taskAgentName(trigger.agent, agents)
+  const mode = PERMISSION_MODES.find((m) => m.value === trigger.permissionMode)?.short ?? trigger.permissionMode
+  const summary = usesPermissionMode(trigger.agent ?? "", agents) ? `${name} · ${mode}` : name
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setAgent(trigger.agent ?? "")
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`${summary}: trocar o agente do gatilho de ${triggerTitle(trigger)}`}
+          >
+            {summary}
+          </Button>
+        }
+      />
+      <PopoverContent aria-label="Agente do gatilho" align="start" className="w-80">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <TaskAgentField id={`agent-${trigger.id}`} agents={agents} value={agent} onChange={setAgent} />
           <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
             Salvar
           </Button>

@@ -128,7 +128,14 @@ func TestAgenteAbreSessao(t *testing.T) {
 	if want := sb.ID + `|revisar|claude $'Veja o \'README\''`; h.relay.created[0] != want {
 		t.Fatalf("comando: %q", h.relay.created[0])
 	}
-	for _, args := range []map[string]any{{"name": "Nome Ruim"}, {"prompt": "--dangerously-skip-permissions"}} {
+	if out, failed := callTool(t, tools, "open_session", map[string]any{"name": "paralelo", "agent": "opencode", "prompt": "rode os testes"}); failed || !strings.Contains(out, "paralelo") {
+		t.Fatalf("abrir com outro agente: %s", out)
+	}
+	if want := sb.ID + `|paralelo|opencode --prompt $'rode os testes'`; h.relay.created[1] != want {
+		t.Fatalf("comando com outro agente: %q", h.relay.created[1])
+	}
+	h.relay.created = h.relay.created[:1]
+	for _, args := range []map[string]any{{"name": "Nome Ruim"}, {"prompt": "--dangerously-skip-permissions"}, {"agent": "aider"}} {
 		if out, failed := callTool(t, tools, "open_session", args); !failed {
 			t.Errorf("%v deveria ser recusado: %s", args, out)
 		}

@@ -19,13 +19,14 @@ import { LoadError } from "./load-error"
 import { PERMISSION_MODES } from "./permission-modes"
 import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
 import { SettingsGroupBlock } from "./settings-section"
+import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "./task-agent-field"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
 /** Só o que a pessoa escolhe, sem o que o servidor calcula. */
 function toInput(s: Schedule): ScheduleInput {
-  const { name, repoUrl, blueprint, permissionMode, instructions, cron, timeZone, paused } = s
-  return { name, repoUrl, blueprint, permissionMode, instructions, cron, timeZone, paused }
+  const { name, repoUrl, blueprint, agent, permissionMode, instructions, cron, timeZone, paused } = s
+  return { name, repoUrl, blueprint, agent: agent ?? "", permissionMode, instructions, cron, timeZone, paused }
 }
 
 /** Tarefas que o agente executa de tempos em tempos. */
@@ -90,6 +91,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
     onSuccess: refresh,
     onError: toastError("Não foi possível remover a tarefa"),
   })
+  const agents = useTaskAgents()
   const now = new Date()
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
@@ -98,6 +100,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
         <p className="text-xs text-muted-foreground">
           {describeCron(s.cron)} ({s.timeZone}) ·{" "}
           {s.nextRunAt ? `próxima ${formatNextRun(new Date(s.nextRunAt), now)}` : "pausada"}
+          {s.agent && ` · ${taskAgentName(s.agent, agents)}`}
         </p>
         {s.repoUrl && (
           <p className="truncate font-mono text-xs text-muted-foreground" title={s.repoUrl}>
@@ -156,6 +159,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
 function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
+  const agents = useTaskAgents()
   const [draft, setDraft] = useState<ScheduleInput>(() =>
     schedule
       ? toInput(schedule)
@@ -163,6 +167,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
           name: "",
           repoUrl: "",
           blueprint: AUTO_BLUEPRINT,
+          agent: "",
           permissionMode: "bypassPermissions",
           instructions: "",
           cron: "",
@@ -217,7 +222,9 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             onChange={(e) => set({ instructions: e.target.value })}
           />
           <FieldDescription>
-            As execuções continuam a mesma conversa, na mesma sandbox: o agente lembra o que já fez.
+            {usesPermissionMode(draft.agent, agents)
+              ? "As execuções continuam a mesma conversa, na mesma sandbox: o agente lembra o que já fez."
+              : "As execuções usam a mesma sandbox; cada uma começa uma conversa nova."}
           </FieldDescription>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -289,13 +296,22 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             value={blueprint}
             onChange={(v) => set({ blueprint: v })}
           />
-          <Choice
-            id="schedule-mode"
-            label="Permissões do agente"
-            items={PERMISSION_MODES}
-            value={draft.permissionMode}
-            onChange={(permissionMode) => set({ permissionMode })}
+          <TaskAgentField
+            id="schedule-agent"
+            comments={false}
+            agents={agents}
+            value={draft.agent}
+            onChange={(agent) => set({ agent })}
           />
+          {usesPermissionMode(draft.agent, agents) && (
+            <Choice
+              id="schedule-mode"
+              label="Permissões do agente"
+              items={PERMISSION_MODES}
+              value={draft.permissionMode}
+              onChange={(permissionMode) => set({ permissionMode })}
+            />
+          )}
         </div>
         {schedule && (
           <FieldDescription>

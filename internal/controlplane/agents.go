@@ -321,12 +321,17 @@ func (s *Service) AgentWithPrompt(ctx context.Context, command, prompt string) (
 		return "", err
 	}
 	a, _ := agentOfCommand(catalog, command)
+	return withPrompt(a, command, prompt), nil
+}
+
+// withPrompt acrescenta a mensagem ao comando do agente a, no formato dele.
+func withPrompt(a Agent, command, prompt string) string {
 	switch a.Prompt {
 	case PromptOption:
-		return claudecode.WithPrompt(command+" "+a.PromptFlag, prompt), nil
+		return claudecode.WithPrompt(command+" "+a.PromptFlag, prompt)
 	case PromptNone:
-		return command, nil
+		return command
 	default:
-		return claudecode.WithPrompt(command, prompt), nil
+		return claudecode.WithPrompt(command, prompt)
 	}
 }

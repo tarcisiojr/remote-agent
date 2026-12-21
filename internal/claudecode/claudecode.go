@@ -47,14 +47,20 @@ func Starts(command string) bool {
 // Command monta a linha que abre o Claude Code com o prompt. conversation é a
 // opção que escolhe a conversa (NewConversation ou Resume); vazia, ele cria uma.
 func Command(permissionMode, conversation, prompt string) string {
-	parts := []string{Binary}
+	return WithPrompt(strings.TrimSpace(Binary+" "+Options(permissionMode, conversation)), prompt)
+}
+
+// Options são as opções de uma tarefa: a conversa (NewConversation ou Resume)
+// e o modo de permissão. Vão no fim do comando, que pode ser um launcher.
+func Options(permissionMode, conversation string) string {
+	var parts []string
 	if conversation != "" {
 		parts = append(parts, conversation)
 	}
 	if ValidPermissionMode(permissionMode) && permissionMode != ModeDefault {
 		parts = append(parts, "--permission-mode", permissionMode)
 	}
-	return WithPrompt(strings.Join(parts, " "), prompt)
+	return strings.Join(parts, " ")
 }
 
 // WithPrompt acrescenta a primeira mensagem ao comando. Ela vai entre aspas

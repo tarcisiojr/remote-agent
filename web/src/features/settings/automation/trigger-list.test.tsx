@@ -13,6 +13,7 @@ const { api, toast } = vi.hoisted(() => ({
     getGitHub: vi.fn(),
     createTrigger: vi.fn(),
     deleteTrigger: vi.fn(),
+    listAgents: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -38,10 +39,20 @@ const trigger = {
   createdAt: "2026-12-20T12:00:00Z",
 }
 
+const agents = [
+  { id: "claude", name: "Claude Code", prompt: "argument", enabled: true, default: true, custom: false },
+  { id: "opencode", name: "OpenCode", prompt: "option", enabled: true, default: false, custom: false },
+  { id: "mudo", name: "Mudo", prompt: "none", enabled: true, default: false, custom: true },
+  { id: "mudo-login", name: "Mudo: entrar", prompt: "none", enabled: true, default: false, custom: true, loginOf: "mudo" },
+  { id: "acme", name: "Acme", prompt: "none", base: "claude", enabled: true, default: false, custom: true },
+  { id: "fora", name: "Fora", prompt: "argument", enabled: false, default: false, custom: true },
+]
+
 beforeEach(() => {
   vi.clearAllMocks()
   api.listTriggers.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
+  api.listAgents.mockResolvedValue(agents)
   api.getGitLab.mockResolvedValue({ configured: true, baseUrl: "https://gitlab.com", username: "ana" })
   api.getGitHub.mockResolvedValue({ configured: false, baseUrl: "https://github.com", username: "" })
 })
@@ -71,9 +82,33 @@ it("cria o gatilho e mostra onde configurar o webhook", async () => {
     mention: "/agent",
     repoUrl: "https://gitlab.com/g/p",
     blueprint: "auto",
+    agent: "",
     permissionMode: "bypassPermissions",
     instructions: "",
   })
+})
+
+it("escolhe o agente que executa as tarefas", async () => {
+  api.createTrigger.mockResolvedValue({ ...trigger, agent: "opencode", secret: "s" })
+  const { user, form } = await openForm()
+  await user.type(form.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  expect(form.getByText("O do blueprint; sem ele, Claude Code.")).toBeInTheDocument()
+  await user.click(form.getByRole("combobox", { name: "Agente" }))
+  const options = (await screen.findAllByRole("option")).map((o) => o.textContent)
+  expect(options).toEqual(["O do ambiente", "Claude Code", "OpenCode", "Acme"])
+  await user.click(screen.getByRole("option", { name: "OpenCode" }))
+  expect(form.getByText(/Não retoma a conversa/)).toBeInTheDocument()
+  expect(form.queryByLabelText("Permissões do agente")).toBeNull()
+  await user.click(form.getByRole("button", { name: "Criar gatilho" }))
+  await waitFor(() => expect(api.createTrigger).toHaveBeenCalledWith(expect.objectContaining({ agent: "opencode" })))
+})
+
+it("mostra o agente de cada gatilho", async () => {
+  api.listTriggers.mockResolvedValue([trigger, { ...trigger, id: "trg-2", agent: "opencode" }, { ...trigger, id: "trg-3", agent: "sumiu" }])
+  renderWithQuery(<Triggers />)
+  expect(await screen.findAllByRole("button", { name: /^O do ambiente · Autônomo: trocar o agente/ })).toHaveLength(2)
+  expect(await screen.findAllByRole("button", { name: /^OpenCode: trocar o agente/ })).toHaveLength(2)
+  expect(screen.getAllByRole("button", { name: /^sumiu: trocar o agente/ })).toHaveLength(2)
 })
 
 it("avisa quando falta conectar a conta do repositório", async () => {

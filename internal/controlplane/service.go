@@ -362,7 +362,7 @@ const (
 
 // AgentSessionCommand monta o comando de uma sessão pedida pelo agente da
 // sandbox e devolve o dono dela, em nome de quem a ação é auditada.
-func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt string) (string, User, error) {
+func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, agent, prompt string) (string, User, error) {
 	sb, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
 		return "", User{}, err
@@ -379,7 +379,10 @@ func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, prompt str
 	if n := len(live.Sessions); n >= maxAgentSessions {
 		return "", User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, n)
 	}
-	cmd, err := s.AgentCommand(ctx, sb)
+	if err := s.checkSessionAgent(ctx, agent); err != nil {
+		return "", User{}, err
+	}
+	cmd, err := s.agentCommand(ctx, sb, agent)
 	if err == nil && prompt != "" {
 		cmd, err = s.AgentWithPrompt(ctx, cmd, prompt)
 	}

@@ -12,6 +12,7 @@ import { validateRepoUrl } from "@/lib/repo-url"
 import { DEFAULT_MENTION } from "../listen"
 import { ListenField } from "../listen-field"
 import { PERMISSION_MODES } from "../permission-modes"
+import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
 import { useScmAccounts } from "./use-scm-accounts"
 import { OptionSelect } from "@/components/option-select"
@@ -45,6 +46,8 @@ export function NewTriggerForm({
   const [label, setLabel] = useState("agent")
   const [mode, setMode] = useState("bypassPermissions")
   const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
+  const [agent, setAgent] = useState("")
+  const agents = useTaskAgents()
   const [users, setUsers] = useState("")
   const [instructions, setInstructions] = useState("")
   const [listen, setListen] = useState<TriggerListen>("task")
@@ -64,6 +67,7 @@ export function NewTriggerForm({
           : { label: label.trim(), allowedUsers: parseUsernames(users), listen, mention: mention.trim() }),
         repoUrl: repoUrl.trim(),
         blueprint,
+        agent,
         permissionMode: mode,
         instructions,
       }),
@@ -150,10 +154,13 @@ export function NewTriggerForm({
             />
             {bpDescription && <FieldDescription>{bpDescription}</FieldDescription>}
           </Field>
-          <Field className={tool ? undefined : "sm:col-span-2"}>
-            <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>
-            <OptionSelect id="trigger-mode" options={PERMISSION_MODES} value={mode} onChange={setMode} />
-          </Field>
+          <TaskAgentField id="trigger-agent" agents={agents} value={agent} onChange={setAgent} />
+          {usesPermissionMode(agent, agents) && (
+            <Field className={tool ? "sm:col-span-2" : undefined}>
+              <FieldLabel htmlFor="trigger-mode">Permissões do agente</FieldLabel>
+              <OptionSelect id="trigger-mode" options={PERMISSION_MODES} value={mode} onChange={setMode} />
+            </Field>
+          )}
           {!tool && (
             <ListenField
               id="trigger-listen"

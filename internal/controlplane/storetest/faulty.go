@@ -321,6 +321,10 @@ func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string)
 	return run(f, "SetTriggerUsers", func() error { return f.Store.SetTriggerUsers(ctx, id, users) })
 }
 
+func (f *Faulty) SetTriggerAgent(ctx context.Context, id, agent string) error {
+	return run(f, "SetTriggerAgent", func() error { return f.Store.SetTriggerAgent(ctx, id, agent) })
+}
+
 func (f *Faulty) SetTriggerListen(ctx context.Context, id, listen, mention string) error {
 	return run(f, "SetTriggerListen", func() error { return f.Store.SetTriggerListen(ctx, id, listen, mention) })
 }
