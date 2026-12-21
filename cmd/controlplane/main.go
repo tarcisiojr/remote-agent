@@ -343,5 +343,6 @@ func previewCheck(svc *cp.Service) preview.Check {
 func networkService(store cp.NetworkStore, svc *cp.Service, log *slog.Logger) *network.Service {
 	n := network.New(store, svc, log)
 	n.Agents = svc.AgentHosts
+	svc.UseEgressSync(n.WaitSync) // a instalação de um agente espera o proxy conhecer os destinos dela
 	return n
 }

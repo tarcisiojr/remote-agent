@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import type { Agent } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
 import { AgentsSection, settingsWith } from "./agents-section"
 
@@ -88,6 +89,16 @@ it("monta a configuração com uma mudança", () => {
   expect(settingsWith([{ ...claude, default: false }], {})).toEqual({ enabled: ["claude"], default: "claude" })
 })
 
+it("a entrada de login acompanha o agente e não aparece na lista", async () => {
+  const login = { ...acme, id: "acme-login", name: "Acme: entrar", loginOf: "acme", enabled: true }
+  const agents = [claude, { ...acme, enabled: true }, login]
+  expect(settingsWith(agents as Agent[], { disable: "claude" }).enabled).toEqual(["acme"])
+  api.listAgents.mockResolvedValue(agents)
+  renderWithQuery(<AgentsSection />)
+  await screen.findByText("Acme")
+  expect(screen.queryByText("Acme: entrar")).toBeNull()
+})
+
 it("homologa, desliga e troca o padrão", async () => {
   renderWithQuery(<AgentsSection />)
   const row = (name: string) => screen.getByText(name).closest("li")!
@@ -136,6 +147,14 @@ it("cadastra um launcher", async () => {
   await userEvent.type(screen.getByLabelText("Opção da mensagem"), "--msg")
   await userEvent.type(screen.getByLabelText("Destinos da internet"), "llm.acme.com{Enter}*.acme.com")
   await userEvent.type(screen.getByLabelText("Variáveis de que ele precisa"), "ACME_TOKEN")
+  await userEvent.type(screen.getByLabelText("Destinos só da instalação"), "downloads.acme.com")
+  await userEvent.type(screen.getByLabelText("Comando de login"), "outro login")
+  expect(screen.getByText("O login usa o mesmo executável do agente (acme).")).toBeTruthy()
+  expect(save.hasAttribute("disabled")).toBe(true)
+  await userEvent.clear(screen.getByLabelText("Comando de login"))
+  await userEvent.type(screen.getByLabelText("Comando de login"), "acme login --remote")
+  expect(screen.getByText(/"Acme Launcher: entrar"/)).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("Variável da pasta de estado"), "acme_home")
   await userEvent.click(save)
   await waitFor(() =>
     expect(api.createAgent).toHaveBeenCalledWith({
@@ -148,6 +167,9 @@ it("cadastra um launcher", async () => {
       hosts: ["llm.acme.com", "*.acme.com"],
       env: ["ACME_TOKEN"],
       install: "",
+      installHosts: ["downloads.acme.com"],
+      login: ["acme", "login", "--remote"],
+      stateEnv: "ACME_HOME",
     })
   )
   expect(toast.success).toHaveBeenCalledWith("Agente cadastrado", expect.anything())

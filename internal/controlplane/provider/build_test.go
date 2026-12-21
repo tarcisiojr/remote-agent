@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,7 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("disco che
 func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
 	fake := newFakeDocker()
 	status, output := http.StatusOK, `{"stream":"Step 1/1\n"}{"status":"Pulling"}{"aux":{}}`
-	var query map[string][]string
+	var query url.Values
 	var dockerfile string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/build" {
@@ -49,6 +50,9 @@ func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
 	if query["networkmode"][0] != "sbx" || query["t"][0] != "bp:1" || query["memory"][0] != "1048576" || args["https_proxy"] != req.Proxy {
 		t.Fatalf("opções: %v", query)
 	}
+	if _, set := query["nocache"]; set {
+		t.Fatalf("o build de blueprint aproveita o cache: %v", query)
+	}
 	check := fake.bodies["POST /containers/create"]
 	if check["Image"] != "bp:1" || check["HostConfig"].(map[string]any)["NetworkMode"] != "none" {
 		t.Fatalf("conferência: %v", check)
@@ -66,9 +70,9 @@ func TestConstroiAImagemNaRedeDasSandboxes(t *testing.T) {
 		t.Error("falha ao conferir")
 	}
 	fake.failPath = ""
-	req.Volume = true
-	if err := build(io.Discard); err != nil || !fake.has("POST /images/prune") {
-		t.Errorf("a imagem de um agente não roda para ser conferida, e a etapa intermediária sai: %v", err)
+	req.Volume, req.NoCache = true, true
+	if err := build(io.Discard); err != nil || !fake.has("POST /images/prune") || query.Get("nocache") != "1" {
+		t.Errorf("a imagem de um agente não roda para ser conferida, sai sem cache, e a etapa intermediária sai: %v %v", err, query)
 	}
 	fake.failPath = "POST /images/prune"
 	if err := build(io.Discard); err == nil {

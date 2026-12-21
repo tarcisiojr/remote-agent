@@ -87,10 +87,14 @@ func (s *Service) startInstall(a Agent) {
 	s.Go(agentBuildTimeout, func(ctx context.Context) {
 		tag := builder.ImageName(fmt.Sprintf("remote-agents/agent-%s:%s", a.ID, ids.Hex(4)))
 		var log logTail
+		s.awaitEgress(ctx, a.ID)
 		proxyHost, goProxy := s.cfg.ProxyAddresses()
 		err := builder.BuildImage(ctx, provider.BuildRequest{
 			Tag: tag, Dockerfile: agentDockerfile(s.cfg.SandboxImage, a), Network: s.cfg.Network,
 			Proxy: s.cfg.EgressProxy, NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: agentBuildMemoryMB, Volume: true,
+			// Sem cache: reinstalar baixa a versão nova, e um passo que falhou
+			// sem acusar erro (curl | sh) não fica guardado.
+			NoCache: true,
 		}, &log)
 		status := AgentReady
 		if err != nil {
@@ -103,6 +107,41 @@ func (s *Service) startInstall(a Agent) {
 		defer cancel()
 		s.finishInstall(done, builder, a.ID, tag, status, log.String())
 	})
+}
+
+// egressSyncLimit é quanto a instalação espera o proxy de saída: algumas
+// vezes o intervalo em que ele busca a allowlist.
+const egressSyncLimit = 45 * time.Second
+
+// UseEgressSync liga a espera pelo proxy de saída: wait volta quando ele já
+// aplicou a allowlist de agora. Sem ela, a instalação começa na hora.
+func (s *Service) UseEgressSync(wait func(ctx context.Context) error) { s.egressSync = wait }
+
+// awaitEgress espera o proxy de saída conhecer os destinos da instalação
+// (e os que o administrador acabou de liberar). Se ele não responder, a
+// instalação segue: o log dela mostra o destino recusado.
+func (s *Service) awaitEgress(ctx context.Context, agent string) {
+	if s.egressSync == nil || s.cfg.EgressProxy == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, egressSyncLimit)
+	defer cancel()
+	if err := s.egressSync(ctx); err != nil {
+		s.log.Warn("instalação sem confirmação do proxy de saída", "agente", agent, "erro", err)
+	}
+}
+
+// agentState são as variáveis que apontam, para cada agente homologado que
+// guarda estado, uma pasta no volume de login da pessoa: o login dele vale em
+// todas as sandboxes dela.
+func (s *Service) agentState(agents []Agent) map[string]string {
+	env := map[string]string{}
+	for _, a := range agents {
+		if a.Enabled && a.StateEnv != "" {
+			env[a.StateEnv] = s.cfg.LoginMount + "/" + a.ID
+		}
+	}
+	return env
 }
 
 // finishInstall grava o resultado e apaga a imagem que deixou de valer. Se o
@@ -148,18 +187,14 @@ func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuil
 
 // agentImages são as instalações que uma sandbox nova monta: a de cada
 // agente homologado que tem uma pronta.
-func (s *Service) agentImages(ctx context.Context) ([]provider.AgentImage, error) {
-	agents, err := s.Agents(ctx)
-	if err != nil {
-		return nil, err
-	}
+func agentImages(agents []Agent) []provider.AgentImage {
 	var images []provider.AgentImage
 	for _, a := range agents {
 		if a.Enabled && a.Image != "" {
 			images = append(images, provider.AgentImage{ID: a.ID, Image: a.Image})
 		}
 	}
-	return images, nil
+	return images
 }
 
 // logTail guarda o fim da saída do build, sem cores nem caracteres de controle.

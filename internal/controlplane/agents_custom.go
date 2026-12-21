@@ -45,6 +45,9 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 	if slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID != a.ID && c.Command == a.Command }) {
 		return Agent{}, fmt.Errorf("%w: outro agente já usa o comando %s", ErrInvalidInput, a.Command)
 	}
+	if len(a.Login) > 0 && slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID == a.ID+loginSuffix && c.LoginOf != a.ID }) {
+		return Agent{}, fmt.Errorf("%w: o login deste agente usaria o identificador %s, que já é de outro", ErrConflict, a.ID+loginSuffix)
+	}
 	prev := catalogAgent(catalog, a.ID)
 	install, err := s.planInstall(prev, &a)
 	if err != nil {
@@ -80,7 +83,7 @@ func checkAgentSlot(catalog []Agent, id string, create bool) error {
 		return fmt.Errorf("%w: o identificador usa letras minúsculas, números e hífens (2 a 31)", ErrInvalidInput)
 	case create && i >= 0:
 		return fmt.Errorf("%w: já existe um agente %q", ErrConflict, id)
-	case !create && i < 0:
+	case !create && (i < 0 || catalog[i].LoginOf != ""): // a entrada de login muda com o agente dela
 		return ErrNotFound
 	case !create && !catalog[i].Custom:
 		return fmt.Errorf("%w: os agentes que vêm com a plataforma não mudam", ErrForbidden)
@@ -114,11 +117,40 @@ func cleanAgent(a Agent) (Agent, error) {
 	if a.Env == nil {
 		a.Env = []string{} // a interface lê uma lista, nunca null
 	}
+	if a.InstallHosts, err = cleanAgentHosts(a.InstallHosts); err != nil {
+		return a, err
+	}
+	if err := checkAgentLogin(&a); err != nil {
+		return a, err
+	}
+	if a.StateEnv != "" && !ValidEnvName(a.StateEnv) {
+		return a, fmt.Errorf("%w: variável de estado %q inválida (use MAIÚSCULAS, números e _; as da plataforma são reservadas)", ErrInvalidInput, a.StateEnv)
+	}
 	a.Install = strings.TrimSpace(a.Install)
 	if utf8.RuneCountInString(a.Install) > maxAgentInstall {
 		return a, fmt.Errorf("%w: a instalação passa de %d caracteres", ErrInvalidInput, maxAgentInstall)
 	}
 	return a, checkInstall(a.Install)
+}
+
+// checkAgentLogin confere o comando de login: o mesmo executável do agente,
+// com outras opções. A entrada de login é derivada, nunca informada.
+func checkAgentLogin(a *Agent) error {
+	a.LoginOf = ""
+	if len(a.Login) == 0 {
+		a.Login = nil
+		return nil
+	}
+	if err := checkAgentArgs(a.Login); err != nil {
+		return err
+	}
+	if a.Login[0] != a.Args[0] {
+		return fmt.Errorf("%w: o login usa o mesmo executável do agente (%s)", ErrInvalidInput, a.Args[0])
+	}
+	if commandLine(a.Login) == a.Command {
+		return fmt.Errorf("%w: o comando de login precisa ser diferente do comando do agente", ErrInvalidInput)
+	}
+	return nil
 }
 
 // checkAgentArgs exige um executável pelo nome (sem caminho, que viria da

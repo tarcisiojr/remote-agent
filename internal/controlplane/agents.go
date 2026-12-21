@@ -48,6 +48,19 @@ type Agent struct {
 	// Env são as variáveis de que ele precisa (chaves de API), que cada
 	// pessoa salva em Variáveis.
 	Env []string `json:"env"`
+	// InstallHosts são os destinos de que só a instalação precisa (de onde o
+	// executável é baixado): entram na allowlist só enquanto ela roda.
+	InstallHosts []string `json:"installHosts,omitempty"`
+	// Login são o executável e as opções do comando que autentica a pessoa no
+	// agente; vazio, ele não tem login próprio. Aparece na Nova sessão como um
+	// agente à parte ("<nome>: entrar"), homologado junto com este.
+	Login []string `json:"login,omitempty"`
+	// StateEnv é a variável que diz ao agente onde guardar o estado dele (o
+	// login, por exemplo). A plataforma a aponta para uma pasta no volume de
+	// login da pessoa, que vale em todas as sandboxes dela.
+	StateEnv string `json:"stateEnv,omitempty"`
+	// LoginOf, na entrada de login, é o agente a que ela pertence.
+	LoginOf string `json:"loginOf,omitempty"`
 	// Install são os passos de instalação, no formato do Dockerfile. Viram uma
 	// imagem própria, montada só para leitura em cada sandbox nova.
 	Install string `json:"install,omitempty"`
@@ -145,7 +158,8 @@ func (a AgentSettings) check(catalog []Agent) error {
 	}
 	for i, id := range a.Enabled {
 		agent := catalogAgent(catalog, id)
-		if agent.ID == "" {
+		// A entrada de login não se homologa sozinha: acompanha o agente dela.
+		if agent.ID == "" || agent.LoginOf != "" {
 			return fmt.Errorf("%w: a plataforma não conhece o agente %q", ErrInvalidInput, id)
 		}
 		if agent.Install != "" && agent.Image == "" {
@@ -182,7 +196,8 @@ func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 		return nil, err
 	}
 	for i := range agents {
-		agents[i].Enabled = slices.Contains(settings.Enabled, agents[i].ID)
+		// A entrada de login acompanha a homologação do agente dela.
+		agents[i].Enabled = slices.Contains(settings.Enabled, cmp.Or(agents[i].LoginOf, agents[i].ID))
 		agents[i].Default = agents[i].ID == settings.Default
 	}
 	return agents, nil
@@ -195,7 +210,28 @@ func (s *Service) agentCatalog(ctx context.Context) ([]Agent, error) {
 		return nil, err
 	}
 	slices.SortFunc(custom, func(a, b Agent) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	return append(slices.Clone(builtinAgents), custom...), nil
+	catalog := slices.Clone(builtinAgents)
+	for _, a := range custom {
+		catalog = append(catalog, a)
+		if len(a.Login) > 0 {
+			catalog = append(catalog, loginAgent(a))
+		}
+	}
+	return catalog, nil
+}
+
+// loginSuffix forma o id da entrada de login de um agente.
+const loginSuffix = "-login"
+
+// loginAgent é a entrada com que a pessoa se autentica num agente que tem
+// login próprio. Toda sessão é um agente, nunca um shell: sem esta entrada não
+// haveria onde rodar o comando de login. Não recebe mensagem ao abrir.
+func loginAgent(a Agent) Agent {
+	return Agent{
+		ID: a.ID + loginSuffix, Name: a.Name + ": entrar", Args: a.Login, Command: commandLine(a.Login),
+		Prompt: PromptNone, Hosts: []string{}, Env: []string{}, Custom: true, LoginOf: a.ID,
+		UpdatedBy: a.UpdatedBy, UpdatedAt: a.UpdatedAt,
+	}
 }
 
 // SetAgents muda os agentes homologados; nil volta aos da instalação.
@@ -221,7 +257,8 @@ func (s *Service) SetAgents(ctx context.Context, user User, a *AgentSettings) er
 	return nil
 }
 
-// AgentHosts são os destinos de que os agentes homologados precisam.
+// AgentHosts são os destinos de que os agentes homologados precisam, mais os
+// de instalação dos agentes que estão sendo instalados agora.
 func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
 	agents, err := s.Agents(ctx)
 	if err != nil {
@@ -231,6 +268,9 @@ func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
 	for _, a := range agents {
 		if a.Enabled {
 			hosts = append(hosts, a.Hosts...)
+		}
+		if a.Build == AgentBuilding {
+			hosts = append(hosts, a.InstallHosts...)
 		}
 	}
 	return hosts, nil
@@ -254,7 +294,7 @@ func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent s
 	}
 	agent = cmp.Or(agent, settings.Default)
 	i := slices.IndexFunc(catalog, func(a Agent) bool { return a.ID == agent })
-	if i < 0 || !slices.Contains(settings.Enabled, agent) {
+	if i < 0 || !slices.Contains(settings.Enabled, cmp.Or(catalog[i].LoginOf, agent)) {
 		return "", fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, agent)
 	}
 	if hasBlueprintAgent && fromBlueprint.ID == agent {

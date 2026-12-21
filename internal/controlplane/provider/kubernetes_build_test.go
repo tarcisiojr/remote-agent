@@ -79,11 +79,17 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 	if env["CHECK"] == "" {
 		t.Fatal("a imagem de blueprint é conferida")
 	}
+	if env["NO_CACHE"] != "" {
+		t.Fatalf("o build de blueprint aproveita o cache: %q", env["NO_CACHE"])
+	}
 	agent := buildReq
-	agent.Volume = true
+	agent.Volume, agent.NoCache = true, true
 	builder := buildPodFor(t, k, agent)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	if strings.Contains(dockerdEnv(builder), "CHECK=test") || !strings.Contains(dockerdEnv(builder), "CHECK= ") {
 		t.Fatalf("a imagem de um agente não roda para ser conferida: %v", builder["env"])
+	}
+	if !strings.Contains(dockerdEnv(builder), "NO_CACHE=--no-cache") || !strings.Contains(buildScript, "$ADD_HOSTS $NO_CACHE") {
+		t.Fatalf("a instalação de um agente roda sem cache: %v", builder["env"])
 	}
 }
 

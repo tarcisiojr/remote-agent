@@ -65,7 +65,8 @@ export function settingsWith(
   change: { enable?: string; disable?: string; default?: string }
 ): AgentSettings {
   const enabled = agents
-    .filter((a) => (a.enabled || a.id === change.enable) && a.id !== change.disable)
+    // A entrada de login acompanha o agente dela: não entra na lista salva.
+    .filter((a) => !a.loginOf && (a.enabled || a.id === change.enable) && a.id !== change.disable)
     .map((a) => a.id)
   const current = agents.find((a) => a.default)?.id ?? enabled[0]
   return { enabled, default: change.default ?? current }
@@ -98,17 +99,19 @@ function AgentList({ agents, onEdit }: { agents: Agent[]; onEdit: (id: string) =
   })
   return (
     <ul className="flex flex-col divide-y divide-border border-y border-border">
-      {agents.map((agent) => (
-        <AgentRow
-          key={agent.id}
-          agent={agent}
-          pending={save.isPending || remove.isPending}
-          onEdit={() => onEdit(agent.id)}
-          onDelete={() => remove.mutate(agent.id)}
-          onToggle={(on) => save.mutate(settingsWith(agents, on ? { enable: agent.id } : { disable: agent.id }))}
-          onDefault={() => save.mutate(settingsWith(agents, { default: agent.id }))}
-        />
-      ))}
+      {agents
+        .filter((agent) => !agent.loginOf)
+        .map((agent) => (
+          <AgentRow
+            key={agent.id}
+            agent={agent}
+            pending={save.isPending || remove.isPending}
+            onEdit={() => onEdit(agent.id)}
+            onDelete={() => remove.mutate(agent.id)}
+            onToggle={(on) => save.mutate(settingsWith(agents, on ? { enable: agent.id } : { disable: agent.id }))}
+            onDefault={() => save.mutate(settingsWith(agents, { default: agent.id }))}
+          />
+        ))}
     </ul>
   )
 }
