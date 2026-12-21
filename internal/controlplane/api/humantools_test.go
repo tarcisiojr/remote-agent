@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,6 +14,15 @@ func TestAgenteContaOAndamentoEPergunta(t *testing.T) {
 	tools := connectTools(t, h.ts.URL, sb.ID)
 	if !strings.Contains(tools.InitializeResult().Instructions, "ask_human") {
 		t.Fatal("o agente precisa saber quando perguntar")
+	}
+	list, err := tools.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "list_preview_urls" || tool.Name == "get_ticket" {
+			t.Errorf("%s não existe sem preview nem issue", tool.Name)
+		}
 	}
 
 	if out, failed := callTool(t, tools, "report_progress", map[string]any{"text": " Testes\n  passando "}); failed {

@@ -152,7 +152,7 @@ flowchart LR
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |
 | `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab | ✅ |
 | `get_ticket` | Lê a issue que abriu a sandbox como está agora: texto, estado, labels e os 20 comentários mais recentes. Cada texto diz se o autor pode dar instruções ao agente (o dono do gatilho ou quem ele liberou); o resto é informação de terceiros | ✅ |
-| `list_preview_urls` | Informa as URLs de preview disponíveis | Planejada |
+| `list_preview_urls` | Lista os endereços fixos das portas abertas na sandbox, para o agente dizer à pessoa onde ver a aplicação. Só existe com o preview configurado; só o dono abre os endereços (ADR 0010) | ✅ |
 
 ### Memória dos agentes
 

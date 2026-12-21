@@ -153,9 +153,10 @@ func run(log *slog.Logger) error {
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
 		Preview: preview.New(preview.Config{
-			Domain: os.Getenv("CP_PREVIEW_DOMAIN"),
-			Secure: os.Getenv("CP_SECURE_COOKIES") == "true",
-			Key:    cfg.AgentKey,
+			Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
+			Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
+			Key:      cfg.AgentKey,
+			Platform: publicURL,
 		}, relay, previewCheck(svc)),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},

@@ -303,3 +303,48 @@ func TestWebSocketPassaPeloPreview(t *testing.T) {
 		t.Fatalf("%s %v", data, err)
 	}
 }
+
+func TestSemCookieAPaginaVaiAPlataforma(t *testing.T) {
+	h := newHarness(t, http.NotFoundHandler())
+	if url, err := h.p.URL("sbx-a", 5173); err != nil || url != "http://sbx-a-5173.preview.localhost:8090/" {
+		t.Fatalf("endereço fixo: %s %v", url, err)
+	}
+	if _, err := h.p.URL("sbx-a", 0); err == nil {
+		t.Fatal("porta inválida")
+	}
+	if _, err := New(Config{}, nil, nil).URL("sbx-a", 80); !errors.Is(err, ErrDisabled) {
+		t.Fatal("desligado")
+	}
+
+	send := func(p *Proxy, method string, header map[string]string) *http.Response {
+		r := httptest.NewRequest(method, "http://sbx-a-5173.preview.localhost:8090/app", nil)
+		for k, v := range header {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		return w.Result()
+	}
+	withPlatform := New(Config{Domain: "preview.localhost:8090", Key: []byte("k"), Platform: "https://agents.empresa/"}, nil, nil)
+	for name, c := range map[string]struct {
+		p      *Proxy
+		method string
+		header map[string]string
+		status int
+	}{
+		"página":           {withPlatform, http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"}, http.StatusSeeOther},
+		"navegador antigo": {withPlatform, http.MethodGet, map[string]string{"Accept": "text/html,*/*"}, http.StatusSeeOther},
+		"fetch da página":  {withPlatform, http.MethodGet, map[string]string{"Sec-Fetch-Mode": "cors", "Accept": "text/html"}, http.StatusUnauthorized},
+		"formulário":       {withPlatform, http.MethodPost, map[string]string{"Sec-Fetch-Mode": "navigate"}, http.StatusUnauthorized},
+		"imagem":           {withPlatform, http.MethodGet, map[string]string{"Accept": "image/png"}, http.StatusUnauthorized},
+		"sem plataforma":   {h.p, http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"}, http.StatusUnauthorized},
+	} {
+		if resp := send(c.p, c.method, c.header); resp.StatusCode != c.status {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+	resp := send(withPlatform, http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"})
+	if got := resp.Header.Get("Location"); got != "https://agents.empresa/api/v1/sandboxes/sbx-a/previews/5173" {
+		t.Fatalf("destino: %s", got)
+	}
+}

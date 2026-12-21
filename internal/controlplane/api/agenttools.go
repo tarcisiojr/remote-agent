@@ -300,6 +300,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID string) *mcp.Server 
 	}
 	s.addTitleTool(srv, sandboxID)
 	s.addHumanTools(srv, sandboxID)
+	s.addPreviewTool(srv, sandboxID)
 	s.addLinkTool(srv, sandboxID)
 	s.addMergeRequestTool(srv, sandboxID)
 	if s.automation != nil {

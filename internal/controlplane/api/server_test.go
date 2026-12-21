@@ -102,9 +102,15 @@ func newHarness(t *testing.T) harness {
 
 func newHarnessWith(t *testing.T, cfg Config) harness {
 	t.Helper()
+	return newHarnessLive(t, cfg, nil)
+}
+
+// newHarnessLive monta o harness com uma fonte das sandboxes ligadas no Relay.
+func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
-	services := testServices(cp.Config{AgentKey: testKey}, store, nil, nil)
+	services := testServices(cp.Config{AgentKey: testKey}, store, live, nil)
 	svc := services.Sandboxes
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")

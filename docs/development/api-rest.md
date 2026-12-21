@@ -172,6 +172,7 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010) |
+| `GET /sandboxes/{id}/previews/{port}` | Entrada do endereço fixo de uma porta: o preview manda para cá quem chega sem o cookie dele. Confere a sessão e o dono e redireciona ao link de um minuto; sem sessão, vai para a tela de entrada. Responde páginas, porque é o navegador que abre |
 | `GET /blueprints` | Lista |
 | `GET /blueprints/{id}` | Detalhe, com versões |
 | `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |

@@ -203,7 +203,7 @@ Antes de começar, avalie se isso basta para o trabalho (subir uma stack com Doc
 const PreviewContext = `## Preview das portas
 
 A pessoa abre no navegador, pela plataforma, as portas que você sobe nesta sandbox (cada porta ganha um endereço próprio). Ao subir uma aplicação para ela ver:
-- avise a porta da interface;
+- passe a ela o endereço da interface, que list_preview_urls informa (só ela abre);
 - a aplicação recebe "Host: localhost:<porta>", como no notebook;
 - uma chamada do navegador para outra porta por endereço absoluto (ex.: http://localhost:8090/api) não funciona no preview: use caminhos relativos e o proxy do servidor de desenvolvimento (ex.: server.proxy do Vite).`
 

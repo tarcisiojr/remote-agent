@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net"
 	"net/http"
@@ -31,7 +32,7 @@ type dest struct {
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sandboxID, port, ok := p.target(r.Host)
 	if !ok {
-		page(w, http.StatusNotFound, "Endereço de preview inválido.")
+		Page(w, http.StatusNotFound, "Endereço de preview inválido.")
 		return
 	}
 	if r.URL.Path == LoginPath {
@@ -39,23 +40,39 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, ok := p.cookieUser(r, sandboxID, port)
+	if !ok && p.navigation(r) {
+		http.Redirect(w, r, strings.TrimRight(p.cfg.Platform, "/")+fmt.Sprintf(OpenPath, sandboxID, port), http.StatusSeeOther)
+		return
+	}
 	if !ok {
-		page(w, http.StatusUnauthorized, "Abra este endereço pela plataforma, no botão da porta na sandbox.")
+		Page(w, http.StatusUnauthorized, "Abra este endereço pela plataforma, no botão da porta na sandbox.")
 		return
 	}
 	if err := p.allowed(r.Context(), user, sandboxID); err != nil {
-		page(w, http.StatusForbidden, "A sandbox não está ligada ou não é sua.")
+		Page(w, http.StatusForbidden, "A sandbox não está ligada ou não é sua.")
 		return
 	}
 	ctx := context.WithValue(r.Context(), targetKey{}, dest{sandboxID, port})
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
+// navigation diz se o pedido é a abertura de uma página, que pode ir à
+// plataforma buscar o acesso; os demais (fetch, imagens) só recebem a recusa.
+func (p *Proxy) navigation(r *http.Request) bool {
+	if p.cfg.Platform == "" || r.Method != http.MethodGet {
+		return false
+	}
+	if mode := r.Header.Get("Sec-Fetch-Mode"); mode != "" {
+		return mode == "navigate"
+	}
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
 // login troca o token do link pelo cookie deste endereço e segue para a página.
 func (p *Proxy) login(w http.ResponseWriter, r *http.Request, sandboxID string, port int) {
 	t, ok := p.open(r.URL.Query().Get("t"), kindLink, sandboxID, port)
 	if !ok {
-		page(w, http.StatusUnauthorized, "O link do preview expirou. Abra de novo pela plataforma.")
+		Page(w, http.StatusUnauthorized, "O link do preview expirou. Abra de novo pela plataforma.")
 		return
 	}
 	t.Kind, t.Expires = kindCookie, p.now().Add(cookieTTL).Unix()
@@ -104,7 +121,7 @@ func (p *Proxy) reverseProxy() http.Handler {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			page(w, http.StatusBadGateway, "Nada respondeu nesta porta da sandbox. Confira se a aplicação está rodando.")
+			Page(w, http.StatusBadGateway, "Nada respondeu nesta porta da sandbox. Confira se a aplicação está rodando.")
 		},
 	}
 }
@@ -158,8 +175,8 @@ func (p *Proxy) rewriteLocation(resp *http.Response) {
 	}
 }
 
-// page responde uma página curta, sem nada da aplicação.
-func page(w http.ResponseWriter, status int, message string) {
+// Page responde uma página curta, sem nada da aplicação.
+func Page(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")

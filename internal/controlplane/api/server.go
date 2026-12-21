@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/sandboxes/{id}/blueprints", s.User(s.handleSaveBlueprint))
 	mux.Handle("POST /api/v1/sandboxes/{id}/merge-requests", s.User(s.handleOpenMergeRequest))
 	mux.Handle("POST /api/v1/sandboxes/{id}/previews", s.User(s.handlePreview))
+	mux.HandleFunc("GET /api/v1/sandboxes/{id}/previews/{port}", s.handleOpenPreview)
 	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
 	mux.Handle("GET /api/v1/blueprints/{id}", s.User(s.handleBlueprintDetail))
 	mux.Handle("PUT /api/v1/blueprints/{id}", s.User(s.handleUpdateBlueprint))
@@ -178,13 +179,12 @@ func UserFrom(r *http.Request) cp.User {
 // User exige sessão válida e, em métodos que alteram estado, o cabeçalho anti-CSRF.
 func (s *Server) User(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
-		if err != nil {
+		if _, err := r.Cookie(sessionCookie); err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
 		}
-		user, err := s.sessions.User(r.Context(), c.Value)
-		if err != nil {
+		user, ok := s.sessionUser(r)
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sessão expirada; faça login de novo")
 			return
 		}
@@ -198,6 +198,16 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
 	})
+}
+
+// sessionUser devolve a pessoa da sessão do pedido, se houver uma válida.
+func (s *Server) sessionUser(r *http.Request) (cp.User, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return cp.User{}, false
+	}
+	user, err := s.sessions.User(r.Context(), c.Value)
+	return user, err == nil
 }
 
 func safeMethod(m string) bool { return m == http.MethodGet || m == http.MethodHead }

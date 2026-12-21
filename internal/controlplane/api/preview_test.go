@@ -82,3 +82,78 @@ func TestPreviewDesligado(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+// openPorts diz ao serviço que a sandbox está ligada com estas portas.
+type openPorts struct {
+	id    *string
+	ports []int
+}
+
+func (o openPorts) List(context.Context) ([]cp.LiveSandbox, error) {
+	return []cp.LiveSandbox{{ID: *o.id, Ports: o.ports}}, nil
+}
+
+// noRedirect devolve o redirecionamento em vez de segui-lo.
+func noRedirect(c *http.Client) *http.Client {
+	out := *c
+	out.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &out
+}
+
+func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
+	var id string
+	proxy := preview.New(preview.Config{Domain: "preview.localhost", Key: testKey, Platform: "http://plataforma"}, noPorts{},
+		func(context.Context, string, string) error { return nil })
+	h := newHarnessLive(t, Config{PublicURL: "/entrar", Preview: proxy}, openPorts{&id, []int{5173, 70000}})
+	anaC := h.login(t, ana)
+	sb := newSandbox(t, h, anaC)
+	id = sb.ID
+
+	tools := connectTools(t, h.ts.URL, sb.ID)
+	out, failed := callTool(t, tools, "list_preview_urls", map[string]any{})
+	if failed || !strings.Contains(out, "http://"+sb.ID+"-5173.preview.localhost/") || strings.Contains(out, "70000") {
+		t.Fatalf("endereços: %s", out)
+	}
+
+	open := func(c *http.Client, path string) *http.Response {
+		t.Helper()
+		resp, err := noRedirect(c).Get(h.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	path := "/api/v1/sandboxes/" + sb.ID + "/previews/"
+	if resp := open(anaC, path+"5173"); resp.StatusCode != http.StatusSeeOther ||
+		!strings.HasPrefix(resp.Header.Get("Location"), "http://"+sb.ID+"-5173.preview.localhost"+preview.LoginPath) {
+		t.Fatalf("dono: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp := open(http.DefaultClient, path+"5173"); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/entrar" {
+		t.Fatalf("sem login: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for name, c := range map[string]struct {
+		client *http.Client
+		path   string
+		status int
+	}{
+		"outra pessoa":   {h.login(t, bia), path + "5173", http.StatusNotFound},
+		"administrador":  {h.login(t, ops), path + "5173", http.StatusForbidden},
+		"porta torta":    {anaC, path + "x", http.StatusNotFound},
+		"porta inválida": {anaC, path + "0", http.StatusNotFound},
+	} {
+		if resp := open(c.client, c.path); resp.StatusCode != c.status {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+	if _, err := h.svc.Suspend(context.Background(), cp.User{ID: sb.OwnerID}, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.Wait()
+	if resp := open(anaC, path+"5173"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("sandbox desligada: %d", resp.StatusCode)
+	}
+	if out, failed := callTool(t, tools, "list_preview_urls", map[string]any{}); !failed || !strings.Contains(out, "não está rodando") {
+		t.Fatalf("desligada: %s", out)
+	}
+}

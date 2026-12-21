@@ -56,7 +56,15 @@ type Config struct {
 	Secure bool
 	// Key assina os tokens e os cookies.
 	Key []byte
+	// Platform é o endereço público da plataforma. Com ele, quem abre o
+	// endereço fixo de uma porta sem o cookie passa pela plataforma, que confere
+	// quem é e devolve o link. Vazio, só o link da interface abre.
+	Platform string
 }
+
+// OpenPath é a rota da plataforma que confere quem abre uma porta e redireciona
+// ao link, com %s a sandbox e %d a porta.
+const OpenPath = "/api/v1/sandboxes/%s/previews/%d"
 
 // Proxy atende os endereços de preview.
 type Proxy struct {
@@ -96,6 +104,18 @@ func (p *Proxy) Link(userID, sandboxID string, port int) (string, error) {
 	}
 	t := ticket{Kind: kindLink, User: userID, Sandbox: sandboxID, Port: port, Expires: p.now().Add(linkTTL).Unix()}
 	return p.origin(sandboxID, port) + LoginPath + "?t=" + p.sign(t), nil
+}
+
+// URL devolve o endereço fixo da porta, para mostrar ou guardar. Sem o cookie,
+// ele passa pela plataforma, que só deixa entrar o dono.
+func (p *Proxy) URL(sandboxID string, port int) (string, error) {
+	if !p.Enabled() {
+		return "", ErrDisabled
+	}
+	if !protocol.ValidID(sandboxID) || !protocol.ValidPort(port) {
+		return "", fmt.Errorf("sandbox ou porta inválida")
+	}
+	return p.origin(sandboxID, port) + "/", nil
 }
 
 func (p *Proxy) origin(sandboxID string, port int) string {
