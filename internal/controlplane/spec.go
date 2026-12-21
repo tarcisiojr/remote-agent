@@ -194,8 +194,9 @@ func ResourcesContext(bp Blueprint) string {
 	return fmt.Sprintf(`## Recursos desta sandbox
 
 Blueprint %s: %s de memória, %d processadores%s, %s.
+O workspace (%s) fica num volume próprio: veja o espaço livre com `+"`df -h %s`"+`. O `+"`df /`"+` mostra o disco da máquina, não o seu.
 Antes de começar, avalie se isso basta para o trabalho (subir uma stack com Docker, compilar algo grande, rodar muitos testes). Se não bastar, não insista: chame list_blueprints, escolha um com os recursos necessários e chame move_to_blueprint. A plataforma leva o workspace e esta conversa para a sandbox nova, e você continua de onde parou.`,
-		bp.Name, formatMemory(r.MemoryMB), r.CPUs, disk, docker)
+		bp.Name, formatMemory(r.MemoryMB), r.CPUs, disk, docker, DefaultWorkspaceMount, DefaultWorkspaceMount)
 }
 
 func formatMemory(mb int) string {

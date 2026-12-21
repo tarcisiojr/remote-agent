@@ -134,7 +134,7 @@ func TestRecursosDoBlueprint(t *testing.T) {
 		t.Fatal("disco só conta quando os dois são conhecidos")
 	}
 	text := cp.ResourcesContext(cp.Blueprint{Name: "Grande", MemoryMB: 1536, DiskGB: 30, Docker: true})
-	for _, want := range []string{"Blueprint Grande: 1.5 GB de memória", "30 GB de disco", "com Docker", "move_to_blueprint"} {
+	for _, want := range []string{"Blueprint Grande: 1.5 GB de memória", "30 GB de disco", "com Docker", "move_to_blueprint", "df -h /home/dev/workspace"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("contexto sem %q: %s", want, text)
 		}
