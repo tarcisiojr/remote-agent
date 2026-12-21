@@ -24,5 +24,6 @@ it("só abre endereços http(s)", () => {
 it("conta a atividade; ações novas usam o texto da auditoria", () => {
   expect(activityLabel("git.push")).toBe("Código enviado ao repositório")
   expect(activityLabel("blueprint.reject")).toBe("recusou a proposta de blueprint de")
+  expect(activityLabel("agent.ask")).toBe("Pergunta do agente")
   expect(activityLabel("nova.acao")).toBe("nova.acao")
 })

@@ -68,7 +68,7 @@ func (p PlatformTools) Install() (string, error) {
 			return "", err
 		}
 	}
-	data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{"remote-agents": map[string]any{
+	data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{platformServer: map[string]any{
 		"type":    "http",
 		"url":     u.JoinPath(protocol.AgentMCPPath).String(),
 		"headers": map[string]string{"Authorization": "Bearer ${AGENTD_TOKEN}"},

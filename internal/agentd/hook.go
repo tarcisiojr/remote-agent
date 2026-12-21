@@ -13,6 +13,13 @@ import (
 	"remote-agents/internal/protocol"
 )
 
+// platformServer é o nome do MCP da plataforma no Claude Code, que chama as
+// ferramentas dele de mcp__<servidor>__<ferramenta>.
+const platformServer = "remote-agents"
+
+// askTool é a ferramenta com que o agente pede uma decisão à pessoa.
+const askTool = "mcp__" + platformServer + "__ask_human"
+
 // notice é um motivo para a pessoa olhar a sessão.
 type notice struct {
 	Kind string    `json:"kind"`
@@ -29,6 +36,9 @@ type hookState struct {
 	Pending map[string]notice `json:"pending,omitempty"`
 	// Finished é como o último turno terminou.
 	Finished *notice `json:"finished,omitempty"`
+	// Asked é a pergunta feita com ask_human neste turno: quando ele termina, a
+	// sessão espera a resposta, em vez de só ter terminado.
+	Asked *notice `json:"asked,omitempty"`
 }
 
 // hookInput são os campos usados dos eventos do Claude Code.
@@ -48,6 +58,7 @@ type hookInput struct {
 		Questions []struct {
 			Question string `json:"question"`
 		} `json:"questions"`
+		Question string `json:"question"` // de ask_human
 	} `json:"tool_input"`
 }
 
@@ -94,7 +105,7 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 			*s = hookState{Conversation: in.Conversation}
 		}
 	case "UserPromptSubmit", "Interrupt":
-		s.Pending, s.Finished = nil, nil
+		s.Pending, s.Finished, s.Asked = nil, nil, nil
 	case "PreToolUse", "PermissionRequest":
 		s.Pending[in.Agent] = in.waiting(now)
 	case "Elicitation":
@@ -102,6 +113,9 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 	case "ElicitationResult", "PostToolBatch":
 		delete(s.Pending, in.Agent)
 	case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
+		if in.Event == "PostToolUse" && in.Tool == askTool && in.ToolInput.Question != "" {
+			s.Asked = &notice{Kind: protocol.AlertQuestion, Text: firstLine(in.ToolInput.Question), At: now}
+		}
 		// Outra ferramenta do mesmo lote pode terminar antes da que espera.
 		w, done := s.Pending[in.Agent], in.waiting(now)
 		if w.Tool == done.Tool && (w.Kind != protocol.AlertApproval || w.Text == done.Text) {
@@ -111,9 +125,12 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 		if in.Agent != "" {
 			return
 		}
-		s.Pending, s.Finished = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}
+		asked := s.Asked
+		s.Pending, s.Finished, s.Asked = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}, nil
 		if in.Event == "StopFailure" {
 			s.Finished.Kind, s.Finished.Text = protocol.AlertError, in.Error
+		} else if asked != nil {
+			s.Finished = &notice{Kind: asked.Kind, Text: asked.Text, At: now}
 		} else if len(in.BackgroundJob) > 0 {
 			s.Finished = nil // o agente volta sozinho quando o trabalho terminar
 		}

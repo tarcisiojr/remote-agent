@@ -144,8 +144,8 @@ flowchart LR
 | `propose_blueprint_change` | Propõe mudança nesses arquivos; uma pessoa aprova | ✅ |
 | `open_session` | Abre outra sessão do agente na mesma sandbox (até 10), com registro na auditoria | ✅ |
 | `list_memory`, `read_memory`, `save_memory` | Memória dos agentes (abaixo); só aparecem se a pessoa a ligou | ✅ |
-| `report_progress` | Atualiza o status da tarefa na UI | Planejada |
-| `ask_human` | Pede uma decisão ao dev, que recebe notificação | Planejada |
+| `report_progress` | Registra o andamento (plano pronto, testes passando) na atividade da sandbox, que a pessoa acompanha sem abrir o terminal | ✅ |
+| `ask_human` | Pede uma decisão à pessoa e termina a vez do agente: a sessão fica com o alerta de pergunta, com o texto, e a pergunta também vai para a issue de origem, se houver. A resposta chega como a próxima mensagem (pelo terminal ou por comentário na issue) | ✅ |
 | `request_secret` | Pede acesso a um secret; exige aprovação e é auditado | Planejada |
 | `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |

@@ -60,6 +60,9 @@ const ACTIVITY: Record<string, string> = {
   "schedule.update": "Agendamento alterado",
   "schedule.run": "Execução iniciada",
   "blueprint.propose": "Agente propôs um blueprint",
+  "sandbox.preview": "Porta aberta no navegador",
+  "agent.progress": "Andamento",
+  "agent.ask": "Pergunta do agente",
 }
 
 /** Um registro da auditoria, contado do ponto de vista da sessão. */

@@ -42,6 +42,7 @@ func TestOQueASessaoEsperaDaPessoa(t *testing.T) {
 	ask := `PreToolUse {"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Qual banco?"}]}}`
 	bash := `{"tool_name":"Bash","tool_input":{"command":"rm x"}}`
 	sub := `{"agent_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}`
+	askHuman := `{"tool_name":"mcp__remote-agents__ask_human","tool_input":{"question":"Qual banco?\nDetalhes"}}`
 	for name, c := range map[string]struct {
 		events []string
 		want   string
@@ -68,6 +69,11 @@ func TestOQueASessaoEsperaDaPessoa(t *testing.T) {
 		"interrompido":           {[]string{ask, "Interrupt {}"}, ""},
 		"outra conversa":         {[]string{"Stop {}", `SessionStart {"session_id":"x"}`}, ""},
 		"texto com controle":     {[]string{"StopFailure {\"error\":\"a\\u001b[31mb\"}"}, "error a[31mb"},
+		"perguntou à pessoa":     {[]string{"PostToolUse " + askHuman, "Stop {\"last_assistant_message\":\"Esperando.\"}"}, "question Qual banco?"},
+		"pergunta no meio":       {[]string{"PostToolUse " + askHuman}, ""},
+		"pergunta respondida já": {[]string{"PostToolUse " + askHuman, "UserPromptSubmit {}", "Stop {}"}, "done "},
+		"pergunta e falha":       {[]string{"PostToolUse " + askHuman, `StopFailure {"error":"x"}`}, "error x"},
+		"pergunta que falhou":    {[]string{"PostToolUseFailure " + askHuman, "Stop {}"}, "done "},
 	} {
 		got := ""
 		if a := feed(c.events...).alert(time.Time{}, time.Unix(1000, 0)); a != nil {

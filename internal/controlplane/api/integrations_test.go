@@ -527,6 +527,9 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if out, failed := callTool(t, tools, "comment_issue", map[string]any{"text": "Feito"}); failed || !strings.Contains(out, "issue") {
 		t.Errorf("comentar: %s", out)
 	}
+	if out, failed := callTool(t, tools, "ask_human", map[string]any{"question": "Pode mudar a API?", "options": []string{"Sim"}}); failed || !strings.Contains(out, "issue") {
+		t.Errorf("perguntar na issue: %s", out)
+	}
 	if out, failed := callTool(t, tools, "update_issue", map[string]any{"state": "closed"}); failed {
 		t.Errorf("fechar: %s", out)
 	}
