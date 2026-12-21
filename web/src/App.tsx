@@ -45,6 +45,8 @@ export function App() {
   const { query, sandboxes, now, markSeen } = useSessionViews()
   const [mode, setMode] = useState<Mode>("overview")
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("gitlab")
+  // Nome pedido pelo agente, para o formulário de variáveis já abrir com ele.
+  const [secretDraft, setSecretDraft] = useState("")
   const [selection, setSelection] = useState<Selection | null>(null)
   const focusRef = useRef<FocusHandle>(null)
 
@@ -75,7 +77,12 @@ export function App() {
     [openBackground]
   )
 
-  useSessionLink({ ready: query.isSuccess, sandboxes, focused: focused ? selection : null, onOpen: (s) => void open(s) })
+  useSessionLink({
+    ready: query.isSuccess,
+    sandboxes,
+    focused: focused ? selection : null,
+    onOpen: (s) => void open(s),
+  })
 
   const notices = useBrowserNotices()
   useAlertNotices(order, {
@@ -88,9 +95,16 @@ export function App() {
   // Uma proposta do agente esperando aprovação leva direto a ela.
   const proposals = useProposals().data?.length ?? 0
   const openSettings = () => {
+    setSecretDraft("")
     if (proposals > 0) {
       setSettingsSection("blueprints")
     }
+    setMode("settings")
+  }
+
+  const openSecret = (name: string) => {
+    setSecretDraft(name)
+    setSettingsSection("secrets")
     setMode("settings")
   }
 
@@ -160,7 +174,13 @@ export function App() {
                 <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
               </>
             )}
-            <AlertsPopover sessions={order} now={now} onOpen={(s) => void open(s)} notices={notices} />
+            <AlertsPopover
+              sessions={order}
+              now={now}
+              onOpen={(s) => void open(s)}
+              onSecret={openSecret}
+              notices={notices}
+            />
             {mode !== "overview" && (
               <Button
                 variant="ghost"
@@ -201,7 +221,11 @@ export function App() {
           {mode === "settings" ? (
             <SettingsPage
               section={settingsSection}
-              onSectionChange={setSettingsSection}
+              secretName={secretDraft}
+              onSectionChange={(section) => {
+                setSecretDraft("")
+                setSettingsSection(section)
+              }}
               onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
             />
           ) : focused ? (

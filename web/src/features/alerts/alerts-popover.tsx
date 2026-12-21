@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { BellIcon } from "lucide-react"
+import { BellIcon, KeyRoundIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -7,7 +7,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { alertedSessions, type SessionView } from "@/features/sessions/model"
-import { ALERT_LABEL } from "@/lib/session-alert"
+import { ALERT_LABEL, requestedSecret } from "@/lib/session-alert"
 import { formatRelative } from "@/lib/session-status"
 import { AlertIcon } from "./alert-icon"
 import type { useBrowserNotices } from "./use-alert-notices"
@@ -16,15 +16,18 @@ interface AlertsPopoverProps {
   sessions: SessionView[]
   now: Date
   onOpen: (session: SessionView) => void
+  /** Abre o formulário de variáveis com o nome que o agente pediu. */
+  onSecret: (name: string) => void
   notices: ReturnType<typeof useBrowserNotices>
 }
 
 /** Sino com as sessões que precisam da pessoa, de qualquer sandbox. */
-export function AlertsPopover({ sessions, now, onOpen, notices }: AlertsPopoverProps) {
+export function AlertsPopover({ sessions, now, onOpen, onSecret, notices }: AlertsPopoverProps) {
   const [open, setOpen] = useState(false)
   const alerts = alertedSessions(sessions)
   const waiting = alerts.filter((s) => s.alert?.waiting).length
-  const label = waiting === 0 ? "Alertas" : `Alertas: ${waiting} ${waiting === 1 ? "sessão espera" : "sessões esperam"} você`
+  const label =
+    waiting === 0 ? "Alertas" : `Alertas: ${waiting} ${waiting === 1 ? "sessão espera" : "sessões esperam"} você`
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -52,18 +55,37 @@ export function AlertsPopover({ sessions, now, onOpen, notices }: AlertsPopoverP
           </p>
         ) : (
           <ul className="max-h-[min(24rem,60vh)] divide-y divide-border overflow-y-auto border-t border-border">
-            {alerts.map((s) => (
-              <li key={s.key}>
-                <AlertRow
-                  session={s}
-                  now={now}
-                  onOpen={() => {
-                    setOpen(false)
-                    onOpen(s)
-                  }}
-                />
-              </li>
-            ))}
+            {alerts.map((s) => {
+              const secret = requestedSecret(s.alert)
+              return (
+                <li key={s.key}>
+                  <AlertRow
+                    session={s}
+                    now={now}
+                    onOpen={() => {
+                      setOpen(false)
+                      onOpen(s)
+                    }}
+                  />
+                  {secret && (
+                    <div className="pr-3 pb-2.5 pl-9">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="pointer-coarse:h-11"
+                        onClick={() => {
+                          setOpen(false)
+                          onSecret(secret)
+                        }}
+                      >
+                        <KeyRoundIcon />
+                        Informar o valor de <span className="font-mono">{secret}</span>
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )}
         {notices.supported && <NoticesField notices={notices} />}
@@ -92,7 +114,9 @@ function AlertRow({ session, now, onOpen }: { session: SessionView; now: Date; o
       </span>
       <span className="text-xs whitespace-nowrap text-muted-foreground">{formatRelative(alert.at, now)}</span>
       {alert.text && (
-        <span className="col-start-2 col-end-4 line-clamp-2 text-xs break-words text-muted-foreground">{alert.text}</span>
+        <span className="col-start-2 col-end-4 line-clamp-2 text-xs break-words text-muted-foreground">
+          {alert.text}
+        </span>
       )}
     </button>
   )

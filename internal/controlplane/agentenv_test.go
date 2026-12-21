@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
@@ -16,9 +17,16 @@ type envRelay struct {
 	mu   sync.Mutex
 	got  []string
 	fail string // sandbox que não recebe
+	hang string // sandbox que não responde, como um agentd antigo
 }
 
-func (r *envRelay) SetEnv(_ context.Context, sandboxID, name, value string) error {
+func (r *envRelay) SetEnv(ctx context.Context, sandboxID, name, value string) error {
+	if sandboxID == r.hang {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return err // como uma chamada de verdade com o prazo vencido
+	}
 	return r.record(sandboxID, "set "+name+"="+value)
 }
 
@@ -71,6 +79,34 @@ func TestVariavelSalvaChegaAsSandboxesLigadasDaPessoa(t *testing.T) {
 		if strings.HasPrefix(got, other.ID) {
 			t.Fatal("a variável é só das sandboxes da pessoa")
 		}
+	}
+}
+
+func TestSandboxQueNaoRespondeNaoSeguraAsOutras(t *testing.T) {
+	e := cptest.Setup(t, nil, cptest.Secrets{Vars: map[string]string{}})
+	ctx := context.Background()
+	relay := &envRelay{}
+	e.Svc.UseEnv(relay)
+	a, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	b, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	e.Svc.Wait()
+	value := "sk_1"
+	// Cada uma parada por vez: a ordem da lista não importa.
+	for i, pair := range [][2]string{{a.ID, b.ID}, {b.ID, a.ID}} {
+		relay.hang = pair[0]
+		short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		n := e.Svc.PushEnv(short, e.Ana, "STRIPE_KEY", &value)
+		cancel()
+		if n != 1 || relay.got[i] != pair[1]+" set STRIPE_KEY=sk_1" {
+			t.Fatalf("a outra sandbox recebe mesmo com uma parada: %d %v", n, relay.got)
+		}
+	}
+
+	relay.hang = ""
+	e.Svc.PushEnvLater(e.Ana, "STRIPE_KEY", nil)
+	e.Svc.Wait()
+	if len(relay.got) != 4 {
+		t.Fatalf("em segundo plano, chega às duas: %v", relay.got)
 	}
 }
 

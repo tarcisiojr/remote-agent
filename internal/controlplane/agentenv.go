@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // EnvCommands entrega variáveis às sandboxes que já estão ligadas (o Relay).
@@ -21,6 +24,16 @@ const maxSecretReason = 300
 // variáveis só chegam quando a sandbox parte.
 func (s *Service) UseEnv(env EnvCommands) { s.env = env }
 
+// envPushLimit é o prazo de cada sandbox para confirmar a variável: uma
+// antiga, que não conhece a mensagem, não segura a entrega às outras.
+const envPushLimit = 15 * time.Second
+
+// PushEnvLater entrega a variável em segundo plano, para quem salvou não
+// esperar pelas sandboxes; value nil a apaga.
+func (s *Service) PushEnvLater(user User, name string, value *string) {
+	s.Go(envPushLimit+5*time.Second, func(ctx context.Context) { s.PushEnv(ctx, user, name, value) })
+}
+
 // PushEnv entrega às sandboxes ligadas da pessoa a variável que ela salvou;
 // value nil a apaga. Devolve em quantas chegou: as desligadas a recebem quando
 // partirem, e uma falha numa não impede as outras.
@@ -33,23 +46,37 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 		s.log.Warn("variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
 		return 0
 	}
-	delivered := 0
+	var delivered atomic.Int32
+	var wg sync.WaitGroup
 	for _, sb := range sbs {
 		if sb.State != StateRunning {
 			continue
 		}
-		if value == nil {
-			err = s.env.UnsetEnv(ctx, sb.ID, name)
-		} else {
-			err = s.env.SetEnv(ctx, sb.ID, name, *value)
-		}
-		if err != nil {
-			s.log.Warn("variável não entregue à sandbox", "sandbox", sb.ID, "variavel", name, "erro", err)
-			continue
-		}
-		delivered++
+		wg.Go(func() {
+			if s.pushEnvTo(ctx, sb.ID, name, value) {
+				delivered.Add(1)
+			}
+		})
 	}
-	return delivered
+	wg.Wait()
+	return int(delivered.Load())
+}
+
+// pushEnvTo entrega a variável a uma sandbox, dentro do prazo de cada uma.
+func (s *Service) pushEnvTo(ctx context.Context, sandboxID, name string, value *string) bool {
+	ctx, cancel := context.WithTimeout(ctx, envPushLimit)
+	defer cancel()
+	var err error
+	if value == nil {
+		err = s.env.UnsetEnv(ctx, sandboxID, name)
+	} else {
+		err = s.env.SetEnv(ctx, sandboxID, name, *value)
+	}
+	if err != nil {
+		s.log.Warn("variável não entregue à sandbox", "sandbox", sandboxID, "variavel", name, "erro", err)
+		return false
+	}
+	return true
 }
 
 // SecretRequest é o pedido de uma variável feito pelo agente.

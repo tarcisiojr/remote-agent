@@ -79,3 +79,13 @@ it("avisa quando não consegue ler as variáveis", async () => {
   renderWithQuery(<SecretsSection />)
   expect(await screen.findByText(/as variáveis/)).toBeTruthy()
 })
+
+it("abre com o nome pedido pelo agente e o valor sem a senha do navegador", async () => {
+  renderWithQuery(<SecretsSection initialName="STRIPE_KEY" />)
+  const value = screen.getByLabelText("Valor")
+  expect((screen.getByLabelText("Nome") as HTMLInputElement).value).toBe("STRIPE_KEY")
+  expect(document.activeElement).toBe(value)
+  expect(value.getAttribute("autocomplete")).toBe("new-password")
+  await userEvent.type(value, "sk_1{Enter}")
+  await waitFor(() => expect(api.putSecret).toHaveBeenCalledWith("STRIPE_KEY", "sk_1"))
+})

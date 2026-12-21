@@ -48,3 +48,16 @@ export function toAlertView(alert: SessionInfo["alert"], seenAt: Date | undefine
   const text = kind === "error" ? (ERROR_TEXT[alert.text ?? ""] ?? alert.text ?? "") : (alert.text ?? "")
   return { kind, text, at, waiting: kind !== "done" }
 }
+
+const SECRET_REQUEST = /^Pede a variável ([A-Z_][A-Z0-9_]{0,63})(?::|$)/
+
+/**
+ * Nome da variável que o agente pediu com request_secret, para levar a pessoa
+ * direto ao formulário. O texto vem do agentd ("Pede a variável NOME: motivo").
+ */
+export function requestedSecret(alert: SessionAlertView | undefined): string | null {
+  if (alert?.kind !== "question") {
+    return null
+  }
+  return SECRET_REQUEST.exec(alert.text)?.[1] ?? null
+}

@@ -25,13 +25,13 @@ export function validateSecretName(name: string): string | null {
 }
 
 /** Variáveis de ambiente do usuário, injetadas nas sandboxes novas e entregues às ligadas. */
-export function SecretsSection() {
+export function SecretsSection({ initialName = "" }: { initialName?: string }) {
   const queryClient = useQueryClient()
   const list = useQuery({
     queryKey: queryKeys.secrets,
     queryFn: () => api.listSecrets(),
   })
-  const [name, setName] = useState("")
+  const [name, setName] = useState(initialName)
   const [value, setValue] = useState("")
   const nameError = validateSecretName(name)
 
@@ -52,7 +52,8 @@ export function SecretsSection() {
   })
 
   return (
-    <SettingsSection id="secrets"
+    <SettingsSection
+      id="secrets"
       title="Variáveis de ambiente"
       description="Tokens e configurações de que o agente precisa. Ao salvar, chegam também às sandboxes ligadas, e o agente que pediu a variável é avisado. Os valores ficam no cofre e não são mostrados de novo."
     >
@@ -78,6 +79,12 @@ export function SecretsSection() {
             <FieldLabel htmlFor="secret-name">Nome</FieldLabel>
             <Input
               id="secret-name"
+              name="secret-name"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              data-1p-ignore
+              data-lpignore="true"
               className="font-mono"
               placeholder="NPM_TOKEN"
               value={name}
@@ -90,8 +97,13 @@ export function SecretsSection() {
             <FieldLabel htmlFor="secret-value">Valor</FieldLabel>
             <Input
               id="secret-value"
+              name="secret-value"
               type="password"
-              autoComplete="off"
+              // "off" não impede o navegador de pôr a senha de login aqui; "new-password" impede.
+              autoComplete="new-password"
+              autoFocus={!!initialName}
+              data-1p-ignore
+              data-lpignore="true"
               className="font-mono"
               value={value}
               onChange={(e) => setValue(e.target.value)}
@@ -121,7 +133,7 @@ function SecretRow({ name, removing, onRemove }: { name: string; removing: boole
   const save = useMutation({
     mutationFn: () => api.putSecret(name, value),
     onSuccess: () => {
-      toast.success(`${name} atualizada`, { description: "As sandboxes que já existem continuam com o valor antigo." })
+      toast.success(`${name} atualizada`, { description: "O valor novo chega também às sandboxes ligadas." })
       close()
     },
     onError: toastError("Não foi possível salvar"),
@@ -145,8 +157,10 @@ function SecretRow({ name, removing, onRemove }: { name: string; removing: boole
             <Input
               id={`secret-${name}`}
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
               autoFocus
+              data-1p-ignore
+              data-lpignore="true"
               className="font-mono"
               value={value}
               onChange={(e) => setValue(e.target.value)}

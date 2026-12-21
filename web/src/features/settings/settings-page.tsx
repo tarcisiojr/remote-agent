@@ -26,12 +26,14 @@ import { ThemesSection } from "./themes-section"
 
 interface SettingsPageProps {
   section: SettingsSectionId
+  /** Nome pedido pelo agente, que abre o formulário de variáveis preenchido. */
+  secretName?: string
   onSectionChange: (section: SettingsSectionId) => void
   onOpenSession: (sandboxId: string, session: string) => void
 }
 
 /** Configurações, um assunto por vez: menu ao lado no desktop, seletor no tablet. */
-export function SettingsPage({ section, onSectionChange, onOpenSession }: SettingsPageProps) {
+export function SettingsPage({ section, secretName, onSectionChange, onOpenSession }: SettingsPageProps) {
   const me = useMe()
   const groups = settingsGroups(me.role === "admin", me.local)
   const current = visibleSection(groups, section)
@@ -42,7 +44,7 @@ export function SettingsPage({ section, onSectionChange, onOpenSession }: Settin
       {/* A chave recomeça a rolagem do topo a cada troca de assunto. */}
       <div key={current} className="min-h-0 min-w-0 flex-1 overflow-auto">
         {(current === "gitlab" || current === "github") && <ScmSection provider={current} />}
-        {current === "secrets" && <SecretsSection />}
+        {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />}
         {current === "memory" && <MemorySection />}
