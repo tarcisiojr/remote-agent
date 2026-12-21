@@ -12,6 +12,7 @@
 //	AGENTD_TMUX_SOCKET      nome do socket tmux (padrão: "remote-agents")
 //	AGENTD_ATTACHMENTS_DIR  pasta dos anexos (padrão: ~/.remote-agents/anexos)
 //	AGENTD_CONTEXT          instruções da empresa (vão para /etc/claude-code/CLAUDE.md)
+//	AGENTD_MOVED_CONTINUE   "true": depois de uma troca, o agentd continua a conversa mais recente
 //	AGENTD_RESOURCES        recursos da sandbox, em JSON, comparados com o devcontainer.json do repositório
 //	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
@@ -164,6 +165,9 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 	resume := &agentd.ClaudeResume{
 		SessionManager: hooks, InitCommand: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
 		StatePath: filepath.Join(filepath.Dir(config), "sessoes.json"),
+	}
+	if os.Getenv("AGENTD_MOVED_CONTINUE") == "true" {
+		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
 	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks.Input
 }

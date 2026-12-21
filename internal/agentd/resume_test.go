@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/protocol"
 )
@@ -205,4 +206,73 @@ func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
 	if left, _ := os.ReadDir(filepath.Join(dir, "avisos")); len(left) != 0 {
 		t.Fatalf("avisos de sessões encerradas: %v", left)
 	}
+}
+
+// savedTalks grava duas sessões guardadas, com as conversas em ordem de uso.
+func savedTalks(t *testing.T, dir string) (older, newer string) {
+	t.Helper()
+	older, newer = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	project := filepath.Join(dir, "projects", "-ws")
+	_ = os.MkdirAll(project, 0o700)
+	for i, id := range []string{older, newer} {
+		path := filepath.Join(project, id+".jsonl")
+		_ = os.WriteFile(path, nil, 0o600)
+		when := time.Now().Add(time.Duration(i-2) * time.Minute)
+		_ = os.Chtimes(path, when, when)
+	}
+	data := `[{"name":"s1","conversation":"` + older + `"},{"name":"s2","conversation":"` + newer + `"}]`
+	if err := os.WriteFile(filepath.Join(dir, "sessoes.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return older, newer
+}
+
+func TestDepoisDaTrocaAConversaContinuaNaMesmaSessao(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	older, newer := savedTalks(t, dir)
+	c, fake := resumeIn(dir)
+	c.MovedFrom = "sbx-antiga"
+	c.Restore(ctx)
+	if fake.open["s1"] != "claude --resume="+older+" --model opus" {
+		t.Fatalf("a sessão parada volta sem aviso: %s", fake.open["s1"])
+	}
+	if got := fake.open["s2"]; !strings.HasPrefix(got, "claude --resume="+newer+" --model opus $'") || !strings.Contains(got, "no lugar de sbx-antiga") {
+		t.Fatalf("a conversa mais recente segue com o aviso: %s", got)
+	}
+	if len(fake.open) != 2 {
+		t.Fatalf("nenhuma sessão a mais: %v", fake.open)
+	}
+	// Na próxima retomada da mesma sandbox, o aviso não se repete.
+	c, fake = resumeIn(dir)
+	c.MovedFrom = "sbx-antiga"
+	c.Restore(ctx)
+	if strings.Contains(fake.open["s2"], "$'") {
+		t.Fatalf("aviso repetido: %s", fake.open["s2"])
+	}
+}
+
+func TestDepoisDaTrocaSemSessaoGuardadaAbreUmaQueContinua(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sessoes.json"), []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, fake := resumeIn(dir)
+	c.MovedFrom = "sbx-antiga"
+	c.Restore(ctx)
+	if got := fake.open["continua"]; !strings.HasPrefix(got, "claude --continue --model opus $'") {
+		t.Fatalf("sessão de continuação: %v", fake.open)
+	}
+	// Um id que não é de sandbox (o arquivo fica num volume do agente) é ignorado.
+	c, fake = resumeIn(t.TempDir())
+	_ = os.WriteFile(c.StatePath, []byte(`[]`), 0o600)
+	c.MovedFrom = "../x"
+	c.Restore(ctx)
+	if len(fake.open) != 0 {
+		t.Fatalf("id inválido: %v", fake.open)
+	}
+	c, fake = resumeIn(t.TempDir())
+	_ = os.WriteFile(c.StatePath, []byte(`[]`), 0o600)
+	fake.err = errors.New("tmux fora")
+	c.MovedFrom = "sbx-antiga"
+	c.Restore(ctx) // só registra
 }

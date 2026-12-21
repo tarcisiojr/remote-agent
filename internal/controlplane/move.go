@@ -13,6 +13,11 @@ import (
 // tarefa: ele fica como está, com os commits e as mudanças do agente.
 const MovedEnv = "AGENTD_MOVED_FROM"
 
+// MovedContinueEnv pede ao agentd que ele mesmo continue a conversa mais
+// recente, na sessão em que ela estava. Vale fora das tarefas, cuja sessão o
+// control plane abre; sem isso, a sessão restaurada e a nova dividiriam a conversa.
+const MovedContinueEnv = "AGENTD_MOVED_CONTINUE"
+
 // MoveDone recebe o resultado da troca, já com a sandbox nova criada (ou não).
 type MoveDone func(ctx context.Context, moved Sandbox, err error)
 
@@ -23,8 +28,10 @@ type MoveDone func(ctx context.Context, moved Sandbox, err error)
 //
 // Exemplo: o agente percebe que precisa de Docker e pede o blueprint com ele.
 //
-//	moved, err := svc.MoveSandbox(ctx, owner, "sbx-a", "linux-docker", nil)
-func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID string, done MoveDone) (Sandbox, error) {
+// agentContinues deixa com o agentd a sessão que segue a conversa (fora das tarefas).
+//
+//	moved, err := svc.MoveSandbox(ctx, owner, "sbx-a", "linux-docker", true, nil)
+func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID string, agentContinues bool, done MoveDone) (Sandbox, error) {
 	old, err := s.Get(ctx, user, id)
 	if err != nil {
 		return Sandbox{}, err
@@ -54,7 +61,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	s.Audit(ctx, user, "sandbox.move", moved.ID, fmt.Sprintf("de %s para blueprint=%s", old.ID, bp.ID))
 	created, err := s.store.GetSandbox(ctx, moved.ID)
 	s.async(func(ctx context.Context) {
-		err := s.move(ctx, user, old, moved, bp)
+		err := s.move(ctx, user, old, moved, bp, agentContinues)
 		if done != nil {
 			current, getErr := s.store.GetSandbox(ctx, moved.ID)
 			if getErr != nil {
@@ -67,7 +74,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 }
 
 // move faz a troca em segundo plano.
-func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint) error {
+func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
 	err := s.stopForMove(ctx, old)
 	var spec provider.Spec
 	if err == nil {
@@ -79,6 +86,9 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 	var ref string
 	if err == nil {
 		spec.TemplateVolume, spec.Env[MovedEnv] = WorkspaceVolume(old.ID), old.ID
+		if agentContinues {
+			spec.Env[MovedContinueEnv] = "true"
+		}
 		ref, err = s.prov.Create(ctx, spec)
 	}
 	s.finish(ctx, moved.ID, StateProvisioning, ref, err)

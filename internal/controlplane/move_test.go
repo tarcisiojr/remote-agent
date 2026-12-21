@@ -44,7 +44,7 @@ func TestTrocarDeSandboxLevaOTrabalhoEApagaAAnterior(t *testing.T) {
 	e.Svc.Wait()
 
 	var r result
-	moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", r.done)
+	moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, r.done)
 	if err != nil || moved.State != cp.StateProvisioning || moved.Blueprint != "maior" {
 		t.Fatalf("MoveSandbox = %+v, %v", moved, err)
 	}
@@ -59,7 +59,7 @@ func TestTrocarDeSandboxLevaOTrabalhoEApagaAAnterior(t *testing.T) {
 		t.Fatalf("spec: %+v", spec)
 	}
 	// Sem quem esperar o fim também funciona.
-	again, err := e.Svc.MoveSandbox(ctx, e.Ana, r.moved.ID, "linux-claude", nil)
+	again, err := e.Svc.MoveSandbox(ctx, e.Ana, r.moved.ID, "linux-claude", true, nil)
 	e.Svc.Wait()
 	if err != nil || again.Blueprint != "linux-claude" {
 		t.Fatalf("de volta: %+v, %v", again, err)
@@ -71,19 +71,19 @@ func TestTrocarDeSandboxRecusaEstadosEBlueprints(t *testing.T) {
 	withBigger(t, e)
 	ctx := context.Background()
 	sb := cptest.RunningSandbox(t, e)
-	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "linux-claude", nil); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "linux-claude", true, nil); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("mesmo blueprint: %v", err)
 	}
-	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "nao-existe", nil); err == nil {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "nao-existe", true, nil); err == nil {
 		t.Fatal("blueprint inexistente")
 	}
-	if _, err := e.Svc.MoveSandbox(ctx, e.Bia, sb.ID, "maior", nil); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Bia, sb.ID, "maior", true, nil); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("de outra pessoa: %v", err)
 	}
 	if _, err := e.Svc.Suspend(ctx, e.Ana, sb.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", nil); !errors.Is(err, cp.ErrConflict) {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", true, nil); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("no meio de uma operação: %v", err)
 	}
 	e.Svc.Wait()
@@ -98,7 +98,7 @@ func TestTrocaQueFalhaDeixaAAnteriorSuspensa(t *testing.T) {
 			old := cptest.RunningSandbox(t, e)
 			e.Prov.Fail[fail] = errors.New("falhou " + name)
 			var r result
-			moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", r.done)
+			moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, r.done)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +147,7 @@ func TestTrocaEnsinaOModoAutomaticoDoRepositorio(t *testing.T) {
 	ctx := context.Background()
 	const repo = "https://gitlab.com/grupo/api.git"
 	sb := cptest.RunningSandboxOn(t, e, e.Ana, repo)
-	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", nil); err != nil {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.Svc.Wait()
@@ -160,7 +160,7 @@ func TestTrocaEnsinaOModoAutomaticoDoRepositorio(t *testing.T) {
 		t.Fatalf("próxima = %s", next.Blueprint)
 	}
 	// Uma escolha que já existe fica: voltar ao menor não a troca.
-	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, next.ID, "linux-claude", nil); err != nil {
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, next.ID, "linux-claude", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.Svc.Wait()

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/ids"
@@ -32,6 +33,10 @@ type ClaudeResume struct {
 	// Current diz qual é a conversa atual de uma sessão; vazia se não se sabe.
 	Current func(session string) string
 	Log     *slog.Logger
+	// MovedFrom, quando a plataforma trocou de sandbox e pediu que o agentd
+	// continuasse, é a sandbox anterior: a conversa mais recente volta na sessão
+	// em que estava, já com o aviso da troca. Só na primeira vez.
+	MovedFrom string
 
 	mu    sync.Mutex
 	known []savedSession
@@ -120,22 +125,94 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, s := range saved[:min(len(saved), protocol.MaxSessionsReport)] {
-		if !protocol.ValidID(s.Name) || !conversationPattern.MatchString(s.Conversation) {
-			continue
-		}
+	saved = validSessions(saved)
+	moved := c.takeMove()
+	latest := c.latest(saved)
+	for _, s := range saved {
 		// Sem nenhuma mensagem, a conversa não chegou a ser gravada.
 		option := claudecode.NewConversation(s.Conversation)
-		if files, _ := filepath.Glob(filepath.Join(c.ConfigDir, "projects", "*", s.Conversation+".jsonl")); len(files) > 0 {
+		if c.transcript(s.Conversation) != "" {
 			option = claudecode.Resume(s.Conversation)
 		}
-		if _, err := c.SessionManager.Create(ctx, s.Name, claudecode.WithOption(c.InitCommand, option)); err != nil {
+		command := claudecode.WithOption(c.InitCommand, option)
+		if moved && s.Conversation == latest {
+			command = claudecode.WithPrompt(command, c.movedPrompt())
+		}
+		if _, err := c.SessionManager.Create(ctx, s.Name, command); err != nil {
 			c.Log.Warn("sessão não retomada", "sessao", s.Name, "erro", err)
 			continue
 		}
 		c.known = append(c.known, s)
 	}
+	if moved && latest == "" {
+		c.continueLatest(ctx)
+	}
 	c.save()
+}
+
+// validSessions descarta o que não pode ter vindo do agentd: o arquivo fica num
+// volume em que o agente escreve.
+func validSessions(saved []savedSession) []savedSession {
+	valid := []savedSession{}
+	for _, s := range saved[:min(len(saved), protocol.MaxSessionsReport)] {
+		if protocol.ValidID(s.Name) && conversationPattern.MatchString(s.Conversation) {
+			valid = append(valid, s)
+		}
+	}
+	return valid
+}
+
+// transcript é o arquivo da conversa; vazio se ela não foi gravada.
+func (c *ClaudeResume) transcript(conversation string) string {
+	files, _ := filepath.Glob(filepath.Join(c.ConfigDir, "projects", "*", conversation+".jsonl"))
+	if len(files) == 0 {
+		return ""
+	}
+	return files[0]
+}
+
+// latest é a conversa gravada mais recentemente entre as sessões guardadas: a
+// do agente que pediu a troca.
+func (c *ClaudeResume) latest(saved []savedSession) string {
+	var newest string
+	var when time.Time
+	for _, s := range saved {
+		info, err := os.Stat(c.transcript(s.Conversation))
+		if err == nil && info.ModTime().After(when) {
+			newest, when = s.Conversation, info.ModTime()
+		}
+	}
+	return newest
+}
+
+// takeMove diz se esta é a primeira partida depois da troca e marca que não é
+// mais: a variável da troca fica na sandbox, e o aviso não pode se repetir.
+func (c *ClaudeResume) takeMove() bool {
+	if c.MovedFrom == "" || !protocol.ValidID(c.MovedFrom) {
+		return false
+	}
+	marker := filepath.Join(filepath.Dir(c.StatePath), "trocada-de-"+c.MovedFrom)
+	if _, err := os.Stat(marker); err == nil {
+		return false
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		c.Log.Warn("não foi possível marcar a troca de sandbox", "erro", err)
+	}
+	return true
+}
+
+// continueLatest abre uma sessão com a conversa mais recente da pasta, quando
+// nenhuma sessão guardada a tinha (ex.: o agente rodava fora delas).
+func (c *ClaudeResume) continueLatest(ctx context.Context) {
+	command := claudecode.WithPrompt(claudecode.WithOption(c.InitCommand, claudecode.Continue), c.movedPrompt())
+	if _, err := c.SessionManager.Create(ctx, "continua", command); err != nil {
+		c.Log.Warn("conversa não continuada depois da troca", "erro", err)
+	}
+}
+
+func (c *ClaudeResume) movedPrompt() string {
+	return "Você está numa sandbox nova, com mais recursos, no lugar de " + c.MovedFrom +
+		". O workspace e esta conversa vieram junto. Confira o que estava em andamento e siga de onde parou."
 }
 
 // save grava a lista; uma falha só impede a retomada, não a sessão.

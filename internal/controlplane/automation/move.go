@@ -35,7 +35,8 @@ func (a *Service) MoveSandbox(ctx context.Context, sandboxID, blueprintID, reaso
 		return cp.Sandbox{}, err
 	}
 	task, hasTask := a.sandboxTask(ctx, sb)
-	return a.svc.MoveSandbox(ctx, owner, sb.ID, blueprintID, func(ctx context.Context, moved cp.Sandbox, err error) {
+	// Fora das tarefas, o agentd da sandbox nova retoma a conversa na mesma sessão.
+	return a.svc.MoveSandbox(ctx, owner, sb.ID, blueprintID, !hasTask, func(ctx context.Context, moved cp.Sandbox, err error) {
 		target := moved
 		if err != nil {
 			target, err = a.backToOld(ctx, owner, sb, err)
@@ -97,6 +98,9 @@ func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target 
 	if hasTask {
 		a.continueTask(ctx, owner, task, target, reason, prompt, moveErr)
 		return
+	}
+	if moveErr == nil {
+		return // o agentd da sandbox nova já continuou a conversa
 	}
 	cmd, err := a.svc.AgentCommand(ctx, target)
 	if err == nil && claudecode.Is(cmd) {

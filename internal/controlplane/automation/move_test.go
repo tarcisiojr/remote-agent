@@ -68,7 +68,7 @@ func TestAgenteTrocaPorSandboxMaiorSemPerderATarefa(t *testing.T) {
 		}
 	}
 	spec := a.Prov.Specs[len(a.Prov.Specs)-1]
-	if spec.TemplateVolume != "ra-ws-"+old || spec.Env[cp.MovedEnv] != old || !spec.Docker || spec.MemoryMB != 6144 {
+	if spec.TemplateVolume != "ra-ws-"+old || spec.Env[cp.MovedEnv] != old || spec.Env[cp.MovedContinueEnv] != "" || !spec.Docker || spec.MemoryMB != 6144 {
 		t.Fatalf("spec da sandbox nova: %+v", spec)
 	}
 	last := a.Sessions.Created[len(a.Sessions.Created)-1]
@@ -135,8 +135,14 @@ func TestTrocaForaDeTarefaContinuaAConversaMaisRecente(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Svc.Wait()
-	last := a.Sessions.Created[len(a.Sessions.Created)-1]
-	if !strings.HasPrefix(last, moved.ID+"|continua|claude --continue $'") {
-		t.Fatalf("sessão: %s", last)
+	a.Auto.Wait()
+	// Quem continua é o agentd da sandbox nova, na sessão em que a conversa estava.
+	for _, created := range a.Sessions.Created {
+		if strings.HasPrefix(created, moved.ID+"|") {
+			t.Fatalf("o control plane não pode abrir outra sessão na mesma conversa: %s", created)
+		}
+	}
+	if spec := a.Prov.Specs[len(a.Prov.Specs)-1]; spec.Env[cp.MovedContinueEnv] != "true" {
+		t.Fatalf("o agentd precisa saber que continua: %v", spec.Env)
 	}
 }
