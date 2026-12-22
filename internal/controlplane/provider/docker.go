@@ -214,11 +214,10 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 		"StopTimeout": stopTimeoutSec,
 		"HostConfig": map[string]any{
 			"Binds": []string{
-				spec.WorkspaceVolume + ":" + spec.WorkspaceMount,
 				spec.HomeVolume + ":" + spec.HomeMount,
 				spec.LoginVolume + ":" + spec.LoginMount,
 			},
-			"Mounts": agentMounts(spec.Agents),
+			"Mounts": append([]map[string]any{markedMount(spec.WorkspaceVolume, spec.WorkspaceMount, false)}, agentMounts(spec.Agents)...),
 			"Memory": int64(spec.MemoryMB) << 20,
 			// NanoCpus recusaria um limite acima dos processadores da máquina.
 			"CpuPeriod":     cpuPeriod,
@@ -238,16 +237,33 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 	return id, d.start(ctx, id)
 }
 
+// bornEmptyLabel marca o volume que o Docker criou, vazio, porque o que um
+// container montaria não existia mais. O próprio Docker o põe ao criar, e só nele:
+// a marca vale mesmo que a plataforma pare antes de apagá-lo.
+const bornEmptyLabel = labelPrefix + "born-empty"
+
+// markedMount monta em target um volume que já deveria existir.
+func markedMount(source, target string, readOnly bool) map[string]any {
+	return map[string]any{
+		"Type": "volume", "Source": source, "Target": target, "ReadOnly": readOnly,
+		"VolumeOptions": map[string]any{"Labels": map[string]string{bornEmptyLabel: "true"}},
+	}
+}
+
 // volume é o que identifica um volume: o nome volta a ser usado se ele é removido.
 type volume struct {
 	CreatedAt string
 	Labels    map[string]string
 }
 
+func (v volume) bornEmpty() bool { return v.Labels[bornEmptyLabel] != "" }
+
+// inspectVolume devolve ErrVolumeMissing também para o que nasceu vazio no lugar
+// do original, com o que se sabe dele.
 func (d *Docker) inspectVolume(ctx context.Context, name string) (volume, error) {
 	var v volume
 	err := d.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(name), nil, &v)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || err == nil && v.bornEmpty() {
 		return v, fmt.Errorf("%w: %s", ErrVolumeMissing, name)
 	}
 	return v, err
@@ -261,11 +277,11 @@ func (d *Docker) createContainer(ctx context.Context, query string, body any) (s
 	return created.ID, err
 }
 
-// createOver cria o container que monta o volume source, sem iniciá-lo. O Docker
-// cria em silêncio, vazio, o volume que falta. Por isso ele é conferido antes e
-// depois: com o container criado, está em uso e não pode mais ser removido. Se
-// não é o mesmo, desfaz o container e devolve ErrVolumeMissing, ou ErrVolumeDoubt
-// se não há como afirmar que o volume nasceu agora.
+// createOver cria o container que monta o volume source com markedMount, sem
+// iniciá-lo. O Docker cria em silêncio, vazio, o volume que falta. Por isso ele é
+// conferido antes e depois: com o container criado, está em uso e não pode mais ser
+// removido. Se não é o mesmo, desfaz o container e devolve ErrVolumeMissing, ou
+// ErrVolumeDoubt se outro o pôs no lugar.
 func (d *Docker) createOver(ctx context.Context, source, query string, body any) (string, error) {
 	before, err := d.inspectVolume(ctx, source)
 	if err != nil {
@@ -287,33 +303,44 @@ func (d *Docker) createOver(ctx context.Context, source, query string, body any)
 	if dropErr := d.Delete(undo, id); dropErr != nil {
 		return "", errors.Join(err, dropErr)
 	}
-	// O que nasce de um container não tem rótulos. Só é certo que nasceu agora se o
-	// anterior tinha; na dúvida, o volume fica.
-	if errors.Is(err, ErrVolumeDoubt) && len(before.Labels) > 0 && len(after.Labels) == 0 {
-		if err := d.DeleteVolume(undo, source); err != nil {
-			return "", err
+	// Antes não tinha a marca: nasceu agora. O que não a tem é de outro, e fica.
+	if after.bornEmpty() {
+		if dropErr := d.DeleteVolume(undo, source); dropErr != nil {
+			return "", errors.Join(err, dropErr)
 		}
-		return "", fmt.Errorf("%w: %s", ErrVolumeMissing, source)
 	}
 	return "", err
 }
 
 // checkNeverStarted confere o container que nunca ligou: a plataforma pode ter
 // parado depois de criá-lo e antes de conferir o workspace, que teria nascido
-// vazio com ele. O que a plataforma cria tem o rótulo da sandbox.
+// vazio com ele. O que a plataforma cria tem o rótulo da sandbox; sem ele nem a
+// marca de vazio, o container pode ser de uma versão que ainda não a punha.
 func (d *Docker) checkNeverStarted(ctx context.Context, ref string) error {
 	var info struct {
 		State      struct{ Status string }
 		Config     struct{ Labels map[string]string }
-		HostConfig struct{ Binds []string }
+		HostConfig struct {
+			Binds  []string
+			Mounts []struct{ Type, Source string }
+		}
 	}
 	if err := d.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(ref)+"/json", nil, &info); err != nil {
 		return err
 	}
-	if info.State.Status != "created" || len(info.HostConfig.Binds) == 0 {
+	// O workspace é o único volume em Mounts; antes, era o primeiro de Binds.
+	name := ""
+	if len(info.HostConfig.Binds) > 0 {
+		name, _, _ = strings.Cut(info.HostConfig.Binds[0], ":")
+	}
+	for _, m := range info.HostConfig.Mounts {
+		if m.Type == "volume" {
+			name = m.Source
+		}
+	}
+	if info.State.Status != "created" || name == "" {
 		return nil
 	}
-	name, _, _ := strings.Cut(info.HostConfig.Binds[0], ":") // o workspace, em run
 	v, err := d.inspectVolume(ctx, name)
 	if err != nil {
 		return err
@@ -358,9 +385,14 @@ func (d *Docker) DeleteVolume(ctx context.Context, name string) error {
 	return d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 }
 
-// VolumeExists informa se o volume existe.
+// VolumeExists informa se o volume existe. O que nasceu vazio no lugar dele não
+// conta.
 func (d *Docker) VolumeExists(ctx context.Context, name string) (bool, error) {
-	return exists(d.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(name), nil, nil))
+	_, err := d.inspectVolume(ctx, name)
+	if errors.Is(err, ErrVolumeMissing) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Stopped: o Docker conta como rodando o container que ele está reiniciando.
@@ -446,10 +478,11 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 // /from (somente leitura) e o destino em /to, se houver, e devolve o código de
 // saída.
 func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
-	var binds []string
+	host := map[string]any{"NetworkMode": "none"}
 	create := d.createContainer
 	if from != "" {
-		binds = []string{from + ":/from:ro", to + ":/to"}
+		host["Binds"] = []string{to + ":/to"}
+		host["Mounts"] = []map[string]any{markedMount(from, "/from", true)}
 		create = func(ctx context.Context, query string, body any) (string, error) {
 			return d.createOver(ctx, from, query, body)
 		}
@@ -460,10 +493,7 @@ func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) 
 		"Entrypoint": []string{"sh", "-c"},
 		"Cmd":        []string{script},
 		"Labels":     d.labels(map[string]string{labelPrefix + "helper": "true"}),
-		"HostConfig": map[string]any{
-			"Binds":       binds,
-			"NetworkMode": "none",
-		},
+		"HostConfig": host,
 	}
 	id, err := create(ctx, "", body)
 	if err != nil {

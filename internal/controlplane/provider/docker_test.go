@@ -52,14 +52,21 @@ func (f *fakeDocker) bear(name string, labels any) {
 	}
 }
 
-// mount faz como o Docker: o volume citado em Binds que não existe é criado,
-// vazio e sem rótulos, sem aviso.
+// mount faz como o Docker: o volume citado que não existe é criado, vazio, sem
+// aviso. Em Binds, nasce sem rótulos; em Mounts, com os que o pedido trouxer.
 func (f *fakeDocker) mount(container map[string]any) {
 	host, _ := container["HostConfig"].(map[string]any)
 	binds, _ := host["Binds"].([]any)
 	for _, bind := range binds {
 		name, _, _ := strings.Cut(bind.(string), ":")
 		f.bear(name, nil)
+	}
+	mounts, _ := host["Mounts"].([]any)
+	for _, m := range mounts {
+		if m := m.(map[string]any); m["Type"] == "volume" {
+			options, _ := m["VolumeOptions"].(map[string]any)
+			f.bear(m["Source"].(string), options["Labels"])
+		}
 	}
 }
 
@@ -215,11 +222,14 @@ func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 		t.Fatalf("deveria remover todas as capabilities: %v", caps)
 	}
 	binds := hc["Binds"].([]any)
-	if binds[0] != "ra-ws-sbx-abc:/home/dev/workspace" || binds[1] != "ra-cfg-sbx-abc:/home/dev/.agent-home" || binds[2] != "ra-home-u1:/home/dev/.agent-login" {
+	if binds[0] != "ra-cfg-sbx-abc:/home/dev/.agent-home" || binds[1] != "ra-home-u1:/home/dev/.agent-login" {
 		t.Fatalf("binds: %v", binds)
 	}
 	mounts := hc["Mounts"].([]any)
-	if m := mounts[0].(map[string]any); len(mounts) != 1 || m["Type"] != "image" || m["Source"] != "remote-agents/agent-acme:1" ||
+	if m := mounts[0].(map[string]any); m["Type"] != "volume" || m["Source"] != "ra-ws-sbx-abc" || m["Target"] != "/home/dev/workspace" || m["ReadOnly"] != false {
+		t.Fatalf("workspace: %v", m)
+	}
+	if m := mounts[1].(map[string]any); len(mounts) != 2 || m["Type"] != "image" || m["Source"] != "remote-agents/agent-acme:1" ||
 		m["Target"] != "/opt/agents/acme" || m["ReadOnly"] != true {
 		t.Fatalf("o agente é montado só para leitura: %v", mounts)
 	}

@@ -32,9 +32,9 @@ func TestRecriarNaoEscreveNoWorkspace(t *testing.T) {
 	if name := fake.bodies["POST /volumes/create"]["Name"]; name != "ra-home-u1" {
 		t.Errorf("último volume criado: %v", name)
 	}
-	binds := fake.bodies["POST /containers/create"]["HostConfig"].(map[string]any)["Binds"].([]any)
-	if binds[0] != "ra-ws-sbx-abc:/home/dev/workspace" {
-		t.Errorf("binds: %v", binds)
+	mounts := fake.bodies["POST /containers/create"]["HostConfig"].(map[string]any)["Mounts"].([]any)
+	if m := mounts[0].(map[string]any); m["Source"] != "ra-ws-sbx-abc" || m["Target"] != "/home/dev/workspace" {
+		t.Errorf("mounts: %v", mounts)
 	}
 
 	k, kube := setupKube(t)

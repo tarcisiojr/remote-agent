@@ -195,7 +195,7 @@ func TestContainerQueSobrouSemLigar(t *testing.T) {
 	d, fake := setup(t)
 	fake.had(ws, "sbx-abc")
 	fake.beforeCreate = func() { fake.lost[ws], fake.failPath = true, "DELETE /" }
-	if _, err := d.Recreate(ctx, spec()); !errors.Is(err, ErrVolumeDoubt) {
+	if _, err := d.Recreate(ctx, spec()); !errors.Is(err, ErrVolumeMissing) || !strings.Contains(err.Error(), "falha simulada") {
 		t.Fatalf("Recreate: %v", err)
 	}
 	fake.failPath = ""
@@ -207,12 +207,23 @@ func TestContainerQueSobrouSemLigar(t *testing.T) {
 		"recriar de novo":            func() error { _, err := d.Recreate(ctx, spec()); return err },
 		"ligar pela referência dele": func() error { return d.Start(ctx, ref, Size{MemoryMB: 1024, CPUs: 1}) },
 	} {
-		if err := start(); !errors.Is(err, ErrVolumeDoubt) || !strings.Contains(err.Error(), "ra-sbx-abc") {
+		if err := start(); !errors.Is(err, ErrVolumeMissing) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	if fake.running[ref] || fake.has("DELETE /volumes/"+ws) {
 		t.Errorf("nem ligar sobre o vazio, nem apagar: %v", fake.calls)
+	}
+
+	// De uma versão que montava o workspace em Binds e não marcava o vazio.
+	d, fake = setup(t)
+	fake.containers["c9"] = map[string]any{"Labels": map[string]string{"remote-agents.sandbox": "sbx-abc"}, "HostConfig": map[string]any{"Binds": []string{ws + ":/w"}}}
+	if err := d.Start(ctx, "c9", Size{}); !errors.Is(err, ErrVolumeDoubt) || !strings.Contains(err.Error(), "ra-sbx-abc") || fake.running["c9"] {
+		t.Errorf("container antigo, volume sem rótulo: %v", err)
+	}
+	fake.had(ws, "sbx-abc")
+	if err := d.Start(ctx, "c9", Size{}); err != nil || !fake.running["c9"] {
+		t.Errorf("container antigo, volume no lugar: %v", err)
 	}
 
 	// A plataforma parou entre criar e ligar, com o workspace no lugar.
@@ -225,5 +236,48 @@ func TestContainerQueSobrouSemLigar(t *testing.T) {
 	fake.failPath = ""
 	if ref, err = d.Recreate(ctx, spec()); err != nil || ref != "c1" || !fake.running["c1"] {
 		t.Errorf("o container legítimo deveria ser aproveitado: %q %v", ref, err)
+	}
+}
+
+// Entre desfazer o container e apagar o volume que nasceu com ele, a plataforma
+// pode cair ou o Docker falhar: o volume vazio não pode passar pelo original.
+func TestOVolumeVazioQueSobrouNaoPassaPeloOriginal(t *testing.T) {
+	ctx := context.Background()
+	const ws = "ra-ws-sbx-abc"
+	for name, tt := range map[string]struct {
+		labeled bool   // o original tinha os rótulos da plataforma
+		fail    string // o que não deu para desfazer
+	}{
+		"só o volume ficou":                 {true, "DELETE /volumes/"},
+		"o original não tinha rótulos":      {false, "DELETE /volumes/"},
+		"o container foi apagado por fora":  {true, "DELETE /"},
+		"sem rótulos, e o container também": {false, "DELETE /"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, fake := setup(t)
+			if tt.labeled {
+				fake.had(ws, "sbx-abc")
+			}
+			fake.beforeCreate = func() { fake.lost[ws], fake.failPath = true, tt.fail }
+			if _, err := d.Recreate(ctx, spec()); err == nil {
+				t.Fatal("o workspace sumiu no meio")
+			}
+			fake.beforeCreate, fake.failPath = nil, ""
+			clear(fake.containers)
+			for range 2 {
+				if _, err := d.Recreate(ctx, spec()); !errors.Is(err, ErrVolumeMissing) {
+					t.Fatalf("aceitou o volume vazio: %v", err)
+				}
+			}
+			if found, err := d.VolumeExists(ctx, ws); err != nil || found {
+				t.Errorf("o workspace não existe mais: %v %v", found, err)
+			}
+			if err := d.CopyVolume(ctx, "img", ws, "destino"); !errors.Is(err, ErrVolumeMissing) {
+				t.Errorf("copiou o volume vazio: %v", err)
+			}
+			if len(fake.running) != 0 {
+				t.Errorf("nada pode ligar: %v", fake.calls)
+			}
+		})
 	}
 }
