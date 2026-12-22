@@ -3,6 +3,8 @@ import { expect, test } from "../support/test.ts"
 
 const STAGES = { working: "Fazendo", waiting: "Aguardando", review: "Em revisão" }
 
+test.afterEach(({ person }) => Board.cleanUp(person))
+
 test("no GitLab, a tarefa vai da fila à conclusão só pelo quadro", async ({ app, person }) => {
   test.setTimeout(300_000)
   const board = await Board.create(person, SERVERS.gitlab, "Sprint")
@@ -123,6 +125,8 @@ test("no GitHub, a consulta ao projeto dá o mesmo resultado", async ({ person }
   await board.expectPath(iid, path)
   expect(await board.tasks(iid)).toMatchObject([{ state: "done", board: { stage: "done", board: "Entregas" } }])
 
+  // O merge fechou a issue, que no GitHub continua fechada ao voltar para a fila.
+  expect((await board.see(iid)).state).toBe("closed")
   await board.drag(iid, "Fila")
   path.push("Fila", "Fazendo")
   await board.expectPath(iid, path, byPoll)

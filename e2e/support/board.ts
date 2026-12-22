@@ -112,6 +112,16 @@ export class Board {
     return results.filter((t) => t.issueIid === iid)
   }
 
+  /**
+   * Apaga as sandboxes da pessoa. A de uma tarefa concluída tem prazo para sair, e
+   * apareceria no efeito dos limites que outro cenário confere.
+   */
+  static async cleanUp(owner: Person) {
+    const list = async () => (await owner.api.send<{ results: { id: string }[] }>("GET", "/api/v1/sandboxes")).results
+    for (const { id } of await list()) await owner.api.send("DELETE", `/api/v1/sandboxes/${id}`)
+    await expect.poll(async () => (await list()).length, { message: "as sandboxes do cenário apagadas", timeout: 60_000 }).toBe(0)
+  }
+
   /** O que o servidor mandou já foi tratado pela plataforma. */
   async settled() {
     await this.ask("assentar")

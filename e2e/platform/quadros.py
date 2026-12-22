@@ -208,6 +208,11 @@ def merge(data):
     project, by = data["project"], data["by"]
     change = changes[project, data["iid"]]
     if is_github(project):
+        # Como um PR com "Closes #N": o merge fecha a issue, e o cartão não anda.
+        issue = issues.get((project, int(change["branch"].rpartition("-")[2])))
+        if issue and issue["state"] == "open":
+            issue["moves"].append({"by": by, "closed": True})
+            update_issue(issue, by, state="closed")
         head = {"ref": change["branch"], "repo": {"full_name": project}}
         github_event(project, "pull_request", "closed", by, pull_request={"number": change["iid"], "html_url": change["url"], "merged": True, "head": head})
         return {}
@@ -386,6 +391,7 @@ def graphql(query, given, by):
         return {"repository": {"issue": None}}
     if "timelineItems" in query:
         nodes = [
+            {"__typename": "ClosedEvent", "actor": {"login": m["by"]}} if m.get("closed") else
             {"__typename": "ProjectV2ItemStatusChangedEvent", "actor": {"login": m["by"]}, "status": m["status"], "wasAutomated": False, "project": {"id": issue["board"]}}
             for m in issue["moves"]
         ]
