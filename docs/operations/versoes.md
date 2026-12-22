@@ -149,6 +149,10 @@ A versão que traz as [listas de repositórios](repositorios.md) não muda nenhu
 
 A versão que traz as [políticas de segurança](politicas-de-seguranca.md) não muda nada para quem já usa: a proteção do branch padrão vem desligada numa instalação que já tem pessoas, e **Configurações → Segurança** avisa. Antes de ligá-la, confira se o token de cada conta de código [lê o projeto](politicas-de-seguranca.md#o-que-o-token-precisa).
 
+### Sugestões em sessões compartilhadas
+
+Os convites que já existem continuam só para ver. A regra **Deixar sugerir** vem ligada, e quem convida escolhe o nível: para que ninguém possa, desligue-a em **Configurações → Times**. Nas sandboxes que já existem, o dono só copia o texto; aceitar com um clique vale nas criadas a partir desta versão.
+
 ### Acesso das sandboxes
 
 A versão que traz o [token de vida curta](chave-dos-agentes.md) não desconecta ninguém. As sandboxes que já existem têm um `agentd` antigo, que não renova, e continuam com o token de 30 dias com que nasceram:

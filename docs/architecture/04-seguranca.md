@@ -237,6 +237,8 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Terminal, anexos, mudanças e preview | sim | não | não | não | não |
 | Convidar alguém para ver uma sessão | sim | não | não | não | não |
 | Ver a sessão, sem digitar | sim | convidado | convidado | não | convidado, se a organização deixar |
+| Sugerir um texto ao agente | — | convidado com esse nível | convidado com esse nível | não | convidado com esse nível, se a organização deixar |
+| Ler, aceitar e recusar sugestões | sim | não | não | não | não |
 | Atividade da sandbox do time | sim | sem o texto das sessões | sem o texto das sessões | não | não |
 | Suspender e apagar a sandbox | sim | sim | não | sim | não |
 | Renomear e retomar a sandbox | sim | com a regra | não | não | não |
@@ -290,7 +292,22 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 | Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
 | Token de API não compartilha nem acompanha | Nenhuma das ações está em `scopes.go` |
 
-**O que não dá para garantir:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
+Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa escreve um texto, e o dono decide:
+
+| Regra | Onde é imposta |
+|---|---|
+| Sem o aceite do dono, nada é digitado | Só `Accept`, em `sharing/suggest.go`, chama a sandbox |
+| O dono aceita o texto que leu | O texto é guardado na forma final e não muda. O aceite devolve o SHA-256 dele, conferido na mesma escrita que reserva a sugestão |
+| O texto não esconde nada nem vira comando | `SuggestionLine`: uma linha, com o nome na frente, sem caracteres invisíveis, de direção ou de controle, e sem credencial |
+| O Enter não responde a um pedido de permissão | O `agentd` só digita com o agente parado e confere de novo antes do Enter. Sem um adaptador que saiba dizer isso, ele recusa |
+| Uma sugestão é digitada no máximo uma vez | A reserva no banco aceita um pedido só, e uma entrega sem resposta não é repetida |
+| Quem perdeu o convite não tem mais nada a ser aceito | O convite é conferido ao aceitar, antes e depois da reserva. Baixar o nível ou desligar a regra retira as que esperam |
+| O texto não vaza | Auditoria, registros, avisos e webhooks não o trazem. A auditoria também não traz o resumo: de um texto curto, ele deixa adivinhar |
+| Uma pessoa não enche o painel do dono | 3 esperando por convite, 10 por sessão e 20 por hora por pessoa, contadas no banco |
+
+**O que o aceite não garante:** que o pedido seja bom. O agente o cumpre com as contas do dono. E o estado do agente vem da sandbox: um programa comprometido nela pode mentir que ele está parado.
+
+**O que não dá para garantir ao mostrar a tela:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 
 ### Temas e assets (T9)
 

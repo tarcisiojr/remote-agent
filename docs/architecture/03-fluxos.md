@@ -57,6 +57,34 @@ sequenceDiagram
 
 O que o convidado envia para no control plane. O registro vem antes da última conferência: um convite encerrado entre as duas não deixa tela aberta. Os níveis e o que encerra o acesso estão no [ADR 0021](../adr/0021-compartilhar-sessao.md).
 
+### Sugerir numa sessão compartilhada
+
+```mermaid
+sequenceDiagram
+    actor Convidado
+    actor Dono
+    participant CP as Control plane
+    participant SBX as agentd (tmux)
+
+    Convidado->>CP: escreve uma sugestão
+    CP->>CP: confere o convite, os limites e o texto; grava a linha final
+    CP-->>Dono: aviso, sem o texto
+    Dono->>CP: aceita, com o resumo do que leu
+    CP->>CP: reserva a sugestão e confere o convite de novo
+    CP->>SBX: suggest_input, pelo Relay
+    alt agente parado, à espera de uma instrução
+        SBX->>SBX: cola, confere de novo e tecla Enter
+        SBX-->>CP: enviada, sem o Enter ou não se sabe
+    else trabalhando, perguntando ou desconhecido
+        SBX-->>CP: recusa, sem digitar nada
+        CP->>CP: a sugestão volta a esperar
+    end
+    CP-->>Dono: o que houve
+    CP-->>Convidado: a resposta, na próxima consulta
+```
+
+A reserva vem antes da sandbox, para dois aceites não digitarem duas vezes. Uma entrega sem resposta fica como "não se sabe" e não é repetida. O porquê está no [ADR 0025](../adr/0025-sugerir-na-sessao.md).
+
 ## B) Webhook → tarefa → MR
 
 ```mermaid

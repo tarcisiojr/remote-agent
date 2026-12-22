@@ -97,6 +97,15 @@ A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compart
 - Fechada com 4403, 4404, 4409 ou 4429, mostra o motivo e não reconecta sozinha. Com 4429, que é gente ou janela demais, há um botão para tentar de novo. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
 - Quem entra aparece ao dono num aviso, uma vez por convite, e no botão do cabeçalho, sem deslocar os vizinhos.
 
+### Sugestões
+
+- **O painel do dono nunca abre sozinho nem tem atalho.** Ele está digitando no terminal: um painel que tomasse o foco receberia o Enter. A chegada é um aviso só, sem roubar o foco, e o botão **Sugestões** com a contagem.
+- Ao abrir, o foco vai para o título, e não para **Aceitar**. Ao aceitar, volta ao terminal.
+- **Aceitar** bloqueado continua focável (`aria-disabled`), com o motivo escrito acima. A lista de sessões atrasa alguns segundos: quem decide é a sandbox, e a recusa dela aparece no mesmo lugar.
+- No campo de quem sugere, Enter sozinho não envia: o botão e Ctrl ou ⌘ com Enter, sim.
+- Uma sugestão marca a sessão na lista e nos alertas, mas o que o próprio agente espera vem antes.
+- No celular, o painel sobe da base da tela.
+
 ## Digitar antes de o terminal abrir
 
 O que a pessoa digita enquanto a sessão conecta fica guardado e é enviado, na ordem, quando o terminal abre (`web/src/lib/early-input.ts`).

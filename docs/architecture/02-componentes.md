@@ -123,7 +123,7 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello` (com os recursos que o `agentd` conhece, em `features`), `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `watch_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
+| Controle (`/v1/agent/connect`) | `hello` (com os recursos que o `agentd` conhece, em `features`), `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `watch_terminal`, `create_session`, `kill_session`, `send_input`, `suggest_input` (só com o agente parado; ADR 0025), `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Acompanhar: só do `agentd` para fora, frames binários com a tela e `size` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 Pedidos HTTP do `agentd` ao Relay, sempre com o token da sandbox, menos o primeiro:
@@ -146,6 +146,7 @@ API do Relay para a interface:
 | `DELETE /v1/sandboxes/{id}/sessions/{name}` | Encerra sessão |
 | `GET /v1/sandboxes/{id}/sessions/{name}/terminal` | WebSocket do terminal |
 | `GET /v1/sandboxes/{id}/sessions/{name}/watch` | WebSocket de quem acompanha a sessão (só o control plane chama; ADR 0021). O que vier do outro lado é descartado; 409 `sandbox_outdated` se o `agentd` não o conhece |
+| `POST /v1/sandboxes/{id}/sessions/{name}/suggest` | Digita um texto que o dono aceitou, se o agente espera uma instrução (só o control plane chama; ADR 0025). Devolve o que houve; 409 com o motivo se nada foi digitado, ou `sandbox_outdated` se o `agentd` não o conhece |
 | `POST /v1/sandboxes/{id}/uploads?name=` | Anexo (corpo bruto, até 25 MB); devolve o caminho na sandbox |
 | `GET /v1/sandboxes/{id}/ports/{port}` | WebSocket ligado a uma porta TCP da sandbox, para o preview (só o control plane chama; ADR 0010) |
 | `GET /v1/sandboxes/{id}/workspace?path=` | O que mudou no workspace (commits, arquivos e o diário do agente) ou, com `path`, o diff de um arquivo. Resposta de até 768 KB: o diff grande vem cortado |

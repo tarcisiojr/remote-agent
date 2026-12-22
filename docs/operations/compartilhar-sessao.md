@@ -1,20 +1,54 @@
 # Compartilhar uma sessão
 
-Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita.
+Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita. Se você deixar, ela também [sugere textos](#sugerir), que só chegam ao agente quando você aceita.
 
 ## Convidar
 
 1. Abra a sessão e clique em **Compartilhar**, no cabeçalho. Em telas estreitas, está no menu **…**.
 2. Escolha uma pessoa do seu time ou o time todo. Se a organização deixar, também dá para convidar alguém de fora, pelo e-mail.
-3. Escolha por quanto tempo. A proposta é de 2 horas.
+3. Escolha o que a pessoa pode fazer: **Só ver** ou **Ver e sugerir**.
+4. Escolha por quanto tempo. A proposta é de 2 horas.
 
 A sessão aparece para a pessoa em **Compartilhadas comigo**, na barra lateral, em até 15 segundos. Se ela configurou os avisos do Google Chat, recebe também o link.
 
-Convidar **o time** convida quem está nele naquele momento. Quem entrar depois não vê. Convidar de novo a mesma pessoa troca o prazo.
+Convidar **o time** convida quem está nele naquele momento. Quem entrar depois não vê. Convidar de novo a mesma pessoa troca o prazo e o que ela pode fazer.
 
 ## Quem está vendo
 
 Quando alguém entra, um aviso diz quem é, e o botão **Compartilhar** vira um olho com a contagem, que fica à vista em qualquer largura. O painel mostra cada pessoa com acesso e até quando.
+
+## Sugerir
+
+Quem você convida com **Ver e sugerir** tem um campo abaixo da tela da sessão. O que ela escreve espera por você: **nada chega ao agente sem o seu aceite.**
+
+1. A sugestão aparece no botão **Sugestões**, no cabeçalho, e marca a sessão na lista e nos alertas. O painel não abre sozinho.
+2. Abra e leia. O texto é exatamente o que o agente vai receber, numa linha só e com o nome na frente: `Sugestão de Bia: rode os testes de integração`.
+3. **Aceitar** digita o texto e envia. **Recusar** o descarta. A pessoa vê a resposta.
+
+**O agente trata o texto aceito como um pedido seu**, com as suas contas e permissões. Leia como leria um comando que alguém pediu para você rodar.
+
+### Quando dá para aceitar
+
+Só com o agente parado, à espera de uma instrução. Fora disso, a sugestão continua esperando:
+
+| O agente | O que fazer |
+|---|---|
+| Está trabalhando | Aceite quando ele parar |
+| Pede permissão, pergunta ou mostra um plano | Responda no terminal antes. O Enter da sugestão responderia por você |
+| Acabou de abrir, foi interrompido ou parou com um erro | Mande uma instrução, ou copie o texto e cole |
+| É de um tipo que a plataforma não sabe ler, como o OpenCode | **Copiar** e colar no terminal |
+
+Se você digitou algo desde a última instrução, o painel pede que confirme que a linha está vazia: a plataforma não enxerga o que está nela.
+
+### Limites
+
+- Até 2.000 caracteres. Quebras de linha viram espaço.
+- São recusados textos com caracteres que não aparecem para quem lê, inclusive os de emojis compostos, e os que parecem ter uma senha ou chave.
+- Até 3 sugestões esperando por pessoa e 10 por sessão, e 20 por hora de cada pessoa.
+- Uma sugestão vence em 30 minutos, ou antes, com o convite. A resposta some em 24 horas.
+- Se você configurou os avisos do Google Chat, recebe um a cada 5 minutos, no máximo, por sessão. Ele não traz o texto.
+
+Para mudar o nível de quem já foi convidado, use **Deixar só ver** ou **Deixar sugerir**, ao lado do nome. Tirar a permissão descarta o que ainda espera.
 
 ## Parar
 
@@ -39,7 +73,7 @@ O acesso também acaba quando:
 
 O que ela **não** alcança:
 
-- digitar, colar ou usar o mouse na sessão, nem mudar o tamanho da sua tela;
+- digitar, colar ou usar o mouse na sessão, nem mudar o tamanho da sua tela. Uma sugestão é um texto que espera você, e não uma tecla;
 - o que o agente copia para a área de transferência;
 - outras sessões da mesma sandbox, anexos, mudanças, preview e atividade;
 - suas contas de código e variáveis, a não ser que apareçam na tela.
@@ -50,7 +84,7 @@ Alguém vendo não conta como uso: a sandbox suspende por ociosidade como antes,
 
 Por padrão, quem divide um time com você. O que é de um time fica nele: numa sandbox do time Dados, só dá para convidar quem é do Dados. Uma sandbox que juntou arquivos de mais de um time não pode ser compartilhada.
 
-**Um administrador só vê a sessão se você o convidar pelo nome.** O papel dele não abre nada, e o convite ao time não o alcança, nem se ele for do time. Convidado, ele segue as mesmas regras: só vê, com prazo e registro. Auditores não podem ser convidados.
+**Um administrador só vê a sessão se você o convidar pelo nome.** O papel dele não abre nada, e o convite ao time não o alcança, nem se ele for do time. Convidado, ele segue as mesmas regras: vê e, se você deixar, sugere, com prazo e registro. Auditores não podem ser convidados.
 
 ## As regras
 
@@ -59,14 +93,15 @@ Em **Configurações → Times**, o administrador escolhe para a organização e
 | Opção | Padrão | O que muda |
 |---|---|---|
 | **Convidar para acompanhar** | ligado | Desligado, ninguém compartilha |
+| **Deixar sugerir** | ligado | Desligado, os convites são só para ver |
 | **Convidar quem é de fora do time** | desligado | Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma |
 | **Prazo máximo do convite** | 1 dia | De 5 minutos, pela API, a 7 dias |
 
-O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites que deixarem de valer** e encurta os que passam do novo prazo. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
+O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites que deixarem de valer** e encurta os que passam do novo prazo. Desligar as sugestões não encerra o convite: ele passa a ser só para ver. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
 
 ## Auditoria
 
-Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. O que aparece na tela não é gravado.
+Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. Também quem sugeriu, aceitou, recusou ou retirou, o tamanho do texto e se ele chegou. O texto das sugestões e o que aparece na tela não são gravados.
 
 ## Se não funcionar
 
@@ -75,7 +110,11 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 | "Não dá para abrir mais uma tela" | Já há 10 pessoas vendo, ou você já a tem em 3 janelas. Feche uma e tente de novo |
 | "Esta sessão não pode ser acompanhada" | A sandbox foi criada antes deste recurso. Abra a sessão numa sandbox nova: retomar não basta |
 | "Esta sessão não está compartilhada com você" | O prazo acabou, o convite foi encerrado ou o link é de outra pessoa. Peça outro |
+| "Não dá para saber se este agente está pronto para receber texto" | O agente não avisa a plataforma quando para, acabou de abrir, ou a sandbox foi criada antes das sugestões. Copie e cole no terminal |
+| "O texto está na linha do terminal, sem enviar" | Algo mudou entre a colagem e o Enter, como um pedido de permissão. Confira a linha e tecle Enter, ou apague |
+| "Não foi possível confirmar se chegou" | A sandbox não respondeu a tempo. Olhe o terminal antes de repetir: a plataforma nunca envia de novo sozinha |
+| "há sugestões demais" | Espere uma resposta, ou retire uma das que enviou |
 | O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |
 | "não é possível compartilhar com este e-mail" | A pessoa ainda não entrou na plataforma, ou não divide um time com você |
 
-A decisão e o que vem depois estão no [ADR 0021](../adr/0021-compartilhar-sessao.md).
+As decisões estão no [ADR 0021](../adr/0021-compartilhar-sessao.md), sobre compartilhar, e no [ADR 0025](../adr/0025-sugerir-na-sessao.md), sobre sugerir.

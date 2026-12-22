@@ -7,6 +7,7 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 ### Adicionado
 
 - **Painel de uso** em **Configurações → Uso**: pessoas ativas, sessões, tarefas, tempo das sandboxes ligadas e recursos reservados, em até 90 dias. Cada pessoa vê o próprio uso; o maintainer, o total do time; administrador e auditor, a organização e cada time. Só há totais, nunca de quem é o uso. Sai em CSV e pela API, com o escopo `usage:read`. A medição começa na atualização: [como ler](docs/operations/uso.md).
+- **Sugerir numa sessão compartilhada**: o dono pode deixar quem acompanha escrever textos para o agente. Nada chega a ele sem o dono ler e aceitar, e só com o agente parado: um aceite nunca responde a um pedido de permissão. O agente trata o texto aceito como pedido do dono, com as contas dele. Vem ligado para quem convida escolher; a organização e cada time desligam em **Configurações → Times**, e os convites que já existem continuam só para ver. Com o OpenCode, com agentes cadastrados sem base e nas sandboxes criadas antes desta versão, o dono copia e cola: [como usar](docs/operations/compartilhar-sessao.md#sugerir).
 
 ## [0.1.0] - 2026-12-22
 

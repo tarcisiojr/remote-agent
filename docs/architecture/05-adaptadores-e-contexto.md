@@ -40,7 +40,7 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 | `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
 | `SkillsDir` | `/etc/claude-code/.claude/skills`, a pasta gerenciada | `/etc/remote-agents/skills`, na chave `skills` da configuração |
 
-Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
+Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, [saber se ele espera uma instrução](#saber-se-o-agente-espera-uma-instrução), agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
 
 ### Destino
 
@@ -124,6 +124,21 @@ O cabeçalho vem da sandbox, mas só alcança sessões dela: a sandbox é a que 
 
 Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cujo blueprint já usa `--settings`.
 
+#### Saber se o agente espera uma instrução
+
+Uma [sugestão aceita](../adr/0025-sugerir-na-sessao.md) só é digitada com o agente parado. Os mesmos hooks dizem isso, no campo `input` da sessão:
+
+| `input` | Quando | A sugestão |
+|---|---|---|
+| `ready` | O último turno terminou, e nada roda em segundo plano | é digitada |
+| `busy` | Trabalha numa instrução, ou a pessoa já respondeu e a ferramenta roda | é recusada |
+| `waiting` | Há um pedido de permissão, uma pergunta ou um plano na tela, desde o primeiro instante | é recusada |
+| ausente | Recém-aberto, interrompido ou parado por um erro, que pode abrir um menu; ou não se sabe | só copiar |
+
+O `agentd` também anota se a pessoa digitou algo desde a última instrução, porque pode ter ficado na linha. As respostas que o próprio terminal dá e as teclas de um menu aberto não contam.
+
+**Para outro client ganhar isso**, o tipo dele no `agentd` preenche `Suggestion.Prompt`, como `ClaudeHooks.Suggest`. Sem ele, vale o padrão: nada é digitado, e a interface oferece copiar. É o caso do OpenCode e dos agentes cadastrados sem base.
+
 🔬 Antes de implementar, conferir na documentação atual do Claude Code as flags exatas, o formato do stream JSON e os pontos de hook disponíveis.
 
 ### Adaptador `opencode` (segundo)
@@ -134,7 +149,7 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 | Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
 | Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (pelo endereço local do `agentd`; o token não vai para o disco), instruções da empresa e dos perfis (`instructions`), skills dos perfis (`skills`), atualização automática e compartilhamento de sessões desligados |
-| Alertas | Pergunta e pedido de variável, pelas chamadas ao Platform MCP (ver "Alertas da sessão"). Sem hooks, não há alerta de permissão, de plano nem de fim de turno |
+| Alertas | Pergunta e pedido de variável, pelas chamadas ao Platform MCP (ver "Alertas da sessão"). Sem hooks, não há alerta de permissão, de plano nem de fim de turno, e as sugestões de quem acompanha a sessão são só para copiar |
 
 O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Uma variável salva chega à sandbox, e a sessão que a pediu é avisada, como no Claude Code.
 

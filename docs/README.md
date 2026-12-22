@@ -31,8 +31,8 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker e preview, por organização e time, e o que o token precisa |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
-| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo: convidar, parar, o que a pessoa vê e as regras |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
+| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo e sugerir textos ao agente: convidar, aceitar, parar, o que a pessoa vê e as regras |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
 ## Desenvolvimento
@@ -70,5 +70,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0022](adr/0022-contas-de-codigo-do-time.md) | Contas de código do time, com um robô compartilhado, lista fechada e a conta pessoal na frente | Aceito |
 | [0023](adr/0023-politicas-de-seguranca.md) | Regras de segurança da organização, que o time só restringe, com origem, conflito e auditoria do que afrouxou | Aceito |
 | [0024](adr/0024-medir-o-uso.md) | Uso medido em trechos gravados junto com cada mudança, só em totais, sem dizer de quem | Aceito |
+| [0025](adr/0025-sugerir-na-sessao.md) | Sugerir numa sessão compartilhada: o texto só chega ao agente parado, com o aceite do dono | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).
