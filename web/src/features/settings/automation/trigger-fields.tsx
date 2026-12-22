@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, type Trigger } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
 import { PERMISSION_MODES } from "../permission-modes"
@@ -69,6 +70,13 @@ export function InstructionsEditor({ trigger }: { trigger: Trigger }) {
     },
     onError: toastError("Não foi possível salvar as instruções"),
   })
+  if (!allows(trigger, "trigger:edit")) {
+    return trigger.instructions ? (
+      <p className="truncate text-xs text-muted-foreground" title={trigger.instructions}>
+        {trigger.instructions}
+      </p>
+    ) : null
+  }
   return (
     <Popover
       open={open}
@@ -161,6 +169,9 @@ export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; pr
   })
   const others = trigger.allowedUsers.length
   const summary = others === 0 ? "Só o dono" : `Dono e mais ${others}`
+  if (!allows(trigger, "trigger:lend")) {
+    return <span className="px-2.5 text-xs text-muted-foreground">{summary}</span>
+  }
   return (
     <Popover
       open={open}
@@ -218,6 +229,9 @@ export function TaskAgentEditor({ trigger }: { trigger: Trigger }) {
   const mode = PERMISSION_MODES.find((m) => m.value === trigger.permissionMode)?.short ?? trigger.permissionMode
   const agentSummary = usesPermissionMode(trigger.agent ?? "", agents) ? `${name} · ${mode}` : name
   const summary = trigger.warm > 0 ? `${agentSummary} · ${trigger.warm} de reserva` : agentSummary
+  if (!allows(trigger, "trigger:edit")) {
+    return <span className="px-2.5 text-xs text-muted-foreground">{summary}</span>
+  }
   return (
     <Popover
       open={open}

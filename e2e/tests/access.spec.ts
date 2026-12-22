@@ -1,6 +1,6 @@
 import { expect, test } from "../support/test.ts"
 
-const ADMIN_SECTIONS = ["Acesso", "Agentes homologados", "Tempos e limites", "Rede", "Tema", "Auditoria"]
+const ADMIN_SECTIONS = ["Acesso", "Times", "Agentes homologados", "Tempos e limites", "Rede", "Tema", "Auditoria"]
 
 test("quem é dev não vê telas nem alcança rotas de administrador", async ({ app, person }) => {
   await app.getByRole("button", { name: "Configurações" }).click()
@@ -22,6 +22,8 @@ test("quem é dev não vê telas nem alcança rotas de administrador", async ({ 
     ["POST", "/api/v1/network/hosts", { host: "proibido.example.com" }],
     ["GET", "/api/v1/themes"],
     ["GET", "/api/v1/audit"],
+    ["PUT", "/api/v1/organization", { name: "X", policy: { maintainersEdit: true } }],
+    ["POST", "/api/v1/teams", { name: "X" }],
   ]
   for (const [method, path, body] of calls) {
     expect((await person.api.fetch(method, path, body)).status(), `${method} ${path}`).toBe(403)

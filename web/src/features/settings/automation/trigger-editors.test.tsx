@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Trigger } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, renderWithQuery } from "@/test/render"
 import { ListenEditor } from "../listen-field"
 import { AllowedUsersEditor, InstructionsEditor, InstructionsField, TaskAgentEditor } from "./trigger-fields"
 
@@ -18,7 +18,8 @@ const trigger = {
   id: "trg-1",
   provider: "github",
   name: "",
-  ownerId: "u",
+  ownerId: "ana",
+  can: OWNER_CAN.trigger,
   repoUrl: "https://github.com/dono/api",
   label: "agent",
   blueprint: "auto",

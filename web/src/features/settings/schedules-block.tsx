@@ -10,8 +10,11 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { TeamField } from "@/features/teams/team-field"
+import { useOrigin } from "@/features/teams/use-teams"
 import { api, type Schedule, type ScheduleInput } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
+import { allows } from "@/lib/permissions"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -26,7 +29,18 @@ import { toastError } from "@/lib/toast-error"
 /** Só o que a pessoa escolhe, sem o que o servidor calcula. */
 function toInput(s: Schedule): ScheduleInput {
   const { name, repoUrl, blueprint, agent, permissionMode, instructions, cron, timeZone, paused } = s
-  return { name, repoUrl, blueprint, agent: agent ?? "", permissionMode, instructions, cron, timeZone, paused }
+  return {
+    name,
+    repoUrl,
+    blueprint,
+    agent: agent ?? "",
+    permissionMode,
+    instructions,
+    cron,
+    timeZone,
+    paused,
+    teamId: s.teamId ?? "",
+  }
 }
 
 /** Tarefas que o agente executa de tempos em tempos. */
@@ -93,6 +107,8 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
   })
   const agents = useTaskAgents()
   const now = new Date()
+  const origin = useOrigin()(s)
+  const edits = allows(s, "trigger:edit")
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -102,6 +118,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
           {s.nextRunAt ? `próxima ${formatNextRun(new Date(s.nextRunAt), now)}` : "pausada"}
           {s.agent && ` · ${taskAgentName(s.agent, agents)}`}
         </p>
+        {origin && <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin}</p>}
         {s.repoUrl && (
           <p className="truncate font-mono text-xs text-muted-foreground" title={s.repoUrl}>
             {s.repoUrl.replace(/^https:\/\//, "")}
@@ -118,39 +135,45 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
           className="mr-2"
           aria-label={`Tarefa ${s.name} ativa`}
           checked={!s.paused}
-          disabled={toggle.isPending}
+          disabled={!edits || toggle.isPending}
           onCheckedChange={(active) => toggle.mutate(!active)}
         />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="pointer-coarse:h-11"
-          aria-label={`Executar ${s.name} agora`}
-          disabled={run.isPending}
-          onClick={() => run.mutate()}
-        >
-          <PlayIcon data-icon="inline-start" />
-          Executar agora
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="pointer-coarse:size-11"
-          aria-label={`Editar ${s.name}`}
-          title={`Editar ${s.name}`}
-          onClick={onEdit}
-        >
-          <PencilIcon />
-        </Button>
-        <ConfirmDeleteButton
-          className=""
-          label={`Remover ${s.name}`}
-          title="Remover a tarefa agendada?"
-          description="Ela deixa de ser executada e sai da lista de tarefas. A sandbox que ela usa continua aberta, com os arquivos."
-          confirmLabel="Remover"
-          disabled={remove.isPending}
-          onConfirm={() => remove.mutate()}
-        />
+        {allows(s, "trigger:run") && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="pointer-coarse:h-11"
+            aria-label={`Executar ${s.name} agora`}
+            disabled={run.isPending}
+            onClick={() => run.mutate()}
+          >
+            <PlayIcon data-icon="inline-start" />
+            Executar agora
+          </Button>
+        )}
+        {edits && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="pointer-coarse:size-11"
+            aria-label={`Editar ${s.name}`}
+            title={`Editar ${s.name}`}
+            onClick={onEdit}
+          >
+            <PencilIcon />
+          </Button>
+        )}
+        {allows(s, "trigger:delete") && (
+          <ConfirmDeleteButton
+            className=""
+            label={`Remover ${s.name}`}
+            title="Remover a tarefa agendada?"
+            description="Ela deixa de ser executada e sai da lista de tarefas. A sandbox que ela usa continua aberta, com os arquivos."
+            confirmLabel="Remover"
+            disabled={remove.isPending}
+            onConfirm={() => remove.mutate()}
+          />
+        )}
       </div>
     </li>
   )
@@ -173,6 +196,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
           cron: "",
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           paused: false,
+          teamId: "",
         }
   )
   const [recurrence, setRecurrence] = useState(() => fromCron(schedule?.cron ?? "0 9 * * 1-5"))
@@ -313,6 +337,14 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             />
           )}
         </div>
+        {(!schedule || allows(schedule, "trigger:lend")) && (
+          <TeamField
+            id="schedule-team"
+            help="O time vê a tarefa e a sandbox dela. Os maintainers podem mudar o que o agente faz, com a sua conta."
+            value={draft.teamId}
+            onChange={(teamId) => set({ teamId })}
+          />
+        )}
         {schedule && (
           <FieldDescription>
             Trocar o repositório ou o blueprint começa outra sandbox e outra conversa na próxima execução.

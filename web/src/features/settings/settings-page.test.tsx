@@ -1,12 +1,11 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, expect, it, vi } from "vitest"
+import { expect, it, vi } from "vitest"
 
-import { renderWithQuery } from "@/test/render"
+import { ADMIN_CAN, renderWithQuery } from "@/test/render"
 import { SettingsPage } from "./settings-page"
 
-const { me } = vi.hoisted(() => ({ me: { current: { id: "u", role: "admin", local: true } } }))
-vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => me.current }))
+const admin = { can: ADMIN_CAN, local: true }
 // As seções têm testes próprios; aqui só importa qual aparece.
 vi.mock("./scm-section", () => ({ ScmSection: ({ provider }: { provider: string }) => <p>seção {provider}</p> }))
 vi.mock("./secrets-section", () => ({ SecretsSection: () => <p>seção secrets</p> }))
@@ -15,14 +14,11 @@ vi.mock("./automation/automation-section", () => ({ AutomationSection: () => <p>
 vi.mock("./memory-section", () => ({ MemorySection: () => <p>seção memory</p> }))
 vi.mock("./password-section", () => ({ PasswordSection: () => <p>seção password</p> }))
 vi.mock("./access-section", () => ({ AccessSection: () => <p>seção access</p> }))
+vi.mock("./teams-section", () => ({ TeamsSection: () => <p>seção teams</p> }))
 vi.mock("./limits-section", () => ({ LimitsSection: () => <p>seção limits</p> }))
 vi.mock("./network/network-section", () => ({ NetworkSection: () => <p>seção network</p> }))
 vi.mock("./themes-section", () => ({ ThemesSection: () => <p>seção theme</p> }))
 vi.mock("./audit-section", () => ({ AuditSection: () => <p>seção audit</p> }))
-
-beforeEach(() => {
-  me.current = { id: "u", role: "admin", local: true }
-})
 
 const sections = [
   "gitlab",
@@ -33,6 +29,7 @@ const sections = [
   "memory",
   "password",
   "access",
+  "teams",
   "limits",
   "network",
   "theme",
@@ -42,11 +39,11 @@ const sections = [
 it("mostra cada seção e troca pelo menu lateral", async () => {
   const onChange = vi.fn()
   for (const s of sections) {
-    const view = renderWithQuery(<SettingsPage section={s} onSectionChange={onChange} onOpenSession={vi.fn()} />)
+    const view = renderWithQuery(<SettingsPage section={s} onSectionChange={onChange} onOpenSession={vi.fn()} />, admin)
     expect(screen.getByText(`seção ${s}`)).toBeTruthy()
     view.unmount()
   }
-  renderWithQuery(<SettingsPage section="gitlab" onSectionChange={onChange} onOpenSession={vi.fn()} />)
+  renderWithQuery(<SettingsPage section="gitlab" onSectionChange={onChange} onOpenSession={vi.fn()} />, admin)
   const nav = screen.getByRole("navigation", { name: "Seções das configurações" })
   expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("GitLab")
   await userEvent.click(screen.getByRole("button", { name: "Rede" }))
@@ -54,7 +51,6 @@ it("mostra cada seção e troca pelo menu lateral", async () => {
 })
 
 it("troca de seção pelo seletor e esconde as de administrador", async () => {
-  me.current = { id: "u", role: "dev", local: false }
   const onChange = vi.fn()
   renderWithQuery(<SettingsPage section="audit" onSectionChange={onChange} onOpenSession={vi.fn()} />)
   expect(screen.queryByText("seção audit")).toBeNull()

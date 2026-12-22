@@ -24,6 +24,7 @@ import { SectionIcon } from "./section-icon"
 import { NotificationsSection } from "./notifications-section"
 import { SecretsSection } from "./secrets-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
+import { TeamsSection } from "./teams-section"
 import { ThemesSection } from "./themes-section"
 
 interface SettingsPageProps {
@@ -37,7 +38,7 @@ interface SettingsPageProps {
 /** Configurações, um assunto por vez: menu ao lado no desktop, seletor no tablet. */
 export function SettingsPage({ section, secretName, onSectionChange, onOpenSession }: SettingsPageProps) {
   const me = useMe()
-  const groups = settingsGroups(me.role === "admin", me.local)
+  const groups = settingsGroups(me)
   const current = visibleSection(groups, section)
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -53,6 +54,7 @@ export function SettingsPage({ section, secretName, onSectionChange, onOpenSessi
         {current === "memory" && <MemorySection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}
+        {current === "teams" && <TeamsSection />}
         {current === "agents" && <AgentsSection />}
         {current === "limits" && <LimitsSection />}
         {current === "network" && <NetworkSection />}

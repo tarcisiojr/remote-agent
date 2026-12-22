@@ -2,8 +2,41 @@ import type { ReactElement } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
 
+import { MeContext } from "@/features/auth/me-context"
+import type { Me, MyTeam } from "@/lib/api/types"
+
+/** Quem usa a plataforma nos testes: uma pessoa comum, sem time. */
+export const ANA: Me = { id: "ana", name: "Ana", email: "ana@x.com", role: "dev", can: ["agents:use"], teams: [] }
+
+export const TEAM_WEB: MyTeam = { id: "team-web", name: "Web", role: "member", can: ["team:share", "team:view"] }
+
+/** Todas as ações de quem é dono, por tipo de recurso. */
+export const OWNER_CAN = {
+  sandbox: ["activity", "delete", "open", "preview", "rename", "resume", "suspend", "view"].map((a) => `sandbox:${a}`),
+  trigger: ["delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
+  memory: ["memory:delete", "memory:edit", "memory:view"],
+  blueprint: ["blueprint:delete", "blueprint:edit", "blueprint:view"],
+}
+
+/** O que a API devolve em `can` para um administrador. */
+export const ADMIN_CAN = [
+  "access:manage",
+  "agents:manage",
+  "agents:use",
+  "audit:read",
+  "limits:manage",
+  "network:manage",
+  "organization:manage",
+  "teams:create",
+  "themes:manage",
+]
+
 /** Renderiza com um cache de consultas próprio, sem novas tentativas. */
-export function renderWithQuery(ui: ReactElement) {
+export function renderWithQuery(ui: ReactElement, me: Partial<Me> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return render(
+    <MeContext.Provider value={{ ...ANA, ...me }}>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </MeContext.Provider>
+  )
 }

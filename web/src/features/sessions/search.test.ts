@@ -15,6 +15,7 @@ import {
   waitingCount,
   type Criteria,
 } from "./search"
+import { OWNER_CAN } from "@/test/render"
 
 const waiting = {
   kind: "question",
@@ -32,6 +33,7 @@ const sandbox = (p: Partial<SandboxView>): SandboxView => {
     connected: true,
     saveWip: false,
     ports: [],
+    can: OWNER_CAN.sandbox,
     ...p,
     id,
     sessions: (p.sessions ?? []).map((s) => ({ ...s, sandboxId: id, key: `${id}/${s.name}` })),

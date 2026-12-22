@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/api"
 import { useNow, useSeen, useSessionViews } from "./hooks"
+import { OWNER_CAN } from "@/test/render"
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -44,8 +45,15 @@ describe("useSessionViews", () => {
       {
         id: "sbx-api",
         version: "dev",
+        can: OWNER_CAN.sandbox,
         sessions: [
-          { name: "fix-auth", createdAt: new Date().toISOString(), lastActivity: new Date().toISOString(), attached: 0, preview: [] },
+          {
+            name: "fix-auth",
+            createdAt: new Date().toISOString(),
+            lastActivity: new Date().toISOString(),
+            attached: 0,
+            preview: [],
+          },
         ],
       },
     ])

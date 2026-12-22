@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-/** Botão de ícone com confirmação, para ações que não dá para desfazer; sem `icon`, é uma lixeira. */
+/** Botão com confirmação, para ações que não dá para desfazer; sem `icon`, é uma lixeira. */
 export function ConfirmDeleteButton({
   label,
   title,
@@ -23,6 +23,7 @@ export function ConfirmDeleteButton({
   confirmLabel,
   disabled,
   icon = <Trash2Icon />,
+  text,
   className = "ml-auto",
   onConfirm,
 }: {
@@ -33,6 +34,8 @@ export function ConfirmDeleteButton({
   confirmLabel: string
   disabled?: boolean
   icon?: ReactNode
+  /** Texto ao lado do ícone; sem ele, só o ícone aparece. */
+  text?: string
   className?: string
   onConfirm: () => void
 }) {
@@ -42,8 +45,8 @@ export function ConfirmDeleteButton({
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
-            className={cn("pointer-coarse:size-11", className)}
+            size={text ? "sm" : "icon-sm"}
+            className={cn(text ? "pointer-coarse:h-11" : "pointer-coarse:size-11", className)}
             aria-label={label}
             title={label}
             disabled={disabled}
@@ -51,6 +54,7 @@ export function ConfirmDeleteButton({
         }
       >
         {icon}
+        {text}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

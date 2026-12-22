@@ -2,7 +2,8 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { renderWithQuery } from "@/test/render"
+import { TEAM_WEB, renderWithQuery } from "@/test/render"
+import type { Me } from "@/lib/api"
 import { NewSandboxPopover } from "./new-sandbox-popover"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -17,10 +18,10 @@ beforeEach(() => {
   api.listBlueprints.mockResolvedValue([])
 })
 
-async function open() {
+async function open(me: Partial<Me> = {}) {
   const user = userEvent.setup()
   const onCreated = vi.fn()
-  renderWithQuery(<NewSandboxPopover onCreated={onCreated} />)
+  renderWithQuery(<NewSandboxPopover onCreated={onCreated} />, me)
   await user.click(screen.getByRole("button", { name: "Nova sandbox" }))
   await screen.findByLabelText("Repositório")
   return { user, onCreated }
@@ -61,4 +62,19 @@ it("mostra por que não criou e mantém o formulário", async () => {
   )
   expect(onCreated).not.toHaveBeenCalled()
   expect(screen.getByLabelText("Repositório")).toBeInTheDocument()
+})
+
+it("põe a sandbox num time de quem tem um", async () => {
+  api.createSandbox.mockResolvedValue({ id: "sbx-1" })
+  const { user } = await open({ teams: [TEAM_WEB] })
+  await user.click(screen.getByRole("combobox", { name: "Quem vê" }))
+  await user.click(await screen.findByRole("option", { name: "Time Web" }))
+  expect(await screen.findByText(/O terminal continua só seu/)).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Criar sandbox" }))
+  await waitFor(() => expect(api.createSandbox).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team-web" })))
+})
+
+it("não fala de times a quem não está em nenhum", async () => {
+  await open()
+  expect(screen.queryByLabelText("Quem vê")).toBeNull()
 })

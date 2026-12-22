@@ -1,4 +1,5 @@
 import type { SandboxInfo, SandboxState } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
 
@@ -36,17 +37,21 @@ export interface SandboxView {
   /** Envia o trabalho não commitado ao repositório ao parar. */
   saveWip: boolean
   lastError?: string
+  /** Vazia quando a pessoa vê a sandbox sem poder abri-la. */
   sessions: SessionView[]
   /** Dono da sandbox; ausente quando a API não informa. */
   ownerId?: string
   ownerName?: string
+  teamId?: string
+  /** O que a pessoa pode fazer nela. */
+  can: string[]
   /** Portas abertas, que o dono abre no navegador. */
   ports: number[]
 }
 
-/** Uma sandbox aceita sessões quando está rodando e o agentd conectou. */
-export function canOpenSessions(s: Pick<SandboxView, "state" | "connected">): boolean {
-  return s.state === "running" && s.connected
+/** Uma sandbox aceita sessões quando está rodando, o agentd conectou e a pessoa pode abri-la. */
+export function canOpenSessions(s: Pick<SandboxView, "state" | "connected" | "can">): boolean {
+  return allows(s, "sandbox:open") && s.state === "running" && s.connected
 }
 
 /** O título; sem ele, o repositório; sem os dois, o ID. */
@@ -80,8 +85,11 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       lastError: sbx.lastError,
       ownerId: sbx.ownerId,
       ownerName: sbx.ownerName,
+      teamId: sbx.teamId,
+      can: sbx.can,
       ports: sbx.ports ?? [],
-      sessions: (sbx.sessions ?? [])
+      // As de outra pessoa não abrem: ficam fora da visão geral, dos avisos e dos atalhos.
+      sessions: (allows(sbx, "sandbox:open") ? (sbx.sessions ?? []) : [])
         .map((s) => {
           const key = sessionKey(sbx.id, s.name)
           const lastActivity = new Date(s.lastActivity)

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { Triggers } from "./trigger-list"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -24,7 +24,8 @@ const trigger = {
   id: "trg-1",
   provider: "gitlab",
   name: "",
-  ownerId: "u",
+  ownerId: "ana",
+  can: OWNER_CAN.trigger,
   repoUrl: "https://gitlab.com/g/p",
   label: "agent",
   blueprint: "auto",
@@ -43,7 +44,15 @@ const agents = [
   { id: "claude", name: "Claude Code", prompt: "argument", enabled: true, default: true, custom: false },
   { id: "opencode", name: "OpenCode", prompt: "option", enabled: true, default: false, custom: false },
   { id: "mudo", name: "Mudo", prompt: "none", enabled: true, default: false, custom: true },
-  { id: "mudo-login", name: "Mudo: entrar", prompt: "none", enabled: true, default: false, custom: true, loginOf: "mudo" },
+  {
+    id: "mudo-login",
+    name: "Mudo: entrar",
+    prompt: "none",
+    enabled: true,
+    default: false,
+    custom: true,
+    loginOf: "mudo",
+  },
   { id: "acme", name: "Acme", prompt: "none", base: "claude", enabled: true, default: false, custom: true },
   { id: "fora", name: "Fora", prompt: "argument", enabled: false, default: false, custom: true },
 ]
@@ -104,7 +113,11 @@ it("escolhe o agente que executa as tarefas", async () => {
 })
 
 it("mostra o agente de cada gatilho", async () => {
-  api.listTriggers.mockResolvedValue([trigger, { ...trigger, id: "trg-2", agent: "opencode" }, { ...trigger, id: "trg-3", agent: "sumiu" }])
+  api.listTriggers.mockResolvedValue([
+    trigger,
+    { ...trigger, id: "trg-2", agent: "opencode" },
+    { ...trigger, id: "trg-3", agent: "sumiu" },
+  ])
   renderWithQuery(<Triggers />)
   expect(await screen.findAllByRole("button", { name: /^O do ambiente · Autônomo: trocar o agente/ })).toHaveLength(2)
   expect(await screen.findAllByRole("button", { name: /^OpenCode: trocar o agente/ })).toHaveLength(2)
@@ -137,4 +150,22 @@ it("só remove depois de confirmar", async () => {
   expect(api.deleteTrigger).not.toHaveBeenCalled()
   await user.click(await screen.findByRole("button", { name: "Remover" }))
   await waitFor(() => expect(api.deleteTrigger).toHaveBeenCalledWith("trg-1"))
+})
+
+it("mostra o gatilho de um colega sem deixar mudar nada", async () => {
+  api.listTriggers.mockResolvedValue([
+    {
+      ...trigger,
+      ownerId: "bia",
+      ownerName: "Bia",
+      teamId: "team-web",
+      instructions: "Responda no MR",
+      can: ["trigger:view"],
+    },
+  ])
+  renderWithQuery(<Triggers />, { teams: [TEAM_WEB] })
+  expect(await screen.findByText("de Bia · time Web")).toBeTruthy()
+  expect(screen.getByText("Responda no MR")).toBeTruthy()
+  expect(screen.getByText("Só o dono", { selector: "td:nth-child(5) *" })).toBeTruthy()
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Novo gatilho"])
 })

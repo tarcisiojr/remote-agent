@@ -10,6 +10,7 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 import { validateRepoUrl } from "@/lib/repo-url"
@@ -28,6 +29,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [repoTouched, setRepoTouched] = useState(false)
   const [branch, setBranch] = useState("")
   const [saveWip, setSaveWip] = useState(false)
+  const [teamId, setTeamId] = useState("")
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -41,6 +43,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         repoUrl: repoUrl.trim() || undefined,
         branch: branch.trim() || undefined,
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
+        teamId: teamId || undefined,
       }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
@@ -151,6 +154,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 </FieldContent>
               </Field>
             )}
+            <TeamField
+              id="new-sandbox-team"
+              help="O time vê que ela existe, e os maintainers podem suspender e apagar. O terminal continua só seu."
+              value={teamId}
+              onChange={setTeamId}
+            />
             <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!!repoError || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox

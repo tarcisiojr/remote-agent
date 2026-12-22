@@ -208,7 +208,9 @@ describe("blueprints salvos", () => {
       .mockResolvedValueOnce(jsonResponse(201, { id: "snap-1" }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     const api = createHttpApi(fetcher)
-    await expect(api.saveBlueprint("sbx-1", "API", "com deps")).resolves.toEqual({ id: "snap-1" })
+    await expect(api.saveBlueprint("sbx-1", { name: "API", description: "com deps" })).resolves.toEqual({
+      id: "snap-1",
+    })
     await expect(api.deleteBlueprint("snap-1")).resolves.toBeUndefined()
     expect(fetcher.mock.calls.map((c) => `${c[1].method} ${c[0]}`)).toEqual([
       "POST /api/v1/sandboxes/sbx-1/blueprints",
@@ -399,4 +401,33 @@ it("chama as rotas de acesso e de login", async () => {
     "POST /api/v1/access/people/u1/password",
   ])
   expect(fetcher.mock.calls[2][1].body).toBe('{"current":"a","new":"b"}')
+})
+
+it("cuida da organização, dos times e dos membros", async () => {
+  const fetcher = vi.fn(async () => jsonResponse(200, { results: [], meta: { page: { nextCursor: null } } }))
+  const api = createHttpApi(fetcher)
+  const policy = { maintainersEdit: false }
+  await api.getOrganization()
+  await api.setOrganization({ name: "Acme", policy })
+  await api.listTeams()
+  await api.createTeam("Web")
+  await api.updateTeam("t/1", { name: "Web", policy })
+  await api.deleteTeam("t1")
+  await api.listTeamMembers("t1")
+  await api.addTeamMember("t1", "bia@example.com", "member")
+  await api.setTeamMember("t1", "u1", "maintainer")
+  await api.removeTeamMember("t1", "u1")
+  const calls = fetcher.mock.calls as unknown as [string, RequestInit | undefined][]
+  expect(calls.map(([url, init]) => [init?.method ?? "GET", url, init?.body ?? ""].join(" ").trim())).toEqual([
+    "GET /api/v1/organization",
+    'PUT /api/v1/organization {"name":"Acme","policy":{"maintainersEdit":false}}',
+    "GET /api/v1/teams?_limit=200",
+    'POST /api/v1/teams {"name":"Web"}',
+    'PUT /api/v1/teams/t%2F1 {"name":"Web","policy":{"maintainersEdit":false}}',
+    "DELETE /api/v1/teams/t1",
+    "GET /api/v1/teams/t1/members?_limit=200",
+    'POST /api/v1/teams/t1/members {"email":"bia@example.com","role":"member"}',
+    'PUT /api/v1/teams/t1/members/u1 {"role":"maintainer"}',
+    "DELETE /api/v1/teams/t1/members/u1",
+  ])
 })

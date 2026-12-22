@@ -10,6 +10,7 @@ const linux: Blueprint = {
   sessionInit: "claude",
   memoryMb: 2048,
   source: "builtin",
+  can: [],
 }
 
 it("oferece o automático primeiro, mesmo antes de a lista chegar", () => {

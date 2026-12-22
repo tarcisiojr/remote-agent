@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
+import { TeamField } from "@/features/teams/team-field"
 import { api, type Trigger, type TriggerListen } from "@/lib/api"
 import { parseUsernames, repoProvider, SCM } from "@/lib/scm"
 import { sourceName, type ToolSource } from "@/lib/trigger-source"
@@ -52,6 +53,7 @@ export function NewTriggerForm({
   const [instructions, setInstructions] = useState("")
   const [listen, setListen] = useState<TriggerListen>("task")
   const [mention, setMention] = useState(DEFAULT_MENTION)
+  const [teamId, setTeamId] = useState("")
   const accounts = useScmAccounts()
   const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
   const repoError = validateRepoUrl(repoUrl.trim())
@@ -70,6 +72,7 @@ export function NewTriggerForm({
         agent,
         permissionMode: mode,
         instructions,
+        teamId: teamId || undefined,
       }),
     onSuccess: async (t) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
@@ -187,6 +190,13 @@ export function NewTriggerForm({
               onChange={setUsers}
             />
           )}
+          <TeamField
+            id="trigger-team"
+            className="sm:col-span-2"
+            help="O time vê o gatilho e as sandboxes dele. Os maintainers podem mudar as instruções, que rodam com a sua conta."
+            value={teamId}
+            onChange={setTeamId}
+          />
         </div>
         <FieldDescription>
           A sandbox é isolada e só acessa os domínios liberados; o MR ou PR nasce como rascunho e espera revisão. Ao

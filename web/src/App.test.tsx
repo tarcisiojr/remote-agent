@@ -8,7 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { AuthGate } from "@/features/auth/auth-gate"
 import type { FocusViewProps } from "@/features/terminal/focus-view"
 import { ApiError, type SandboxInfo } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, renderWithQuery } from "@/test/render"
 
 const { api } = vi.hoisted(() => ({ api: {} as Record<string, unknown> }))
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -36,7 +36,13 @@ const session = (name: string, background = false) => ({
   preview: [],
 })
 const sandboxes: SandboxInfo[] = [
-  { id: "sbx-1", title: "Login", state: "running", sessions: [session("fix"), session("tarefa", true)] },
+  {
+    id: "sbx-1",
+    title: "Login",
+    state: "running",
+    can: OWNER_CAN.sandbox,
+    sessions: [session("fix"), session("tarefa", true)],
+  },
 ]
 
 beforeEach(() => {
@@ -113,7 +119,10 @@ it("sessão em segundo plano que não abre devolve o foco ao terminal", async ()
 it("mostra na lateral a sandbox sem sessão escolhida na paleta", async () => {
   api.listSandboxes = vi
     .fn()
-    .mockResolvedValue([...sandboxes, { id: "sbx-2", title: "Cobrança", state: "suspended", sessions: [] }])
+    .mockResolvedValue([
+      ...sandboxes,
+      { id: "sbx-2", title: "Cobrança", state: "suspended", can: OWNER_CAN.sandbox, sessions: [] },
+    ])
   await openTerminal()
   await openPalette()
   await userEvent.keyboard("cobranca{Enter}")

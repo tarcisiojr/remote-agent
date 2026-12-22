@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
+import type { Me } from "@/lib/api"
 import type { SandboxView } from "../sessions/model"
 import { SandboxMenu } from "./sandbox-menu"
 
@@ -31,11 +32,12 @@ const sandbox = (p: Partial<SandboxView> = {}): SandboxView => ({
   saveWip: false,
   sessions: [],
   ports: [],
+  can: OWNER_CAN.sandbox,
   ...p,
 })
 
-function open(s: SandboxView, mine = false) {
-  renderWithQuery(<SandboxMenu sandbox={s} mine={mine} trigger={<button>Ações</button>} />)
+function open(s: SandboxView, me: Partial<Me> = {}) {
+  renderWithQuery(<SandboxMenu sandbox={s} trigger={<button>Ações</button>} />, me)
   return userEvent.click(screen.getByRole("button", { name: "Ações" }))
 }
 
@@ -106,14 +108,14 @@ it("salva o workspace como blueprint", async () => {
   expect(await screen.findByText("nome em uso")).toBeTruthy()
   await userEvent.click(save)
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Blueprint "API pronta" salvo', expect.anything()))
-  expect(api.saveBlueprint).toHaveBeenLastCalledWith("sbx-abc", "API pronta", "Com dependências")
+  expect(api.saveBlueprint).toHaveBeenLastCalledWith("sbx-abc", { name: "API pronta", description: "Com dependências" })
 })
 
 it("abre no navegador as portas da sandbox de quem é dono", async () => {
   const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() }
   const windowOpen = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
   api.openPreview.mockResolvedValue({ url: "http://sbx-abc-8090.preview.localhost/" })
-  await open(sandbox({ ports: [5173, 8090] }), true)
+  await open(sandbox({ ports: [5173, 8090] }))
   expect(await screen.findByText("Abrir no navegador")).toBeTruthy()
   await userEvent.click(await screen.findByRole("menuitem", { name: "Porta 8090" }))
   await waitFor(() => expect(tab.location.href).toBe("http://sbx-abc-8090.preview.localhost/"))
@@ -129,18 +131,52 @@ it("abre no navegador as portas da sandbox de quem é dono", async () => {
 })
 
 it("sem porta aberta, diz isso", async () => {
-  await open(sandbox(), true)
+  await open(sandbox())
   expect(await screen.findByRole("menuitem", { name: "Nenhuma porta aberta" })).toBeTruthy()
 })
 
 it("não mostra as portas de quem não é dono", async () => {
-  await open(sandbox({ ports: [8090] }))
+  await open(sandbox({ ports: [8090], can: ["sandbox:view", "sandbox:rename"] }))
   await screen.findByRole("menuitem", { name: "Renomear" })
   expect(screen.queryByText("Abrir no navegador")).toBeNull()
 })
 
 it("não mostra as portas de uma sandbox suspensa", async () => {
-  await open(sandbox({ state: "suspended", ports: [8090] }), true)
+  await open(sandbox({ state: "suspended", ports: [8090] }))
   await screen.findByRole("menuitem", { name: "Renomear" })
   expect(screen.queryByText("Abrir no navegador")).toBeNull()
+})
+
+it("mostra só o que a pessoa pode fazer na sandbox de um colega", async () => {
+  await open(
+    sandbox({
+      ownerId: "bia",
+      ownerName: "Bia",
+      teamId: "team-web",
+      ports: [8090],
+      can: ["sandbox:activity", "sandbox:view"],
+    }),
+    { teams: [TEAM_WEB] }
+  )
+  expect(await screen.findByText("de Bia · time Web")).toBeTruthy()
+  expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Só o dono altera esta sandbox"])
+})
+
+it("deixa o administrador suspender e apagar sem entrar", async () => {
+  const can = ["sandbox:delete", "sandbox:suspend", "sandbox:view"]
+  await open(sandbox({ ownerId: "bia", ownerName: "Bia", teamId: "team-outro", can }))
+  expect(await screen.findByText("de Bia")).toBeTruthy()
+  expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Suspender", "Apagar sandbox"])
+})
+
+it("salva o blueprint para um time", async () => {
+  await open(sandbox(), { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
+  await userEvent.type(await screen.findByLabelText("Nome"), "API")
+  await userEvent.click(screen.getByRole("combobox", { name: "Quem vê" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Time Web" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar blueprint" }))
+  await waitFor(() =>
+    expect(api.saveBlueprint).toHaveBeenCalledWith("sbx-abc", { name: "API", description: "", teamId: "team-web" })
+  )
 })

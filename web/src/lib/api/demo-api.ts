@@ -18,7 +18,11 @@ import {
   type AgentSettings,
   type Limits,
   type Schedule,
+  type MyTeam,
+  type Organization,
   type Task,
+  type Team,
+  type TeamMember,
   type TokenReport,
   type Trigger,
 } from "./types"
@@ -44,7 +48,16 @@ interface DemoSandbox {
   state: SandboxState
   sessions: DemoSession[]
   ports?: number[]
+  teamId?: string
+  /** Só nas de outra pessoa. */
+  owner?: { id: string; name: string }
 }
+
+const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
+const SANDBOX_CAN = verbs("sandbox", "activity delete open preview rename resume suspend view")
+const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
+const MEMORY_CAN = verbs("memory", "delete edit view")
+const TEAM_CAN = verbs("team", "edit members share view")
 
 const SCRIPTS: Record<string, string[]> = {
   "fix-auth": [
@@ -72,6 +85,7 @@ export const DEMO_BLUEPRINTS: Blueprint[] = [
     sessionInit: "claude",
     memoryMb: 2048,
     source: "builtin",
+    can: ["blueprint:edit", "blueprint:view"],
   },
 ]
 
@@ -119,8 +133,10 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     saveWip: sbx.saveWip,
     state: sbx.state,
     connected: running,
-    ownerId: "demo",
-    ownerName: "Dev Demonstração",
+    ownerId: sbx.owner?.id ?? "demo",
+    ownerName: sbx.owner?.name ?? "Dev Demonstração",
+    teamId: sbx.teamId,
+    can: sbx.owner ? ["sandbox:activity", "sandbox:delete", "sandbox:suspend", "sandbox:view"] : SANDBOX_CAN,
     sessions: running ? sbx.sessions.map(toPublic) : [],
     ports: running ? (sbx.ports ?? []) : [],
   }
@@ -213,7 +229,51 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         ],
       },
     ],
+    [
+      "sbx-relatorio",
+      {
+        id: "sbx-relatorio",
+        title: "Relatório mensal em CSV",
+        blueprint: "linux-claude",
+        repoUrl: "https://gitlab.com/empresa/relatorios.git",
+        branch: "main",
+        state: "running",
+        sessions: [],
+        teamId: "team-pagamentos",
+        owner: { id: "bia", name: "Bia Campos" },
+      },
+    ],
   ])
+  let organization: Organization = { name: "Acme", policy: { maintainersEdit: true } }
+  const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
+    [
+      "team-pagamentos",
+      {
+        team: { id: "team-pagamentos", name: "Pagamentos", policy: { maintainersEdit: true } },
+        members: [
+          { userId: "bia", name: "Bia Campos", email: "bia@example.com", role: "maintainer" },
+          { userId: "demo", name: "Dev Demonstração", email: "demo@localhost", role: "member" },
+        ],
+      },
+    ],
+  ])
+  const findTeam = (id: string) => {
+    const t = teams.get(id)
+    if (!t) {
+      throw new ApiError(404, "not_found", "Time não encontrado.")
+    }
+    return t
+  }
+  const toTeam = ({ team, members }: ReturnType<typeof findTeam>): Team => ({
+    ...structuredClone(team),
+    members: members.length,
+    can: TEAM_CAN,
+  })
+  const myTeams = (): MyTeam[] =>
+    [...teams.values()].flatMap(({ team, members }) => {
+      const me = members.find((m) => m.userId === "demo")
+      return me ? [{ id: team.id, name: team.name, role: me.role, can: TEAM_CAN }] : []
+    })
 
   let gitlabUser = ""
   let googleChat = false
@@ -229,6 +289,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       source: "snapshot",
       private: true,
       repo: "gitlab.com/empresa/api",
+      can: verbs("blueprint", "delete edit view"),
     },
   ]
   const versions = new Map<string, BlueprintVersion[]>()
@@ -337,6 +398,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       summary: "O que subir antes de rodar a suíte completa.",
       content: "Rode `make db` antes de `make test`.\nSem o banco, os testes de repositório são pulados sem aviso.",
       byAgent: true,
+      ownerId: "demo",
+      ownerName: "Dev Demonstração",
+      can: MEMORY_CAN,
       createdAt: new Date(t0 - 86_400_000).toISOString(),
       updatedAt: new Date(t0 - 7_200_000).toISOString(),
     },
@@ -364,6 +428,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         roleFixed: true,
         disabled: false,
         createdAt: new Date(t0 - 864_000_000).toISOString(),
+      },
+      {
+        id: "bia",
+        name: "Bia Campos",
+        email: "bia@example.com",
+        role: "dev",
+        origin: "sso",
+        roleFixed: false,
+        disabled: false,
+        createdAt: new Date(t0 - 432_000_000).toISOString(),
       },
     ],
   }
@@ -409,7 +483,25 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   return {
     async me() {
-      return { id: "demo", email: "demo@localhost", name: "Dev Demonstração", role: "admin", local: true }
+      return {
+        id: "demo",
+        email: "demo@localhost",
+        name: "Dev Demonstração",
+        role: "admin",
+        local: true,
+        can: [
+          "access:manage",
+          "agents:manage",
+          "agents:use",
+          "audit:read",
+          "limits:manage",
+          "network:manage",
+          "organization:manage",
+          "teams:create",
+          "themes:manage",
+        ],
+        teams: myTeams(),
+      }
     },
     async logout() {
       return { logoutUrl: "" }
@@ -531,6 +623,64 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       findPerson(id)
       return { password: "senha-de-demonstracao" }
     },
+    async getOrganization() {
+      return structuredClone(organization)
+    },
+    async setOrganization(next) {
+      organization = structuredClone(next)
+      return structuredClone(organization)
+    },
+    async listTeams() {
+      return [...teams.values()].map(toTeam).sort((a, b) => a.name.localeCompare(b.name))
+    },
+    async createTeam(name) {
+      if ([...teams.values()].some(({ team }) => team.name.toLowerCase() === name.toLowerCase())) {
+        throw new ApiError(409, "conflict", "Já existe um time com esse nome.")
+      }
+      counter += 1
+      const id = `team-demo${counter}`
+      teams.set(id, { team: { id, name, policy: { maintainersEdit: true } }, members: [] })
+      return toTeam(findTeam(id))
+    },
+    async updateTeam(id, { name, policy }) {
+      Object.assign(findTeam(id).team, { name, policy })
+      return toTeam(findTeam(id))
+    },
+    async deleteTeam(id) {
+      findTeam(id)
+      teams.delete(id)
+      for (const s of sandboxes.values()) {
+        if (s.teamId === id) s.teamId = undefined
+      }
+    },
+    async listTeamMembers(teamId) {
+      return structuredClone(findTeam(teamId).members)
+    },
+    async addTeamMember(teamId, email, role) {
+      const { members } = findTeam(teamId)
+      const person = access.people.find((p) => p.email.toLowerCase() === email.toLowerCase())
+      if (!person) {
+        throw new ApiError(422, "validation_failed", "Ninguém com esse e-mail entrou na plataforma ainda.")
+      }
+      if (members.some((m) => m.userId === person.id)) {
+        throw new ApiError(409, "conflict", "A pessoa já está no time.")
+      }
+      const member: TeamMember = { userId: person.id, name: person.name, email: person.email, role }
+      members.push(member)
+      return { ...member }
+    },
+    async setTeamMember(teamId, userId, role) {
+      const member = findTeam(teamId).members.find((m) => m.userId === userId)
+      if (!member) {
+        throw new ApiError(404, "not_found", "Pessoa não encontrada.")
+      }
+      member.role = role
+      return { ...member }
+    },
+    async removeTeamMember(teamId, userId) {
+      const t = findTeam(teamId)
+      t.members = t.members.filter((m) => m.userId !== userId)
+    },
     async listBlueprints() {
       return [...blueprints]
     },
@@ -586,10 +736,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       ]
       return { items, nextCursor: null }
     },
-    async saveBlueprint(sandboxId, name, description) {
+    async saveBlueprint(sandboxId, { name, description, teamId }) {
       const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]
       counter += 1
-      const saved: Blueprint = { ...base, id: `snap-demo${counter}`, name, description, source: "snapshot" }
+      const saved: Blueprint = {
+        ...base,
+        id: `snap-demo${counter}`,
+        name,
+        description,
+        source: "snapshot",
+        teamId,
+        private: !!teamId,
+        can: verbs("blueprint", "delete edit view"),
+      }
       blueprints.push(saved)
       return saved
     },
@@ -628,7 +787,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async duplicateBlueprint(id) {
       const b = findBlueprint(id)
       counter += 1
-      const copy: Blueprint = { ...b, id: `bp-demo${counter}`, name: `${b.name} (cópia)`, source: "snapshot" }
+      const copy: Blueprint = {
+        ...b,
+        id: `bp-demo${counter}`,
+        name: `${b.name} (cópia)`,
+        source: "snapshot",
+        can: verbs("blueprint", "delete edit view"),
+      }
       blueprints.push(copy)
       return copy
     },
@@ -641,7 +806,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async approveProposal(id) {
       const p = takeProposal(id)
-      return this.saveBlueprint(p.sandboxId, p.name, p.description)
+      return this.saveBlueprint(p.sandboxId, { name: p.name, description: p.description })
     },
     async rejectProposal(id) {
       takeProposal(id)
@@ -687,6 +852,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         saveWip: req.saveWip,
         state: "provisioning",
         sessions: [],
+        teamId: req.teamId,
       })
       return toInfo(find(id))
     },
@@ -783,7 +949,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       counter += 1
       const old = schedules.find((s) => s.id === id)
       const saved: Schedule = {
-        ...(old ?? { id: `trg-demo${counter}`, lastEvent: "", lastEventAt: null }),
+        ...(old ?? { id: `trg-demo${counter}`, lastEvent: "", lastEventAt: null, ownerId: "demo", can: TRIGGER_CAN }),
         ...req,
         nextRunAt: req.paused ? null : new Date(now() + 3600_000).toISOString(),
       }
@@ -818,6 +984,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         instructions: req.instructions ?? "",
         listen: req.listen ?? "task",
         mention: req.listen === "mention" ? req.mention || "/agent" : "",
+        ownerId: "demo",
+        teamId: req.teamId,
+        can: TRIGGER_CAN,
         webhookUrl: `https://agents.empresa/api/hooks/${req.source ? "events" : provider}/trg-demo${counter}`,
         lastEvent: "",
         lastEventAt: null,
@@ -851,7 +1020,16 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       counter += 1
       const at = new Date(now()).toISOString()
       const repo = (repoUrl ?? "").replace(/^https:\/\//, "").replace(/\.git$/, "")
-      const note: Memory = { ...text, id: `mem-demo${counter}`, repo, byAgent: false, createdAt: at, updatedAt: at }
+      const note: Memory = {
+        ...text,
+        ownerId: "demo",
+        can: MEMORY_CAN,
+        id: `mem-demo${counter}`,
+        repo,
+        byAgent: false,
+        createdAt: at,
+        updatedAt: at,
+      }
       memories = [note, ...memories]
       return note
     },
@@ -884,8 +1062,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           { path: "src/auth/login.test.ts", status: "untracked", added: 12, removed: 0 },
         ],
         activity: [
-          { at: ago(30), session: "principal", kind: "prompt", detail: "O login expira rápido demais; ajuste o tempo limite." },
-          { at: ago(25), session: "principal", kind: "edit", tool: "Edit", detail: "/home/dev/workspace/src/auth/login.ts" },
+          {
+            at: ago(30),
+            session: "principal",
+            kind: "prompt",
+            detail: "O login expira rápido demais; ajuste o tempo limite.",
+          },
+          {
+            at: ago(25),
+            session: "principal",
+            kind: "edit",
+            tool: "Edit",
+            detail: "/home/dev/workspace/src/auth/login.ts",
+          },
           { at: ago(20), session: "principal", kind: "command", tool: "Bash", detail: "npm test -- login" },
           { at: ago(10), session: "principal", kind: "done", detail: "Ajustei o tempo limite e os testes passam." },
         ],

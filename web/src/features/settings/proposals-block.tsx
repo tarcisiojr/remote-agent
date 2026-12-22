@@ -77,8 +77,8 @@ function ProposalItem({ proposal }: { proposal: BlueprintProposal }) {
       {proposal.blueprintId && <ChangeReview id={proposal.blueprintId} proposal={proposal} />}
       <p className="max-w-[65ch] text-xs text-muted-foreground">
         {proposal.blueprintId
-          ? "Aprovar salva uma versão nova do blueprint, usada pelas próximas sandboxes de toda a equipe."
-          : "Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a equipe."}
+          ? "Aprovar salva uma versão nova do blueprint, usada pelas próximas sandboxes de toda a organização."
+          : "Aprovar copia o workspace da sandbox como está agora e o deixa disponível para toda a organização."}
       </p>
       <div className="flex gap-2">
         <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={() => approve.mutate()}>

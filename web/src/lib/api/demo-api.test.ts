@@ -6,10 +6,10 @@ import { ApiError } from "./types"
 const fixedNow = () => Date.parse("2026-12-19T12:00:00Z")
 
 describe("createDemoApi", () => {
-  it("começa com duas sandboxes e quatro sessões", async () => {
+  it("começa com duas sandboxes, a de uma colega e quatro sessões", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     const list = await api.listSandboxes()
-    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web"])
+    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web", "sbx-relatorio"])
     expect(list.flatMap((s) => s.sessions ?? []).length).toBe(4)
   })
 
@@ -82,7 +82,7 @@ describe("temas na demonstração", () => {
 describe("blueprints salvos na demonstração", () => {
   it("salva, usa e só apaga quando ninguém depende dele", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
-    const saved = await api.saveBlueprint("sbx-api", "API pronta", "")
+    const saved = await api.saveBlueprint("sbx-api", { name: "API pronta", description: "" })
     expect(saved).toMatchObject({ source: "snapshot", sessionInit: "claude" })
     const sbx = await api.createSandbox({ blueprint: saved.id })
     await expect(api.deleteBlueprint(saved.id)).rejects.toMatchObject({ status: 409 })
@@ -271,6 +271,7 @@ it("agenda, pausa, executa e remove uma tarefa", async () => {
     cron: "0 9 * * 1",
     timeZone: "America/Sao_Paulo",
     paused: false,
+    teamId: "",
   }
   const { id, nextRunAt } = await api.saveSchedule(null, req)
   expect(nextRunAt).not.toBeNull()
@@ -302,4 +303,32 @@ it("liga e desliga os avisos no Google Chat", async () => {
   expect(await api.getNotifications()).toEqual({ googleChat: true })
   await api.disconnectGoogleChat()
   expect(await api.getNotifications()).toEqual({ googleChat: false })
+})
+
+it("cuida dos times e devolve as sandboxes deles ao dono", async () => {
+  const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+  const [pay] = await api.listTeams()
+  const theirs = (await api.listSandboxes()).find((s) => s.teamId === pay.id)!
+  expect(theirs.can).not.toContain("sandbox:open")
+  expect((await api.me()).teams).toMatchObject([{ id: pay.id, role: "member" }])
+
+  await expect(api.createTeam("pagamentos")).rejects.toMatchObject({ status: 409 })
+  const web = await api.createTeam("Web")
+  await expect(api.addTeamMember(web.id, "nao@x.com", "member")).rejects.toMatchObject({ status: 422 })
+  await api.addTeamMember(web.id, "BIA@example.com", "member")
+  await expect(api.addTeamMember(web.id, "bia@example.com", "member")).rejects.toMatchObject({ status: 409 })
+  await api.setTeamMember(web.id, "bia", "maintainer")
+  await expect(api.setTeamMember(web.id, "nao", "member")).rejects.toMatchObject({ status: 404 })
+  expect(await api.listTeamMembers(web.id)).toMatchObject([{ userId: "bia", role: "maintainer" }])
+  await api.removeTeamMember(web.id, "bia")
+  expect(await api.updateTeam(web.id, { name: "Site", policy: { maintainersEdit: false } })).toMatchObject({
+    name: "Site",
+    members: 0,
+  })
+
+  await api.deleteTeam(pay.id)
+  await expect(api.deleteTeam(pay.id)).rejects.toMatchObject({ status: 404 })
+  expect((await api.listSandboxes()).every((s) => !s.teamId)).toBe(true)
+  await api.setOrganization({ name: "Outra", policy: { maintainersEdit: false } })
+  expect(await api.getOrganization()).toEqual({ name: "Outra", policy: { maintainersEdit: false } })
 })

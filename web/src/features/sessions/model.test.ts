@@ -4,6 +4,7 @@ import type { SandboxInfo } from "@/lib/api"
 import {
   alertedSessions,
   baselineSeen,
+  canOpenSessions,
   markSeen,
   navigationOrder,
   neighborSession,
@@ -11,6 +12,7 @@ import {
   sessionsByActivity,
   toSandboxViews,
 } from "./model"
+import { OWNER_CAN } from "@/test/render"
 
 const now = new Date("2026-12-19T12:00:00Z")
 const iso = (msAgo: number) => new Date(now.getTime() - msAgo).toISOString()
@@ -19,17 +21,19 @@ const sandboxes: SandboxInfo[] = [
   {
     id: "sbx-web",
     version: "dev",
+    can: OWNER_CAN.sandbox,
     sessions: [{ name: "ui-form", createdAt: iso(0), lastActivity: iso(2_000), attached: 1, preview: ["ok"] }],
   },
   {
     id: "sbx-api",
     version: "dev",
+    can: OWNER_CAN.sandbox,
     sessions: [
       { name: "testes", createdAt: iso(0), lastActivity: iso(240_000), attached: 0, preview: null },
       { name: "fix-auth", createdAt: iso(0), lastActivity: iso(1_000), attached: 0, preview: [] },
     ],
   },
-  { id: "sbx-vazia", version: "dev", sessions: null },
+  { id: "sbx-vazia", version: "dev", can: OWNER_CAN.sandbox, sessions: null },
 ]
 
 describe("toSandboxViews", () => {
@@ -46,6 +50,7 @@ describe("toSandboxViews", () => {
       [
         {
           id: "sbx-a",
+          can: OWNER_CAN.sandbox,
           sessions: [
             {
               name: "bg-e7be4f3b",
@@ -64,6 +69,12 @@ describe("toSandboxViews", () => {
     )
     expect(sbx.sessions[0]).toMatchObject({ name: "bg-e7be4f3b", label: "Corrigir testes", background: true })
     expect(views[0].sessions[0]).toMatchObject({ label: "fix-auth", background: false })
+  })
+
+  it("não traz as sessões de uma sandbox que a pessoa só vê", () => {
+    const [sbx] = toSandboxViews([{ ...sandboxes[0], ownerName: "Bia", can: ["sandbox:view"] }], {}, now)
+    expect(sbx).toMatchObject({ ownerName: "Bia", sessions: [] })
+    expect(canOpenSessions(sbx)).toBe(false)
   })
 
   it("calcula status, preview e saída não vista", () => {
@@ -106,6 +117,7 @@ describe("sessões com alerta", () => {
       [
         {
           id: "sbx-a",
+          can: OWNER_CAN.sandbox,
           sessions: [
             session("ativa", null, 0),
             session("fim", "done", 90_000),

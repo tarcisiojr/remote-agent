@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react"
+import { useContext, useEffect, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ServerOffIcon } from "lucide-react"
 
@@ -7,10 +7,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, isUnauthenticated, type Me } from "@/lib/api"
 import { LoginScreen } from "./login-screen"
+import { MeContext } from "./me-context"
 import { useProductName } from "./use-product-name"
 import { queryKeys } from "@/lib/query-keys"
-
-const MeContext = createContext<Me | null>(null)
 
 /** Usuário autenticado; só pode ser usado dentro do AuthGate. */
 export function useMe(): Me {

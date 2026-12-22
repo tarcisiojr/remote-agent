@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Blueprint, BlueprintDetail } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { BlueprintsSection } from "./blueprints-section"
 import { proposalsLabel } from "./use-proposals"
 
@@ -31,6 +31,7 @@ const bp = (p: Partial<Blueprint>): Blueprint => ({
   sessionInit: "claude",
   memoryMb: 2048,
   source: "builtin",
+  can: OWNER_CAN.blueprint,
   ...p,
 })
 
@@ -287,4 +288,16 @@ it("avisa quando não consegue ler as propostas, os blueprints ou o blueprint at
   api.listProposals.mockRejectedValue(new Error("caiu"))
   renderWithQuery(<BlueprintsSection />)
   expect(await screen.findByText("Não foi possível carregar as propostas dos agentes: caiu")).toBeTruthy()
+})
+
+it("separa os dos times e só deixa apagar quem pode", async () => {
+  api.listBlueprints.mockResolvedValue([
+    bp({ id: "bp-t", name: "Do time", source: "snapshot", private: true, teamId: "team-web", can: ["blueprint:view"] }),
+    bp({ id: "bp-m", name: "Meu", source: "snapshot" }),
+  ])
+  renderWithQuery(<BlueprintsSection />, { teams: [TEAM_WEB] })
+  expect(await screen.findByRole("heading", { name: "Dos seus times" })).toBeTruthy()
+  expect(screen.getByText("Time Web")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Apagar blueprint Meu" })).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Apagar blueprint Do time" })).toBeNull()
 })

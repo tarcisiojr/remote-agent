@@ -16,6 +16,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -34,10 +35,16 @@ export function SaveBlueprintDialog({
 }) {
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
+  const [teamId, setTeamId] = useState("")
   const queryClient = useQueryClient()
 
   const save = useMutation({
-    mutationFn: () => api.saveBlueprint(sandboxId, name.trim(), description.trim()),
+    mutationFn: () =>
+      api.saveBlueprint(sandboxId, {
+        name: name.trim(),
+        description: description.trim(),
+        teamId: teamId || undefined,
+      }),
     onSuccess: async (bp) => {
       onOpenChange(false)
       setName("")
@@ -70,7 +77,8 @@ export function SaveBlueprintDialog({
             <DialogTitle>Salvar como blueprint</DialogTitle>
             <DialogDescription>
               Copia o workspace de <span className="font-mono">{sandboxId}</span> como está agora. O blueprint fica
-              disponível para toda a equipe; seu login e suas variáveis não entram na cópia.
+              disponível para {teamId ? "o time escolhido" : "toda a organização"}; seu login e suas variáveis não
+              entram na cópia.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -95,6 +103,13 @@ export function SaveBlueprintDialog({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
+            <TeamField
+              id="blueprint-team"
+              personal="Toda a organização"
+              help="Só quem está no time vê e usa este blueprint."
+              value={teamId}
+              onChange={setTeamId}
+            />
             {save.isError && <FieldError>{save.error.message}</FieldError>}
           </FieldGroup>
           <DialogFooter>

@@ -1,25 +1,33 @@
 import { describe, expect, it } from "vitest"
 
+import { ADMIN_CAN, ANA, TEAM_WEB } from "@/test/render"
 import { settingsGroups, visibleSection } from "./sections"
 
+const admin = { ...ANA, can: ADMIN_CAN }
+const auditor = { ...ANA, can: ["audit:read"] }
+const labels = (me: typeof ANA) => settingsGroups(me).map((g) => g.label)
+
 describe("seções das configurações", () => {
-  it("mostra o grupo da empresa só para administradores", () => {
-    expect(settingsGroups(true).map((g) => g.label)).toEqual(["Sua conta", "Agentes", "Empresa"])
-    expect(settingsGroups(false).map((g) => g.label)).toEqual(["Sua conta", "Agentes"])
+  it("mostra o grupo da empresa conforme o que a pessoa pode", () => {
+    expect(labels(admin)).toEqual(["Sua conta", "Agentes", "Empresa"])
+    expect(labels(ANA)).toEqual(["Sua conta", "Agentes"])
+    expect(labels(auditor)).toEqual(["Sua conta", "Empresa"])
+    expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["audit"])
+  })
+
+  it("mostra os times a quem está em algum", () => {
+    const member = settingsGroups({ ...ANA, teams: [TEAM_WEB] })
+    expect(member[2].items).toEqual([{ id: "teams", label: "Times" }])
   })
 
   it("mostra a senha só para contas da plataforma", () => {
-    expect(visibleSection(settingsGroups(false, true), "password")).toBe("password")
-    expect(visibleSection(settingsGroups(true), "password")).toBe("gitlab")
-  })
-
-  it("põe a rede no grupo da empresa", () => {
-    expect(settingsGroups(true)[2].items.map((i) => i.id)).toContain("network")
-    expect(visibleSection(settingsGroups(false), "network")).toBe("gitlab")
+    expect(visibleSection(settingsGroups({ ...ANA, local: true }), "password")).toBe("password")
+    expect(visibleSection(settingsGroups(admin), "password")).toBe("gitlab")
   })
 
   it("volta para a primeira seção quando a pedida não é visível", () => {
-    expect(visibleSection(settingsGroups(true), "audit")).toBe("audit")
-    expect(visibleSection(settingsGroups(false), "audit")).toBe("gitlab")
+    expect(visibleSection(settingsGroups(admin), "network")).toBe("network")
+    expect(visibleSection(settingsGroups(ANA), "network")).toBe("gitlab")
+    expect(visibleSection(settingsGroups(ANA), "teams")).toBe("gitlab")
   })
 })

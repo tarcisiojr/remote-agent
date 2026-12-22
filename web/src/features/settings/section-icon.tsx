@@ -9,6 +9,7 @@ import {
   PaletteIcon,
   ScrollTextIcon,
   TimerIcon,
+  UserRoundCogIcon,
   UsersRoundIcon,
   WebhookIcon,
 } from "lucide-react"
@@ -19,7 +20,8 @@ import type { SettingsSectionId } from "./sections"
 
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
   password: LockKeyholeIcon,
-  access: UsersRoundIcon,
+  access: UserRoundCogIcon,
+  teams: UsersRoundIcon,
   agents: BotIcon,
   gitlab: GitLabIcon,
   github: GitHubIcon,

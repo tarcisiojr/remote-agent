@@ -55,6 +55,14 @@ O campo da barra lateral e a paleta usam a mesma busca, em `web/src/features/ses
 - Setas e Enter escolhem. Esc fecha a busca e devolve o foco de onde ele veio.
 - Atalhos novos usam Ctrl+Shift e não podem repetir um que o terminal ou um agente use. Confira os padrões de cada agente antes de escolher a tecla.
 
+## Quem pode o quê
+
+A interface não compara papel nem dono. A API devolve, em `can`, o que a pessoa pode fazer na organização (`GET /me`), em cada time e em cada recurso, e a tela usa `allows` (`web/src/lib/permissions.ts`) para mostrar ou esconder a ação.
+
+- Sandbox de outra pessoa aparece na barra lateral, sem as sessões, que também ficam fora da visão geral, dos avisos, da paleta e dos atalhos.
+- "Quem vê" escolhe o time ao criar sandbox, gatilho, agendamento, blueprint ou nota. Quem não está em nenhum time não vê o campo.
+- Configurações > Times aparece para quem administra e para quem está em algum time. Os membros só leem; os maintainers cuidam dos membros.
+
 ## Celular e tablet
 
 Com o dedo como apontador, a sessão ganha um campo para escrever ao agente e as teclas que o teclado virtual não tem (Esc, Enter, setas, Tab, Ctrl+C, colar). A altura da tela acompanha o teclado virtual, para ele não cobrir o prompt.

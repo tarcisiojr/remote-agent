@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Memory } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { MemorySection } from "./memory-section"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -28,6 +28,8 @@ const note = (p: Partial<Memory>): Memory => ({
   byAgent: true,
   createdAt: "2026-12-20T10:00:00Z",
   updatedAt: "2026-12-20T10:00:00Z",
+  ownerId: "ana",
+  can: OWNER_CAN.memory,
   ...p,
 })
 
@@ -129,4 +131,32 @@ it("avisa quando não consegue ler a memória ou a nota", async () => {
   api.listMemories.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<MemorySection />)
   expect(await screen.findByText("Não foi possível carregar a memória: fora do ar")).toBeTruthy()
+})
+
+it("mostra a nota do time sem deixar mudá-la, e cria outra para ele", async () => {
+  const theirs = note({
+    id: "m3",
+    title: "Padrão",
+    ownerId: "bia",
+    ownerName: "Bia",
+    teamId: "team-web",
+    can: ["memory:view"],
+  })
+  api.listMemories.mockResolvedValue({ enabled: true, items: [theirs] })
+  api.getMemory.mockResolvedValue({ ...theirs, content: "Detalhes" })
+  api.createMemory.mockResolvedValue(theirs)
+  renderWithQuery(<MemorySection />, { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("button", { name: /Padrão.*de Bia · time Web/ }))
+  expect(await screen.findByText("Detalhes")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Editar" })).toBeNull()
+  expect(screen.queryByRole("button", { name: /Excluir/ })).toBeNull()
+
+  await userEvent.click(screen.getByRole("button", { name: "Nova nota" }))
+  await userEvent.type(screen.getByLabelText("Título"), "T")
+  await userEvent.type(screen.getByLabelText("Resumo"), "R")
+  await userEvent.type(screen.getByLabelText("Conteúdo"), "C")
+  await userEvent.click(screen.getByRole("combobox", { name: "Quem vê" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Time Web" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.createMemory).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team-web" })))
 })

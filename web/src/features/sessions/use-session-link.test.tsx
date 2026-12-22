@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { rememberLink } from "@/lib/session-link"
+import { OWNER_CAN } from "@/test/render"
 import { toSandboxViews } from "./model"
 import { useSessionLink } from "./use-session-link"
 
@@ -11,8 +12,8 @@ vi.mock("sonner", () => ({ toast }))
 const session = (name: string) => ({ name, lastActivity: "2026-01-01T00:00:00Z", attached: 0 })
 const sandboxes = toSandboxViews(
   [
-    { id: "sbx-1", sessions: [session("a"), session("b")] },
-    { id: "sbx-2", sessions: [] },
+    { id: "sbx-1", can: OWNER_CAN.sandbox, sessions: [session("a"), session("b")] },
+    { id: "sbx-2", can: OWNER_CAN.sandbox, sessions: [] },
   ] as never,
   {},
   new Date()

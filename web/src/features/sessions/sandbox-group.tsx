@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react"
+import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon, UserRoundIcon } from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -12,8 +12,8 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { AlertIcon } from "@/features/alerts/alert-icon"
-import { useMe } from "@/features/auth/auth-gate"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
+import { allows } from "@/lib/permissions"
 import { sandboxStatusText } from "@/lib/sandbox-state"
 import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
@@ -48,7 +48,8 @@ export function SandboxGroup({
   onRevealed?: () => void
 }) {
   const { sandbox, sessions, reason, sessionReasons } = match
-  const me = useMe()
+  const opens = allows(sandbox, "sandbox:open")
+  const owner = sandbox.ownerName || "outra pessoa"
   const status = sandboxStatusText(sandbox.state, sandbox.connected)
   const accepts = canOpenSessions(sandbox)
   const headerRef = useRef<HTMLButtonElement>(null)
@@ -65,7 +66,7 @@ export function SandboxGroup({
         <SidebarGroupLabel
           render={<CollapsibleTrigger ref={headerRef} data-search-row />}
           className="gap-1.5 pr-14 text-xs text-sidebar-foreground pointer-coarse:h-11 pointer-coarse:pr-24"
-          title={`${sandbox.label} (${sandbox.id})`}
+          title={`${sandbox.label} (${sandbox.id})${opens ? "" : `, de ${owner}`}`}
         >
           <ChevronRightIcon className="transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
           <span className={cn("truncate", sandbox.label === sandbox.id && "font-mono")}>
@@ -76,6 +77,11 @@ export function SandboxGroup({
               <SandboxStateIcon sandbox={sandbox} />
               {status}
             </span>
+          ) : !opens ? (
+            <span className="ml-1 shrink-0 text-muted-foreground">
+              <UserRoundIcon aria-hidden className="size-3.5" />
+              <span className="sr-only">de {owner}</span>
+            </span>
           ) : (
             <span className="ml-1 shrink-0 font-sans text-muted-foreground">
               {sessions.length < sandbox.sessions.length && `${sessions.length} de `}
@@ -85,7 +91,6 @@ export function SandboxGroup({
         </SidebarGroupLabel>
         <SandboxMenu
           sandbox={sandbox}
-          mine={!sandbox.ownerId || sandbox.ownerId === me.id}
           trigger={
             <SidebarGroupAction
               aria-label={`Ações de ${sandbox.label}`}
@@ -121,6 +126,11 @@ export function SandboxGroup({
             <SidebarMenu>
               {sandbox.state === "failed" && sandbox.lastError && (
                 <p className="px-2 py-1 text-xs break-words text-destructive">{sandbox.lastError}</p>
+              )}
+              {!opens && (
+                <p className="px-2 py-1 text-xs text-pretty text-muted-foreground">
+                  Só {owner} abre as sessões desta sandbox.
+                </p>
               )}
               {accepts && sandbox.sessions.length === 0 && (
                 <p className="px-2 py-1 text-xs text-muted-foreground">Nenhuma sessão. Use + para criar.</p>

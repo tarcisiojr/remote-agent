@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest"
 import { makeSession } from "@/test/session"
 import type { SandboxView } from "./model"
 import { Overview } from "./overview"
+import { OWNER_CAN } from "@/test/render"
 
 const now = new Date("2026-12-20T12:00:00Z")
 
@@ -17,6 +18,7 @@ const sandbox = (sessions: SandboxView["sessions"]): SandboxView => ({
   saveWip: false,
   sessions,
   ports: [],
+  can: OWNER_CAN.sandbox,
 })
 
 const props = { loading: false, error: null, now, onOpen: vi.fn(), onRetry: vi.fn() }

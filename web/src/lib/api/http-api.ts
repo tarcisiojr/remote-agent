@@ -15,6 +15,8 @@ import {
   type PlatformApi,
   type SandboxInfo,
   type Task,
+  type Team,
+  type TeamMember,
   type Schedule,
   type Trigger,
   type UploadResult,
@@ -94,6 +96,7 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
   return all
 }
 
+const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 /** Cria a implementação da API que conversa com o control plane. */
@@ -136,6 +139,18 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>
       mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
+    getOrganization: () => request("/v1/organization", undefined, fetcher),
+    setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
+    listTeams: () => listAll<Team>("/v1/teams", fetcher),
+    createTeam: (name) => mutate("/v1/teams", "POST", { name }, fetcher),
+    updateTeam: (id, { name, policy }) => mutate(team(id), "PUT", { name, policy }, fetcher),
+    deleteTeam: (id) => mutate(team(id), "DELETE", undefined, fetcher),
+    listTeamMembers: (teamId) => listAll<TeamMember>(`${team(teamId)}/members`, fetcher),
+    addTeamMember: (teamId, email, role) => mutate(`${team(teamId)}/members`, "POST", { email, role }, fetcher),
+    setTeamMember: (teamId, userId, role) =>
+      mutate(`${team(teamId)}/members/${encodeURIComponent(userId)}`, "PUT", { role }, fetcher),
+    removeTeamMember: (teamId, userId) =>
+      mutate(`${team(teamId)}/members/${encodeURIComponent(userId)}`, "DELETE", undefined, fetcher),
     listBlueprints() {
       return listAll<Blueprint>("/v1/blueprints", fetcher)
     },
@@ -160,8 +175,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listAudit(cursor) {
       return listPage<AuditEntry>("/v1/audit", cursor, fetcher)
     },
-    saveBlueprint: (sandboxId, name, description) =>
-      mutate(`${sbx(sandboxId)}/blueprints`, "POST", { name, description }, fetcher),
+    saveBlueprint: (sandboxId, req) => mutate(`${sbx(sandboxId)}/blueprints`, "POST", req, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getBlueprint: (id) => request(`/v1/blueprints/${encodeURIComponent(id)}`, undefined, fetcher),
     updateBlueprint: (id, req) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "PUT", req, fetcher),

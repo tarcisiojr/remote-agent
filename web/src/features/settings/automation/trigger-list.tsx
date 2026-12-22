@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type Trigger } from "@/lib/api"
+import { useOrigin } from "@/features/teams/use-teams"
+import { allows } from "@/lib/permissions"
 import { isTool, sourceName } from "@/lib/trigger-source"
 import { formatRelative } from "@/lib/session-status"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
@@ -60,6 +62,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
     refetchInterval: 5000,
   })
   const now = new Date()
+  const origin = useOrigin()
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteTrigger(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.triggers }),
@@ -105,6 +108,9 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
                   {triggerTitle(t)}
                 </p>
               )}
+              {origin(t) && (
+                <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin(t)}</p>
+              )}
               <InstructionsEditor trigger={t} />
               {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
               {!isTool(t.provider) && (
@@ -135,17 +141,23 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               )}
             </TableCell>
             <TableCell>
-              <WebhookPopover trigger={t} />
+              {allows(t, "trigger:secret") ? (
+                <WebhookPopover trigger={t} />
+              ) : (
+                <span className="px-2.5 text-xs text-muted-foreground">Só o dono</span>
+              )}
             </TableCell>
             <TableCell>
-              <ConfirmDeleteButton
-                label={`Remover gatilho de ${triggerTitle(t)}`}
-                title="Remover este gatilho?"
-                description="Novos eventos desta origem deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
-                confirmLabel="Remover"
-                disabled={remove.isPending}
-                onConfirm={() => remove.mutate(t.id)}
-              />
+              {allows(t, "trigger:delete") && (
+                <ConfirmDeleteButton
+                  label={`Remover gatilho de ${triggerTitle(t)}`}
+                  title="Remover este gatilho?"
+                  description="Novos eventos desta origem deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
+                  confirmLabel="Remover"
+                  disabled={remove.isPending}
+                  onConfirm={() => remove.mutate(t.id)}
+                />
+              )}
             </TableCell>
           </TableRow>
         ))}

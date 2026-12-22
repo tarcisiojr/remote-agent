@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { makeSession } from "@/test/session"
 import { GoToPalette, MAX_SHOWN } from "./go-to-palette"
 import type { SandboxView } from "./model"
+import { OWNER_CAN } from "@/test/render"
 
 // Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
 const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
@@ -25,6 +26,7 @@ const sandbox = (p: Partial<SandboxView>): SandboxView => ({
   connected: true,
   saveWip: false,
   ports: [],
+  can: OWNER_CAN.sandbox,
   sessions: [],
   ...p,
 })

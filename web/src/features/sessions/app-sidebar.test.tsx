@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { renderWithQuery } from "@/test/render"
+import { ADMIN_CAN, OWNER_CAN, renderWithQuery } from "@/test/render"
+import type { Me } from "@/lib/api"
 import { AppSidebar } from "./app-sidebar"
 import type { SandboxView, SessionView } from "./model"
 
@@ -19,9 +20,6 @@ const { api } = vi.hoisted(() => ({
   },
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api, isDemo: true }))
-vi.mock("@/features/auth/auth-gate", () => ({
-  useMe: () => ({ id: "u", name: "Ana", email: "ana@x.com", role: "admin" }),
-}))
 vi.mock("@/features/sandboxes/new-sandbox-popover", () => ({ NewSandboxPopover: () => <button>Nova sandbox</button> }))
 
 const now = new Date("2026-12-20T12:00:00Z")
@@ -50,14 +48,18 @@ const sandbox = (p: Partial<SandboxView>): SandboxView => ({
   saveWip: false,
   sessions: [],
   ports: [],
+  can: OWNER_CAN.sandbox,
   ...p,
 })
 
-function wrap(ui: ReactNode) {
+const admin: Partial<Me> = { role: "admin", can: ADMIN_CAN }
+
+function wrap(ui: ReactNode, me = admin) {
   return renderWithQuery(
     <ThemeProvider>
       <SidebarProvider>{ui}</SidebarProvider>
-    </ThemeProvider>
+    </ThemeProvider>,
+    me
   )
 }
 
@@ -226,4 +228,25 @@ it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
   await waitFor(() => expect(document.querySelector("[data-slot=sidebar]")).toHaveAttribute("data-state", "expanded"))
   expect(screen.getByRole("button", { name: /^Login/ })).toHaveFocus()
   expect(onRevealed).toHaveBeenCalled()
+})
+
+it("o auditor não cria sandbox, e a de outra pessoa não abre", async () => {
+  const theirs = sandbox({ ownerId: "bia", ownerName: "Bia", can: ["sandbox:view"] })
+  wrap(
+    <AppSidebar
+      sandboxes={[theirs]}
+      loading={false}
+      now={now}
+      selectedKey={null}
+      onSelect={vi.fn()}
+      onCreated={vi.fn()}
+      onOpenSettings={vi.fn()}
+      settingsActive={false}
+    />,
+    { role: "auditor", can: ["audit:read"] }
+  )
+  expect(screen.queryByRole("button", { name: "Nova sandbox" })).toBeNull()
+  expect(screen.getByText("ana@x.com · auditor")).toBeInTheDocument()
+  expect(screen.getByText("Só Bia abre as sessões desta sandbox.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Nova sessão em Login" })).toBeNull()
 })

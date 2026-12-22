@@ -20,6 +20,7 @@ import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
 import { proposalsLabel, useProposals } from "@/features/settings/use-proposals"
 import { api, isDemo } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import type { SandboxView, SessionView } from "./model"
 import { SandboxList } from "./sandbox-list"
 
@@ -55,6 +56,7 @@ export function AppSidebar(props: AppSidebarProps) {
   const onSelect = closing(props.onSelect)
   const onCreated = closing(props.onCreated)
   const onOpenSettings = closing(props.onOpenSettings)
+  const me = useMe()
   const productName = useProductName()
   const proposals = useProposals().data?.length ?? 0
   return (
@@ -64,7 +66,7 @@ export function AppSidebar(props: AppSidebarProps) {
           <span className="truncate text-sm font-semibold">{productName}</span>
           {isDemo && <Badge variant="outline">demonstração</Badge>}
         </div>
-        <NewSandboxPopover />
+        {allows(me, "agents:use") && <NewSandboxPopover />}
       </SidebarHeader>
 
       <SandboxList
@@ -116,7 +118,7 @@ function UserRow() {
         <span className="truncate text-xs font-medium">{me.name}</span>
         <span className="truncate text-xs text-muted-foreground">
           {me.email}
-          {me.role === "admin" ? " · admin" : ""}
+          {me.role !== "dev" && ` · ${me.role}`}
         </span>
       </div>
       <Button

@@ -4,13 +4,11 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, renderWithQuery } from "@/test/render"
 import { makeSession } from "@/test/session"
 import type { SandboxView } from "./model"
 import { SandboxList } from "./sandbox-list"
 import { NO_CRITERIA } from "./search"
-
-vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => ({ id: "ana", name: "Ana", role: "admin" }) }))
 
 // Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
 const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
@@ -32,6 +30,7 @@ const sandbox = (p: Partial<SandboxView>): SandboxView => ({
   connected: true,
   saveWip: false,
   ports: [],
+  can: OWNER_CAN.sandbox,
   sessions: [],
   ownerId: "ana",
   ...p,

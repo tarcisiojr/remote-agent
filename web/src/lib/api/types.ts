@@ -1,4 +1,17 @@
 import type { ToolSource, TriggerSource } from "../trigger-source"
+
+/** O que a pessoa pode fazer num recurso (ex.: "sandbox:open"), decidido pela API. */
+interface Permitted {
+  can: string[]
+}
+
+/** De quem é um recurso; sem time, é só do dono. */
+interface Owned {
+  ownerId?: string
+  ownerName?: string
+  teamId?: string
+}
+
 /** Sessão (tmux) dentro de uma sandbox. */
 export interface SessionInfo {
   name: string
@@ -20,7 +33,7 @@ export interface SessionInfo {
 export type SandboxState = "provisioning" | "running" | "suspending" | "suspended" | "resuming" | "deleting" | "failed"
 
 /** Sandbox como o control plane a descreve: registro + estado ao vivo. */
-export interface SandboxInfo {
+export interface SandboxInfo extends Owned, Permitted {
   id: string
   /** Do que se trata, escolhido pela pessoa, pelo agente ou pela tarefa. */
   title?: string
@@ -33,23 +46,22 @@ export interface SandboxInfo {
   /** Ao parar, envia o trabalho não commitado a um branch do repositório. */
   saveWip?: boolean
   connected?: boolean
-  ownerId?: string
-  ownerName?: string
   lastError?: string
   /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
   ports?: number[]
 }
 
 /** Modelo de ambiente para criar sandboxes. */
-export interface Blueprint {
+export interface Blueprint extends Permitted {
   id: string
   name: string
   description: string
   sessionInit: string
   memoryMb: number
   source: "builtin" | "snapshot"
-  /** Criado por um agente: só o dono vê, e vale só para `repo`. */
+  /** Só o dono vê, ou o time dele; com `repo`, foi preparado por um agente. */
   private?: boolean
+  teamId?: string
   repo?: string
   /** Versão editada em vigor; ausente se nunca foi editado. */
   version?: number
@@ -105,16 +117,52 @@ export interface BlueprintProposal {
 }
 
 /** Usuário autenticado. */
-export interface Me {
+export interface Me extends Permitted {
   id: string
   email: string
   name: string
   role: Role
   /** Conta com senha da própria plataforma. */
   local?: boolean
+  teams: MyTeam[]
 }
 
-export type Role = "admin" | "dev"
+export type Role = "admin" | "auditor" | "dev"
+
+export type TeamRole = "maintainer" | "member"
+
+/** Time de que a pessoa participa. */
+export interface MyTeam extends Permitted {
+  id: string
+  name: string
+  role: TeamRole
+}
+
+/** Regras que a organização define e cada time só pode restringir. */
+export interface TeamPolicy {
+  /** Os maintainers alteram e apagam o que é do time. */
+  maintainersEdit: boolean
+}
+
+export interface Organization {
+  name: string
+  policy: TeamPolicy
+}
+
+export interface Team extends Permitted {
+  id: string
+  name: string
+  policy: TeamPolicy
+  /** Quantas pessoas. */
+  members: number
+}
+
+export interface TeamMember {
+  userId: string
+  name: string
+  email: string
+  role: TeamRole
+}
 
 /** O que a tela de login oferece. */
 export interface LoginOptions {
@@ -175,6 +223,8 @@ export interface CreateSandboxRequest {
   repoUrl?: string
   branch?: string
   saveWip?: boolean
+  /** Vazio ou ausente, só a pessoa vê. */
+  teamId?: string
 }
 
 /** Conexão do usuário com o GitLab ou o GitHub (o token nunca volta para a interface). */
@@ -262,7 +312,7 @@ export interface TokenReport {
 export type TriggerListen = "mention" | "task" | "all"
 
 /** Gatilho de automação: eventos de um repositório viram tarefas do agente. */
-export interface Trigger {
+export interface Trigger extends Owned, Permitted {
   id: string
   /** Quem envia os eventos: o servidor do repositório ou uma ferramenta. */
   provider: TriggerSource
@@ -307,6 +357,7 @@ export interface CreateTriggerRequest {
   instructions?: string
   listen?: TriggerListen
   mention?: string
+  teamId?: string
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -348,9 +399,11 @@ export interface ScheduleInput {
   cron: string
   timeZone: string
   paused: boolean
+  /** Time que a vê; vazio, só o dono. */
+  teamId: string
 }
 
-export interface Schedule extends ScheduleInput {
+export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitted {
   id: string
   /** Nulo quando está pausada. */
   nextRunAt: string | null
@@ -358,8 +411,8 @@ export interface Schedule extends ScheduleInput {
   lastEventAt: string | null
 }
 
-/** Nota de aprendizado dos agentes da pessoa. */
-export interface Memory {
+/** Nota de aprendizado dos agentes, da pessoa ou de um time. */
+export interface Memory extends Owned, Permitted {
   id: string
   /** Servidor/grupo/projeto; vazio vale para todos. */
   repo: string
@@ -527,7 +580,9 @@ export interface Page<T> {
   nextCursor: string | null
 }
 
-export type TriggerPatch = Partial<Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm">>
+export type TriggerPatch = Partial<
+  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm">
+>
 
 /** Contrato de dados da plataforma usado pela interface. */
 export interface PlatformApi {
@@ -566,10 +621,23 @@ export interface PlatformApi {
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>
   resetPersonPassword(id: string): Promise<{ password: string }>
+  getOrganization(): Promise<Organization>
+  setOrganization(organization: Organization): Promise<Organization>
+  /** Os times da pessoa; para o administrador, todos. */
+  listTeams(): Promise<Team[]>
+  createTeam(name: string): Promise<Team>
+  updateTeam(id: string, team: Pick<Team, "name" | "policy">): Promise<Team>
+  /** Os recursos do time voltam a ser só dos donos. */
+  deleteTeam(id: string): Promise<void>
+  listTeamMembers(teamId: string): Promise<TeamMember[]>
+  /** Inclui quem já entrou na plataforma, pelo e-mail. */
+  addTeamMember(teamId: string, email: string, role: TeamRole): Promise<TeamMember>
+  setTeamMember(teamId: string, userId: string, role: TeamRole): Promise<TeamMember>
+  removeTeamMember(teamId: string, userId: string): Promise<void>
   listBlueprints(): Promise<Blueprint[]>
   listSandboxes(): Promise<SandboxInfo[]>
-  /** Copia o workspace da sandbox para um blueprint novo, visível a todos. */
-  saveBlueprint(sandboxId: string, name: string, description: string): Promise<Blueprint>
+  /** Copia o workspace da sandbox para um blueprint novo; sem time, visível a todos. */
+  saveBlueprint(sandboxId: string, req: { name: string; description: string; teamId?: string }): Promise<Blueprint>
   deleteBlueprint(id: string): Promise<void>
   getBlueprint(id: string): Promise<BlueprintDetail>
   /** Salva uma versão; com Dockerfile, a imagem é construída em seguida. */
@@ -621,7 +689,7 @@ export interface PlatformApi {
   listMemories(): Promise<{ enabled: boolean; items: Memory[] }>
   setMemoryEnabled(enabled: boolean): Promise<void>
   getMemory(id: string): Promise<Memory>
-  createMemory(req: MemoryText & { repoUrl?: string }): Promise<Memory>
+  createMemory(req: MemoryText & { repoUrl?: string; teamId?: string }): Promise<Memory>
   updateMemory(id: string, req: MemoryText): Promise<Memory>
   deleteMemory(id: string): Promise<void>
   /** Mais recentes primeiro; sem cursor, começa do início. */

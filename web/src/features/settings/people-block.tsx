@@ -19,6 +19,7 @@ import { toastError } from "@/lib/toast-error"
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "dev", label: "Desenvolvedor" },
+  { value: "auditor", label: "Auditor" },
   { value: "admin", label: "Administrador" },
 ]
 

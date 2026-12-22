@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api, type Trigger, type TriggerListen } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { DEFAULT_MENTION, LISTEN_OPTIONS, listenSummary } from "./listen"
 import { queryKeys } from "@/lib/query-keys"
@@ -85,6 +86,9 @@ export function ListenEditor({ trigger, title }: { trigger: Trigger; title: stri
     },
     onError: toastError("Não foi possível mudar o que aciona o agente"),
   })
+  if (!allows(trigger, "trigger:edit")) {
+    return <p className="truncate text-xs text-muted-foreground">{listenSummary(trigger)}</p>
+  }
   return (
     <Popover
       open={open}

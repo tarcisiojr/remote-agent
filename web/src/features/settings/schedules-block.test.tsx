@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Schedule } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { SchedulesBlock } from "./schedules-block"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -31,6 +31,8 @@ const deps: Schedule = {
   cron: "0 9 * * 1",
   timeZone: "America/Sao_Paulo",
   paused: false,
+  ownerId: "ana",
+  can: OWNER_CAN.trigger,
   nextRunAt: new Date(Date.now() + 3600_000).toISOString(),
   lastEvent: "concluída",
   lastEventAt: new Date(Date.now() - 60_000).toISOString(),
@@ -152,4 +154,37 @@ it("agenda com outro agente e mostra qual na lista", async () => {
   expect(within(form).getByLabelText("Permissões do agente")).toBeTruthy()
   await userEvent.click(within(form).getByRole("button", { name: "Salvar" }))
   await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ agent: "" })))
+})
+
+it("agenda para o time, e a de um colega só mostra", async () => {
+  api.listSchedules.mockResolvedValue([
+    { ...deps, ownerId: "bia", ownerName: "Bia", teamId: "team-web", can: ["trigger:view"] },
+  ])
+  renderWithQuery(<SchedulesBlock />, { teams: [TEAM_WEB] })
+  expect(await screen.findByText("de Bia · time Web")).toBeTruthy()
+  expect(screen.getByRole("switch", { name: "Tarefa Dependências ativa" })).toHaveAttribute("aria-disabled", "true")
+  for (const name of [/Executar/, /Editar/, /Remover/]) {
+    expect(screen.queryByRole("button", { name })).toBeNull()
+  }
+  await userEvent.click(screen.getByRole("button", { name: "Agendar tarefa" }))
+  await userEvent.type(screen.getByLabelText("Nome"), "Revisar")
+  await userEvent.type(screen.getByLabelText("O que o agente deve fazer"), "Revise")
+  await choose("Quem vê", "Time Web")
+  await userEvent.click(screen.getByRole("button", { name: "Agendar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith(null, expect.objectContaining({ teamId: "team-web" }))
+  )
+})
+
+it("o maintainer altera a tarefa de um colega sem trocar o time", async () => {
+  api.listSchedules.mockResolvedValue([
+    { ...deps, ownerId: "bia", ownerName: "Bia", teamId: "team-web", can: ["trigger:edit", "trigger:view"] },
+  ])
+  renderWithQuery(<SchedulesBlock />, { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  expect(screen.queryByRole("combobox", { name: "Quem vê" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ teamId: "team-web" }))
+  )
 })

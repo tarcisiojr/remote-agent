@@ -21,7 +21,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
+import { allows } from "@/lib/permissions"
 import { openPreview } from "@/lib/preview"
 import { availableActions } from "@/lib/sandbox-state"
 import { canOpenSessions, type SandboxView } from "../sessions/model"
@@ -31,23 +33,19 @@ import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
 /**
- * Ações de uma sandbox: suspender, retomar, salvar como blueprint e apagar. A
- * quem é dono (`mine`), também abre no navegador as portas da sandbox.
+ * O que a pessoa pode fazer numa sandbox: suspender, retomar, renomear, salvar
+ * como blueprint, abrir as portas no navegador e apagar.
  */
-export function SandboxMenu({
-  sandbox,
-  trigger,
-  mine = false,
-}: {
-  sandbox: SandboxView
-  trigger: ReactElement
-  mine?: boolean
-}) {
+export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const queryClient = useQueryClient()
-  const actions = availableActions(sandbox.state)
+  const possible = availableActions(sandbox.state)
+  const actions = possible.filter((a) => allows(sandbox, `sandbox:${a}`))
+  const renames = allows(sandbox, "sandbox:rename")
+  const copies = allows(sandbox, "sandbox:open") && (sandbox.state === "running" || sandbox.state === "suspended")
+  const origin = useOrigin()(sandbox)
 
   const run = useMutation({
     mutationFn: async (action: "suspend" | "resume" | "delete") => {
@@ -80,6 +78,11 @@ export function SandboxMenu({
                 {sandbox.branch ? ` @ ${sandbox.branch}` : ""}
               </DropdownMenuLabel>
             )}
+            {origin && (
+              <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground first-letter:uppercase">
+                {origin}
+              </DropdownMenuLabel>
+            )}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
@@ -95,11 +98,13 @@ export function SandboxMenu({
                 Retomar
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onClick={() => setRenaming(true)}>
-              <PencilIcon />
-              Renomear
-            </DropdownMenuItem>
-            {(sandbox.state === "running" || sandbox.state === "suspended") && (
+            {renames && (
+              <DropdownMenuItem onClick={() => setRenaming(true)}>
+                <PencilIcon />
+                Renomear
+              </DropdownMenuItem>
+            )}
+            {copies && (
               <DropdownMenuItem onClick={() => setSaving(true)}>
                 <CopyPlusIcon />
                 Salvar como blueprint
@@ -111,9 +116,12 @@ export function SandboxMenu({
                 Apagar sandbox
               </DropdownMenuItem>
             )}
-            {actions.length === 0 && <DropdownMenuItem disabled>Aguarde a operação em andamento</DropdownMenuItem>}
+            {possible.length === 0 && <DropdownMenuItem disabled>Aguarde a operação em andamento</DropdownMenuItem>}
+            {possible.length > 0 && actions.length === 0 && !renames && (
+              <DropdownMenuItem disabled>Só o dono altera esta sandbox</DropdownMenuItem>
+            )}
           </DropdownMenuGroup>
-          {mine && canOpenSessions(sandbox) && (
+          {allows(sandbox, "sandbox:preview") && canOpenSessions(sandbox) && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>

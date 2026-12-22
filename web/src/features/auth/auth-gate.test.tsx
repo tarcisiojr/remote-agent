@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -36,7 +36,7 @@ it("mostra a aplicação para quem já entrou", async () => {
 
 it("exige o AuthGate para saber quem entrou", () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
-  expect(() => renderWithQuery(<Hello />)).toThrow(/dentro de AuthGate/)
+  expect(() => render(<Hello />)).toThrow(/dentro de AuthGate/)
 })
 
 it("avisa quando o servidor está fora do ar e tenta de novo", async () => {

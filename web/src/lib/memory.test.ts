@@ -9,12 +9,17 @@ const note = (id: string, repo: string, title: string): Memory => ({
   title,
   summary: "Como rodar",
   byAgent: true,
+  can: [],
   createdAt: "",
   updatedAt: "",
 })
 
 describe("groupMemories", () => {
-  const notes = [note("1", "gitlab.com/g/web", "Testes"), note("2", "", "Proxy"), note("3", "gitlab.com/g/web", "Build")]
+  const notes = [
+    note("1", "gitlab.com/g/web", "Testes"),
+    note("2", "", "Proxy"),
+    note("3", "gitlab.com/g/web", "Build"),
+  ]
 
   it("põe as gerais primeiro e mantém a ordem dentro do repositório", () => {
     const groups = groupMemories(notes, "")

@@ -1,3 +1,6 @@
+import type { Me } from "@/lib/api"
+import { allows } from "@/lib/permissions"
+
 export type SettingsSectionId =
   | "password"
   | "gitlab"
@@ -8,6 +11,7 @@ export type SettingsSectionId =
   | "automation"
   | "memory"
   | "access"
+  | "teams"
   | "agents"
   | "limits"
   | "network"
@@ -37,22 +41,26 @@ const AGENTS: SettingsGroup = {
     { id: "memory", label: "Memória" },
   ],
 }
-const COMPANY: SettingsGroup = {
-  label: "Empresa",
-  items: [
-    { id: "access", label: "Acesso" },
-    { id: "agents", label: "Agentes homologados" },
-    { id: "limits", label: "Tempos e limites" },
-    { id: "network", label: "Rede" },
-    { id: "theme", label: "Tema" },
-    { id: "audit", label: "Auditoria" },
-  ],
-}
+/** Da organização: cada seção aparece para quem pode a ação dela. */
+const COMPANY: (SettingsGroup["items"][number] & { action: string })[] = [
+  { id: "access", label: "Acesso", action: "access:manage" },
+  { id: "teams", label: "Times", action: "teams:create" },
+  { id: "agents", label: "Agentes homologados", action: "agents:manage" },
+  { id: "limits", label: "Tempos e limites", action: "limits:manage" },
+  { id: "network", label: "Rede", action: "network:manage" },
+  { id: "theme", label: "Tema", action: "themes:manage" },
+  { id: "audit", label: "Auditoria", action: "audit:read" },
+]
 
 /** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
-export function settingsGroups(isAdmin: boolean, isLocal = false): SettingsGroup[] {
-  const personal = isLocal ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
-  return isAdmin ? [personal, AGENTS, COMPANY] : [personal, AGENTS]
+export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
+  const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
+  const company = COMPANY.filter((s) => allows(me, s.action) || (s.id === "teams" && me.teams.length > 0))
+  return [
+    personal,
+    ...(allows(me, "agents:use") ? [AGENTS] : []),
+    ...(company.length > 0 ? [{ label: "Empresa", items: company.map(({ id, label }) => ({ id, label })) }] : []),
+  ]
 }
 
 /** Devolve a seção pedida, ou a primeira se o usuário não tiver acesso a ela. */

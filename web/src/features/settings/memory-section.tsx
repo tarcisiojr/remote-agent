@@ -9,8 +9,12 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { useMe } from "@/features/auth/auth-gate"
+import { TeamField } from "@/features/teams/team-field"
+import { useOrigin } from "@/features/teams/use-teams"
 import { api, type Memory } from "@/lib/api"
 import { groupMemories } from "@/lib/memory"
+import { allows } from "@/lib/permissions"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
@@ -26,7 +30,7 @@ export function MemorySection() {
     <SettingsSection
       id="memory"
       title="Memória"
-      description="Os agentes anotam o que aprendem e consultam essas notas nas próximas tarefas. Cada um vê as notas gerais e as do repositório em que trabalha. Só os seus agentes leem a sua memória."
+      description="Os agentes anotam o que aprendem e consultam essas notas nas próximas tarefas. Cada um vê as notas gerais e as do repositório em que trabalha. Só os seus agentes leem as suas notas; as de um time chegam também a quem trabalha nele."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-xl" />}
       {list.isError && <LoadError what="a memória" error={list.error} onRetry={() => void list.refetch()} />}
@@ -117,6 +121,8 @@ function Notes({ notes, enabled }: { notes: Memory[]; enabled: boolean }) {
 
 function NoteRow({ note }: { note: Memory }) {
   const [open, setOpen] = useState(false)
+  const me = useMe()
+  const origin = useOrigin()(note)
   return (
     <li>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -128,20 +134,22 @@ function NoteRow({ note }: { note: Memory }) {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-sm font-medium break-words">{note.title}</span>
             <span className="text-sm break-words text-muted-foreground">{note.summary}</span>
+            {origin && <span className="text-xs text-muted-foreground first-letter:uppercase">{origin}</span>}
           </span>
           <span className="shrink-0 pt-0.5 pr-1 text-xs text-muted-foreground">
-            {note.byAgent ? "agente" : "você"}, {formatRelative(new Date(note.updatedAt), new Date())}
+            {note.byAgent ? "agente, " : note.ownerId === me.id ? "você, " : ""}
+            {formatRelative(new Date(note.updatedAt), new Date())}
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <NoteContent id={note.id} title={note.title} />
+          <NoteContent id={note.id} title={note.title} can={note.can} />
         </CollapsibleContent>
       </Collapsible>
     </li>
   )
 }
 
-function NoteContent({ id, title }: { id: string; title: string }) {
+function NoteContent({ id, title, can }: { id: string; title: string; can: string[] }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const note = useQuery({ queryKey: queryKeys.memory(id), queryFn: () => api.getMemory(id) })
@@ -159,17 +167,21 @@ function NoteContent({ id, title }: { id: string; title: string }) {
         <>
           <p className="max-w-[75ch] text-sm break-words whitespace-pre-wrap">{note.data.content}</p>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing(true)}>
-              Editar
-            </Button>
-            <ConfirmDeleteButton
-              label={`Excluir a nota ${title}`}
-              title="Excluir esta nota?"
-              description="Os agentes deixam de vê-la. Não dá para desfazer."
-              confirmLabel="Excluir"
-              disabled={remove.isPending}
-              onConfirm={() => remove.mutate()}
-            />
+            {allows({ can }, "memory:edit") && (
+              <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing(true)}>
+                Editar
+              </Button>
+            )}
+            {allows({ can }, "memory:delete") && (
+              <ConfirmDeleteButton
+                label={`Excluir a nota ${title}`}
+                title="Excluir esta nota?"
+                description="Os agentes deixam de vê-la. Não dá para desfazer."
+                confirmLabel="Excluir"
+                disabled={remove.isPending}
+                onConfirm={() => remove.mutate()}
+              />
+            )}
           </div>
         </>
       )}
@@ -183,13 +195,16 @@ function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
   const [summary, setSummary] = useState(note?.summary ?? "")
   const [content, setContent] = useState(note?.content ?? "")
   const [repoUrl, setRepoUrl] = useState("")
+  const [teamId, setTeamId] = useState("")
   const repoError = validateRepoUrl(repoUrl.trim())
   const complete = title.trim() && summary.trim() && content.trim() && !repoError
   const id = note?.id ?? "new"
   const save = useMutation({
     mutationFn: () => {
       const text = { title: title.trim(), summary: summary.trim(), content: content.trim() }
-      return note ? api.updateMemory(note.id, text) : api.createMemory({ ...text, repoUrl: repoUrl.trim() })
+      return note
+        ? api.updateMemory(note.id, text)
+        : api.createMemory({ ...text, repoUrl: repoUrl.trim(), teamId: teamId || undefined })
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.memories })
@@ -254,6 +269,14 @@ function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
               <FieldDescription>Em branco, a nota vale para todos os repositórios.</FieldDescription>
             )}
           </Field>
+        )}
+        {!note && (
+          <TeamField
+            id="note-team"
+            help="Os agentes leem a nota em todas as sandboxes do time. Não ponha segredos nem dados pessoais."
+            value={teamId}
+            onChange={setTeamId}
+          />
         )}
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!complete || save.isPending}>
