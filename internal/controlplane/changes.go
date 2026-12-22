@@ -23,7 +23,7 @@ func (s *Service) UseWorkspace(w WorkspaceReader) { s.workspace = w }
 // arquivo. O JSON vem do agentd e é repassado como texto: a interface não o
 // interpreta como HTML.
 func (s *Service) Changes(ctx context.Context, user User, sandboxID, path string) (json.RawMessage, error) {
-	sb, err := s.Get(ctx, user, sandboxID)
+	sb, err := s.Get(ctx, user, OpenSandbox, sandboxID)
 	if err != nil {
 		return nil, err
 	}

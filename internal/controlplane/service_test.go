@@ -261,7 +261,7 @@ func TestIsolamentoEntreUsuarios(t *testing.T) {
 	e.Svc.Wait()
 	live.Connected = []cp.LiveSandbox{{ID: sbAna.ID, Version: "dev", Sessions: []protocol.SessionInfo{{Name: "s1"}}}}
 
-	if _, err := e.Svc.Get(ctx, e.Bia, sbAna.ID); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := e.Svc.Get(ctx, e.Bia, cp.ViewSandbox, sbAna.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("Bia não pode ver a sandbox da Ana: %v", err)
 	}
 	if _, err := e.Svc.Suspend(ctx, e.Bia, sbAna.ID); !errors.Is(err, cp.ErrNotFound) {
@@ -284,7 +284,7 @@ func TestIsolamentoEntreUsuarios(t *testing.T) {
 			t.Fatalf("sandbox desconectada: %+v", v)
 		}
 	}
-	if _, err := e.Svc.Get(ctx, e.Admin, sbAna.ID); err != nil {
+	if _, err := e.Svc.Get(ctx, e.Admin, cp.ViewSandbox, sbAna.ID); err != nil {
 		t.Fatalf("admin pode acessar qualquer sandbox: %v", err)
 	}
 }

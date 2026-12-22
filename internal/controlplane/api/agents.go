@@ -10,11 +10,11 @@ import (
 // sessão; só o administrador muda.
 func (s *Server) agentRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agents", s.User(s.handleAgents))
-	mux.Handle("PUT /api/v1/agents", s.User(s.Admin(s.handleSetAgents)))
-	mux.Handle("DELETE /api/v1/agents", s.User(s.Admin(s.handleResetAgents)))
-	mux.Handle("POST /api/v1/agents/custom", s.User(s.Admin(s.handleSaveAgent(true))))
-	mux.Handle("PUT /api/v1/agents/custom/{id}", s.User(s.Admin(s.handleSaveAgent(false))))
-	mux.Handle("DELETE /api/v1/agents/custom/{id}", s.User(s.Admin(s.handleDeleteAgent)))
+	mux.Handle("PUT /api/v1/agents", s.User(s.Allowed(cp.ManageAgents, s.handleSetAgents)))
+	mux.Handle("DELETE /api/v1/agents", s.User(s.Allowed(cp.ManageAgents, s.handleResetAgents)))
+	mux.Handle("POST /api/v1/agents/custom", s.User(s.Allowed(cp.ManageAgents, s.handleSaveAgent(true))))
+	mux.Handle("PUT /api/v1/agents/custom/{id}", s.User(s.Allowed(cp.ManageAgents, s.handleSaveAgent(false))))
+	mux.Handle("DELETE /api/v1/agents/custom/{id}", s.User(s.Allowed(cp.ManageAgents, s.handleDeleteAgent)))
 }
 
 // handleSaveAgent cadastra (create) ou altera um agente.
@@ -61,7 +61,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	admin := UserFrom(r).IsAdmin()
+	admin := cp.Can(UserFrom(r), cp.ManageAgents, cp.Organization)
 	for i := range agents {
 		agents[i] = publicAgent(agents[i], admin)
 	}

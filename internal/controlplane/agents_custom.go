@@ -31,8 +31,8 @@ var (
 // SaveAgent cadastra (create) ou altera um agente. Um agente novo nasce fora
 // da homologação: o administrador o liga quando ele estiver pronto.
 func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool) (Agent, error) {
-	if !user.IsAdmin() {
-		return Agent{}, ErrForbidden
+	if err := Authorize(user, ManageAgents, Organization); err != nil {
+		return Agent{}, err
 	}
 	catalog, err := s.agentCatalog(ctx)
 	if err != nil {
@@ -219,8 +219,8 @@ func checkAgentEnv(env []string) error {
 // DeleteAgent apaga um agente cadastrado e o tira da homologação. O padrão
 // não sai antes de outro assumir.
 func (s *Service) DeleteAgent(ctx context.Context, user User, id string) error {
-	if !user.IsAdmin() {
-		return ErrForbidden
+	if err := Authorize(user, ManageAgents, Organization); err != nil {
+		return err
 	}
 	catalog, err := s.agentCatalog(ctx)
 	if err != nil {

@@ -39,7 +39,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err := validateBlueprintText(name, desc, req.Context, req.Setup); err != nil {
 		return cp.Blueprint{}, err
 	}
-	sb, err := s.sandboxes.Get(ctx, user, sandboxID)
+	sb, err := s.sandboxes.Get(ctx, user, cp.OpenSandbox, sandboxID)
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
@@ -96,7 +96,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if bp == nil {
 		return cp.ErrNotFound
 	}
-	if bp.CreatedBy != user.ID && !user.IsAdmin() {
+	if !cp.Can(user, cp.DeleteBlueprint, bp.Resource()) {
 		if bp.Private {
 			return cp.ErrNotFound // nem contar que ele existe
 		}

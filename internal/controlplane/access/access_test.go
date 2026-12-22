@@ -182,7 +182,7 @@ func TestPrimeiraContaDaInstalacao(t *testing.T) {
 	if err := l.SetLocalEnabled(ctx, a.Admin, false); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("é a única forma de entrar: %v", err)
 	}
-	if u, err := l.CheckPassword(ctx, "ops@x.com", strong, "outra senha comprida"); err != nil || !u.IsAdmin() {
+	if u, err := l.CheckPassword(ctx, "ops@x.com", strong, "outra senha comprida"); err != nil || u.Role != cp.RoleAdmin {
 		t.Fatalf("%+v %v", u, err)
 	}
 	l.LocalRequired = false

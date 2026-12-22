@@ -283,7 +283,7 @@ func taskConversation(taskID string) string {
 // PageTasks devolve um trecho das tarefas do usuário (todas, se admin).
 func (a *Service) PageTasks(ctx context.Context, user cp.User, q cp.PageQuery) ([]cp.Task, error) {
 	owner := user.ID
-	if user.IsAdmin() {
+	if cp.ReachesAll(user, cp.ViewTask) {
 		owner = ""
 	}
 	return a.store.PageTasks(ctx, owner, q)

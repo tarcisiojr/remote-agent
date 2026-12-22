@@ -20,10 +20,10 @@ type NetworkRoutes struct {
 
 // Register adiciona as rotas.
 func (n *NetworkRoutes) Register(mux *http.ServeMux, s *Server) {
-	mux.Handle("GET /api/v1/network/hosts", s.User(s.Admin(n.handleHosts)))
-	mux.Handle("POST /api/v1/network/hosts", s.User(s.Admin(n.handleAllow)))
-	mux.Handle("DELETE /api/v1/network/hosts/{host}", s.User(s.Admin(n.handleRemove)))
-	mux.Handle("GET /api/v1/network/blocks", s.User(s.Admin(n.handleBlocks)))
+	mux.Handle("GET /api/v1/network/hosts", s.User(s.Allowed(cp.ManageNetwork, n.handleHosts)))
+	mux.Handle("POST /api/v1/network/hosts", s.User(s.Allowed(cp.ManageNetwork, n.handleAllow)))
+	mux.Handle("DELETE /api/v1/network/hosts/{host}", s.User(s.Allowed(cp.ManageNetwork, n.handleRemove)))
+	mux.Handle("GET /api/v1/network/blocks", s.User(s.Allowed(cp.ManageNetwork, n.handleBlocks)))
 	mux.HandleFunc("POST "+protocol.EgressPolicyPath, n.handleEgressSync)
 }
 

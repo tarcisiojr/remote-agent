@@ -120,7 +120,7 @@ func (s *Server) Handler() http.Handler {
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
 	s.agentRoutes(mux)
-	mux.Handle("GET /api/v1/audit", s.User(s.Admin(s.handleAudit)))
+	mux.Handle("GET /api/v1/audit", s.User(s.Allowed(cp.ReadAudit, s.handleAudit)))
 
 	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
 	// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
@@ -222,10 +222,10 @@ func (s *Server) allowedOrigin(origin string) bool {
 	return slices.Contains(s.cfg.AllowedOrigins, origin)
 }
 
-// Admin restringe o handler a administradores.
-func (s *Server) Admin(next http.HandlerFunc) http.HandlerFunc {
+// Allowed restringe o handler a quem pode fazer a ação na organização.
+func (s *Server) Allowed(action cp.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !UserFrom(r).IsAdmin() {
+		if !cp.Can(UserFrom(r), action, cp.Organization) {
 			writeError(w, http.StatusForbidden, "forbidden", "apenas administradores")
 			return
 		}
@@ -466,7 +466,7 @@ func (s *Server) handleOpenMergeRequest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	user := UserFrom(r)
-	sb, err := s.svc.Get(r.Context(), user, r.PathValue("id"))
+	sb, err := s.svc.Get(r.Context(), user, cp.OpenSandbox, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -479,9 +479,10 @@ func (s *Server) handleOpenMergeRequest(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, mr)
 }
 
-// runningSandbox devolve a sandbox do usuário se ela estiver rodando.
-func (s *Server) runningSandbox(w http.ResponseWriter, r *http.Request) (cp.Sandbox, bool) {
-	sb, err := s.svc.Get(r.Context(), UserFrom(r), r.PathValue("id"))
+// runningSandbox devolve a sandbox se a pessoa puder fazer a ação nela e ela
+// estiver rodando.
+func (s *Server) runningSandbox(w http.ResponseWriter, r *http.Request, action cp.Action) (cp.Sandbox, bool) {
+	sb, err := s.svc.Get(r.Context(), UserFrom(r), action, r.PathValue("id"))
 	if err != nil {
 		writeDomainError(w, err)
 		return cp.Sandbox{}, false
@@ -504,7 +505,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	sb, ok := s.runningSandbox(w, r)
+	sb, ok := s.runningSandbox(w, r, cp.OpenSandbox)
 	if !ok {
 		return
 	}
@@ -526,7 +527,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) relayed(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFrom(r)
-		sb, ok := s.runningSandbox(w, r)
+		sb, ok := s.runningSandbox(w, r, cp.OpenSandbox)
 		if !ok {
 			return
 		}

@@ -8,9 +8,9 @@ import (
 
 // limitRoutes expõe ao administrador os tempos e limites da plataforma.
 func (s *Server) limitRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/limits", s.User(s.Admin(s.handleLimits)))
-	mux.Handle("PUT /api/v1/limits", s.User(s.Admin(s.handleSetLimits)))
-	mux.Handle("DELETE /api/v1/limits", s.User(s.Admin(s.handleResetLimits)))
+	mux.Handle("GET /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleLimits)))
+	mux.Handle("PUT /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleSetLimits)))
+	mux.Handle("DELETE /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleResetLimits)))
 }
 
 func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {

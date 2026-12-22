@@ -33,7 +33,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/auth/password", l.handlePassword)
 	mux.Handle("PUT /api/v1/me/password", s.User(l.handleChangePassword))
 
-	admin := func(h http.HandlerFunc) http.Handler { return s.User(s.Admin(h)) }
+	admin := func(h http.HandlerFunc) http.Handler { return s.User(s.Allowed(cp.ManageAccess, h)) }
 	mux.Handle("GET /api/v1/access", admin(l.handleAccess))
 	mux.Handle("PATCH /api/v1/access", admin(l.handleLocal))
 	mux.Handle("GET /api/v1/access/providers", admin(l.handleProviders))

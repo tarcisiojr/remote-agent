@@ -32,7 +32,7 @@ type MoveDone func(ctx context.Context, moved Sandbox, err error)
 //
 //	moved, err := svc.MoveSandbox(ctx, owner, "sbx-a", "linux-docker", true, nil)
 func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID string, agentContinues bool, done MoveDone) (Sandbox, error) {
-	old, err := s.Get(ctx, user, id)
+	old, err := s.Get(ctx, user, OpenSandbox, id)
 	if err != nil {
 		return Sandbox{}, err
 	}

@@ -11,7 +11,7 @@ import (
 // o servidor de código. Só o dono pode: com o segredo, dá para forjar eventos
 // que fazem o agente agir com a conta dele.
 func (a *Service) WebhookSecret(ctx context.Context, user cp.User, id string) (cp.Trigger, string, error) {
-	t, err := a.ownTrigger(ctx, user, id)
+	t, err := a.trigger(ctx, user, cp.ReadTriggerSecret, id)
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}

@@ -21,7 +21,7 @@ func cleanTitle(title string) (string, error) {
 
 // RenameSandbox muda o título. Vazio devolve a escolha ao agente.
 func (s *Service) RenameSandbox(ctx context.Context, user User, id, title string) error {
-	if _, err := s.Get(ctx, user, id); err != nil {
+	if _, err := s.Get(ctx, user, RenameSandbox, id); err != nil {
 		return err
 	}
 	title, err := cleanTitle(title)

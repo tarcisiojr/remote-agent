@@ -350,7 +350,7 @@ func split(raw string) []string {
 // pessoa e está ligada.
 func previewCheck(svc *cp.Service) preview.Check {
 	return func(ctx context.Context, userID, sandboxID string) error {
-		sb, err := svc.Get(ctx, cp.User{ID: userID}, sandboxID)
+		sb, err := svc.Get(ctx, cp.User{ID: userID}, cp.PreviewSandbox, sandboxID)
 		if err != nil {
 			return err
 		}

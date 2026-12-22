@@ -146,8 +146,9 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 	return a.store.GetTrigger(ctx, t.ID)
 }
 
-func (a *Service) ownSchedule(ctx context.Context, user cp.User, id string) (cp.Trigger, error) {
-	t, err := a.ownTrigger(ctx, user, id)
+// schedule devolve o agendamento se a pessoa puder fazer a ação nele.
+func (a *Service) schedule(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Trigger, error) {
+	t, err := a.trigger(ctx, user, action, id)
 	if err == nil && !t.IsSchedule() {
 		err = cp.ErrNotFound
 	}
@@ -156,7 +157,7 @@ func (a *Service) ownSchedule(ctx context.Context, user cp.User, id string) (cp.
 
 // UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Só o dono pode.
 func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, req ScheduleRequest) (cp.Trigger, error) {
-	t, err := a.ownSchedule(ctx, user, id)
+	t, err := a.schedule(ctx, user, cp.EditTrigger, id)
 	if err != nil {
 		return cp.Trigger{}, err
 	}
@@ -172,7 +173,7 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 
 // RunSchedule executa agora, sem mexer na próxima execução.
 func (a *Service) RunSchedule(ctx context.Context, user cp.User, id string) error {
-	t, err := a.ownSchedule(ctx, user, id)
+	t, err := a.schedule(ctx, user, cp.RunTrigger, id)
 	if err != nil {
 		return err
 	}

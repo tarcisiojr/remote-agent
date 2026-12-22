@@ -49,9 +49,6 @@ type User struct {
 	MustChangePassword bool `json:"-"`
 }
 
-// IsAdmin informa se o usuário tem papel de administrador.
-func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
-
 // Blueprint descreve como uma sandbox nasce: imagem, comando inicial das
 // sessões, contexto entregue ao agente e, opcionalmente, um workspace já
 // configurado (snapshot), no estilo "machine setup" do Devin.

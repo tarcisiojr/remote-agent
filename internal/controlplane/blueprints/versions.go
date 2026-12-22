@@ -56,7 +56,7 @@ type Detail struct {
 }
 
 func editable(b cp.Blueprint, user cp.User) bool {
-	return user.IsAdmin() || (b.Source == cp.BlueprintSnapshot && b.CreatedBy == user.ID)
+	return cp.Can(user, cp.EditBlueprint, b.Resource())
 }
 
 // applyVersion sobrepõe ao blueprint a edição em vigor.
@@ -171,7 +171,7 @@ func (s *Service) checkVersion(ctx context.Context, user cp.User, req UpdateRequ
 // imagePolicy diz quais imagens a pessoa pode usar: administradores, qualquer
 // uma; os demais, a base e as que já estão em algum blueprint.
 func (s *Service) imagePolicy(ctx context.Context, user cp.User) (func(string) bool, error) {
-	if user.IsAdmin() {
+	if cp.Can(user, cp.UseAnyImage, cp.Organization) {
 		return func(image string) bool { return !strings.Contains(image, "$") }, nil
 	}
 	all, err := s.All(ctx)

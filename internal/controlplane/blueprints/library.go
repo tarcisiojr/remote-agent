@@ -75,7 +75,7 @@ func notThere(id string) error {
 
 // visible diz se a pessoa vê e usa o blueprint. O que um agente criou sozinho é
 // só do dono: ele pode ter seguido conteúdo de terceiros, como uma issue.
-func visible(b cp.Blueprint, user cp.User) bool { return !b.Private || b.CreatedBy == user.ID }
+func visible(b cp.Blueprint, user cp.User) bool { return cp.Can(user, cp.ViewBlueprint, b.Resource()) }
 
 // ForUser devolve os blueprints que a pessoa pode usar.
 func (l *Library) ForUser(ctx context.Context, user cp.User) ([]cp.Blueprint, error) {

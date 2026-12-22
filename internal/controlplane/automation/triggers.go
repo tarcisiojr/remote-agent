@@ -188,7 +188,7 @@ type TriggerPatch struct {
 // UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
 // e nem um administrador a empresta a outros. Confere tudo antes de gravar.
 func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p TriggerPatch) (cp.Trigger, error) {
-	t, err := a.ownTrigger(ctx, user, id)
+	t, err := a.trigger(ctx, user, cp.EditTrigger, id)
 	if err != nil {
 		return cp.Trigger{}, err
 	}
@@ -251,26 +251,23 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	return t, nil
 }
 
-// ownTrigger devolve o gatilho só para o dono dele.
-func (a *Service) ownTrigger(ctx context.Context, user cp.User, id string) (cp.Trigger, error) {
+// trigger devolve o gatilho se a pessoa puder fazer a ação nele.
+func (a *Service) trigger(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Trigger, error) {
 	t, err := a.store.GetTrigger(ctx, id)
 	if err != nil {
 		return cp.Trigger{}, err
 	}
-	if t.OwnerID != user.ID {
-		return cp.Trigger{}, cp.ErrNotFound
+	if err := cp.Authorize(user, action, t.Resource()); err != nil {
+		return cp.Trigger{}, err
 	}
 	return t, nil
 }
 
 // DeleteTrigger remove um gatilho do usuário (ou qualquer um, se admin).
 func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) error {
-	t, err := a.store.GetTrigger(ctx, id)
+	t, err := a.trigger(ctx, user, cp.DeleteTrigger, id)
 	if err != nil {
 		return err
-	}
-	if t.OwnerID != user.ID && !user.IsAdmin() {
-		return cp.ErrNotFound
 	}
 	if err := a.store.DeleteTrigger(ctx, id); err != nil {
 		return err

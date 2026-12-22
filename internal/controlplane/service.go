@@ -264,15 +264,14 @@ func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref 
 	}
 }
 
-// Get devolve a sandbox se o usuário puder acessá-la (dono ou admin).
-func (s *Service) Get(ctx context.Context, user User, id string) (Sandbox, error) {
+// Get devolve a sandbox se a pessoa puder fazer a ação nela.
+func (s *Service) Get(ctx context.Context, user User, action Action, id string) (Sandbox, error) {
 	sb, err := s.store.GetSandbox(ctx, id)
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if sb.OwnerID != user.ID && !user.IsAdmin() {
-		// Não revela a existência de sandboxes de outros usuários.
-		return Sandbox{}, ErrNotFound
+	if err := Authorize(user, action, sb.Resource()); err != nil {
+		return Sandbox{}, err
 	}
 	return sb, nil
 }
@@ -280,7 +279,7 @@ func (s *Service) Get(ctx context.Context, user User, id string) (Sandbox, error
 // List devolve as sandboxes visíveis ao usuário, com o estado ao vivo do Relay.
 func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 	owner := user.ID
-	if user.IsAdmin() {
+	if ReachesAll(user, ViewSandbox) {
 		owner = ""
 	}
 	sbs, err := s.store.ListSandboxes(ctx, owner)
@@ -294,7 +293,7 @@ func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
 
 // View devolve uma sandbox com o estado ao vivo do Relay.
 func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, error) {
-	sb, err := s.Get(ctx, user, id)
+	sb, err := s.Get(ctx, user, ViewSandbox, id)
 	if err != nil {
 		return SandboxView{}, err
 	}
@@ -435,8 +434,8 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 }
 
 // changeState aplica o evento e roda a operação do provider em segundo plano.
-func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, action string, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
-	sb, err := s.Get(ctx, user, id)
+func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
+	sb, err := s.Get(ctx, user, can, id)
 	if err != nil {
 		return Sandbox{}, err
 	}
@@ -461,14 +460,14 @@ func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, e
 }
 
 func (s *Service) suspend(ctx context.Context, user User, id, action string) (Sandbox, error) {
-	return s.changeState(ctx, user, id, EventSuspend, action, func(ctx context.Context, sb Sandbox) error {
+	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, func(ctx context.Context, sb Sandbox) error {
 		return s.prov.Stop(ctx, sb.ProviderRef)
 	})
 }
 
 // Resume religa a sandbox suspensa (ou tenta de novo uma que falhou).
 func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, error) {
-	return s.changeState(ctx, user, id, EventResume, "sandbox.resume", func(ctx context.Context, sb Sandbox) error {
+	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", func(ctx context.Context, sb Sandbox) error {
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.
 			owner, err := s.store.GetUser(ctx, sb.OwnerID)
@@ -495,7 +494,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 
 // Delete remove container e workspace da sandbox. A home do usuário fica.
 func (s *Service) Delete(ctx context.Context, user User, id string) error {
-	sb, err := s.Get(ctx, user, id)
+	sb, err := s.Get(ctx, user, DeleteSandbox, id)
 	if err != nil {
 		return err
 	}

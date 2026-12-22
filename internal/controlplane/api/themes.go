@@ -17,11 +17,11 @@ type Themes struct{}
 func (Themes) Register(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("GET /api/theme.css", s.handleActiveThemeCSS)
 	mux.HandleFunc("GET /api/branding", s.handleBranding)
-	mux.Handle("GET /api/v1/themes", s.User(s.Admin(s.handleListThemes)))
-	mux.Handle("POST /api/v1/themes", s.User(s.Admin(s.handleInstallTheme)))
-	mux.Handle("PUT /api/v1/themes/active", s.User(s.Admin(s.handleActivateTheme)))
-	mux.Handle("GET /api/v1/themes/{id}/theme.css", s.User(s.Admin(s.handleThemeCSS)))
-	mux.Handle("DELETE /api/v1/themes/{id}", s.User(s.Admin(s.handleDeleteTheme)))
+	mux.Handle("GET /api/v1/themes", s.User(s.Allowed(cp.ManageThemes, s.handleListThemes)))
+	mux.Handle("POST /api/v1/themes", s.User(s.Allowed(cp.ManageThemes, s.handleInstallTheme)))
+	mux.Handle("PUT /api/v1/themes/active", s.User(s.Allowed(cp.ManageThemes, s.handleActivateTheme)))
+	mux.Handle("GET /api/v1/themes/{id}/theme.css", s.User(s.Allowed(cp.ManageThemes, s.handleThemeCSS)))
+	mux.Handle("DELETE /api/v1/themes/{id}", s.User(s.Allowed(cp.ManageThemes, s.handleDeleteTheme)))
 }
 
 // writeThemeCSS revalida o manifesto guardado: o CSS só sai do gerador.

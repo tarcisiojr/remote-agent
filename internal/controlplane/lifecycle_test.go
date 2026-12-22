@@ -60,7 +60,4 @@ func TestBusy(t *testing.T) {
 			t.Errorf("%s não deveria estar ocupado", s)
 		}
 	}
-	if !(User{Role: RoleAdmin}).IsAdmin() || (User{Role: RoleDev}).IsAdmin() {
-		t.Error("IsAdmin incorreto")
-	}
 }

@@ -57,7 +57,7 @@ type Work struct {
 
 // Work reúne os vínculos e a atividade de uma sandbox.
 func (s *Service) Work(ctx context.Context, user User, sandboxID string) (Work, error) {
-	sb, err := s.Get(ctx, user, sandboxID)
+	sb, err := s.Get(ctx, user, ReadActivity, sandboxID)
 	if err != nil {
 		return Work{}, err
 	}
