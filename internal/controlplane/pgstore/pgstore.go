@@ -95,7 +95,6 @@ func applyMigration(ctx context.Context, tx pgx.Tx, name string) error {
 	return err
 }
 
-// mapErr traduz erros do Postgres em erros de domínio.
 // deadlockTries é quantas vezes uma mudança é tentada se cair num impasse.
 const deadlockTries = 5
 
@@ -119,6 +118,7 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return retryDeadlock(func() error { return pgx.BeginFunc(ctx, s.pool, fn) })
 }
 
+// mapErr traduz erros do Postgres em erros de domínio.
 func mapErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return cp.ErrNotFound
