@@ -27,6 +27,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
+| [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo: convidar, parar, o que a pessoa vê e as regras |
@@ -60,6 +61,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0015](adr/0015-webhooks-de-saida.md) | Webhooks de saída: fila no banco, assinatura no Standard Webhooks e destino conferido na conexão | Aceito |
 | [0016](adr/0016-perfis-e-skills.md) | Perfis e skills em três níveis, entregues pela plataforma em pastas só dela | Aceito |
 | [0017](adr/0017-repositorios-permitidos.md) | Repositórios permitidos em três listas, da organização, do time e da conta, com uma decisão só | Aceito |
+| [0018](adr/0018-trabalhar-pelo-quadro.md) | O cartão no quadro do git aciona o agente, e a plataforma o move pelas etapas da tarefa | Aceito |
 | [0019](adr/0019-autoria-do-agente-no-git.md) | O git diz o que o agente fez, sozinho ou com a pessoa: linhas no commit, rodapé do servidor e push na auditoria | Aceito |
 | [0020](adr/0020-acesso-do-agentd.md) | Acesso do `agentd` com token de vida curta, credencial trocada a cada uso e duas chaves durante a troca | Aceito |
 | [0021](adr/0021-compartilhar-sessao.md) | Compartilhar uma sessão em níveis, a começar por só ver: convite com prazo, rota própria e corte na hora | Aceito |

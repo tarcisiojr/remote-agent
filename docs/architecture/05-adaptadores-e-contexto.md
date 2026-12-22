@@ -236,7 +236,7 @@ flowchart LR
 | `open_merge_request` | Cria MR/PR draft no repositório da sandbox, com a conta da pessoa | ✅ |
 | `comment_issue` | Comenta na issue que abriu a sandbox (só nela) | ✅ |
 | `update_issue` | Fecha, reabre e muda as labels da issue que abriu a sandbox (só nela) | ✅ |
-| `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab | ✅ |
+| `move_issue` | Move o cartão dessa issue de coluna: Status no GitHub Projects, listas do quadro no GitLab. Com o [quadro ligado ao gatilho](../operations/trabalhar-pelo-quadro.md), quem move é a plataforma, e o agente só a usa para outras colunas | ✅ |
 | `get_ticket` | Lê a issue que abriu a sandbox como está agora: texto, estado, labels e os 20 comentários mais recentes. Cada texto diz se o autor pode dar instruções ao agente (o dono do gatilho ou quem ele liberou); o resto é informação de terceiros | ✅ |
 | `list_preview_urls` | Lista os endereços fixos das portas abertas na sandbox, para o agente dizer à pessoa onde ver a aplicação. Só existe com o preview configurado; só o dono abre os endereços (ADR 0010) | ✅ |
 

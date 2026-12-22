@@ -88,6 +88,28 @@ sequenceDiagram
 
 Em modo tarefa não há humano para fazer login, então a sessão usa uma credencial de API (API key, Bedrock ou Vertex) da empresa ou do usuário, entregue pelo Credential Injector. O token do agente no GitLab **não** tem permissão de merge.
 
+### Pelo quadro do git
+
+Com um quadro ligado ao gatilho, o cartão substitui a label e mostra o andamento ([guia](../operations/trabalhar-pelo-quadro.md), [ADR 0018](../adr/0018-trabalhar-pelo-quadro.md)):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Fila: a pessoa põe o cartão
+    Fila --> Trabalhando: o agente começa
+    Trabalhando --> Esperando: pergunta com ask_human
+    Esperando --> Trabalhando: comentário
+    Trabalhando --> Revisão: abre o MR ou PR
+    Revisão --> Trabalhando: comentário
+    Revisão --> Concluída: merge
+    Trabalhando --> Concluída: a pessoa conclui
+    Trabalhando --> Falhou
+    Concluída --> Trabalhando: comentário ou cartão de volta
+    Falhou --> Trabalhando: comentário ou cartão de volta
+    Concluída --> [*]
+```
+
+O GitLab avisa cada movimento pelo webhook; o GitHub é consultado cerca de uma vez por minuto. O movimento que a plataforma ainda deve fica no banco e é repetido até dar certo, sem parar a tarefa.
+
 ### Tarefas agendadas
 
 O relógio também aciona o agente: em **Configurações → Automação**, a pessoa escreve o que fazer e escolhe a periodicidade (ou uma expressão cron) e o fuso.

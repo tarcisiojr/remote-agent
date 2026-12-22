@@ -23,7 +23,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | GitHub | 🟡 Tokens pessoais, com várias contas como no GitLab: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Repositórios liberados | ✅ A organização, o time e a conta de código dizem em quais repositórios os agentes trabalham, com busca nos formulários ([como usar](../operations/repositorios.md), ADR 0017). Testado com servidor simulado | Testar a busca com GitLab e GitHub reais |
 | Contas de código do time | ✅ Um robô que os membros usam nas sandboxes do time sem ver o token, com lista própria, corte ao sair do time e o nome de quem pediu no MR ([como usar](../operations/contas-de-time.md), ADR 0022). Testado com servidor simulado | Gatilhos e agendamentos com a conta do time; testar com GitLab e GitHub reais |
-| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |
+| Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o cartão no GitHub Projects ou no quadro do GitLab aciona a tarefa e anda sozinho até a conclusão ([guia](../operations/trabalhar-pelo-quadro.md)). GitHub testado com webhook real | Testar com Grafana e Datadog reais, e o quadro com os dois servidores reais |
 | Identificação no git | ✅ Commits, MRs, PRs e comentários dizem qual agente os fez e se foi sozinho, com o que o acionou e quem autorizou; todo push vai para a auditoria com branches, commits e modo ([guia](../operations/autoria-no-git.md), ADR 0019). GitLab e GitHub testados com servidores simulados | Conferir com repositórios reais |
 | Webhooks de saída | ✅ Eventos de tarefas, sandboxes, sessões e pedidos de revisão enviados a um programa da pessoa ou do time, assinados, com novas tentativas e histórico | Ver o uso com integrações reais |
 | API | ✅ Tokens pessoais com escopos e validade, e especificação OpenAPI: [tokens](../development/api-tokens.md) | Ver o uso com scripts e CI reais |
@@ -40,12 +40,11 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-2. Políticas de segurança customizáveis por organização e por time.
-3. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-4. Gatilhos e agendamentos com a conta de código do time.
-5. Ajudar na sessão de outra pessoa, só quando o dono permitir: sugerir um texto que ele aceita, continuar o trabalho numa sandbox própria e, por último, conduzir.
-6. Painel de uso e, a partir dele, quotas e orçamento por time.
+1. Políticas de segurança customizáveis por organização e por time.
+2. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+3. Gatilhos e agendamentos com a conta de código do time.
+4. Ajudar na sessão de outra pessoa, só quando o dono permitir: sugerir um texto que ele aceita, continuar o trabalho numa sandbox própria e, por último, conduzir.
+5. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
