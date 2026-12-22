@@ -315,7 +315,7 @@ it("não mostra lista que não conseguiu ler", async () => {
 })
 
 it("duplica um time com as regras dele e sem as pessoas", async () => {
-  const policy = { maintainersEdit: false, noWebhooks: true, limits: { idleSuspend: 600 } }
+  const policy = { maintainersEdit: false, noWebhooks: true, limits: { idleSuspend: 600 }, authorship: { commit: false } }
   api.listTeams.mockResolvedValue([web({ policy })])
   api.getTeamRepos.mockResolvedValue({ all: false, only: ["gitlab.com/acme"] })
   api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: false, commands: false })
