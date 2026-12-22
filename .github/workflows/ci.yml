@@ -34,6 +34,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # para comparar com a base
       - run: make workflows-check release-test
+      # Num pull request, a base é a main; num push nela, o que havia antes dele.
+      - env:
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}
+        run: make migrations-check
       # Uma falha nova em código que não mudou não pode travar quem não mexeu nas
       # dependências: essa aparece na varredura semanal (security.yml).
       - env:

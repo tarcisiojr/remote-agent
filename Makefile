@@ -120,6 +120,11 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 
+.PHONY: migrations-check
+migrations-check: ## Reprova mudança em migração do banco já presente na main (BASE=commit para comparar com outro)
+	python3 -m unittest scripts/test_migrations_check.py
+	sh scripts/migrations-check.sh "$(BASE)"
+
 .PHONY: vm-check
 vm-check: ## Testa os scripts da VM de teste (com comandos simulados)
 	sh deploy/vm/test.sh
