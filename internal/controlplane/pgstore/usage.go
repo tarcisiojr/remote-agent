@@ -292,6 +292,33 @@ func readTime(ctx context.Context, tx pgx.Tx, where string, args []any, edges []
 	return err
 }
 
+// TeamsTime soma o tempo de cada time entre from e to.
+func (s *Store) TeamsTime(ctx context.Context, from, to time.Time) (map[string]cp.UsageTime, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id, sum(secs), sum(secs * cpus), sum(secs * memory_mb)
+		FROM usage_runs CROSS JOIN LATERAL (SELECT greatest(0, date_part('epoch',
+			least(coalesce(ended_at, now()), $2::timestamptz) - greatest(started_at, $1::timestamptz))) AS secs) c
+		WHERE started_at < $2 AND (ended_at > $1 OR ended_at IS NULL) GROUP BY team_id`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]cp.UsageTime{}
+	var team string
+	var t cp.UsageTime
+	_, err = pgx.ForEachRow(rows, []any{&team, &t.Seconds, &t.CPUSeconds, &t.MemoryMBSeconds}, func() error {
+		out[team] = t
+		return nil
+	})
+	return out, err
+}
+
+// SandboxTime soma todo o tempo guardado da sandbox.
+func (s *Store) SandboxTime(ctx context.Context, sandboxID string) (t cp.UsageTime, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT coalesce(sum(secs), 0), coalesce(sum(secs * cpus), 0), coalesce(sum(secs * memory_mb), 0)
+		FROM usage_runs CROSS JOIN LATERAL (SELECT greatest(0, date_part('epoch', coalesce(ended_at, now()) - started_at)) AS secs) c
+		WHERE sandbox_id = $1`, sandboxID).Scan(&t.Seconds, &t.CPUSeconds, &t.MemoryMBSeconds)
+	return t, err
+}
+
 // readPeople conta cada pessoa uma vez por time e uma vez no total.
 func readPeople(ctx context.Context, tx pgx.Tx, where string, args []any, _ []time.Time, out *cp.UsageReport) error {
 	rows, err := tx.Query(ctx, `SELECT coalesce(team, ''), grouping(team) = 1, count(DISTINCT owner_id) FROM (

@@ -55,8 +55,10 @@ type UsageView struct {
 	// MeasuredSince é desde quando a plataforma mede; antes disso, tudo é zero.
 	MeasuredSince time.Time `json:"measuredSince"`
 	// UnknownResources diz que CPU e memória de parte do tempo não são conhecidas.
-	UnknownResources bool        `json:"unknownResources"`
-	Totals           UsageTotals `json:"totals"`
+	UnknownResources bool `json:"unknownResources"`
+	// Currency é a moeda dos custos. Sem preço, não há moeda nem custo.
+	Currency string      `json:"currency,omitempty"`
+	Totals   UsageTotals `json:"totals"`
 	// Days é um por dia do período. Só no próprio uso e no da organização: num time
 	// pequeno, o dia diz quando cada pessoa trabalhou. Não é uma barreira: quem vê o
 	// time chega aos dias consultando um período por vez.
@@ -78,6 +80,8 @@ type UsageTotals struct {
 	ByKind          UsageByKind   `json:"byKind"`
 	Sessions        UsageSessions `json:"sessions"`
 	Tasks           UsageTasks    `json:"tasks"`
+	// Cost é o que foi reservado, pelo preço atual, em milionésimos da moeda.
+	Cost *int64 `json:"cost,omitempty"`
 }
 
 // UsageByKind é o tempo de cada origem, em segundos.
@@ -116,6 +120,7 @@ type UsageDay struct {
 	RunSeconds      int64  `json:"runSeconds"`
 	CPUSeconds      int64  `json:"cpuSeconds"`
 	MemoryMBSeconds int64  `json:"memoryMbSeconds"`
+	Cost            *int64 `json:"cost,omitempty"`
 }
 
 // Tipos de linha em UsageView.Teams.
@@ -149,19 +154,26 @@ func (s *Service) Usage(ctx context.Context, user User, req UsageRequest) (Usage
 	if query.TeamID != "" && report.Names[query.TeamID] == "" {
 		return UsageView{}, ErrNotFound
 	}
+	price, err := s.store.UsagePrice(ctx)
+	if err != nil {
+		return UsageView{}, fmt.Errorf("lendo o preço do uso: %w", err)
+	}
+	if price != nil {
+		view.Currency = price.Currency
+	}
 	view.TeamName = report.Names[query.TeamID]
-	view.MeasuredSince, view.UnknownResources, view.Totals = report.Since, report.UnknownResources, totalsOf(report.Total)
+	view.MeasuredSince, view.UnknownResources, view.Totals = report.Since, report.UnknownResources, totalsOf(report.Total, price)
 	if view.Scope == UsageMine {
 		view.Totals.ActivePeople = nil
 	}
 	if view.Scope != UsageTeam {
 		for i, d := range report.Days {
 			date := query.Edges[i].Format(time.DateOnly)
-			view.Days = append(view.Days, UsageDay{Date: date, RunSeconds: whole(d.Seconds), CPUSeconds: whole(d.CPUSeconds), MemoryMBSeconds: whole(d.MemoryMBSeconds)})
+			view.Days = append(view.Days, UsageDay{Date: date, RunSeconds: whole(d.Seconds), CPUSeconds: whole(d.CPUSeconds), MemoryMBSeconds: whole(d.MemoryMBSeconds), Cost: costOf(price, d)})
 		}
 	}
 	if view.Scope == UsageOrganization {
-		view.Teams = teamRows(report)
+		view.Teams = teamRows(report, price)
 	}
 	return view, nil
 }
@@ -201,9 +213,8 @@ func (s *Service) usageQuery(user User, req UsageRequest) (UsageQuery, UsageView
 	if view.Scope != UsageTeam && req.TeamID != "" {
 		return q, view, &UsageParamError{"teamId", "teamId só vale com scope=team"}
 	}
-	// "Local" seria o fuso do servidor, que quem pede não conhece.
-	loc, err := time.LoadLocation(view.TimeZone)
-	if err != nil || view.TimeZone == "Local" {
+	loc, err := loadZone(view.TimeZone)
+	if err != nil {
 		return q, view, &UsageParamError{"timeZone", "fuso horário desconhecido; use um nome como America/Sao_Paulo"}
 	}
 	now := s.now().In(loc)
@@ -249,13 +260,22 @@ func dayStart(day time.Time, loc *time.Location) time.Time {
 
 func whole(v float64) int64 { return int64(math.Round(v)) }
 
-func totalsOf(g *UsageTally) UsageTotals {
+// costOf é o custo de t; nil sem preço.
+func costOf(price *Price, t UsageTime) *int64 {
+	if price == nil {
+		return nil
+	}
+	return new(price.Cost(t))
+}
+
+func totalsOf(g *UsageTally, price *Price) UsageTotals {
 	out := UsageTotals{ActivePeople: &g.ActivePeople, Sessions: UsageSessions{ByAgent: []UsageAgent{}}}
 	var sum UsageTime
 	for _, t := range g.Time {
 		sum.Add(t)
 	}
 	out.RunSeconds, out.CPUSeconds, out.MemoryMBSeconds = whole(sum.Seconds), whole(sum.CPUSeconds), whole(sum.MemoryMBSeconds)
+	out.Cost = costOf(price, sum)
 	out.ByKind = UsageByKind{
 		Person: whole(g.Time[UsageByPerson].Seconds), Task: whole(g.Time[UsageByTask].Seconds), Reserve: whole(g.Time[UsageByReserve].Seconds),
 	}
@@ -292,10 +312,10 @@ func totalsOf(g *UsageTally) UsageTotals {
 }
 
 // teamRows põe os times por CPU reservada, e depois deles o que não é de um time.
-func teamRows(r UsageReport) []UsageTeamTotals {
+func teamRows(r UsageReport, price *Price) []UsageTeamTotals {
 	out := make([]UsageTeamTotals, 0, len(r.Teams))
 	for id, g := range r.Teams {
-		row := UsageTeamTotals{TeamID: id, Name: r.Names[id], Kind: UsageRowTeam, UsageTotals: totalsOf(g)}
+		row := UsageTeamTotals{TeamID: id, Name: r.Names[id], Kind: UsageRowTeam, UsageTotals: totalsOf(g, price)}
 		switch id {
 		case "":
 			row.Kind = UsageRowPersonal

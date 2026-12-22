@@ -1138,6 +1138,30 @@
           "origin"
         ]
       },
+      "Budgets": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthBudget"
+            }
+          }
+        },
+        "required": [
+          "teams"
+        ]
+      },
       "ChangeEventData": {
         "type": "object",
         "properties": {
@@ -2867,6 +2891,39 @@
           "can"
         ]
       },
+      "MonthBudget": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "string"
+          },
+          "teamName": {
+            "type": "string"
+          },
+          "month": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "spent": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "teamId",
+          "teamName"
+        ]
+      },
       "MyTeam": {
         "type": "object",
         "properties": {
@@ -3315,6 +3372,50 @@
         "properties": {
           "port": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Price": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "cpuHour": {
+            "type": "integer"
+          },
+          "gbHour": {
+            "type": "integer"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "cpuHour",
+          "gbHour",
+          "timeZone"
+        ]
+      },
+      "PriceBodyInput": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "cpuHour": {
+            "type": "integer"
+          },
+          "gbHour": {
+            "type": "integer"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "confirmCurrency": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -3990,6 +4091,23 @@
           "createdAt",
           "updatedAt"
         ]
+      },
+      "SandboxCost": {
+        "type": "object",
+        "properties": {
+          "cost": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "keptDays": {
+            "type": "integer"
+          }
+        }
       },
       "SandboxDetail": {
         "type": "object",
@@ -5288,6 +5406,15 @@
         },
         "additionalProperties": false
       },
+      "TeamBudgetBodyInput": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
       "TeamLimits": {
         "type": "object",
         "properties": {
@@ -6025,6 +6152,12 @@
           },
           "memoryMbSeconds": {
             "type": "integer"
+          },
+          "cost": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -6122,6 +6255,12 @@
           },
           "tasks": {
             "$ref": "#/components/schemas/UsageTasks"
+          },
+          "cost": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -6160,6 +6299,12 @@
           },
           "tasks": {
             "$ref": "#/components/schemas/UsageTasks"
+          },
+          "cost": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -6195,6 +6340,9 @@
           },
           "unknownResources": {
             "type": "boolean"
+          },
+          "currency": {
+            "type": "string"
           },
           "totals": {
             "$ref": "#/components/schemas/UsageTotals"
@@ -9162,6 +9310,116 @@
         "summary": "Volta ao blueprint original",
         "tags": [
           "blueprints"
+        ]
+      }
+    },
+    "/api/v1/budgets": {
+      "get": {
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50.\n\nToken de API com `usage:read`.",
+        "operationId": "getBudgets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Budgets"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "usage:read"
+            ]
+          }
+        ],
+        "summary": "Mostra o preço do recurso reservado e o orçamento do mês de cada time",
+        "tags": [
+          "budgets"
+        ]
+      }
+    },
+    "/api/v1/budgets/price": {
+      "delete": {
+        "description": "O custo some e os avisos param. Os orçamentos ficam guardados.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "deleteBudgetsPrice",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove o preço",
+        "tags": [
+          "budgets"
+        ]
+      },
+      "put": {
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Vale também para o que já foi usado. Se a moeda muda e há orçamentos, responde 409 `currency_change` até vir `confirmCurrency`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putBudgetsPrice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PriceBodyInput"
+                  },
+                  {
+                    "required": [
+                      "currency",
+                      "cpuHour",
+                      "gbHour",
+                      "timeZone"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca o preço da vCPU·h e do GB·h",
+        "tags": [
+          "budgets"
         ]
       }
     },
@@ -13158,6 +13416,54 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/cost": {
+      "get": {
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Sem um preço definido, vem vazio.\n\nToken de API com `usage:read`.",
+        "operationId": "getSandboxesByIdCost",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxCost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "usage:read"
+            ]
+          }
+        ],
+        "summary": "Diz ao dono quanto a sandbox custou até agora",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/merge-requests": {
       "post": {
         "description": "Usa a conta de código da pessoa. A branch de origem já precisa estar no servidor.\n\nToken de API com `sandboxes:write`.",
@@ -15804,6 +16110,141 @@
           }
         ],
         "summary": "Muda o nome e as regras do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/budget": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteTeamsByIdBudget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Deixa o time sem orçamento",
+        "tags": [
+          "teams"
+        ]
+      },
+      "get": {
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Para o maintainer do time, administradores e auditores.\n\nToken de API com `usage:read`.",
+        "operationId": "getTeamsByIdBudget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthBudget"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "usage:read"
+            ]
+          }
+        ],
+        "summary": "Mostra o orçamento do mês de um time",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50. Exige um preço. Só avisa: nada é interrompido.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putTeamsByIdBudget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamBudgetBodyInput"
+                  },
+                  {
+                    "required": [
+                      "amount"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca o orçamento mensal de um time",
         "tags": [
           "teams"
         ]
@@ -18539,7 +18980,7 @@
     },
     "/api/v1/usage": {
       "get": {
-        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas.\n\nToken de API com `usage:read`.",
+        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas. Com um preço definido, traz também o custo estimado, em milionésimos da moeda.\n\nToken de API com `usage:read`.",
         "operationId": "getUsage",
         "parameters": [
           {
@@ -18624,7 +19065,7 @@
     },
     "/api/v1/usage/export": {
       "get": {
-        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas. Uma linha por time. Baixar o de um time ou o da organização fica na auditoria.\n\nToken de API com `usage:read`.",
+        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas. Com um preço definido, traz também o custo estimado, em milionésimos da moeda. Uma linha por time. Baixar o de um time ou o da organização fica na auditoria.\n\nToken de API com `usage:read`.",
         "operationId": "getUsageExport",
         "parameters": [
           {

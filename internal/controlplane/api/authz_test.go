@@ -176,6 +176,10 @@ var routeAccess = map[string]struct {
 	"POST /teams/{id}/members":                                {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
 	"PUT /teams/{id}/members/{userId}":                        {`{"role":"member"}`, []string{"maintainer", "admin"}},
 	"DELETE /teams/{id}/members/{userId}":                     {"", []string{"maintainer", "admin"}},
+	"GET /teams/{id}/budget":                                  {"", []string{"maintainer", "admin", "auditor"}},
+	"PUT /teams/{id}/budget":                                  {`{"amount":1}`, []string{"admin"}},
+	"DELETE /teams/{id}/budget":                               {"", []string{"admin"}},
+	"GET /sandboxes/{id}/cost":                                {"", []string{"dona"}},
 	// O perfil do time; o pessoal e o da organização estão em TestPerfisPelaAPI.
 	"GET /profiles/{level}":                      {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /profiles/{level}/instructions":         {`{"text":"x","version":0}`, []string{"admin"}},
@@ -248,6 +252,9 @@ var organizationRoutes = map[string]struct {
 	who  []string
 }{
 	"GET /audit":                             {"", []string{"admin", "auditor"}},
+	"GET /budgets":                           {"", []string{"admin", "auditor"}},
+	"PUT /budgets/price":                     {"{}", []string{"admin"}},
+	"DELETE /budgets/price":                  {"", []string{"admin"}},
 	"PUT /organization":                      {`{"name":"x"}`, []string{"admin"}},
 	"GET /organization/repositories":         {"", []string{"admin"}},
 	"PUT /organization/repositories":         {sameRepos, []string{"admin"}},

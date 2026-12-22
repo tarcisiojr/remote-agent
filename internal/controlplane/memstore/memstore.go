@@ -74,6 +74,8 @@ type Store struct {
 	PublicURL string
 	profiles  profileData
 	usage     usageData
+	price     *cp.Price
+	budgets   map[string]teamBudget // por time
 }
 
 // New cria um Store vazio.
@@ -107,6 +109,7 @@ func New() *Store {
 		lastTeams:   map[string]lastTeam{},
 		profiles:    newProfileData(),
 		usage:       newUsageData(),
+		budgets:     map[string]teamBudget{},
 	}
 }
 

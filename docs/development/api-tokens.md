@@ -116,12 +116,12 @@ O de escrita inclui a leitura do mesmo recurso. Não existe um escopo "tudo".
 | `memories:read`, `memories:write` | Ver; criar, editar e apagar notas, e ligar a memória |
 | `profile:read`, `profile:write` | Ver; criar, editar e apagar as instruções e as skills **do seu próprio perfil** |
 | `audit:read` | Ler a auditoria, se você é administrador ou auditor |
-| `usage:read` | Ler o [uso](../operations/uso.md): o seu e, se você pode vê-los, o do time e o da organização |
+| `usage:read` | Ler o [uso](../operations/uso.md): o seu e, se você pode vê-los, o do time e o da organização, com o custo, o [preço e os orçamentos](../operations/orcamento.md). Inclui o custo das suas sandboxes |
 
 **Nenhum token alcança**, seja qual for o escopo: o terminal, os anexos e o
 preview; segredos, contas de código, senha e os próprios tokens; pessoas,
-provedores de login, times e organização, inclusive os perfis deles; agentes homologados, limites, rede,
-temas e avisos; a aprovação do que um agente propôs para um blueprint.
+provedores de login, times e organização, inclusive os perfis deles; agentes homologados, limites, preço e
+orçamentos (só a leitura), rede, temas e avisos; a aprovação do que um agente propôs para um blueprint.
 
 Dê ao token só o que ele usa. `sandboxes:write`, `triggers:write`,
 `schedules:write`, `blueprints:write` e `profile:write` fazem agentes rodarem com as suas contas e

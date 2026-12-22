@@ -22,7 +22,7 @@ var usageParams = []param{
 
 func (s *Server) usageRoutes(mux *http.ServeMux) {
 	scopes := []cp.Scope{cp.UsageRead}
-	const note = "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas."
+	const note = "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas. Com um preço definido, traz também o custo estimado, em milionésimos da moeda."
 	s.routes(
 		mux,
 		route{pattern: "GET /api/v1/usage", summary: "Mostra o uso num período", note: note, handler: s.handleUsage, scopes: scopes, query: usageParams, out: cp.UsageView{}},
@@ -89,14 +89,20 @@ var usageColumns = []string{
 	"horas_ligada", "horas_pessoas", "horas_tarefas", "horas_reservas", "vcpu_horas", "gb_horas",
 }
 
-// usageCSV é uma linha por time, ou uma só no próprio uso e no de um time.
+// usageCSV é uma linha por time, ou uma só no próprio uso e no de um time. Sem preço,
+// não há as colunas do custo; com ele, elas vêm no fim, para as outras não mudarem
+// de lugar.
 func usageCSV(view cp.UsageView) []byte {
 	rows := view.Teams
 	if view.Scope != cp.UsageOrganization {
 		rows = []cp.UsageTeamTotals{{Name: view.TeamName, Kind: cp.UsageRowTeam, UsageTotals: view.Totals}}
 	}
 	var out bytes.Buffer
-	writeCSV(&out, usageColumns)
+	columns := usageColumns
+	if view.Currency != "" {
+		columns = append(slices.Clone(columns), "custo", "moeda")
+	}
+	writeCSV(&out, columns)
 	for _, row := range rows {
 		name, people := row.Name, ""
 		switch {
@@ -111,11 +117,15 @@ func usageCSV(view cp.UsageView) []byte {
 			people = strconv.Itoa(*row.ActivePeople)
 		}
 		n := strconv.Itoa
-		writeCSV(&out, []string{
+		cells := []string{
 			plainCell(name), view.From, view.To, view.TimeZone, people, n(row.Sessions.Total), n(row.Sessions.Assisted), n(row.Sessions.Autonomous),
 			n(row.Tasks.Total), n(row.Tasks.Done), n(row.Tasks.Failed), n(row.Tasks.Stopped), n(row.Tasks.Active),
 			hours(row.RunSeconds), hours(row.ByKind.Person), hours(row.ByKind.Task), hours(row.ByKind.Reserve), hours(row.CPUSeconds), gbHours(row.MemoryMBSeconds),
-		})
+		}
+		if row.Cost != nil {
+			cells = append(cells, strconv.FormatFloat(float64(*row.Cost)/1e6, 'f', 2, 64), plainCell(view.Currency))
+		}
+		writeCSV(&out, cells)
 	}
 	return out.Bytes()
 }

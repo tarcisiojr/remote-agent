@@ -404,4 +404,5 @@ type Store interface {
 	FlowStore
 	WebhookStore
 	UsageStore
+	BudgetStore
 }

@@ -148,10 +148,13 @@ type ServiceStore interface {
 	AuditStore
 	AccountStore
 	UsageStore
+	BudgetStore
 	GetUser(ctx context.Context, id string) (User, error)
 	Organization(ctx context.Context) (Organization, error)
 	GetConnection(ctx context.Context, id string) (Connection, error)
 	ListTeams(ctx context.Context) ([]Team, error)
+	GetTeam(ctx context.Context, id string) (Team, error)
+	ListUsers(ctx context.Context) ([]User, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	DoneTasks(ctx context.Context) ([]Task, error)
 	TaskRequester(ctx context.Context, taskID string) (string, error)

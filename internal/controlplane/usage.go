@@ -179,4 +179,9 @@ type UsageStore interface {
 	// Trecho aberto fica.
 	PurgeUsage(ctx context.Context, before time.Time, limit int) error
 	Usage(ctx context.Context, q UsageQuery) (UsageReport, error)
+	// TeamsTime soma o tempo de cada time entre from e to; "" são os recursos
+	// pessoais. É o que Usage diz de cada um, sem contar mais nada.
+	TeamsTime(ctx context.Context, from, to time.Time) (map[string]UsageTime, error)
+	// SandboxTime soma todo o tempo guardado da sandbox, em qualquer time.
+	SandboxTime(ctx context.Context, sandboxID string) (UsageTime, error)
 }

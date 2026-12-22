@@ -27,6 +27,8 @@ const (
 	ReadAudit  Action = "audit:read"
 	// ReadUsage vê o uso da organização e o de cada time.
 	ReadUsage Action = "usage:read"
+	// ManageBudgets muda o preço do que é reservado e a verba dos times.
+	ManageBudgets Action = "budgets:manage"
 	// ViewOwnUsage vê o próprio uso. O de outra pessoa ninguém vê.
 	ViewOwnUsage Action = "usage:own"
 	// UseAgents cria sandboxes, gatilhos, blueprints e notas.
@@ -90,6 +92,8 @@ const (
 	WatchSession Action = "shared-session:watch"
 	// SuggestInput escreve uma sugestão para a sessão. Aceitar é ShareSession.
 	SuggestInput Action = "shared-session:suggest"
+	// ViewSandboxCost diz quanto a sandbox custou: é o uso de uma pessoa.
+	ViewSandboxCost Action = "sandbox:cost"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
@@ -177,6 +181,7 @@ var rules = map[Action][]Relation{
 	UseAnyImage:        {IsOrgAdmin},
 	ReadAudit:          {IsOrgAdmin, IsAuditor},
 	ReadUsage:          {IsOrgAdmin, IsAuditor},
+	ManageBudgets:      {IsOrgAdmin},
 	UseAgents:          {IsOrgAdmin, IsDev},
 	ManageWebhooks:     {IsOrgAdmin},
 	ViewOrgProfile:     {IsOrgAdmin, IsAuditor, IsDev},
@@ -237,7 +242,8 @@ var rules = map[Action][]Relation{
 	EditMemory:   {IsOwner, IsEditor},
 	DeleteMemory: {IsOwner, IsFormerOwner, IsMaintainer},
 
-	ViewOwnUsage: {IsOwner, IsFormerOwner},
+	ViewOwnUsage:    {IsOwner, IsFormerOwner},
+	ViewSandboxCost: {IsOwner},
 
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},

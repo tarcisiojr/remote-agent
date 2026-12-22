@@ -244,6 +244,7 @@ func run(log *slog.Logger) error {
 	chat := notify.New(userSecrets)
 	svc.UseNotifier(chat, publicURL)
 	go svc.WatchAlerts(ctx, 15*time.Second)
+	go svc.WatchBudgets(ctx, 5*time.Minute)
 	authn, err := authenticator(ctx, log, publicURL)
 	if err != nil {
 		return err

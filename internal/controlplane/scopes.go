@@ -68,6 +68,9 @@ var actionScopes = map[Action][]Scope{
 	ReadUsage:     {UsageRead},
 	ViewTeamUsage: {UsageRead},
 	ViewOwnUsage:  {UsageRead},
+
+	ViewSandboxCost: {UsageRead},
+
 	// Criar passa por aqui, seja qual for o recurso: a rota diz qual é.
 	UseAgents:     anyWrite,
 	ShareWithTeam: anyWrite,

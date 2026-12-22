@@ -1,0 +1,218 @@
+package storetest
+
+import (
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// RunBudgets é o contrato de cp.BudgetStore e do tempo que vira custo.
+func RunBudgets(t *testing.T, newBench func(t *testing.T) UsageBench) {
+	for name, test := range map[string]func(*usageTest){
+		"preço":                      testPrice,
+		"verba":                      testBudgets,
+		"verba de um time apagado":   testBudgetOfDeletedTeam,
+		"avisos do mês":              testBudgetMarks,
+		"avisos ao mesmo tempo":      testBudgetMarkRace,
+		"tempo dos times":            testTeamsTime,
+		"tempo dos times no período": testTeamsTimeEdges,
+		"tempo da sandbox":           testSandboxTime,
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := &usageTest{T: t, UsageBench: newBench(t)}
+			u.ana, u.bia = u.person("Ana"), u.person("Bia")
+			test(u)
+		})
+	}
+}
+
+func (u *usageTest) price(want *cp.Price) {
+	u.Helper()
+	got, err := u.UsagePrice(ctx)
+	if err != nil || (got == nil) != (want == nil) || got != nil && *got != *want {
+		u.Errorf("preço: %+v %v, esperado %+v", got, err, want)
+	}
+}
+
+func testPrice(u *usageTest) {
+	u.price(nil)
+	first := cp.Price{Currency: "BRL", CPUHour: 250_000, GBHour: 1, TimeZone: "America/Sao_Paulo"}
+	second := cp.Price{Currency: "créditos ü", CPUHour: 1_000_000_000_000_000, TimeZone: "UTC"}
+	for _, p := range []cp.Price{first, second} {
+		u.must(u.SetUsagePrice(ctx, &p))
+		u.price(&p)
+	}
+	for range 2 {
+		u.must(u.SetUsagePrice(ctx, nil))
+		u.price(nil)
+	}
+}
+
+func (u *usageTest) budgets(want ...cp.TeamBudget) {
+	u.Helper()
+	got, err := u.TeamBudgets(ctx)
+	u.must(err)
+	if len(got) != len(want) {
+		u.Fatalf("orçamentos: %+v, esperado %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			u.Errorf("orçamentos: %+v, esperado %+v", got, want)
+		}
+	}
+}
+
+func testBudgets(u *usageTest) {
+	u.team("t1")
+	u.team("t2")
+	u.budgets()
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t2", Amount: 7}))
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}))
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 6}))
+	u.budgets(cp.TeamBudget{TeamID: "t1", Amount: 6}, cp.TeamBudget{TeamID: "t2", Amount: 7})
+	if err := u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "nenhum", Amount: 1}); !errors.Is(err, cp.ErrNotFound) {
+		u.Errorf("time inexistente: %v", err)
+	}
+	for range 2 {
+		u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1"}))
+		u.budgets(cp.TeamBudget{TeamID: "t2", Amount: 7})
+	}
+}
+
+func testBudgetOfDeletedTeam(u *usageTest) {
+	u.team("t1")
+	u.must(u.SetTeamBudget(ctx, cp.TeamBudget{TeamID: "t1", Amount: 5}))
+	u.must(u.DeleteTeam(ctx, "t1"))
+	u.budgets()
+}
+
+var (
+	november = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	december = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+)
+
+func testBudgetMarks(u *usageTest) {
+	u.team("t1")
+	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
+	mark := func(what string, b cp.TeamBudget, month time.Time, level int, want bool) {
+		u.Helper()
+		got, err := u.MarkBudget(ctx, b, month, level)
+		if err != nil || got != want {
+			u.Errorf("%s: %v %v, esperado %v", what, got, err, want)
+		}
+	}
+	mark("sem orçamento", b, november, 80, false)
+	u.must(u.SetTeamBudget(ctx, b))
+	mark("o primeiro", b, november, 80, true)
+	mark("o mesmo", b, november, 80, false)
+	mark("valor que já mudou", cp.TeamBudget{TeamID: "t1", Amount: 4}, november, 100, false)
+	mark("o seguinte", b, november, 100, true)
+	mark("um menor", b, november, 80, false)
+	mark("outro mês", b, december, 80, true)
+	mark("o mês que voltou", b, november, 100, false)
+	u.must(u.SetTeamBudget(ctx, b))
+	mark("gravar o mesmo valor não avisa de novo", b, december, 80, false)
+	b.Amount = 9
+	u.must(u.SetTeamBudget(ctx, b))
+	mark("com outro valor, avisa", b, december, 80, true)
+}
+
+// Dois control planes na mesma rodada: um só avisa.
+func testBudgetMarkRace(u *usageTest) {
+	u.team("t1")
+	b := cp.TeamBudget{TeamID: "t1", Amount: 5}
+	u.must(u.SetTeamBudget(ctx, b))
+	var won atomic.Int32
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if ok, err := u.MarkBudget(ctx, b, december, 80); err != nil {
+				u.Error(err)
+			} else if ok {
+				won.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if won.Load() != 1 {
+		u.Errorf("%d avisariam", won.Load())
+	}
+}
+
+// A soma de cada time é a que Usage dá.
+func testTeamsTime(u *usageTest) {
+	u.team("t1", u.ana, u.bia)
+	u.trigger("trg-1", u.ana, "t1")
+	u.on(cp.Sandbox{ID: "sbx-1", OwnerID: u.ana, TeamID: "t1"})
+	u.on(cp.Sandbox{ID: "sbx-2", OwnerID: u.bia, TeamID: "t1"})
+	u.on(cp.Sandbox{ID: "sbx-r", OwnerID: u.ana, TeamID: "t1", Pool: "trg-1"}) // a reserva também conta
+	u.on(cp.Sandbox{ID: "sbx-p", OwnerID: u.ana})
+	u.wait(2 * time.Hour)
+	u.off("sbx-2")
+	u.wait(time.Hour)
+	u.off("sbx-1")
+	u.off("sbx-r")
+	u.off("sbx-p")
+	from, to := time.Now().Add(-24*time.Hour), time.Now().Add(time.Hour)
+	got, err := u.TeamsTime(ctx, from, to)
+	u.must(err)
+	r := u.read(cp.UsageQuery{Edges: []time.Time{from, to}})
+	if len(got) != 2 {
+		u.Errorf("times: %+v", got)
+	}
+	u.hours("time", got["t1"], 8, 16, 32)
+	u.hours("pessoal", got[""], 3, 6, 12)
+	for _, id := range []string{"t1", ""} {
+		if d := got[id].CPUSeconds - sum(r.Teams[id]).CPUSeconds; d > 0.01 || d < -0.01 {
+			u.Errorf("%q: %+v, e Usage diz %+v", id, got[id], sum(r.Teams[id]))
+		}
+	}
+}
+
+// Só conta o que está dentro do período, também do trecho aberto.
+func testTeamsTimeEdges(u *usageTest) {
+	u.team("t1", u.ana)
+	u.on(cp.Sandbox{ID: "sbx-1", OwnerID: u.ana, TeamID: "t1"})
+	u.wait(10 * time.Hour)
+	now := time.Now()
+	for name, tt := range map[string]struct {
+		from, to time.Time
+		want     float64
+	}{
+		"inteiro":   {now.Add(-20 * time.Hour), now.Add(20 * time.Hour), 10},
+		"começo":    {now.Add(-20 * time.Hour), now.Add(-7 * time.Hour), 3},
+		"meio":      {now.Add(-8 * time.Hour), now.Add(-6 * time.Hour), 2},
+		"até agora": {now.Add(-4 * time.Hour), now.Add(20 * time.Hour), 4},
+		"antes":     {now.Add(-20 * time.Hour), now.Add(-15 * time.Hour), 0},
+		"depois":    {now.Add(time.Hour), now.Add(2 * time.Hour), 0},
+	} {
+		got, err := u.TeamsTime(ctx, tt.from, tt.to)
+		u.must(err)
+		u.hours(name, got["t1"], tt.want, 2*tt.want, 4*tt.want)
+	}
+}
+
+// Em qualquer time, e sem o tempo em que ela esteve suspensa.
+func testSandboxTime(u *usageTest) {
+	u.team("t1", u.ana)
+	u.on(cp.Sandbox{ID: "sbx-1", OwnerID: u.ana, TeamID: "t1"})
+	u.on(cp.Sandbox{ID: "sbx-2", OwnerID: u.ana})
+	u.wait(time.Hour)
+	u.must(u.RemoveMember(ctx, "t1", u.ana))
+	u.wait(time.Hour)
+	u.off("sbx-1")
+	u.wait(time.Hour)
+	u.must(u.ResumeSandbox(ctx, "sbx-1", cp.StateSuspended, 0))
+	u.move("sbx-1", cp.StateResuming, cp.StateRunning)
+	u.wait(time.Hour)
+	got, err := u.SandboxTime(ctx, "sbx-1")
+	u.must(err)
+	u.hours("ligada por 3 h", got, 3, 6, 12)
+	got, err = u.SandboxTime(ctx, "sbx-nenhuma")
+	u.must(err)
+	u.hours("sem uso", got, 0, 0, 0)
+}

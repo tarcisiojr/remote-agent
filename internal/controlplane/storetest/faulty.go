@@ -598,6 +598,34 @@ func (f *Faulty) PurgeUsage(ctx context.Context, before time.Time, limit int) er
 	return run(f, "PurgeUsage", func() error { return f.Store.PurgeUsage(ctx, before, limit) })
 }
 
+func (f *Faulty) TeamsTime(ctx context.Context, from, to time.Time) (map[string]cp.UsageTime, error) {
+	return query(f, "TeamsTime", func() (map[string]cp.UsageTime, error) { return f.Store.TeamsTime(ctx, from, to) })
+}
+
+func (f *Faulty) SandboxTime(ctx context.Context, sandboxID string) (cp.UsageTime, error) {
+	return query(f, "SandboxTime", func() (cp.UsageTime, error) { return f.Store.SandboxTime(ctx, sandboxID) })
+}
+
+func (f *Faulty) UsagePrice(ctx context.Context) (*cp.Price, error) {
+	return query(f, "UsagePrice", func() (*cp.Price, error) { return f.Store.UsagePrice(ctx) })
+}
+
+func (f *Faulty) SetUsagePrice(ctx context.Context, p *cp.Price) error {
+	return run(f, "SetUsagePrice", func() error { return f.Store.SetUsagePrice(ctx, p) })
+}
+
+func (f *Faulty) TeamBudgets(ctx context.Context) ([]cp.TeamBudget, error) {
+	return query(f, "TeamBudgets", func() ([]cp.TeamBudget, error) { return f.Store.TeamBudgets(ctx) })
+}
+
+func (f *Faulty) SetTeamBudget(ctx context.Context, b cp.TeamBudget) error {
+	return run(f, "SetTeamBudget", func() error { return f.Store.SetTeamBudget(ctx, b) })
+}
+
+func (f *Faulty) MarkBudget(ctx context.Context, b cp.TeamBudget, month time.Time, level int) (bool, error) {
+	return query(f, "MarkBudget", func() (bool, error) { return f.Store.MarkBudget(ctx, b, month, level) })
+}
+
 func (f *Faulty) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, error) {
 	return query(f, "Usage", func() (cp.UsageReport, error) { return f.Store.Usage(ctx, q) })
 }

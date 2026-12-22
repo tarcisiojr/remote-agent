@@ -1,0 +1,84 @@
+package memstore
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+type teamBudget struct {
+	amount       int64
+	noticedMonth time.Time
+	noticedLevel int
+}
+
+// UsagePrice devolve nil sem preço.
+func (s *Store) UsagePrice(context.Context) (*cp.Price, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.price == nil {
+		return nil, nil
+	}
+	p := *s.price
+	return &p, nil
+}
+
+// SetUsagePrice guarda o preço; nil o remove.
+func (s *Store) SetUsagePrice(_ context.Context, p *cp.Price) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p == nil {
+		s.price = nil
+		return nil
+	}
+	saved := *p
+	s.price = &saved
+	return nil
+}
+
+// TeamBudgets traz a verba de cada time que tem uma.
+func (s *Store) TeamBudgets(context.Context) ([]cp.TeamBudget, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.TeamBudget{}
+	for id, b := range s.budgets {
+		out = append(out, cp.TeamBudget{TeamID: id, Amount: b.amount})
+	}
+	slices.SortFunc(out, func(a, b cp.TeamBudget) int { return cmp.Compare(a.TeamID, b.TeamID) })
+	return out, nil
+}
+
+// SetTeamBudget troca a verba do time; 0 a remove.
+func (s *Store) SetTeamBudget(_ context.Context, b cp.TeamBudget) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b.Amount == 0 {
+		delete(s.budgets, b.TeamID)
+		return nil
+	}
+	if _, ok := s.teams[b.TeamID]; !ok {
+		return cp.ErrNotFound
+	}
+	saved := s.budgets[b.TeamID]
+	if saved.amount != b.Amount {
+		saved.amount, saved.noticedLevel = b.Amount, 0
+	}
+	s.budgets[b.TeamID] = saved
+	return nil
+}
+
+// MarkBudget registra o nível avisado, se ele ainda não foi.
+func (s *Store) MarkBudget(_ context.Context, b cp.TeamBudget, month time.Time, level int) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	saved, ok := s.budgets[b.TeamID]
+	if !ok || saved.amount != b.Amount || month.Before(saved.noticedMonth) || month.Equal(saved.noticedMonth) && level <= saved.noticedLevel {
+		return false, nil
+	}
+	saved.noticedMonth, saved.noticedLevel = month, level
+	s.budgets[b.TeamID] = saved
+	return true, nil
+}

@@ -1,0 +1,79 @@
+# Preço e orçamento
+
+Com um preço para a vCPU·h e o GB·h, o [painel de uso](uso.md) mostra quanto custa o que as sandboxes reservaram, e cada time pode ter uma verba mensal, com aviso antes de ela acabar. Sem preço, nada disso aparece.
+
+**Não é o custo do modelo.** Cada pessoa usa o próprio login no agente, e a plataforma não conhece esse gasto. Também não é a fatura da nuvem.
+
+```
+custo = vCPU·h reservadas × preço da vCPU·h + GB·h reservados × preço do GB·h
+```
+
+- **Reservado, não consumido:** uma sandbox de 2 vCPU parada custa o mesmo que uma ocupada, enquanto estiver ligada. Suspensa, não custa nada.
+- **Fica de fora:** o uso do modelo, o disco (também o das suspensas), a rede, as imagens e a própria plataforma.
+
+## Definir o preço
+
+Em **Configurações → Uso**, no bloco **Preço e orçamentos**, quem administra preenche:
+
+| Campo | O que é |
+|---|---|
+| Moeda | Texto de até 12 caracteres, como aparece nas telas: `BRL`, `USD`, `créditos` |
+| Preço da vCPU·h e do GB·h | De zero a um bilhão; um deles precisa ser maior que zero |
+| Fuso | Quando o mês começa, para todos os times |
+
+**Como chegar a um preço:** pegue o custo mensal de um nó e divida metade pelas vCPU·h que ele oferece no mês e metade pelos GB·h. Um nó de 8 vCPU e 32 GB a 1.168 por mês, em 730 horas, oferece 5.840 vCPU·h e 23.360 GB·h: 584 ÷ 5.840 = 0,10 por vCPU·h, e 584 ÷ 23.360 = 0,025 por GB·h. Se os nós nunca ficam cheios, o custo real é maior do que essa conta.
+
+**Sem dinheiro no meio:** com preço 1 para a vCPU·h, 0 para o GB·h e moeda `vCPU·h`, o orçamento passa a ser em horas de processador.
+
+O preço vale para toda a organização, **inclusive para o que já foi usado**: mudá-lo muda o custo dos meses passados. Para guardar o de um mês fechado, exporte o CSV.
+
+**Trocar a moeda** não converte nada: os orçamentos ficam com os mesmos números na moeda nova, e a tela pede confirmação. **Remover o preço** tira o custo das telas e para os avisos; os orçamentos ficam guardados.
+
+## Dar um orçamento a um time
+
+No mesmo bloco, cada time tem uma linha com o gasto do mês e a verba. Só a administração a muda. O gasto recomeça do zero no dia 1, e o que sobra não passa para o mês seguinte.
+
+- As sandboxes que a plataforma deixa prontas para um gatilho contam para o time dele.
+- Sandboxes sem time não entram em nenhum orçamento.
+- O gasto fica com o time em que a sandbox estava na hora.
+
+## Avisos
+
+| Quando | A quem |
+|---|---|
+| 80% da verba | Os maintainers do time; se não há nenhum, a administração |
+| 100% da verba | Os maintainers e a administração |
+
+Cada nível avisa uma vez por mês, pelo canal que a pessoa configurou em **Configurações → Avisos**. Quem não tem canal vê o estado na tela. A conferência é a cada 5 minutos, e quem passa direto de menos de 80% para mais de 100% recebe só o segundo. Mudar o valor do orçamento permite avisar de novo no mesmo mês.
+
+**Nada é interrompido:** com o orçamento atingido, criar, retomar e automatizar continuam funcionando.
+
+## Quem vê o quê
+
+| | Preço e orçamento de todos os times | Orçamento de um time | Custo de uma sandbox |
+|---|---|---|---|
+| Dono da sandbox | não | não | sim, no menu dela |
+| Membro | não | não | não |
+| Maintainer | não | só o dos times que mantém | não |
+| `auditor` | sim, pela API | todos | não |
+| `admin` | sim, e muda | todos, e muda | não |
+
+O custo do próprio uso aparece para cada pessoa e, por divisão, revela o preço: ele não é segredo.
+
+Mudanças de preço e de verba vão para a auditoria (`budget.price` e `budget.team`), com o valor de antes e o de depois; cada aviso também (`budget.notice`).
+
+## Pela API
+
+Os valores são inteiros em **milionésimos da moeda**: `1500000` é 1,50. As rotas estão em [API REST](../development/api-rest.md#rotas). Um token com `usage:read` lê o preço, os orçamentos e o custo; nenhum token os muda.
+
+## Quando os números surpreendem
+
+| O que aparece | Por quê |
+|---|---|
+| O gasto passou de 100% | O orçamento avisa e não impede |
+| O total do time no painel é diferente do gasto do orçamento | O período ou o fuso é outro. O painel usa o fuso do navegador; o orçamento, o do preço |
+| O gasto do primeiro mês parece baixo | Só conta o que foi medido desde a [instalação do painel de uso](uso.md#quando-os-números-surpreendem) |
+| "O custo real é maior" | De parte do tempo não se sabe quanto foi reservado, e ela conta como zero |
+| O custo de uma sandbox é "nos últimos 400 dias" | O uso mais antigo que isso é apagado |
+
+O porquê do desenho está no [ADR 0028](../adr/0028-custo-do-recurso-reservado.md).

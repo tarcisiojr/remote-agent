@@ -22,6 +22,7 @@ const (
 	RoutineReclaim     = "reclaim"
 	RoutineLost        = "lost_containers"
 	RoutineUsage       = "usage"
+	RoutineBudgets     = "budgets"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:
@@ -31,7 +32,7 @@ type Meter interface {
 	SandboxOperation(operation string, took time.Duration, err error)
 	// Routine recebe o fim de uma rodada de uma rotina periódica.
 	Routine(name string, err error)
-	// Decision recebe cada decisão que a plataforma tomou sozinha sobre uma sandbox.
+	// Decision recebe cada decisão que a plataforma tomou sozinha.
 	Decision(name string)
 }
 
@@ -47,12 +48,15 @@ const (
 	DecisionLost        = "container_lost"
 	DecisionStopped     = "container_stopped"   // desligado por fora: vira suspensa
 	DecisionRecovered   = "container_recovered" // refeito ao retomar
+	// DecisionBudgetNotice é sobre um time: ele chegou perto da verba do mês, ou a atingiu.
+	DecisionBudgetNotice = "budget_notice"
 )
 
-// Decisions são todas, na ordem em que uma sandbox passa por elas.
+// Decisions são todas: as de uma sandbox, na ordem em que ela passa por elas, e as
+// de um time.
 var Decisions = []string{
 	DecisionSuspendIdle, DecisionSuspendDone, DecisionNotice, DecisionHold, DecisionDelete, DecisionDeleteDone, DecisionWait,
-	DecisionLost, DecisionStopped, DecisionRecovered,
+	DecisionLost, DecisionStopped, DecisionRecovered, DecisionBudgetNotice,
 }
 
 type noMeter struct{}

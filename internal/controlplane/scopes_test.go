@@ -17,6 +17,8 @@ var never = []Action{
 	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
 	ViewOrgProfile, EditOrgProfile, ViewTeamProfile, EditTeamProfile,
 	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
+	// Um token não muda o próprio limite de gasto.
+	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la e sugerir é de quem está no navegador.
 	ShareSession, WatchSession, SuggestInput,
 }

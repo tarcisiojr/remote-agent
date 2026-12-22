@@ -134,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	s.agentRoutes(mux)
 	s.tokenRoutes(mux)
 	s.usageRoutes(mux)
+	s.budgetRoutes(mux)
 	s.eventHookRoutes(mux)
 	s.routes(mux,
 		route{pattern: "GET /api/v1/me", summary: "Quem está usando a plataforma", handler: s.handleMe, out: meView{}},

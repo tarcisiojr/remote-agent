@@ -78,6 +78,8 @@ var matrix = map[Action]struct{ team, personal string }{
 
 	// Nem o maintainer, nem o administrador, nem o auditor: o uso é da pessoa.
 	ViewOwnUsage: {join(owner, former), join(owner, former)},
+	// Nem quem mais vê a sandbox: o custo dela é o uso da dona.
+	ViewSandboxCost: {owner, owner},
 
 	// Nem o administrador: o perfil pessoal é só da pessoa.
 	ViewProfile:   {join(owner, former), join(owner, former)},
@@ -115,6 +117,9 @@ var orgMatrix = map[Action]string{
 	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", ManageWebhooks: "admin",
 	ReadAudit: join("admin", "auditor", former),
 	ReadUsage: join("admin", "auditor", former),
+
+	ManageBudgets: "admin",
+
 	UseAgents: join("admin", devs),
 
 	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin",

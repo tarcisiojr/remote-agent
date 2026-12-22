@@ -245,6 +245,46 @@ func (s *Store) Usage(_ context.Context, q cp.UsageQuery) (cp.UsageReport, error
 	return out, nil
 }
 
+// between é o tempo do trecho entre from e to; o aberto vai até agora.
+func between(r cp.UsageRun, from, to time.Time) cp.UsageTime {
+	end := time.Now().UTC()
+	if r.EndedAt != nil {
+		end = *r.EndedAt
+	}
+	if to.Before(end) {
+		end = to
+	}
+	secs := max(0, end.Sub(later(r.StartedAt, from)).Seconds())
+	return cp.UsageTime{Seconds: secs, CPUSeconds: secs * float64(r.CPUs), MemoryMBSeconds: secs * float64(r.MemoryMB)}
+}
+
+// TeamsTime soma o tempo de cada time entre from e to.
+func (s *Store) TeamsTime(_ context.Context, from, to time.Time) (map[string]cp.UsageTime, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]cp.UsageTime{}
+	for _, r := range s.usage.runs {
+		if t := between(r, from, to); t.Seconds > 0 {
+			sum := out[r.TeamID]
+			sum.Add(t)
+			out[r.TeamID] = sum
+		}
+	}
+	return out, nil
+}
+
+// SandboxTime soma todo o tempo guardado da sandbox.
+func (s *Store) SandboxTime(_ context.Context, sandboxID string) (sum cp.UsageTime, _ error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.usage.runs {
+		if r.SandboxID == sandboxID {
+			sum.Add(between(r, r.StartedAt, time.Now().UTC()))
+		}
+	}
+	return sum, nil
+}
+
 // RestoreSandbox deixa a sandbox como scripts/backup/ajustes.py deixa a de um
 // backup, direto no banco: em suspending, com o trecho ainda aberto. É dos testes.
 func (s *Store) RestoreSandbox(id string) {

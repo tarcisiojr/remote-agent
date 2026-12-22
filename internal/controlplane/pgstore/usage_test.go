@@ -16,21 +16,23 @@ import (
 	"remote-agents/internal/controlplane/storetest"
 )
 
-func TestContratoDoUso(t *testing.T) {
-	storetest.RunUsage(t, func(t *testing.T) storetest.UsageBench {
-		s := newStore(t).(*Store)
-		return storetest.UsageBench{Store: s, Elapse: func(t *testing.T, d time.Duration) {
-			t.Helper()
-			if _, err := s.pool.Exec(context.Background(), `
-				UPDATE usage_runs SET started_at = started_at - make_interval(secs => `+secs(d)+`), ended_at = ended_at - make_interval(secs => `+secs(d)+`);
-				UPDATE usage_sessions SET opened_at = opened_at - make_interval(secs => `+secs(d)+`);
-				UPDATE usage_tasks SET created_at = created_at - make_interval(secs => `+secs(d)+`);
-				UPDATE usage_clock SET since = since - make_interval(secs => `+secs(d)+`), beat_at = beat_at - make_interval(secs => `+secs(d)+`)`); err != nil {
-				t.Fatal(err)
-			}
-		}}
-	})
+func newUsageBench(t *testing.T) storetest.UsageBench {
+	s := newStore(t).(*Store)
+	return storetest.UsageBench{Store: s, Elapse: func(t *testing.T, d time.Duration) {
+		t.Helper()
+		if _, err := s.pool.Exec(context.Background(), `
+			UPDATE usage_runs SET started_at = started_at - make_interval(secs => `+secs(d)+`), ended_at = ended_at - make_interval(secs => `+secs(d)+`);
+			UPDATE usage_sessions SET opened_at = opened_at - make_interval(secs => `+secs(d)+`);
+			UPDATE usage_tasks SET created_at = created_at - make_interval(secs => `+secs(d)+`);
+			UPDATE usage_clock SET since = since - make_interval(secs => `+secs(d)+`), beat_at = beat_at - make_interval(secs => `+secs(d)+`)`); err != nil {
+			t.Fatal(err)
+		}
+	}}
 }
+
+func TestContratoDoUso(t *testing.T) { storetest.RunUsage(t, newUsageBench) }
+
+func TestContratoDosOrcamentos(t *testing.T) { storetest.RunBudgets(t, newUsageBench) }
 
 func secs(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) }
 
@@ -156,7 +158,14 @@ func TestUsoComBancoForaDoAr(t *testing.T) {
 	s.Close()
 	_, startErr := s.StartUsage(ctx)
 	_, usageErr := s.Usage(ctx, cp.UsageQuery{Edges: []time.Time{time.Now(), time.Now()}})
+	_, teamsErr := s.TeamsTime(ctx, time.Now(), time.Now())
+	_, sandboxErr := s.SandboxTime(ctx, "x")
+	_, priceErr := s.UsagePrice(ctx)
+	_, budgetsErr := s.TeamBudgets(ctx)
+	_, markErr := s.MarkBudget(ctx, cp.TeamBudget{}, time.Now(), 80)
 	for name, err := range map[string]error{
+		"TeamsTime": teamsErr, "SandboxTime": sandboxErr, "UsagePrice": priceErr, "TeamBudgets": budgetsErr, "MarkBudget": markErr,
+		"SetUsagePrice": s.SetUsagePrice(ctx, &cp.Price{}), "SetTeamBudget": s.SetTeamBudget(ctx, cp.TeamBudget{Amount: 1}),
 		"StartUsage": startErr, "Usage": usageErr, "SetSandboxResources": s.SetSandboxResources(ctx, "x", 1, 1),
 		"EndRun": s.EndRun(ctx, "x", time.Now()), "BeatUsage": s.BeatUsage(ctx), "PurgeUsage": s.PurgeUsage(ctx, time.Now(), 1),
 	} {
@@ -203,5 +212,63 @@ func TestVolumeDoUso(t *testing.T) {
 			best = min(best, time.Since(start).Seconds())
 		}
 		t.Logf("%s, 90 dias, %d trechos: %.3f s (%d pessoas)", name, n, best, r.Total.ActivePeople)
+	}
+	// O que a conferência dos orçamentos lê a cada rodada, e o custo de uma sandbox.
+	timed := func(name string, op func() error) {
+		best := math.Inf(1)
+		for range 3 {
+			start := time.Now()
+			if err := op(); err != nil {
+				t.Fatal(err)
+			}
+			best = min(best, time.Since(start).Seconds())
+		}
+		t.Logf("%s, %d trechos: %.3f s", name, n, best)
+	}
+	timed("um mês por time", func() error {
+		_, err := s.TeamsTime(ctx, time.Now().AddDate(0, 0, -31), time.Now())
+		return err
+	})
+	timed("uma sandbox", func() error {
+		_, err := s.SandboxTime(ctx, "sbx-7")
+		return err
+	})
+	timed("criar o índice por sandbox", func() error {
+		_, err := s.pool.Exec(ctx, "DROP INDEX usage_runs_sandbox; CREATE INDEX usage_runs_sandbox ON usage_runs (sandbox_id)")
+		return err
+	})
+}
+
+// A migração não mexe no que existe, e só aceita um preço e verbas que fazem sentido.
+func TestMigracaoDoPrecoComBancoPopulado(t *testing.T) {
+	ctx := context.Background()
+	url := databaseUntil(t, "migrations/0049_quem_acionou_a_tarefa.sql")
+	conn := connect(t, url)
+	execSQL(t, conn, `
+		INSERT INTO teams (id, name, policy) VALUES ('t1', 'Time', '{}');
+		INSERT INTO usage_runs (sandbox_id, owner_id, team_id, kind, cpus, memory_mb, started_at, ended_at)
+			VALUES ('sbx-1', 'ana', 't1', 'person', 2, 4096, '2026-01-01', '2026-01-02')`)
+	const all = "SELECT string_agg(r::text, '|') || (SELECT string_agg(t::text, '|') FROM teams t) FROM usage_runs r"
+	var before, after string
+	if err := conn.QueryRow(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	open(t, url)
+	if err := conn.QueryRow(ctx, all).Scan(&after); err != nil || before != after {
+		t.Errorf("antes %s, depois %s, %v", before, after, err)
+	}
+	for name, sql := range map[string]string{
+		"moeda vazia":    "INSERT INTO usage_price VALUES (true, '', 1, 1, 'UTC')",
+		"moeda comprida": "INSERT INTO usage_price VALUES (true, 'treze letras!', 1, 1, 'UTC')",
+		"preço negativo": "INSERT INTO usage_price VALUES (true, 'BRL', -1, 1, 'UTC')",
+		"preço zerado":   "INSERT INTO usage_price VALUES (true, 'BRL', 0, 0, 'UTC')",
+		"segundo preço":  "INSERT INTO usage_price VALUES (false, 'BRL', 1, 1, 'UTC')",
+		"verba zerada":   "INSERT INTO team_budgets (team_id, amount) VALUES ('t1', 0)",
+		"verba sem time": "INSERT INTO team_budgets (team_id, amount) VALUES ('t9', 1)",
+		"verba sem teto": "INSERT INTO team_budgets (team_id, amount) VALUES ('t1', 1000000000000001)",
+	} {
+		if _, err := conn.Exec(ctx, sql); err == nil {
+			t.Errorf("%s: o banco aceitou", name)
+		}
 	}
 }

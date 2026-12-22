@@ -224,6 +224,7 @@ Endereços relativos a `/api/v1`.
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
 | `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador. `size` é um tamanho permitido (vazio, o do blueprint) e vale ao retomar. Só o dono usa `pinned`, que impede a exclusão automática, e `keepOnSeconds`, que a mantém ligada sem uso por esse tempo (0 cancela) |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
+| `GET /sandboxes/{id}/cost` | Quanto a sandbox custou até agora (`cost`, em milionésimos de `currency`), só para o dono; vazio sem um [preço](../operations/orcamento.md) definido. `keptDays` diz que só os últimos dias entraram |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
 | `GET /sandboxes/{id}/changes` | O que mudou no workspace da sandbox ligada: `{repo, branch, base, commits, files, truncated, activity}`. `base` é a branch padrão do remoto (vazia: só o que não foi commitado); `files` traz `status` (`added`, `modified`, `deleted`, `renamed`, `untracked`), `added` e `removed`; `activity` é o diário do agente (instruções, arquivos editados, comandos, ferramentas da plataforma, fim do turno), do Claude Code e dos launchers dele. Com `?path=`, o diff do arquivo: `{path, patch, binary, truncated}` (404 se o arquivo não mudou; 409 com a sandbox desligada) |
@@ -350,8 +351,14 @@ Endereços relativos a `/api/v1`.
 | `DELETE /network/hosts/{host}` | Remove o liberado pelo administrador ou desliga um da instalação |
 | `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
 | `GET /audit` | Auditoria (administrador e auditor) |
-| `GET /usage` | [Uso](../operations/uso.md) de um período: pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados. `scope` é `me` (padrão), `team` com `teamId` (maintainer do time, administrador e auditor) ou `organization` (administrador e auditor). `from` e `to` são dias incluídos, até 92, em `timeZone` (padrão `UTC`). Tempos em segundos; nenhum nome de pessoa |
-| `GET /usage/export` | O mesmo em CSV, uma linha por time, com horas. Aceita os mesmos parâmetros. O de um time e o da organização ficam na auditoria |
+| `GET /usage` | [Uso](../operations/uso.md) de um período: pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados. `scope` é `me` (padrão), `team` com `teamId` (maintainer do time, administrador e auditor) ou `organization` (administrador e auditor). `from` e `to` são dias incluídos, até 92, em `timeZone` (padrão `UTC`). Tempos em segundos; nenhum nome de pessoa. Com um [preço](../operations/orcamento.md) definido, traz `currency` e, em cada grupo e dia, `cost` em milionésimos da moeda |
+| `GET /usage/export` | O mesmo em CSV, uma linha por time, com horas. Aceita os mesmos parâmetros. Com um preço definido, termina com as colunas `custo` e `moeda`. O de um time e o da organização ficam na auditoria |
+| `GET /budgets` | Preço do recurso reservado (`price`) e, em `teams`, a verba (`amount`) e o gasto (`spent`) de cada time no mês (administrador e auditor). [Preço e orçamento](../operations/orcamento.md): os valores são inteiros em milionésimos da moeda. Sem preço, não há `spent` |
+| `PUT /budgets/price` | Troca `currency`, `cpuHour`, `gbHour` e `timeZone` (administrador). 409 `currency_change` se a moeda muda e há orçamentos: repita com `confirmCurrency: true` |
+| `DELETE /budgets/price` | Remove o preço (administrador); os orçamentos ficam guardados |
+| `GET /teams/{id}/budget` | Verba e gasto do time no mês (maintainer, administrador e auditor) |
+| `PUT /teams/{id}/budget` | Troca a verba mensal, em `amount` (administrador); exige um preço. Só avisa, não impede nada |
+| `DELETE /teams/{id}/budget` | Deixa o time sem orçamento (administrador) |
 
 ### Perfis e skills
 
