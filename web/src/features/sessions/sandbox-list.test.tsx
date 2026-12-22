@@ -307,6 +307,37 @@ it("encerrar a única sessão leva o foco à sandbox", async () => {
   await waitFor(() => expect(group(/Login/)).toHaveFocus())
 })
 
+it("quem já foi para o terminal enquanto a confirmação sumia fica nele", async () => {
+  // O diálogo só termina de sumir quando a animação acaba.
+  let fadeOut: () => void = () => {}
+  const finished = new Promise<void>((done) => (fadeOut = done))
+  Element.prototype.getAnimations = () => [{ finished } as unknown as Animation]
+  try {
+    api.killSession.mockResolvedValueOnce(undefined)
+    const onEnded = vi.fn()
+    renderWithQuery(
+      <>
+        {ui({ sandboxes: [sandbox({ sessions: [fix] })], onEnded })}
+        <textarea aria-label="terminal" />
+      </>
+    )
+    await userEvent.click(endButton("fix")!)
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar sessão" })
+    )
+    await waitFor(() => expect(onEnded).toHaveBeenCalled())
+    const terminal = screen.getByLabelText("terminal")
+    terminal.focus()
+    expect(document.querySelector("[role=alertdialog]")).not.toBeNull()
+    fadeOut()
+    await waitFor(() => expect(document.querySelector("[role=alertdialog]")).toBeNull())
+    await new Promise((done) => setTimeout(done, 50))
+    expect(terminal).toHaveFocus()
+  } finally {
+    delete (Element.prototype as Partial<Element>).getAnimations
+  }
+})
+
 it("a confirmação de um resultado da busca fica aberta se ele sair da lista", async () => {
   api.killSession.mockResolvedValueOnce(undefined)
   const view = (session: typeof fix) => ui({ sandboxes: [sandbox({ sessions: [session] })] })

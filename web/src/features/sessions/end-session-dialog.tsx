@@ -64,7 +64,7 @@ export function EndSessionDialog({
     <AlertDialog open={session !== null} onOpenChange={(open) => !open && onClose()}>
       {shown && (
         // Se a sessão acabar antes de o diálogo sumir, o botão que o abriu já não existe.
-        <AlertDialogContent finalFocus={() => nextFocus.current ?? true}>
+        <AlertDialogContent finalFocus={() => !movedOn() && (nextFocus.current ?? true)}>
           <AlertDialogHeader>
             <AlertDialogTitle className="max-w-full break-words">Encerrar {shown.label}?</AlertDialogTitle>
             <AlertDialogDescription className="max-w-full break-words">
@@ -87,6 +87,12 @@ export function EndSessionDialog({
       )}
     </AlertDialog>
   )
+}
+
+/** Diz se a pessoa já levou o foco para fora do diálogo, que ainda está sumindo. */
+function movedOn(): boolean {
+  const active = document.activeElement
+  return active !== null && active !== document.body && !active.closest("[role=alertdialog]")
 }
 
 function withoutSession(sandboxes: SandboxInfo[], { sandboxId, name }: SessionView): SandboxInfo[] {
