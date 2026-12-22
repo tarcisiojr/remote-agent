@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -72,6 +73,26 @@ func (d *Docker) ImageName(name string) string { return name }
 // BuildImage usa o construtor clássico da API do Docker, o único que aceita a
 // rede das sandboxes (sem saída direta) durante o RUN.
 func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error {
+	if req.Volume {
+		d.installs.start()
+		err := d.build(ctx, req, log)
+		return errors.Join(err, d.installs.finish(func() error { return d.pruneInstallStages(ctx) }))
+	}
+	if err := d.build(ctx, req, log); err != nil {
+		return err
+	}
+	code, err := d.runHelper(ctx, req.Tag, "", "", checkScript)
+	if err != nil {
+		return fmt.Errorf("conferindo a imagem: %w", err)
+	}
+	if code != 0 {
+		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
+	}
+	return nil
+}
+
+// build pede a imagem ao Docker e espera ela ficar pronta.
+func (d *Docker) build(ctx context.Context, req BuildRequest, log io.Writer) error {
 	buildCtx, err := dockerfileTar(req.Dockerfile)
 	if err != nil {
 		return err
@@ -115,20 +136,30 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 		_ = json.NewDecoder(resp.Body).Decode(&de)
 		return fmt.Errorf("construindo a imagem: %d %s", resp.StatusCode, de.Message)
 	}
-	if err := copyBuildLog(resp.Body, log); err != nil {
-		return err
+	return copyBuildLog(resp.Body, log)
+}
+
+// installs conta as instalações de agentes em andamento. A limpeza alcança as
+// etapas de todas, e apagar a de uma que ainda roda a derruba no meio: só a
+// última a terminar limpa, e quem chega durante a limpeza espera por ela.
+type installs struct {
+	mu      sync.Mutex
+	running int
+}
+
+func (i *installs) start() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.running++
+}
+
+func (i *installs) finish(clean func() error) error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.running--; i.running > 0 {
+		return nil
 	}
-	if req.Volume {
-		return d.pruneInstallStages(ctx)
-	}
-	code, err := d.runHelper(ctx, req.Tag, "", "", checkScript)
-	if err != nil {
-		return fmt.Errorf("conferindo a imagem: %w", err)
-	}
-	if code != 0 {
-		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
-	}
-	return nil
+	return clean()
 }
 
 // pruneAttempts e pruneRetryDelay limitam as novas tentativas da limpeza.
@@ -143,8 +174,8 @@ const (
 //
 // O Docker responde 404 quando outro build apaga uma imagem no meio da
 // varredura: a imagem do agente está pronta, e basta varrer de novo. Ele só faz
-// uma varredura por vez e responde 409 às outras, como com dois agentes instalados
-// juntos: se ela não acabar logo, a próxima instalação apaga o que ficou.
+// uma varredura por vez e responde 409 às outras, como a de outro control plane:
+// se ela não acabar logo, a próxima instalação apaga o que ficou.
 func (d *Docker) pruneInstallStages(ctx context.Context) error {
 	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + "=" + d.installStage() + `"]}`
 	for attempt := 1; ; attempt++ {

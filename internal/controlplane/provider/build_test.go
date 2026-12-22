@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -143,5 +144,54 @@ func TestLimpezaDaEtapaComOutroBuildAoMesmoTempo(t *testing.T) {
 		if (err == nil) != c.ok || prunes != min(c.misses+1, pruneAttempts) {
 			t.Errorf("%d respostas %d: %v depois de %d tentativas", c.misses, c.status, err, prunes)
 		}
+	}
+}
+
+// A limpeza apaga as etapas de todas as instalações da instância: feita com outra
+// ainda rodando, tira as camadas dela no meio do build.
+func TestLimpezaEsperaAUltimaInstalacao(t *testing.T) {
+	var mu sync.Mutex
+	building, prunes := 0, 0
+	arrived, release := make(chan struct{}, 2), map[string]chan struct{}{"rapida:1": make(chan struct{}), "lenta:1": make(chan struct{})}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/images/prune" {
+			if prunes++; building > 0 {
+				t.Errorf("limpeza com %d instalação em andamento", building)
+			}
+			return
+		}
+		building++
+		mu.Unlock()
+		arrived <- struct{}{}
+		<-release[r.URL.Query().Get("t")]
+		mu.Lock()
+		building--
+		if r.URL.Query().Get("t") == "lenta:1" {
+			_, _ = io.WriteString(w, `{"error":"a instalação falhou"}`)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	d := NewDockerHTTP(ts.URL, ts.Client())
+	install := func(tag string) chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- d.BuildImage(context.Background(), BuildRequest{Tag: tag, Dockerfile: "FROM base", Volume: true}, io.Discard)
+		}()
+		<-arrived
+		return done
+	}
+	quick, slow := install("rapida:1"), install("lenta:1")
+	close(release["rapida:1"])
+	if err := <-quick; err != nil {
+		t.Error(err)
+	}
+	close(release["lenta:1"])
+	if err := <-slow; err == nil {
+		t.Error("a instalação que falhou precisa dizer")
+	}
+	if prunes != 1 {
+		t.Errorf("%d limpezas; a última instalação limpa, mesmo se falhou", prunes)
 	}
 }

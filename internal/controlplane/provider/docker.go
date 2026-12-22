@@ -31,6 +31,7 @@ type Docker struct {
 	Instance string
 	base     string
 	client   *http.Client
+	installs installs
 }
 
 // labels soma aos rótulos dados o da instância, se houver uma.
