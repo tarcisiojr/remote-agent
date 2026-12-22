@@ -44,7 +44,10 @@ test("cada repositório usa a conta certa, e apagar uma não passa para a outra"
       await app.getByLabel("Do que se trata").fill(title)
       await app.getByLabel("Repositório", { exact: true }).fill(repo)
       await expect(app.getByRole("combobox", { name: "Conta de código" })).toContainText(account)
+      const creating = app.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/sandboxes"))
       await app.getByRole("button", { name: "Criar sandbox" }).click()
+      const created = await creating
+      expect(created.status(), created.ok() ? "" : await created.text()).toBe(202)
       await expect(app.getByRole("button", { name: "Criar sandbox" })).toHaveCount(0)
     }
     await expectConnected(app, "API da acme")
