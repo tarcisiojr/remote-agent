@@ -35,10 +35,12 @@ Só com o agente parado, à espera de uma instrução. Fora disso, a sugestão c
 |---|---|
 | Está trabalhando | Aceite quando ele parar |
 | Pede permissão, pergunta ou mostra um plano | Responda no terminal antes. O Enter da sugestão responderia por você |
-| Acabou de abrir, foi interrompido ou parou com um erro | Mande uma instrução, ou copie o texto e cole |
+| Acabou de abrir, foi interrompido, parou com um erro ou terminou | Mande uma instrução, ou copie o texto e cole |
 | É de um tipo que a plataforma não sabe ler, como o OpenCode | **Copiar** e colar no terminal |
 
-Se você digitou algo desde a última instrução, o painel pede que confirme que a linha está vazia: a plataforma não enxerga o que está nela.
+Se pode haver algo escrito na linha, o painel pede que você confirme que ela está vazia, porque a plataforma não enxerga o que está nela. Isso acontece quando você digitou algo depois da última instrução, ou mandou uma mensagem com o agente ainda trabalhando. Olhe a linha antes de confirmar: o texto entraria depois do que estiver nela.
+
+Se o repositório tem um hook `Stop` que faz o Claude Code continuar sozinho, ele pode aparecer como parado enquanto trabalha. A sugestão aceita nesse momento entra na fila dele e é lida em seguida.
 
 ### Limites
 
@@ -48,7 +50,7 @@ Se você digitou algo desde a última instrução, o painel pede que confirme qu
 - Uma sugestão vence em 30 minutos, ou antes, com o convite. A resposta some em 24 horas.
 - Se você configurou os avisos do Google Chat, recebe um a cada 5 minutos, no máximo, por sessão. Ele não traz o texto.
 
-Para mudar o nível de quem já foi convidado, use **Deixar só ver** ou **Deixar sugerir**, ao lado do nome. Tirar a permissão descarta o que ainda espera.
+Para mudar o nível de quem já foi convidado, use **Deixar só ver** ou **Deixar sugerir**, ao lado do nome. O prazo continua o mesmo. Tirar a permissão descarta o que ainda espera.
 
 ## Parar
 

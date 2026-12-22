@@ -72,9 +72,11 @@ func (s *Service) settle(ctx context.Context) (context.Context, context.CancelFu
 
 // Request é um convite: a uma pessoa, pelo e-mail, ou a um time.
 type Request struct {
-	Email   string `json:"email,omitempty"`
-	TeamID  string `json:"teamId,omitempty"`
-	Seconds int64  `json:"seconds"`
+	Email  string `json:"email,omitempty"`
+	TeamID string `json:"teamId,omitempty"`
+	// Seconds é o prazo. Sem ele, e só com o e-mail, fica o do convite que a pessoa já
+	// tem.
+	Seconds int64 `json:"seconds,omitempty"`
 	// Level é o que a pessoa pode fazer; vazio é só ver.
 	Level cp.ShareLevel `json:"level,omitempty"`
 }
@@ -123,6 +125,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 		return nil, fmt.Errorf("%w: a pessoa pode só ver (watch) ou também sugerir (suggest)", cp.ErrInvalidInput)
 	case req.Level == cp.ShareSuggest && !policy.Suggest.Value:
 		return nil, &Refusal{SuggestNotAllowed, "a organização ou o time não deixa sugerir em sessões compartilhadas"}
+	case req.Seconds == 0 && req.Email != "": // o prazo de um convite que existe
 	case req.Seconds < cp.MinShareSeconds || req.Seconds > policy.MaxSeconds.Value:
 		return nil, fmt.Errorf("%w: o prazo vai de 5 minutos a %s", cp.ErrInvalidInput, time.Duration(policy.MaxSeconds.Value)*time.Second)
 	}
@@ -142,6 +145,11 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	}
 	now := s.now().UTC().Truncate(time.Microsecond) // como o banco guarda
 	until := now.Add(time.Duration(req.Seconds) * time.Second)
+	if req.Seconds == 0 {
+		if until, err = s.deadline(ctx, sb.ID, session, guests[0].ID, born, policy); err != nil {
+			return nil, err
+		}
+	}
 	shares := make([]cp.SessionShare, len(guests))
 	for i, g := range guests {
 		shares[i] = cp.SessionShare{
@@ -174,6 +182,20 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 		}
 	}
 	return out, nil
+}
+
+// deadline é até quando vale o convite que a pessoa já tem na sessão nascida em born.
+func (s *Service) deadline(ctx context.Context, sandboxID, session, userID string, born time.Time, policy cp.SharingPolicy) (time.Time, error) {
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{SandboxID: sandboxID, Session: session, UserID: userID})
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, o := range shares {
+		if until := o.Until(policy); o.SessionCreatedAt.Equal(born) && s.now().Before(until) {
+			return until, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%w: a pessoa não tem um convite em vigor; diga por quanto tempo vale um novo", cp.ErrInvalidInput)
 }
 
 // shareable confere se user pode convidar alguém para a sessão agora, e diz

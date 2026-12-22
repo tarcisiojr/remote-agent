@@ -177,14 +177,12 @@ it("troca o nível de quem já tem acesso, até o mesmo horário", async () => {
   await userEvent.click(panel.getByRole("button", { name: "Deixar Duda sugerir" }))
   expect(api.shareSession).toHaveBeenLastCalledWith("sbx-1", "fix", {
     email: "duda@x.com",
-    seconds: 7200,
     level: "suggest",
   })
   await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("Duda agora pode sugerir"))
   await userEvent.click(panel.getByRole("button", { name: "Deixar Bia só ver" }))
   expect(api.shareSession).toHaveBeenLastCalledWith("sbx-1", "fix", {
     email: "bia@x.com",
-    seconds: 7200,
     level: "watch",
   })
   await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("Bia agora só vê a sessão"))

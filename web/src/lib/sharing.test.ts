@@ -58,20 +58,10 @@ it("diz quem está acompanhando", () => {
   expect(watchingText(["Duda", "Bia", "Caio"])).toBe("Duda e mais 2 estão acompanhando")
 })
 
-it("trocar o nível não muda até quando, a não ser que falte menos que o mínimo", () => {
-  const now = new Date(2026, 11, 22, 14, 0)
-  const share = {
-    id: "shr1",
-    userId: "duda",
-    name: "Duda",
-    email: "duda@x.com",
-    level: "watch" as const,
-    watching: false,
-    expiresAt: new Date(now.getTime() + HOUR * 1000).toISOString(),
-  }
-  expect(changeLevel(share, now)).toEqual({ email: "duda@x.com", seconds: HOUR, level: "suggest" })
-  const ending = { ...share, level: "suggest" as const, expiresAt: new Date(now.getTime() + 60_000).toISOString() }
-  expect(changeLevel(ending, now)).toEqual({ email: "duda@x.com", seconds: 5 * MINUTE, level: "watch" })
+it("trocar o nível não fala de prazo: fica o do convite", () => {
+  const share = { id: "shr1", userId: "duda", name: "Duda", email: "duda@x.com", watching: false, expiresAt: "" }
+  expect(changeLevel({ ...share, level: "watch" })).toEqual({ email: "duda@x.com", level: "suggest" })
+  expect(changeLevel({ ...share, level: "suggest" })).toEqual({ email: "duda@x.com", level: "watch" })
 })
 
 it.each([

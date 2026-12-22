@@ -342,7 +342,10 @@ export interface SuggestionAcceptance {
 }
 
 /** Um convite a uma pessoa, pelo e-mail, ou a todos de um time. */
-export type ShareRequest = { seconds: number; level?: ShareLevel } & ({ email: string } | { teamId: string })
+/** Sem `seconds`, fica o prazo do convite que a pessoa já tem. */
+export type ShareRequest = { level?: ShareLevel } & (
+  { email: string; seconds?: number } | { teamId: string; seconds: number }
+)
 
 /** Sessão de outra pessoa que se pode acompanhar. */
 export interface SharedSession {

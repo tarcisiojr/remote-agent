@@ -13665,7 +13665,7 @@
         ]
       },
       "post": {
-        "description": "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível. `seconds` só pode faltar com o `email` de quem já tem um convite em vigor: o prazo fica como está.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSandboxesByIdSessionsByNameShares",
         "parameters": [
           {
@@ -13689,16 +13689,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/SharingRequestInput"
-                  },
-                  {
-                    "required": [
-                      "seconds"
-                    ]
-                  }
-                ]
+                "$ref": "#/components/schemas/SharingRequestInput"
               }
             }
           },

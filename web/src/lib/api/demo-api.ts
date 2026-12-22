@@ -2016,7 +2016,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         )
       }
       const current = sessionShares(sandboxId, session)
-      const expiresAt = new Date(now() + req.seconds * 1000).toISOString()
+      const kept = req.seconds === undefined && current.find((s) => s.userId === guests[0].userId)
+      if (req.seconds === undefined && !kept) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          "a pessoa não tem um convite em vigor; diga por quanto tempo vale um novo"
+        )
+      }
+      const expiresAt = kept ? kept.expiresAt : new Date(now() + (req.seconds ?? 0) * 1000).toISOString()
       return guests.map(({ userId, name, email, teamId }) => {
         let share = current.find((s) => s.userId === userId)
         if (!share) {

@@ -530,8 +530,12 @@ it("compartilha uma sessão, mostra quem entrou e para", async () => {
   // Convidar de novo só troca o prazo.
   const [again] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", seconds: 600 })
   expect(again.id).toBe(made.id)
+  const [changed] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", level: "suggest" })
+  expect(changed).toMatchObject({ id: again.id, level: "suggest", expiresAt: again.expiresAt })
   await api.stopShare("sbx-api", made.id)
   expect(await shares()).toEqual([])
+  // Sem prazo, só quem já tem convite, e fica o dele.
+  await expect(api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com" })).rejects.toBeInstanceOf(ApiError)
   await api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
   t += 61_000
   expect(await shares()).toEqual([])

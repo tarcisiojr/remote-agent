@@ -34,17 +34,9 @@ export function shareTimes(max: number): { options: { value: string; label: stri
   }
 }
 
-/** O menor prazo que a API aceita num convite. */
-const MIN_SHARE = 5 * MINUTE
-
-/** O pedido que troca o que a pessoa pode fazer, sem mudar até quando. */
-export function changeLevel(share: SessionShare, now: Date): ShareRequest {
-  const left = Math.floor((Date.parse(share.expiresAt) - now.getTime()) / 1000)
-  return {
-    email: share.email,
-    seconds: Math.max(MIN_SHARE, left),
-    level: share.level === "suggest" ? "watch" : "suggest",
-  }
+/** O pedido que troca o que a pessoa pode fazer. Sem prazo, a API mantém o do convite. */
+export function changeLevel(share: SessionShare): ShareRequest {
+  return { email: share.email, level: share.level === "suggest" ? "watch" : "suggest" }
 }
 
 /** O que houve com uma sugestão, para quem a escreveu. */

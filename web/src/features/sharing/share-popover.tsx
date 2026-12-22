@@ -250,7 +250,7 @@ function ShareList({
   const stop = useStopSharing(sandboxId, session)
   const queryClient = useQueryClient()
   const change = useMutation({
-    mutationFn: (share: SessionShare) => api.shareSession(sandboxId, session, changeLevel(share, now)),
+    mutationFn: (share: SessionShare) => api.shareSession(sandboxId, session, changeLevel(share)),
     onSuccess: (_, { name, level }) =>
       toast.success(level === "suggest" ? `${name} agora só vê a sessão` : `${name} agora pode sugerir`),
     onError: toastError("Não foi possível mudar o convite"),

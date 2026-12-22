@@ -232,7 +232,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
 | `GET /sandboxes/{id}/sessions/{name}/shares` | Com quem a sessão está compartilhada, só para o dono: `{policy, shares, suggestions}`. `policy` traz o que a organização e o time deixam (`watch`, `suggest`, `outsideTeam`, `maxSeconds`), com a origem; cada convite, o `level` e `watching` se a pessoa está vendo agora; `suggestions`, as que esperam resposta |
-| `POST /sandboxes/{id}/sessions/{name}/shares` | Convida para acompanhar, com `email` ou `teamId` e o prazo em `seconds`. `level` é `watch` (só ver, o padrão) ou `suggest` (também sugerir; 403 `suggest_not_allowed` se a regra não deixa). Convidar de novo troca o prazo e o nível. E-mail desconhecido e pessoa que a política não deixa recebem a mesma resposta (422) |
+| `POST /sandboxes/{id}/sessions/{name}/shares` | Convida para acompanhar, com `email` ou `teamId` e o prazo em `seconds`. `level` é `watch` (só ver, o padrão) ou `suggest` (também sugerir; 403 `suggest_not_allowed` se a regra não deixa). Convidar de novo troca o prazo e o nível; com `email` e sem `seconds`, só o nível, de quem já tem um convite em vigor (senão, 422). E-mail desconhecido e pessoa que a política não deixa recebem a mesma resposta (422) |
 | `DELETE /sandboxes/{id}/sessions/{name}/shares` | Para de compartilhar a sessão com todos e derruba quem está vendo |
 | `DELETE /sandboxes/{id}/shares/{shareId}` | Encerra um convite e derruba quem estava vendo por ele |
 | `GET /shared-sessions` | As sessões que outras pessoas compartilharam com quem pede: título, dono, prazo e `canSuggest`. O id é o do convite, não o da sandbox |

@@ -394,6 +394,46 @@ func TestPrazoFechaSozinho(t *testing.T) {
 	}
 }
 
+// Trocar o que a pessoa pode fazer, sem dizer o prazo, não muda até quando.
+func TestTrocarONivelNaoMudaOPrazo(t *testing.T) {
+	c := newScene(t)
+	change := Request{Email: "bia@x.com", Level: cp.ShareSuggest}
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", change); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("sem convite: %v", err)
+	}
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web"}); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("ao time, sem prazo: %v", err)
+	}
+	made := c.invite("bia@x.com")
+	w := c.open(c.Bia, made.ID)
+	c.pass(58 * time.Minute) // falta menos que o menor prazo de um convite
+	for _, level := range []cp.ShareLevel{cp.ShareSuggest, cp.ShareWatch} {
+		change.Level = level
+		got, err := c.s.Share(ctx, c.Ana, sbx, "main", change)
+		if err != nil || got[0].ID != made.ID || got[0].Level != level || !got[0].ExpiresAt.Equal(made.ExpiresAt) {
+			t.Errorf("%s: %+v %v, esperado até %s", level, got, err, made.ExpiresAt)
+		}
+	}
+	c.alive(w)
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "outra", change); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("na outra sessão: %v", err)
+	}
+	c.live.list[0].Sessions[0].CreatedAt = born.Add(time.Hour)
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", change); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("em outra sessão de mesmo nome: %v", err)
+	}
+	c.live.list[0].Sessions[0].CreatedAt = born
+	c.db.Fail("SessionShares")
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", change); err == nil {
+		t.Error("sem o banco, deveria falhar")
+	}
+	c.db.Fail()
+	c.pass(3 * time.Minute)
+	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", change); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("vencido: %v", err)
+	}
+}
+
 func TestFimDoLogin(t *testing.T) {
 	c := newScene(t)
 	var login error

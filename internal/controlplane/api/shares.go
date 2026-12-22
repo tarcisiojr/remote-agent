@@ -48,8 +48,8 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/sessions/{name}/shares", summary: "Convida uma pessoa ou um time para acompanhar a sessão", handler: s.handleShare,
-			note: "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível.",
-			body: sharing.Request{}, needs: []string{"seconds"}, status: http.StatusCreated, out: sharesBody{},
+			note: "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível. `seconds` só pode faltar com o `email` de quem já tem um convite em vigor: o prazo fica como está.",
+			body: sharing.Request{}, status: http.StatusCreated, out: sharesBody{},
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}/shares", summary: "Para de compartilhar a sessão com todos", handler: s.handleStopSharing},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/shares/{shareId}", summary: "Encerra um convite e derruba quem estava vendo por ele", handler: s.handleStopSharing},
