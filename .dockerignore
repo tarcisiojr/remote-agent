@@ -1,7 +1,10 @@
 .git
+.claude
+.wf
 **/node_modules
 **/dist
 **/coverage
+e2e
 **/.env
 .playwright-mcp
 .impeccable

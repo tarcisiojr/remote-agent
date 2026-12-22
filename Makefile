@@ -44,7 +44,7 @@ logs: ## Acompanha os logs dos serviços
 
 .PHONY: sandboxes-rm
 sandboxes-rm: ## Remove todos os containers de sandbox criados pelo control plane
-	docker ps -aq --filter label=remote-agents.sandbox | xargs -r docker rm -f
+	docker ps -aq --filter label=remote-agents.sandbox --filter network=remote-agents-sandboxes | xargs -r docker rm -f
 
 .PHONY: web-dev
 web-dev: ## Interface ligada ao control plane local (http://localhost:5173, ou WEB_PORT)
@@ -65,6 +65,13 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -covermode=atomic -coverpkg=./internal/... -coverprofile=coverage/go.out ./...
 	@# Sem o Postgres, o pgstore fica sem teste: a cobertura só avisa.
 	sh scripts/go-coverage.sh coverage/go.out $(GO_COVERAGE_MIN) $(if $(TEST_DATABASE_URL),,avisa)
+
+.PHONY: e2e
+e2e: ## Sobe uma plataforma descartável, roda os cenários no navegador e apaga tudo (ARGS="-g anexa")
+	pnpm --dir e2e install --frozen-lockfile
+	test -d web/node_modules || $(WEB) install --frozen-lockfile
+	pnpm --dir e2e typecheck
+	@node e2e/run.ts $(ARGS)
 
 .PHONY: kube-check
 kube-check: ## Instala o chart num cluster kind descartável e testa tudo

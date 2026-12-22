@@ -1,0 +1,90 @@
+# O que muda no ambiente local (deploy/compose/docker-compose.yml) para uma
+# plataforma descartável, que divide o Docker com outras sem se misturar: nada
+# de nome, porta ou imagem fixos. O run.ts define o projeto e as variáveis.
+#
+# Os serviços rodam os binários e a interface que o run.ts acabou de compilar,
+# montados em imagens prontas: não há imagem a construir nem a apagar.
+x-app: &app
+  image: gcr.io/distroless/static-debian12:nonroot
+  build: !reset null
+  entrypoint: [/app]
+
+services:
+  postgres:
+    ports: !reset []
+
+  # O login é o da própria plataforma: o Keycloak levaria mais tempo e memória
+  # que todo o resto.
+  keycloak:
+    profiles: [fora-do-e2e]
+
+  relay:
+    <<: *app
+    volumes: ["${E2E_DIR}/bin/relay:/app:ro"]
+
+  egress:
+    <<: *app
+    volumes: ["${E2E_DIR}/bin/egress:/app:ro"]
+    environment:
+      EGRESS_ALLOW: git.example.com
+
+  controlplane:
+    <<: *app
+    depends_on: !override
+      postgres: { condition: service_healthy }
+      openbao: { condition: service_healthy }
+      scm: { condition: service_healthy }
+    env_file: !override ["${E2E_DIR}/.env"]
+    environment:
+      NO_PROXY: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com
+      no_proxy: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com
+      CP_INSTANCE_ID: ${COMPOSE_PROJECT_NAME}
+      CP_AUTH_MODE: local
+      CP_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      CP_SANDBOX_IMAGE: ${SANDBOX_IMAGE}
+      CP_SANDBOX_NETWORK: ${COMPOSE_PROJECT_NAME}-sandboxes
+      # Só o agente de mentira, que os testes cadastram.
+      CP_AGENT_IMAGES: ""
+      CP_PREVIEW_DOMAIN: preview.localhost:${WEB_PORT}
+      CP_GITLAB_URL: https://git.example.com
+      CP_MAX_SANDBOXES_PER_USER: "5"
+      # Confia no certificado do servidor de código simulado.
+      SSL_CERT_FILE: /scm.crt
+    volumes:
+      - ${E2E_DIR}/bin/controlplane:/app:ro
+      - ${E2E_DIR}/scm.crt:/scm.crt:ro
+    ports: !reset []
+
+  # Interface e entrada única, como na instalação de verdade.
+  web:
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    depends_on: [controlplane]
+    volumes:
+      - ${E2E_DIR}/web:/usr/share/nginx/html:ro
+      - ../images/web.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["127.0.0.1:${WEB_PORT}:8080"]
+    networks: [platform]
+
+  # Servidor de código simulado: a API do GitLab que os cenários usam e um
+  # repositório git. Usa a imagem da sandbox, que já tem git e Python.
+  scm:
+    image: ${SANDBOX_IMAGE}
+    user: "0:0"
+    entrypoint: [python3, /scm/server.py]
+    volumes:
+      - ../../e2e/platform/scm.py:/scm/server.py:ro
+      - ${E2E_DIR}/scm.crt:/scm/tls.crt:ro
+      - ${E2E_DIR}/scm.key:/scm/tls.key:ro
+    healthcheck:
+      test: [CMD, curl, -sfk, --noproxy, "*", "https://127.0.0.1/healthz"]
+      interval: 1s
+      retries: 60
+    networks:
+      platform:
+        aliases: [git.example.com]
+
+networks:
+  platform:
+    name: ${COMPOSE_PROJECT_NAME}-platform
+  sandboxes:
+    name: ${COMPOSE_PROJECT_NAME}-sandboxes

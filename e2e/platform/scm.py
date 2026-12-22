@@ -1,0 +1,108 @@
+"""Servidor de código simulado: a parte da API do GitLab que os cenários usam e
+um repositório git (acme/api) servido por HTTPS.
+
+Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
+fica guardado em /recebido, para o teste conferir.
+"""
+import json
+import os
+import ssl
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlsplit
+
+ROOT = "/repos"
+MAX_BODY = 32 << 20
+received = []
+lock = threading.Lock()
+
+
+def create_repo():
+    work = "/tmp/semente"
+    git = ["git", "-c", "user.name=Acme", "-c", "user.email=acme@example.com"]
+    subprocess.run(["git", "init", "-q", "-b", "main", work], check=True)
+    with open(f"{work}/LEIAME.md", "w") as f:
+        f.write("repositório da acme\n")
+    subprocess.run([*git, "-C", work, "add", "."], check=True)
+    subprocess.run([*git, "-C", work, "commit", "-qm", "docs: leia-me"], check=True)
+    os.makedirs(f"{ROOT}/acme")
+    subprocess.run(["git", "clone", "-q", "--bare", work, f"{ROOT}/acme/api.git"], check=True)
+    subprocess.run(["git", "-C", f"{ROOT}/acme/api.git", "config", "uploadpack.allowFilter", "true"], check=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def reply(self, status, body=b"", content_type="application/json", headers=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self):
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            body = b""
+            while size := int(self.rfile.readline().split(b";")[0], 16):
+                body += self.rfile.read(size)
+                self.rfile.readline()
+            self.rfile.readline()
+            return body
+        return self.rfile.read(min(int(self.headers.get("Content-Length") or 0), MAX_BODY))
+
+    def api(self, method, path, body):
+        token = self.headers.get("PRIVATE-TOKEN", "")
+        if not token.startswith("token-"):
+            return self.reply(401, {"message": "401 Unauthorized"})
+        if method == "GET" and path == "/user":
+            return self.reply(200, {"username": token.removeprefix("token-")})
+        if method in ("POST", "PUT"):
+            with lock:
+                received.append({"method": method, "path": unquote(path), "body": json.loads(body or b"{}")})
+            return self.reply(201, {"iid": 1, "web_url": "https://git.example.com/acme/api/-/merge_requests/1"})
+        return self.reply(404, {"message": "404 Not Found"})
+
+    def git(self, method, url, body):
+        """Repassa ao git-http-backend, o CGI que vem com o git."""
+        env = {
+            "PATH": os.environ["PATH"], "GIT_PROJECT_ROOT": ROOT, "GIT_HTTP_EXPORT_ALL": "1",
+            "REQUEST_METHOD": method, "PATH_INFO": url.path, "QUERY_STRING": url.query,
+            "CONTENT_TYPE": self.headers.get("Content-Type", ""), "CONTENT_LENGTH": str(len(body)),
+            "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),
+            "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""), "REMOTE_USER": "acme", "REMOTE_ADDR": "127.0.0.1",
+        }
+        out = subprocess.run(["git", "http-backend"], input=body, env=env, capture_output=True).stdout
+        head, _, content = out.partition(b"\r\n\r\n")
+        headers = dict(line.split(": ", 1) for line in head.decode().split("\r\n") if ": " in line)
+        status = int(headers.pop("Status", "200").split()[0])
+        content_type = headers.pop("Content-Type", "text/plain")
+        self.reply(status, content, content_type, headers.items())
+
+    def handle_any(self):
+        url, body = urlsplit(self.path), self.read_body()
+        if url.path == "/healthz":
+            self.reply(200, {"ok": True})
+        elif url.path == "/recebido":
+            with lock:
+                self.reply(200, received)
+        elif url.path.startswith("/api/v4/"):
+            self.api(self.command, url.path.removeprefix("/api/v4"), body)
+        elif url.path.startswith("/acme/api.git/"):
+            self.git(self.command, url, body)
+        else:
+            self.reply(404, {"message": "404 Not Found"})
+
+    do_GET = do_POST = do_PUT = handle_any
+
+
+create_repo()
+server = ThreadingHTTPServer(("", 443), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain("/scm/tls.crt", "/scm/tls.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()

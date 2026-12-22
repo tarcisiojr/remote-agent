@@ -5,6 +5,10 @@
 *.out
 coverage/
 
+# Testes e2e: dependências, e binários, segredos descartáveis e relatórios
+/e2e/node_modules/
+/e2e/.run/
+
 # Artefatos de ferramentas locais
 .pnpm-store/
 .playwright-mcp/

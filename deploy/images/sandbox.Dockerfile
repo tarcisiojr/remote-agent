@@ -1,19 +1,5 @@
 # Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git. Os
 # agentes da plataforma vêm em imagens próprias (agent-*.Dockerfile).
-FROM golang:1.27-bookworm AS build
-WORKDIR /src
-# CAs da empresa, se houver (deploy/certs/README.md).
-COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
-RUN update-ca-certificates
-COPY go.mod go.sum ./
-# Sem valor, vale o padrão da imagem do Go.
-ARG GOPROXY
-RUN go mod download
-COPY cmd ./cmd
-COPY internal ./internal
-ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/agentd ./cmd/agentd
-
 FROM docker:29-cli AS docker
 
 # mise instala, sem root, as linguagens que cada repositório pedir: a imagem não
@@ -29,7 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     | grep -E "[ /]mise-${MISE_VERSION}-linux-${arch}$" | sha256sum -c - \
  && install -m 0755 "mise-${MISE_VERSION}-linux-${arch}" /usr/local/bin/mise
 
-FROM debian:bookworm-slim
+# Tudo menos o agentd: muda pouco, e os testes e2e a aproveitam entre execuções.
+FROM debian:bookworm-slim AS base
 # Só o cliente: o dockerd, quando o blueprint pede, roda ao lado, na mesma microVM.
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
@@ -70,6 +57,21 @@ WORKDIR /home/dev
 # montadas em /opt/agents como as dos agentes cadastrados.
 RUN mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
 
+FROM golang:1.27-bookworm AS build
+WORKDIR /src
+# CAs da empresa, se houver (deploy/certs/README.md).
+COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+COPY go.mod go.sum ./
+# Sem valor, vale o padrão da imagem do Go.
+ARG GOPROXY
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/agentd ./cmd/agentd
+
+FROM base
 COPY --from=build /out/agentd /usr/local/bin/agentd
 ENV AGENTD_WORKDIR=/home/dev/workspace
 ENTRYPOINT ["/usr/local/bin/agentd"]
