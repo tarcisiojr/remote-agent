@@ -73,9 +73,13 @@ backup-verify: ## Abre um pacote e confere, sem restaurar (FILE=… IDENTITY=cha
 	  -v "$(abspath $(FILE)):/pacote:ro" -v "$(abspath $(IDENTITY)):/chave:ro" remote-agents/backup:dev verificar /pacote
 
 .PHONY: restore
-restore: env ## Restaura num ambiente vazio (FILE=… IDENTITY=chave privada ARGS=--substituir)
+restore: ## Restaura num ambiente vazio (FILE=… IDENTITY=chave privada ARGS=--substituir)
 	@test -f "$(FILE)" && test -f "$(IDENTITY)" || { echo "uso: make restore FILE=pacote IDENTITY=chave"; exit 2; }
-	$(COMPOSE) up -d --wait postgres openbao
+	@# Inventar uma AGENT_KEY aqui deixaria de fora as sandboxes e os webhooks.
+	@grep -q '^AGENT_KEY=.' deploy/compose/.env 2>/dev/null || { echo "falta a AGENT_KEY original em deploy/compose/.env (docs/operations/backup.md)"; exit 2; }
+	@sh deploy/compose/env.sh deploy/compose/.env
+	@# Sem recriar: noutra cópia do código, estes seriam o banco e o cofre em uso.
+	$(COMPOSE) up -d --no-recreate --wait postgres openbao
 	@$(backup_run) -v "$(abspath $(FILE)):/pacote:ro" backup restaurar /pacote $(ARGS)
 
 .PHONY: backup-sandboxes

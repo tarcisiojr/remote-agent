@@ -147,6 +147,8 @@ def ler(arquivo, identidade, ao_ler_pedaco=lambda dados: None):
         _conferir_fim(age)
         if manifesto is None or segredos is None or pedacos == 0:
             raise Falha("o pacote está incompleto")
+        if not isinstance(manifesto, dict) or not isinstance(segredos, dict):
+            raise Falha("o conteúdo do pacote é inválido")
         if manifesto.get("arquivos") != somas:
             raise Falha("as somas do pacote não conferem com o manifesto")
         return manifesto, segredos

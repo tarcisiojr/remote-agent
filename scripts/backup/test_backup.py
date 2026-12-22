@@ -13,7 +13,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
+import ajustes
 import backup
 import banco
 import cofre
@@ -22,12 +24,13 @@ from erros import Falha
 
 SENHA = "senha-do-banco-c4f1"
 TOKEN = "token-do-cofre-9a2e"
+AGENTE = "chave-dos-agentes-51d0"
 SEGREDOS = {
     "users/ana/env": {"REGIAO": "valor que só o cofre guarda"},
     "users/ana/gitlab": {"baseUrl": "https://git.example.com", "token": "token-ana-5b1c", "username": "ana"},
     "login/google": {"clientSecret": "segredo-do-google-ç-31ee"},
 }
-SIGILOSOS = [SENHA, TOKEN, "valor que só o cofre guarda", "token-ana-5b1c", "segredo-do-google", "titulo-da-sandbox-e0d9"]
+SIGILOSOS = [SENHA, TOKEN, AGENTE, "valor que só o cofre guarda", "token-ana-5b1c", "segredo-do-google", "titulo-da-sandbox-e0d9"]
 
 
 class CofreSimulado(http.server.ThreadingHTTPServer):
@@ -144,8 +147,8 @@ def url(nome):
 
 
 def retrato(nome):
-    """O conteúdo do banco, para comparar."""
-    texto = comando("pg_dump", "-h", BASE, "-U", "ra", "--no-owner", nome)
+    """O conteúdo do banco, para comparar, menos as sandboxes: a restauração mexe nelas."""
+    texto = comando("pg_dump", "-h", BASE, "-U", "ra", "--no-owner", "--exclude-table-data=sandboxes", nome)
     return [linha for linha in texto.splitlines() if not linha.startswith(("\\restrict", "\\unrestrict"))]
 
 
@@ -170,8 +173,9 @@ class Caso(unittest.TestCase):
         return subprocess.Popen([sys.executable, backup.__file__, *map(str, args)], env=env, text=True, cwd=self.pasta,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    def rodar(self, *args, nome="destino", servidor=None, codigo=0, entrada=""):
-        processo = self.abrir(args, nome, servidor or self.destino)
+    def rodar(self, *args, nome="destino", servidor=None, codigo=0, entrada="", agente=AGENTE):
+        with unittest.mock.patch.dict(os.environ, AGENT_KEY=agente):
+            processo = self.abrir(args, nome, servidor or self.destino)
         saida, _ = processo.communicate(entrada, timeout=90)
         self.assertEqual(processo.returncode, codigo, saida)
         self.assertNotIn("Traceback", saida)
@@ -267,6 +271,78 @@ class IdaEVolta(Caso):
         self.assertRegex(saida, r"só no Docker.*: 1\n  sbx2\n")
 
 
+ANA = "00000000-0000-0000-0000-000000000001"
+VELHO = "now() - interval '30 days'"
+
+
+class EstadoAntigo(Caso):
+    """Os workspaces não voltam no tempo: o banco restaurado não pode levar o control plane a apagá-los."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM sandboxes WHERE id <> 'sbx1'")
+        sql("origem", f"""
+            INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
+              ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
+              ('trg-agenda', '{ANA}', '', '', 'linux', 'plan', '', 'schedule', 0, {VELHO});
+            INSERT INTO sandboxes (id, owner_id, blueprint, state, provider_ref, pool, updated_at) VALUES
+              ('suspensa', '{ANA}', 'linux', 'suspended', 'c1', '', {VELHO}), ('ligada', '{ANA}', 'linux', 'running', 'c2', '', {VELHO}),
+              ('apagando', '{ANA}', 'linux', 'deleting', 'c3', '', {VELHO}), ('criando', '{ANA}', 'linux', 'provisioning', '', '', {VELHO}),
+              ('falhou', '{ANA}', 'linux', 'failed', '', '', {VELHO}), ('reserva', '{ANA}', 'linux', 'suspended', 'c4', 'trg-issue', {VELHO});
+            INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
+              ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
+              ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running');
+            INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO})""")
+
+    def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
+        self.restaurar(self.criar())
+        self.assertEqual(sql("destino", "SELECT id, state, detail <> '' FROM tasks ORDER BY id"), ["abrindo|failed|t", "agendada|running|f", "pronta|done|f"])
+        # Em suspending, ele confere se está ligada; em deleting, apagaria. Sem a
+        # referência, retomar copiaria o blueprint por cima do workspace.
+        self.assertEqual(sql("destino", "SELECT id, state, provider_ref FROM sandboxes WHERE id <> 'sbx1' ORDER BY id"), [
+            "apagando|suspending|c3", "criando|suspending|ra-criando", "falhou|failed|ra-falhou",
+            "ligada|suspending|c2", "reserva|suspending|c4", "suspensa|suspending|c1"])
+        self.assertEqual(sql("destino", "SELECT count(*) FROM sandboxes WHERE pool <> '' OR updated_at < now() - interval '1 hour'"), ["0"])
+        self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
+        # Sem a opção, a automação continua como estava.
+        self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
+
+    def test_sem_automacao(self):
+        self.assertIn("agendamentos pausados", self.restaurar(self.criar(), "--sem-automacao"))
+        self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE warm > 0 OR next_run_at IS NOT NULL OR secret_hash <> ''"), ["0"])
+        # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.
+        self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
+        self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),
+                         ["abrindo|github", "agendada|schedule", "pronta|github"])
+
+    def test_os_ajustes_valem_para_toda_versao_do_banco(self):
+        for i, migracao in enumerate(sorted((pathlib.Path(backup.__file__).parent / "migrations").glob("*.sql"))):
+            with self.subTest(migracao.stem):
+                sql("destino", migracao.read_text())
+                if i == 0:
+                    sql("destino", f"INSERT INTO users (id, subject, email, name, role) VALUES ('{ANA}', 'ana', 'a@example.com', 'Ana', 'dev')")
+                sql("destino", f"INSERT INTO sandboxes (id, owner_id, blueprint, state) VALUES ('s{i}', '{ANA}', 'linux', 'deleting')")
+                if i > 0:
+                    sql("destino", f"""INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) VALUES ('t{i}', '{ANA}', '', '', '', '', 'h');
+                        INSERT INTO tasks (id, trigger_id, owner_id, project, issue_iid, branch, state) VALUES ('k{i}', 't{i}', '{ANA}', 'p{i}', 1, '', 'starting')""")
+                sql("destino", ajustes.sql(sem_automacao=True))
+                self.assertEqual(sql("destino", "SELECT count(*) FROM sandboxes WHERE state = 'deleting'"), ["0"])
+                if i > 0:
+                    self.assertEqual(sql("destino", "SELECT count(*) FROM tasks JOIN triggers t ON t.id = trigger_id WHERE state = 'starting' OR t.id = 't%d'" % i), ["0"])
+
+    def test_avisa_se_a_agent_key_e_outra(self):
+        arquivo = self.criar()
+        self.assertIn("não é a da cópia", self.restaurar(arquivo, agente="outra"))
+        self.assertNotIn("não é a da cópia", self.restaurar(arquivo, "--substituir"))
+        self.assertNotIn("não é a da cópia", self.restaurar(arquivo, "--substituir", agente=""))
+
+    def test_avisa_do_cofre_em_uso_com_banco_novo(self):
+        arquivo = self.criar()
+        self.destino.dados = {"users/velho/env": {"A": "1"}}
+        self.assertIn("o cofre já está em uso", self.restaurar(arquivo, "--substituir"))
+        self.assertNotIn("o cofre já está em uso", self.restaurar(arquivo, "--substituir"))
+
+
 class Recusas(Caso):
     """Em todas, o destino fica como estava e nada em claro sobra."""
 
@@ -308,13 +384,18 @@ class Recusas(Caso):
 
     def test_control_plane_ainda_ligado(self):
         arquivo = self.criar()
-        env = {**os.environ, "PGPASSWORD": SENHA}
-        outro = subprocess.Popen(["psql", "-XqAt", "-h", "127.0.0.1", "-U", "ra", "destino"], env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        sql("postgres", "CREATE ROLE plataforma LOGIN")
+        self.addCleanup(sql, "postgres", "DROP ROLE plataforma")
+        outro = subprocess.Popen(["psql", "-XqAt", "-h", BASE, "-U", "ra", "destino"], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(outro.communicate)
         outro.stdin.write("SELECT 1;\n")
         outro.stdin.flush()
         outro.stdout.readline()
-        self.assertIn("pare o control plane", self.restaurar(arquivo, "--substituir", codigo=1))
+        saida = self.restaurar(arquivo, "--substituir", codigo=1)
+        self.assertIn("pare o control plane", saida)
+        self.assertIn("usuários: ra)", saida)
+        # Quem restaura pode ser outro usuário, que não vê os detalhes da conexão.
+        self.assertEqual(comando("psql", "-XqAt", "-h", BASE, "-U", "plataforma", "destino", input=banco.CONEXOES).split(), ["ra"])
         self.assert_vazio()
 
     def test_pacote_de_versao_mais_nova(self):
@@ -345,6 +426,19 @@ class Recusas(Caso):
         self.restaurar(arquivo, "--substituir", codigo=1)
         self.assertEqual(self.destino.dados, antes)
         self.assertEqual(sql("destino", "SELECT count(*) FROM antiga"), ["0"])
+
+    def test_cofre_cai_ao_apagar_as_sobras(self):
+        arquivo = self.criar()
+        self.destino.dados = {"users/velho/env": {"A": "1"}}
+        self.destino.falhar("DELETE", depois_de=0)
+        saida = self.restaurar(arquivo, "--substituir", codigo=1)
+        self.assertIn("já valem", saida)
+        self.assertIn("rode o mesmo comando de novo", saida)
+        self.assertEqual(retrato("destino"), retrato("origem"))
+        self.assertEqual(self.destino.dados, {**SEGREDOS, "users/velho/env": {"A": "1"}})
+        self.destino.antes = lambda *_: None
+        self.restaurar(arquivo, "--substituir")
+        self.assertEqual(self.destino.dados, SEGREDOS)
 
     def test_banco_cai_antes_de_confirmar_e_rodar_de_novo_resolve(self):
         arquivo = self.criar()
@@ -449,10 +543,23 @@ class Pacote(unittest.TestCase):
         manifesto, lidos = pacote.ler(com(dump, segredos, fim), str(BASE / "chave"))
         self.assertEqual((manifesto["migracoes"], lidos), (["m"], {}))
         self.recusar(com(dump, segredos, soma_errada, fim), "somas")
+        for texto in (b"[]", b"1", b"null", b"{"):
+            self.recusar(com(dump, segredos, lambda e: e._juntar("manifesto.json", texto), lambda e: (e.tar.close(), e.age.stdin.close(), e.age.wait())), "inválido|incompleto")
+        self.recusar(com(dump, lambda e: e.cofre([]), fim), "inválido")
         self.recusar(com(segredos, fim), "incompleto")
         self.recusar(com(dump, fim), "incompleto")
         self.recusar(com(dump, segredos, lambda e: e._juntar("../fora", b""), fim), "inesperada")
         self.recusar(com(dump, lambda e: e._juntar("banco/000003", b""), segredos, fim), "inesperada")
+
+    def test_manifesto_com_tipos_errados(self):
+        for manifesto in ({}, {"migracoes": "m"}, {"migracoes": [1]}, {"migracoes": backup.migracoes_do_codigo(), "guardar_a_parte": []}):
+            def mexer(e):
+                e._juntar("banco/000001", b"dump")
+                e.cofre({})
+                e.terminar(manifesto)
+
+            with self.subTest(manifesto), self.assertRaises(Falha):
+                backup.conferir(self.montar(mexer), str(BASE / "chave"))
 
     def test_formato_mais_novo(self):
         atual, pacote.FORMATO = pacote.FORMATO, 2

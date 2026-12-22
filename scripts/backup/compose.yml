@@ -10,6 +10,8 @@ services:
       CP_DATABASE_URL: postgres://ra:${PG_PASSWORD}@postgres:5432/remote_agents?sslmode=disable
       CP_OPENBAO_URL: http://openbao:8200
       OPENBAO_TOKEN: ${OPENBAO_TOKEN}
+      # Só para reconhecer, ao restaurar, se a chave é a mesma.
+      AGENT_KEY: ${AGENT_KEY:-}
       BACKUP_RECIPIENT: ${BACKUP_RECIPIENT:-}
       NO_PROXY: openbao,postgres
       no_proxy: openbao,postgres

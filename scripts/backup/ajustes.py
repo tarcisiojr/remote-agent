@@ -1,0 +1,47 @@
+"""O que muda no banco restaurado, antes de ele valer.
+
+O banco volta no tempo, e os containers e volumes das sandboxes, não. O control
+plane age sobre eles pelo que está no banco: com o estado antigo, apagaria ou
+entregaria a outra tarefa um workspace que mudou depois da cópia.
+
+Cada ajuste é (tabela, coluna, SQL) e só roda se a coluna existir: o pacote pode
+ser de uma versão anterior a ela.
+"""
+
+SEMPRE = [
+    # Ao iniciar, o control plane apaga a sandbox da tarefa que ainda abria.
+    ("tasks", "state", """UPDATE public.tasks SET state = 'failed', updated_at = now(),
+        detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state = 'starting'"""),
+    # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
+    ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
+    # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint
+    # por cima do workspace. O nome é o mesmo no Docker e no Kubernetes.
+    ("sandboxes", "provider_ref", "UPDATE public.sandboxes SET provider_ref = 'ra-' || id WHERE provider_ref = ''"),
+    # Em suspending, o control plane olha ao iniciar se ela está mesmo ligada e
+    # anota o que viu. Em deleting, ele a apagaria. A data nova recomeça o prazo
+    # para apagar a sandbox de uma tarefa concluída.
+    ("sandboxes", "state", """UPDATE public.sandboxes SET updated_at = now(),
+        state = CASE state WHEN 'failed' THEN state ELSE 'suspending' END"""),
+    # São só cópias para clonar mais rápido, e as trocadas depois não existem mais.
+    ("repo_bases", "volume", "DELETE FROM public.repo_bases"),
+]
+
+SEM_AUTOMACAO = [
+    ("triggers", "warm", "UPDATE public.triggers SET warm = 0"),
+    ("triggers", "next_run_at", "UPDATE public.triggers SET next_run_at = NULL"),
+    # O endereço e o segredo do webhook vêm do id: com outro, o antigo é recusado.
+    # As duas tabelas mudam no mesmo comando por causa da chave estrangeira.
+    ("triggers", "secret_hash", """FOR velho IN SELECT id FROM public.triggers t WHERE to_jsonb(t)->>'provider' IS DISTINCT FROM 'schedule' LOOP
+        novo := 'trg-' || replace(gen_random_uuid()::text, '-', '');
+        WITH trocado AS (UPDATE public.triggers SET id = novo, secret_hash = '' WHERE id = velho)
+        UPDATE public.tasks SET trigger_id = novo WHERE trigger_id = velho;
+      END LOOP"""),
+    ("triggers", "last_event", "UPDATE public.triggers SET last_event = 'desligado ao restaurar um backup', last_event_at = now()"),
+]
+
+
+def sql(sem_automacao=False):
+    partes = "\n".join(f"""  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.{tabela}') AND attname = '{coluna}' AND NOT attisdropped) THEN
+    {comando};
+  END IF;""" for tabela, coluna, comando in SEMPRE + (SEM_AUTOMACAO if sem_automacao else []))
+    return f"DO $$ DECLARE velho text; novo text; BEGIN\n{partes}\nEND $$;"

@@ -3,12 +3,14 @@
 cifrado. Como usar e o que fica de fora: docs/operations/backup.md.
 
 Lê do ambiente as mesmas variáveis do control plane: CP_DATABASE_URL,
-CP_OPENBAO_URL e OPENBAO_TOKEN. Só a biblioteca padrão, o age e os clientes do
-Postgres.
+CP_OPENBAO_URL, OPENBAO_TOKEN e, se houver, AGENT_KEY. Só a biblioteca padrão, o
+age e os clientes do Postgres.
 """
 import argparse
 import contextlib
 import datetime
+import hashlib
+import hmac
 import os
 import pathlib
 import re
@@ -59,6 +61,12 @@ def desconhecidas(migracoes):
     return sorted(set(migracoes) - set(migracoes_do_codigo()))
 
 
+def impressao_da_chave():
+    """Reconhece a AGENT_KEY sem revelá-la; None se ela não foi informada."""
+    chave = os.environ.get("AGENT_KEY", "")
+    return hmac.new(chave.encode(), b"remote-agents/backup", hashlib.sha256).hexdigest()[:32] if chave else None
+
+
 def servicos():
     return Banco(variavel("CP_DATABASE_URL")), Cofre(variavel("CP_OPENBAO_URL"), variavel("OPENBAO_TOKEN"))
 
@@ -79,6 +87,12 @@ def arquivo_novo(pasta, nome):
             yield arquivo
             os.fsync(arquivo.fileno())
         parcial.rename(pasta / nome)
+        # O nome novo só resiste a uma queda de energia com a pasta gravada.
+        descritor = os.open(pasta, os.O_RDONLY)
+        try:
+            os.fsync(descritor)
+        finally:
+            os.close(descritor)
     finally:
         with sem_interrupcao():
             parcial.unlink(missing_ok=True)
@@ -115,6 +129,7 @@ def criar(args):
             "postgres": banco.versao(),
             "migracoes": migracoes,
             "segredos": len(segredos),
+            "impressao_da_agent_key": impressao_da_chave(),
             "guardar_a_parte": A_PARTE,
         })
     print(f"pacote criado: {args.pasta / nome} (migração {ultima(migracoes)}, {len(segredos)} segredos)")
@@ -131,8 +146,10 @@ def ultima(migracoes):
 def conferir(arquivo, identidade):
     manifesto, segredos = pacote.ler(arquivo, identidade)
     migracoes = manifesto.get("migracoes")
-    if not migracoes:
+    if not migracoes or not isinstance(migracoes, list) or not all(isinstance(m, str) for m in migracoes):
         raise Falha("o manifesto não diz a versão do banco")
+    if not isinstance(manifesto.get("guardar_a_parte", {}), dict):
+        raise Falha("o manifesto é inválido")
     if novas := desconhecidas(migracoes):
         raise Falha(f"o pacote é de uma versão mais nova ({manifesto.get('plataforma')}, migração {ultima(novas)}) que este código "
                     f"({versao_do_codigo()}): use a ferramenta e a plataforma daquela versão")
@@ -152,8 +169,12 @@ def conferir_destino(banco, segredos, atuais, substituir):
     if banco.versao() < versao_do_cliente():
         raise Falha(f"o Postgres de destino ({banco.versao()}) é mais antigo que esta ferramenta ({versao_do_cliente()}): use um servidor mais novo")
     if abertas := banco.conexoes():
-        raise Falha(f"há {abertas} conexões abertas no banco de destino: pare o control plane antes de restaurar")
+        raise Falha(f"há {len(abertas)} conexões abertas no banco de destino (usuários: {', '.join(sorted(set(abertas)))}): "
+                    "pare o control plane e feche as outras antes de restaurar")
     if substituir:
+        if atuais and not banco.objetos():
+            avisar("o banco de destino é novo, mas o cofre já está em uso: não dá para saber por aqui se um control plane "
+                   "ligado a outro banco ainda o usa")
         return
     if banco.objetos():
         raise Falha("o banco de destino não está vazio: use um novo, ou --substituir para apagar o que há nele")
@@ -166,11 +187,14 @@ def restaurar(args):
     identidade = legivel(args.identidade)
     with abrir(args.pacote) as arquivo:
         manifesto, segredos = conferir(arquivo, identidade)
+        original, atual = manifesto.get("impressao_da_agent_key"), impressao_da_chave()
+        if original and atual and original != atual:
+            avisar("a AGENT_KEY deste ambiente não é a da cópia: as sandboxes antigas não reconectam e os webhooks são recusados")
         banco, cofre = servicos()
         atuais = cofre.tudo()
         conferir_destino(banco, segredos, atuais, args.substituir)
         gravacao = Gravacao(cofre, segredos, atuais)
-        with Restauracao(banco, args.substituir) as transacao:
+        with Restauracao(banco, args.substituir, args.sem_automacao) as transacao:
             relido, _ = pacote.ler(arquivo, identidade, transacao.receber)
             if relido != manifesto or transacao.aplicar() != manifesto["migracoes"]:
                 raise Falha("a cópia do banco não corresponde ao manifesto")
@@ -191,7 +215,15 @@ def restaurar(args):
                                 "Se o banco estiver vazio, rode de novo.") from None
                 raise
     if args.substituir:
-        gravacao.apagar_sobras()
+        try:
+            gravacao.apagar_sobras()
+        except (Falha, Interrompido):
+            avisar("o banco e os segredos do pacote já valem; só ficaram no cofre segredos antigos, que o pacote não tem. "
+                   "Para apagá-los, rode o mesmo comando de novo antes de ligar a plataforma")
+            raise
+    if args.sem_automacao:
+        print("agendamentos pausados, reservas zeradas e webhooks antigos desligados")
+    print("antes de ligar a plataforma, compare as sandboxes e copie os workspaces que importam (docs/operations/backup.md)")
     mostrar_a_parte(manifesto.get("guardar_a_parte", {}))
 
 
@@ -257,6 +289,7 @@ def argumentos(argv):
         c.add_argument("--identidade", default="/chave", help="arquivo com a chave privada do age (padrão: /chave)")
         c.set_defaults(executar=executar)
     c.add_argument("--substituir", action="store_true", help="apaga as tabelas e os segredos que houver no destino")
+    c.add_argument("--sem-automacao", action="store_true", help="pausa os agendamentos e desliga os gatilhos do banco restaurado")
     c = comandos.add_parser("sandboxes", help="compara as sandboxes do banco com os ids da entrada padrão")
     c.set_defaults(executar=sandboxes)
     return parser.parse_args(argv)

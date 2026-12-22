@@ -3,8 +3,10 @@ import contextlib
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 
+import ajustes
 from erros import Falha, encerrar
 
 # Parâmetros da URL que o libpq aceita por variável de ambiente.
@@ -19,9 +21,10 @@ OBJETOS = """
 SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')"""
+# O tipo das conexões de outros usuários só aparece a quem pode vê-lo.
 CONEXOES = """
-SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user
-AND backend_type = 'client backend' AND pid <> pg_backend_pid()"""
+SELECT usename FROM pg_stat_activity WHERE datname = current_database() AND usename IS NOT NULL
+AND coalesce(backend_type, 'client backend') = 'client backend' AND pid <> pg_backend_pid()"""
 # O esquema fica: recriá-lo mudaria o dono e as permissões dele.
 ESVAZIAR = """SET LOCAL client_min_messages = warning;
 DO $$ DECLARE comando text; BEGIN
@@ -58,7 +61,7 @@ def ambiente(url):
     for nome, valor in urllib.parse.parse_qsl(partes.query):
         if nome in OPCOES:
             valores[OPCOES[nome]] = valor
-    limpo = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k not in ("CP_DATABASE_URL", "OPENBAO_TOKEN")}
+    limpo = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k not in ("CP_DATABASE_URL", "OPENBAO_TOKEN", "AGENT_KEY")}
     return {**limpo, "PGCONNECT_TIMEOUT": "15", "PGAPPNAME": "remote-agents-backup", **{k: v for k, v in valores.items() if v}}
 
 
@@ -86,7 +89,12 @@ class Banco:
         return int(self.consultar(OBJETOS)[0])
 
     def conexoes(self):
-        return int(self.consultar(CONEXOES)[0])
+        """Os usuários das outras conexões abertas neste banco."""
+        for _ in range(5):
+            if not (usuarios := self.consultar(CONEXOES)):
+                break
+            time.sleep(0.2)  # a consulta anterior, nossa, pode ainda estar saindo
+        return usuarios
 
     def versao(self):
         """A versão maior do servidor."""
@@ -123,8 +131,8 @@ class Restauracao:
     do pg_restore, o banco valeria antes de o cofre estar gravado.
     """
 
-    def __init__(self, banco, substituir=False):
-        self.banco, self.substituir = banco, substituir
+    def __init__(self, banco, substituir=False, sem_automacao=False):
+        self.banco, self.substituir, self.sem_automacao = banco, substituir, sem_automacao
 
     def __enter__(self):
         canal = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
@@ -166,10 +174,11 @@ class Restauracao:
             raise self._erro() from None
 
     def aplicar(self):
-        """Espera a cópia inteira e devolve as migrações que ela trouxe."""
+        """Espera a cópia inteira, faz os ajustes e devolve as migrações que ela trouxe."""
         encerrar_entrada(self.pg_restore)
         if self.pg_restore.wait() != 0:
             raise self._erro()
+        self._enviar(ajustes.sql(self.sem_automacao))
         self._enviar(f"RESET search_path;\n\\echo {MARCA}\nSELECT name FROM public.schema_migrations;\n\\echo {MARCA}")
         lidas, marcas = [], 0
         while marcas < 2:

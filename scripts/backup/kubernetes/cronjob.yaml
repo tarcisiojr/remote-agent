@@ -56,6 +56,9 @@ spec:
               env:
                 - { name: CP_OPENBAO_URL, value: "https://openbao.example.com:8200" } # AJUSTE
                 - { name: BACKUP_RECIPIENT, value: "age1…" } # AJUSTE: a chave pública
+                # Opcional: o pacote leva uma impressão da AGENT_KEY, e a
+                # restauração avisa se a do destino for outra. Dá a chave ao Job.
+                # - { name: AGENT_KEY, valueFrom: { secretKeyRef: { name: remote-agents, key: AGENT_KEY } } }
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

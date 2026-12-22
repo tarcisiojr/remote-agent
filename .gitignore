@@ -9,8 +9,9 @@ coverage/
 /e2e/node_modules/
 /e2e/.run/
 
-# Pacotes de backup (make backup)
+# Pacotes de backup (make backup) e a chave privada, que não deve ficar aqui
 /backups/
+chave-do-backup*
 
 # Artefatos de ferramentas locais
 .pnpm-store/

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -73,6 +73,21 @@ test("as falhas deixam o destino intacto e nada em claro", async () => {
   await docker("run", "--rm", "--init", "--label", OWNER, ...isolation, ...files, IMAGE, "-m", "unittest", "discover", "-s", "/testes")
 })
 
+test("sem a AGENT_KEY original, o make restore para antes de mexer em algo", async () => {
+  const copy = envFile("outra-copia")
+  const env = join(copy, "deploy/compose/.env")
+  mkdirSync(join(copy, "deploy/compose"), { recursive: true })
+  copyFileSync(join(ROOT, "Makefile"), join(copy, "Makefile"))
+  // Se a trava falhasse, o comando não acharia Docker nenhum.
+  const restore = () =>
+    promisify(execFile)("make", ["restore", "FILE=Makefile", "IDENTITY=Makefile"], { cwd: copy, env: { ...process.env, DOCKER_HOST: "unix:///nenhum" } })
+  await expect(restore()).rejects.toMatchObject({ stdout: expect.stringContaining("falta a AGENT_KEY original") })
+  expect(existsSync(env)).toBe(false)
+  writeFileSync(env, "AGENT_KEY=\n")
+  await expect(restore()).rejects.toMatchObject({ stdout: expect.stringContaining("falta a AGENT_KEY original") })
+  expect(readFileSync(env, "utf8")).toBe("AGENT_KEY=\n")
+})
+
 test("tudo volta em outra plataforma, com a credencial usável", async ({ person }) => {
   const first = envFile(".env")
   await person.api.send("PUT", "/api/v1/integrations/gitlab", { baseUrl: "", token: "token-ana" })
@@ -84,6 +99,13 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     blueprint: "linux-claude",
   })
 
+  // Na cópia, a sandbox está suspensa; depois dela, a pessoa volta a trabalhar.
+  const change = async (action: string, state: string) => {
+    await person.api.send("POST", `/api/v1/sandboxes/${sandbox.id}/${action}`)
+    await expect.poll(async () => (await person.api.sandbox(sandbox.id)).state, { timeout: 60_000 }).toBe(state)
+  }
+  await change("suspend", "suspended")
+
   mkdirSync(packages, { mode: 0o700 })
   await docker("run", "--rm", "--label", OWNER, "--user", `${process.getuid?.()}:${process.getgid?.()}`, "-v", `${platform.dir}:/saida`,
     "--entrypoint", "age-keygen", IMAGE, "-o", `/saida/chave`)
@@ -93,6 +115,7 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   expect(others).toEqual([])
   expect(statSync(join(packages, name)).mode & 0o777).toBe(0o600)
   const restore = ["restaurar", `/pacotes/${name}`]
+  await change("resume", "running")
 
   // A cópia não pode cair por engano na plataforma que está no ar.
   const refused = await compose(platform.run, first, ["run", "--rm", "-T", "backup", ...restore])
@@ -125,7 +148,8 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   const url = `http://localhost:${port}`
   await expect.poll(() => fetch(`${url}/api/healthz`).then((r) => r.ok, () => false), { timeout: 60_000 }).toBe(true)
   const ana = await Api.login(person.email, person.password, undefined, url)
-  expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL })
+  // As duas usam o mesmo Docker: o banco dizia suspensa, e o control plane viu que está ligada.
+  expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL, state: "running" })
   expect(JSON.stringify(await ana.send("GET", "/api/v1/secrets"))).toContain("CHAVE_DO_TIME")
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 

@@ -11,3 +11,4 @@ e2e
 docs
 .release
 backups
+**/chave-do-backup*
