@@ -14,6 +14,10 @@ concurrency:
   group: security
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash # com pipefail; sem isto, a falha antes de um | passa despercebida
+
 jobs:
   main:
     name: Main
@@ -42,6 +46,7 @@ jobs:
           tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')"
           if [ -z "$tag" ]; then echo "::notice::ainda não há versão publicada"; exit 0; fi
           owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          images="$(python3 scripts/release/release.py images)"
           set --
-          for image in $(python3 scripts/release/release.py images); do set -- "$@" "ghcr.io/$owner/remote-agents/$image:${tag#v}"; done
+          for image in $images; do set -- "$@" "ghcr.io/$owner/remote-agents/$image:${tag#v}"; done
           sh scripts/release/scan.sh image "$@"

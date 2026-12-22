@@ -10,13 +10,17 @@ on:
 permissions:
   contents: read
 
-# Uma publicação de cada vez, e nunca cancelada no meio.
+# Uma execução por tag de cada vez, e nunca cancelada no meio.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   SOURCE: ${{ github.server_url }}/${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash # com pipefail; sem isto, a falha antes de um | passa despercebida
 
 jobs:
   validate:
@@ -43,6 +47,8 @@ jobs:
     needs: validate
     # Nesta posição, ./ já é o mesmo commit; o actionlint ainda não conhece o $/.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    with:
+      scan: true
 
   kubernetes:
     name: Kubernetes
@@ -85,7 +91,7 @@ jobs:
           name: built-${{ matrix.arch }}
           path: ${{ runner.temp }}/built-${{ matrix.arch }}.tar
           compression-level: 0
-          retention-days: 5
+          retention-days: 30 # o prazo do Re-run failed jobs
 
   verify:
     name: Verificar
@@ -121,7 +127,7 @@ jobs:
           name: release
           path: ${{ runner.temp }}/release.tar
           compression-level: 0
-          retention-days: 5
+          retention-days: 30 # o prazo do Re-run failed jobs
 
   # Só copia, assina e marca o que os jobs anteriores construíram e conferiram.
   publish:

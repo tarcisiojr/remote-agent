@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_call: # os testes de uma versão (release.yml)
+    inputs:
+      scan:
+        description: Examina as dependências mesmo que nada nelas tenha mudado
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +18,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # com pipefail; sem isto, a falha antes de um | passa despercebida
 
 jobs:
   supply-chain:
@@ -23,7 +32,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make workflows-check release-test deps-check
+          fetch-depth: 0 # para comparar com a base
+      - run: make workflows-check release-test
+      # Uma falha nova em código que não mudou não pode travar quem não mexeu nas
+      # dependências: essa aparece na varredura semanal (security.yml).
+      - env:
+          SCAN: ${{ inputs.scan }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: if [ "$SCAN" = true ] || sh scripts/release/deps-changed.sh "$BASE"; then make deps-check; fi
 
   go:
     name: Go
