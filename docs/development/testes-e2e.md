@@ -29,7 +29,7 @@ Um teste não é repetido quando falha: uma falha intermitente é um defeito, do
 | `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e os repositórios git, como `acme/api` e `ana/site`. Cada `token-<usuário>` é uma conta |
 | `github.example.com` | GitHub Enterprise Server | o mesmo `scm.py` |
 | Quadros, issues e webhooks dos dois | GitLab e GitHub Projects | `e2e/platform/quadros.py`. As pessoas agem por `support/board.ts`, e tudo que muda uma issue gera o webhook, também quando quem mudou foi a plataforma |
-| Claude Code | o Claude Code de verdade | `e2e/platform/claude.sh`: só guarda a conversa e a mostra ao ser retomado. Vem desligado; o cenário que precisa dele o homologa |
+| Claude Code | o Claude Code de verdade | `e2e/platform/claude.sh`: guarda a conversa e a mostra ao ser retomado, e emite os avisos (hooks) que o `agentd` pede: abriu, recebeu uma instrução, pede permissão (`pedir`) e terminou. Vem desligado; o cenário que precisa dele o homologa |
 | `git.example.com/hooks/…` | O programa que recebe os [webhooks](webhooks.md) | o mesmo `scm.py`. A assinatura é conferida com o exemplo em Node, e a rede dos testes é liberada por `CP_WEBHOOK_ALLOWED_CIDRS`. Um segundo control plane, sem essa variável, recusa o mesmo destino |
 | Login com senha | Keycloak | é o login da própria plataforma (`CP_AUTH_MODE=local`) |
 

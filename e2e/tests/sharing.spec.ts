@@ -1,25 +1,6 @@
-import type { Browser, Page } from "@playwright/test"
-
+import { browserOf, makeTeam, shareWith, suggest, suggestField } from "../support/sharing.ts"
 import { expect, test, type Person } from "../support/test.ts"
 import { expectConnected, openSession, signIn, TerminalPage } from "../support/ui.ts"
-
-/** Um time com as pessoas dadas, e a mais uma como maintainer se houver. */
-async function makeTeam(admin: Person["api"], members: Person[], maintainers: Person[] = []) {
-  const name = `Dados ${members[0].email.split(/[-@]/)[1]}`
-  const { id } = await admin.send<{ id: string }>("POST", "/api/v1/teams", { name })
-  for (const person of [...members, ...maintainers]) {
-    const role = maintainers.includes(person) ? "maintainer" : "member"
-    await admin.send("POST", `/api/v1/teams/${id}/members`, { email: person.email, role })
-  }
-  return { id, name }
-}
-
-/** Outra pessoa, no navegador dela. */
-async function browserOf(browser: Browser, person: Person): Promise<Page> {
-  const page = await (await browser.newContext()).newPage()
-  await signIn(page, person)
-  return page
-}
 
 const watchPath = (shareId: string) => `/api/v1/shared-sessions/${shareId}/terminal`
 
@@ -151,5 +132,57 @@ test("tirar a pessoa do time fecha a tela dela", async ({ admin, browser, newPer
   await guest.reload()
   await expect(guest.getByRole("button", { name: "Configurações" })).toBeVisible()
   await expect(guest.getByText("Compartilhadas comigo")).toHaveCount(0)
+  await guest.context().close()
+})
+
+test("sem saber do agente, só dá para copiar; recusar, retirar e parar encerram", async ({ admin, page, browser, newPerson, context }) => {
+  const [ana, duda] = [await newPerson("Ana"), await newPerson("Duda")]
+  await makeTeam(admin, [ana, duda])
+  const { id } = await ana.createSandbox({ title: "Outro agente" })
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await signIn(page, ana)
+  await expectConnected(page, "Outro agente")
+  const terminal = await openSession(page, "Outro agente", "par")
+  const { guest, shareId } = await shareWith(browser, ana, duda, id, "par", "suggest")
+  const panel = page.getByRole("dialog", { name: "Sugestões para o agente" })
+  const openPanel = () => page.getByRole("button", { name: "Sugestões (1)" }).click()
+
+  await test.step("o painel só oferece copiar", async () => {
+    await suggest(guest, "copie isto")
+    await openPanel()
+    await expect(panel.getByText(/Copie e cole no terminal/)).toBeVisible()
+    await expect(panel.getByRole("button", { name: /^Aceitar/ })).toHaveCount(0)
+    await panel.getByRole("button", { name: "Copiar a sugestão de Duda" }).click()
+    await expect(guest.getByText(/Ana copiou o texto/).last()).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Sugestão de Duda: copie isto")
+  })
+
+  await test.step("recusada ou retirada, sai do painel", async () => {
+    await suggest(guest, "recuse isto")
+    await openPanel()
+    await panel.getByRole("button", { name: "Recusar a sugestão de Duda" }).click()
+    await expect(guest.getByText(/Ana recusou/).last()).toBeVisible()
+    await suggest(guest, "retire isto")
+    await expect(page.getByRole("button", { name: "Sugestões (1)" })).toBeVisible()
+    await guest.getByRole("button", { name: "Retirar", exact: true }).click()
+    await expect(page.getByRole("button", { name: /^Sugestões/ })).toHaveCount(0)
+  })
+
+  const send = () => duda.api.fetch("POST", `/api/v1/shared-sessions/${shareId}/suggestions`, { text: "por fora" })
+  await test.step("só para ver, o campo some e a rota recusa", async () => {
+    await page.getByRole("button", { name: /^Compartilhar/ }).click()
+    const invites = page.getByRole("dialog", { name: "Compartilhar sessão" })
+    await invites.getByRole("button", { name: "Deixar Duda só ver" }).click()
+    await expect(invites.getByRole("button", { name: "Deixar Duda sugerir" })).toBeVisible()
+    expect((await send()).status()).toBe(403)
+    await expect(suggestField(guest)).toHaveCount(0)
+    await expect(guest.getByText(/Só leitura, até/)).toBeVisible()
+    await invites.getByRole("button", { name: "Parar de compartilhar com Duda" }).click()
+    await expect(guest.getByText("Seu acesso acabou")).toBeVisible()
+    expect((await send()).status()).toBe(404)
+  })
+  await terminal.type("fim")
+  await terminal.expectText("eco: fim")
+  expect(await terminal.text()).not.toMatch(/copie isto|recuse isto|retire isto|por fora/)
   await guest.context().close()
 })
