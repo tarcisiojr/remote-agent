@@ -74,7 +74,7 @@ func main() {
 		log.Error("egress não iniciado", "erro", err)
 		os.Exit(1)
 	}
-	srv := &http.Server{Addr: addr, Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: proxy, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()

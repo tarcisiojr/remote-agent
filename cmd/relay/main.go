@@ -66,6 +66,7 @@ func run(log *slog.Logger) error {
 		Addr:              envOr("RELAY_ADDR", ":8080"),
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          logging.ServerErrors(log),
 	}
 
 	certFile, keyFile := os.Getenv("RELAY_TLS_CERT_FILE"), os.Getenv("RELAY_TLS_KEY_FILE")

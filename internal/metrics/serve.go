@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"remote-agents/internal/logging"
 )
 
 // TokenEnv é a variável com o token que protege as métricas, igual em todos os
@@ -48,7 +50,7 @@ func (r *Registry) Start(ctx context.Context, addr, token string, log *slog.Logg
 		_ = ln.Close()
 		return nil, ErrOpenAddress
 	}
-	srv := &http.Server{Handler: r.handler(token), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Handler: r.handler(token), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: logging.ServerErrors(log)}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
