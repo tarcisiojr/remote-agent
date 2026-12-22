@@ -23,6 +23,8 @@ import (
 type KV interface {
 	Read(ctx context.Context, path string) (map[string]string, error)
 	Write(ctx context.Context, path string, data map[string]string) error
+	// Create grava só se não há nada no caminho; false diz que já havia.
+	Create(ctx context.Context, path string, data map[string]string) (bool, error)
 	Delete(ctx context.Context, path string) error
 }
 
@@ -146,6 +148,16 @@ func (v *Vault) Write(ctx context.Context, path string, data map[string]string) 
 	return err
 }
 
+// Create grava a primeira versão do caminho. O KV v2 responde 400 à que não é a
+// primeira, e o mesmo a um pedido malformado: quem chama lê o que há lá.
+func (v *Vault) Create(ctx context.Context, path string, data map[string]string) (bool, error) {
+	status, err := v.do(ctx, http.MethodPost, v.url("data", path), map[string]any{"data": data, "options": map[string]int{"cas": 0}}, nil)
+	if status == http.StatusBadRequest {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Delete apaga o caminho e todas as versões.
 func (v *Vault) Delete(ctx context.Context, path string) error {
 	_, err := v.do(ctx, http.MethodDelete, v.url("metadata", path), nil, nil)
@@ -180,6 +192,13 @@ func (m *Memory) Write(_ context.Context, path string, data map[string]string) e
 	}
 	m.data[path] = cp
 	return nil
+}
+
+func (m *Memory) Create(ctx context.Context, path string, data map[string]string) (bool, error) {
+	if found, _ := m.Read(ctx, path); len(found) > 0 {
+		return false, nil
+	}
+	return true, m.Write(ctx, path, data)
 }
 
 func (m *Memory) Delete(_ context.Context, path string) error {
@@ -364,4 +383,38 @@ func (s *Store) SetWebhookSecret(ctx context.Context, webhookID string, secret c
 // DeleteWebhookSecret apaga o segredo do webhook.
 func (s *Store) DeleteWebhookSecret(ctx context.Context, webhookID string) error {
 	return s.kv.Delete(ctx, webhookPath(webhookID))
+}
+
+// signingKeyPath guarda a chave que assina as imagens.
+const signingKeyPath = "platform/image-signing"
+
+// SigningKey devolve a chave que assina as imagens; Current vazio se não há uma.
+func (s *Store) SigningKey(ctx context.Context) (cp.SigningKey, error) {
+	data, err := s.kv.Read(ctx, signingKeyPath)
+	if err != nil {
+		return cp.SigningKey{}, err
+	}
+	until, _ := time.Parse(time.RFC3339, data["previousUntil"])
+	return cp.SigningKey{Current: data["current"], Previous: data["previous"], PreviousUntil: until, Adopted: data["adopted"] == "true"}, nil
+}
+
+// CreateSigningKey grava a primeira chave; false diz que outra partida já a criou.
+func (s *Store) CreateSigningKey(ctx context.Context, key cp.SigningKey) (bool, error) {
+	return s.kv.Create(ctx, signingKeyPath, signingKeyData(key))
+}
+
+// SetSigningKey troca a chave.
+func (s *Store) SetSigningKey(ctx context.Context, key cp.SigningKey) error {
+	return s.kv.Write(ctx, signingKeyPath, signingKeyData(key))
+}
+
+func signingKeyData(key cp.SigningKey) map[string]string {
+	data := map[string]string{"current": key.Current}
+	if key.Previous != "" {
+		data["previous"], data["previousUntil"] = key.Previous, key.PreviousUntil.UTC().Format(time.RFC3339)
+	}
+	if key.Adopted {
+		data["adopted"] = "true"
+	}
+	return data
 }

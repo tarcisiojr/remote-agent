@@ -192,6 +192,7 @@ type Service struct {
 	env        EnvCommands
 	workspace  WorkspaceReader
 	access     AgentAccess
+	images     ImageGuard
 	egressSync func(ctx context.Context) error
 	notices    notices
 	meter      Meter
@@ -234,7 +235,7 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	s := &Service{
 		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
-		now: time.Now, meter: noMeter{}, staleAt: map[string]time.Time{},
+		now: time.Now, meter: noMeter{}, images: plainImages{}, staleAt: map[string]time.Time{},
 	}
 	s.branches = scm.NewDefaultBranches(func() time.Time { return s.now() })
 	if live != nil {
@@ -296,6 +297,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
 		return Sandbox{}, err
 	}
+	if err := s.checkImage(ctx, bp, policy.Rules); err != nil {
+		return Sandbox{}, err
+	}
 	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto, ByToken: user.Token != nil && !req.Auto})
 	if err != nil {
 		return Sandbox{}, err
@@ -303,7 +307,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	quota := limits.quota(0)
 	quota.Reserve = req.Pool != ""
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, Docker: &bp.Docker, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, Docker: &bp.Docker, ImageDigest: bp.Proof.Digest, State: StateProvisioning}
 	sb.ReadWith(conn.TeamID)
 	save := func() error { return s.store.CreateSandbox(ctx, sb, quota) }
 	if h := req.Handoff; h != nil {

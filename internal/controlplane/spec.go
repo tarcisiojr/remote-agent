@@ -62,6 +62,16 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	image := s.cfg.SandboxImage
+	if bp.Image != "" {
+		if image, err = s.images.Resolve(ctx, bp.ImageUse(), policy.Rules); err != nil {
+			return provider.Spec{}, err
+		}
+	}
+	installs, err := s.agentImages(ctx, agents, policy.Rules)
+	if err != nil {
+		return provider.Spec{}, err
+	}
 	res := policy.Resources(bp, sb.Size)
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
 	for _, vars := range []map[string]string{s.agentState(agents), {"AGENTD_AGENTS": s.sandboxAgents(agents)}, s.agentEnv(user, sb, bp, res, policy.Sandbox), s.authorshipEnv(ctx, sb), s.networkEnv()} {
@@ -73,12 +83,12 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	}
 	return provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
-		Image: cmp.Or(bp.Image, s.cfg.SandboxImage), HelperImage: s.cfg.SandboxImage,
+		Image: image, HelperImage: s.cfg.SandboxImage,
 		MemoryMB: res.MemoryMB, CPUs: res.CPUs, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
-		TemplateVolume: bp.TemplateVolume, Agents: agentImages(agents),
+		TemplateVolume: bp.TemplateVolume, Agents: installs,
 	}, nil
 }
 

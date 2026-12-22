@@ -76,8 +76,12 @@ type Blueprint struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Image       string `json:"image"`
-	SessionInit string `json:"sessionInit"`
-	Context     string `json:"-"`
+	// Proof e ImageSource são o digest e a assinatura de Image e o resumo dos
+	// arquivos de que ela saiu.
+	Proof       ImageProof `json:"-"`
+	ImageSource string     `json:"-"`
+	SessionInit string     `json:"sessionInit"`
+	Context     string     `json:"-"`
 	// Setup é o script rodado a cada início da sandbox, antes das sessões.
 	Setup    string `json:"-"`
 	MemoryMB int    `json:"memoryMb"`
@@ -155,15 +159,16 @@ const (
 // BlueprintVersion é uma edição de um blueprint. Vale a mais recente que
 // estiver pronta: uma imagem que não constrói não afeta quem usa o blueprint.
 type BlueprintVersion struct {
-	BlueprintID  string    `json:"-"`
-	Version      int       `json:"version"`
-	Devcontainer string    `json:"devcontainer"`
-	Dockerfile   string    `json:"dockerfile"`
-	Image        string    `json:"-"`
-	Status       string    `json:"status"`
-	Log          string    `json:"log,omitempty"`
-	Author       string    `json:"author"`
-	CreatedAt    time.Time `json:"createdAt"`
+	BlueprintID  string     `json:"-"`
+	Version      int        `json:"version"`
+	Devcontainer string     `json:"devcontainer"`
+	Dockerfile   string     `json:"dockerfile"`
+	Image        string     `json:"-"`
+	Proof        ImageProof `json:"-"`
+	Status       string     `json:"status"`
+	Log          string     `json:"log,omitempty"`
+	Author       string     `json:"author"`
+	CreatedAt    time.Time  `json:"createdAt"`
 }
 
 // BlueprintProposal é um blueprint sugerido pelo agente de uma sandbox, à
@@ -248,6 +253,9 @@ type Sandbox struct {
 	// ela foi suspensa com a tarefa concluída, em segundos. Só ele dispensa o aviso; 0 nunca dispensa.
 	AgreedKeep int64 `json:"-"`
 	Retention
+	// ImageDigest é o conteúdo da imagem com que ela foi pedida; vazio, se não foi
+	// construída aqui.
+	ImageDigest string `json:"-"`
 }
 
 // Retention é a exclusão marcada de uma sandbox suspensa. Retomá-la a desfaz.

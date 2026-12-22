@@ -1,0 +1,182 @@
+package controlplane
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"remote-agents/internal/controlplane/imagesign"
+)
+
+// Este arquivo diz o que o domínio sabe das imagens. Quem as assina e confere é o
+// pacote images, por ImageGuard.
+
+// ImageProof liga uma imagem ao conteúdo dela. Uma imagem pronta, que não foi
+// construída aqui, tem assinatura e não tem digest.
+type ImageProof struct {
+	Digest    string            `json:"digest,omitempty"`
+	Signature *imagesign.Signed `json:"signature,omitempty"`
+	// Adoptable marca a imagem guardada sem assinatura, de antes de elas existirem ou
+	// de uma instalação sem cofre. Só vale até a adoção terminar.
+	Adoptable bool `json:"adoptable,omitempty"`
+}
+
+// ImageUse é uma imagem no lugar em que é usada: o que a assinatura precisa cobrir.
+type ImageUse struct {
+	Kind    string // imagesign.KindBlueprint ou KindAgent
+	ID      string
+	Version int // 0 num blueprint nunca editado e num agente
+	Image   string
+	Source  string // ver ImageSource
+	Proof   ImageProof
+	// TeamID é o time do blueprint.
+	TeamID string
+	// Platform marca a imagem que vem da configuração da instalação, e não do banco.
+	Platform bool
+}
+
+// what é como se fala da imagem num erro.
+func (u ImageUse) what() string {
+	if u.Kind == imagesign.KindAgent {
+		return "do agente " + u.ID
+	}
+	return "deste blueprint"
+}
+
+// ImageUse é a imagem em vigor do blueprint.
+func (b Blueprint) ImageUse() ImageUse {
+	return ImageUse{Kind: imagesign.KindBlueprint, ID: b.ID, Version: b.Version, Image: b.Image, Source: b.ImageSource, Proof: b.Proof, TeamID: b.TeamID,
+		Platform: b.Source == BlueprintBuiltin && b.Version == 0}
+}
+
+// ImageUse é a imagem desta versão do blueprint, que é do time teamID.
+func (v BlueprintVersion) ImageUse(teamID string) ImageUse {
+	return ImageUse{Kind: imagesign.KindBlueprint, ID: v.BlueprintID, Version: v.Version, Image: v.Image, Source: ImageSource(v.Devcontainer, v.Dockerfile), Proof: v.Proof, TeamID: teamID}
+}
+
+// ImageUse é a imagem da instalação do agente.
+func (a Agent) ImageUse() ImageUse {
+	return ImageUse{Kind: imagesign.KindAgent, ID: a.ID, Image: a.Image, Source: ImageSource(a.Install), Proof: a.Proof, Platform: !a.Custom}
+}
+
+// ImageSource resume os arquivos de que a imagem saiu.
+func ImageSource(files ...string) string {
+	h := sha256.New()
+	for _, f := range files {
+		fmt.Fprintf(h, "%d:%s", len(f), f)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ImageRepo tira do nome o servidor, que muda quando a instalação troca de registry.
+func ImageRepo(image string) string {
+	host, rest, ok := strings.Cut(image, "/")
+	if ok && (strings.ContainsAny(host, ".:") || host == "localhost") {
+		return rest
+	}
+	return image
+}
+
+// Prefixos das imagens que a instalação constrói.
+const (
+	blueprintImagePrefix = "remote-agents/blueprint-"
+	agentImagePrefix     = "remote-agents/agent-"
+)
+
+// BuiltImage diz se o nome é de uma imagem que a instalação constrói.
+func BuiltImage(image string) bool {
+	repo := ImageRepo(image)
+	return strings.HasPrefix(repo, blueprintImagePrefix) || strings.HasPrefix(repo, agentImagePrefix)
+}
+
+// BlueprintImageName é o nome da imagem de uma versão. O sufixo evita reusar a de um
+// blueprint restaurado.
+func BlueprintImageName(id string, version int, suffix string) string {
+	return fmt.Sprintf("%s%s:%d-%s", blueprintImagePrefix, id, version, suffix)
+}
+
+// Códigos de ImageError, que a API repassa.
+const (
+	ImageSignature  = "image_signature"
+	ImageMissing    = "image_missing"
+	ImageBlocked    = "image_blocked"
+	ImageUnverified = "image_unverified"
+)
+
+// ImageError recusa uma imagem e diz o que fazer.
+type ImageError struct{ Code, Message string }
+
+func (e *ImageError) Error() string { return e.Message }
+
+func (e *ImageError) Unwrap() error { return ErrInvalidInput }
+
+const rebuildHint = "Construa de novo a versão, ou peça a quem edita o blueprint"
+
+// NewImageError monta a recusa da imagem.
+func NewImageError(code string, use ImageUse, detail string) *ImageError {
+	hint := rebuildHint
+	if use.Kind == imagesign.KindAgent {
+		hint = "Peça a quem administra a plataforma que instale o agente de novo"
+	}
+	switch code {
+	case ImageMissing:
+		return &ImageError{code, fmt.Sprintf("A imagem %s não está nesta instalação. %s.", use.what(), hint)}
+	case ImageSignature:
+		return &ImageError{code, fmt.Sprintf("A assinatura da imagem %s não confere: %s. %s.", use.what(), detail, hint)}
+	}
+	return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida: %s", use.what(), detail)}
+}
+
+// ImageGuard confere e assina as imagens.
+type ImageGuard interface {
+	// Resolve confere a imagem de um ambiente novo, com as regras do time dele, e
+	// devolve como o provider a usa. ImageError diz por que ela não serve.
+	Resolve(ctx context.Context, use ImageUse, rules Rules) (string, error)
+	// Seal assina uma imagem que acabou de ser construída, ou a escolha de uma pronta.
+	Seal(ctx context.Context, use ImageUse) (ImageProof, error)
+	// Reseal confere a imagem de from e a assina para to, que a reaproveita.
+	Reseal(ctx context.Context, from, to ImageUse) (ImageProof, error)
+}
+
+// plainImages usa as imagens pelo nome, sem conferir nada: é o de quem monta o
+// domínio sem o pacote images.
+type plainImages struct{}
+
+func (plainImages) Resolve(_ context.Context, use ImageUse, _ Rules) (string, error) {
+	return use.Image, nil
+}
+
+func (plainImages) Seal(_ context.Context, use ImageUse) (ImageProof, error) { return use.Proof, nil }
+
+func (plainImages) Reseal(_ context.Context, from, _ ImageUse) (ImageProof, error) {
+	return from.Proof, nil
+}
+
+// UseImages liga a conferência das imagens. Chame antes de começar a atender.
+func (s *Service) UseImages(g ImageGuard) { s.images = g }
+
+// Images é quem confere e assina as imagens.
+func (s *Service) Images() ImageGuard { return s.images }
+
+// checkImage recusa o ambiente novo cuja imagem não serve, sem mexer em nada.
+func (s *Service) checkImage(ctx context.Context, bp Blueprint, rules Rules) error {
+	if bp.Image == "" {
+		return nil
+	}
+	_, err := s.images.Resolve(ctx, bp.ImageUse(), rules)
+	return err
+}
+
+// SigningKey é a chave que assina as imagens, em PEM. A anterior ainda confere até
+// PreviousUntil, enquanto tudo é assinado de novo.
+type SigningKey struct {
+	Current       string
+	Previous      string
+	PreviousUntil time.Time
+	// Adopted diz que as imagens de antes das assinaturas já foram assinadas: a
+	// partir daí, uma sem assinatura nunca mais é aceita.
+	Adopted bool
+}

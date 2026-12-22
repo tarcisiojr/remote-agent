@@ -1,0 +1,369 @@
+// Package images decide se uma imagem de blueprint ou de agente pode ser usada: ela
+// é a que esta instalação construiu e assinou, e o que a verificação achou nela está
+// dentro das regras da organização e do time (ADR 0026).
+package images
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/imagesign"
+	"remote-agents/internal/controlplane/provider"
+)
+
+// Store é o que a conferência das imagens guarda e consulta.
+type Store interface {
+	ListBlueprints(ctx context.Context) ([]cp.Blueprint, error)
+	ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error)
+	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error
+	CustomAgents(ctx context.Context) ([]cp.Agent, error)
+	SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error
+}
+
+// Deps são as dependências do serviço.
+type Deps struct {
+	Store Store
+	// Keys é o cofre; nil não assina nada, e vale só o digest.
+	Keys     KeyStore
+	Provider provider.Provider
+	Audit    cp.Auditor
+	Meter    Meter
+	Log      *slog.Logger
+	// SandboxImage é a imagem base da plataforma.
+	SandboxImage string
+}
+
+// Meter recebe as medidas. Nenhuma leva o nome de uma imagem.
+type Meter interface {
+	// Routine recebe o fim de uma rodada de Watch.
+	Routine(name string, err error)
+	// SignatureRefused conta cada imagem recusada pela assinatura.
+	SignatureRefused()
+}
+
+type noMeter struct{}
+
+func (noMeter) Routine(string, error) {}
+func (noMeter) SignatureRefused()     {}
+
+// Service assina e confere as imagens.
+type Service struct {
+	Deps
+	keys *keys
+	now  func() time.Time
+}
+
+var _ cp.ImageGuard = (*Service)(nil)
+
+// New cria o serviço.
+func New(d Deps) *Service {
+	if d.Meter == nil {
+		d.Meter = noMeter{}
+	}
+	s := &Service{Deps: d, now: time.Now}
+	if d.Keys != nil {
+		s.keys = &keys{store: d.Keys, now: func() time.Time { return s.now() }}
+	}
+	return s
+}
+
+// UseClock troca o relógio, para os testes.
+func (s *Service) UseClock(now func() time.Time) { s.now = now }
+
+// platform assina na auditoria o que ninguém pediu.
+var platform = cp.User{ID: "platform", Name: "Plataforma", Role: cp.RoleAdmin}
+
+func (s *Service) builder() (provider.ImageBuilder, bool) {
+	b, ok := s.Provider.(provider.ImageBuilder)
+	return b, ok && b.CanBuild()
+}
+
+func (s *Service) trusted(use cp.ImageUse) bool {
+	return use.Platform || use.Image == "" || use.Image == s.SandboxImage
+}
+
+// Resolve implementa cp.ImageGuard.
+func (s *Service) Resolve(ctx context.Context, use cp.ImageUse, _ cp.Rules) (string, error) {
+	if s.trusted(use) {
+		return use.Image, nil
+	}
+	proof, err := s.verified(ctx, use)
+	if err != nil {
+		return "", err
+	}
+	if proof.Digest == "" {
+		return use.Image, nil
+	}
+	return s.locate(ctx, use, proof.Digest)
+}
+
+// locate confere que o conteúdo ainda está na instalação e devolve como usá-lo. O
+// servidor do registry é o de agora: as imagens copiadas para outro conservam o
+// digest.
+func (s *Service) locate(ctx context.Context, use cp.ImageUse, digest string) (string, error) {
+	builder, ok := s.builder()
+	if !ok {
+		return "", cp.NewImageError(cp.ImageMissing, use, "")
+	}
+	ref := builder.ImageRef(builder.ImageName(cp.ImageRepo(use.Image)), digest)
+	_, err := builder.ResolveImage(ctx, ref)
+	if errors.Is(err, provider.ErrNotFound) {
+		return "", cp.NewImageError(cp.ImageMissing, use, "")
+	}
+	if err != nil {
+		// O provider vai buscá-la pelo mesmo digest: se ela não estiver lá, ele diz.
+		s.Log.WarnContext(ctx, "não foi possível conferir se a imagem está na instalação", "imagem", ref, "erro", err)
+	}
+	return ref, nil
+}
+
+// verified devolve a prova da imagem, depois de conferir a assinatura.
+func (s *Service) verified(ctx context.Context, use cp.ImageUse) (cp.ImageProof, error) {
+	if s.keys == nil {
+		return use.Proof, nil
+	}
+	ring, err := s.keys.get(ctx)
+	if err != nil {
+		return cp.ImageProof{}, err
+	}
+	if use.Proof.Signature == nil && use.Proof.Adoptable && !ring.adopted {
+		return s.adopt(ctx, ring, use)
+	}
+	if problem := s.mismatch(ring, use); problem != "" {
+		s.Meter.SignatureRefused()
+		s.Log.ErrorContext(ctx, "assinatura de imagem recusada", "tipo", use.Kind, "id", use.ID, "versao", use.Version, "motivo", problem)
+		s.Audit.Audit(ctx, platform, "image.signature_failed", use.ID, fmt.Sprintf("versão %d: %s", use.Version, problem))
+		return cp.ImageProof{}, cp.NewImageError(cp.ImageSignature, use, problem)
+	}
+	return use.Proof, nil
+}
+
+// statement é o que a assinatura de use precisa dizer.
+func statement(use cp.ImageUse) imagesign.Statement {
+	kind, repo := use.Kind, cp.ImageRepo(use.Image)
+	if use.Proof.Digest == "" {
+		kind, repo = imagesign.KindExternal, use.Image
+	}
+	return imagesign.Statement{Kind: kind, ID: use.ID, Version: use.Version, Repo: repo, Digest: use.Proof.Digest, Source: use.Source}
+}
+
+// mismatch diz por que a assinatura não serve; vazio, se ela confere.
+func (s *Service) mismatch(ring keyring, use cp.ImageUse) string {
+	signed := use.Proof.Signature
+	if signed == nil {
+		return "ela não foi assinada por esta instalação"
+	}
+	if !imagesign.Verify(*signed, ring.verifiers(s.now())...) {
+		return "a chave não é a desta instalação, ou os dados mudaram depois de assinados"
+	}
+	want, got := statement(use), signed.Statement
+	want.V, want.Adopted, want.SignedAt = got.V, got.Adopted, got.SignedAt
+	if want != got {
+		return "ela foi assinada para outra imagem ou outra versão"
+	}
+	return ""
+}
+
+// Seal implementa cp.ImageGuard.
+func (s *Service) Seal(ctx context.Context, use cp.ImageUse) (cp.ImageProof, error) {
+	if s.keys == nil {
+		return cp.ImageProof{Digest: use.Proof.Digest, Adoptable: true}, nil
+	}
+	ring, err := s.keys.get(ctx)
+	if err != nil {
+		return cp.ImageProof{}, err
+	}
+	return s.sign(ring, use, false)
+}
+
+func (s *Service) sign(ring keyring, use cp.ImageUse, adopted bool) (cp.ImageProof, error) {
+	st := statement(use)
+	st.Adopted = adopted
+	signed, err := imagesign.Sign(ring.current, imagesign.New(st, s.now()))
+	if err != nil {
+		return cp.ImageProof{}, fmt.Errorf("assinando a imagem: %w", err)
+	}
+	return cp.ImageProof{Digest: use.Proof.Digest, Signature: &signed}, nil
+}
+
+// Reseal implementa cp.ImageGuard.
+func (s *Service) Reseal(ctx context.Context, from, to cp.ImageUse) (cp.ImageProof, error) {
+	if s.trusted(from) {
+		to.Proof = cp.ImageProof{}
+		return s.Seal(ctx, to)
+	}
+	proof, err := s.verified(ctx, from)
+	if err != nil {
+		return cp.ImageProof{}, err
+	}
+	to.Proof = cp.ImageProof{Digest: proof.Digest}
+	return s.Seal(ctx, to)
+}
+
+// adopt assina uma imagem de antes das assinaturas, com o conteúdo que ela tem agora.
+func (s *Service) adopt(ctx context.Context, ring keyring, use cp.ImageUse) (cp.ImageProof, error) {
+	if use.Proof.Digest == "" && cp.BuiltImage(use.Image) {
+		builder, ok := s.builder()
+		if !ok {
+			return cp.ImageProof{}, cp.NewImageError(cp.ImageMissing, use, "")
+		}
+		digest, err := builder.ResolveImage(ctx, builder.ImageName(cp.ImageRepo(use.Image)))
+		if errors.Is(err, provider.ErrNotFound) {
+			return cp.ImageProof{}, cp.NewImageError(cp.ImageMissing, use, "")
+		}
+		if err != nil {
+			return cp.ImageProof{}, fmt.Errorf("lendo o digest da imagem: %w", err)
+		}
+		use.Proof.Digest = digest
+	}
+	proof, err := s.sign(ring, use, true)
+	if err != nil {
+		return cp.ImageProof{}, err
+	}
+	return proof, s.save(ctx, use, proof)
+}
+
+func (s *Service) save(ctx context.Context, use cp.ImageUse, proof cp.ImageProof) error {
+	if use.Kind == imagesign.KindAgent {
+		return s.Store.SetAgentProof(ctx, use.ID, use.Image, proof)
+	}
+	return s.Store.SetBlueprintProof(ctx, use.ID, use.Version, proof)
+}
+
+// stored são todas as imagens guardadas no banco, em vigor ou não.
+func (s *Service) stored(ctx context.Context) ([]cp.ImageUse, error) {
+	saved, err := s.Store.ListBlueprints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	versions, err := s.Store.ImageVersions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	agents, err := s.Store.CustomAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []cp.ImageUse
+	teams := map[string]string{}
+	for _, b := range saved {
+		teams[b.ID] = b.TeamID
+		out = append(out, b.ImageUse())
+	}
+	for _, v := range versions {
+		if v.Status != cp.VersionBuilding && v.Status != cp.VersionFailed {
+			out = append(out, v.ImageUse(teams[v.BlueprintID]))
+		}
+	}
+	for _, a := range agents {
+		out = append(out, a.ImageUse())
+	}
+	kept := out[:0]
+	for _, use := range out {
+		if !s.trusted(use) {
+			kept = append(kept, use)
+		}
+	}
+	return kept, nil
+}
+
+// Maintain adota as imagens de antes das assinaturas e assina com a chave de agora
+// as que ainda têm a anterior. A adoção acontece uma vez só: terminada, o cofre
+// guarda isso, e marcar uma linha no banco não basta para passar por ela.
+func (s *Service) Maintain(ctx context.Context) error {
+	if s.keys == nil {
+		return nil
+	}
+	ring, err := s.keys.get(ctx)
+	if err != nil {
+		return err
+	}
+	if ring.adopted && ring.previous == nil {
+		return nil
+	}
+	if ring.adopted && !s.now().Before(ring.previousUntil) {
+		return s.keys.forgetPrevious(ctx)
+	}
+	uses, err := s.stored(ctx)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, use := range uses {
+		switch {
+		case use.Proof.Signature == nil && use.Proof.Adoptable && !ring.adopted:
+			_, err = s.adopt(ctx, ring, use)
+		case use.Proof.Signature != nil && use.Proof.Signature.Key != ring.fingerprint() && s.mismatch(ring, use) == "":
+			err = s.resign(ctx, ring, use)
+		default:
+			continue
+		}
+		var gone *cp.ImageError
+		if err != nil && !errors.As(err, &gone) && !errors.Is(err, cp.ErrNotFound) {
+			failed = append(failed, fmt.Errorf("assinando a imagem de %s: %w", use.ID, err))
+		}
+	}
+	if len(failed) > 0 {
+		return errors.Join(failed...) // a próxima rodada tenta de novo
+	}
+	if ring.adopted {
+		return nil
+	}
+	return s.keys.endAdoption(ctx)
+}
+
+// resign assina a mesma declaração com a chave de agora.
+func (s *Service) resign(ctx context.Context, ring keyring, use cp.ImageUse) error {
+	signed, err := imagesign.Sign(ring.current, use.Proof.Signature.Statement)
+	if err != nil {
+		return err
+	}
+	return s.save(ctx, use, cp.ImageProof{Digest: use.Proof.Digest, Signature: &signed})
+}
+
+// Rotation é o resultado de uma troca de chave.
+type Rotation struct {
+	// Key é a impressão digital da chave nova.
+	Key string `json:"key"`
+	// Refused são as imagens que precisam ser construídas ou escolhidas de novo.
+	Refused int `json:"refused"`
+}
+
+// Rotate troca a chave de assinatura. Com leaked, nada do que a antiga assinou vale
+// mais, e cada imagem precisa ser construída de novo.
+func (s *Service) Rotate(ctx context.Context, user cp.User, leaked bool) (Rotation, error) {
+	if err := cp.Authorize(user, cp.RotateSigningKey, cp.OrgWide); err != nil {
+		return Rotation{}, err
+	}
+	if s.keys == nil {
+		return Rotation{}, fmt.Errorf("%w: esta instalação não tem cofre, e não assina as imagens", cp.ErrConflict)
+	}
+	ring, err := s.keys.rotate(ctx, leaked)
+	if err != nil {
+		return Rotation{}, err
+	}
+	detail := "troca"
+	if leaked {
+		detail = "a chave pode ter vazado"
+	}
+	s.Audit.Audit(ctx, user, "signing_key.rotate", ring.fingerprint(), detail)
+	if err := s.Maintain(ctx); err != nil {
+		// A chave já trocou, e a anterior ainda confere: a rotina termina o trabalho.
+		s.Log.WarnContext(ctx, "nem todas as imagens foram assinadas com a chave nova", "erro", err)
+	}
+	uses, err := s.stored(ctx)
+	if err != nil {
+		return Rotation{}, err
+	}
+	out := Rotation{Key: ring.fingerprint()}
+	for _, use := range uses {
+		if s.mismatch(ring, use) != "" {
+			out.Refused++
+		}
+	}
+	return out, nil
+}

@@ -67,7 +67,8 @@ type Agent struct {
 	// imagem própria, montada só para leitura em cada sandbox nova.
 	Install string `json:"install,omitempty"`
 	// Image é a imagem da última instalação que deu certo: é a que vale.
-	Image string `json:"image,omitempty"`
+	Image string     `json:"image,omitempty"`
+	Proof ImageProof `json:"-"`
 	// Build é o estado da última instalação (AgentBuilding, AgentReady ou
 	// AgentFailed) e BuildLog, o fim da saída dela.
 	Build    string `json:"build,omitempty"`

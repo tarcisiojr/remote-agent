@@ -57,6 +57,19 @@ func (s *Store) SaveCustomAgent(_ context.Context, a cp.Agent) error {
 	return nil
 }
 
+// SetAgentProof troca a prova da imagem do agente, se ela ainda é a mesma.
+func (s *Store) SetAgentProof(_ context.Context, id, image string, p cp.ImageProof) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.customAgents[id]
+	if !ok || a.Image != image {
+		return cp.ErrNotFound
+	}
+	a.Proof = p
+	s.customAgents[id] = a
+	return nil
+}
+
 // DeleteCustomAgent apaga o agente cadastrado.
 func (s *Store) DeleteCustomAgent(_ context.Context, id string) error {
 	s.mu.Lock()

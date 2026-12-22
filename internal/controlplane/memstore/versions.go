@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -62,6 +63,38 @@ func (s *Store) UpdateBlueprintVersion(_ context.Context, blueprintID string, n 
 		return cp.ErrNotFound
 	}
 	v.Status, v.Log = status, log
+	return nil
+}
+
+func (s *Store) ImageVersions(context.Context) ([]cp.BlueprintVersion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.BlueprintVersion{}
+	for _, v := range s.versions {
+		if v.Image != "" {
+			v.Log = ""
+			out = append(out, v)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b cp.BlueprintVersion) int {
+		return cmp.Or(cmp.Compare(a.BlueprintID, b.BlueprintID), b.Version-a.Version)
+	})
+	return out, nil
+}
+
+func (s *Store) SetBlueprintProof(_ context.Context, blueprintID string, n int, p cp.ImageProof) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v := s.version(blueprintID, n); v != nil {
+		v.Proof = p
+		return nil
+	}
+	b, ok := s.blueprints[blueprintID]
+	if !ok || n != 0 {
+		return cp.ErrNotFound
+	}
+	b.Proof = p
+	s.blueprints[blueprintID] = b
 	return nil
 }
 

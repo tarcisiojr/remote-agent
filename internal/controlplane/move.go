@@ -61,9 +61,13 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
 		return Sandbox{}, err
 	}
+	// Antes de parar a atual: a pessoa não pode ficar sem nenhuma por isso.
+	if err := s.checkImage(ctx, bp, policy.Rules); err != nil {
+		return Sandbox{}, err
+	}
 	moved := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), AccountTeam: JoinOrigins(old.AccountTeam, bp.AccountTeam), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
-		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, State: StateProvisioning,
+		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), Docker: &bp.Docker, ImageDigest: bp.Proof.Digest, State: StateProvisioning,
 	}
 	if policy.keptUntil(old).After(s.now()) {
 		moved.KeepOnSince, moved.KeepOnUntil = old.KeepOnSince, old.KeepOnUntil

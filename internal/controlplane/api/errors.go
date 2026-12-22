@@ -80,11 +80,14 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var token *connections.RejectedError
 	var full *cp.RunningLimitError
 	var suggestion *sharing.Refusal
+	var image *cp.ImageError
 	switch {
 	case errors.As(err, &full):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
 		}})
+	case errors.As(err, &image):
+		writeError(w, http.StatusConflict, image.Code, err.Error())
 	case cp.RepoDenied(err):
 		writeError(w, http.StatusForbidden, "repository_not_allowed", err.Error())
 	case errors.As(err, &missing):

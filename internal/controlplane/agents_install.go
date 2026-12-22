@@ -66,12 +66,12 @@ func (s *Service) imageBuilder() (provider.ImageBuilder, bool) {
 // planInstall decide, ao salvar, se a instalação roda de novo: quando os passos
 // mudam ou a última tentativa falhou. Sem passos, o agente vem do blueprint.
 func (s *Service) planInstall(prev Agent, a *Agent) (bool, error) {
-	a.Image, a.Build, a.BuildLog = prev.Image, prev.Build, prev.BuildLog
+	a.Image, a.Proof, a.Build, a.BuildLog = prev.Image, prev.Proof, prev.Build, prev.BuildLog
 	if prev.Build == AgentBuilding {
 		return false, fmt.Errorf("%w: a instalação do agente ainda está rodando", ErrConflict)
 	}
 	if a.Install == "" {
-		a.Image, a.Build, a.BuildLog = "", "", ""
+		a.Image, a.Proof, a.Build, a.BuildLog = "", ImageProof{}, "", ""
 		return false, nil
 	}
 	if a.Install == prev.Install && prev.Build != AgentFailed {
@@ -89,27 +89,33 @@ func (s *Service) planInstall(prev Agent, a *Agent) (bool, error) {
 func (s *Service) startInstall(from context.Context, a Agent) {
 	builder, _ := s.imageBuilder()
 	s.GoFrom(from, agentBuildTimeout, func(ctx context.Context) {
-		tag := builder.ImageName(fmt.Sprintf("remote-agents/agent-%s:%s", a.ID, ids.Hex(4)))
+		tag := builder.ImageName(fmt.Sprintf("%s%s:%s", agentImagePrefix, a.ID, ids.Hex(4)))
 		var log logTail
 		s.awaitEgress(ctx, a.ID)
 		proxyHost, goProxy := s.cfg.ProxyAddresses()
-		_, err := builder.BuildImage(ctx, provider.BuildRequest{
+		built, err := builder.BuildImage(ctx, provider.BuildRequest{
 			Tag: tag, Dockerfile: agentDockerfile(s.cfg.SandboxImage, a), Network: s.cfg.Network,
 			Proxy: s.cfg.EgressProxy, NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: agentBuildMemoryMB, Volume: true,
 			// Sem cache: reinstalar baixa a versão nova, e um passo que falhou
 			// sem acusar erro (curl | sh) não fica guardado.
 			NoCache: true,
 		}, &log)
-		status := AgentReady
+		result := a
+		result.Image, result.Proof = tag, ImageProof{Digest: built.Digest}
+		if err == nil {
+			result.Proof, err = s.images.Seal(ctx, result.ImageUse())
+		}
+		result.Build = AgentReady
 		if err != nil {
 			s.log.WarnContext(ctx, "agente não instalado", "agente", a.ID, "erro", err)
 			_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
-			status = AgentFailed
+			result.Build = AgentFailed
 		}
 		// O resultado precisa ser gravado mesmo se o prazo do build acabou.
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		s.finishInstall(done, builder, a.ID, tag, status, log.String())
+		result.BuildLog = log.String()
+		s.finishInstall(done, builder, result)
 	})
 }
 
@@ -173,7 +179,8 @@ func (s *Service) sandboxAgents(agents []Agent) string {
 
 // finishInstall grava o resultado e apaga a imagem que deixou de valer. Se o
 // agente foi apagado durante o build, a imagem nova também vai embora.
-func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuilder, id, tag, status, log string) {
+func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuilder, result Agent) {
+	id, ready := result.ID, result.Build == AgentReady
 	custom, err := s.store.CustomAgents(ctx)
 	if err != nil {
 		s.log.ErrorContext(ctx, "falha ao gravar a instalação do agente", "agente", id, "erro", err)
@@ -181,22 +188,22 @@ func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuild
 	}
 	i := slices.IndexFunc(custom, func(a Agent) bool { return a.ID == id })
 	if i < 0 {
-		s.dropAgentImage(ctx, builder, tag)
+		s.dropAgentImage(ctx, builder, result.Image)
 		return
 	}
 	a, old := custom[i], custom[i].Image
-	a.Build, a.BuildLog = status, log
-	if status == AgentReady {
-		a.Image = tag
+	a.Build, a.BuildLog = result.Build, result.BuildLog
+	if ready {
+		a.Image, a.Proof = result.Image, result.Proof
 	}
 	if err := s.store.SaveCustomAgent(ctx, a); err != nil {
 		s.log.ErrorContext(ctx, "falha ao gravar a instalação do agente", "agente", id, "erro", err)
 		return
 	}
-	if status == AgentReady && old != "" {
+	if ready && old != "" {
 		s.dropAgentImage(ctx, builder, old)
-	} else if status != AgentReady {
-		s.dropAgentImage(ctx, builder, tag)
+	} else if !ready {
+		s.dropAgentImage(ctx, builder, result.Image)
 	}
 }
 
@@ -245,15 +252,20 @@ func (s *Service) PruneAgentImages(ctx context.Context) error {
 }
 
 // agentImages são as instalações que uma sandbox nova monta: a de cada
-// agente homologado que tem uma pronta.
-func agentImages(agents []Agent) []provider.AgentImage {
+// agente homologado que tem uma pronta, conferida.
+func (s *Service) agentImages(ctx context.Context, agents []Agent, rules Rules) ([]provider.AgentImage, error) {
 	var images []provider.AgentImage
 	for _, a := range agents {
-		if a.Enabled && a.Image != "" {
-			images = append(images, provider.AgentImage{ID: a.ID, Image: a.Image})
+		if !a.Enabled || a.Image == "" {
+			continue
 		}
+		ref, err := s.images.Resolve(ctx, a.ImageUse(), rules)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, provider.AgentImage{ID: a.ID, Image: ref})
 	}
-	return images
+	return images, nil
 }
 
 // logTail guarda o fim da saída do build, sem cores nem caracteres de controle.

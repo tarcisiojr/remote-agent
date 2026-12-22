@@ -76,6 +76,7 @@ type Telemetry struct {
 	servers   *metrics.Counter
 	hooks     *metrics.Counter
 	hooksTook *metrics.Durations
+	forged    *metrics.Counter
 	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
 
@@ -86,7 +87,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -101,6 +102,7 @@ func New(reg *metrics.Registry) *Telemetry {
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		hooks: reg.Counter("webhook_deliveries_total", "Tentativas de entrega dos webhooks de saída.",
 			metrics.Label{Name: "result", Values: []string{webhooks.ResultDelivered, webhooks.ResultRetry, webhooks.ResultFailed, webhooks.ResultDiscarded}}),
+		forged:    reg.Counter("image_signature_refused_total", "Imagens recusadas porque a assinatura não confere."),
 		hooksTook: reg.Durations("webhook_delivery_duration_seconds", "Duração das tentativas de entrega dos webhooks que chegaram a ser feitas.", deliveryBuckets),
 	}
 	reg.Read([]metrics.Family{
@@ -142,6 +144,9 @@ func (t *Telemetry) WebhookDelivery(result string, took time.Duration) {
 		t.hooksTook.Observe(took)
 	}
 }
+
+// SignatureRefused implementa images.Meter.
+func (t *Telemetry) SignatureRefused() { t.forged.Inc() }
 
 // VaultRenewed registra o resultado de uma renovação do token do cofre. O estado
 // fica à parte do contador: a primeira renovação é na partida, antes da primeira

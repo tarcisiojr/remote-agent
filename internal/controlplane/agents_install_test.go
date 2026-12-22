@@ -112,7 +112,7 @@ func TestAgenteCadastradoGanhaImagemPropria(t *testing.T) {
 	}
 	cptest.RunningSandbox(t, e)
 	spec := e.Prov.Specs[len(e.Prov.Specs)-1]
-	if len(spec.Agents) != 1 || spec.Agents[0] != (provider.AgentImage{ID: "acme", Image: ready.Image}) {
+	if len(spec.Agents) != 1 || spec.Agents[0] != (provider.AgentImage{ID: "acme", Image: ready.Image + "@" + ready.Proof.Digest}) {
 		t.Fatalf("a sandbox nova monta o agente homologado: %+v", spec.Agents)
 	}
 

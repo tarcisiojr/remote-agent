@@ -334,3 +334,39 @@ func TestReservaQueNasceuComDocker(t *testing.T) {
 		t.Errorf("a reserva não foi trocada: %+v", got)
 	}
 }
+
+// Uma versão nova do blueprint tem outra imagem: a reserva da anterior sai.
+func TestReservaDeImagemAnteriorNaoServe(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	ctx := t.Context()
+	tr, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/grupo/api.git", Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	born := pooled(t, a, tr.ID)[0]
+	// Como se ela tivesse nascido de uma imagem construída antes.
+	old := born
+	old.ImageDigest = cptest.DigestOf("anterior")
+	if err := errors.Join(a.Store.DeleteSandbox(ctx, born.ID), a.Store.CreateSandbox(ctx, old, cp.Quota{})); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Svc.CheckReserve(ctx, old); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Fatalf("a tarefa a receberia: %v", err)
+	}
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	if got := pooled(t, a, tr.ID); len(got) != 1 || got[0].ID == born.ID || got[0].ImageDigest != "" {
+		t.Errorf("a reserva não foi trocada: %+v", got)
+	}
+	old.Blueprint = "sumiu"
+	if err := a.Svc.CheckReserve(ctx, old); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("blueprint apagado: %v", err)
+	}
+}

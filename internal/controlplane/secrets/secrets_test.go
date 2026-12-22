@@ -40,9 +40,15 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": d}})
 	case http.MethodPost:
 		var body struct {
-			Data map[string]string `json:"data"`
+			Data    map[string]string `json:"data"`
+			Options map[string]int    `json:"options"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, first := body.Options["cas"]; first && f.data[path] != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"errors":["check-and-set parameter did not match the current version"]}`))
+			return
+		}
 		f.data[path] = body.Data
 		_, _ = w.Write([]byte(`{"data":{}}`))
 	case http.MethodDelete:
@@ -57,6 +63,32 @@ func stores(t *testing.T) map[string]KV {
 	ts := httptest.NewServer(fake)
 	t.Cleanup(ts.Close)
 	return map[string]KV{"vault": NewVault(ts.URL+"/", "tok"), "memoria": NewMemory()}
+}
+
+func TestChaveDeAssinatura(t *testing.T) {
+	for name, kv := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := NewStore(kv), t.Context()
+			if key, err := s.SigningKey(ctx); err != nil || key != (cp.SigningKey{}) {
+				t.Fatalf("vazia: %+v %v", key, err)
+			}
+			for i, want := range []bool{true, false} { // a segunda partida não troca a chave
+				if created, err := s.CreateSigningKey(ctx, cp.SigningKey{Current: string(rune('a' + i))}); err != nil || created != want {
+					t.Fatalf("criação %d: %v %v", i, created, err)
+				}
+			}
+			if key, err := s.SigningKey(ctx); err != nil || key != (cp.SigningKey{Current: "a"}) {
+				t.Fatalf("criada: %+v %v", key, err)
+			}
+			next := cp.SigningKey{Current: "b", Previous: "a", PreviousUntil: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), Adopted: true}
+			if err := s.SetSigningKey(ctx, next); err != nil {
+				t.Fatal(err)
+			}
+			if key, err := s.SigningKey(ctx); err != nil || key != next {
+				t.Fatalf("trocada: %+v %v", key, err)
+			}
+		})
+	}
 }
 
 func TestStoreDeSegredos(t *testing.T) {

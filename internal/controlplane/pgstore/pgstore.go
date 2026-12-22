@@ -300,14 +300,14 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 }
 
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
-	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb`
+	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb, image_digest`
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state, work string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
 		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID,
-		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB)
+		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB, &sb.ImageDigest)
 	sb.State, sb.Work = cp.SandboxState(state), cp.WorkState(work)
 	return sb, mapErr(err)
 }
@@ -327,9 +327,9 @@ func (s *Store) createSandbox(ctx context.Context, tx pgx.Tx, sb cp.Sandbox, quo
 		}
 	}
 	_, err := tx.Exec(ctx, `
-	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
-		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB)
+	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb, image_digest)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
+		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB, sb.ImageDigest)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -431,16 +431,16 @@ func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 			}
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team, size, account_team)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18, $19, $20)`,
-			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam, b.Size, b.AccountTeam)
+			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team, size, account_team, digest, signature, adoptable)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18, $19, $20, $21, $22, $23)`,
+			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam, b.Size, b.AccountTeam, b.Proof.Digest, b.Proof.Signature, b.Proof.Adoptable)
 		return mapErr(err)
 	})
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team, size, account_team FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team, size, account_team, digest, signature, adoptable FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -449,7 +449,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam, &b.Size, &b.AccountTeam); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam, &b.Size, &b.AccountTeam, &b.Proof.Digest, &b.Proof.Signature, &b.Proof.Adoptable); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

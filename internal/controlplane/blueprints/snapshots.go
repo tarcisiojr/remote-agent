@@ -88,6 +88,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if bp.Image == "" {
 		bp.Image = s.cfg.SandboxImage
 	}
+	if err := s.reuse(ctx, base, &bp); err != nil {
+		return cp.Blueprint{}, err
+	}
 
 	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, cp.WorkspaceVolume(sb.ID), bp.TemplateVolume)
 	if errors.Is(err, provider.ErrCredentialsFound) {

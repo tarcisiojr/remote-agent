@@ -67,6 +67,7 @@ import (
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/health"
+	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/notify"
@@ -220,6 +221,8 @@ func run(log *slog.Logger) error {
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	svc.UseAgentAccess(relay)
+	imageService := images.New(images.Deps{Store: store, Keys: signingKeys(kv, userSecrets, log), Provider: prov, Audit: svc, Meter: measures, Log: log, SandboxImage: cfg.SandboxImage})
+	svc.UseImages(imageService)
 	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
@@ -229,6 +232,7 @@ func run(log *slog.Logger) error {
 	}
 
 	go shares.Run(ctx)
+	go imageService.Watch(ctx, time.Minute)
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
@@ -417,6 +421,16 @@ func computeProvider() (provider.Provider, error) {
 	default:
 		return nil, fmt.Errorf("CP_PROVIDER precisa ser \"docker\" ou \"kubernetes\", veio %q", name)
 	}
+}
+
+// signingKeys é onde fica a chave que assina as imagens. Sem cofre ela sumiria a
+// cada partida, e nenhuma imagem de antes conferiria: não se assina.
+func signingKeys(kv secrets.KV, store *secrets.Store, log *slog.Logger) images.KeyStore {
+	if _, volatile := kv.(*secrets.Memory); volatile {
+		log.Warn("sem cofre, as imagens dos blueprints não são assinadas; só o digest é conferido")
+		return nil
+	}
+	return store
 }
 
 // secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória

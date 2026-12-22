@@ -50,6 +50,11 @@ func (k *kv) Write(ctx context.Context, path string, data map[string]string) err
 	return k.done("write", k.inner.Write(ctx, path, data))
 }
 
+func (k *kv) Create(ctx context.Context, path string, data map[string]string) (bool, error) {
+	created, err := k.inner.Create(ctx, path, data)
+	return created, k.done("write", err)
+}
+
 func (k *kv) Delete(ctx context.Context, path string) error {
 	return k.done("delete", k.inner.Delete(ctx, path))
 }
@@ -159,7 +164,9 @@ func (p *buildingProv) ResolveImage(ctx context.Context, image string) (string, 
 	return digest, p.done("resolve_image", err)
 }
 
-func (p *buildingProv) ImageRef(image, digest string) string { return p.builder.ImageRef(image, digest) }
+func (p *buildingProv) ImageRef(image, digest string) string {
+	return p.builder.ImageRef(image, digest)
+}
 
 func (p *buildingProv) RemoveImage(ctx context.Context, tag string) error {
 	return p.done("remove_image", p.builder.RemoveImage(ctx, tag))

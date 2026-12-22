@@ -71,7 +71,10 @@ type brokenKV struct{ err error }
 
 func (b brokenKV) Read(context.Context, string) (map[string]string, error) { return nil, b.err }
 func (b brokenKV) Write(context.Context, string, map[string]string) error  { return b.err }
-func (b brokenKV) Delete(context.Context, string) error                    { return b.err }
+func (b brokenKV) Create(context.Context, string, map[string]string) (bool, error) {
+	return false, b.err
+}
+func (b brokenKV) Delete(context.Context, string) error { return b.err }
 
 func TestCofre(t *testing.T) {
 	f, ctx := setup(), context.Background()
@@ -81,6 +84,9 @@ func TestCofre(t *testing.T) {
 	}
 	if data, err := kv.Read(ctx, "a"); err != nil || data["k"] != "v" {
 		t.Fatalf("%v %v", data, err)
+	}
+	if created, err := kv.Create(ctx, "a", map[string]string{"k": "w"}); err != nil || created {
+		t.Fatalf("o que existe não é trocado: %v %v", created, err)
 	}
 	if err := kv.Delete(ctx, "a"); err != nil {
 		t.Fatal(err)
@@ -97,7 +103,7 @@ func TestCofre(t *testing.T) {
 	f.VaultRenewed(false)
 	f.has(t, `vault_token_renewed 0`)
 	f.has(t, `vault_requests_total{operation="read",result="ok"} 1`, `vault_requests_total{operation="read",result="error"} 1`,
-		`vault_requests_total{operation="write",result="ok"} 1`, `vault_requests_total{operation="write",result="error"} 0`,
+		`vault_requests_total{operation="write",result="ok"} 2`, `vault_requests_total{operation="write",result="error"} 0`,
 		`vault_requests_total{operation="delete",result="ok"} 1`, `vault_requests_total{operation="renew",result="error"} 1`)
 }
 

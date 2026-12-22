@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/imagesign"
 )
 
 // Run executa o contrato; newStore deve devolver um Store vazio a cada chamada.
@@ -481,7 +482,7 @@ func testSandboxes(t *testing.T, s cp.Store) {
 }
 
 func testBlueprints(t *testing.T, s cp.Store) {
-	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", CreatedBy: "Ana", Private: true, Repo: "gitlab.com/g/api"}
+	b := cp.Blueprint{ID: "api-pagamentos", Name: "API de pagamentos", Image: "img", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-api", MemoryMB: 2048, CPUs: 3, DiskGB: 40, Docker: true, Setup: "npm ci", CreatedBy: "Ana", Private: true, Repo: "gitlab.com/g/api", Proof: sealed("a")}
 	if err := s.CreateBlueprint(ctx, b); err != nil {
 		t.Fatal(err)
 	}
@@ -492,18 +493,38 @@ func testBlueprints(t *testing.T, s cp.Store) {
 	if err != nil || len(list) != 1 || list[0].TemplateVolume != "ra-tpl-api" || list[0].Setup != "npm ci" || !list[0].Docker || !list[0].Private || list[0].Repo != "gitlab.com/g/api" || list[0].CPUs != 3 || list[0].DiskGB != 40 || list[0].CreatedAt.IsZero() {
 		t.Fatalf("ListBlueprints: %+v %v", list, err)
 	}
+	if !reflect.DeepEqual(list[0].Proof, b.Proof) {
+		t.Fatalf("a prova precisa voltar igual, ou a assinatura não confere: %+v", list[0].Proof)
+	}
+	if err := s.SetBlueprintProof(ctx, b.ID, 0, cp.ImageProof{Adoptable: true}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListBlueprints(ctx); !reflect.DeepEqual(list[0].Proof, cp.ImageProof{Adoptable: true}) {
+		t.Fatalf("prova trocada: %+v", list[0].Proof)
+	}
 	if err := s.DeleteBlueprint(ctx, b.ID); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.SetBlueprintProof(ctx, b.ID, 0, cp.ImageProof{}); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("prova de um apagado: %v", err)
 	}
 	if err := s.DeleteBlueprint(ctx, b.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("remover de novo: %v", err)
 	}
 }
 
+// sealed é uma prova com a data em UTC, como o domínio a grava.
+func sealed(digest string) cp.ImageProof {
+	return cp.ImageProof{Digest: digest, Signature: &imagesign.Signed{
+		Statement: imagesign.Statement{V: 1, Kind: imagesign.KindBlueprint, ID: "a", Version: 2, Repo: "r", Digest: digest, Source: "s", SignedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		Key:       "SHA256:k", Signature: []byte{1, 2, 3},
+	}}
+}
+
 func testVersions(t *testing.T, s cp.Store) {
 	for _, v := range []cp.BlueprintVersion{
 		{BlueprintID: "a", Version: 1, Devcontainer: "{}", Status: cp.VersionReady, Author: "Ana"},
-		{BlueprintID: "a", Version: 2, Dockerfile: "FROM x", Image: "img:2", Status: cp.VersionReady, Log: "ok"},
+		{BlueprintID: "a", Version: 2, Dockerfile: "FROM x", Image: "img:2", Status: cp.VersionReady, Log: "ok", Proof: sealed("b")},
 		{BlueprintID: "a", Version: 3, Status: cp.VersionBuilding},
 		{BlueprintID: "b", Version: 1, Status: cp.VersionBuilding},
 	} {
@@ -517,6 +538,18 @@ func testVersions(t *testing.T, s cp.Store) {
 	ready, err := s.ReadyBlueprintVersions(ctx)
 	if err != nil || len(ready) != 1 || ready[0].Version != 2 || ready[0].Image != "img:2" || ready[0].Log != "" {
 		t.Fatalf("em vigor: %+v %v", ready, err)
+	}
+	if !reflect.DeepEqual(ready[0].Proof, sealed("b")) {
+		t.Fatalf("prova: %+v", ready[0].Proof)
+	}
+	if err := s.SetBlueprintProof(ctx, "a", 2, sealed("c")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBlueprintProof(ctx, "a", 9, sealed("c")); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("prova de versão inexistente: %v", err)
+	}
+	if list, err := s.ImageVersions(ctx); err != nil || len(list) != 1 || list[0].Version != 2 || list[0].Log != "" || !reflect.DeepEqual(list[0].Proof, sealed("c")) {
+		t.Fatalf("versões com imagem: %+v %v", list, err)
 	}
 	if err := s.UpdateBlueprintVersion(ctx, "a", 3, cp.VersionBuilding, "passo 1\n"); err != nil {
 		t.Fatal(err)
@@ -891,7 +924,7 @@ func testCustomAgents(t *testing.T, s cp.Store) {
 		t.Fatalf("nenhum: %+v %v", got, err)
 	}
 	acme := cp.Agent{ID: "acme", Name: "Acme", Args: []string{"acme", "launch"}, Command: "acme launch", Hosts: []string{"llm.acme.com"},
-		Env: []string{"ACME_TOKEN"}, Prompt: cp.PromptNone, Custom: true, Enabled: true, Default: true}
+		Env: []string{"ACME_TOKEN"}, Prompt: cp.PromptNone, Custom: true, Enabled: true, Default: true, Image: "agent-acme:1", Proof: cp.ImageProof{Adoptable: true}}
 	for _, a := range []cp.Agent{{ID: "acme", Name: "Velho"}, acme, {ID: "beta", Name: "Beta"}} {
 		if err := s.SaveCustomAgent(ctx, a); err != nil {
 			t.Fatal(err)
@@ -901,6 +934,17 @@ func testCustomAgents(t *testing.T, s cp.Store) {
 	if err != nil || len(got) != 2 || got[0].Name != "Acme" || got[0].Command != "acme launch" || got[0].Env[0] != "ACME_TOKEN" ||
 		got[0].Enabled || got[0].Default {
 		t.Fatalf("CustomAgents: %+v %v", got, err)
+	}
+	if err := s.SetAgentProof(ctx, "acme", "agent-acme:1", sealed("d")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.CustomAgents(ctx); !reflect.DeepEqual(got[0].Proof, sealed("d")) || got[0].Name != "Acme" {
+		t.Fatalf("prova do agente: %+v", got[0])
+	}
+	for id, image := range map[string]string{"acme": "agent-acme:0", "nao": "agent-acme:1"} {
+		if err := s.SetAgentProof(ctx, id, image, sealed("e")); !errors.Is(err, cp.ErrNotFound) {
+			t.Fatalf("prova de outra imagem (%s, %s): %v", id, image, err)
+		}
 	}
 	if err := s.DeleteCustomAgent(ctx, "beta"); err != nil {
 		t.Fatal(err)

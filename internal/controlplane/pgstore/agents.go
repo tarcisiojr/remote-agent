@@ -32,13 +32,13 @@ func (s *Store) SetAgentSettings(ctx context.Context, a *cp.AgentSettings) error
 
 // CustomAgents devolve os agentes cadastrados.
 func (s *Store) CustomAgents(ctx context.Context) ([]cp.Agent, error) {
-	rows, err := s.pool.Query(ctx, "SELECT agent FROM custom_agents ORDER BY id")
+	rows, err := s.pool.Query(ctx, "SELECT agent, digest, signature, adoptable FROM custom_agents ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.Agent, error) {
 		var a cp.Agent
-		err := row.Scan(&a)
+		err := row.Scan(&a, &a.Proof.Digest, &a.Proof.Signature, &a.Proof.Adoptable)
 		a.Enabled, a.Default = false, false
 		return a, err
 	})
@@ -47,8 +47,19 @@ func (s *Store) CustomAgents(ctx context.Context) ([]cp.Agent, error) {
 // SaveCustomAgent cria ou substitui o agente com o mesmo id.
 func (s *Store) SaveCustomAgent(ctx context.Context, a cp.Agent) error {
 	a.Enabled, a.Default = false, false
-	_, err := s.pool.Exec(ctx, `INSERT INTO custom_agents (id, agent) VALUES ($1, $2)
-		ON CONFLICT (id) DO UPDATE SET agent = $2, updated_at = now()`, a.ID, a)
+	_, err := s.pool.Exec(ctx, `INSERT INTO custom_agents (id, agent, digest, signature, adoptable) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (id) DO UPDATE SET agent = $2, digest = $3, signature = $4, adoptable = $5, updated_at = now()`, a.ID, a, a.Proof.Digest, a.Proof.Signature, a.Proof.Adoptable)
+	return err
+}
+
+// SetAgentProof troca a prova da imagem do agente, se ela ainda é a mesma. Só ela: o
+// administrador pode estar mudando o resto.
+func (s *Store) SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE custom_agents SET digest = $3, signature = $4, adoptable = $5
+		WHERE id = $1 AND agent->>'image' = $2`, id, image, p.Digest, p.Signature, p.Adoptable)
+	if err == nil && tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
 	return err
 }
 

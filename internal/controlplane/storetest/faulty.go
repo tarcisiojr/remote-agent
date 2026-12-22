@@ -293,6 +293,18 @@ func (f *Faulty) UpdateBlueprintVersion(ctx context.Context, id string, n int, s
 	return run(f, "UpdateBlueprintVersion", func() error { return f.Store.UpdateBlueprintVersion(ctx, id, n, status, log) })
 }
 
+func (f *Faulty) ImageVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
+	return query(f, "ImageVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.ImageVersions(ctx) })
+}
+
+func (f *Faulty) SetBlueprintProof(ctx context.Context, id string, n int, p cp.ImageProof) error {
+	return run(f, "SetBlueprintProof", func() error { return f.Store.SetBlueprintProof(ctx, id, n, p) })
+}
+
+func (f *Faulty) SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error {
+	return run(f, "SetAgentProof", func() error { return f.Store.SetAgentProof(ctx, id, image, p) })
+}
+
 func (f *Faulty) DeleteBlueprintVersions(ctx context.Context, id string) error {
 	return run(f, "DeleteBlueprintVersions", func() error { return f.Store.DeleteBlueprintVersions(ctx, id) })
 }

@@ -70,13 +70,24 @@ func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprin
 	if err != nil {
 		return err
 	}
-	return p.Sandbox.CheckBlueprint(bp)
+	if err := p.Sandbox.CheckBlueprint(bp); err != nil {
+		return err
+	}
+	return s.checkImage(ctx, bp, p.Rules)
 }
 
 // CheckReserve diz se a reserva ainda pode ser entregue a uma tarefa: o blueprint
-// pode ter deixado o Docker, e ela não.
+// pode ter deixado o Docker, e ela não, ou ter agora outra imagem.
 func (s *Service) CheckReserve(ctx context.Context, sb Sandbox) error {
-	return s.checkBlueprint(ctx, sb.TeamID, Blueprint{Docker: sb.Docker != nil && *sb.Docker})
+	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
+	if err != nil {
+		return err
+	}
+	if bp.Proof.Digest != sb.ImageDigest {
+		return fmt.Errorf("%w: a reserva é de uma imagem anterior do blueprint", ErrInvalidInput)
+	}
+	bp.Docker = sb.Docker != nil && *sb.Docker
+	return s.checkBlueprint(ctx, sb.TeamID, bp)
 }
 
 // recordDocker cria um ambiente e guarda se ele tem Docker. Na dúvida, fica que não

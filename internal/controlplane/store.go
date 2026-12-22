@@ -201,6 +201,11 @@ type BlueprintStore interface {
 	// editado, sem o log.
 	ReadyBlueprintVersions(ctx context.Context) ([]BlueprintVersion, error)
 	UpdateBlueprintVersion(ctx context.Context, blueprintID string, version int, status, log string) error
+	// ImageVersions são as versões que têm imagem, de todos os blueprints, sem o log.
+	ImageVersions(ctx context.Context) ([]BlueprintVersion, error)
+	// SetBlueprintProof troca a prova da imagem da versão ou, com version 0, do
+	// blueprint salvo.
+	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p ImageProof) error
 	// DeleteBlueprintVersions apaga todas as edições do blueprint.
 	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
 	// FailBuildingVersions marca como falhas as construções interrompidas.
@@ -289,6 +294,8 @@ type AgentStore interface {
 	CustomAgents(ctx context.Context) ([]Agent, error)
 	// SaveCustomAgent cria ou substitui o agente com o mesmo id.
 	SaveCustomAgent(ctx context.Context, a Agent) error
+	// SetAgentProof troca a prova da imagem do agente; ErrNotFound se a dele já é outra.
+	SetAgentProof(ctx context.Context, id, image string, p ImageProof) error
 	// DeleteCustomAgent devolve ErrNotFound se ele não existir.
 	DeleteCustomAgent(ctx context.Context, id string) error
 	// AgentLeftovers são as imagens de agentes trocadas ou apagadas que uma

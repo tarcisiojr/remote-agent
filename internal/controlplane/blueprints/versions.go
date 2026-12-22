@@ -67,6 +67,7 @@ func applyVersion(b cp.Blueprint, v cp.BlueprintVersion) (cp.Blueprint, error) {
 		return b, err
 	}
 	b.Name, b.Description, b.Image, b.Version = f.Name, f.Description, v.Image, v.Version
+	b.Proof, b.ImageSource = v.Proof, cp.ImageSource(v.Devcontainer, v.Dockerfile)
 	b.Context, b.Setup, b.MemoryMB, b.CPUs, b.DiskGB, b.Docker, b.Size = f.Instructions, f.Setup, f.MemoryMB, f.CPUs, f.DiskGB, f.Docker, f.Size
 	if f.Agent != "" {
 		b.SessionInit = f.Agent
@@ -214,6 +215,9 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		Status: cp.VersionReady, Author: user.Name, CreatedAt: s.now().UTC(),
 	}
 	if !f.Build {
+		if v.Proof, err = s.sealChoice(ctx, v, b.TeamID); err != nil {
+			return cp.BlueprintVersion{}, nil, err
+		}
 		if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
 			return cp.BlueprintVersion{}, nil, err
 		}
@@ -224,15 +228,54 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if !ok || !builder.CanBuild() {
 		return cp.BlueprintVersion{}, nil, fmt.Errorf("%w: esta instalação ainda não constrói imagens; use \"image\"", cp.ErrInvalidInput)
 	}
-	suffix := ids.Hex(4) // evita reusar a imagem de um blueprint restaurado
 	v.Dockerfile, v.Status = req.Dockerfile, cp.VersionBuilding
-	v.Image = builder.ImageName(fmt.Sprintf("remote-agents/blueprint-%s:%d-%s", id, v.Version, suffix))
+	v.Image = builder.ImageName(cp.BlueprintImageName(id, v.Version, ids.Hex(4)))
 	if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version)+", com Dockerfile")
-	s.sandboxes.GoFrom(ctx, buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v) })
+	s.sandboxes.GoFrom(ctx, buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v, b.TeamID) })
 	return v, warnings, nil
+}
+
+// sealChoice assina a escolha de uma imagem que não sai de um Dockerfile da versão.
+// Se outro blueprint a construiu, vale o conteúdo que já foi conferido nele.
+func (s *Service) sealChoice(ctx context.Context, v cp.BlueprintVersion, teamID string) (cp.ImageProof, error) {
+	use := v.ImageUse(teamID)
+	if v.Image == "" || v.Image == s.cfg.SandboxImage {
+		return cp.ImageProof{}, nil
+	}
+	if !cp.BuiltImage(v.Image) {
+		return s.sandboxes.Images().Seal(ctx, use)
+	}
+	all, err := s.All(ctx)
+	if err != nil {
+		return cp.ImageProof{}, err
+	}
+	i := slices.IndexFunc(all, func(b cp.Blueprint) bool { return b.Image == v.Image })
+	if i < 0 {
+		return cp.ImageProof{}, fmt.Errorf("%w: nenhum blueprint em vigor usa a imagem %q, construída por esta instalação", cp.ErrInvalidInput, v.Image)
+	}
+	return s.sandboxes.Images().Reseal(ctx, all[i].ImageUse(), use)
+}
+
+// prove assina a imagem construída e guarda a prova, antes de a versão valer.
+func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID string) error {
+	proof, err := s.sandboxes.Images().Seal(ctx, v.ImageUse(teamID))
+	if err != nil {
+		return err
+	}
+	return s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof)
+}
+
+// reuse prepara o blueprint novo que aproveita a imagem de from.
+func (s *Service) reuse(ctx context.Context, from cp.Blueprint, to *cp.Blueprint) (err error) {
+	to.Proof, to.ImageSource = cp.ImageProof{}, ""
+	if to.Image == "" || to.Image == s.cfg.SandboxImage {
+		return nil
+	}
+	to.Proof, err = s.sandboxes.Images().Reseal(ctx, from.ImageUse(), to.ImageUse())
+	return err
 }
 
 // latestVersion devolve o número da última versão; 0 se nunca foi editado. Um
@@ -248,7 +291,7 @@ func (s *Service) latestVersion(ctx context.Context, id string) (int, error) {
 	return versions[0].Version, nil
 }
 
-func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion) {
+func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion, teamID string) {
 	save := func(status, log string) {
 		// O resultado precisa ser gravado mesmo se o prazo do build acabou.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -259,10 +302,14 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	}
 	log := &buildLog{now: s.now, save: func(text string) { save(cp.VersionBuilding, text) }}
 	proxyHost, goProxy := s.cfg.ProxyAddresses()
-	_, err := builder.BuildImage(ctx, provider.BuildRequest{
+	built, err := builder.BuildImage(ctx, provider.BuildRequest{
 		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
 		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB,
 	}, log)
+	if err == nil {
+		v.Proof.Digest = built.Digest
+		err = s.prove(ctx, v, teamID)
+	}
 	if err != nil {
 		s.log.WarnContext(ctx, "imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
 		_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
@@ -395,7 +442,7 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	if err := cp.CheckOperator(user); err != nil {
 		return cp.Blueprint{}, err
 	}
-	from := b.TemplateVolume
+	original, from := b, b.TemplateVolume
 	const mark = " (cópia)"
 	name := []rune(b.Name)
 	b.Name = strings.TrimSpace(string(name[:min(len(name), maxBlueprintName-utf8.RuneCountInString(mark))])) + mark
@@ -411,6 +458,9 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 		}
 	}
 	b.TeamID, b.Private, b.Repo = team, b.OriginTeam != "", ""
+	if err := s.reuse(ctx, original, &b); err != nil {
+		return cp.Blueprint{}, err
+	}
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {

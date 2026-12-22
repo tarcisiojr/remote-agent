@@ -34,7 +34,7 @@ func testLifecycle(t *testing.T, s cp.Store) {
 		return sb
 	}
 	for _, id := range []string{"sbx-l1", "sbx-l2", "sbx-l3"} {
-		must(s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: eva.ID, Blueprint: "linux", Size: "Médio", State: cp.StateRunning}, cp.Quota{}))
+		must(s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: eva.ID, Blueprint: "linux", Size: "Médio", State: cp.StateRunning, ImageDigest: "sha256:l1"}, cp.Quota{}))
 	}
 	if sb := get("sbx-l1"); sb.Size != "Médio" || sb.Pinned || sb.SuspendedAt != nil || sb.Work != "" || sb.Retention != (cp.Retention{}) {
 		t.Errorf("sandbox nova: %+v", sb)
@@ -110,6 +110,9 @@ func testLifecycle(t *testing.T, s cp.Store) {
 	must(s.PinSandbox(ctx, "sbx-l1", false, 0))
 
 	must(s.SetSandboxSize(ctx, "sbx-l1", ""))
+	if sb := get("sbx-l1"); sb.ImageDigest != "sha256:l1" {
+		t.Errorf("imagem com que ela foi pedida: %q", sb.ImageDigest)
+	}
 	if sb := get("sbx-l1"); sb.Docker != nil {
 		t.Errorf("Docker que ninguém guardou: %v", *sb.Docker)
 	}

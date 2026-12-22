@@ -12,9 +12,11 @@ import (
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/secrets"
 )
 
 // Key é a chave do servidor nos testes.
@@ -31,23 +33,27 @@ type Env struct {
 	Svc        *cp.Service
 	Blueprints *blueprints.Service
 	Memories   *memory.Service
-	Store      *memstore.Store
-	Prov       *Provider
-	Ana        cp.User
-	Bia        cp.User
-	Admin      cp.User
+	// Images confere as imagens de verdade, com a chave num cofre em memória.
+	Images  *images.Service
+	Keys    *secrets.Store
+	Store   *memstore.Store
+	Prov    *Provider
+	Builder *Builder // o de WithBuilder
+	Ana     cp.User
+	Bia     cp.User
+	Admin   cp.User
 }
 
-// Setup monta o ambiente. live e secrets podem ser nil.
-func Setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) Env {
+// Setup monta o ambiente. live e userSecrets podem ser nil.
+func Setup(t *testing.T, live cp.LiveSource, userSecrets cp.UserSecrets) Env {
 	t.Helper()
-	e := Env{Store: memstore.New(), Prov: NewProvider()}
-	e.Build(config(), e.Store, e.Prov, live, secrets)
+	e := Env{Store: memstore.New(), Prov: NewProvider(), Keys: secrets.NewStore(secrets.NewMemory())}
+	e.Build(config(), e.Store, e.Prov, live, userSecrets)
 	ctx := context.Background()
 	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
 	e.Bia, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "b", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev})
 	e.Admin, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "c", Email: "ops@x.com", Name: "Ops", Role: cp.RoleAdmin})
-	e.Connect(t, secrets)
+	e.Connect(t, userSecrets)
 	return e
 }
 
@@ -72,18 +78,24 @@ func config() cp.Config {
 
 // WithBuilder troca o provider por um que constrói imagens, sobre db.
 func (e *Env) WithBuilder(db cp.Store, build func(provider.BuildRequest, io.Writer) error) {
-	e.Build(config(), db, &Builder{Provider: e.Prov, Build: build}, nil, nil)
+	e.Builder = &Builder{Provider: e.Prov, Build: build}
+	e.Build(config(), db, e.Builder, nil, nil)
 }
 
 // Build troca os serviços por outros com estas dependências; os dados ficam.
-func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.LiveSource, secrets cp.UserSecrets) {
+func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.LiveSource, userSecrets cp.UserSecrets) {
 	if cfg.SCM == nil {
 		cfg.SCM = SCM(&Commenter{})
 	}
 	library := blueprints.NewLibrary(db, Builtin, QuietLog())
-	e.Svc = cp.NewService(cfg, db, prov, live, secrets, library, QuietLog())
-	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, secrets, QuietLog())
-	e.Memories = memory.New(db, e.Svc, secrets)
+	e.Svc = cp.NewService(cfg, db, prov, live, userSecrets, library, QuietLog())
+	if e.Keys == nil {
+		e.Keys = secrets.NewStore(secrets.NewMemory())
+	}
+	e.Images = images.New(images.Deps{Store: db, Keys: e.Keys, Provider: prov, Audit: e.Svc, Log: QuietLog(), SandboxImage: cfg.SandboxImage})
+	e.Svc.UseImages(e.Images)
+	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, userSecrets, QuietLog())
+	e.Memories = memory.New(db, e.Svc, userSecrets)
 }
 
 // Team cria o time com estes membros, que passam a conhecê-lo.

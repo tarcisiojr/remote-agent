@@ -235,11 +235,25 @@ func DigestOf(image string) string {
 // Push põe outro conteúdo sob o nome; vazio, a imagem deixa de existir.
 func (f *Builder) Push(image, digest string) { f.images.Store(image, digest) }
 
+// Take fica com as imagens de outro, como um control plane que reinicia.
+func (f *Builder) Take(from *Builder) {
+	from.images.Range(func(name, digest any) bool {
+		f.images.Store(name, digest)
+		return true
+	})
+}
+
 func (f *Builder) ResolveImage(_ context.Context, image string) (string, error) {
 	if err := f.Record("resolve " + image); err != nil {
 		return "", err
 	}
-	digest, _ := f.images.Load(image)
+	digest, known := f.images.Load(image)
+	if !known { // pelo digest, o conteúdo existe enquanto o nome apontar para ele
+		name, exact, _ := strings.Cut(image, "@")
+		if current, _ := f.images.Load(name); current == exact {
+			digest = exact
+		}
+	}
 	if digest == nil || digest == "" {
 		return "", provider.ErrNotFound
 	}
