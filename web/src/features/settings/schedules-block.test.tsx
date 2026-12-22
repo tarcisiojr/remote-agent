@@ -357,3 +357,25 @@ it("tirar do time a tarefa que usa a conta dele pede outra conta", async () => {
     )
   )
 })
+
+it("quem volta ao time religa a tarefa com o robô de antes, que já vem escolhido", async () => {
+  api.listSchedules.mockResolvedValue([{ ...ofTeam, teamId: "", teamAccount: "" }])
+  api.matchConnection.mockImplementation(async (_url: string, { teamId }: { teamId: string }) => ({
+    connectionId: robot.id,
+    reason: "",
+    blocked: "",
+    candidates: teamId ? [account(), robot] : [account()],
+  }))
+  renderWithQuery(<SchedulesBlock />, { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  expect(await screen.findByText(/A conta que era usada não está mais disponível/)).toBeInTheDocument()
+  await choose("Quem vê", "Time Web")
+  await screen.findByText(/O agente trabalha como @acme-bot/)
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith(
+      "sch-1",
+      expect.objectContaining({ teamId: TEAM_WEB.id, connectionId: robot.id })
+    )
+  )
+})

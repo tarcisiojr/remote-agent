@@ -301,8 +301,10 @@ function ScheduleForm({
     !!recurrence.time
   const save = useMutation({
     mutationFn: () => {
-      // Quem edita só envia a conta que trocou; a cópia envia também a que trouxe.
-      const connectionId = account.picked ?? ((copy && account.selected) || undefined)
+      // Quem edita só envia a conta que trocou. A cópia envia também a que trouxe, e
+      // quem troca o time, a que segue escolhida na tela: ela não vai sozinha.
+      const stays = !!schedule && schedule.connectionId === account.selected && (schedule.teamId ?? "") !== draft.teamId
+      const connectionId = account.picked ?? (((copy || stays) && account.selected) || undefined)
       return api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl, connectionId, cron })
     },
     onSuccess: async () => {
