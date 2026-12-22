@@ -39,6 +39,7 @@ export interface SandboxView {
   sessions: SessionView[]
   /** Dono da sandbox; ausente quando a API não informa. */
   ownerId?: string
+  ownerName?: string
   /** Portas abertas, que o dono abre no navegador. */
   ports: number[]
 }
@@ -78,6 +79,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       saveWip: sbx.saveWip ?? false,
       lastError: sbx.lastError,
       ownerId: sbx.ownerId,
+      ownerName: sbx.ownerName,
       ports: sbx.ports ?? [],
       sessions: (sbx.sessions ?? [])
         .map((s) => {
@@ -119,7 +121,7 @@ export function sessionsByActivity(sandboxes: SandboxView[]): SessionView[] {
   return [...waiting, ...others.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime())]
 }
 
-/** Ordem de navegação por teclado: a mesma da barra lateral. */
+/** Ordem de navegação por teclado: a mesma da barra lateral sem filtros. */
 export function navigationOrder(sandboxes: SandboxView[]): SessionView[] {
   return sandboxes.flatMap((s) => s.sessions)
 }

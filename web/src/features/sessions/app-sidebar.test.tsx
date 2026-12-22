@@ -202,3 +202,28 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
   await waitFor(() => expect(assign).toHaveBeenCalledWith("/"))
   vi.unstubAllGlobals()
 })
+
+it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
+  const onRevealed = vi.fn()
+  renderWithQuery(
+    <ThemeProvider>
+      <SidebarProvider defaultOpen={false}>
+        <AppSidebar
+          sandboxes={[sandbox({ state: "suspended", connected: false })]}
+          loading={false}
+          now={now}
+          selectedKey={null}
+          onSelect={vi.fn()}
+          onCreated={vi.fn()}
+          onOpenSettings={vi.fn()}
+          settingsActive={false}
+          reveal="sbx-1"
+          onRevealed={onRevealed}
+        />
+      </SidebarProvider>
+    </ThemeProvider>
+  )
+  await waitFor(() => expect(document.querySelector("[data-slot=sidebar]")).toHaveAttribute("data-state", "expanded"))
+  expect(screen.getByRole("button", { name: /^Login/ })).toHaveFocus()
+  expect(onRevealed).toHaveBeenCalled()
+})

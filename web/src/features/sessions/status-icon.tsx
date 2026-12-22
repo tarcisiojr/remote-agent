@@ -1,7 +1,10 @@
-import { CircleDashedIcon, CircleDotIcon, CircleIcon } from "lucide-react"
+import { CircleDashedIcon, CircleDotIcon, CircleIcon, OctagonXIcon, PauseIcon, TerminalSquareIcon } from "lucide-react"
 
+import { Spinner } from "@/components/ui/spinner"
+import { isBusy } from "@/lib/sandbox-state"
 import { cn } from "@/lib/utils"
 import { STATUS_LABEL, type SessionStatus } from "@/lib/session-status"
+import type { SandboxView } from "./model"
 
 const ICONS = {
   active: CircleDotIcon,
@@ -24,6 +27,15 @@ export function StatusIcon({ status, className }: { status: SessionStatus; class
       <span className="sr-only">{STATUS_LABEL[status]}</span>
     </>
   )
+}
+
+/** Ícone do estado da sandbox, sempre ao lado do texto de `sandboxStatusText`. */
+export function SandboxStateIcon({ sandbox }: { sandbox: Pick<SandboxView, "state" | "connected"> }) {
+  if (isBusy(sandbox.state) || (sandbox.state === "running" && !sandbox.connected)) {
+    return <Spinner aria-hidden className="size-3 shrink-0" />
+  }
+  const Icon = { suspended: PauseIcon, failed: OctagonXIcon }[sandbox.state as string] ?? TerminalSquareIcon
+  return <Icon aria-hidden className={cn("size-3 shrink-0", sandbox.state === "failed" && "text-destructive")} />
 }
 
 /** Marca de saída nova não vista: ponto âmbar com texto para leitores de tela. */

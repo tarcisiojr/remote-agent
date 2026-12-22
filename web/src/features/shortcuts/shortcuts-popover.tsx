@@ -13,6 +13,7 @@ import {
 import { SHORTCUT_HINTS, type ShortcutAction } from "@/lib/shortcuts"
 
 const LABELS: Record<ShortcutAction, string> = {
+  "go-to": "Ir para sessão ou sandbox",
   "next-session": "Próxima sessão",
   "previous-session": "Sessão anterior",
   "next-alert": "Próxima que espera você",

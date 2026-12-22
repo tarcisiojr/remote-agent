@@ -9,4 +9,5 @@ it("lista os atalhos de teclado", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Atalhos/ }))
   expect(await screen.findByText("Próxima sessão")).toBeTruthy()
   expect(screen.getByText("Anexar arquivo")).toBeTruthy()
+  expect(screen.getByText("Ir para sessão ou sandbox")).toBeTruthy()
 })

@@ -38,11 +38,22 @@ O impeccable também entra na fase de desenho, para definir a direção visual e
 | Sessões | Lista com status, blueprint, client, repositório, custo; ações rápidas |
 | Sessão | Timeline, terminal, diff, preview, MRs ligados, botão de IDE no navegador |
 | Alertas | Sino no cabeçalho com as sessões que precisam da pessoa, de qualquer sandbox; contagem no título da aba; notificação do sistema opcional; `Ctrl+Shift+L` vai à próxima |
+| Busca | Campo e filtros no topo da barra lateral, e a paleta "Ir para" (`Ctrl+Shift+K`) em qualquer tela |
 | Nova sessão | Blueprint, repositório, client, modo (interativo ou tarefa), prompt inicial |
 | Blueprints | Catálogo, versões, status do build |
 | Secrets | Escopos e referências (valores nunca são exibidos depois de salvos) |
 | Regras | Gatilhos de webhook e suas ações |
 | Administração | Usuários, times, clients habilitados, temas, auditoria |
+
+## Busca
+
+O campo da barra lateral e a paleta usam a mesma busca, em `web/src/features/sessions/search.ts`. Ela olha título, repositório, branch, id, dono, nome e assunto da sessão e as últimas linhas da tela, sem diferenciar acento nem maiúscula. Várias palavras se somam. Na paleta, título e assunto pesam mais que a saída.
+
+- A busca roda no navegador, sobre a lista que a interface já carrega. Se a lista passar a ser paginada, as funções desse arquivo viram consultas à API.
+- Cada resultado mostra o trecho que casou. Os filtros não mudam a contagem de quem espera a pessoa.
+- Escolher uma sandbox suspensa só a mostra na barra lateral: retomar continua sendo uma ação da pessoa.
+- Setas e Enter escolhem. Esc fecha a busca e devolve o foco de onde ele veio.
+- Atalhos novos usam Ctrl+Shift e não podem repetir um que o terminal ou um agente use. Confira os padrões de cada agente antes de escolher a tecla.
 
 ## Celular e tablet
 

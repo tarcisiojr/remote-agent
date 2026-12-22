@@ -10,6 +10,7 @@ import { AlertsPopover } from "@/features/alerts/alerts-popover"
 import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
 import { useVisibleHeight } from "@/hooks/use-touch"
+import { GoToPalette } from "@/features/sessions/go-to-palette"
 import { useSessionViews } from "@/features/sessions/hooks"
 import { useSessionLink } from "@/features/sessions/use-session-link"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
@@ -50,6 +51,9 @@ export function App() {
   const [secretDraft, setSecretDraft] = useState("")
   const [selection, setSelection] = useState<Selection | null>(null)
   const focusRef = useRef<FocusHandle>(null)
+  const [goTo, setGoTo] = useState(false)
+  // Sandbox a mostrar na barra lateral, escolhida na paleta.
+  const [reveal, setReveal] = useState<string | null>(null)
 
   const selectedKey = selection ? sessionKey(selection.sandboxId, selection.name) : null
   const order = navigationOrder(sandboxes)
@@ -114,8 +118,17 @@ export function App() {
     setMode("overview")
   }, [])
 
+  const clearReveal = useCallback(() => setReveal(null), [])
+
   useShortcuts((action) => {
+    // Com a paleta aberta, os outros atalhos mudariam a tela por trás dela.
+    if (goTo && action !== "go-to") {
+      return
+    }
     switch (action) {
+      case "go-to":
+        setGoTo(!goTo)
+        break
       case "next-session":
       case "previous-session": {
         const next = neighborSession(order, selectedKey, action === "next-session" ? 1 : -1)
@@ -157,6 +170,21 @@ export function App() {
         onCreated={(sandboxId, name) => void open({ sandboxId, name })}
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
+        reveal={reveal}
+        onRevealed={clearReveal}
+      />
+      <GoToPalette
+        open={goTo}
+        onOpenChange={setGoTo}
+        sandboxes={sandboxes}
+        onOpenSession={(s) => {
+          void open(s)
+          // A sessão que já está na tela não monta outro terminal, que pegaria o foco.
+          if (focused && s.key === selectedKey) {
+            focusRef.current?.focusTerminal()
+          }
+        }}
+        onShowSandbox={(s) => setReveal(s.id)}
       />
       <SidebarInset className="flex h-full min-w-0 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 pointer-coarse:h-14">
