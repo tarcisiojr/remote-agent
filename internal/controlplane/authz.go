@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -61,13 +62,16 @@ const (
 	DeleteTrigger Action = "trigger:delete"
 	// RunTrigger executa agora um agendamento.
 	RunTrigger Action = "trigger:run"
-	// LendTrigger muda o time do gatilho e quem mais o aciona: é emprestar a
-	// conta do dono.
+	// LendTrigger muda o que decide onde a conta do dono é usada: quem mais
+	// aciona o gatilho e, no agendamento, o repositório, o blueprint, o modo de
+	// permissão e o time.
 	LendTrigger Action = "trigger:lend"
 	// ReadTriggerSecret mostra o segredo com que se assinam os eventos.
 	ReadTriggerSecret Action = "trigger:secret"
 
 	ViewTask Action = "task:view"
+	// FollowTask abre a sessão em que o agente trabalha na tarefa.
+	FollowTask Action = "task:follow"
 
 	ViewBlueprint   Action = "blueprint:view"
 	EditBlueprint   Action = "blueprint:edit"
@@ -118,32 +122,35 @@ var rules = map[Action][]Relation{
 	ShareWithTeam: {IsMember},
 
 	// O terminal carrega a conta e os segredos do dono: abrir é só dele. O
-	// administrador vê que a sandbox existe, suspende e apaga.
+	// administrador vê que a sandbox existe, suspende e apaga. O maintainer
+	// também para e apaga o que é do time; alterar ou pôr para rodar é agir com
+	// a conta de outra pessoa, e depende da política (IsEditor).
 	ViewSandbox:    {IsOwner, IsFormerOwner, IsMember, IsOrgAdmin},
 	RenameSandbox:  {IsOwner, IsEditor},
-	SuspendSandbox: {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	SuspendSandbox: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 	ResumeSandbox:  {IsOwner, IsEditor},
-	DeleteSandbox:  {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	DeleteSandbox:  {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 	ReadActivity:   {IsOwner, IsMember},
 	OpenSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
 
 	ViewTrigger:       {IsOwner, IsFormerOwner, IsMember},
 	EditTrigger:       {IsOwner, IsEditor},
-	DeleteTrigger:     {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	DeleteTrigger:     {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 	RunTrigger:        {IsOwner, IsEditor},
 	LendTrigger:       {IsOwner},
 	ReadTriggerSecret: {IsOwner},
 
-	ViewTask: {IsOwner, IsFormerOwner, IsOrgAdmin},
+	ViewTask:   {IsOwner, IsFormerOwner, IsOrgAdmin},
+	FollowTask: {IsOwner},
 
 	ViewBlueprint:   {IsOwner, IsFormerOwner, IsMember, IsAnyone},
 	EditBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
-	DeleteBlueprint: {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	DeleteBlueprint: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},
-	DeleteMemory: {IsOwner, IsFormerOwner, IsEditor},
+	DeleteMemory: {IsOwner, IsFormerOwner, IsMaintainer},
 }
 
 // Resource é o que a decisão precisa saber de um recurso. O valor zero é a
@@ -166,6 +173,9 @@ func (sb Sandbox) Resource() Resource { return Resource{OwnerID: sb.OwnerID, Tea
 
 // Resource descreve o gatilho ou agendamento para a autorização.
 func (t Trigger) Resource() Resource { return Resource{OwnerID: t.OwnerID, TeamID: t.TeamID} }
+
+// Resource descreve a tarefa para a autorização. Ela é só do dono do gatilho.
+func (t Task) Resource() Resource { return Resource{OwnerID: t.OwnerID} }
 
 // Resource descreve a nota para a autorização.
 func (m Memory) Resource() Resource { return Resource{OwnerID: m.OwnerID, TeamID: m.TeamID} }
@@ -292,6 +302,15 @@ func CheckUse(user User, teamID string) error {
 		return err
 	}
 	return CheckShare(user, teamID)
+}
+
+// CheckOperator confere se a pessoa ainda pode ter agentes trabalhando com a
+// conta dela: quem foi bloqueado ou virou auditor não pode.
+func CheckOperator(user User) error {
+	if user.Disabled {
+		return fmt.Errorf("%w: o acesso de quem é dono do agente está bloqueado", ErrForbidden)
+	}
+	return Authorize(user, UseAgents, OrgWide)
 }
 
 // CheckShare confere se a pessoa pode pôr um recurso no time; vazio é pessoal.

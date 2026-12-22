@@ -473,7 +473,7 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 	}
 	owner, err := s.store.GetUser(ctx, sb.OwnerID)
 	if err == nil {
-		err = Authorize(owner, UseAgents, OrgWide)
+		err = CheckOperator(owner)
 	}
 	return sb, owner, err
 }

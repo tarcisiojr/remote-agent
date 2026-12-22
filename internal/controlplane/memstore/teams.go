@@ -165,12 +165,26 @@ func (s *Store) ListMembers(_ context.Context, teamID string) ([]cp.Member, erro
 	return out, nil
 }
 
-// PutMember põe a pessoa no time ou muda o papel dela.
-func (s *Store) PutMember(_ context.Context, teamID, userID string, role cp.TeamRole) error {
+// AddMember põe a pessoa no time.
+func (s *Store) AddMember(_ context.Context, teamID, userID string, role cp.TeamRole) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, team := s.teams[teamID]
 	if _, person := s.users[userID]; !team || !person {
+		return cp.ErrNotFound
+	}
+	if _, in := s.members[teamID][userID]; in {
+		return cp.ErrConflict
+	}
+	s.members[teamID][userID] = role
+	return nil
+}
+
+// SetMemberRole muda o papel de quem está no time. Não readmite quem acabou de sair.
+func (s *Store) SetMemberRole(_ context.Context, teamID, userID string, role cp.TeamRole) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, in := s.members[teamID][userID]; !in {
 		return cp.ErrNotFound
 	}
 	s.members[teamID][userID] = role

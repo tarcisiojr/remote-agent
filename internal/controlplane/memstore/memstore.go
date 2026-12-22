@@ -84,7 +84,7 @@ func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 	for id, existing := range s.users {
 		if existing.Subject == u.Subject {
 			existing.Email, existing.Name, existing.ExternalRole = u.Email, u.Name, u.ExternalRole
-			if u.ExternalRole {
+			if u.ExternalRole && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
 				existing.Role = u.Role
 			}
 			s.users[id] = existing
@@ -258,6 +258,9 @@ func (s *Store) CreateBlueprint(_ context.Context, b cp.Blueprint) error {
 	defer s.mu.Unlock()
 	if _, ok := s.blueprints[b.ID]; ok {
 		return cp.ErrConflict
+	}
+	if err := s.checkTeam(b.TeamID, b.CreatedBy); err != nil {
+		return err
 	}
 	b.CreatedAt = time.Now().UTC()
 	s.blueprints[b.ID] = b
@@ -477,15 +480,26 @@ func (s *Store) AdvanceSchedule(_ context.Context, id string, from, to time.Time
 	return true, nil
 }
 
-func (s *Store) UpdateSchedule(_ context.Context, next cp.Trigger) error {
+func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.triggers[next.ID]
 	if !ok {
 		return cp.ErrNotFound
 	}
+	if t.TeamID != old.TeamID || t.RepoURL != old.RepoURL || t.Blueprint != old.Blueprint || t.PermissionMode != old.PermissionMode {
+		return cp.ErrConflict
+	}
 	if err := s.checkTeam(next.TeamID, t.OwnerID); err != nil {
 		return err
+	}
+	if t.TeamID != next.TeamID {
+		for _, k := range s.tasks {
+			if sb, ok := s.sandboxes[k.SandboxID]; ok && k.TriggerID == t.ID && sb.OwnerID == t.OwnerID {
+				sb.TeamID = next.TeamID
+				s.sandboxes[sb.ID] = sb
+			}
+		}
 	}
 	t.TeamID = next.TeamID
 	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions

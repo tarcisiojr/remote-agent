@@ -114,8 +114,8 @@ func (f *Faulty) SetAgentSettings(ctx context.Context, a *cp.AgentSettings) erro
 	return run(f, "SetAgentSettings", func() error { return f.Store.SetAgentSettings(ctx, a) })
 }
 
-func (f *Faulty) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
-	return run(f, "UpdateSchedule", func() error { return f.Store.UpdateSchedule(ctx, t) })
+func (f *Faulty) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
+	return run(f, "UpdateSchedule", func() error { return f.Store.UpdateSchedule(ctx, old, t) })
 }
 
 func (f *Faulty) DueSchedules(ctx context.Context, now time.Time) ([]cp.Trigger, error) {
@@ -439,8 +439,12 @@ func (f *Faulty) ListMembers(ctx context.Context, teamID string) ([]cp.Member, e
 	return query(f, "ListMembers", func() ([]cp.Member, error) { return f.Store.ListMembers(ctx, teamID) })
 }
 
-func (f *Faulty) PutMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
-	return run(f, "PutMember", func() error { return f.Store.PutMember(ctx, teamID, userID, role) })
+func (f *Faulty) AddMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+	return run(f, "AddMember", func() error { return f.Store.AddMember(ctx, teamID, userID, role) })
+}
+
+func (f *Faulty) SetMemberRole(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+	return run(f, "SetMemberRole", func() error { return f.Store.SetMemberRole(ctx, teamID, userID, role) })
 }
 
 func (f *Faulty) RemoveMember(ctx context.Context, teamID, userID string) error {

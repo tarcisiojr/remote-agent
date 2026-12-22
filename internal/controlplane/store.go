@@ -11,7 +11,8 @@ import (
 // UserStore guarda as pessoas e a senha das contas próprias.
 type UserStore interface {
 	// UpsertUser registra quem entrou por um provedor. Papel vazio mantém o que
-	// a pessoa já tem (dev, se for nova).
+	// a pessoa já tem (dev, se for nova). O último administrador com acesso
+	// continua administrador, mesmo que o provedor diga outra coisa.
 	UpsertUser(ctx context.Context, u User) (User, error)
 	GetUser(ctx context.Context, id string) (User, error)
 	ListUsers(ctx context.Context) ([]User, error)
@@ -40,8 +41,10 @@ type TeamStore interface {
 	DeleteTeam(ctx context.Context, id string) error
 	// ListMembers traz os membros por nome.
 	ListMembers(ctx context.Context, teamID string) ([]Member, error)
-	// PutMember põe a pessoa no time ou muda o papel dela.
-	PutMember(ctx context.Context, teamID, userID string, role TeamRole) error
+	// AddMember põe a pessoa no time; ErrConflict se ela já está nele.
+	AddMember(ctx context.Context, teamID, userID string, role TeamRole) error
+	// SetMemberRole muda o papel de quem está no time; ErrNotFound se já saiu.
+	SetMemberRole(ctx context.Context, teamID, userID string, role TeamRole) error
 	// RemoveMember tira a pessoa do time; os recursos dela que estavam nele
 	// voltam a ser pessoais.
 	RemoveMember(ctx context.Context, teamID, userID string) error
@@ -204,7 +207,10 @@ type TriggerStore interface {
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error
 	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada.
-	UpdateSchedule(ctx context.Context, t Trigger) error
+	// UpdateSchedule troca old por t. Devolve ErrConflict se o time, o
+	// repositório, o blueprint ou o modo de permissão não são mais os de old. As
+	// sandboxes das execuções acompanham o time.
+	UpdateSchedule(ctx context.Context, old, t Trigger) error
 	// DueSchedules traz as tarefas agendadas vencidas.
 	DueSchedules(ctx context.Context, now time.Time) ([]Trigger, error)
 	// AdvanceSchedule muda a próxima execução se ela ainda for from; devolve

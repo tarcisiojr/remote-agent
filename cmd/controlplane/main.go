@@ -173,7 +173,7 @@ func run(log *slog.Logger) error {
 			Key:      cfg.AgentKey,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},

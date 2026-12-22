@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -78,6 +79,12 @@ func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
 	return s, nil
 }
 
+// lends diz se o pedido muda onde a conta do dono é usada.
+func (r ScheduleRequest) lends(t cp.Trigger) bool {
+	return r.RepoURL != t.RepoURL || r.Blueprint != t.Blueprint || r.TeamID != t.TeamID ||
+		cmp.Or(r.PermissionMode, adapter.ModeAutonomous) != t.PermissionMode
+}
+
 // fill confere o pedido e o passa para t, que age em nome de owner.
 func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req ScheduleRequest) error {
 	name := strings.TrimSpace(req.Name)
@@ -91,17 +98,18 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	if instructions == "" {
 		return fmt.Errorf("%w: diga o que o agente deve fazer", cp.ErrInvalidInput)
 	}
-	if req.PermissionMode == "" {
-		req.PermissionMode = adapter.ModeAutonomous
-	}
+	req.PermissionMode = cmp.Or(req.PermissionMode, adapter.ModeAutonomous)
 	if !adapter.ValidPermissionMode(req.PermissionMode) {
 		return fmt.Errorf("%w: modo de permissão desconhecido", cp.ErrInvalidInput)
 	}
 	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
 		return err
 	}
-	if err := a.blueprints.Check(ctx, owner, req.Blueprint); err != nil {
-		return err
+	// Pausar não depende de o blueprint ainda existir ou estar ao alcance.
+	if !req.Paused || req.Blueprint != t.Blueprint {
+		if err := a.blueprints.Check(ctx, owner, req.Blueprint); err != nil {
+			return err
+		}
 	}
 	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
 		return err
@@ -165,7 +173,8 @@ func (a *Service) schedule(ctx context.Context, user cp.User, action cp.Action, 
 }
 
 // UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Ela segue agindo
-// com a conta do dono; só ele troca o time.
+// com a conta do dono: só ele troca o repositório, o blueprint, o modo de
+// permissão e o time.
 func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, req ScheduleRequest) (cp.Trigger, error) {
 	t, err := a.schedule(ctx, user, cp.EditTrigger, id)
 	if err != nil {
@@ -175,21 +184,28 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	if err != nil {
 		return cp.Trigger{}, err
 	}
-	if req.TeamID != t.TeamID {
+	if req.lends(t) {
 		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
 			return cp.Trigger{}, err
 		}
+	}
+	if req.TeamID != t.TeamID {
 		if err := cp.CheckShare(user, req.TeamID); err != nil {
 			return cp.Trigger{}, err
 		}
 	}
+	old := t
 	if err := a.fill(ctx, owner, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
-	if err := a.store.UpdateSchedule(ctx, t); err != nil {
+	err = a.store.UpdateSchedule(ctx, old, t)
+	if errors.Is(err, cp.ErrConflict) {
+		err = fmt.Errorf("%w: o agendamento mudou enquanto você editava; abra de novo", cp.ErrConflict)
+	}
+	if err != nil {
 		return cp.Trigger{}, err
 	}
-	a.svc.Audit(ctx, user, "schedule.update", t.ID, t.Name)
+	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, blueprint=%s", t.Name, t.RepoURL, t.Blueprint))
 	return t, nil
 }
 
@@ -199,7 +215,7 @@ func (a *Service) RunSchedule(ctx context.Context, user cp.User, id string) erro
 	if err != nil {
 		return err
 	}
-	return a.fire(ctx, t)
+	return a.fire(ctx, user, t)
 }
 
 // RunDue executa os agendamentos vencidos. O que venceu com a plataforma
@@ -222,7 +238,7 @@ func (a *Service) RunDue(ctx context.Context, now time.Time) error {
 			errs = append(errs, err)
 			continue
 		}
-		if err := a.fire(ctx, t); err != nil {
+		if err := a.fire(ctx, cp.Platform, t); err != nil {
 			a.RecordEvent(ctx, t.ID, "não executou: "+err.Error())
 		}
 	}
@@ -236,9 +252,9 @@ func scheduleBranch(t cp.Trigger) string {
 	return fmt.Sprintf("agent/agenda-%x", sum[:3])
 }
 
-// fire começa uma execução em segundo plano. Todas as execuções de um
+// fire começa, a pedido de actor, uma execução em segundo plano. Todas as execuções de um
 // agendamento usam a mesma sandbox e a mesma conversa.
-func (a *Service) fire(ctx context.Context, t cp.Trigger) error {
+func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 	a.events.Lock()
 	defer a.events.Unlock()
 	owner, err := a.owner(ctx, t)
@@ -259,7 +275,7 @@ func (a *Service) fire(ctx context.Context, t cp.Trigger) error {
 	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {
 		return err
 	}
-	a.svc.Audit(ctx, owner, "schedule.run", t.ID, t.Name)
+	a.svc.Audit(ctx, actor, "schedule.run", t.ID, t.Name)
 	a.RecordEvent(ctx, t.ID, "execução iniciada")
 	a.inBackground(func(ctx context.Context) {
 		if err := a.runScheduled(ctx, owner, t, task); err != nil {

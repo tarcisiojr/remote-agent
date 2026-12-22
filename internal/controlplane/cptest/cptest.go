@@ -79,10 +79,20 @@ func (e *Env) Team(t *testing.T, id string, members map[*cp.User]cp.TeamRole) {
 		t.Fatal(err)
 	}
 	for u, role := range members {
-		if err := e.Store.PutMember(ctx, id, u.ID, role); err != nil {
+		if err := e.Store.AddMember(ctx, id, u.ID, role); err != nil {
 			t.Fatal(err)
 		}
 		*u, _ = e.Store.GetUser(ctx, u.ID)
+	}
+}
+
+// MaintainersEdit muda a regra da organização. Vale para os times criados
+// depois: quem já foi lido do banco segue com a regra antiga.
+func (e *Env) MaintainersEdit(t *testing.T, on bool) {
+	t.Helper()
+	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: on}}
+	if err := e.Store.SetOrganization(context.Background(), org); err != nil {
+		t.Fatal(err)
 	}
 }
 

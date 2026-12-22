@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
 )
@@ -26,9 +28,14 @@ type team struct {
 
 var everyone = []string{"dona", "membro", "maintainer", "de fora", "admin", "auditor"}
 
-func newTeam(t *testing.T) *team {
+// newTeam monta o cenário; edit liga maintainersEdit na organização.
+func newTeam(t *testing.T, edit bool) *team {
 	t.Helper()
 	s := &team{h: newFaultyHarness(t), clients: map[string]*http.Client{}, users: map[string]cp.User{}}
+	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit}}
+	if err := s.h.store.SetOrganization(context.Background(), org); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range everyone {
 		id := auth.Identity{Subject: name, Email: name + "@x.com", Name: name, Role: cp.RoleDev}
 		switch name {
@@ -53,12 +60,12 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	id := func(kind string) string { return fmt.Sprintf("%s-%d", kind, s.n) }
 	steps := []error{store.CreateTeam(ctx, cp.Team{ID: id("team"), Name: id("team"), Policy: cp.Unrestricted})}
 	for name, role := range map[string]cp.TeamRole{"dona": cp.TeamMember, "membro": cp.TeamMember, "maintainer": cp.TeamMaintainer} {
-		steps = append(steps, store.PutMember(ctx, id("team"), s.users[name].ID, role))
+		steps = append(steps, store.AddMember(ctx, id("team"), s.users[name].ID, role))
 	}
 	steps = append(steps,
 		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, 0),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
-		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
+		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
@@ -84,9 +91,9 @@ var routeAccess = map[string]struct {
 }{
 	"GET /sandboxes/{id}":                          {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"GET /sandboxes/{id}/changes":                  {"", []string{"dona"}},
-	"PATCH /sandboxes/{id}":                        {`{"title":"x"}`, []string{"dona", "maintainer"}},
+	"PATCH /sandboxes/{id}":                        {`{"title":"x"}`, []string{"dona"}},
 	"POST /sandboxes/{id}/suspend":                 {"", []string{"dona", "maintainer", "admin"}},
-	"POST /sandboxes/{id}/resume":                  {"", []string{"dona", "maintainer"}},
+	"POST /sandboxes/{id}/resume":                  {"", []string{"dona"}},
 	"DELETE /sandboxes/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
 	"POST /sandboxes/{id}/blueprints":              {`{"name":"x"}`, []string{"dona"}},
 	"POST /sandboxes/{id}/merge-requests":          {`{"title":"x"}`, []string{"dona"}},
@@ -96,19 +103,19 @@ var routeAccess = map[string]struct {
 	"GET /sandboxes/{id}/sessions/{name}/terminal": {"", []string{"dona"}},
 	"POST /sandboxes/{id}/uploads":                 {"", []string{"dona"}},
 	"GET /triggers/{id}/webhook":                   {"", []string{"dona"}},
-	"PATCH /triggers/{id}":                         {`{"instructions":"x"}`, []string{"dona", "maintainer"}},
+	"PATCH /triggers/{id}":                         {`{"instructions":"x"}`, []string{"dona"}},
 	"DELETE /triggers/{id}":                        {"", []string{"dona", "maintainer", "admin"}},
-	"PUT /schedules/{id}":                          {schedule, []string{"dona", "maintainer"}},
-	"POST /schedules/{id}/run":                     {"", []string{"dona", "maintainer"}},
+	"PUT /schedules/{id}":                          {schedule, []string{"dona"}},
+	"POST /schedules/{id}/run":                     {"", []string{"dona"}},
 	"DELETE /schedules/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
 	"GET /memories/{id}":                           {"", []string{"dona", "membro", "maintainer"}},
-	"PUT /memories/{id}":                           {`{"title":"t","summary":"s","content":"c"}`, []string{"dona", "maintainer"}},
+	"PUT /memories/{id}":                           {`{"title":"t","summary":"s","content":"c"}`, []string{"dona"}},
 	"DELETE /memories/{id}":                        {"", []string{"dona", "maintainer"}},
 	"GET /blueprints/{id}":                         {"", []string{"dona", "membro", "maintainer"}},
-	"PUT /blueprints/{id}":                         {`{"devcontainer":"{}"}`, []string{"dona", "maintainer"}},
+	"PUT /blueprints/{id}":                         {`{"devcontainer":"{}"}`, []string{"dona"}},
 	"DELETE /blueprints/{id}":                      {"", []string{"dona", "maintainer", "admin"}},
 	"POST /blueprints/{id}/duplicate":              {"", []string{"dona", "membro", "maintainer"}},
-	"DELETE /blueprints/{id}/versions":             {"", []string{"dona", "maintainer"}},
+	"DELETE /blueprints/{id}/versions":             {"", []string{"dona"}},
 	"POST /blueprint-proposals/{id}/approve":       {`{"name":"x"}`, []string{"dona"}},
 	"DELETE /blueprint-proposals/{id}":             {"", []string{"dona"}},
 	"GET /teams/{id}":                              {"", []string{"dona", "membro", "maintainer", "admin"}},
@@ -118,6 +125,18 @@ var routeAccess = map[string]struct {
 	"POST /teams/{id}/members":                     {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
 	"PUT /teams/{id}/members/{userId}":             {`{"role":"member"}`, []string{"maintainer", "admin"}},
 	"DELETE /teams/{id}/members/{userId}":          {"", []string{"maintainer", "admin"}},
+}
+
+// editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.
+var editorRoutes = []string{
+	"PATCH /sandboxes/{id}",
+	"POST /sandboxes/{id}/resume",
+	"PATCH /triggers/{id}",
+	"PUT /schedules/{id}",
+	"POST /schedules/{id}/run",
+	"PUT /memories/{id}",
+	"PUT /blueprints/{id}",
+	"DELETE /blueprints/{id}/versions",
 }
 
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
@@ -160,7 +179,13 @@ func TestTodaRotaComIDTemAcessoDefinido(t *testing.T) {
 }
 
 func TestQuemPassaEmCadaRota(t *testing.T) {
-	s := newTeam(t)
+	for name, edit := range map[string]bool{"de fábrica": false, "com maintainersEdit": true} {
+		t.Run(name, func(t *testing.T) { checkRoutes(t, edit) })
+	}
+}
+
+func checkRoutes(t *testing.T, edit bool) {
+	s := newTeam(t, edit)
 	call := func(name, path, body string, who string) (int, string) {
 		method, _, _ := strings.Cut(name, " ")
 		return do(t, s.clients[who], method, s.h.ts.URL+"/api/v1"+path, body, csrf)
@@ -177,7 +202,7 @@ func TestQuemPassaEmCadaRota(t *testing.T) {
 			path = strings.NewReplacer("{name}", "s1", "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
-			allowed := slices.Contains(rule.who, who)
+			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
 			switch {
 			case allowed && refused:
 				t.Errorf("%s, %s deveria passar: %d %s", name, who, status, body)
@@ -201,7 +226,7 @@ func TestQuemPassaEmCadaRota(t *testing.T) {
 
 // As listas trazem o que cada pessoa alcança, com o que ela pode fazer.
 func TestListasPorPessoa(t *testing.T) {
-	s := newTeam(t)
+	s := newTeam(t, false)
 	s.fresh(t)
 	for path, who := range map[string][]string{
 		"/sandboxes": {"dona", "membro", "maintainer", "admin"},
@@ -218,6 +243,12 @@ func TestListasPorPessoa(t *testing.T) {
 			}
 		}
 	}
+	// O detalhe e a lista dizem o mesmo sobre o blueprint.
+	for name, want := range map[string]string{"dona": `"can":["blueprint:delete","blueprint:edit","blueprint:view"]`, "membro": `"can":["blueprint:view"]`} {
+		if _, body := do(t, s.clients[name], http.MethodGet, s.h.ts.URL+"/api/v1/blueprints/snap-1", "", nil); !strings.Contains(body, want) {
+			t.Errorf("blueprint, %s: %s", name, body)
+		}
+	}
 	if status, _ := do(t, s.clients["auditor"], http.MethodGet, s.h.ts.URL+"/api/v1/audit", "", nil); status != http.StatusOK {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
@@ -230,7 +261,7 @@ func TestListasPorPessoa(t *testing.T) {
 
 // Criar é de quem opera agentes, e só num time próprio.
 func TestQuemCria(t *testing.T) {
-	s := newTeam(t)
+	s := newTeam(t, false)
 	s.fresh(t)
 	for path, body := range map[string]string{
 		"/sandboxes": `{"blueprint":"linux-claude","teamId":"team-1"}`,
@@ -260,7 +291,7 @@ func TestQuemCria(t *testing.T) {
 // As ferramentas do agente alcançam o que o dono da sandbox alcança; as que
 // recebem um id recusam o do time de que ele não faz parte.
 func TestFerramentasDoAgenteEOsTimes(t *testing.T) {
-	s := newTeam(t)
+	s := newTeam(t, false)
 	s.fresh(t)
 	ctx := context.Background()
 	for who, inside := range map[string]bool{"membro": true, "de fora": false, "admin": false} {
@@ -281,8 +312,12 @@ func TestFerramentasDoAgenteEOsTimes(t *testing.T) {
 			"read_blueprint": {"id": "snap-1"},
 			"use_blueprint":  {"id": "snap-1"},
 		} {
-			if out, failed := callTool(t, tools, tool, args); failed == inside {
+			out, failed := callTool(t, tools, tool, args)
+			if failed == inside {
 				t.Errorf("%s, %s: %s", who, tool, out)
+			}
+			if tool == "read_memory" && inside && !strings.Contains(out, `\"sharedBy\":\"dona\"`) {
+				t.Errorf("a nota do time não diz de quem é: %s", out)
 			}
 		}
 		// Alterar o que é da dona, nem um membro.
@@ -300,4 +335,39 @@ func TestFerramentasDoAgenteEOsTimes(t *testing.T) {
 	}
 	s.h.auto.Wait()
 	s.h.svc.Wait()
+}
+
+// O administrador acompanha as tarefas de todos, mas a sessão é só da dona.
+func TestTarefaDizQuemAAcompanha(t *testing.T) {
+	s := newTeam(t, false)
+	s.fresh(t)
+	task := cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: s.users["dona"].ID, SandboxID: "sbx-1", Session: "s1", State: cp.TaskRunning}
+	if err := s.h.store.CreateTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"dona": `"can":["task:follow","task:view"]`, "admin": `"can":["task:view"]`, "maintainer": `"results":[]`} {
+		if _, body := do(t, s.clients[name], http.MethodGet, s.h.ts.URL+"/api/v1/tasks", "", nil); !strings.Contains(body, want) {
+			t.Errorf("%s: %s", name, body)
+		}
+	}
+}
+
+// Quem lê a auditoria sabe o que aconteceu, não o que se escreveu nas sessões.
+func TestAuditoriaSemOTextoDasSessoes(t *testing.T) {
+	s := newTeam(t, false)
+	ctx := context.Background()
+	s.h.svc.Audit(ctx, s.users["dona"], cp.AuditAsk, "sbx-1", "segredo da dona")
+	s.h.svc.Audit(ctx, s.users["admin"], cp.AuditAsk, "sbx-2", "segredo do admin")
+	s.h.svc.Audit(ctx, s.users["dona"], "sandbox.create", "sbx-1", "blueprint=linux")
+	for who, own := range map[string]bool{"admin": true, "auditor": false} {
+		_, body := do(t, s.clients[who], http.MethodGet, s.h.ts.URL+"/api/v1/audit", "", nil)
+		if strings.Contains(body, "segredo da dona") || strings.Contains(body, "segredo do admin") != own ||
+			!strings.Contains(body, "blueprint=linux") || !strings.Contains(body, `"detailHidden":true`) || !strings.Contains(body, cp.AuditAsk) {
+			t.Errorf("%s: %s", who, body)
+		}
+	}
+	// Quem autoriza é o serviço, não só a rota.
+	if _, err := s.h.svc.PageAudit(ctx, s.users["dona"], cp.PageQuery{Limit: 1}); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("a dona lê a auditoria: %v", err)
+	}
 }

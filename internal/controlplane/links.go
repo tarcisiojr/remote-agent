@@ -86,7 +86,8 @@ func (s *Service) Work(ctx context.Context, user User, sandboxID string) (Work, 
 		return Work{}, err
 	}
 	out.Links = append(out.Links, links...)
-	out.Activity, err = s.store.TargetAudit(ctx, targets, maxActivity)
+	activity, err := s.store.TargetAudit(ctx, targets, maxActivity)
+	out.Activity = redact(activity, user, sb.OwnerID)
 	return out, err
 }
 

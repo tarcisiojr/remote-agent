@@ -60,6 +60,16 @@ func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange b
 	return nil
 }
 
+// lastAdmin diz se só esta pessoa administra a plataforma com acesso.
+func (s *Store) lastAdmin(userID string) bool {
+	for id, u := range s.users {
+		if (id == userID) != (u.Role == cp.RoleAdmin && !u.Disabled) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, disabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -67,11 +77,7 @@ func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, di
 	if !ok {
 		return cp.ErrNotFound
 	}
-	otherAdmin := false
-	for id, o := range s.users {
-		otherAdmin = otherAdmin || id != userID && o.Role == cp.RoleAdmin && !o.Disabled
-	}
-	if u.Role == cp.RoleAdmin && !u.Disabled && (role != cp.RoleAdmin || disabled) && !otherAdmin {
+	if (role != cp.RoleAdmin || disabled) && s.lastAdmin(userID) {
 		return cp.ErrLastAdmin
 	}
 	u.Role, u.Disabled = role, disabled

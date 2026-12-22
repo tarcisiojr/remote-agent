@@ -87,6 +87,9 @@ type Blueprint struct {
 	Private bool   `json:"private,omitempty"`
 	TeamID  string `json:"teamId,omitempty"`
 	Repo    string `json:"repo,omitempty"`
+	// OriginTeam é o time de onde veio o workspace: uma cópia não fica mais
+	// aberta do que a origem, nem depois que ela ou o time acabam.
+	OriginTeam string `json:"-"`
 	// Version é a versão editada em vigor; 0 se nunca foi editado.
 	Version   int       `json:"version,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -217,6 +220,8 @@ type AuditEntry struct {
 	Action  string    `json:"action"`
 	Target  string    `json:"target"`
 	Detail  string    `json:"detail,omitempty"`
+	// DetailHidden diz que há um detalhe, e que só o dono o lê.
+	DetailHidden bool `json:"detailHidden,omitempty"`
 }
 
 // Trigger liga eventos de um repositório (ex.: issue com label) a tarefas

@@ -176,9 +176,9 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"DeleteTeam", "DELETE", "/api/v1/teams/" + team.ID, ""},
 		{"ListMembers", "GET", members, ""},
 		{"ListUsers", "POST", members, `{"email":"ops@x.com","role":"member"}`},
-		{"ListMembers", "POST", members, `{"email":"ops@x.com","role":"member"}`},
+		{"AddMember", "POST", members, `{"email":"ops@x.com","role":"member"}`},
 		{"ListMembers", "PUT", members + "/" + opsUser.ID, `{"role":"member"}`},
-		{"PutMember", "PUT", members + "/" + opsUser.ID, `{"role":"maintainer"}`},
+		{"SetMemberRole", "PUT", members + "/" + opsUser.ID, `{"role":"maintainer"}`},
 		{"RemoveMember", "DELETE", members + "/" + opsUser.ID, ""},
 	} {
 		h.db.Fail(rc.fail)

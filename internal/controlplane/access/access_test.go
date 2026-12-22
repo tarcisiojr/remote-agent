@@ -3,6 +3,7 @@ package access_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -280,5 +281,33 @@ func TestDonoBloqueadoNaoDisparaAgentes(t *testing.T) {
 	_, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 99, Title: "x", Author: "ana"})
 	if !errors.Is(err, cp.ErrForbidden) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// O provedor de login não deixa a plataforma sem administrador: o papel fica, e
+// a recusa aparece na auditoria e no log.
+func TestProvedorNaoRebaixaOUltimoAdministrador(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{})
+	var out strings.Builder
+	s := access.NewSessions(a.Store, a.Svc, slog.New(slog.NewTextHandler(&out, nil)))
+	enter := func(subject string, role cp.Role) cp.User {
+		t.Helper()
+		u, err := s.SignIn(ctx, subject, subject+"@x.com", subject, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	refused := func() int {
+		list, _ := a.Store.PageAudit(ctx, cp.PageQuery{Limit: 50, Filters: []cp.Filter{{Field: "action", Op: cp.OpEq, Values: []any{"person.last_admin"}}}})
+		return len(list)
+	}
+	if u := enter("c", cp.RoleDev); u.Role != cp.RoleAdmin || refused() != 1 || !strings.Contains(out.String(), "administrador") {
+		t.Errorf("o último: %+v, %d registros, log %q", u, refused(), out.String())
+	}
+	enter("outra", cp.RoleAdmin)
+	if u := enter("c", cp.RoleDev); u.Role != cp.RoleDev || refused() != 1 {
+		t.Errorf("com outra pessoa no lugar: %+v, %d registros", u, refused())
 	}
 }

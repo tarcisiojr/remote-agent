@@ -49,6 +49,9 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 		return GitAccess{}, fmt.Errorf("%w: a sandbox está suspensa", ErrConflict)
 	}
 	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	if err == nil {
+		err = CheckOperator(owner)
+	}
 	if err != nil {
 		return GitAccess{}, err
 	}

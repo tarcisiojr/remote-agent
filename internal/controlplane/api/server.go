@@ -488,7 +488,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	writePage(w, r, auditList,
-		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.svc.PageAudit(r.Context(), q) },
+		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.svc.PageAudit(r.Context(), UserFrom(r), q) },
 		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} })
 }
 

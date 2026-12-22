@@ -124,8 +124,8 @@ func TaskBranch(iid int) string { return fmt.Sprintf("agent/issue-%d", iid) }
 // owner devolve o dono do gatilho, se ele ainda tem acesso à plataforma.
 func (a *Service) owner(ctx context.Context, t cp.Trigger) (cp.User, error) {
 	u, err := a.store.GetUser(ctx, t.OwnerID)
-	if err == nil && u.Disabled {
-		err = fmt.Errorf("%w: o dono do gatilho está bloqueado", cp.ErrForbidden)
+	if err == nil {
+		err = cp.CheckOperator(u)
 	}
 	return u, err
 }

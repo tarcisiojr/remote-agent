@@ -1,6 +1,7 @@
 package blueprints
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +16,8 @@ import (
 type SaveRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// TeamID restringe o blueprint ao time; vazio, toda a organização o usa.
+	// TeamID restringe o blueprint ao time; vazio, toda a organização o usa, a
+	// não ser que o de origem seja de um time: então o novo também é.
 	TeamID string `json:"teamId"`
 	// Context são instruções extras; só chegam por uma proposta aprovada.
 	Context string `json:"-"`
@@ -23,6 +25,8 @@ type SaveRequest struct {
 	Setup string `json:"-"`
 	// privateRepo marca o que o agente criou sozinho: só do dono e deste repositório.
 	privateRepo string
+	// sandboxTeam põe o blueprint no time da sandbox, se ela for de um.
+	sandboxTeam bool
 }
 
 const (
@@ -33,15 +37,15 @@ const (
 // TemplateVolume é o volume com o workspace de um blueprint salvo.
 func TemplateVolume(blueprintID string) string { return "ra-tpl-" + blueprintID }
 
-// Save copia o workspace da sandbox para um blueprint novo, visível a todos ou,
-// com TeamID, só ao time. Agente, imagem, memória e contexto vêm do blueprint de origem; a home
+// originTeam é o time a que o workspace do blueprint pertence, se for de um.
+func originTeam(b cp.Blueprint) string { return cmp.Or(b.TeamID, b.OriginTeam) }
+
+// Save copia o workspace da sandbox para um blueprint novo, visível a todos ou
+// só a um time. Nunca fica mais aberto do que o de origem. Agente, imagem, memória e contexto vêm do blueprint de origem; a home
 // do usuário (login do Claude Code) nunca entra na cópia.
 func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req SaveRequest) (cp.Blueprint, error) {
 	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
 	if err := validateBlueprintText(name, desc, req.Context, req.Setup); err != nil {
-		return cp.Blueprint{}, err
-	}
-	if err := cp.CheckShare(user, req.TeamID); err != nil {
 		return cp.Blueprint{}, err
 	}
 	sb, err := s.sandboxes.Get(ctx, user, cp.OpenSandbox, sandboxID)
@@ -55,6 +59,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
+	if err := req.keepInTeam(user, sb, base); err != nil {
+		return cp.Blueprint{}, err
+	}
 	bp := base
 	bp.Version = 0
 	bp.ID, bp.Name, bp.Description = ids.New("snap-"), name, desc
@@ -63,6 +70,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 		bp.Setup = req.Setup
 	}
 	bp.Source, bp.CreatedBy = cp.BlueprintSnapshot, user.ID
+	bp.OriginTeam = originTeam(base)
 	bp.TeamID, bp.Repo, bp.Private = req.TeamID, req.privateRepo, req.TeamID != "" || req.privateRepo != ""
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {
@@ -83,6 +91,26 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.create", bp.ID, "sandbox="+sb.ID)
 	return bp, nil
+}
+
+// keepInTeam resolve o time do blueprint novo, a partir da sandbox e do
+// blueprint em que ela nasceu, e recusa levar o workspace para fora do time.
+func (r *SaveRequest) keepInTeam(user cp.User, sb cp.Sandbox, base cp.Blueprint) error {
+	if r.privateRepo != "" {
+		return nil // só do dono; a origem fica guardada para as cópias
+	}
+	origin := originTeam(base)
+	switch {
+	case origin == "":
+		if r.sandboxTeam {
+			r.TeamID = sb.TeamID
+		}
+	case r.TeamID != "" && r.TeamID != origin:
+		return fmt.Errorf("%w: o workspace veio do blueprint de um time, e a cópia só pode ficar nele", cp.ErrInvalidInput)
+	default:
+		r.TeamID = origin
+	}
+	return cp.CheckShare(user, r.TeamID)
 }
 
 // Delete remove um blueprint salvo (quem criou, um admin ou um maintainer do time). É

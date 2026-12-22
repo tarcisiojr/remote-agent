@@ -110,7 +110,7 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 	if err := a.store.CreateTask(ctx, task); err != nil {
 		return cp.Task{}, err
 	}
-	a.svc.Audit(ctx, owner, "task.start", task.ID, t.Name+": "+ev.Title)
+	a.svc.Audit(ctx, owner, "task.start", task.ID, t.Name)
 	a.launch(owner, t, task, "evento-"+short, EventPrompt(t, ev, task.Branch))
 	return task, nil
 }

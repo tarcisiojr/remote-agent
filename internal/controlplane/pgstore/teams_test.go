@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"sync"
 	"testing"
@@ -117,5 +118,64 @@ func TestAdministradoresSeRebaixamAoMesmoTempo(t *testing.T) {
 		if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), cp.ErrLastAdmin) {
 			t.Fatalf("só um dos dois podia passar: %v", errs)
 		}
+	}
+}
+
+// O provedor de login não rebaixa os dois últimos administradores de uma vez.
+func TestProvedorRebaixaAdministradoresAoMesmoTempo(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	for range 10 {
+		for _, sub := range []string{"a", "b"} {
+			if _, err := s.UpsertUser(ctx, cp.User{Subject: sub, Email: sub, Name: sub, Role: cp.RoleAdmin}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		roles, errs := make([]cp.Role, 2), make([]error, 2)
+		var wg sync.WaitGroup
+		for i, sub := range []string{"a", "b"} {
+			wg.Go(func() {
+				u, err := s.UpsertUser(ctx, cp.User{Subject: sub, Email: sub, Name: sub, Role: cp.RoleDev})
+				roles[i], errs[i] = u.Role, err
+			})
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil || (roles[0] == cp.RoleAdmin) == (roles[1] == cp.RoleAdmin) {
+			t.Fatalf("um dos dois tinha de continuar administrador: %v %v", roles, err)
+		}
+	}
+}
+
+// Quem sai do time enquanto cria um blueprint nele não o deixa para trás.
+func TestSairDoTimeEnquantoCriaUmBlueprint(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "a", Email: "a", Name: "a"})
+	if err := s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if err := s.AddMember(ctx, "web", ana.ID, cp.TeamMember); err != nil {
+			t.Fatal(err)
+		}
+		var created, removed error
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			created = s.CreateBlueprint(ctx, cp.Blueprint{ID: fmt.Sprint("bp-", i), CreatedBy: ana.ID, TeamID: "web", Private: true, Source: cp.BlueprintSnapshot})
+		})
+		wg.Go(func() { removed = s.RemoveMember(ctx, "web", ana.ID) })
+		wg.Wait()
+		if removed != nil || created != nil && !errors.Is(created, cp.ErrNotInTeam) {
+			t.Fatalf("criar: %v; sair: %v", created, removed)
+		}
+	}
+	list, err := s.ListBlueprints(ctx)
+	for _, b := range list {
+		if b.TeamID != "" {
+			t.Errorf("%s ficou no time", b.ID)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }

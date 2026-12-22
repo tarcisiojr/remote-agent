@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 )
 
@@ -12,7 +13,10 @@ func (s *Server) handleBlueprintDetail(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, detail)
+	writeJSON(w, http.StatusOK, struct {
+		blueprints.Detail
+		Can []cp.Action `json:"can"`
+	}{detail, cp.Allowed(UserFrom(r), "blueprint:", detail.Resource())})
 }
 
 // handleUpdateBlueprint salva uma versão. Com Dockerfile, responde antes de a

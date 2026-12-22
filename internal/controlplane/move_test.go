@@ -66,6 +66,24 @@ func TestTrocarDeSandboxLevaOTrabalhoEApagaAAnterior(t *testing.T) {
 	}
 }
 
+// A sandbox nova continua no time da anterior.
+func TestTrocarDeSandboxContinuaNoTime(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	withBigger(t, e)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
+	old, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", TeamID: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, nil)
+	e.Svc.Wait()
+	if err != nil || moved.TeamID != "web" {
+		t.Errorf("%+v %v", moved, err)
+	}
+}
+
 func TestTrocarDeSandboxRecusaEstadosEBlueprints(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	withBigger(t, e)

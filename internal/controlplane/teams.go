@@ -9,8 +9,8 @@ import (
 type TeamRole string
 
 const (
-	// TeamMaintainer gerencia os membros e, se a política deixar, altera e
-	// apaga os recursos do time.
+	// TeamMaintainer gerencia os membros, suspende e apaga os recursos do time
+	// e, se a política deixar, os altera e executa.
 	TeamMaintainer TeamRole = "maintainer"
 	// TeamMember vê os recursos do time.
 	TeamMember TeamRole = "member"
@@ -22,8 +22,9 @@ func ValidTeamRole(r TeamRole) bool { return r == TeamMaintainer || r == TeamMem
 // TeamPolicy são as regras que a organização define e cada time pode apertar.
 // Todo campo é uma permissão: falso, ou ausente, é o mais restrito.
 type TeamPolicy struct {
-	// MaintainersEdit deixa os maintainers alterarem e apagarem os recursos dos
-	// outros membros. Um gatilho alterado age com a conta do dono dele.
+	// MaintainersEdit deixa os maintainers alterarem, retomarem e executarem os
+	// recursos dos outros membros. É deixá-los fazer agentes agirem com a conta
+	// do dono: as instruções mudadas rodam com ela.
 	MaintainersEdit bool `json:"maintainersEdit"`
 }
 
@@ -43,7 +44,7 @@ type Organization struct {
 }
 
 // DefaultOrganization é a organização antes de alguém a configurar.
-var DefaultOrganization = Organization{Name: "Organização", Policy: TeamPolicy{MaintainersEdit: true}}
+var DefaultOrganization = Organization{Name: "Organização"}
 
 // Team é um grupo de pessoas que compartilha recursos.
 type Team struct {

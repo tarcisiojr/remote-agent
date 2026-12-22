@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -21,18 +22,24 @@ type SessionStore interface {
 type Sessions struct {
 	store SessionStore
 	audit cp.Auditor
+	log   *slog.Logger
 	now   func() time.Time
 }
 
 // NewSessions cria o serviço.
-func NewSessions(store SessionStore, audit cp.Auditor) *Sessions {
-	return &Sessions{store: store, audit: audit, now: time.Now}
+func NewSessions(store SessionStore, audit cp.Auditor, log *slog.Logger) *Sessions {
+	return &Sessions{store: store, audit: audit, log: log, now: time.Now}
 }
 
 // SignIn registra quem um provedor autenticou. Papel vazio mantém o atual.
-// Devolve cp.ErrForbidden se a pessoa está bloqueada.
+// Devolve cp.ErrForbidden se a pessoa está bloqueada. O provedor não rebaixa o
+// último administrador: ele continua, e a recusa fica registrada.
 func (s *Sessions) SignIn(ctx context.Context, subject, email, name string, role cp.Role) (cp.User, error) {
 	user, err := s.store.UpsertUser(ctx, cp.User{Subject: subject, Email: email, Name: name, Role: role})
+	if err == nil && role != "" && user.Role != role {
+		s.audit.Audit(ctx, user, "person.last_admin", user.Email, string(role))
+		s.log.Warn("o provedor de login rebaixaria o último administrador; o papel foi mantido", "pessoa", user.ID, "papel", role)
+	}
 	if err == nil && user.Disabled {
 		err = cp.ErrForbidden
 	}

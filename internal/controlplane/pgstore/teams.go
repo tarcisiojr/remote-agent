@@ -74,11 +74,15 @@ func (s *Store) ListMembers(ctx context.Context, teamID string) ([]cp.Member, er
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.Member])
 }
 
-// PutMember põe a pessoa no time ou muda o papel dela.
-func (s *Store) PutMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+// AddMember põe a pessoa no time.
+func (s *Store) AddMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
 	return s.changeOne(ctx, `INSERT INTO team_members (team_id, user_id, role)
-		SELECT t.id, u.id, $3 FROM teams t, users u WHERE t.id = $1 AND u.id::text = $2
-		ON CONFLICT (team_id, user_id) DO UPDATE SET role = $3`, teamID, userID, string(role))
+		SELECT t.id, u.id, $3 FROM teams t, users u WHERE t.id = $1 AND u.id::text = $2`, teamID, userID, string(role))
+}
+
+// SetMemberRole muda o papel de quem está no time. Não readmite quem acabou de sair.
+func (s *Store) SetMemberRole(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+	return s.changeOne(ctx, "UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id::text = $2", teamID, userID, string(role))
 }
 
 // RemoveMember tira a pessoa do time e devolve a ela o que era dela.

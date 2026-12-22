@@ -13,6 +13,7 @@ import (
 func TestGatilhoDoTime(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.MaintainersEdit(t, true)
 	leo, gil := a.Person(t, "leo", cp.RoleDev), a.Person(t, "gil", cp.RoleDev)
 	a.Team(t, "web", map[*cp.User]cp.TeamRole{&a.Ana: cp.TeamMember, &a.Bia: cp.TeamMember, &leo: cp.TeamMaintainer})
 	req := automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/grupo/api.git", Blueprint: "linux-claude", TeamID: "web"}
@@ -71,6 +72,7 @@ func TestGatilhoDoTime(t *testing.T) {
 func TestAgendamentoDoTime(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.MaintainersEdit(t, true)
 	leo := a.Person(t, "leo", cp.RoleDev)
 	a.Team(t, "web", map[*cp.User]cp.TeamRole{&a.Ana: cp.TeamMember, &a.Bia: cp.TeamMember, &leo: cp.TeamMaintainer})
 	a.Team(t, "dados", map[*cp.User]cp.TeamRole{&a.Ana: cp.TeamMember, &leo: cp.TeamMaintainer})

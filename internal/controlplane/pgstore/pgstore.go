@@ -132,12 +132,26 @@ func scanUser(row pgx.Row) (cp.User, error) {
 	return u, mapErr(err)
 }
 
-func (s *Store) UpsertUser(ctx context.Context, u cp.User) (cp.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `
-		INSERT INTO users (subject, email, name, role, external_role) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '')
-		ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role,
-			role = CASE WHEN $4 = '' THEN users.role ELSE $4 END
-		RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role)))
+func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		last := ""
+		if u.Role != "" && u.Role != cp.RoleAdmin {
+			admins, err := lockAdmins(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if len(admins) == 1 {
+				last = admins[0]
+			}
+		}
+		out, err = scanUser(tx.QueryRow(ctx, `
+			INSERT INTO users (subject, email, name, role, external_role) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '')
+			ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role,
+				role = CASE WHEN $4 = '' OR users.id::text = $5 THEN users.role ELSE $4 END
+			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last))
+		return err
+	})
+	return out, err
 }
 
 func (s *Store) GetUser(ctx context.Context, id string) (cp.User, error) {
@@ -255,16 +269,29 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 }
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''))`,
-		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID)
-	return mapErr(err)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if b.TeamID != "" {
+			// Quem está saindo do time espera a trava, e então leva este também.
+			var in bool
+			err := tx.QueryRow(ctx, "SELECT true FROM team_members WHERE team_id = $1 AND user_id::text = $2 FOR SHARE", b.TeamID, b.CreatedBy).Scan(&in)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return cp.ErrNotInTeam
+			}
+			if err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18)`,
+			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam)
+		return mapErr(err)
+	})
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, '') FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +300,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -386,10 +413,30 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 	return tag.RowsAffected() == 1, err
 }
 
-func (s *Store) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
-	return s.changeOne(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
-		cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, '') WHERE id = $1`,
-		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID)
+func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
+			cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, '')
+			WHERE id = $1 AND repo_url = $12 AND blueprint = $13 AND permission_mode = $14 AND coalesce(team_id, '') = $15`,
+			t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID,
+			old.RepoURL, old.Blueprint, old.PermissionMode, old.TeamID)
+		if err != nil {
+			return mapErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			var exists bool
+			if err := tx.QueryRow(ctx, "SELECT true FROM triggers WHERE id = $1", t.ID).Scan(&exists); err != nil {
+				return mapErr(err)
+			}
+			return cp.ErrConflict
+		}
+		if t.TeamID == old.TeamID {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE sandboxes s SET team_id = NULLIF($2, '') FROM tasks k
+			WHERE k.trigger_id = $1 AND k.sandbox_id = s.id AND k.owner_id = s.owner_id`, t.ID, t.TeamID)
+		return mapErr(err)
+	})
 }
 
 // triggers lista os gatilhos; where é sempre um texto fixo.

@@ -47,15 +47,19 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange
 		UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id::text = $1 AND password_hash <> ''`, userID, hash, mustChange)
 }
 
+// lockAdmins trava e devolve os administradores com acesso. Põe em fila as
+// mudanças simultâneas: duas pessoas não tiram uma da outra o último acesso.
+func lockAdmins(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	rows, err := tx.Query(ctx, "SELECT id::text FROM users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, disabled bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// A trava põe em fila as mudanças simultâneas: duas pessoas não tiram uma
-		// da outra o último acesso de administrador.
-		rows, err := tx.Query(ctx, "SELECT id::text FROM users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE")
-		if err != nil {
-			return err
-		}
-		admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		admins, err := lockAdmins(ctx, tx)
 		if err != nil {
 			return err
 		}

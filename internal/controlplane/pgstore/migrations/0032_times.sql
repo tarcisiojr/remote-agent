@@ -7,7 +7,7 @@ CREATE TABLE organization (
     name   text NOT NULL,
     policy jsonb NOT NULL
 );
-INSERT INTO organization (name, policy) VALUES ('Organização', '{"maintainersEdit": true}');
+INSERT INTO organization (name, policy) VALUES ('Organização', '{"maintainersEdit": false}');
 
 CREATE TABLE teams (
     id         text PRIMARY KEY,
@@ -40,6 +40,9 @@ ALTER TABLE memories ADD COLUMN team_id text,
 -- created_by é texto (o catálogo não tem dono): a saída da pessoa é tratada
 -- por quem a tira do time.
 ALTER TABLE blueprints ADD COLUMN team_id text REFERENCES teams (id) ON DELETE SET NULL;
+-- De qual time veio o workspace copiado. Fica mesmo sem o time: uma cópia nunca
+-- fica mais aberta do que a origem.
+ALTER TABLE blueprints ADD COLUMN origin_team text NOT NULL DEFAULT '';
 
 CREATE INDEX sandboxes_time_idx ON sandboxes (team_id, owner_id) WHERE team_id IS NOT NULL;
 CREATE INDEX triggers_time_idx ON triggers (team_id, owner_id) WHERE team_id IS NOT NULL;

@@ -388,7 +388,8 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
-	if err := cp.CheckUse(user, b.TeamID); err != nil {
+	team := originTeam(b)
+	if err := cp.CheckUse(user, team); err != nil {
 		return cp.Blueprint{}, err
 	}
 	from := b.TemplateVolume
@@ -398,7 +399,7 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	b.ID, b.Version, b.Source, b.CreatedBy, b.CreatedAt = ids.New("bp-"), 0, cp.BlueprintSnapshot, user.ID, s.now().UTC()
 	// Duplicar é como a pessoa compartilha o que o agente preparou só para ela.
 	// O que é de um time continua nele: o workspace não é só de quem duplica.
-	b.Private, b.Repo = b.TeamID != "", ""
+	b.TeamID, b.OriginTeam, b.Private, b.Repo = team, team, team != "", ""
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {

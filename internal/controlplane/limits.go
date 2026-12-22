@@ -48,11 +48,6 @@ func (l Limits) check() error {
 	return nil
 }
 
-// PageAudit devolve um trecho da auditoria. Quem chama confere se é administrador.
-func (s *Service) PageAudit(ctx context.Context, q PageQuery) ([]AuditEntry, error) {
-	return s.store.PageAudit(ctx, q)
-}
-
 // DefaultLimits são os da instalação, sem os ajustes do administrador.
 func (s *Service) DefaultLimits() Limits {
 	return Limits{

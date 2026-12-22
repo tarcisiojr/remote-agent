@@ -38,12 +38,14 @@ func testTeams(t *testing.T, s cp.Store) {
 	check("time que não existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "nao", Name: "x"}), cp.ErrNotFound) && errors.Is(s.DeleteTeam(ctx, "nao"), cp.ErrNotFound))
 	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados", Policy: cp.TeamPolicy{}}))
 
-	must(s.PutMember(ctx, "team-b", bia.ID, cp.TeamMember))
-	must(s.PutMember(ctx, "team-b", ana.ID, cp.TeamMember))
-	must(s.PutMember(ctx, "team-b", ana.ID, cp.TeamMaintainer))
-	must(s.PutMember(ctx, "team-a", ana.ID, cp.TeamMember))
-	check("time ou pessoa que não existe", errors.Is(s.PutMember(ctx, "nao", ana.ID, cp.TeamMember), cp.ErrNotFound) &&
-		errors.Is(s.PutMember(ctx, "team-a", "nao", cp.TeamMember), cp.ErrNotFound))
+	must(s.AddMember(ctx, "team-b", bia.ID, cp.TeamMember))
+	must(s.AddMember(ctx, "team-b", ana.ID, cp.TeamMember))
+	check("incluir quem já está no time", errors.Is(s.AddMember(ctx, "team-b", ana.ID, cp.TeamMaintainer), cp.ErrConflict))
+	must(s.SetMemberRole(ctx, "team-b", ana.ID, cp.TeamMaintainer))
+	check("mudar o papel de quem não está no time", errors.Is(s.SetMemberRole(ctx, "team-a", bia.ID, cp.TeamMember), cp.ErrNotFound))
+	must(s.AddMember(ctx, "team-a", ana.ID, cp.TeamMember))
+	check("time ou pessoa que não existe", errors.Is(s.AddMember(ctx, "nao", ana.ID, cp.TeamMember), cp.ErrNotFound) &&
+		errors.Is(s.AddMember(ctx, "team-a", "nao", cp.TeamMember), cp.ErrNotFound))
 	members, err := s.ListMembers(ctx, "team-b")
 	check("membros por nome", err == nil && slices.Equal(members, []cp.Member{
 		{UserID: ana.ID, Name: "Ana", Email: "ana@x.com", Role: cp.TeamMaintainer}, {UserID: bia.ID, Name: "bia", Email: "bia@x.com", Role: cp.TeamMember},
@@ -70,7 +72,11 @@ func testTeams(t *testing.T, s cp.Store) {
 
 	testTeamResources(t, s, ana, bia)
 
-	// Nunca sem administrador.
+	// Nunca sem administrador, nem quando é o provedor de login que rebaixa.
+	kept, err := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana Maria", Role: cp.RoleDev})
+	check("o provedor rebaixa o último admin", err == nil && kept.Role == cp.RoleAdmin && kept.Name == "Ana Maria")
+	bia, err = s.UpsertUser(ctx, cp.User{Subject: "kc|t2", Email: "bia@x.com", Name: "bia", Role: cp.RoleAuditor})
+	check("o provedor muda o papel de quem não é o último admin", err == nil && bia.Role == cp.RoleAuditor)
 	check("rebaixar o último admin", errors.Is(s.SetUserAccess(ctx, ana.ID, cp.RoleAuditor, false), cp.ErrConflict))
 	check("bloquear o último admin", errors.Is(s.SetUserAccess(ctx, ana.ID, cp.RoleAdmin, true), cp.ErrConflict))
 	must(s.SetUserAccess(ctx, bia.ID, cp.RoleAdmin, true))
@@ -105,10 +111,19 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 	}
 	for _, b := range []cp.Blueprint{
 		{ID: "bp-ana", CreatedBy: ana.ID, TeamID: "team-b", Private: true, Source: cp.BlueprintSnapshot},
-		{ID: "bp-bia", CreatedBy: bia.ID, TeamID: "team-b", Private: true, Source: cp.BlueprintSnapshot},
+		{ID: "bp-bia", CreatedBy: bia.ID, TeamID: "team-b", OriginTeam: "team-b", Private: true, Source: cp.BlueprintSnapshot},
 	} {
 		if err := s.CreateBlueprint(ctx, b); err != nil {
 			t.Fatal(err)
+		}
+	}
+
+	for name, b := range map[string]cp.Blueprint{
+		"de que a dona não faz parte": {ID: "bp-fora", CreatedBy: bia.ID, TeamID: "team-a"},
+		"que não existe":              {ID: "bp-fora", CreatedBy: bia.ID, TeamID: "nao"},
+	} {
+		if err := s.CreateBlueprint(ctx, b); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("blueprint num time %s: %v", name, err)
 		}
 	}
 
@@ -150,17 +165,35 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 	if _, err := s.GetMemory(ctx, "nao"); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("nota que não existe: %v", err)
 	}
-	// O agendamento troca de time, mas só para um do dono.
-	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-ana", TeamID: "team-a"}); err != nil {
+	// O agendamento troca de time, mas só para um do dono, e leva a sandbox das execuções.
+	if err := s.CreateTask(ctx, cp.Task{ID: "tsk-time", TriggerID: "res-ana", OwnerID: ana.ID, SandboxID: "res-ana", State: cp.TaskDone}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSchedule(ctx, cp.Trigger{TeamID: "team-b"}, cp.Trigger{ID: "res-ana", TeamID: "team-a"}); err != nil {
 		t.Fatal(err)
 	}
 	if tr, _ := s.GetTrigger(ctx, "res-ana"); tr.TeamID != "team-a" {
 		t.Errorf("time do agendamento: %+v", tr)
 	}
-	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-bia", TeamID: "team-a"}); !errors.Is(err, cp.ErrInvalidInput) {
+	if err := s.UpdateSchedule(ctx, cp.Trigger{TeamID: "team-b"}, cp.Trigger{ID: "res-bia", TeamID: "team-a"}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("agendamento num time alheio: %v", err)
 	}
-	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-ana", TeamID: "team-b"}); err != nil {
+	if sb, _ := s.GetSandbox(ctx, "res-ana"); sb.TeamID != "team-a" {
+		t.Errorf("a sandbox das execuções não acompanhou o agendamento: %+v", sb)
+	}
+	if sb, _ := s.GetSandbox(ctx, "res-dados"); sb.TeamID != "team-a" {
+		t.Errorf("mexeu na sandbox de outro agendamento: %+v", sb)
+	}
+	// Quem editava a versão antiga não desfaz a troca de time nem a do que roda.
+	for name, old := range map[string]cp.Trigger{
+		"time": {TeamID: "team-b"}, "repositório": {TeamID: "team-a", RepoURL: "x"}, "blueprint": {TeamID: "team-a", Blueprint: "x"},
+		"modo de permissão": {TeamID: "team-a", PermissionMode: "x"},
+	} {
+		if err := s.UpdateSchedule(ctx, old, cp.Trigger{ID: "res-ana", TeamID: "team-b"}); !errors.Is(err, cp.ErrConflict) {
+			t.Errorf("edição sobre outro %s: %v", name, err)
+		}
+	}
+	if err := s.UpdateSchedule(ctx, cp.Trigger{TeamID: "team-a"}, cp.Trigger{ID: "res-ana", TeamID: "team-b"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +201,7 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 		list, _ := s.ListBlueprints(ctx)
 		out := ""
 		for _, b := range list {
-			out += b.ID + "=" + b.TeamID + ";"
+			out += b.ID + "=" + b.TeamID + "<" + b.OriginTeam + ";"
 		}
 		return out
 	}
@@ -180,14 +213,14 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 		t.Errorf("tirar quem já saiu: %v", err)
 	}
 	expect("depois que a Bia saiu", cp.Everything, "res-ana=team-b", "res-bia=", "res-so-bia=", "res-dados=team-a")
-	if got := blueprintTeams(); got != "bp-ana=team-b;bp-bia=;" {
+	if got := blueprintTeams(); got != "bp-ana=team-b<;bp-bia=<team-b;" {
 		t.Errorf("blueprints depois que a Bia saiu: %s", got)
 	}
 	if err := s.DeleteTeam(ctx, "team-b"); err != nil {
 		t.Fatal(err)
 	}
 	expect("sem o time", cp.Everything, "res-ana=", "res-bia=", "res-so-bia=", "res-dados=team-a")
-	if got := blueprintTeams(); got != "bp-ana=;bp-bia=;" {
+	if got := blueprintTeams(); got != "bp-ana=<;bp-bia=<team-b;" {
 		t.Errorf("blueprints sem o time: %s", got)
 	}
 }

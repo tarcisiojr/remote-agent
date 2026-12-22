@@ -200,7 +200,7 @@ func (s *Service) ApproveProposal(ctx context.Context, user cp.User, id string) 
 func (s *Service) applyProposal(ctx context.Context, user cp.User, p cp.BlueprintProposal) (cp.Blueprint, error) {
 	if p.BlueprintID == "" {
 		return s.Save(ctx, user, p.SandboxID, SaveRequest{
-			Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup,
+			Name: p.Name, Description: p.Description, Context: p.Context, Setup: p.Setup, sandboxTeam: true,
 		})
 	}
 	_, _, err := s.Update(ctx, user, p.BlueprintID, UpdateRequest{

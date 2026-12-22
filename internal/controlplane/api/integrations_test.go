@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -583,4 +584,35 @@ func (envSink) SetEnv(context.Context, string, string, string) error { return ni
 func (envSink) UnsetEnv(context.Context, string, string) error       { return nil }
 func (envSink) NoteSession(context.Context, string, string, string, string) error {
 	return nil
+}
+
+// O token de quem pergunta não é testado nos repositórios dos gatilhos dos
+// colegas: aqueles agem com a conta de quem os criou.
+func TestPermissoesSoDosProprios(t *testing.T) {
+	h := newFullHarness(t)
+	ctx := context.Background()
+	c := h.login(t, ana)
+	_, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	var me struct{ ID string }
+	_ = json.Unmarshal([]byte(body), &me)
+	other, _ := h.store.UpsertUser(ctx, cp.User{Subject: "colega", Email: "colega@x.com", Name: "Colega", Role: cp.RoleDev})
+	steps := []error{
+		h.store.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web", Policy: cp.Unrestricted}),
+		h.store.AddMember(ctx, "web", me.ID, cp.TeamMember), h.store.AddMember(ctx, "web", other.ID, cp.TeamMember),
+		h.store.CreateTrigger(ctx, cp.Trigger{ID: "trg-colega", Provider: scm.GitHub, OwnerID: other.ID, TeamID: "web", RepoURL: h.gh.URL + "/dono/api"}),
+		h.secrets.SetCredential(ctx, scm.GitHub, me.ID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"),
+	}
+	if err := errors.Join(steps...); err != nil {
+		t.Fatal(err)
+	}
+	url := h.ts.URL + "/api/v1/integrations/github/permissions"
+	if status, perms := do(t, c, http.MethodGet, url, "", nil); status != http.StatusOK || strings.Contains(perms, "dono/api") {
+		t.Errorf("só com o gatilho do colega: %d %s", status, perms)
+	}
+	if err := h.store.CreateTrigger(ctx, cp.Trigger{ID: "trg-meu", Provider: scm.GitHub, OwnerID: me.ID, RepoURL: h.gh.URL + "/dono/api"}); err != nil {
+		t.Fatal(err)
+	}
+	if status, perms := do(t, c, http.MethodGet, url, "", nil); status != http.StatusOK || !strings.Contains(perms, "dono/api") {
+		t.Errorf("com um próprio: %d %s", status, perms)
+	}
 }

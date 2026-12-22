@@ -164,14 +164,11 @@ func (s *Service) Add(ctx context.Context, user cp.User, teamID, email string, r
 	if err != nil {
 		return cp.Member{}, err
 	}
-	members, err := s.store.ListMembers(ctx, teamID)
+	err = s.store.AddMember(ctx, teamID, person.ID, role)
+	if errors.Is(err, cp.ErrConflict) {
+		err = fmt.Errorf("%w: esta pessoa já está no time", cp.ErrConflict)
+	}
 	if err != nil {
-		return cp.Member{}, err
-	}
-	if slices.ContainsFunc(members, func(m cp.Member) bool { return m.UserID == person.ID }) {
-		return cp.Member{}, fmt.Errorf("%w: esta pessoa já está no time", cp.ErrConflict)
-	}
-	if err := s.store.PutMember(ctx, teamID, person.ID, role); err != nil {
 		return cp.Member{}, err
 	}
 	s.audit.Audit(ctx, user, "team.member_add", teamID, person.Email+", "+string(role))
@@ -219,7 +216,7 @@ func (s *Service) SetRole(ctx context.Context, user cp.User, teamID, userID stri
 	if err := checkRole(role); err != nil {
 		return cp.Member{}, err
 	}
-	if err := s.store.PutMember(ctx, teamID, userID, role); err != nil {
+	if err := s.store.SetMemberRole(ctx, teamID, userID, role); err != nil {
 		return cp.Member{}, err
 	}
 	s.audit.Audit(ctx, user, "team.member_role", teamID, m.Email+", "+string(role))

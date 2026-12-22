@@ -42,29 +42,30 @@ const (
 var matrix = map[Action]struct{ team, personal string }{
 	ViewSandbox:    {join(owner, former, members, "admin"), join(owner, former, "admin")},
 	RenameSandbox:  {join(owner, editors), owner},
-	SuspendSandbox: {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	SuspendSandbox: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 	ResumeSandbox:  {join(owner, editors), owner},
-	DeleteSandbox:  {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	DeleteSandbox:  {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 	ReadActivity:   {join(owner, members), owner},
 	OpenSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
 
 	ViewTrigger:       {join(owner, former, members), join(owner, former)},
 	EditTrigger:       {join(owner, editors), owner},
-	DeleteTrigger:     {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	DeleteTrigger:     {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 	RunTrigger:        {join(owner, editors), owner},
 	LendTrigger:       {owner, owner},
 	ReadTriggerSecret: {owner, owner},
 
-	ViewTask: {join(owner, former, "admin"), join(owner, former, "admin")},
+	ViewTask:   {join(owner, former, "admin"), join(owner, former, "admin")},
+	FollowTask: {owner, owner},
 
 	ViewBlueprint:   {join(owner, former, members), join(owner, former)},
 	EditBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
-	DeleteBlueprint: {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	DeleteBlueprint: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 
 	ViewMemory:   {join(owner, former, members), join(owner, former)},
 	EditMemory:   {join(owner, editors), owner},
-	DeleteMemory: {join(owner, former, editors), join(owner, former)},
+	DeleteMemory: {join(owner, former, maintainers), join(owner, former)},
 }
 
 // teamMatrix é quem pode cada ação no próprio time.

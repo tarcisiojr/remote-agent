@@ -116,8 +116,20 @@ func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// taskView é a tarefa com o que quem pediu pode fazer nela.
+type taskView struct {
+	cp.Task
+	Can []cp.Action `json:"can"`
+}
+
 func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
-	writePage(w, r, taskList,
-		func(q cp.PageQuery) ([]cp.Task, error) { return a.Automation.PageTasks(r.Context(), UserFrom(r), q) },
-		func(t cp.Task) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })
+	user := UserFrom(r)
+	writePage(w, r, taskList, func(q cp.PageQuery) ([]taskView, error) {
+		tasks, err := a.Automation.PageTasks(r.Context(), user, q)
+		views := make([]taskView, 0, len(tasks))
+		for _, t := range tasks {
+			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource())})
+		}
+		return views, err
+	}, func(t taskView) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })
 }

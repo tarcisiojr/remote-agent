@@ -3,6 +3,7 @@ package memory_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -13,6 +14,7 @@ import (
 func TestNotasDoTime(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)
+	e.MaintainersEdit(t, true)
 	leo, gil := e.Person(t, "leo", cp.RoleDev), e.Person(t, "gil", cp.RoleDev)
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Bia: cp.TeamMember, &leo: cp.TeamMaintainer})
 	e.Team(t, "dados", map[*cp.User]cp.TeamRole{&e.Bia: cp.TeamMember})
@@ -78,5 +80,25 @@ func TestNotasDoTime(t *testing.T) {
 	}
 	if err := e.Memories.Delete(ctx, leo, ofTeam.ID); err != nil {
 		t.Errorf("maintainer apagando: %v", err)
+	}
+}
+
+// O limite é das notas de cada pessoa: as dos colegas de time não contam.
+func TestLimiteDeNotasPorPessoa(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Bia: cp.TeamMember})
+	for i := range 200 {
+		m := cp.Memory{ID: fmt.Sprint("mem-", i), OwnerID: e.Ana.ID, TeamID: "web", Title: fmt.Sprint(i), Summary: "s", Content: "c"}
+		if err := e.Store.CreateMemory(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := memory.SaveRequest{TeamID: "web", Title: "mais uma", Summary: "s", Content: "c"}
+	if _, err := e.Memories.Save(ctx, e.Ana, req); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("passou do limite: %v", err)
+	}
+	if _, err := e.Memories.Save(ctx, e.Bia, req); err != nil {
+		t.Errorf("a colega, que vê todas: %v", err)
 	}
 }

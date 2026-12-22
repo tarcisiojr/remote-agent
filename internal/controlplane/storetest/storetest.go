@@ -755,15 +755,16 @@ func testSchedules(t *testing.T, s cp.Store, owner string) {
 			t.Fatalf("AdvanceSchedule: %v %v", won, err)
 		}
 	}
+	old := tr
 	tr.Name, tr.RepoURL, tr.Instructions, tr.Cron, tr.NextRunAt, tr.Agent = "Outra", "https://gitlab.com/g/p", "faça", "0 8 * * *", nil, "opencode"
-	if err := s.UpdateSchedule(ctx, tr); err != nil {
+	if err := s.UpdateSchedule(ctx, old, tr); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.GetTrigger(ctx, tr.ID)
 	if err != nil || got.Name != "Outra" || got.RepoURL != tr.RepoURL || got.Instructions != "faça" || got.Cron != "0 8 * * *" || got.NextRunAt != nil || got.Agent != "opencode" {
 		t.Fatalf("UpdateSchedule: %+v %v", got, err)
 	}
-	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "trg-nenhum"}); !errors.Is(err, cp.ErrNotFound) {
+	if err := s.UpdateSchedule(ctx, cp.Trigger{}, cp.Trigger{ID: "trg-nenhum"}); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("inexistente: %v", err)
 	}
 	if err := s.DeleteTrigger(ctx, tr.ID); err != nil {
