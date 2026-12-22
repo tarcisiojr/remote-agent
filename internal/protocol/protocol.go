@@ -9,6 +9,10 @@
 //
 // O Relay não interpreta o fluxo de terminal: ele só repassa os frames preservando o tipo.
 //
+// Num fluxo de quem só acompanha (TypeWatchTerminal), o sentido é um só: o agentd
+// envia a saída e, a cada mudança, o tamanho da tela (TypeSize). O que vier do outro
+// lado é descartado, no Relay e no agentd.
+//
 // Um fluxo de porta (preview) carrega os bytes de uma conexão TCP da sandbox em
 // frames binários, nos dois sentidos, até um dos lados fechar.
 //
@@ -39,7 +43,10 @@ const (
 	TypeToken = "token"
 
 	// Relay → agentd
-	TypeOpenTerminal  = "open_terminal"
+	TypeOpenTerminal = "open_terminal"
+	// TypeWatchTerminal abre a sessão para quem só pode ver. O agentd diz que o
+	// atende com FeatureWatch.
+	TypeWatchTerminal = "watch_terminal"
 	TypeCreateSession = "create_session"
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
@@ -64,6 +71,7 @@ const (
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
 const (
 	TypeResize      = "resize"
+	TypeSize        = "size" // o tamanho da tela, para quem acompanha
 	TypeEOF         = "eof"
 	TypeUploadDone  = "upload_done"
 	TypeUploadError = "upload_error"
@@ -74,7 +82,16 @@ const (
 const (
 	// FeatureSessionAgent: a sessão roda a instalação e o login de SessionAgent.
 	FeatureSessionAgent = "session-agent"
+	// FeatureWatch: atende TypeWatchTerminal.
+	FeatureWatch = "watch"
 )
+
+// StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
+// pedida não existe.
+const StatusSessionNotFound = 4404
+
+// maxFeatures limita o que o hello anuncia.
+const maxFeatures = 32
 
 // Códigos de erro das respostas do agentd (ControlMessage.ErrorCode).
 const (
@@ -298,6 +315,11 @@ func NewOpenTerminal(streamID, session string, cols, rows uint16) ControlMessage
 	return ControlMessage{Type: TypeOpenTerminal, StreamID: streamID, Session: session, Cols: cols, Rows: rows}
 }
 
+// NewWatchTerminal pede a saída da sessão, para quem só acompanha.
+func NewWatchTerminal(streamID, session string) ControlMessage {
+	return ControlMessage{Type: TypeWatchTerminal, StreamID: streamID, Session: session}
+}
+
 // NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd
 // escolher e command vazio usa o comando inicial padrão da sandbox. Sem agent, o
 // executável é o primeiro do PATH. trailers são as linhas que identificam o
@@ -375,6 +397,9 @@ func NewReply(requestID, session, errMsg string) ControlMessage {
 func (m ControlMessage) Validate() error {
 	switch m.Type {
 	case TypeHello:
+		if len(m.Features) > maxFeatures {
+			return fmt.Errorf("%w: recursos", ErrInvalidMessage)
+		}
 		return requireID("sandboxId", m.SandboxID)
 	case TypeToken:
 		if m.Text == "" || len(m.Text) > maxToken {
@@ -390,6 +415,11 @@ func (m ControlMessage) Validate() error {
 		if !ValidSize(m.Cols, m.Rows) {
 			return fmt.Errorf("%w: tamanho %dx%d", ErrInvalidMessage, m.Cols, m.Rows)
 		}
+	case TypeWatchTerminal:
+		if err := requireID("streamId", m.StreamID); err != nil {
+			return err
+		}
+		return requireID("session", m.Session)
 	case TypeCreateSession:
 		if m.Session != "" && !ValidID(m.Session) {
 			return fmt.Errorf("%w: session %q", ErrInvalidMessage, m.Session)

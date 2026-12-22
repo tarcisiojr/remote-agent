@@ -146,7 +146,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent)); err != nil {
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
 	a.backoff.Reset()
@@ -191,6 +191,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 	switch msg.Type {
 	case protocol.TypeOpenTerminal:
 		go a.logErr("terminal encerrado com erro", msg.StreamID, func() error { return a.serveTerminal(ctx, msg) })
+	case protocol.TypeWatchTerminal:
+		go a.logErr("acompanhamento encerrado com erro", msg.StreamID, func() error { return a.serveWatch(ctx, msg) })
 	case protocol.TypeOpenUpload:
 		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
 	case protocol.TypeOpenPort:
@@ -335,7 +337,7 @@ func (a *Agent) serveTerminal(ctx context.Context, msg protocol.ControlMessage) 
 
 // StatusSessionNotFound fecha o fluxo quando a sessão pedida não existe.
 // O navegador trata como falha temporária: a sessão pode ter acabado de ser criada.
-const StatusSessionNotFound websocket.StatusCode = 4404
+const StatusSessionNotFound websocket.StatusCode = protocol.StatusSessionNotFound
 
 func (a *Agent) sessionExists(ctx context.Context, name string) bool {
 	listCtx, cancel := context.WithTimeout(ctx, commandTimeout)

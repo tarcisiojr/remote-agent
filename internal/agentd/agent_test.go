@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -449,6 +450,7 @@ type fakeSessions struct {
 	inputs   []string
 	commands []string
 	createFn func(name string) (string, error)
+	grown    int // linhas que a tela ganhou
 }
 
 func newFakeSessions(names ...string) *fakeSessions {
@@ -512,6 +514,21 @@ func (f *fakeSessions) Kill(_ context.Context, name string) error {
 }
 
 func (f *fakeSessions) AttachCommand(string) []string { return f.attach }
+
+func (f *fakeSessions) Watch(_ context.Context, name string) (Visit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Contains(f.names, name) {
+		return Visit{}, ErrSessionNotFound
+	}
+	return Visit{Command: f.attach, Cols: 120, Rows: 40, Entered: func() {}, Left: func() {}}, nil
+}
+
+func (f *fakeSessions) ScreenSize(context.Context, string) (cols, rows uint16, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return 120, 40 + uint16(f.grown), nil
+}
 
 func TestConexaoTLSComRelay(t *testing.T) {
 	srv, err := relay.NewServer(relay.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, discardLog)

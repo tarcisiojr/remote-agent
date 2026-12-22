@@ -47,6 +47,10 @@ type SessionManager interface {
 	SendInput(ctx context.Context, name, text string) error
 	// AttachCommand devolve o comando que anexa um terminal à sessão.
 	AttachCommand(name string) []string
+	// Watch prepara a entrada de quem só vê; ErrSessionNotFound se ela não existe.
+	Watch(ctx context.Context, name string) (Visit, error)
+	// ScreenSize é o tamanho atual da tela da sessão.
+	ScreenSize(ctx context.Context, name string) (cols, rows uint16, err error)
 }
 
 // Runner executa o tmux com os argumentos dados e devolve a saída padrão.
@@ -81,6 +85,8 @@ type TmuxSessions struct {
 	mu sync.Mutex
 	// created guarda, por nome, o terminal de cada sessão aberta por Create.
 	created map[string]string
+	// visits são as entradas de quem só vê, por sessão; ver watch.go.
+	visits map[string]*visits
 }
 
 // paneFormat identifica o terminal de uma sessão. O pid entra porque o tmux
@@ -120,6 +126,9 @@ func (t *TmuxSessions) List(ctx context.Context) ([]protocol.SessionInfo, error)
 		defer t.mu.Unlock()
 		return pane != "" && t.created[name] == pane
 	})
+	if err := t.discountVisits(ctx, sessions); err != nil {
+		return nil, err
+	}
 	for i := range sessions {
 		sessions[i].Preview = t.preview(ctx, sessions[i].Name)
 	}

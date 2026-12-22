@@ -48,18 +48,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(req.Requires) > 0 {
-		agent, err := s.hub.agent(r.PathValue("id"))
-		if err != nil {
-			writeError(w, http.StatusNotFound, codeSandboxNotFound, err.Error())
-			return
-		}
-		for _, feature := range req.Requires {
-			if !slices.Contains(agent.features, feature) {
-				writeError(w, http.StatusConflict, codeSandboxOutdated, "o agentd desta sandbox não conhece o recurso "+feature)
-				return
-			}
-		}
+	if len(req.Requires) > 0 && !s.requires(w, r.PathValue("id"), req.Requires...) {
+		return
 	}
 	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
 		return protocol.NewCreateSession(requestID, req.Name, req.Command, req.Agent, req.Trailers)
@@ -67,6 +57,22 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		writeJSON(w, http.StatusCreated, map[string]string{"name": reply.Session})
 	}
+}
+
+// requires recusa o pedido se o agentd da sandbox não declarou todos os recursos.
+func (s *Server) requires(w http.ResponseWriter, sandboxID string, features ...string) bool {
+	agent, err := s.hub.agent(sandboxID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, codeSandboxNotFound, err.Error())
+		return false
+	}
+	for _, feature := range features {
+		if !slices.Contains(agent.features, feature) {
+			writeError(w, http.StatusConflict, codeSandboxOutdated, "o agentd desta sandbox não conhece o recurso "+feature)
+			return false
+		}
+	}
+	return true
 }
 
 // handleKillSession pede ao agentd que encerre a sessão.

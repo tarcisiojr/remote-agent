@@ -299,3 +299,38 @@ func TestRevoke(t *testing.T) {
 		t.Error("a falha precisa chegar a quem revoga")
 	}
 }
+
+func TestWatch(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sandboxes/sbx-1/sessions/s1/watch" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"message":"suspenda e retome"}}`))
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		_ = c.Write(r.Context(), websocket.MessageBinary, []byte("tela"))
+		c.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	ctx := context.Background()
+	conn, err := c.Watch(ctx, "sbx-1", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, got, err := conn.Read(ctx); err != nil || string(got) != "tela" {
+		t.Fatalf("%q %v", got, err)
+	}
+	var refused *StatusError
+	if _, err := c.Watch(ctx, "sbx-2", "s1"); !errors.As(err, &refused) || refused.Status != http.StatusConflict || refused.Message != "suspenda e retome" {
+		t.Fatalf("recusa: %v", err)
+	}
+	down, _ := New("http://127.0.0.1:1", "t", "")
+	if _, err := down.Watch(ctx, "sbx-1", "s1"); err == nil || errors.As(err, &refused) {
+		t.Fatalf("Relay fora do ar: %v", err)
+	}
+}
