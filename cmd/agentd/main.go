@@ -18,6 +18,7 @@
 //	AGENTD_CONTEXT_ORG      o começo de AGENTD_CONTEXT que é da empresa; os perfis entram depois dele
 //	AGENTD_MOVED_CONTINUE   "true": depois de uma troca, o agentd continua a conversa mais recente
 //	AGENTD_RESOURCES        recursos da sandbox, em JSON, comparados com o devcontainer.json do repositório
+//	AGENTD_AGENTS           agentes cadastrados da sandbox, em JSON, para as conversas voltarem com o agente certo
 //	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
 //	AGENTD_REPO_URL         repositório a clonar no workspace (opcional)
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
@@ -262,6 +263,7 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 	}
 	resume := &agentd.ClaudeResume{
 		SessionManager: hooks, InitCommand: claudeCommand(sessions.InitCommand), Default: sessions.InitCommand, ConfigDir: config, Current: hooks.Conversation, Log: log,
+		Agents:    agentd.ParseAgents(os.Getenv("AGENTD_AGENTS")),
 		StatePath: filepath.Join(filepath.Dir(config), "sessoes.json"),
 	}
 	if os.Getenv("AGENTD_MOVED_CONTINUE") == "true" {

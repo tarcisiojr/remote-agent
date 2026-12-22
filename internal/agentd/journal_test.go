@@ -51,7 +51,7 @@ func TestDiarioDasSessoesSobreviveAoReinicio(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	c, fake := hooksIn(dir)
-	if _, err := c.Create(ctx, "a", "claude --model x"); err != nil {
+	if _, err := c.Create(ctx, "a", "claude --model x", nil); err != nil {
 		t.Fatal(err)
 	}
 	notify(t, fake, "UserPromptSubmit", `{"prompt":"Corrija o login"}`)

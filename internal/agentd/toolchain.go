@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/protocol"
 )
 
@@ -80,5 +82,15 @@ func agentBins(root string) []string {
 			bins = append(bins, d)
 		}
 	}
+	// Os da plataforma vêm antes: um cadastrado com o mesmo executável não toma o
+	// lugar deles para quem não diz o agente.
+	slices.SortStableFunc(bins, func(a, b string) int { return platformRank(a) - platformRank(b) })
 	return bins
+}
+
+func platformRank(bin string) int {
+	if _, ok := adapter.ByID(filepath.Base(filepath.Dir(bin))); ok {
+		return 0
+	}
+	return 1
 }

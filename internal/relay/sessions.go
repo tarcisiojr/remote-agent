@@ -14,8 +14,9 @@ import (
 const maxSessionBody = 4 << 10
 
 type createSessionRequest struct {
-	Name    string `json:"name"`
-	Command string `json:"command"`
+	Name    string                 `json:"name"`
+	Command string                 `json:"command"`
+	Agent   *protocol.SessionAgent `json:"agent"`
 	// Trailers marcam os commits da sessão.
 	Trailers []string `json:"trailers"`
 }
@@ -37,8 +38,14 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "marca dos commits inválida")
 		return
 	}
+	if req.Agent != nil {
+		if err := req.Agent.Validate(); err != nil {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
+			return
+		}
+	}
 	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
-		return protocol.NewCreateSession(requestID, req.Name, req.Command, req.Trailers)
+		return protocol.NewCreateSession(requestID, req.Name, req.Command, req.Agent, req.Trailers)
 	})
 	if ok {
 		writeJSON(w, http.StatusCreated, map[string]string{"name": reply.Session})

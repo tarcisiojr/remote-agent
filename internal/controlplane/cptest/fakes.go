@@ -280,20 +280,22 @@ func (f Secrets) ConnectionToken(_ context.Context, c cp.Connection) (string, er
 type Sessions struct {
 	mu        sync.Mutex
 	Created   []string
-	Trailers  [][]string // de cada sessão criada
+	Trailers  [][]string               // de cada sessão criada
+	Agents    []*protocol.SessionAgent // o de cada sessão de Created
 	Inputs    []string
 	InputErr  error
 	InputErrs int // quantas das próximas entregas falham
 	CreateErr error
 }
 
-func (f *Sessions) CreateSession(_ context.Context, sandboxID, name, command string, trailers []string) (string, error) {
+func (f *Sessions) CreateSession(_ context.Context, sandboxID, name string, launch cp.AgentLaunch, trailers []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.CreateErr != nil {
 		return "", f.CreateErr
 	}
-	f.Created = append(f.Created, sandboxID+"|"+name+"|"+command)
+	f.Created = append(f.Created, sandboxID+"|"+name+"|"+launch.Command)
+	f.Agents = append(f.Agents, launch.Agent)
 	f.Trailers = append(f.Trailers, trailers)
 	return name, nil
 }

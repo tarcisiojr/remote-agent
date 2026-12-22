@@ -480,7 +480,7 @@ func (f *fakeSessions) SendInput(_ context.Context, name, text string) error {
 	return ErrSessionNotFound
 }
 
-func (f *fakeSessions) Create(_ context.Context, name, command string) (string, error) {
+func (f *fakeSessions) Create(_ context.Context, name, command string, _ *protocol.SessionAgent) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.createFn != nil {

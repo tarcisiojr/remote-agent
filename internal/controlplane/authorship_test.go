@@ -71,12 +71,20 @@ func TestAbrirSessaoMarcaEGuardaAAutoria(t *testing.T) {
 	}}, nil)
 	sb := cptest.RunningSandbox(t, e)
 	relay := &cptest.Sessions{}
-	open := func(name, command string, mark authorship.Mark) error {
-		_, err := e.Svc.OpenSession(ctx, relay, sb, cp.SessionRequest{Name: name, Command: command, Mark: mark})
+	launches := map[string]cp.AgentLaunch{}
+	for _, id := range []string{"claude", "opencode"} {
+		launch, err := e.Svc.SessionCommand(ctx, sb, "", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launches[id] = launch
+	}
+	open := func(name, agent string, mark authorship.Mark) error {
+		_, err := e.Svc.OpenSession(ctx, relay, sb, cp.SessionRequest{Name: name, Launch: launches[agent], Mark: mark})
 		return err
 	}
 	task := authorship.Mark{Mode: authorship.Autonomous, Trigger: authorship.BySchedule, TaskID: "tsk-1", AuthorizedBy: "Ana"}
-	if err := errors.Join(open("minha", "opencode", authorship.Mark{Mode: authorship.Assisted}), open("tarefa", "claude --resume x", task)); err != nil {
+	if err := errors.Join(open("minha", "opencode", authorship.Mark{Mode: authorship.Assisted}), open("tarefa", "claude", task)); err != nil {
 		t.Fatal(err)
 	}
 	if got := relay.Trailers[0]; !slices.Equal(got, []string{"Agent: OpenCode", "Agent-Mode: assisted"}) {

@@ -39,6 +39,9 @@ type ClaudeResume struct {
 	// Current diz qual é a conversa atual de uma sessão; vazia se não se sabe.
 	Current func(session string) string
 	Log     *slog.Logger
+	// Agents são os agentes cadastrados desta sandbox: a sessão de um deles volta
+	// com a instalação e o login dele.
+	Agents []protocol.SessionAgent
 	// MovedFrom, quando a plataforma trocou de sandbox e pediu que o agentd
 	// continuasse, é a sandbox anterior: a conversa mais recente volta na sessão
 	// em que estava, já com o aviso da troca. Só na primeira vez.
@@ -48,11 +51,12 @@ type ClaudeResume struct {
 	known []savedSession
 }
 
-// savedSession não guarda o comando: o agente consegue escrever neste arquivo,
+// savedSession não guarda o comando nem os caminhos do agente, só o id dele: o agente consegue escrever neste arquivo,
 // e um comando vindo dele abriria um shell para quem abrisse a sessão.
 type savedSession struct {
 	Name         string `json:"name"`
 	Conversation string `json:"conversation"`
+	Agent        string `json:"agent,omitempty"`
 }
 
 var conversationPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -63,19 +67,23 @@ func (c *ClaudeResume) resumable(command string) bool {
 }
 
 // Create abre a sessão com uma conversa de id conhecido, para poder retomá-la.
-func (c *ClaudeResume) Create(ctx context.Context, name, command string) (string, error) {
+func (c *ClaudeResume) Create(ctx context.Context, name, command string, agent *protocol.SessionAgent) (string, error) {
 	if command == "" {
 		command = cmp.Or(c.Default, c.InitCommand)
 	}
 	if !c.resumable(command) {
-		return c.SessionManager.Create(ctx, name, command)
+		return c.SessionManager.Create(ctx, name, command, agent)
 	}
 	conversation := ids.UUID()
-	name, err := c.SessionManager.Create(ctx, name, claudecode.WithOption(command, claudecode.NewConversation(conversation)))
+	name, err := c.SessionManager.Create(ctx, name, claudecode.WithOption(command, claudecode.NewConversation(conversation)), agent)
 	if err == nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.known = append(c.known, savedSession{Name: name, Conversation: conversation})
+		saved := savedSession{Name: name, Conversation: conversation}
+		if agent != nil {
+			saved.Agent = agent.ID
+		}
+		c.known = append(c.known, saved)
 		c.save()
 	}
 	return name, err
@@ -144,7 +152,7 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 		if moved && s.Conversation == latest {
 			command = claudecode.WithPrompt(command, c.movedPrompt())
 		}
-		if _, err := c.SessionManager.Create(ctx, s.Name, command); err != nil {
+		if _, err := c.SessionManager.Create(ctx, s.Name, command, c.agent(s.Agent)); err != nil {
 			c.Log.Warn("sessão não retomada", "sessao", s.Name, "erro", err)
 			continue
 		}
@@ -154,6 +162,17 @@ func (c *ClaudeResume) Restore(ctx context.Context) {
 		c.continueLatest(ctx)
 	}
 	c.save()
+}
+
+// agent é o agente cadastrado com o id; nil para os da plataforma e para o que
+// não é desta sandbox (o arquivo pode ter sido mexido).
+func (c *ClaudeResume) agent(id string) *protocol.SessionAgent {
+	for _, a := range c.Agents {
+		if a.ID == id {
+			return &a
+		}
+	}
+	return nil
 }
 
 // validSessions descarta o que não pode ter vindo do agentd: o arquivo fica num
@@ -211,7 +230,7 @@ func (c *ClaudeResume) takeMove() bool {
 // nenhuma sessão guardada a tinha (ex.: o agente rodava fora delas).
 func (c *ClaudeResume) continueLatest(ctx context.Context) {
 	command := claudecode.WithPrompt(claudecode.WithOption(c.InitCommand, claudecode.Continue), c.movedPrompt())
-	if _, err := c.SessionManager.Create(ctx, "continua", command); err != nil {
+	if _, err := c.SessionManager.Create(ctx, "continua", command, nil); err != nil {
 		c.Log.Warn("conversa não continuada depois da troca", "erro", err)
 	}
 }

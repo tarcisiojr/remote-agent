@@ -33,17 +33,17 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	if list, err := tmux.List(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("sem servidor deveria listar vazio: %v %v", list, err)
 	}
-	name, err := tmux.Create(ctx, "", "")
+	name, err := tmux.Create(ctx, "", "", nil)
 	if err != nil || name != "s1" {
 		t.Fatalf("Create sem nome = %q, %v", name, err)
 	}
-	if _, err := tmux.Create(ctx, "fix-auth", ""); err != nil {
+	if _, err := tmux.Create(ctx, "fix-auth", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tmux.Create(ctx, "fix-auth", ""); !errors.Is(err, ErrSessionExists) {
+	if _, err := tmux.Create(ctx, "fix-auth", "", nil); !errors.Is(err, ErrSessionExists) {
 		t.Fatalf("nome repetido deveria falhar com ErrSessionExists: %v", err)
 	}
-	if _, err := tmux.Create(ctx, "Invalido", ""); !errors.Is(err, ErrInvalidSessionName) {
+	if _, err := tmux.Create(ctx, "Invalido", "", nil); !errors.Is(err, ErrInvalidSessionName) {
 		t.Fatalf("nome inválido deveria falhar: %v", err)
 	}
 
@@ -62,7 +62,7 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 	}
 
 	// Sessão com comando próprio e texto digitado depois.
-	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio $AGENTD_SESSION $AGENTD_MCP_CONFIG; cat"); err != nil {
+	if _, err := tmux.Create(ctx, "tarefa", "echo comando-proprio $AGENTD_SESSION $AGENTD_MCP_CONFIG; cat", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tmux.SendInput(ctx, "tarefa", "continua aqui"); err != nil {
@@ -96,12 +96,12 @@ func TestTmuxCicloDeVidaDaSessao(t *testing.T) {
 func TestSessaoSemAgenteERecusadaEAgenteQueSaiEncerraASessao(t *testing.T) {
 	tmux := realTmux(t)
 	ctx := context.Background()
-	if _, err := tmux.Create(ctx, "sem-agente", ""); !errors.Is(err, ErrNoAgentCommand) {
+	if _, err := tmux.Create(ctx, "sem-agente", "", nil); !errors.Is(err, ErrNoAgentCommand) {
 		t.Fatalf("sessão sem agente deveria ser recusada: %v", err)
 	}
 	// Um "agente" que termina depois de usado: a sessão some, sem cair num
 	// shell (SECONDS adianta o relógio do bash; sair na hora seguraria a tela).
-	if _, err := tmux.Create(ctx, "efemera", "SECONDS=60; true"); err != nil {
+	if _, err := tmux.Create(ctx, "efemera", "SECONDS=60; true", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
@@ -136,7 +136,7 @@ func TestSessoesFeitasPorForaNaoAparecem(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	for _, name := range []string{"dividida", "janela", "normal", "trocada"} {
-		if _, err := tmux.Create(ctx, name, "cat"); err != nil {
+		if _, err := tmux.Create(ctx, name, "cat", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,7 +144,7 @@ func TestSessoesFeitasPorForaNaoAparecem(t *testing.T) {
 	if got := names(); got != "dividida janela normal trocada" {
 		t.Fatalf("sessão feita por fora: %q", got)
 	}
-	if _, err := tmux.Create(ctx, "shell", "cat"); !errors.Is(err, ErrSessionExists) {
+	if _, err := tmux.Create(ctx, "shell", "cat", nil); !errors.Is(err, ErrSessionExists) {
 		t.Fatalf("nome ocupado por fora: %v", err)
 	}
 	if err := tmux.SendInput(ctx, "shell", "x"); !errors.Is(err, ErrSessionNotFound) {
@@ -166,7 +166,7 @@ func TestTmuxPropagaErrosInesperados(t *testing.T) {
 	if _, err := tmux.List(ctx); !errors.Is(err, boom) {
 		t.Fatalf("List: %v", err)
 	}
-	if _, err := tmux.Create(ctx, "a", ""); !errors.Is(err, boom) {
+	if _, err := tmux.Create(ctx, "a", "", nil); !errors.Is(err, boom) {
 		t.Fatalf("Create: %v", err)
 	}
 	if err := tmux.SendInput(ctx, "a", "x"); !errors.Is(err, boom) {
@@ -241,10 +241,10 @@ func TestSessaoDeAgenteQueNaoEstaNaSandbox(t *testing.T) {
 		},
 	}
 	ctx := context.Background()
-	if _, err := tmux.Create(ctx, "a", "acme launch claude"); !errors.Is(err, ErrAgentMissing) || !strings.Contains(err.Error(), "acme") || calls != 0 {
+	if _, err := tmux.Create(ctx, "a", "acme launch claude", nil); !errors.Is(err, ErrAgentMissing) || !strings.Contains(err.Error(), "acme") || calls != 0 {
 		t.Fatalf("sem o executável, a sessão nem abre: %v (%d chamadas)", err, calls)
 	}
-	if _, err := tmux.Create(ctx, "a", ""); err != nil {
+	if _, err := tmux.Create(ctx, "a", "", nil); err != nil {
 		t.Fatalf("o agente padrão está instalado: %v", err)
 	}
 }
@@ -269,7 +269,7 @@ func TestSessaoQueMorreMostraOMotivo(t *testing.T) {
 	}
 
 	// Sai com erro depois de dizer por quê: a mensagem fica na tela.
-	if _, err := tmux.Create(ctx, "erro", "echo sem-login; SECONDS=60; (exit 3)"); err != nil {
+	if _, err := tmux.Create(ctx, "erro", "echo sem-login; SECONDS=60; (exit 3)", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, shows("erro", "O agente terminou (código 3)"))
@@ -282,13 +282,13 @@ func TestSessaoQueMorreMostraOMotivo(t *testing.T) {
 	waitFor(t, gone("erro"))
 
 	// Sai na hora, mesmo sem erro: também não chegou a abrir.
-	if _, err := tmux.Create(ctx, "relampago", "true"); err != nil {
+	if _, err := tmux.Create(ctx, "relampago", "true", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, shows("relampago", "O agente terminou (código 0)"))
 
 	// Fechado pela pessoa depois de usado: a sessão acaba, como sempre.
-	if _, err := tmux.Create(ctx, "normal", "SECONDS=60; true"); err != nil {
+	if _, err := tmux.Create(ctx, "normal", "SECONDS=60; true", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, gone("normal"))

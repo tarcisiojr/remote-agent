@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cp "remote-agents/internal/controlplane"
 )
 
 func TestListEProxy(t *testing.T) {
@@ -89,7 +91,7 @@ func TestComandosDeSessao(t *testing.T) {
 	defer relay.Close()
 	c, _ := New(relay.URL, "tok", "")
 	ctx := context.Background()
-	if name, err := c.CreateSession(ctx, "sbx-1", "", "claude", nil); err != nil || name != "s1" {
+	if name, err := c.CreateSession(ctx, "sbx-1", "", cp.AgentLaunch{Command: "claude"}, nil); err != nil || name != "s1" {
 		t.Fatalf("CreateSession = %q, %v", name, err)
 	}
 	if err := c.SendInput(ctx, "sbx-1", "s1", "continue"); err != nil {
@@ -102,7 +104,7 @@ func TestComandosDeSessao(t *testing.T) {
 		t.Fatalf("chamadas: %v", got)
 	}
 	down, _ := New("http://127.0.0.1:1", "t", "")
-	if _, err := down.CreateSession(ctx, "x", "", "claude", nil); err == nil {
+	if _, err := down.CreateSession(ctx, "x", "", cp.AgentLaunch{Command: "claude"}, nil); err == nil {
 		t.Fatal("Relay fora do ar deveria falhar")
 	}
 }

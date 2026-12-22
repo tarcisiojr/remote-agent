@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -143,9 +142,9 @@ func (s *Service) AuthorshipFor(ctx context.Context, teamID string) AuthorshipPo
 
 // SessionRequest é uma sessão a abrir.
 type SessionRequest struct {
-	Name    string // vazio, o agentd escolhe
-	Command string
-	// Mark é a autoria; Agent vazio é tirado do comando.
+	Name   string // vazio, o agentd escolhe
+	Launch AgentLaunch
+	// Mark é a autoria; o nome do agente é sempre o de Launch.
 	Mark authorship.Mark
 }
 
@@ -153,12 +152,12 @@ type SessionRequest struct {
 // Toda sessão aberta pela plataforma passa por aqui.
 func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb Sandbox, req SessionRequest) (string, error) {
 	mark := req.Mark
-	mark.Agent = cmp.Or(s.agentNameOf(ctx, req.Command), mark.Agent)
+	mark.Agent = req.Launch.agent.Name
 	var trailers []string
 	if s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
 		trailers = mark.Trailers()
 	}
-	name, err := sessions.CreateSession(ctx, sb.ID, req.Name, req.Command, trailers)
+	name, err := sessions.CreateSession(ctx, sb.ID, req.Name, req.Launch, trailers)
 	if err != nil {
 		return "", err
 	}
@@ -167,16 +166,6 @@ func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb 
 		s.log.WarnContext(ctx, "não foi possível guardar a autoria da sessão", "sandbox", sb.ID, "sessao", name, "erro", err)
 	}
 	return name, nil
-}
-
-// agentNameOf é o nome, no catálogo, do agente que o comando abre.
-func (s *Service) agentNameOf(ctx context.Context, command string) string {
-	catalog, err := s.agentCatalog(ctx)
-	if err != nil {
-		catalog = builtinAgents
-	}
-	a, _ := agentOfCommand(catalog, command)
-	return a.Name
 }
 
 // TaskMark é a autoria do agente numa tarefa: ele age sozinho, com a
@@ -232,8 +221,8 @@ func (s *Service) sessionMarks(ctx context.Context, sandboxID string) []SessionM
 
 func (s *Service) originMark(ctx context.Context, sb Sandbox, marks []SessionMark) authorship.Mark {
 	mark := authorship.Mark{Mode: authorship.Assisted}
-	if command, err := s.AgentCommand(ctx, sb); err == nil {
-		mark.Agent = s.agentNameOf(ctx, command)
+	if launch, err := s.AgentCommand(ctx, sb); err == nil {
+		mark.Agent = launch.agent.Name
 	}
 	if sb.OriginTask == "" {
 		return mark

@@ -67,7 +67,7 @@ func TestSessaoDoComecoAoFim(t *testing.T) {
 	fake, tmux := newFakeTmux()
 	tmux.Dir, tmux.MCPConfig = "/workspace", "/plataforma/mcp.json"
 	ctx := context.Background()
-	name, err := tmux.Create(ctx, "", "")
+	name, err := tmux.Create(ctx, "", "", nil)
 	if err != nil || name != "s1" {
 		t.Fatalf("Create = %q, %v", name, err)
 	}
@@ -104,7 +104,7 @@ func TestSessaoRecusada(t *testing.T) {
 		return "", errors.New("não achei")
 	}
 	ctx := context.Background()
-	if _, err := tmux.Create(ctx, "a", ""); err != nil {
+	if _, err := tmux.Create(ctx, "a", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	fake.panes["por-fora"] = "$9,%9,9" // feita direto no tmux: poderia ser um shell
@@ -117,7 +117,7 @@ func TestSessaoRecusada(t *testing.T) {
 		"agente não existe": {"b", "outro --opcao", ErrAgentMissing},
 		"comando em branco": {"b", "  ", ErrNoAgentCommand},
 	} {
-		if _, err := tmux.Create(ctx, c.session, c.command); !errors.Is(err, c.want) {
+		if _, err := tmux.Create(ctx, c.session, c.command, nil); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -125,7 +125,7 @@ func TestSessaoRecusada(t *testing.T) {
 		t.Errorf("digitar em sessão de fora: %v", err)
 	}
 	fake.fail["new-session"] = "duplicate session: por-fora"
-	if _, err := tmux.Create(ctx, "por-fora", ""); !errors.Is(err, ErrSessionExists) {
+	if _, err := tmux.Create(ctx, "por-fora", "", nil); !errors.Is(err, ErrSessionExists) {
 		t.Errorf("nome ocupado por fora: %v", err)
 	}
 }
@@ -133,7 +133,7 @@ func TestSessaoRecusada(t *testing.T) {
 func TestSessoesQuandoOTmuxFalha(t *testing.T) {
 	fake, tmux := newFakeTmux()
 	ctx := context.Background()
-	if _, err := tmux.Create(ctx, "a", ""); err != nil {
+	if _, err := tmux.Create(ctx, "a", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	fake.fail["capture-pane"] = "can't find pane"

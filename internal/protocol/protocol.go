@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -154,13 +155,15 @@ func ValidAlertKind(kind string) bool {
 
 // ControlMessage é a mensagem JSON do canal de controle entre agentd e Relay.
 type ControlMessage struct {
-	Type      string        `json:"type"`
-	SandboxID string        `json:"sandboxId,omitempty"`
-	Version   string        `json:"version,omitempty"`
-	StreamID  string        `json:"streamId,omitempty"`
-	RequestID string        `json:"requestId,omitempty"`
-	Session   string        `json:"session,omitempty"`
-	Command   string        `json:"command,omitempty"`
+	Type      string `json:"type"`
+	SandboxID string `json:"sandboxId,omitempty"`
+	Version   string `json:"version,omitempty"`
+	StreamID  string `json:"streamId,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Command   string `json:"command,omitempty"`
+	// Agent, em create_session, é o agente que roda o comando.
+	Agent     *SessionAgent `json:"agent,omitempty"`
 	Text      string        `json:"text,omitempty"`
 	Sessions  []SessionInfo `json:"sessions,omitempty"`
 	Filename  string        `json:"filename,omitempty"`
@@ -181,6 +184,32 @@ type ControlMessage struct {
 	Trailers []string `json:"trailers,omitempty"`
 	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// SessionAgent diz ao agentd qual agente a sessão abre. O comando não basta: dois
+// agentes podem ter o mesmo. Um agentd antigo ignora o campo e segue o PATH.
+type SessionAgent struct {
+	ID string `json:"id"`
+	// Base é o agente da plataforma de que este herda a integração.
+	Base string `json:"base,omitempty"`
+	// Installed diz que ele tem instalação própria (AgentsDir/<id>): só ela vale.
+	Installed bool `json:"installed,omitempty"`
+	// StateEnv é a variável que aponta a pasta de login do agente, StateDir.
+	StateEnv string `json:"stateEnv,omitempty"`
+	StateDir string `json:"stateDir,omitempty"`
+}
+
+// Validate confere o que vira caminho e variável de ambiente da sessão.
+func (a SessionAgent) Validate() error {
+	switch {
+	case !ValidID(a.ID), a.Base != "" && !ValidID(a.Base):
+		return fmt.Errorf("%w: agente %q", ErrInvalidMessage, a.ID)
+	case a.StateEnv == "" && a.StateDir == "":
+		return nil
+	case !envName.MatchString(a.StateEnv), !path.IsAbs(a.StateDir), path.Clean(a.StateDir) != a.StateDir:
+		return fmt.Errorf("%w: pasta de login do agente %q", ErrInvalidMessage, a.ID)
+	}
+	return nil
 }
 
 // Limites do pedido de workspace: a resposta cabe num frame do canal de
@@ -259,10 +288,11 @@ func NewOpenTerminal(streamID, session string, cols, rows uint16) ControlMessage
 }
 
 // NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd
-// escolher e command vazio usa o comando inicial padrão da sandbox.
-// trailers são as linhas que identificam o agente nos commits da sessão.
-func NewCreateSession(requestID, name, command string, trailers []string) ControlMessage {
-	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name, Command: command, Trailers: trailers}
+// escolher e command vazio usa o comando inicial padrão da sandbox. Sem agent, o
+// executável é o primeiro do PATH. trailers são as linhas que identificam o
+// agente nos commits da sessão.
+func NewCreateSession(requestID, name, command string, agent *SessionAgent, trailers []string) ControlMessage {
+	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name, Command: command, Agent: agent, Trailers: trailers}
 }
 
 // NewSendInput pede ao agentd que digite text (seguido de Enter) na sessão.
@@ -358,6 +388,11 @@ func (m ControlMessage) Validate() error {
 		}
 		if !ValidTrailers(m.Trailers) {
 			return fmt.Errorf("%w: marca dos commits", ErrInvalidMessage)
+		}
+		if m.Agent != nil {
+			if err := m.Agent.Validate(); err != nil {
+				return err
+			}
 		}
 		return requireID("requestId", m.RequestID)
 	case TypeSendInput:

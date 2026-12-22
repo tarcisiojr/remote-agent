@@ -40,7 +40,8 @@ const MCPConfigEnv = "AGENTD_MCP_CONFIG"
 type SessionManager interface {
 	List(ctx context.Context) ([]protocol.SessionInfo, error)
 	// Create abre uma sessão; command vazio usa o comando inicial padrão.
-	Create(ctx context.Context, name, command string) (string, error)
+	// agent diz qual agente ele é; nil deixa o executável por conta do PATH.
+	Create(ctx context.Context, name, command string, agent *protocol.SessionAgent) (string, error)
 	Kill(ctx context.Context, name string) error
 	// SendInput digita o texto na sessão e tecla Enter.
 	SendInput(ctx context.Context, name, text string) error
@@ -170,7 +171,7 @@ func (t *TmuxSessions) previewLines() int {
 // Create abre uma sessão desanexada cujo programa é o agente (command ou,
 // se vazio, InitCommand). Sem nome, escolhe o próximo "sN" livre. Não há
 // shell por trás: ao sair do agente, a sessão termina.
-func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string, error) {
+func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *protocol.SessionAgent) (string, error) {
 	program := command
 	if program == "" {
 		program = t.InitCommand
@@ -179,8 +180,8 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 		return "", ErrNoAgentCommand
 	}
 	if t.LookPath != nil {
-		if binary := strings.Fields(program)[0]; !t.installed(binary) {
-			return "", fmt.Errorf("%w: %s", ErrAgentMissing, binary)
+		if !t.installed(strings.Fields(agentLine(program, agent))[0]) {
+			return "", fmt.Errorf("%w: %s", ErrAgentMissing, strings.Fields(program)[0])
 		}
 	}
 	existing, err := t.List(ctx)
@@ -206,12 +207,15 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string) (string
 		// Um launcher do Claude Code repassa a configuração com --mcp-config.
 		args = append(args, "-e", MCPConfigEnv+"="+t.MCPConfig)
 	}
-	line := keepFailure(withTools(program, t.MCPConfig))
+	line := keepFailure(agentLine(withTools(program, t.MCPConfig), agent))
 	if t.Prepare != nil {
 		line = withGitBin(line)
 		for _, v := range t.Prepare(ctx, name) {
 			args = append(args, "-e", v)
 		}
+	}
+	for _, v := range agentEnviron(agent) {
+		args = append(args, "-e", v)
 	}
 	if t.Dir != "" {
 		args = append(args, "-c", t.Dir)

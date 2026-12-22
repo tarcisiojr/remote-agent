@@ -304,7 +304,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		}
 		// Quem abre uma sessão pelo agente é a sessão em que ele está.
 		mark := s.svc.SessionMark(ctx, sb, session)
-		name, err := s.svc.OpenSession(ctx, s.relay, sb, cp.SessionRequest{Name: in.Name, Command: cmd, Mark: mark})
+		name, err := s.svc.OpenSession(ctx, s.relay, sb, cp.SessionRequest{Name: in.Name, Launch: cmd, Mark: mark})
 		if err != nil {
 			return nil, openSessionOutput{}, err
 		}

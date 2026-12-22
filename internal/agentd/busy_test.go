@@ -116,7 +116,7 @@ func TestFimDoComandoContaComoAtividade(t *testing.T) {
 	f.process(100, 1, "S", 0, 0)
 	f.process(101, 100, "S", 900, 0)
 	tmux.busy.root = f.root
-	if _, err := tmux.Create(ctx, "s1", ""); err != nil {
+	if _, err := tmux.Create(ctx, "s1", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	list, err := tmux.List(ctx)

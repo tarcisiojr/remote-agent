@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -134,17 +135,38 @@ func (s *Service) awaitEgress(ctx context.Context, agent string) {
 	}
 }
 
-// agentState são as variáveis que apontam, para cada agente homologado que
-// guarda estado, uma pasta no volume de login da pessoa: o login dele vale em
-// todas as sandboxes dela.
+// stateDir é a pasta do agente no volume de login da pessoa, que vale em todas as
+// sandboxes dela.
+func (s *Service) stateDir(a Agent) string { return s.cfg.LoginMount + "/" + a.ID }
+
+// agentState são as variáveis que apontam a pasta de login de cada agente
+// homologado que guarda estado. Cada sessão recebe a do agente dela; estas valem
+// para o que roda fora disso (um agentd antigo, por exemplo). Se dois usam a
+// mesma variável, fica a do agente padrão ou, sem ele, a do primeiro.
 func (s *Service) agentState(agents []Agent) map[string]string {
 	env := map[string]string{}
 	for _, a := range agents {
-		if a.Enabled && a.StateEnv != "" {
-			env[a.StateEnv] = s.cfg.LoginMount + "/" + a.ID
+		if _, taken := env[a.StateEnv]; a.Enabled && a.StateEnv != "" && (a.Default || !taken) {
+			env[a.StateEnv] = s.stateDir(a)
 		}
 	}
 	return env
+}
+
+// sandboxAgents são os agentes cadastrados e homologados, em JSON, para o agentd
+// reabrir as conversas de cada um depois de suspender (AGENTD_AGENTS).
+func (s *Service) sandboxAgents(agents []Agent) string {
+	var list []protocol.SessionAgent
+	for _, a := range agents {
+		if a.Enabled && a.Custom && a.LoginOf == "" {
+			list = append(list, *s.sessionAgent(agents, a))
+		}
+	}
+	if len(list) == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(list) // só textos e booleanos: não falha
+	return string(data)
 }
 
 // finishInstall grava o resultado e apaga a imagem que deixou de valer. Se o

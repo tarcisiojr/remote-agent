@@ -575,7 +575,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		// própria sandbox. Vale a origem dela.
 		mark = s.svc.SessionMark(r.Context(), sb, "")
 	}
-	name, err := s.svc.OpenSession(r.Context(), s.relay, sb, cp.SessionRequest{Name: req.Name, Command: cmd, Mark: mark})
+	name, err := s.svc.OpenSession(r.Context(), s.relay, sb, cp.SessionRequest{Name: req.Name, Launch: cmd, Mark: mark})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "agent_error", err.Error())
 		return

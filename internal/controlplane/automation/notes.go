@@ -334,7 +334,7 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 	if err != nil {
 		return err
 	}
-	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
+	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Launch: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		// Retomar a sandbox pode ter trazido a sessão de volta, e a entrega pode ter
 		// falhado só por um instante: o nome repetido impede uma segunda.
 		if a.settle(ctx); a.sessions.SendInput(ctx, sb.ID, session, strings.Join(strings.Fields(prompt), " ")) != nil {

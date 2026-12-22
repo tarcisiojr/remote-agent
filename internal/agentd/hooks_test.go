@@ -108,7 +108,7 @@ func TestSessaoAvisaAPlataforma(t *testing.T) {
 		}
 		return list[0].Alert
 	}
-	if _, err := c.Create(ctx, "a", "claude --permission-mode auto $'oi'"); err != nil {
+	if _, err := c.Create(ctx, "a", "claude --permission-mode auto $'oi'", nil); err != nil {
 		t.Fatal(err)
 	}
 	if fake.open["a"] != "claude --permission-mode auto $'oi'" || fake.hook == "" {
@@ -145,7 +145,7 @@ func TestSessaoAutonomaNaoParaEmAvisos(t *testing.T) {
 		"claude --permission-mode auto $'oi'":                             false,
 		"claude $'rode com --permission-mode bypassPermissions'":          false,
 	} {
-		if _, err := c.Create(context.Background(), "a", command); err != nil {
+		if _, err := c.Create(context.Background(), "a", command, nil); err != nil {
 			t.Fatal(err)
 		}
 		data, err := os.ReadFile(c.files["a"] + ".json")
@@ -160,7 +160,7 @@ func TestSessoesSemHooks(t *testing.T) {
 	ctx := context.Background()
 	c, fake := hooksIn(t.TempDir())
 	for _, command := range []string{"claude attach abc", "claude --settings=x", "codex"} {
-		if _, err := c.Create(ctx, "a", command); err != nil || fake.open["a"] != command || fake.hook != "" {
+		if _, err := c.Create(ctx, "a", command, nil); err != nil || fake.open["a"] != command || fake.hook != "" {
 			t.Errorf("%s: %q %v", command, fake.open["a"], err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestSessoesSemHooks(t *testing.T) {
 	// Sem poder gravar, a sessão abre do mesmo jeito.
 	c.Dir = "/dev/null/x"
 	c.Reset()
-	if _, err := c.Create(ctx, "b", ""); err != nil || fake.open["b"] != "claude" {
+	if _, err := c.Create(ctx, "b", "", nil); err != nil || fake.open["b"] != "claude" {
 		t.Errorf("%q %v", fake.open["b"], err)
 	}
 	fake.err = errors.New("tmux fora")
@@ -196,7 +196,7 @@ func TestSessaoEsperaAVariavelQuePediu(t *testing.T) {
 	ctx := context.Background()
 	c, fake := hooksIn(t.TempDir())
 	for _, name := range []string{"a", "b"} {
-		if _, err := c.Create(ctx, name, "claude --model opus"); err != nil {
+		if _, err := c.Create(ctx, name, "claude --model opus", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

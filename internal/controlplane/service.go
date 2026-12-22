@@ -38,7 +38,7 @@ type LiveSource interface {
 type SessionCommands interface {
 	// CreateSession abre a sessão; trailers são as linhas dos commits dela.
 	// Use Service.OpenSession, que também guarda a autoria.
-	CreateSession(ctx context.Context, sandboxID, name, command string, trailers []string) (string, error)
+	CreateSession(ctx context.Context, sandboxID, name string, launch AgentLaunch, trailers []string) (string, error)
 	SendInput(ctx context.Context, sandboxID, session, text string) error
 }
 
@@ -456,15 +456,15 @@ func (s *Service) OwnerNames(ctx context.Context) func(id string) string {
 
 // AgentCommand devolve o agente que as sessões da sandbox executam. Sessões
 // sempre rodam um agente: blueprints sem agente não abrem sessões.
-func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (string, error) {
+func (s *Service) AgentCommand(ctx context.Context, sb Sandbox) (AgentLaunch, error) {
 	return s.agentCommand(ctx, sb, "")
 }
 
 // agentCommand é o comando do agente escolhido (vazio: o padrão da sandbox).
-func (s *Service) agentCommand(ctx context.Context, sb Sandbox, agent string) (string, error) {
+func (s *Service) agentCommand(ctx context.Context, sb Sandbox, agent string) (AgentLaunch, error) {
 	bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
 	return s.sessionAgentCommand(ctx, bp, agent)
 }
@@ -472,17 +472,17 @@ func (s *Service) agentCommand(ctx context.Context, sb Sandbox, agent string) (s
 // SessionCommand devolve o comando de uma sessão nova, com o agente escolhido
 // (vazio: o padrão). O nome de um agente em segundo plano ("bg-<id>") abre
 // esse agente em vez de começar outro.
-func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name, agent string) (string, error) {
-	cmd, err := s.agentCommand(ctx, sb, agent)
+func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name, agent string) (AgentLaunch, error) {
+	launch, err := s.agentCommand(ctx, sb, agent)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
 	if id, ok := protocol.BackgroundID(name); ok {
-		if attach := adapter.Of(cmd).Attach(id); attach != "" {
-			return attach, nil
+		if attach := adapter.Of(launch.Command).Attach(id); attach != "" {
+			launch.Command = attach
 		}
 	}
-	return cmd, nil
+	return launch, nil
 }
 
 // Limites das sessões abertas pelo próprio agente.
@@ -493,31 +493,31 @@ const (
 
 // AgentSessionCommand monta o comando de uma sessão pedida pelo agente da
 // sandbox e devolve o dono dela, em nome de quem a ação é auditada.
-func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, agent, prompt string) (string, User, error) {
+func (s *Service) AgentSessionCommand(ctx context.Context, sandboxID, agent, prompt string) (AgentLaunch, User, error) {
 	sb, owner, err := s.AgentSandbox(ctx, sandboxID)
 	if err != nil {
-		return "", User{}, err
+		return AgentLaunch{}, User{}, err
 	}
 	prompt = strings.TrimSpace(prompt)
 	// Um "-" no começo viraria uma opção do agente, como pular permissões.
 	if strings.HasPrefix(prompt, "-") || strings.ContainsRune(prompt, 0) || utf8.RuneCountInString(prompt) > maxAgentPrompt {
-		return "", User{}, fmt.Errorf("%w: a instrução não pode começar com \"-\" nem passar de %d caracteres", ErrInvalidInput, maxAgentPrompt)
+		return AgentLaunch{}, User{}, fmt.Errorf("%w: a instrução não pode começar com \"-\" nem passar de %d caracteres", ErrInvalidInput, maxAgentPrompt)
 	}
 	live, _, err := s.Live(ctx, sandboxID)
 	if err != nil {
-		return "", User{}, err
+		return AgentLaunch{}, User{}, err
 	}
 	if n := len(live.Sessions); n >= maxAgentSessions {
-		return "", User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, n)
+		return AgentLaunch{}, User{}, fmt.Errorf("%w: a sandbox já tem %d sessões; encerre uma antes", ErrConflict, n)
 	}
 	if err := s.checkSessionAgent(ctx, agent); err != nil {
-		return "", User{}, err
+		return AgentLaunch{}, User{}, err
 	}
-	cmd, err := s.agentCommand(ctx, sb, agent)
+	launch, err := s.agentCommand(ctx, sb, agent)
 	if err == nil && prompt != "" {
-		cmd, err = s.AgentWithPrompt(ctx, cmd, prompt)
+		launch.Command = withPrompt(launch.agent, launch.Command, prompt)
 	}
-	return cmd, owner, err
+	return launch, owner, err
 }
 
 // Live devolve o estado ao vivo da sandbox; false se o agentd dela não está

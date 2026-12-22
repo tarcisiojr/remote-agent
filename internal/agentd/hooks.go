@@ -87,12 +87,12 @@ func (c *ClaudeHooks) withHooks(command string) (hooked, file string) {
 }
 
 // Create abre a sessão com os hooks que avisam a plataforma.
-func (c *ClaudeHooks) Create(ctx context.Context, name, command string) (string, error) {
+func (c *ClaudeHooks) Create(ctx context.Context, name, command string, agent *protocol.SessionAgent) (string, error) {
 	if command == "" {
 		command = c.InitCommand
 	}
 	command, file := c.withHooks(command)
-	name, err := c.SessionManager.Create(ctx, name, command)
+	name, err := c.SessionManager.Create(ctx, name, command, agent)
 	if err != nil || file == "" {
 		return name, err
 	}

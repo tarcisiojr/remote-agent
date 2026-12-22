@@ -144,7 +144,7 @@ func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt stri
 	if err != nil {
 		return err
 	}
-	_, err = a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: movedSession, Command: cmd, Mark: a.svc.SessionMark(ctx, sb, movedSession)})
+	_, err = a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: movedSession, Launch: cmd, Mark: a.svc.SessionMark(ctx, sb, movedSession)})
 	return err
 }
 
@@ -159,7 +159,7 @@ func (a *Service) continueTask(ctx context.Context, owner cp.User, task cp.Task,
 	session := sessionName(task)
 	cmd, err := a.taskCommand(ctx, t, task, target, true, prompt)
 	if err == nil {
-		_, err = a.svc.OpenSession(ctx, a.sessions, target, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)})
+		_, err = a.svc.OpenSession(ctx, a.sessions, target, cp.SessionRequest{Name: session, Launch: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)})
 	}
 	if err != nil {
 		_ = a.fail(ctx, task, target.ID, fmt.Errorf("abrindo a sessão na sandbox nova: %w", err))

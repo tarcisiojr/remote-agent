@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -39,8 +40,8 @@ func TestComandoDaSessaoSegueOAgenteEscolhido(t *testing.T) {
 		"agente do blueprint desligado cai no padrão": {only("opencode", "opencode"), claudeOpus, "", "opencode"},
 	} {
 		got, err := c.svc.sessionAgentCommand(ctx, c.bp, c.agent)
-		if err != nil || got != c.want {
-			t.Errorf("%s: %q %v; quero %q", name, got, err, c.want)
+		if err != nil || got.Command != c.want {
+			t.Errorf("%s: %+v %v; quero %q", name, got, err, c.want)
 		}
 	}
 	for name, c := range map[string]struct {
@@ -78,8 +79,7 @@ var launcher = Agent{
 }
 
 func TestPromptNoFormatoDeCadaAgente(t *testing.T) {
-	ctx := context.Background()
-	svc := &Service{store: agentStore{custom: []Agent{launcher}}}
+	catalog := append(slices.Clone(builtinAgents), launcher)
 	for command, want := range map[string]string{
 		"claude":              "claude $'faça o deploy\\n'",
 		"claude --model opus": "claude --model opus $'faça o deploy\\n'",
@@ -87,13 +87,10 @@ func TestPromptNoFormatoDeCadaAgente(t *testing.T) {
 		"acme launch claude":  "acme launch claude",
 		"desconhecido --x":    "desconhecido --x $'faça o deploy\\n'",
 	} {
-		if got, err := svc.AgentWithPrompt(ctx, command, "faça o deploy\n"); err != nil || got != want {
-			t.Errorf("%q: %s %v", command, got, err)
+		a, _ := agentOfCommand(catalog, command)
+		if got := withPrompt(a, command, "faça o deploy\n"); got != want {
+			t.Errorf("%q: %s", command, got)
 		}
-	}
-	broken := &Service{store: agentStore{customErr: errors.New("banco fora")}}
-	if _, err := broken.AgentWithPrompt(ctx, "claude", "x"); err == nil {
-		t.Error("sem o catálogo, não monta")
 	}
 }
 
@@ -107,8 +104,8 @@ func TestLauncherRecebeAConfiguracaoDaPlataforma(t *testing.T) {
 		"":     `acme launch claude --mcp-config="$AGENTD_MCP_CONFIG"`,
 		"solo": "solo",
 	} {
-		if got, err := svc.sessionAgentCommand(ctx, Blueprint{SessionInit: "claude"}, agent); err != nil || got != want {
-			t.Errorf("%q: %s %v", agent, got, err)
+		if got, err := svc.sessionAgentCommand(ctx, Blueprint{SessionInit: "claude"}, agent); err != nil || got.Command != want {
+			t.Errorf("%q: %+v %v", agent, got, err)
 		}
 	}
 	broken := &Service{store: agentStore{customErr: errors.New("banco fora")}}

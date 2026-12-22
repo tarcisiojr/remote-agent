@@ -52,8 +52,8 @@ func TestAdministradorHomologaOsAgentes(t *testing.T) {
 	}
 
 	sb := cptest.RunningSandbox(t, e)
-	if cmd, err := e.Svc.SessionCommand(ctx, sb, "", ""); err != nil || cmd != "opencode" {
-		t.Fatalf("o Claude do blueprint desligado cai no padrão: %q %v", cmd, err)
+	if cmd, err := e.Svc.SessionCommand(ctx, sb, "", ""); err != nil || cmd.Command != "opencode" {
+		t.Fatalf("o Claude do blueprint desligado cai no padrão: %+v %v", cmd, err)
 	}
 	if _, err := e.Svc.SessionCommand(ctx, sb, "", "claude"); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("agente desligado não abre: %v", err)
@@ -62,11 +62,11 @@ func TestAdministradorHomologaOsAgentes(t *testing.T) {
 	if err := e.Svc.SetAgents(ctx, admin, nil); err != nil {
 		t.Fatal(err)
 	}
-	if cmd, _ := e.Svc.SessionCommand(ctx, sb, "bg-e7be4f3b", ""); cmd != "claude attach e7be4f3b" {
-		t.Fatalf("de volta à instalação, o agente em segundo plano abre: %q", cmd)
+	if cmd, _ := e.Svc.SessionCommand(ctx, sb, "bg-e7be4f3b", ""); cmd.Command != "claude attach e7be4f3b" {
+		t.Fatalf("de volta à instalação, o agente em segundo plano abre: %+v", cmd)
 	}
-	if cmd, _ := e.Svc.SessionCommand(ctx, sb, "s2", "opencode"); cmd != "opencode" {
-		t.Fatalf("escolha na sessão: %q", cmd)
+	if cmd, _ := e.Svc.SessionCommand(ctx, sb, "s2", "opencode"); cmd.Command != "opencode" {
+		t.Fatalf("escolha na sessão: %+v", cmd)
 	}
 	var updates int
 	audit, _ := e.Store.PageAudit(ctx, cp.PageQuery{Limit: 50})
@@ -133,7 +133,6 @@ func TestAdministradorCadastraUmLauncher(t *testing.T) {
 		"variável inválida":     {func(a *cp.Agent) { a.Env = []string{"acme-token"} }, false, cp.ErrInvalidInput},
 		"variáveis demais":      {func(a *cp.Agent) { a.Env = make([]string, 21) }, false, cp.ErrInvalidInput},
 		"instalação grande":     {func(a *cp.Agent) { a.Install = strings.Repeat("x", 8001) }, false, cp.ErrInvalidInput},
-		"comando de outro":      {func(a *cp.Agent) { a.Args = []string{"opencode"} }, false, cp.ErrInvalidInput},
 	} {
 		bad := acme
 		c.change(&bad)
@@ -153,8 +152,8 @@ func TestAdministradorCadastraUmLauncher(t *testing.T) {
 		t.Fatalf("os destinos dele entram na rede: %v", hosts)
 	}
 	sb := cptest.RunningSandbox(t, e)
-	if cmd, err := e.Svc.SessionCommand(ctx, sb, "s2", "acme"); err != nil || !strings.HasPrefix(cmd, "acme launch claude") {
-		t.Fatalf("sessão com o launcher: %q %v", cmd, err)
+	if cmd, err := e.Svc.SessionCommand(ctx, sb, "s2", "acme"); err != nil || !strings.HasPrefix(cmd.Command, "acme launch claude") {
+		t.Fatalf("sessão com o launcher: %+v %v", cmd, err)
 	}
 
 	if err := e.Svc.DeleteAgent(ctx, e.Ana, "acme"); !errors.Is(err, cp.ErrForbidden) {

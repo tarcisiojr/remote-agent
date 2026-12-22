@@ -120,7 +120,7 @@ type fakeSessionCmds struct {
 	trailers [][]string
 }
 
-func (f *fakeSessionCmds) CreateSession(_ context.Context, sbx, name, _ string, trailers []string) (string, error) {
+func (f *fakeSessionCmds) CreateSession(_ context.Context, sbx, name string, _ cp.AgentLaunch, trailers []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, sbx+"/"+name)

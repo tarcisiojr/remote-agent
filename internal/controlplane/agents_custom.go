@@ -44,9 +44,6 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 	if a, err = cleanAgent(a); err != nil {
 		return Agent{}, err
 	}
-	if slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID != a.ID && c.Command == a.Command }) {
-		return Agent{}, fmt.Errorf("%w: outro agente já usa o comando %s", ErrInvalidInput, a.Command)
-	}
 	if len(a.Login) > 0 && slices.ContainsFunc(catalog, func(c Agent) bool { return c.ID == a.ID+loginSuffix && c.LoginOf != a.ID }) {
 		return Agent{}, fmt.Errorf("%w: o login deste agente usaria o identificador %s, que já é de outro", ErrConflict, a.ID+loginSuffix)
 	}

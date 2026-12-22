@@ -37,7 +37,7 @@ func TestFerramentasFicamNoVolumeDoWorkspace(t *testing.T) {
 
 func TestAgentesMontadosEntramNoFimDoPath(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"acme/bin", "vazio", "beta/bin"} {
+	for _, dir := range []string{"acme/bin", "vazio", "beta/bin", "claude/bin"} {
 		_ = os.MkdirAll(filepath.Join(root, dir), 0o755)
 	}
 	_ = os.MkdirAll(filepath.Join(root, "arquivo"), 0o755)
@@ -52,7 +52,7 @@ func TestAgentesMontadosEntramNoFimDoPath(t *testing.T) {
 	if err := UseToolchain(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	want := ":/usr/bin:" + filepath.Join(root, "acme", "bin") + ":" + filepath.Join(root, "beta", "bin")
+	want := ":/usr/bin:" + filepath.Join(root, "claude", "bin") + ":" + filepath.Join(root, "acme", "bin") + ":" + filepath.Join(root, "beta", "bin")
 	if path := os.Getenv("PATH"); !strings.HasSuffix(path, want) {
 		t.Fatalf("PATH: %s", path)
 	}

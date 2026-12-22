@@ -436,7 +436,7 @@ func TestTmuxUsaOGitQueMarca(t *testing.T) {
 	}
 	tmux.Prepare = GitMarks{Bin: bin, Dir: "/d"}.Prepare
 	tmux.InitCommand = "git commit > " + out + "; cat"
-	if _, err := tmux.Create(context.Background(), "s1", ""); err != nil {
+	if _, err := tmux.Create(context.Background(), "s1", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { data, _ := os.ReadFile(out); return string(data) == "marca\n" })

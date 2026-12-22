@@ -28,27 +28,25 @@ type TaskCommandRequest struct {
 // TaskCommand monta o comando que abre o agente de uma tarefa. O agente que
 // guarda a conversa pelo id (e os launchers dele) recebe a conversa e o modo
 // de permissão; os outros recebem só a mensagem, no formato de cada um.
-func (s *Service) TaskCommand(ctx context.Context, sb Sandbox, req TaskCommandRequest) (string, error) {
-	command, err := s.agentCommand(ctx, sb, req.Agent)
+func (s *Service) TaskCommand(ctx context.Context, sb Sandbox, req TaskCommandRequest) (AgentLaunch, error) {
+	launch, err := s.agentCommand(ctx, sb, req.Agent)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
-	catalog, err := s.agentCatalog(ctx)
-	if err != nil {
-		return "", err
-	}
-	a, _ := agentOfCommand(catalog, command)
+	a := launch.agent
 	if ad := adapterOf(a); ad.Conversations() {
-		return shell.WithMessage(command+" "+ad.TaskOptions(req.PermissionMode, req.Conversation, req.Resume), req.Prompt), nil
+		launch.Command = shell.WithMessage(launch.Command+" "+ad.TaskOptions(req.PermissionMode, req.Conversation, req.Resume), req.Prompt)
+		return launch, nil
 	}
 	if a.Prompt == PromptNone {
-		return "", fmt.Errorf("%w: o agente %q não recebe instruções e não executa tarefas", ErrInvalidInput, a.Name)
+		return AgentLaunch{}, fmt.Errorf("%w: o agente %q não recebe instruções e não executa tarefas", ErrInvalidInput, a.Name)
 	}
 	prompt := req.Prompt
 	if req.Resume && req.Fresh != "" {
 		prompt = req.Fresh
 	}
-	return withPrompt(a, command, prompt), nil
+	launch.Command = withPrompt(a, launch.Command, prompt)
+	return launch, nil
 }
 
 // checkSessionAgent confere o agente de uma sessão que o próprio agente abre:
@@ -97,13 +95,15 @@ func (s *Service) CheckTaskAgent(ctx context.Context, id string) error {
 // ContinueCommand abre o agente da sandbox na conversa mais recente da pasta,
 // com a mensagem. O agente que não sabe continuar recebe a mensagem numa
 // conversa nova.
-func (s *Service) ContinueCommand(ctx context.Context, sb Sandbox, prompt string) (string, error) {
-	command, err := s.AgentCommand(ctx, sb)
+func (s *Service) ContinueCommand(ctx context.Context, sb Sandbox, prompt string) (AgentLaunch, error) {
+	launch, err := s.AgentCommand(ctx, sb)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
-	if continued, ok := adapter.Of(command).ContinueLatest(command); ok {
-		return shell.WithMessage(continued, prompt), nil
+	if continued, ok := adapter.Of(launch.Command).ContinueLatest(launch.Command); ok {
+		launch.Command = shell.WithMessage(continued, prompt)
+	} else {
+		launch.Command = withPrompt(launch.agent, launch.Command, prompt)
 	}
-	return s.AgentWithPrompt(ctx, command, prompt)
+	return launch, nil
 }

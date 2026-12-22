@@ -306,11 +306,8 @@ func TestAgenteComLoginEPastaDeEstado(t *testing.T) {
 	if !find("acme-login").Enabled {
 		t.Fatal("homologado o agente, o login dele também vale")
 	}
-	if cmd, err := e.Svc.SessionCommand(ctx, sb, "", "acme-login"); err != nil || cmd != "acme login --remote" {
-		t.Fatalf("a sessão de login roda só o comando de login: %q %v", cmd, err)
-	}
-	if cmd, err := e.Svc.AgentWithPrompt(ctx, "acme login --remote", "oi"); err != nil || cmd != "acme login --remote" {
-		t.Fatalf("o login não recebe mensagem: %q %v", cmd, err)
+	if cmd, err := e.Svc.SessionCommand(ctx, sb, "", "acme-login"); err != nil || cmd.Command != "acme login --remote" {
+		t.Fatalf("a sessão de login roda só o comando de login: %+v %v", cmd, err)
 	}
 	created, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
 	if err != nil {

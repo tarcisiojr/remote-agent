@@ -54,7 +54,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		return provider.Spec{}, err
 	}
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res), s.authorshipEnv(ctx, sb), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), {"AGENTD_AGENTS": s.sandboxAgents(agents)}, s.agentEnv(user, sb, bp, res), s.authorshipEnv(ctx, sb), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v

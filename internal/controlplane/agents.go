@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"remote-agents/internal/adapter"
+	"remote-agents/internal/protocol"
 	"remote-agents/internal/shell"
 )
 
@@ -153,7 +154,9 @@ func KnownAgentCommand(command string) bool {
 }
 
 // agentOfCommand diz de qual agente do catálogo é um comando já aceito: o
-// próprio comando do agente, seguido ou não de opções. Vale o mais longo.
+// próprio comando do agente, seguido ou não de opções. Vale o mais longo e, entre
+// iguais, o primeiro do catálogo (os da plataforma). Serve ao que não guarda o
+// agente, como o comando do blueprint; uma sessão usa o id.
 func agentOfCommand(catalog []Agent, command string) (Agent, bool) {
 	command = strings.TrimSpace(command)
 	var found Agent
@@ -292,17 +295,27 @@ func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
 	return hosts, nil
 }
 
+// AgentLaunch é o que uma sessão abre: a linha de comando e o agente dela. O
+// agente vai junto porque a linha não o identifica: dois podem ter a mesma.
+type AgentLaunch struct {
+	Command string
+	// Agent é o que o agentd precisa saber para rodar a instalação e o login dele.
+	Agent *protocol.SessionAgent
+
+	agent Agent
+}
+
 // sessionAgentCommand escolhe o comando de uma sessão. Sem escolha, vale o
 // agente do blueprint ou, se ele não tiver um homologado, o padrão. Escolhido
 // o agente do próprio blueprint, ficam as opções dele.
-func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent string) (string, error) {
+func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent string) (AgentLaunch, error) {
 	settings, err := s.agentSettings(ctx)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
 	catalog, err := s.agentCatalog(ctx)
 	if err != nil {
-		return "", err
+		return AgentLaunch{}, err
 	}
 	fromBlueprint, hasBlueprintAgent := agentOfCommand(catalog, bp.SessionInit)
 	if agent == "" && hasBlueprintAgent && slices.Contains(settings.Enabled, fromBlueprint.ID) {
@@ -311,12 +324,26 @@ func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent s
 	agent = cmp.Or(agent, settings.Default)
 	i := slices.IndexFunc(catalog, func(a Agent) bool { return a.ID == agent })
 	if i < 0 || !slices.Contains(settings.Enabled, cmp.Or(catalog[i].LoginOf, agent)) {
-		return "", fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, agent)
+		return AgentLaunch{}, fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, agent)
 	}
+	launch := AgentLaunch{Command: withBaseOptions(catalog[i]), Agent: s.sessionAgent(catalog, catalog[i]), agent: catalog[i]}
 	if hasBlueprintAgent && fromBlueprint.ID == agent {
-		return strings.TrimSpace(bp.SessionInit), nil
+		launch.Command = strings.TrimSpace(bp.SessionInit)
 	}
-	return withBaseOptions(catalog[i]), nil
+	return launch, nil
+}
+
+// sessionAgent descreve o agente ao agentd. A entrada de login roda com a
+// instalação e a pasta do agente dela.
+func (s *Service) sessionAgent(catalog []Agent, a Agent) *protocol.SessionAgent {
+	if a.LoginOf != "" {
+		a = catalogAgent(catalog, a.LoginOf)
+	}
+	run := protocol.SessionAgent{ID: a.ID, Base: a.Base, Installed: a.Custom && a.Image != ""}
+	if a.StateEnv != "" {
+		run.StateEnv, run.StateDir = a.StateEnv, s.stateDir(a)
+	}
+	return &run
 }
 
 // withBaseOptions acrescenta o que o agente-base precisa para falar com a
@@ -326,17 +353,6 @@ func withBaseOptions(a Agent) string {
 		return a.Command + " " + options
 	}
 	return a.Command
-}
-
-// AgentWithPrompt acrescenta a primeira mensagem no formato do agente do
-// comando: como argumento, por uma opção ou, se ele não aceitar, nada.
-func (s *Service) AgentWithPrompt(ctx context.Context, command, prompt string) (string, error) {
-	catalog, err := s.agentCatalog(ctx)
-	if err != nil {
-		return "", err
-	}
-	a, _ := agentOfCommand(catalog, command)
-	return withPrompt(a, command, prompt), nil
 }
 
 // withPrompt acrescenta a mensagem ao comando do agente a, no formato dele.

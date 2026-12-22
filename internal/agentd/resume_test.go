@@ -20,14 +20,15 @@ import (
 // commandSessions guarda o comando de cada sessão aberta.
 type commandSessions struct {
 	SessionManager
-	open map[string]string
-	hook string // opção --settings da última sessão aberta
-	err  error
+	open   map[string]string
+	agents map[string]*protocol.SessionAgent
+	hook   string // opção --settings da última sessão aberta
+	err    error
 }
 
 var settingsPattern = regexp.MustCompile(`'--settings=[^ ]*' `)
 
-func (f *commandSessions) Create(_ context.Context, name, command string) (string, error) {
+func (f *commandSessions) Create(_ context.Context, name, command string, agent *protocol.SessionAgent) (string, error) {
 	if f.err != nil {
 		return "", f.err
 	}
@@ -37,6 +38,9 @@ func (f *commandSessions) Create(_ context.Context, name, command string) (strin
 		command = strings.Replace(command, hook, "", 1)
 	}
 	f.open[name] = command
+	if agent != nil {
+		f.agents[name] = agent
+	}
 	return name, nil
 }
 
@@ -49,7 +53,7 @@ func (f *commandSessions) List(context.Context) ([]protocol.SessionInfo, error) 
 }
 
 func resumeIn(dir string) (*ClaudeResume, *commandSessions) {
-	fake := &commandSessions{open: map[string]string{}}
+	fake := &commandSessions{open: map[string]string{}, agents: map[string]*protocol.SessionAgent{}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	hooks := &ClaudeHooks{SessionManager: fake, InitCommand: "claude --model opus", Dir: filepath.Join(dir, "avisos"), Agentd: "/bin/agent d", Log: log}
 	hooks.Reset()
@@ -67,7 +71,7 @@ func TestConversasVoltamDepoisDeSuspender(t *testing.T) {
 		"conversa": "", "com-prompt": "claude --model opus $'use --continue'", "vazia": "claude --model opus",
 		"encerrada": "", "tarefa": "claude --permission-mode bypassPermissions $'x'",
 	} {
-		if _, err := c.Create(ctx, name, command); err != nil {
+		if _, err := c.Create(ctx, name, command, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,7 +136,7 @@ func TestArquivoDeSessoesNaoAbreShell(t *testing.T) {
 func TestFalhasNaoImpedemAsSessoes(t *testing.T) {
 	c, fake := resumeIn(t.TempDir())
 	c.StatePath = filepath.Join(c.StatePath, "impossivel", "x")
-	if _, err := c.Create(context.Background(), "a", ""); err != nil || fake.open["a"] == "" {
+	if _, err := c.Create(context.Background(), "a", "", nil); err != nil || fake.open["a"] == "" {
 		t.Fatalf("a sessão deveria abrir mesmo sem poder ser guardada: %v", err)
 	}
 	c, fake = resumeIn(t.TempDir())
@@ -176,7 +180,7 @@ func TestVoltaAConversaAtualENaoAQueAbriuASessao(t *testing.T) {
 	ctx, dir := context.Background(), filepath.Join(t.TempDir(), "d'agua")
 	_ = os.MkdirAll(dir, 0o700)
 	c, fake := resumeIn(dir)
-	if _, err := c.Create(ctx, "a", ""); err != nil {
+	if _, err := c.Create(ctx, "a", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	first := c.known[0].Conversation
@@ -275,4 +279,24 @@ func TestDepoisDaTrocaSemSessaoGuardadaAbreUmaQueContinua(t *testing.T) {
 	fake.err = errors.New("tmux fora")
 	c.MovedFrom = "sbx-antiga"
 	c.Restore(ctx) // só registra
+}
+
+// Depois de suspender, a conversa volta com o agente em que estava. O arquivo só
+// guarda o id: instalação e pasta de login vêm da plataforma.
+func TestConversaVoltaComOMesmoAgente(t *testing.T) {
+	dir := t.TempDir()
+	copia := protocol.SessionAgent{ID: "claude-homolog", Installed: true, StateEnv: "ACME_HOME", StateDir: "/login/claude-homolog"}
+	ctx := context.Background()
+	before, _ := resumeIn(dir)
+	for name, agent := range map[string]*protocol.SessionAgent{"copia": &copia, "original": {ID: "claude"}, "sumiu": {ID: "outro"}} {
+		if _, err := before.Create(ctx, name, "claude --model opus", agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, fake := resumeIn(dir)
+	after.Agents = []protocol.SessionAgent{copia}
+	after.Restore(ctx)
+	if len(fake.open) != 3 || len(fake.agents) != 1 || *fake.agents["copia"] != copia {
+		t.Fatalf("sessões: %v agentes: %v", fake.open, fake.agents)
+	}
 }

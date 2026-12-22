@@ -205,7 +205,7 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("escolhendo o agente da tarefa: %w", err))
 	}
-	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
+	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Launch: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
@@ -308,7 +308,7 @@ func (a *Service) waitReady(ctx context.Context, sandboxID string) error {
 
 // taskCommand monta o comando do agente do gatilho para a tarefa. resume
 // continua a conversa dela em vez de começá-la.
-func (a *Service) taskCommand(ctx context.Context, t cp.Trigger, task cp.Task, sb cp.Sandbox, resume bool, prompt string) (string, error) {
+func (a *Service) taskCommand(ctx context.Context, t cp.Trigger, task cp.Task, sb cp.Sandbox, resume bool, prompt string) (cp.AgentLaunch, error) {
 	return a.svc.TaskCommand(ctx, sb, cp.TaskCommandRequest{
 		Agent: t.Agent, PermissionMode: t.PermissionMode, Conversation: taskConversation(task.ID),
 		Resume: resume, Prompt: prompt, Fresh: resumePrompt(task, prompt),
