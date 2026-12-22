@@ -204,7 +204,7 @@ Endereços relativos a `/api/v1`.
 | `PUT /token-policy` | Altera (administrador), com os três campos; vale na hora para os que já existem |
 | `GET /access/tokens` | Tokens de todos (administrador) |
 | `GET /webhooks` | [Webhooks de saída](webhooks.md) da pessoa, dos times de que é maintainer e, para o administrador, de todos. O `url` só aparece para quem criou; os outros veem o `host`. `blocked` diz por que um webhook ligado não recebe nada: `policy`, `host` ou `access` |
-| `POST /webhooks` | Cria: `name`, `url` (`https`), `scope` (`personal`; `team`, com `teamId`, por um maintainer; `organization`, pelo administrador) e `events`. O segredo vem só aqui, em `secret`. 409 se a organização desligou os webhooks ou no limite de 20 por pessoa |
+| `POST /webhooks` | Cria: `name`, `url` (`https`), `scope` (`personal`; `team`, com `teamId`, por um maintainer; `organization`, pelo administrador), `events` e, para nascer pausado, `state: "paused"`. O segredo vem só aqui, em `secret`. 409 se a organização desligou os webhooks ou no limite de 20 por pessoa |
 | `PATCH /webhooks/{id}` | Muda `name`, `url`, `events` ou `state` (`active`, `paused`); só quem criou |
 | `DELETE /webhooks/{id}` | Apaga o webhook, a fila e o histórico; quem criou, o maintainer do time ou o administrador |
 | `POST /webhooks/{id}/secret` | Troca o segredo e devolve o novo; o antigo também assina por mais 24 horas |

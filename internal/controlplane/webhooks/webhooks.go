@@ -227,6 +227,9 @@ type CreateRequest struct {
 	// TeamID é o time, com scope team.
 	TeamID string         `json:"teamId,omitempty"`
 	Events []cp.EventType `json:"events"`
+	// State é active, o padrão, ou paused, para conferir antes de o primeiro
+	// aviso sair.
+	State cp.WebhookState `json:"state,omitempty"`
 }
 
 // Create cria um webhook e devolve o segredo, que não volta mais.
@@ -241,6 +244,13 @@ func (s *Service) Create(ctx context.Context, user cp.User, req CreateRequest) (
 	w := cp.Webhook{
 		ID: ids.New("whk-"), OwnerID: user.ID, Owner: user.Name, Scope: req.Scope, Name: req.Name, URL: req.URL, Events: req.Events,
 		State: cp.WebhookActive, CreatedAt: s.now().UTC(),
+	}
+	switch req.State {
+	case "", cp.WebhookActive:
+	case cp.WebhookPaused:
+		w.State = cp.WebhookPaused
+	default:
+		return Created{}, fmt.Errorf("%w: o webhook nasce active ou paused", cp.ErrInvalidInput)
 	}
 	if req.Scope == cp.WebhookTeam {
 		w.TeamID = req.TeamID

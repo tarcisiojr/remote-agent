@@ -5180,6 +5180,15 @@
                 "ping"
               ]
             }
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "failed",
+              "gone"
+            ]
           }
         },
         "additionalProperties": false

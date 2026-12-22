@@ -284,6 +284,21 @@ func (e *env) history(id string) []cp.Delivery {
 	return list
 }
 
+func TestCriarWebhookPausado(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	req := CreateRequest{Name: "Cópia", URL: e.target.URL + "/x", Scope: cp.WebhookPersonal, Events: cp.EventTypes, State: cp.WebhookPaused}
+	w, err := e.Create(ctx, e.ana, req)
+	e.must(err)
+	saved, err := e.db.GetWebhook(ctx, w.ID)
+	e.must(err)
+	e.check("nasce pausado", w.State == cp.WebhookPaused && saved.State == cp.WebhookPaused)
+	req.Name, req.State = "Ligado", ""
+	w, err = e.Create(ctx, e.ana, req)
+	e.must(err)
+	e.check("sem dizer nada, nasce ligado", w.State == cp.WebhookActive)
+}
+
 func TestCriarWebhook(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -315,6 +330,7 @@ func TestCriarWebhook(t *testing.T) {
 		"organização, sem ser adm": {e.ana, func(r *CreateRequest) { r.Scope = cp.WebhookOrganization }, cp.ErrForbidden},
 		"alcance que não existe":   {e.ana, func(r *CreateRequest) { r.Scope = "tudo" }, cp.ErrInvalidInput},
 		"time com outro alcance":   {e.bia, func(r *CreateRequest) { r.TeamID = "team-1" }, cp.ErrInvalidInput},
+		"estado que não existe":    {e.ana, func(r *CreateRequest) { r.State = "bloqueado" }, cp.ErrInvalidInput},
 		"sem eventos":              {e.ana, func(r *CreateRequest) { r.Events = nil }, cp.ErrInvalidInput},
 		"IP de dentro":             {e.ana, func(r *CreateRequest) { r.URL = "https://10.0.0.1/x" }, cp.ErrInvalidInput},
 	} {
