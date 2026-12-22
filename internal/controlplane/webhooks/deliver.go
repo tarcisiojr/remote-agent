@@ -97,7 +97,9 @@ func (s *Service) Deliver(ctx context.Context) error {
 	if free <= 0 {
 		return nil
 	}
-	list, err := s.store.ClaimDeliveries(ctx, now, lease, cp.DeliveryLimits{Total: free, PerHost: maxPerHost, PerOwner: ownerFlying})
+	// A hora de agora, e não a de antes da limpeza, que pode demorar: a reserva
+	// nasceria com parte do prazo já gasta.
+	list, err := s.store.ClaimDeliveries(ctx, s.now(), lease, cp.DeliveryLimits{Total: free, PerHost: maxPerHost, PerOwner: ownerFlying})
 	if err != nil {
 		return err
 	}

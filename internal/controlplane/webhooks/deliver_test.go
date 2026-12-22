@@ -531,6 +531,37 @@ func TestOutroProcessoAssume(t *testing.T) {
 	e.check("o que o primeiro diz não vale", err == nil && !stopped && e.state(w.ID) == cp.WebhookActive && e.history(w.ID)[0].Status == cp.DeliveryDelivered)
 }
 
+// slowPurge é um banco em que a limpeza demora.
+type slowPurge struct {
+	cp.Store
+	e *env
+}
+
+func (s slowPurge) PurgeDeliveries(ctx context.Context, before time.Time) error {
+	s.e.pass(lease)
+	return s.Store.PurgeDeliveries(ctx, before)
+}
+
+// Num servidor lento, a limpeza não gasta o prazo da reserva: outro processo
+// repetiria a entrega com esta ainda no ar.
+func TestLimpezaLentaNaoGastaAReserva(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.store = slowPurge{e.db, e}
+	e.hook(e.ana, cp.WebhookPersonal)
+	e.sandbox("sbx-1", e.ana, "")
+	release := make(chan struct{})
+	e.gotMu.Lock()
+	e.answer = func(http.ResponseWriter, *http.Request) { <-release }
+	e.gotMu.Unlock()
+	e.must(e.Deliver(ctx))
+	other, err := e.db.ClaimDeliveries(ctx, e.now(), lease, cp.DeliveryLimits{Total: 9, PerHost: 9, PerOwner: 9})
+	close(release)
+	e.Wait()
+	e.check(fmt.Sprintf("a entrega no ar é de quem a pegou: %+v %v", other, err), err == nil && len(other) == 0)
+	e.check("e sai uma vez", len(e.taken()) == 1)
+}
+
 func TestRotinaDeEntrega(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
