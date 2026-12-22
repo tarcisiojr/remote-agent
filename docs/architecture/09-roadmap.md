@@ -33,6 +33,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
+| Painel de uso | ✅ Pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados, por pessoa, time e organização, em totais que não dizem de quem é o uso, com CSV e API ([guia](../operations/uso.md), ADR 0024) | Conferir os números com o piloto; custo por sessão |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint ou por tamanho do catálogo; limite de ligadas ao mesmo tempo por pessoa | Orçamento por time; disco no Docker local |
 
 ## Próximas entregas
@@ -43,7 +44,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 1. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
 2. Ajudar na sessão de outra pessoa, só quando o dono permitir: sugerir um texto que ele aceita, continuar o trabalho numa sandbox própria e, por último, conduzir.
-3. Painel de uso e, a partir dele, quotas e orçamento por time.
+3. Quotas e orçamento por time, a partir do [painel de uso](../operations/uso.md).
 
 **Depois**
 

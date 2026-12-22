@@ -60,6 +60,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 - **Só `authz.go` decide quem pode o quê.** Pergunte com `Can` ou `Authorize`, e filtre consultas com `ReachOf`; nunca compare papel ou dono. Uma ação nova entra na tabela `rules` e na matriz de `authz_test.go`. O que um token de API alcança está em `scopes.go`: ação que não está lá é negada a ele.
 - **Cada serviço declara a persistência que usa.** As interfaces de `store.go` são divididas por assunto; componha só as necessárias. `cp.Store` inteiro é só para quem monta a aplicação.
 - **Quem muda o estado confere o estado.** `UpdateSandbox` recebe o estado de partida e devolve `ErrConflict` se ele mudou. Limites são conferidos na mesma transação que cria o registro.
+- **Quem muda o estado, o time ou os recursos de uma sandbox acerta o uso** na mesma transação, com `syncRun` (`pgstore/usage.go`, e o equivalente no `memstore`). `storetest/usage.go` compara os trechos abertos com as sandboxes ligadas ([ADR 0024](../adr/0024-medir-o-uso.md)).
 - **Trabalho em segundo plano usa `Background`**, que dá prazo e permite esperar no desligamento. O que um reinício interrompe precisa de um `Reconcile`.
 
 ### Como acrescentar
