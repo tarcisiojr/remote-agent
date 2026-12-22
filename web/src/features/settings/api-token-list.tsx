@@ -8,9 +8,19 @@ import { describeScopes, lastUse, tokenExpiry } from "@/lib/api-tokens"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { DuplicateButton } from "./duplicate/row-menu"
 
 /** Tokens de API com o que cada um pode; `showOwner` diz de quem é. */
-export function ApiTokenList({ tokens, showOwner }: { tokens: ApiToken[]; showOwner?: boolean }) {
+export function ApiTokenList({
+  tokens,
+  showOwner,
+  onDuplicate,
+}: {
+  tokens: ApiToken[]
+  showOwner?: boolean
+  /** Só na lista da própria pessoa: ninguém cria um token no nome de outra. */
+  onDuplicate?: (token: ApiToken, from: HTMLElement) => void
+}) {
   const queryClient = useQueryClient()
   const revoke = useMutation({
     mutationFn: (token: ApiToken) => api.revokeApiToken(token.id),
@@ -29,6 +39,7 @@ export function ApiTokenList({ tokens, showOwner }: { tokens: ApiToken[]; showOw
           showOwner={showOwner}
           revoking={revoke.isPending}
           onRevoke={() => revoke.mutate(t)}
+          onDuplicate={onDuplicate && ((from) => onDuplicate(t, from))}
         />
       ))}
     </ul>
@@ -40,9 +51,10 @@ interface TokenRowProps {
   showOwner?: boolean
   revoking: boolean
   onRevoke: () => void
+  onDuplicate?: (from: HTMLElement) => void
 }
 
-function TokenRow({ token, showOwner, revoking, onRevoke }: TokenRowProps) {
+function TokenRow({ token, showOwner, revoking, onRevoke, onDuplicate }: TokenRowProps) {
   const expiry = tokenExpiry(token)
   const scopes = describeScopes(token.scopes)
   return (
@@ -80,7 +92,9 @@ function TokenRow({ token, showOwner, revoking, onRevoke }: TokenRowProps) {
           {expiry.state !== "soon" && `, ${expiry.text}`}.
         </p>
       </div>
+      {onDuplicate && <DuplicateButton name={token.name} onDuplicate={onDuplicate} />}
       <ConfirmDeleteButton
+        className={onDuplicate ? "-ml-2" : undefined}
         label={showOwner ? `Revogar ${token.name}, de ${token.owner}` : `Revogar ${token.name}`}
         title={`Revogar ${token.name}?`}
         description="O que usa este token para de funcionar no próximo pedido. Não dá para desfazer; se precisar, crie outro."

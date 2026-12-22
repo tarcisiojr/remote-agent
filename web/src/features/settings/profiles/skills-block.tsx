@@ -16,6 +16,7 @@ import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
+import { DuplicateButton } from "../duplicate/row-menu"
 import { FileViewer } from "./file-viewer"
 import { HelpSwitch } from "./help-switch"
 import { ItemHistory } from "./item-history"
@@ -26,10 +27,11 @@ interface SkillsBlockProps {
   level: string
   profile: Profile
   onEdit: (draft: SkillDraft) => void
+  onDuplicate: (skill: ProfileItem, from: HTMLElement) => void
 }
 
 /** As skills de um perfil: criar, importar, ler e escolher quais valem. */
-export function SkillsBlock({ level, profile, onEdit }: SkillsBlockProps) {
+export function SkillsBlock({ level, profile, onEdit, onDuplicate }: SkillsBlockProps) {
   const me = useMe()
   // A composição de quem olha diz quais das skills não chegam ao agente dele.
   const teamId = profile.teamId ?? ""
@@ -84,6 +86,7 @@ export function SkillsBlock({ level, profile, onEdit }: SkillsBlockProps) {
               dismissed={profile.dismissed.includes(s.id)}
               composed={composed}
               onEdit={onEdit}
+              onDuplicate={onDuplicate}
             />
           ))}
         </ul>
@@ -135,9 +138,10 @@ interface SkillRowProps {
   dismissed: boolean
   composed: ComposedSkill[]
   onEdit: (draft: SkillDraft) => void
+  onDuplicate: (skill: ProfileItem, from: HTMLElement) => void
 }
 
-function SkillRow({ skill, canEdit, canDismiss, dismissed, composed, onEdit }: SkillRowProps) {
+function SkillRow({ skill, canEdit, canDismiss, dismissed, composed, onEdit, onDuplicate }: SkillRowProps) {
   const [open, setOpen] = useState(false)
   const mine = composed.find((s) => s.id === skill.id)
   const state = mine ? skillStateLabel(mine, composed) : skill.enabled ? "" : "desligada"
@@ -166,6 +170,7 @@ function SkillRow({ skill, canEdit, canDismiss, dismissed, composed, onEdit }: S
             canDismiss={canDismiss && !skill.required}
             dismissed={dismissed}
             onEdit={onEdit}
+            onDuplicate={onDuplicate}
           />
         </CollapsibleContent>
       </Collapsible>
@@ -173,7 +178,7 @@ function SkillRow({ skill, canEdit, canDismiss, dismissed, composed, onEdit }: S
   )
 }
 
-function SkillDetail({ skill, canEdit, canDismiss, dismissed, onEdit }: Omit<SkillRowProps, "composed">) {
+function SkillDetail({ skill, canEdit, canDismiss, dismissed, onEdit, onDuplicate }: Omit<SkillRowProps, "composed">) {
   const refresh = useRefreshProfiles()
   const detail = useQuery({ queryKey: queryKeys.profileItem(skill.id), queryFn: () => api.getProfileItem(skill.id) })
   const setState = useMutation({
@@ -245,6 +250,12 @@ function SkillDetail({ skill, canEdit, canDismiss, dismissed, onEdit }: Omit<Ski
             >
               Editar
             </Button>
+            <DuplicateButton
+              text
+              name={`a skill ${skill.name}`}
+              disabled={!detail.data}
+              onDuplicate={(from) => detail.data && onDuplicate(detail.data, from)}
+            />
             <ConfirmDeleteButton
               label={`Excluir a skill ${skill.name}`}
               title={`Excluir a skill ${skill.name}?`}

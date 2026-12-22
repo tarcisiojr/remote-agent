@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/lib/api/types"
 import { account, PERSONAL_ACCOUNT, renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import { ConnectionsSection } from "./connections-section"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -201,7 +202,7 @@ it("mostra o que usa a conta antes de apagar", async () => {
   })
   show()
   const open = async () => {
-    await userEvent.click(await screen.findByRole("button", { name: "Apagar Trabalho" }))
+    await rowAction("Trabalho", "Apagar")
     return within(await screen.findByRole("alertdialog"))
   }
   let dialog = await open()
@@ -220,12 +221,12 @@ it("mostra o que usa a conta antes de apagar", async () => {
 
 it("diz quando nada usa a conta e quando não consegue saber", async () => {
   show()
-  await userEvent.click(await screen.findByRole("button", { name: "Apagar Pessoal" }))
+  await rowAction("Pessoal", "Apagar")
   expect(await screen.findByText("Nenhuma sandbox ou gatilho usa esta conta.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
   api.getConnectionUsage.mockRejectedValue(new Error("fora do ar"))
-  await userEvent.click(screen.getByRole("button", { name: "Apagar Trabalho" }))
+  await rowAction("Trabalho", "Apagar")
   expect(await screen.findByText(/o que usa a conta: fora do ar/)).toBeInTheDocument()
 })
 
@@ -352,4 +353,42 @@ it("servidor novo começa com a lista vazia e pede a escolha", async () => {
     )
   )
   expect(await screen.findByLabelText(ENTRY)).toBeInTheDocument()
+})
+
+it("duplica uma conta sem o token e com os mesmos repositórios", async () => {
+  api.listConnections.mockResolvedValue([account({ scopes: ["acme"], repositories: only("gitlab.com/acme") })])
+  show()
+  await rowAction("Trabalho", "Duplicar")
+  const form = within(screen.getByRole("form", { name: "Duplicar Trabalho" }))
+  expect(form.getByLabelText("Nome")).toHaveFocus()
+  expect(form.getByLabelText("Token de acesso pessoal")).toHaveValue("")
+  expect(form.getByRole("button", { name: "Conectar" })).toBeDisabled()
+  await userEvent.type(form.getByLabelText("Token de acesso pessoal"), "glpat-x")
+  await userEvent.click(form.getByRole("button", { name: "Conectar" }))
+  await waitFor(() =>
+    expect(api.createConnection).toHaveBeenCalledWith({
+      provider: "gitlab",
+      token: "glpat-x",
+      baseUrl: "https://gitlab.com",
+      name: "Trabalho (cópia)",
+      scopes: [],
+      default: false,
+      repositories: only("gitlab.com/acme"),
+    })
+  )
+  expect(await screen.findByRole("button", { name: "Mais ações de Trabalho" })).toHaveFocus()
+})
+
+it("em outro servidor, a cópia começa sem repositório liberado", async () => {
+  api.listConnections.mockResolvedValue([account({ repositories: only("gitlab.com/acme") })])
+  show()
+  await rowAction("Trabalho", "Duplicar")
+  await userEvent.clear(screen.getByLabelText("Endereço"))
+  await userEvent.type(screen.getByLabelText("Endereço"), "https://git.example.com")
+  await userEvent.type(screen.getByLabelText("Token de acesso pessoal"), "glpat-x{Enter}")
+  await waitFor(() =>
+    expect(api.createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: "https://git.example.com", repositories: { all: false, only: [] } })
+    )
+  )
 })

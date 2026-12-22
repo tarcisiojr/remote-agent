@@ -12,6 +12,9 @@ import { queryKeys } from "@/lib/query-keys"
 import { CopyRow } from "../copy-row"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock, SettingsSection } from "../settings-section"
+import { webhookCopy, type WebhookDraft } from "../duplicate/drafts"
+import { DuplicateForm } from "../duplicate/duplicate-form"
+import { useDuplicate } from "../duplicate/use-duplicate"
 import { WebhookExamples } from "./webhook-examples"
 import { WebhookForm } from "./webhook-form"
 import { WebhookPolicyBlock } from "./webhook-policy-block"
@@ -23,6 +26,8 @@ interface NewSecret {
   secret: string
   /** Trocou um que já estava em uso. */
   rotated: boolean
+  /** É de uma cópia, que nasceu pausada. */
+  paused?: boolean
 }
 
 /** Webhooks de saída: criar, ver a saúde e o histórico de cada um. */
@@ -31,6 +36,7 @@ export function WebhooksSection() {
   const queryClient = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [secret, setSecret] = useState<NewSecret | null>(null)
+  const copy = useDuplicate<{ from: string; draft: WebhookDraft }>()
   const policy = useQuery({ queryKey: queryKeys.webhookPolicy, queryFn: () => api.getWebhookPolicy() })
   const list = useQuery({ queryKey: queryKeys.webhookList, queryFn: () => api.listWebhooks(), refetchInterval: 15_000 })
   const failed = [policy, list].find((q) => q.isError && !q.data)
@@ -65,6 +71,24 @@ export function WebhooksSection() {
             </Alert>
           )}
           {secret && <SecretNotice {...secret} onClose={() => setSecret(null)} />}
+          {copy.copying && (
+            <DuplicateForm
+              from={copy.copying.from}
+              note="O segredo não vem junto: a cópia ganha o dela. Ela nasce pausada, para você conferir o destino antes."
+              focus="webhook-new-name"
+              onCancel={copy.close}
+            >
+              <WebhookForm
+                policy={policy.data}
+                copy={copy.copying}
+                onCancel={copy.close}
+                onCreated={(created) => {
+                  copy.leave()
+                  setSecret({ name: created.name, secret: created.secret, rotated: false, paused: true })
+                }}
+              />
+            </DuplicateForm>
+          )}
           {adding && policy.data.enabled ? (
             <WebhookForm
               policy={policy.data}
@@ -75,36 +99,43 @@ export function WebhooksSection() {
               }}
             />
           ) : (
-            <SettingsGroupBlock
-              title={manages ? "Todos os webhooks" : "Seus webhooks"}
-              action={
-                policy.data.enabled && (
-                  <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAdding(true)}>
-                    <PlusIcon data-icon="inline-start" />
-                    Novo webhook
-                  </Button>
-                )
-              }
-            >
-              {list.data.length > 0 ? (
-                <ul className="flex flex-col divide-y divide-border border-y border-border">
-                  {list.data.map((w) => (
-                    <WebhookRow
-                      key={w.id}
-                      webhook={w}
-                      policy={policy.data}
-                      onSecret={(value) => setSecret({ name: w.name, secret: value, rotated: true })}
-                    />
-                  ))}
-                </ul>
-              ) : (
-                <p className="max-w-[65ch] text-sm text-muted-foreground">
-                  Nenhum webhook.
-                  {policy.data.enabled &&
-                    " Crie um com o endereço do seu programa, envie um teste e veja o resultado no histórico dele."}
-                </p>
-              )}
-            </SettingsGroupBlock>
+            <div hidden={!!copy.copying}>
+              <SettingsGroupBlock
+                title={manages ? "Todos os webhooks" : "Seus webhooks"}
+                action={
+                  policy.data.enabled && (
+                    <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAdding(true)}>
+                      <PlusIcon data-icon="inline-start" />
+                      Novo webhook
+                    </Button>
+                  )
+                }
+              >
+                {list.data.length > 0 ? (
+                  <ul className="flex flex-col divide-y divide-border border-y border-border">
+                    {list.data.map((w) => (
+                      <WebhookRow
+                        key={w.id}
+                        webhook={w}
+                        policy={policy.data}
+                        onSecret={(value) => setSecret({ name: w.name, secret: value, rotated: true })}
+                        onDuplicate={
+                          policy.data.enabled
+                            ? (from) => copy.start({ from: w.name, draft: webhookCopy(w, list.data) }, from)
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="max-w-[65ch] text-sm text-muted-foreground">
+                    Nenhum webhook.
+                    {policy.data.enabled &&
+                      " Crie um com o endereço do seu programa, envie um teste e veja o resultado no histórico dele."}
+                  </p>
+                )}
+              </SettingsGroupBlock>
+            </div>
           )}
           {(policy.data.enabled || list.data.length > 0) && <WebhookExamples />}
           {manages && <WebhookPolicyBlock key={policy.data.hosts.join()} policy={policy.data} />}
@@ -117,7 +148,7 @@ export function WebhooksSection() {
 /** Leva o foco e a página até o aviso: o botão que o pediu pode ter ficado longe. */
 const focusOnce = (el: HTMLElement | null) => el?.focus()
 
-function SecretNotice({ name, secret, rotated, onClose }: NewSecret & { onClose: () => void }) {
+function SecretNotice({ name, secret, rotated, paused, onClose }: NewSecret & { onClose: () => void }) {
   return (
     // A chave devolve o foco ao aviso quando um segundo segredo toma o lugar do primeiro.
     <Alert key={secret} ref={focusOnce} tabIndex={-1} className="max-w-2xl scroll-mt-6 outline-none">
@@ -127,6 +158,7 @@ function SecretNotice({ name, secret, rotated, onClose }: NewSecret & { onClose:
         <p>
           Copie o segredo agora: ele não aparece de novo. É com ele que o seu programa confere que o aviso veio daqui.
           {rotated && " O antigo continua valendo por 24 horas, para dar tempo de trocar."}
+          {paused && " O webhook está pausado: ligue-o na lista quando o destino estiver pronto."}
         </p>
         <CopyRow label="Segredo" value={secret} />
         <Button variant="outline" size="sm" className="self-start pointer-coarse:h-11" onClick={onClose}>

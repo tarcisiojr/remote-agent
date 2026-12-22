@@ -27,6 +27,7 @@ import { toastError } from "@/lib/toast-error"
 import { cn } from "@/lib/utils"
 import { eventCount, eventLabel, scopeLabel, webhookHealth, type WebhookHealth } from "@/lib/webhooks"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
+import { DuplicateButton } from "../duplicate/row-menu"
 import { WebhookForm } from "./webhook-form"
 import { WebhookHistory } from "./webhook-history"
 
@@ -43,10 +44,12 @@ interface WebhookRowProps {
   webhook: Webhook
   policy: WebhookPolicy
   onSecret: (secret: string) => void
+  /** Sem ele, a organização desligou os webhooks e não há como criar outro. */
+  onDuplicate?: (from: HTMLElement) => void
 }
 
 /** Um webhook, com a saúde à vista; quem o edita abre as ações e o histórico. */
-export function WebhookRow({ webhook, policy, onSecret }: WebhookRowProps) {
+export function WebhookRow({ webhook, policy, onSecret, onDuplicate }: WebhookRowProps) {
   if (!allows(webhook, "webhook:edit")) {
     return (
       <li className="flex items-center gap-2 py-2 pl-6">
@@ -66,7 +69,7 @@ export function WebhookRow({ webhook, policy, onSecret }: WebhookRowProps) {
           <Summary webhook={webhook} />
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <Details webhook={webhook} policy={policy} onSecret={onSecret} />
+          <Details webhook={webhook} policy={policy} onSecret={onSecret} onDuplicate={onDuplicate} />
         </CollapsibleContent>
       </Collapsible>
     </li>
@@ -98,7 +101,7 @@ function Summary({ webhook }: { webhook: Webhook }) {
   )
 }
 
-function Details({ webhook, policy, onSecret }: WebhookRowProps) {
+function Details({ webhook, policy, onSecret, onDuplicate }: WebhookRowProps) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.webhooks })
@@ -157,6 +160,7 @@ function Details({ webhook, policy, onSecret }: WebhookRowProps) {
         <ActionButton icon={PencilIcon} onClick={() => setEditing(true)}>
           Editar
         </ActionButton>
+        {onDuplicate && <DuplicateButton text name={webhook.name} onDuplicate={onDuplicate} />}
         <ConfirmDeleteButton
           label={`Trocar o segredo de ${webhook.name}`}
           title={`Trocar o segredo de ${webhook.name}?`}

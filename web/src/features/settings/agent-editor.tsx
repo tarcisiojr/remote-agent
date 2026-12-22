@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type Agent, type AgentInput, type AgentPrompt } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { DuplicateForm } from "./duplicate/duplicate-form"
 import { agentSlug, draftOf, inputOf, loginError, splitArgs, type Draft } from "./agent-form"
 
 const BASES = [
@@ -25,10 +26,26 @@ const PROMPTS = [
   { value: "none", label: "Não envia" },
 ]
 
-/** Cadastra um agente (sem `agent`) ou altera um cadastrado. */
-export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => void }) {
+interface AgentEditorProps {
+  agent?: Agent
+  /** O rascunho da cópia de um agente e o nome dele. */
+  copy?: { from: string; draft: Draft }
+  onClose: () => void
+}
+
+/** Cadastra um agente (sem `agent`), do zero ou de uma cópia, ou altera um cadastrado. */
+export function AgentEditor(props: AgentEditorProps) {
+  if (!props.copy) return <Editor {...props} />
+  return (
+    <DuplicateForm from={props.copy.from} focus="agent-name" onCancel={props.onClose}>
+      <Editor {...props} />
+    </DuplicateForm>
+  )
+}
+
+function Editor({ agent, copy, onClose }: AgentEditorProps) {
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState(() => draftOf(agent))
+  const [draft, setDraft] = useState(() => copy?.draft ?? draftOf(agent))
   const [idTouched, setIdTouched] = useState(!!agent)
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }))
   const args = splitArgs(draft.command)
@@ -57,10 +74,13 @@ export function AgentEditor({ agent, onClose }: { agent?: Agent; onClose: () => 
           Agentes homologados
         </Button>
         <div className="flex max-w-[65ch] flex-col gap-1">
-          <h2 className="text-base font-semibold break-words">{agent ? agent.name : "Novo agente"}</h2>
+          <h2 className="text-base font-semibold break-words">
+            {agent ? agent.name : copy ? `Duplicar ${copy.from}` : "Novo agente"}
+          </h2>
           <p className="text-sm text-muted-foreground">
-            Um client de agente que a sua empresa usa, como um launcher que abre outros clients. Depois de salvo,
-            ligue-o na lista para ele aparecer na Nova sessão.
+            {copy
+              ? "Mude o que for diferente, como a instalação ou os destinos. Com instalação própria, a cópia roda a dela, mesmo que o comando seja igual ao do original. A cópia nasce desligada: ligue-a na lista quando estiver pronta."
+              : "Um client de agente que a sua empresa usa, como um launcher que abre outros clients. Depois de salvo, ligue-o na lista para ele aparecer na Nova sessão."}
           </p>
         </div>
       </div>

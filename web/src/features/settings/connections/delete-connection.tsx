@@ -1,6 +1,4 @@
-import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Trash2Icon } from "lucide-react"
 
 import {
   AlertDialog,
@@ -11,9 +9,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type Connection } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -22,9 +18,18 @@ import { LoadError } from "../load-error"
 import { UsageDetails, type UsageLinks } from "./usage-details"
 
 /** Apaga a conta depois de mostrar o que deixa de funcionar com ela. */
-export function DeleteConnectionButton({ connection: c, links }: { connection: Connection; links: UsageLinks }) {
+export function DeleteConnectionDialog({
+  connection: c,
+  links,
+  open,
+  onOpenChange: setOpen,
+}: {
+  connection: Connection
+  links: UsageLinks
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
-  const [open, setOpen] = useState(false)
   const remove = useMutation({
     mutationFn: () => api.deleteConnection(c.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
@@ -36,20 +41,6 @@ export function DeleteConnectionButton({ connection: c, links }: { connection: C
   }
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-coarse:size-11"
-            aria-label={`Apagar ${c.name}`}
-            title="Apagar"
-            disabled={remove.isPending}
-          />
-        }
-      >
-        <Trash2Icon />
-      </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Apagar {c.name}?</AlertDialogTitle>
@@ -64,7 +55,7 @@ export function DeleteConnectionButton({ connection: c, links }: { connection: C
         />
         <AlertDialogFooter>
           <AlertDialogCancel>Cancelar</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={() => remove.mutate()}>
+          <AlertDialogAction variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
             Apagar conta
           </AlertDialogAction>
         </AlertDialogFooter>

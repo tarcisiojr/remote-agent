@@ -10,6 +10,8 @@ import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { LoadError } from "../load-error"
 import { SettingsSection } from "../settings-section"
+import { skillCopy } from "../duplicate/drafts"
+import { useDuplicate } from "../duplicate/use-duplicate"
 import { InstructionsBlock } from "./instructions-block"
 import { OrganizationProfilePolicy, TeamProfilePolicy } from "./profile-policy"
 import { PreviewBlock } from "./preview-block"
@@ -31,6 +33,7 @@ export function ProfilesSection() {
   const uses = allows(me, "agents:use")
   const [level, setLevel] = useState(uses ? MINE : ORGANIZATION)
   const [draft, setDraft] = useState<SkillDraft | null>(null)
+  const copy = useDuplicate<SkillDraft>()
   const [returned, setReturned] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
   const readable = (teams.data ?? []).filter((t) => allows(t, "team:profile"))
@@ -57,30 +60,53 @@ export function ProfilesSection() {
     { value: ORGANIZATION, label: "Organização" },
   ]
   return (
-    <SettingsSection
-      id="profiles"
-      title="Perfis e skills"
-      description="O que todo agente deve saber antes de começar. As instruções entram em todas as sessões; uma skill é um passo a passo que o agente abre só quando a tarefa pede. Um perfil orienta o agente, mas não o impede de nada: para isso existem as permissões e a rede."
-    >
-      <Field className="max-w-sm">
-        <FieldLabel htmlFor="profile-level">Perfil</FieldLabel>
-        {/* O botão que fechou o editor saiu da tela: o foco vem para cá junto com o campo. */}
-        <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} autoFocus={returned} />
-        <FieldDescription>{HELP[level] ?? TEAM_HELP}</FieldDescription>
-      </Field>
-      {teams.isError && <LoadError what="os times" error={teams.error} onRetry={() => void teams.refetch()} />}
-      {profile.isPending && <Skeleton className="h-40 w-full" />}
-      {profile.isError && <LoadError what="o perfil" error={profile.error} onRetry={() => void profile.refetch()} />}
-      {profile.data && (
-        <>
-          {/* A chave descarta o que se escrevia ao trocar de perfil. */}
-          <InstructionsBlock key={`instructions-${level}`} level={level} profile={profile.data} />
-          <SkillsBlock key={`skills-${level}`} level={level} profile={profile.data} onEdit={setDraft} />
-        </>
+    <>
+      {copy.copying && profile.data && (
+        <SkillEditor
+          level={level}
+          draft={copy.copying}
+          skills={profile.data.skills}
+          policy={profile.data.policy}
+          onClose={copy.close}
+        />
       )}
-      {uses && <PreviewBlock key={`preview-${level}`} initialTeam={team?.id ?? ""} />}
-      {level === ORGANIZATION && allows(me, "organization:manage") && <OrganizationProfilePolicy />}
-      {team && allows(team, "team:edit") && <TeamProfilePolicy key={`policy-${team.id}`} teamId={team.id} />}
-    </SettingsSection>
+      <div hidden={!!copy.copying}>
+        <SettingsSection
+          id="profiles"
+          title="Perfis e skills"
+          description="O que todo agente deve saber antes de começar. As instruções entram em todas as sessões; uma skill é um passo a passo que o agente abre só quando a tarefa pede. Um perfil orienta o agente, mas não o impede de nada: para isso existem as permissões e a rede."
+        >
+          <Field className="max-w-sm">
+            <FieldLabel htmlFor="profile-level">Perfil</FieldLabel>
+            {/* O botão que fechou o editor saiu da tela: o foco vem para cá junto com o campo. */}
+            <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} autoFocus={returned} />
+            <FieldDescription>{HELP[level] ?? TEAM_HELP}</FieldDescription>
+          </Field>
+          {teams.isError && <LoadError what="os times" error={teams.error} onRetry={() => void teams.refetch()} />}
+          {profile.isPending && <Skeleton className="h-40 w-full" />}
+          {profile.isError && (
+            <LoadError what="o perfil" error={profile.error} onRetry={() => void profile.refetch()} />
+          )}
+          {profile.data && (
+            <>
+              {/* A chave descarta o que se escrevia ao trocar de perfil. */}
+              <InstructionsBlock key={`instructions-${level}`} level={level} profile={profile.data} />
+              <SkillsBlock
+                key={`skills-${level}`}
+                level={level}
+                profile={profile.data}
+                onEdit={setDraft}
+                onDuplicate={(skill, from) =>
+                  copy.start({ files: skillCopy(skill, profile.data.skills), copyOf: skill.name }, from)
+                }
+              />
+            </>
+          )}
+          {uses && <PreviewBlock key={`preview-${level}`} initialTeam={team?.id ?? ""} />}
+          {level === ORGANIZATION && allows(me, "organization:manage") && <OrganizationProfilePolicy />}
+          {team && allows(team, "team:edit") && <TeamProfilePolicy key={`policy-${team.id}`} teamId={team.id} />}
+        </SettingsSection>
+      </div>
+    </>
   )
 }

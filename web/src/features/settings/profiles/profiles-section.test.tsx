@@ -367,3 +367,34 @@ it("diz quando as skills pessoais estão desligadas e quando algo não carrega",
   expect(await screen.findByText("Não foi possível carregar as regras: sem regras")).toBeTruthy()
   for (const b of screen.getAllByRole("button", { name: "Tentar de novo" })) await userEvent.click(b)
 })
+
+it("duplica uma skill com outro nome no SKILL.md", async () => {
+  api.getProfile.mockResolvedValue(profile({ skills: [item()] }))
+  api.createSkill.mockResolvedValue(item({ id: "p2", name: "deploy-copia" }))
+  renderWithQuery(<ProfilesSection />)
+  await openSkill()
+  const duplicate = async () => {
+    await waitFor(() => expect(screen.getByRole("button", { name: "Duplicar a skill deploy" })).toBeEnabled())
+    await userEvent.click(screen.getByRole("button", { name: "Duplicar a skill deploy" }))
+    return screen.getByRole("textbox", { name: "Conteúdo de SKILL.md" }) as HTMLTextAreaElement
+  }
+  const box = await duplicate()
+  expect(box).toHaveFocus()
+  expect(box.value.slice(box.selectionStart, box.selectionEnd)).toBe("deploy-copia")
+  await userEvent.keyboard("{Escape}")
+  expect(await screen.findByRole("button", { name: "Duplicar a skill deploy" })).toHaveFocus()
+
+  // Depois de mexer, Esc pergunta antes de descartar.
+  await duplicate()
+  await userEvent.keyboard("publicar{Escape}")
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  await userEvent.click(screen.getByRole("button", { name: "Salvar skill" }))
+  await waitFor(() =>
+    expect(api.createSkill).toHaveBeenCalledWith("me", {
+      "SKILL.md": SKILL_MD.replace("name: deploy", "name: publicar"),
+      "ref/api.md": "rotas",
+    })
+  )
+  expect(api.updateSkill).not.toHaveBeenCalled()
+})

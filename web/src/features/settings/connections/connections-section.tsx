@@ -11,9 +11,13 @@ import { SCM } from "@/lib/scm"
 import { cn } from "@/lib/utils"
 import { LoadError } from "../load-error"
 import { SettingsSection } from "../settings-section"
+import { connectionCopy, type ConnectionDraft } from "../duplicate/drafts"
+import { DuplicateForm } from "../duplicate/duplicate-form"
+import { RowMenu } from "../duplicate/row-menu"
+import { useDuplicate } from "../duplicate/use-duplicate"
 import { EditConnectionForm, NewConnectionForm } from "./connection-form"
 import { ConnectionRepos } from "./connection-repos"
-import { DeleteConnectionButton } from "./delete-connection"
+import { DeleteConnectionDialog } from "./delete-connection"
 import { TokenPermissions } from "./token-permissions"
 import type { UsageLinks } from "./usage-details"
 
@@ -27,6 +31,7 @@ export function ConnectionsSection(links: UsageLinks) {
   const [closed, setClosed] = useState(false)
   // A conta recém-conectada cujos repositórios falta escolher.
   const [choosing, setChoosing] = useState("")
+  const copy = useDuplicate<{ id: string; from: string; draft: ConnectionDraft }>()
   const accounts = list.data ?? []
   return (
     <SettingsSection
@@ -39,7 +44,17 @@ export function ConnectionsSection(links: UsageLinks) {
       {accounts.length > 0 && (
         <ul className="flex max-w-2xl flex-col divide-y divide-border border-y border-border">
           {accounts.map((c) => (
-            <ConnectionRow key={c.id} connection={c} accounts={accounts} links={links} choosing={c.id === choosing} />
+            <ConnectionRow
+              key={c.id}
+              connection={c}
+              accounts={accounts}
+              links={links}
+              choosing={c.id === choosing}
+              onDuplicate={(from) => {
+                setAdding(false)
+                copy.start({ id: c.id, from: c.name, draft: connectionCopy(c, accounts) }, from)
+              }}
+            />
           ))}
         </ul>
       )}
@@ -53,7 +68,26 @@ export function ConnectionsSection(links: UsageLinks) {
           }}
         />
       )}
-      {accounts.length > 0 && !adding && (
+      {copy.copying && (
+        <DuplicateForm
+          key={copy.copying.id}
+          from={copy.copying.from}
+          note="O token e os grupos em que ela é a preferida não vêm junto: informe um token para a nova conta."
+          focus="connection-name"
+          onCancel={copy.close}
+        >
+          <NewConnectionForm
+            accounts={accounts}
+            copy={copy.copying}
+            onChooseRepos={(id) => {
+              copy.leave()
+              setChoosing(id)
+            }}
+            onDone={copy.close}
+          />
+        </DuplicateForm>
+      )}
+      {accounts.length > 0 && !adding && !copy.copying && (
         <Button
           variant="outline"
           size="sm"
@@ -74,12 +108,14 @@ function ConnectionRow({
   accounts,
   links,
   choosing,
+  onDuplicate,
 }: {
   connection: Connection
   accounts: Connection[]
   links: UsageLinks
   /** Já abre a lista de repositórios. */
   choosing: boolean
+  onDuplicate: (from: HTMLElement | null) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [edited, setEdited] = useState(false)
@@ -177,7 +213,13 @@ function ConnectionRow({
           >
             <PencilIcon />
           </Button>
-          <DeleteConnectionButton connection={c} links={links} />
+          <RowMenu
+            name={c.name}
+            onDuplicate={onDuplicate}
+            remove={(open, setOpen) => (
+              <DeleteConnectionDialog connection={c} links={links} open={open} onOpenChange={setOpen} />
+            )}
+          />
         </div>
       </div>
       <div id={repositories} hidden={!listing} className="pt-4 pb-2 sm:pl-7">

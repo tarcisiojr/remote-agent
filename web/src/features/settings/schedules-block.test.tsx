@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Schedule } from "@/lib/api"
 import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import { SchedulesBlock } from "./schedules-block"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -73,7 +74,7 @@ it("lista as tarefas, executa, pausa e remove", async () => {
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Execução iniciada", expect.anything()))
   await userEvent.click(screen.getByRole("switch", { name: "Tarefa Dependências ativa" }))
   await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ paused: true })))
-  await userEvent.click(screen.getByRole("button", { name: "Remover Parada" }))
+  await rowAction("Parada", "Remover")
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }))
   await waitFor(() => expect(api.deleteSchedule).toHaveBeenCalledWith("sch-2"))
 })
@@ -264,4 +265,44 @@ it("o maintainer edita sem ver as contas nem depender das dele", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
   await waitFor(() => expect(api.saveSchedule).toHaveBeenCalled())
   expect(api.matchConnection).not.toHaveBeenCalled()
+})
+
+it("duplica uma tarefa, que nasce pausada", async () => {
+  api.listSchedules.mockResolvedValue([{ ...deps, connectionId: "con-pessoal" }])
+  api.matchConnection.mockResolvedValue({
+    connectionId: "con-pessoal",
+    reason: "",
+    candidates: [account({ baseUrl: "https://github.com" }), PERSONAL_ACCOUNT],
+  })
+  renderWithQuery(<SchedulesBlock />)
+  await rowAction("Dependências", "Duplicar")
+  const form = within(screen.getByRole("form", { name: "Duplicar Dependências" }))
+  expect(form.getByLabelText("Nome")).toHaveFocus()
+  expect(screen.getByText(/nasce pausada/)).toBeInTheDocument()
+  await userEvent.click(form.getByRole("button", { name: "Cancelar" }))
+  expect(await screen.findByRole("button", { name: "Mais ações de Dependências" })).toHaveFocus()
+
+  await rowAction("Dependências", "Duplicar")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Criar pausada" })).toBeEnabled())
+  await waitFor(() => expect(screen.getByLabelText("Conta de código")).toBeInTheDocument())
+  await userEvent.click(screen.getByRole("button", { name: "Criar pausada" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({
+        name: "Dependências (cópia)",
+        paused: true,
+        cron: deps.cron,
+        connectionId: "con-pessoal",
+      })
+    )
+  )
+})
+
+it("editar outra tarefa troca o formulário da cópia", async () => {
+  renderWithQuery(<SchedulesBlock />)
+  await rowAction("Dependências", "Duplicar")
+  await userEvent.click(screen.getByRole("button", { name: "Editar Parada" }))
+  expect(screen.queryByRole("form", { name: "Duplicar Dependências" })).toBeNull()
+  expect(screen.getByRole("form", { name: "Editar Parada" })).toBeInTheDocument()
 })

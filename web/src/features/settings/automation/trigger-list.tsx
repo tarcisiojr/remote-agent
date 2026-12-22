@@ -11,7 +11,11 @@ import { useOrigin } from "@/features/teams/use-teams"
 import { allows } from "@/lib/permissions"
 import { isTool, sourceName } from "@/lib/trigger-source"
 import { formatRelative } from "@/lib/session-status"
-import { ConfirmDeleteButton } from "../confirm-delete-button"
+import { ConfirmDialog } from "../confirm-delete-button"
+import { triggerCopy, type TriggerDraft } from "../duplicate/drafts"
+import { DuplicateForm } from "../duplicate/duplicate-form"
+import { RowMenu } from "../duplicate/row-menu"
+import { useCopyContext, useDuplicate } from "../duplicate/use-duplicate"
 import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
@@ -28,11 +32,14 @@ import { toastError } from "@/lib/toast-error"
 export function Triggers() {
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<Trigger | null>(null)
+  const copy = useDuplicate<{ id: string; from: string; draft: TriggerDraft }>()
+  const context = useCopyContext()
   return (
     <SettingsGroupBlock
       title="Gatilhos"
       action={
         !creating &&
+        !copy.copying &&
         !created && (
           <Button size="sm" className="pointer-coarse:h-11" onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
@@ -50,13 +57,44 @@ export function Triggers() {
           }}
         />
       )}
+      {copy.copying && (
+        <DuplicateForm
+          key={copy.copying.id}
+          from={copy.copying.from}
+          note="A URL e o token não vêm junto: a cópia ganha os dela, para um webhook novo."
+          focus={copy.copying.draft.source === "repo" ? "trigger-repo" : "trigger-name"}
+          onCancel={copy.close}
+        >
+          <NewTriggerForm
+            copy={copy.copying}
+            onCancel={copy.close}
+            onCreated={(t) => {
+              copy.leave()
+              setCreated(t)
+            }}
+          />
+        </DuplicateForm>
+      )}
       {created && <WebhookInstructions trigger={created} onDone={() => setCreated(null)} />}
-      <TriggerList showEmpty={!creating && !created} />
+      <TriggerList
+        showEmpty={!creating && !created}
+        onDuplicate={(t, all, from) => {
+          setCreating(false)
+          setCreated(null)
+          copy.start({ id: t.id, from: triggerTitle(t), draft: triggerCopy(t, all, context) }, from)
+        }}
+      />
     </SettingsGroupBlock>
   )
 }
 
-function TriggerList({ showEmpty }: { showEmpty: boolean }) {
+function TriggerList({
+  showEmpty,
+  onDuplicate,
+}: {
+  showEmpty: boolean
+  onDuplicate: (trigger: Trigger, all: Trigger[], from: HTMLElement | null) => void
+}) {
   const queryClient = useQueryClient()
   const list = useQuery({
     queryKey: queryKeys.triggers,
@@ -154,16 +192,26 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               )}
             </TableCell>
             <TableCell>
-              {allows(t, "trigger:delete") && (
-                <ConfirmDeleteButton
-                  label={`Remover gatilho de ${triggerTitle(t)}`}
-                  title="Remover este gatilho?"
-                  description="Novos eventos desta origem deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
-                  confirmLabel="Remover"
-                  disabled={remove.isPending}
-                  onConfirm={() => remove.mutate(t.id)}
-                />
-              )}
+              <RowMenu
+                name={`gatilho de ${triggerTitle(t)}`}
+                removeLabel="Remover"
+                removeDisabled={remove.isPending}
+                onDuplicate={(from) => onDuplicate(t, list.data, from)}
+                remove={
+                  allows(t, "trigger:delete")
+                    ? (open, setOpen) => (
+                        <ConfirmDialog
+                          open={open}
+                          onOpenChange={setOpen}
+                          title="Remover este gatilho?"
+                          description="Novos eventos desta origem deixam de acionar o agente. Recriar o gatilho gera outra URL e outro token."
+                          confirmLabel="Remover"
+                          onConfirm={() => remove.mutate(t.id)}
+                        />
+                      )
+                    : undefined
+                }
+              />
             </TableCell>
           </TableRow>
         ))}

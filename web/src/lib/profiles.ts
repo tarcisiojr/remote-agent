@@ -32,6 +32,14 @@ export function skillName(files: Record<string, string>): string {
   return (/^name:\s*(.+?)\s*$/m.exec(header)?.[1] ?? "").replace(/^(["'])(.*)\1$/, "$2")
 }
 
+/** Os mesmos arquivos, com outro nome no cabeçalho do SKILL.md. */
+export function renameSkill(files: Record<string, string>, name: string): Record<string, string> {
+  const text = files[SKILL_FILE] ?? ""
+  const end = text.indexOf("\n---", 3)
+  const header = text.slice(0, end).replace(/^name:.*$/m, `name: ${name}`)
+  return end < 0 ? { ...files } : { ...files, [SKILL_FILE]: header + text.slice(end) }
+}
+
 /** Arquivos na ordem de leitura: o SKILL.md antes. */
 export function sortedFiles(files: Record<string, string>): string[] {
   return Object.keys(files).sort((a, b) => Number(b === SKILL_FILE) - Number(a === SKILL_FILE) || a.localeCompare(b))

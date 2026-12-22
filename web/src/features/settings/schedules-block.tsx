@@ -20,7 +20,11 @@ import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
 import { allows } from "@/lib/permissions"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
-import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { ConfirmDialog } from "./confirm-delete-button"
+import { scheduleCopy } from "./duplicate/drafts"
+import { DuplicateForm } from "./duplicate/duplicate-form"
+import { RowMenu } from "./duplicate/row-menu"
+import { useCopyContext, useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { PERMISSION_MODES } from "./permission-modes"
 import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
@@ -50,12 +54,15 @@ function toInput(s: Schedule): ScheduleInput {
 /** Tarefas que o agente executa de tempos em tempos. */
 export function SchedulesBlock() {
   const [editing, setEditing] = useState<Schedule | "new" | null>(null)
+  const copy = useDuplicate<{ id: string; from: string; draft: ScheduleInput }>()
+  const context = useCopyContext()
   const list = useQuery({ queryKey: queryKeys.schedules, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
   return (
     <SettingsGroupBlock
       title="Tarefas agendadas"
       action={
-        !editing && (
+        !editing &&
+        !copy.copying && (
           <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
             <PlusIcon data-icon="inline-start" />
             Agendar tarefa
@@ -70,6 +77,17 @@ export function SchedulesBlock() {
           onClose={() => setEditing(null)}
         />
       )}
+      {copy.copying && (
+        <DuplicateForm
+          key={copy.copying.id}
+          from={copy.copying.from}
+          note="A cópia nasce pausada: ligue-a na lista quando quiser que comece."
+          focus="schedule-name"
+          onCancel={copy.close}
+        >
+          <ScheduleForm schedule={null} copy={copy.copying} onClose={copy.close} />
+        </DuplicateForm>
+      )}
       {list.isPending && <Skeleton className="h-8 w-full" />}
       {list.isError && <LoadError what="as tarefas agendadas" error={list.error} onRetry={() => void list.refetch()} />}
       {list.data?.length === 0 && !editing && (
@@ -80,7 +98,18 @@ export function SchedulesBlock() {
       {!!list.data?.length && (
         <ul className="divide-y border-y">
           {list.data.map((s) => (
-            <ScheduleRow key={s.id} schedule={s} onEdit={() => setEditing(s)} />
+            <ScheduleRow
+              key={s.id}
+              schedule={s}
+              onEdit={() => {
+                copy.leave()
+                setEditing(s)
+              }}
+              onDuplicate={(from) => {
+                setEditing(null)
+                copy.start({ id: s.id, from: s.name, draft: scheduleCopy(s, list.data, context) }, from)
+              }}
+            />
           ))}
         </ul>
       )}
@@ -88,7 +117,15 @@ export function SchedulesBlock() {
   )
 }
 
-function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () => void }) {
+function ScheduleRow({
+  schedule: s,
+  onEdit,
+  onDuplicate,
+}: {
+  schedule: Schedule
+  onEdit: () => void
+  onDuplicate: (from: HTMLElement | null) => void
+}) {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
   const run = useMutation({
@@ -168,30 +205,48 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
             <PencilIcon />
           </Button>
         )}
-        {allows(s, "trigger:delete") && (
-          <ConfirmDeleteButton
-            className=""
-            label={`Remover ${s.name}`}
-            title="Remover a tarefa agendada?"
-            description="Ela deixa de ser executada e sai da lista de tarefas. A sandbox que ela usa continua aberta, com os arquivos."
-            confirmLabel="Remover"
-            disabled={remove.isPending}
-            onConfirm={() => remove.mutate()}
-          />
-        )}
+        <RowMenu
+          name={s.name}
+          removeLabel="Remover"
+          removeDisabled={remove.isPending}
+          onDuplicate={onDuplicate}
+          remove={
+            allows(s, "trigger:delete")
+              ? (open, setOpen) => (
+                  <ConfirmDialog
+                    open={open}
+                    onOpenChange={setOpen}
+                    title="Remover a tarefa agendada?"
+                    description="Ela deixa de ser executada e sai da lista de tarefas. A sandbox que ela usa continua aberta, com os arquivos."
+                    confirmLabel="Remover"
+                    onConfirm={() => remove.mutate()}
+                  />
+                )
+              : undefined
+          }
+        />
       </div>
     </li>
   )
 }
 
-function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClose: () => void }) {
+function ScheduleForm({
+  schedule,
+  copy,
+  onClose,
+}: {
+  schedule: Schedule | null
+  copy?: { from: string; draft: ScheduleInput }
+  onClose: () => void
+}) {
+  const source = schedule ?? copy?.draft
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
   const agents = useTaskAgents()
   const [draft, setDraft] = useState<ScheduleInput>(() =>
     schedule
       ? toInput(schedule)
-      : {
+      : (copy?.draft ?? {
           name: "",
           repoUrl: "",
           blueprint: AUTO_BLUEPRINT,
@@ -202,9 +257,9 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           paused: false,
           teamId: "",
-        }
+        })
   )
-  const [recurrence, setRecurrence] = useState(() => fromCron(schedule?.cron ?? "0 9 * * 1-5"))
+  const [recurrence, setRecurrence] = useState(() => fromCron(source?.cron ?? "0 9 * * 1-5"))
   // O que roda com a conta do dono só ele troca.
   const lends = !schedule || allows(schedule, "trigger:lend")
   const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
@@ -214,7 +269,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   // Outro repositório pede a escolha de novo, como na plataforma; as contas são as do dono.
   const account = useAccountChoice(
     lends ? repoUrl : "",
-    schedule?.repoUrl === repoUrl ? schedule.connectionId : "",
+    source?.repoUrl === repoUrl ? source.connectionId : "",
     draft.teamId
   )
   // O que já existe e está parado ainda dá para pausar e editar; mudar para um repositório não liberado, não.
@@ -231,10 +286,14 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
     !!cron &&
     !!recurrence.time
   const save = useMutation({
-    mutationFn: () => api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl, connectionId: account.picked, cron }),
+    mutationFn: () => {
+      // Quem edita só envia a conta que trocou; a cópia envia também a que trouxe.
+      const connectionId = account.picked ?? ((copy && account.selected) || undefined)
+      return api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl, connectionId, cron })
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
-      toast.success(schedule ? "Tarefa alterada" : "Tarefa agendada")
+      toast.success(schedule ? "Tarefa alterada" : copy ? "Tarefa criada, pausada" : "Tarefa agendada")
       onClose()
     },
     onError: toastError("Não foi possível salvar a tarefa"),
@@ -242,7 +301,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   return (
     <form
       className="max-w-xl"
-      aria-label={schedule ? `Editar ${schedule.name}` : "Agendar tarefa"}
+      aria-label={schedule ? `Editar ${schedule.name}` : copy ? `Duplicar ${copy.from}` : "Agendar tarefa"}
       onSubmit={(e) => {
         e.preventDefault()
         if (valid) save.mutate()
@@ -390,7 +449,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
         )}
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!valid || save.isPending}>
-            {schedule ? "Salvar" : "Agendar"}
+            {schedule ? "Salvar" : copy ? "Criar pausada" : "Agendar"}
           </Button>
           <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onClose}>
             Cancelar

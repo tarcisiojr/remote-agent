@@ -2,7 +2,8 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
@@ -17,6 +18,7 @@ import { DEFAULT_MENTION } from "../listen"
 import { ListenField } from "../listen-field"
 import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
+import type { TriggerDraft } from "../duplicate/drafts"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
 import { OptionSelect } from "@/components/option-select"
 import { queryKeys } from "@/lib/query-keys"
@@ -31,37 +33,43 @@ const SOURCES = [
 ] as const
 
 export function NewTriggerForm({
+  copy,
   onCancel,
   onCreated,
 }: {
+  copy?: { from: string; draft: TriggerDraft }
   onCancel: () => void
   onCreated: (trigger: Trigger) => void
 }) {
   const queryClient = useQueryClient()
+  const from = copy?.draft
+  // Um gatilho não tem pausa: na cópia, ligá-lo é uma escolha da pessoa.
+  const [live, setLive] = useState(!copy)
   const blueprints = useQuery({
     queryKey: queryKeys.blueprints,
     queryFn: () => api.listBlueprints(),
   })
-  const [source, setSource] = useState<ToolSource | "repo">("repo")
-  const [name, setName] = useState("")
-  const [repoUrl, setRepoUrl] = useState("")
+  const [source, setSource] = useState<ToolSource | "repo">(from?.source ?? "repo")
+  const [name, setName] = useState(from?.name ?? "")
+  const [repoUrl, setRepoUrl] = useState(from?.repoUrl ?? "")
   const [repoTouched, setRepoTouched] = useState(false)
-  const [label, setLabel] = useState("agent")
-  const [mode, setMode] = useState("bypassPermissions")
-  const [blueprint, setBlueprint] = useState(AUTO_BLUEPRINT)
-  const [agent, setAgent] = useState("")
+  const [label, setLabel] = useState(from?.label || "agent")
+  const [mode, setMode] = useState(from?.permissionMode ?? "bypassPermissions")
+  const [blueprint, setBlueprint] = useState(from?.blueprint ?? AUTO_BLUEPRINT)
+  const [agent, setAgent] = useState(from?.agent ?? "")
   const agents = useTaskAgents()
-  const [users, setUsers] = useState("")
-  const [instructions, setInstructions] = useState("")
-  const [listen, setListen] = useState<TriggerListen>("task")
-  const [mention, setMention] = useState(DEFAULT_MENTION)
-  const [teamId, setTeamId] = useState("")
+  const [users, setUsers] = useState(from?.allowedUsers.join(", ") ?? "")
+  const [instructions, setInstructions] = useState(from?.instructions ?? "")
+  const [listen, setListen] = useState<TriggerListen>(from?.listen || "task")
+  const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
+  const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
-  const account = useAccountChoice(repoUrl.trim(), "", teamId)
+  const account = useAccountChoice(repoUrl.trim(), from?.repoUrl === repoUrl.trim() ? from.connectionId : "", teamId)
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
   const valid =
+    live &&
     !repoError &&
     !account.undecided &&
     !account.blocked &&
@@ -78,7 +86,7 @@ export function NewTriggerForm({
         agent,
         permissionMode: mode,
         instructions,
-        connectionId: account.picked,
+        connectionId: account.picked ?? ((copy && account.selected) || undefined),
         teamId: teamId || undefined,
       }),
     onSuccess: async (t) => {
@@ -93,7 +101,7 @@ export function NewTriggerForm({
   return (
     <form
       className="max-w-xl"
-      aria-label="Novo gatilho"
+      aria-label={copy ? `Duplicar o gatilho de ${copy.from}` : "Novo gatilho"}
       onSubmit={(e) => {
         e.preventDefault()
         if (valid) create.mutate()
@@ -213,6 +221,18 @@ export function NewTriggerForm({
           criar, você recebe a URL e o {!tool && provider === "github" ? "secret" : "token"} para colar{" "}
           {tool === "custom" ? "na ferramenta" : `no webhook do ${sourceName(tool ?? provider)}`}.
         </FieldDescription>
+        {copy && (
+          <Field orientation="horizontal">
+            <Checkbox id="trigger-live" checked={live} onCheckedChange={setLive} aria-describedby="trigger-live-help" />
+            <FieldContent>
+              <FieldLabel htmlFor="trigger-live">Criar já ligado</FieldLabel>
+              <FieldDescription id="trigger-live-help">
+                Um gatilho não tem pausa: a cópia atende assim que a URL e o{" "}
+                {!tool && provider === "github" ? "secret" : "token"} dela estiverem na ferramenta. Marque para criar.
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!valid || create.isPending}>
             Criar gatilho

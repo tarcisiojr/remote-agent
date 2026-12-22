@@ -12,6 +12,7 @@ import { api, type ProfileItem, type ProfilePolicy } from "@/lib/api"
 import { filePathError, SKILL_FILE, skillName, sortedFiles } from "@/lib/profiles"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
+import { onEscape } from "../duplicate/use-duplicate"
 import { FilePicker } from "./file-viewer"
 import { NewerVersion } from "./newer-version"
 import { useRefreshProfiles } from "./use-refresh-profiles"
@@ -21,6 +22,8 @@ export interface SkillDraft {
   files: Record<string, string>
   item?: ProfileItem
   imported?: boolean
+  /** O nome da skill de que esta é a cópia. */
+  copyOf?: string
 }
 
 interface SkillEditorProps {
@@ -36,7 +39,19 @@ export function SkillEditor({ level, draft, skills, policy, onClose }: SkillEdit
   const refresh = useRefreshProfiles()
   // O botão que abriu o editor saiu da tela: quem usa teclado ou leitor de tela segue daqui.
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => heading.current?.focus(), [])
+  const back = useRef<HTMLDivElement>(null)
+  const editor = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!draft.copyOf) {
+      heading.current?.focus()
+      return
+    }
+    // Na cópia, o que falta é o nome, que fica no cabeçalho do SKILL.md.
+    const name = skillName(draft.files)
+    const at = draft.files[SKILL_FILE].indexOf(name)
+    editor.current?.focus()
+    editor.current?.setSelectionRange(at, at + name.length)
+  }, [draft])
   const [files, setFiles] = useState(draft.files)
   const [selected, setSelected] = useState(SKILL_FILE)
   const paths = sortedFiles(files)
@@ -60,10 +75,22 @@ export function SkillEditor({ level, draft, skills, policy, onClose }: SkillEdit
       await refresh()
     },
   })
-  const title = draft.item ? `Editar ${draft.item.name}` : draft.imported ? "Conferir a skill importada" : "Nova skill"
+  const title = draft.item
+    ? `Editar ${draft.item.name}`
+    : draft.imported
+      ? "Conferir a skill importada"
+      : draft.copyOf
+        ? `Duplicar ${draft.copyOf}`
+        : "Nova skill"
   return (
-    <section className="flex max-w-4xl flex-col gap-5 px-6 py-5 lg:px-8">
-      <div className="flex flex-col gap-3">
+    <section
+      className="flex max-w-4xl flex-col gap-5 px-6 py-5 lg:px-8"
+      // Pelo botão de voltar, que pergunta antes de descartar o que a pessoa escreveu.
+      onKeyDown={(e) => {
+        if (draft.copyOf) onEscape(() => back.current?.querySelector("button")?.click())(e)
+      }}
+    >
+      <div ref={back} className="flex flex-col gap-3">
         {dirty ? (
           <ConfirmDeleteButton
             label="Voltar para Perfis e skills"
@@ -88,7 +115,9 @@ export function SkillEditor({ level, draft, skills, policy, onClose }: SkillEdit
           <p className="text-sm text-muted-foreground">
             {draft.imported
               ? "Nada foi salvo ainda. Leia todos os arquivos: o agente vai seguir o que está neles."
-              : "O agente vê o nome e a descrição em toda sessão, e abre o resto quando a tarefa combina com a descrição. Diga nela quando usar."}
+              : draft.copyOf
+                ? "Nada foi salvo ainda. O nome da cópia fica no cabeçalho do SKILL.md: com o nome da original, salvar gravaria uma versão nova dela."
+                : "O agente vê o nome e a descrição em toda sessão, e abre o resto quando a tarefa combina com a descrição. Diga nela quando usar."}
           </p>
           {!draft.item && target && (
             <p role="status" className="text-sm">
@@ -109,6 +138,7 @@ export function SkillEditor({ level, draft, skills, policy, onClose }: SkillEdit
         <div className="flex flex-col gap-2">
           <FilePicker paths={paths} selected={selected} onSelect={setSelected} />
           <Textarea
+            ref={editor}
             aria-label={`Conteúdo de ${selected}`}
             spellCheck={false}
             autoCapitalize="off"

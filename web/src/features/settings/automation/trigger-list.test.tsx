@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import type { Me } from "@/lib/api"
 import { Triggers } from "./trigger-list"
 
@@ -152,7 +153,7 @@ it("só remove depois de confirmar", async () => {
   api.deleteTrigger.mockResolvedValue(undefined)
   const user = userEvent.setup()
   renderWithQuery(<Triggers />)
-  await user.click(await screen.findByRole("button", { name: "Remover gatilho de gitlab.com/g/p" }))
+  await rowAction("gatilho de gitlab.com/g/p", "Remover")
   expect(api.deleteTrigger).not.toHaveBeenCalled()
   await user.click(await screen.findByRole("button", { name: "Remover" }))
   await waitFor(() => expect(api.deleteTrigger).toHaveBeenCalledWith("trg-1"))
@@ -173,7 +174,11 @@ it("mostra o gatilho de um colega sem deixar mudar nada", async () => {
   expect(await screen.findByText("de Bia · time Web")).toBeTruthy()
   expect(screen.getByText("Responda no MR")).toBeTruthy()
   expect(screen.getByText("Só o dono", { selector: "td:nth-child(5) *" })).toBeTruthy()
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Novo gatilho"])
+  // Duplicar cria um gatilho de quem duplica; no do colega, nada muda.
+  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+    "Novo gatilho",
+    "Duplicar gatilho de gitlab.com/g/p",
+  ])
 })
 
 it("mostra por que um gatilho está parado", async () => {
@@ -245,7 +250,7 @@ it("troca a conta de um gatilho, só para o dono", async () => {
   const user = userEvent.setup()
   renderWithQuery(<Triggers />)
   await user.click(await screen.findByRole("button", { name: /^Trabalho: trocar a conta de código/ }))
-  expect(screen.queryByRole("button", { name: /outro/ })).toBeNull()
+  expect(screen.queryByRole("button", { name: /^(?!Duplicar).*outro/ })).toBeNull()
   const save = await screen.findByRole("button", { name: "Salvar" })
   expect(save).toBeDisabled()
   await user.click(await screen.findByRole("combobox", { name: "Conta de código" }))
@@ -292,4 +297,35 @@ it("avisa que a conta do gatilho foi apagada, sem escolher outra sozinho", async
   renderWithQuery(<Triggers />)
   await user.click(await screen.findByRole("button", { name: /^Conta de código apagada/ }))
   expect(await screen.findByText(/Nenhuma outra conta é deste servidor/)).toBeInTheDocument()
+})
+
+it("duplica um gatilho só depois de a pessoa aceitar que ele nasce ligado", async () => {
+  api.listTriggers.mockResolvedValue([{ ...trigger, allowedUsers: ["bia"], instructions: "Corrija", warm: 2 }])
+  api.createTrigger.mockResolvedValue({ ...trigger, id: "trg-2", secret: "novo" })
+  renderWithQuery(<Triggers />)
+  await rowAction("gatilho de gitlab.com/g/p", "Duplicar")
+  const form = within(screen.getByRole("form", { name: "Duplicar o gatilho de gitlab.com/g/p" }))
+  expect(form.getByLabelText("Repositório")).toHaveFocus()
+  const create = form.getByRole("button", { name: "Criar gatilho" })
+  await screen.findByText(/A URL e o token não vêm junto/)
+  expect(create).toBeDisabled()
+  await userEvent.click(form.getByRole("checkbox", { name: "Criar já ligado" }))
+  expect(create).toBeEnabled()
+  await userEvent.click(create)
+  await waitFor(() => expect(api.createTrigger).toHaveBeenCalled())
+  const sent = api.createTrigger.mock.calls[0][0]
+  expect(sent).toMatchObject({ repoUrl: trigger.repoUrl, allowedUsers: ["bia"], instructions: "Corrija" })
+  expect(sent).not.toHaveProperty("warm")
+  await waitFor(() => expect(screen.queryByRole("form", { name: /Duplicar/ })).toBeNull())
+})
+
+it("na cópia do gatilho de uma ferramenta, o foco vai para o nome", async () => {
+  api.listTriggers.mockResolvedValue([{ ...trigger, provider: "grafana", name: "Alertas" }])
+  renderWithQuery(<Triggers />)
+  await userEvent.click(await screen.findByRole("button", { name: /^Mais ações de gatilho/ }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Duplicar" }))
+  expect(screen.getByLabelText("Nome")).toHaveFocus()
+  expect(screen.getByLabelText("Nome")).toHaveValue("Alertas (cópia)")
+  await userEvent.keyboard("{Escape}")
+  expect(screen.queryByRole("form")).toBeNull()
 })

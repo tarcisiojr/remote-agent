@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type ApiTokenPolicy, type CreatedApiToken } from "@/lib/api"
 import { scopeResources, toScopes, validityOptions, type ScopeLevel, type ScopeResource } from "@/lib/api-tokens"
+import type { TokenDraft } from "./duplicate/drafts"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
@@ -21,17 +22,18 @@ const LEVELS: { value: ScopeLevel; label: string }[] = [
 
 interface NewApiTokenFormProps {
   policy: ApiTokenPolicy
+  copy?: { from: string; draft: TokenDraft }
   onCancel: () => void
   onCreated: (token: CreatedApiToken) => void
 }
 
 /** Nome, validade e o que o token pode, tudo sem acesso até a pessoa escolher. */
-export function NewApiTokenForm({ policy, onCancel, onCreated }: NewApiTokenFormProps) {
+export function NewApiTokenForm({ policy, copy, onCancel, onCreated }: NewApiTokenFormProps) {
   const queryClient = useQueryClient()
   const resources = scopeResources(useMe())
-  const [name, setName] = useState("")
+  const [name, setName] = useState(copy?.draft.name ?? "")
   const [days, setDays] = useState(String(Math.min(DEFAULT_DAYS, policy.maxDays)))
-  const [levels, setLevels] = useState<Record<string, ScopeLevel>>({})
+  const [levels, setLevels] = useState<Record<string, ScopeLevel>>(copy?.draft.levels ?? {})
   const scopes = toScopes(levels)
   const create = useMutation({
     mutationFn: () => api.createApiToken({ name: name.trim(), scopes, expiresInDays: Number(days) }),
@@ -44,7 +46,7 @@ export function NewApiTokenForm({ policy, onCancel, onCreated }: NewApiTokenForm
   const validities = validityOptions(policy)
   return (
     <form
-      aria-label="Novo token"
+      aria-label={copy ? `Duplicar ${copy.from}` : "Novo token"}
       className="max-w-xl"
       onSubmit={(e) => {
         e.preventDefault()

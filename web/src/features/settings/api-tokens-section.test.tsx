@@ -166,3 +166,31 @@ it("diz ao administrador que ninguém tem token, ou que não conseguiu ler", asy
   await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }))
   expect(await screen.findByText("Ninguém criou um token ainda.")).toBeTruthy()
 })
+
+it("duplica um token sem o valor e só com o que a pessoa ainda pode", async () => {
+  api.listApiTokens.mockResolvedValue([token({ scopes: ["sandboxes:write", "audit:read"] })])
+  api.createApiToken.mockResolvedValue({ ...token({ id: "tok-2" }), secret: "rat_novo" })
+  renderWithQuery(<ApiTokensSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Duplicar CI" }))
+  expect(screen.getByLabelText("Nome")).toHaveFocus()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(await screen.findByRole("button", { name: "Duplicar CI" })).toHaveFocus()
+  await userEvent.click(screen.getByRole("button", { name: "Duplicar CI" }))
+  await userEvent.click(screen.getByRole("button", { name: "Criar token" }))
+  await waitFor(() =>
+    expect(api.createApiToken).toHaveBeenCalledWith({
+      name: "CI (cópia)",
+      scopes: ["sandboxes:write"],
+      expiresInDays: 30,
+    })
+  )
+  expect(await screen.findByText("rat_novo")).toBeInTheDocument()
+  expect(screen.getByRole("alert")).toHaveFocus()
+})
+
+it("quem administra não duplica o token de outra pessoa", async () => {
+  api.listAllApiTokens.mockResolvedValue([token()])
+  renderWithQuery(<ApiTokensBlock />, { can: ADMIN_CAN })
+  expect(await screen.findByRole("button", { name: /^Revogar CI/ })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Duplicar CI" })).toBeNull()
+})

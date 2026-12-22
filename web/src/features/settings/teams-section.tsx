@@ -11,10 +11,14 @@ import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type Organization, type Team } from "@/lib/api"
 import { allows } from "@/lib/permissions"
+import { copyName } from "@/lib/copy-name"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { DuplicateForm } from "./duplicate/duplicate-form"
+import { useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { copyTeam } from "./teams/copy-team"
 import { TeamMembers } from "./teams/team-members"
 import { OrganizationBlock, TeamSettings } from "./teams/team-policy"
 import { useRefreshTeams } from "./teams/use-refresh-teams"
@@ -25,6 +29,7 @@ export function TeamsSection() {
   const [creating, setCreating] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
   const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization() })
+  const copy = useDuplicate<{ team: Team; name: string }>()
   const creates = allows(me, "teams:create")
   const failed = teams.error ?? organization.error
   return (
@@ -47,7 +52,8 @@ export function TeamsSection() {
             title={creates ? "Todos os times" : "Seus times"}
             action={
               creates &&
-              !creating && (
+              !creating &&
+              !copy.copying && (
                 <Button size="sm" className="pointer-coarse:h-11" onClick={() => setCreating(true)}>
                   <PlusIcon data-icon="inline-start" />
                   Novo time
@@ -56,6 +62,17 @@ export function TeamsSection() {
             }
           >
             {creating && <NewTeamForm onClose={() => setCreating(false)} />}
+            {copy.copying && (
+              <DuplicateForm
+                key={copy.copying.team.id}
+                from={copy.copying.team.name}
+                note="Vêm as regras, os limites e os repositórios liberados. Ficam de fora as pessoas e tudo que é do time."
+                focus="team-name"
+                onCancel={copy.close}
+              >
+                <NewTeamForm copy={copy.copying} onClose={copy.close} />
+              </DuplicateForm>
+            )}
             {teams.data.length === 0 && !creating && (
               <p className="max-w-[65ch] text-sm text-muted-foreground">
                 {creates
@@ -66,7 +83,20 @@ export function TeamsSection() {
             {teams.data.length > 0 && (
               <ul className="flex flex-col divide-y divide-border border-y border-border">
                 {teams.data.map((t) => (
-                  <TeamRow key={t.id} team={t} organization={organization.data} />
+                  <TeamRow
+                    key={t.id}
+                    team={t}
+                    organization={organization.data}
+                    onDuplicate={
+                      creates
+                        ? (from) => {
+                            setCreating(false)
+                            const taken = teams.data.map((o) => o.name)
+                            copy.start({ team: t, name: copyName(t.name, taken, 60) }, from)
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </ul>
             )}
@@ -78,21 +108,25 @@ export function TeamsSection() {
   )
 }
 
-function NewTeamForm({ onClose }: { onClose: () => void }) {
+function NewTeamForm({ copy, onClose }: { copy?: { team: Team; name: string }; onClose: () => void }) {
   const refresh = useRefreshTeams()
-  const [name, setName] = useState("")
+  const [name, setName] = useState(copy?.name ?? "")
   const create = useMutation({
-    mutationFn: () => api.createTeam(name.trim()),
+    mutationFn: () => (copy ? copyTeam(copy.team, name.trim()) : api.createTeam(name.trim())),
     onSuccess: async () => {
       await refresh()
       onClose()
     },
-    onError: toastError("Não foi possível criar o time"),
+    onError: async (err) => {
+      toastError(copy ? "Não foi possível duplicar o time" : "Não foi possível criar o time")(err)
+      // A cópia pode ter parado no meio, com o time já criado.
+      if (copy) await refresh()
+    },
   })
   return (
     <form
       className="flex max-w-xl flex-col gap-3 pb-2"
-      aria-label="Novo time"
+      aria-label={copy ? `Duplicar ${copy.team.name}` : "Novo time"}
       onSubmit={(e) => {
         e.preventDefault()
         if (name.trim() && !create.isPending) create.mutate()
@@ -124,7 +158,15 @@ function NewTeamForm({ onClose }: { onClose: () => void }) {
   )
 }
 
-function TeamRow({ team, organization }: { team: Team; organization: Organization }) {
+function TeamRow({
+  team,
+  organization,
+  onDuplicate,
+}: {
+  team: Team
+  organization: Organization
+  onDuplicate?: (from: HTMLElement) => void
+}) {
   const role = useMe().teams.find((t) => t.id === team.id)?.role
   return (
     <li>
@@ -143,7 +185,9 @@ function TeamRow({ team, organization }: { team: Team; organization: Organizatio
         <CollapsibleContent>
           <div className="flex flex-col gap-5 pt-1 pb-5 pl-6">
             <TeamMembers team={team} />
-            {allows(team, "team:edit") && <TeamSettings key={team.name} team={team} organization={organization} />}
+            {allows(team, "team:edit") && (
+              <TeamSettings key={team.name} team={team} organization={organization} onDuplicate={onDuplicate} />
+            )}
           </div>
         </CollapsibleContent>
       </Collapsible>

@@ -890,6 +890,8 @@ export interface WebhookRequest {
   scope: WebhookScope
   teamId?: string
   events: string[]
+  /** Sem ele, nasce ligado. */
+  state?: "active" | "paused"
 }
 
 export interface WebhookPatch {

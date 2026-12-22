@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeftIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -68,6 +68,9 @@ function EditorForm({
 }) {
   const queryClient = useQueryClient()
   const ids = useId()
+  // A lista sai da tela ao abrir ou duplicar um: o foco vem para o título.
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
   // O que está no editor não muda sozinho quando a consulta atualiza o build.
   const [saved, setSaved] = useState({
     devcontainer: detail.devcontainer,
@@ -144,7 +147,9 @@ function EditorForm({
         <BackButton dirty={dirty} onClose={onClose} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-base font-semibold break-words">{detail.name}</h2>
+            <h2 ref={heading} tabIndex={-1} className="text-base font-semibold break-words outline-none">
+              {detail.name}
+            </h2>
             <p className="text-sm text-muted-foreground">
               {detail.version ? `Versão ${detail.version} em vigor.` : "Original em vigor."} Mudanças valem para
               sandboxes novas; as abertas continuam como estão.
@@ -158,7 +163,7 @@ function EditorForm({
             onClick={() => duplicate.mutate()}
           >
             {duplicate.isPending && <Spinner data-icon="inline-start" />}
-            {detail.editable ? "Duplicar" : "Duplicar para editar"}
+            Duplicar
           </Button>
         </div>
       </div>

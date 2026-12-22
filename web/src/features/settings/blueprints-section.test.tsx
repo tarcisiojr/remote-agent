@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Blueprint, BlueprintDetail } from "@/lib/api"
 import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import { BlueprintsSection } from "./blueprints-section"
 import { proposalsLabel } from "./use-proposals"
 
@@ -94,7 +95,7 @@ it("separa os blueprints por origem e apaga um", async () => {
   renderWithQuery(<BlueprintsSection />)
   expect(await screen.findByText("github.com/dono/api")).toBeTruthy()
   expect(screen.getByText(/Só você os vê/)).toBeTruthy()
-  await userEvent.click(screen.getByRole("button", { name: "Apagar blueprint API" }))
+  await rowAction("blueprint API", "Apagar")
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteBlueprint).toHaveBeenCalledWith("bp-api"))
 })
@@ -175,6 +176,21 @@ it("duplica e restaura o original", async () => {
   expect(await screen.findByRole("heading", { name: "Cópia" })).toBeTruthy()
 })
 
+it("duplica pela lista e abre a cópia", async () => {
+  api.getBlueprint.mockImplementation(async (id: string) => detail({ id, name: "Cópia" }))
+  renderWithQuery(<BlueprintsSection />)
+  await rowAction("blueprint API", "Duplicar")
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Cópia" })).toHaveFocus())
+  expect(api.duplicateBlueprint).toHaveBeenCalledWith("bp-api")
+})
+
+it("avisa quando não consegue duplicar pela lista", async () => {
+  api.duplicateBlueprint.mockRejectedValue(new Error("caiu"))
+  renderWithQuery(<BlueprintsSection />)
+  await rowAction("blueprint API", "Duplicar")
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Não foi possível duplicar", { description: "caiu" }))
+})
+
 it("mostra o blueprint do catálogo só para leitura, com a construção em andamento", async () => {
   api.getBlueprint.mockResolvedValue(
     detail({
@@ -202,7 +218,7 @@ it("mostra o blueprint do catálogo só para leitura, com a construção em anda
   expect(screen.getByText(/Construindo a imagem da versão 3/)).toBeTruthy()
   expect(screen.getByLabelText("Saída da construção").textContent).toBe("Step 1/3")
   expect(screen.getByText("Original em vigor.", { exact: false })).toBeTruthy()
-  expect(screen.getByRole("button", { name: "Duplicar para editar" })).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Duplicar" })).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Remover Dockerfile" })).toBeNull()
 })
 
@@ -298,8 +314,10 @@ it("separa os dos times e só deixa apagar quem pode", async () => {
   renderWithQuery(<BlueprintsSection />, { teams: [TEAM_WEB] })
   expect(await screen.findByRole("heading", { name: "Dos seus times" })).toBeTruthy()
   expect(screen.getByText("Time Web")).toBeTruthy()
-  expect(screen.getByRole("button", { name: "Apagar blueprint Meu" })).toBeTruthy()
-  expect(screen.queryByRole("button", { name: "Apagar blueprint Do time" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Mais ações de blueprint Meu" })).toBeTruthy()
+  // Quem não pode apagar vê só o Duplicar.
+  expect(screen.queryByRole("button", { name: "Mais ações de blueprint Do time" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Duplicar blueprint Do time" })).toBeTruthy()
 })
 
 it("não diz que um agente preparou o blueprint que perdeu o time", async () => {
@@ -308,7 +326,7 @@ it("não diz que um agente preparou o blueprint que perdeu o time", async () => 
   const mine = (await screen.findByRole("heading", { name: "Só seus" })).closest("section, div")!
   expect(mine.parentElement).toHaveTextContent("Sem time")
   expect(screen.getByText(/Ao terminar uma tarefa, o agente pode guardar/)).toBeTruthy()
-  await userEvent.click(screen.getByRole("button", { name: "Apagar blueprint Sem time" }))
+  await rowAction("blueprint Sem time", "Apagar")
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteBlueprint).toHaveBeenCalledWith("bp-s"))
 })

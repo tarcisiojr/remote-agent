@@ -7,7 +7,8 @@ import { useMe } from "@/features/auth/auth-gate"
 import { api, type Blueprint } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { BlueprintEditor } from "./blueprint-editor"
-import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { ConfirmDialog } from "./confirm-delete-button"
+import { RowMenu } from "./duplicate/row-menu"
 import { LoadError } from "./load-error"
 import { ProposalsBlock } from "./proposals-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
@@ -28,6 +29,36 @@ export function BlueprintsSection() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.blueprints }),
     onError: toastError("Não foi possível apagar o blueprint"),
   })
+  const duplicate = useMutation({
+    mutationFn: (id: string) => api.duplicateBlueprint(id),
+    onSuccess: async (copy) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
+      setEditing(copy.id)
+    },
+    onError: toastError("Não foi possível duplicar"),
+  })
+  const rowActions = (b: Blueprint, removeHelp?: string) => (
+    <RowMenu
+      name={`blueprint ${b.name}`}
+      removeDisabled={remove.isPending}
+      duplicateDisabled={duplicate.isPending}
+      onDuplicate={() => duplicate.mutate(b.id)}
+      remove={
+        removeHelp && allows(b, "blueprint:delete")
+          ? (open, setOpen) => (
+              <ConfirmDialog
+                open={open}
+                onOpenChange={setOpen}
+                title={`Apagar ${b.name}?`}
+                description={removeHelp}
+                confirmLabel="Apagar"
+                onConfirm={() => remove.mutate(b.id)}
+              />
+            )
+          : undefined
+      }
+    />
+  )
   const all = list.data ?? []
   const catalog = all.filter((b) => b.source !== "snapshot")
   const saved = all.filter((b) => b.source === "snapshot" && !b.private)
@@ -55,24 +86,14 @@ export function BlueprintsSection() {
             <p className="max-w-[65ch] text-sm text-muted-foreground">
               {byAgents.length === 0
                 ? "Nenhum ainda. Ao terminar uma tarefa, o agente pode guardar o ambiente pronto para as próximas sandboxes do mesmo repositório."
-                : "Só você os vê. Com o blueprint em Automático, as sandboxes do repositório partem do que o agente escolheu. Para compartilhar um com a organização, abra e duplique."}
+                : "Só você os vê. Com o blueprint em Automático, as sandboxes do repositório partem do que o agente escolheu. Para compartilhar um com a organização, duplique."}
             </p>
             {byAgents.length > 0 && (
               <BlueprintList
                 items={byAgents}
                 onOpen={setEditing}
-                action={(b) =>
-                  allows(b, "blueprint:delete") && (
-                    <ConfirmDeleteButton
-                      label={`Apagar blueprint ${b.name}`}
-                      title={`Apagar ${b.name}?`}
-                      description="As próximas sandboxes automáticas do repositório voltam ao padrão do catálogo. As sandboxes em uso precisam ser apagadas antes."
-                      confirmLabel="Apagar"
-                      disabled={remove.isPending}
-                      onConfirm={() => remove.mutate(b.id)}
-                    />
-                  )
-                }
+                removeHelp="As próximas sandboxes automáticas do repositório voltam ao padrão do catálogo. As sandboxes em uso precisam ser apagadas antes."
+                rowActions={rowActions}
               />
             )}
           </SettingsGroupBlock>
@@ -84,18 +105,8 @@ export function BlueprintsSection() {
               <BlueprintList
                 items={onlyMine}
                 onOpen={setEditing}
-                action={(b) =>
-                  allows(b, "blueprint:delete") && (
-                    <ConfirmDeleteButton
-                      label={`Apagar blueprint ${b.name}`}
-                      title={`Apagar ${b.name}?`}
-                      description="Só você o usa. As sandboxes em uso precisam ser apagadas antes."
-                      confirmLabel="Apagar"
-                      disabled={remove.isPending}
-                      onConfirm={() => remove.mutate(b.id)}
-                    />
-                  )
-                }
+                removeHelp="Só você o usa. As sandboxes em uso precisam ser apagadas antes."
+                rowActions={rowActions}
               />
             </SettingsGroupBlock>
           )}
@@ -105,18 +116,8 @@ export function BlueprintsSection() {
                 items={ofTeams}
                 note={(b) => `Time ${teamName(b)}`}
                 onOpen={setEditing}
-                action={(b) =>
-                  allows(b, "blueprint:delete") && (
-                    <ConfirmDeleteButton
-                      label={`Apagar blueprint ${b.name}`}
-                      title={`Apagar ${b.name}?`}
-                      description="O blueprint deixa de existir para todo o time. As sandboxes em uso precisam ser apagadas antes."
-                      confirmLabel="Apagar"
-                      disabled={remove.isPending}
-                      onConfirm={() => remove.mutate(b.id)}
-                    />
-                  )
-                }
+                removeHelp="O blueprint deixa de existir para todo o time. As sandboxes em uso precisam ser apagadas antes."
+                rowActions={rowActions}
               />
             </SettingsGroupBlock>
           )}
@@ -130,23 +131,13 @@ export function BlueprintsSection() {
               <BlueprintList
                 items={saved}
                 onOpen={setEditing}
-                action={(b) =>
-                  allows(b, "blueprint:delete") && (
-                    <ConfirmDeleteButton
-                      label={`Apagar blueprint ${b.name}`}
-                      title={`Apagar ${b.name}?`}
-                      description="O blueprint deixa de existir para toda a organização. As sandboxes em uso precisam ser apagadas antes."
-                      confirmLabel="Apagar"
-                      disabled={remove.isPending}
-                      onConfirm={() => remove.mutate(b.id)}
-                    />
-                  )
-                }
+                removeHelp="O blueprint deixa de existir para toda a organização. As sandboxes em uso precisam ser apagadas antes."
+                rowActions={rowActions}
               />
             )}
           </SettingsGroupBlock>
           <SettingsGroupBlock title="Catálogo da empresa">
-            <BlueprintList items={catalog} onOpen={setEditing} />
+            <BlueprintList items={catalog} onOpen={setEditing} rowActions={rowActions} />
           </SettingsGroupBlock>
         </>
       )}
@@ -158,13 +149,16 @@ function BlueprintList({
   items,
   note,
   onOpen,
-  action,
+  removeHelp,
+  rowActions,
 }: {
   items: Blueprint[]
   /** Linha extra de cada blueprint. */
   note?: (b: Blueprint) => string
   onOpen: (id: string) => void
-  action?: (b: Blueprint) => ReactNode
+  /** O que se perde ao apagar; sem ele, não dá para apagar por aqui. */
+  removeHelp?: string
+  rowActions: (b: Blueprint, removeHelp?: string) => ReactNode
 }) {
   return (
     <ul className="flex flex-col divide-y divide-border border-y border-border">
@@ -186,7 +180,7 @@ function BlueprintList({
           >
             Abrir
           </Button>
-          {action?.(b)}
+          {rowActions(b, removeHelp)}
         </li>
       ))}
     </ul>

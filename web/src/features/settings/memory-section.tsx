@@ -18,6 +18,10 @@ import { allows } from "@/lib/permissions"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { noteCopy, type NoteDraft } from "./duplicate/drafts"
+import { DuplicateForm } from "./duplicate/duplicate-form"
+import { DuplicateButton } from "./duplicate/row-menu"
+import { useCopyContext, useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 import { queryKeys } from "@/lib/query-keys"
@@ -69,12 +73,15 @@ function EnableMemory({ enabled }: { enabled: boolean }) {
 function Notes({ notes, enabled }: { notes: Memory[]; enabled: boolean }) {
   const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState("")
+  const copy = useDuplicate<{ id: string; from: string; draft: NoteDraft }>()
+  const context = useCopyContext()
   const groups = groupMemories(notes, query)
   return (
     <SettingsGroupBlock
       title="Notas"
       action={
-        !creating && (
+        !creating &&
+        !copy.copying && (
           <Button size="sm" className="pointer-coarse:h-11" onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
             Nova nota
@@ -83,6 +90,17 @@ function Notes({ notes, enabled }: { notes: Memory[]; enabled: boolean }) {
       }
     >
       {creating && <NoteForm onClose={() => setCreating(false)} />}
+      {copy.copying && (
+        <DuplicateForm
+          key={copy.copying.id}
+          from={copy.copying.from}
+          note="Mude o repositório ou quem vê, se for o caso."
+          focus="note-title-new"
+          onCancel={copy.close}
+        >
+          <NoteForm copy={copy.copying} onClose={copy.close} />
+        </DuplicateForm>
+      )}
       {notes.length === 0 && !creating && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
           {enabled
@@ -110,7 +128,14 @@ function Notes({ notes, enabled }: { notes: Memory[]; enabled: boolean }) {
           </h4>
           <ul className="flex flex-col divide-y divide-border border-y border-border">
             {g.notes.map((n) => (
-              <NoteRow key={n.id} note={n} />
+              <NoteRow
+                key={n.id}
+                note={n}
+                onDuplicate={(full, from) => {
+                  setCreating(false)
+                  copy.start({ id: n.id, from: n.title, draft: noteCopy(full, notes, context) }, from)
+                }}
+              />
             ))}
           </ul>
         </section>
@@ -119,7 +144,9 @@ function Notes({ notes, enabled }: { notes: Memory[]; enabled: boolean }) {
   )
 }
 
-function NoteRow({ note }: { note: Memory }) {
+type OnDuplicateNote = (note: Memory, from: HTMLElement) => void
+
+function NoteRow({ note, onDuplicate }: { note: Memory; onDuplicate: OnDuplicateNote }) {
   const [open, setOpen] = useState(false)
   const me = useMe()
   const origin = useOrigin()(note)
@@ -142,14 +169,24 @@ function NoteRow({ note }: { note: Memory }) {
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <NoteContent id={note.id} title={note.title} can={note.can} />
+          <NoteContent id={note.id} title={note.title} can={note.can} onDuplicate={onDuplicate} />
         </CollapsibleContent>
       </Collapsible>
     </li>
   )
 }
 
-function NoteContent({ id, title, can }: { id: string; title: string; can: string[] }) {
+function NoteContent({
+  id,
+  title,
+  can,
+  onDuplicate,
+}: {
+  id: string
+  title: string
+  can: string[]
+  onDuplicate: OnDuplicateNote
+}) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const note = useQuery({ queryKey: queryKeys.memory(id), queryFn: () => api.getMemory(id) })
@@ -172,6 +209,7 @@ function NoteContent({ id, title, can }: { id: string; title: string; can: strin
                 Editar
               </Button>
             )}
+            <DuplicateButton text name={title} onDuplicate={(from) => onDuplicate(note.data, from)} />
             {allows({ can }, "memory:delete") && (
               <ConfirmDeleteButton
                 label={`Excluir a nota ${title}`}
@@ -189,13 +227,22 @@ function NoteContent({ id, title, can }: { id: string; title: string; can: strin
   )
 }
 
-function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
+function NoteForm({
+  note,
+  copy,
+  onClose,
+}: {
+  note?: Memory
+  copy?: { from: string; draft: NoteDraft }
+  onClose: () => void
+}) {
+  const from = note ?? copy?.draft
   const queryClient = useQueryClient()
-  const [title, setTitle] = useState(note?.title ?? "")
-  const [summary, setSummary] = useState(note?.summary ?? "")
-  const [content, setContent] = useState(note?.content ?? "")
-  const [repoUrl, setRepoUrl] = useState("")
-  const [teamId, setTeamId] = useState("")
+  const [title, setTitle] = useState(from?.title ?? "")
+  const [summary, setSummary] = useState(from?.summary ?? "")
+  const [content, setContent] = useState(from?.content ?? "")
+  const [repoUrl, setRepoUrl] = useState(copy?.draft.repoUrl ?? "")
+  const [teamId, setTeamId] = useState(copy?.draft.teamId ?? "")
   const repoError = validateRepoUrl(repoUrl.trim())
   const complete = title.trim() && summary.trim() && content.trim() && !repoError
   const id = note?.id ?? "new"
@@ -215,7 +262,7 @@ function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
   return (
     <form
       className="max-w-xl"
-      aria-label={note ? `Editar ${note.title}` : "Nova nota"}
+      aria-label={note ? `Editar ${note.title}` : copy ? `Duplicar ${copy.from}` : "Nova nota"}
       onSubmit={(e) => {
         e.preventDefault()
         if (complete) save.mutate()

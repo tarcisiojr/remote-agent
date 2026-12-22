@@ -7,10 +7,14 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type CreatedApiToken } from "@/lib/api"
+import { scopeResources } from "@/lib/api-tokens"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { ApiTokenList } from "./api-token-list"
 import { CopyRow } from "./copy-row"
+import { tokenCopy, type TokenDraft } from "./duplicate/drafts"
+import { DuplicateForm } from "./duplicate/duplicate-form"
+import { useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { NewApiTokenForm } from "./new-api-token-form"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
@@ -24,6 +28,7 @@ export function ApiTokensSection() {
   const queryClient = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [created, setCreated] = useState<CreatedApiToken | null>(null)
+  const copy = useDuplicate<{ from: string; draft: TokenDraft }>()
   const policy = useQuery({ queryKey: queryKeys.apiTokenPolicy, queryFn: () => api.getApiTokenPolicy() })
   const list = useQuery({ queryKey: queryKeys.myApiTokens, queryFn: () => api.listApiTokens() })
   const failed = [policy, list].find((q) => q.isError)
@@ -75,6 +80,24 @@ export function ApiTokensSection() {
               </AlertDescription>
             </Alert>
           )}
+          {copy.copying && (
+            <DuplicateForm
+              from={copy.copying.from}
+              note="A cópia ganha um valor próprio e só leva o que você ainda pode dar. Escolha a validade dela."
+              focus="token-name"
+              onCancel={copy.close}
+            >
+              <NewApiTokenForm
+                policy={policy.data}
+                copy={copy.copying}
+                onCancel={copy.close}
+                onCreated={(token) => {
+                  copy.leave()
+                  setCreated(token)
+                }}
+              />
+            </DuplicateForm>
+          )}
           {adding && policy.data.enabled ? (
             <NewApiTokenForm
               policy={policy.data}
@@ -85,27 +108,37 @@ export function ApiTokensSection() {
               }}
             />
           ) : (
-            <SettingsGroupBlock
-              title="Seus tokens"
-              action={
-                policy.data.enabled && (
-                  <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAdding(true)}>
-                    <PlusIcon data-icon="inline-start" />
-                    Novo token
-                  </Button>
-                )
-              }
-            >
-              {list.data.length > 0 ? (
-                <ApiTokenList tokens={list.data} />
-              ) : (
-                <p className="max-w-[65ch] text-sm text-muted-foreground">
-                  Nenhum token.
-                  {policy.data.enabled &&
-                    " Crie um para cada uso: assim dá para revogar um sem parar os outros, e a auditoria diz qual deles agiu."}
-                </p>
-              )}
-            </SettingsGroupBlock>
+            <div hidden={!!copy.copying}>
+              <SettingsGroupBlock
+                title="Seus tokens"
+                action={
+                  policy.data.enabled && (
+                    <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAdding(true)}>
+                      <PlusIcon data-icon="inline-start" />
+                      Novo token
+                    </Button>
+                  )
+                }
+              >
+                {list.data.length > 0 ? (
+                  <ApiTokenList
+                    tokens={list.data}
+                    onDuplicate={
+                      policy.data.enabled
+                        ? (t, from) =>
+                            copy.start({ from: t.name, draft: tokenCopy(t, list.data, scopeResources(me)) }, from)
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <p className="max-w-[65ch] text-sm text-muted-foreground">
+                    Nenhum token.
+                    {policy.data.enabled &&
+                      " Crie um para cada uso: assim dá para revogar um sem parar os outros, e a auditoria diz qual deles agiu."}
+                  </p>
+                )}
+              </SettingsGroupBlock>
+            </div>
           )}
         </>
       )}

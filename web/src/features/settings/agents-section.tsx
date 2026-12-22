@@ -12,7 +12,11 @@ import { api, type Agent, type AgentSettings } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { AgentEditor } from "./agent-editor"
-import { ConfirmDeleteButton } from "./confirm-delete-button"
+import type { Draft } from "./agent-form"
+import { ConfirmDialog } from "./confirm-delete-button"
+import { agentCopy } from "./duplicate/drafts"
+import { RowMenu } from "./duplicate/row-menu"
+import { useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 
@@ -28,34 +32,46 @@ export function AgentsSection() {
   })
   // null: a lista; "new": cadastro; o id: edição de um cadastrado.
   const [editing, setEditing] = useState<string | null>(null)
+  const copy = useDuplicate<{ from: string; draft: Draft }>()
   if (editing) {
     const agent = query.data?.find((a) => a.id === editing)
     return <AgentEditor key={editing} agent={agent} onClose={() => setEditing(null)} />
   }
   return (
-    <SettingsSection
-      id="agents"
-      title="Agentes homologados"
-      description="Quais agentes as pessoas podem escolher ao abrir uma sessão. O blueprint define o ambiente; o agente vem daqui. Os destinos de cada um são liberados na rede enquanto ele estiver homologado."
-    >
-      {query.isPending && <Skeleton className="h-32 w-full max-w-xl" />}
-      {query.isError && <LoadError what="os agentes" error={query.error} onRetry={() => void query.refetch()} />}
-      {query.data && (
-        <div className="max-w-xl">
-          <SettingsGroupBlock
-            title="Agentes"
-            action={
-              <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
-                <PlusIcon data-icon="inline-start" />
-                Cadastrar agente
-              </Button>
-            }
-          >
-            <AgentList agents={query.data} onEdit={setEditing} />
-          </SettingsGroupBlock>
-        </div>
-      )}
-    </SettingsSection>
+    <>
+      {copy.copying && <AgentEditor copy={copy.copying} onClose={copy.close} />}
+      <div hidden={!!copy.copying}>
+        <SettingsSection
+          id="agents"
+          title="Agentes homologados"
+          description="Quais agentes as pessoas podem escolher ao abrir uma sessão. O blueprint define o ambiente; o agente vem daqui. Os destinos de cada um são liberados na rede enquanto ele estiver homologado."
+        >
+          {query.isPending && <Skeleton className="h-32 w-full max-w-xl" />}
+          {query.isError && <LoadError what="os agentes" error={query.error} onRetry={() => void query.refetch()} />}
+          {query.data && (
+            <div className="max-w-xl">
+              <SettingsGroupBlock
+                title="Agentes"
+                action={
+                  <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
+                    <PlusIcon data-icon="inline-start" />
+                    Cadastrar agente
+                  </Button>
+                }
+              >
+                <AgentList
+                  agents={query.data}
+                  onEdit={setEditing}
+                  onDuplicate={(agent, from) =>
+                    copy.start({ from: agent.name, draft: agentCopy(agent, query.data) }, from)
+                  }
+                />
+              </SettingsGroupBlock>
+            </div>
+          )}
+        </SettingsSection>
+      </div>
+    </>
   )
 }
 
@@ -72,7 +88,15 @@ export function settingsWith(
   return { enabled, default: change.default ?? current }
 }
 
-function AgentList({ agents, onEdit }: { agents: Agent[]; onEdit: (id: string) => void }) {
+function AgentList({
+  agents,
+  onEdit,
+  onDuplicate,
+}: {
+  agents: Agent[]
+  onEdit: (id: string) => void
+  onDuplicate: (agent: Agent, from: HTMLElement | null) => void
+}) {
   const queryClient = useQueryClient()
   const save = useMutation({
     mutationFn: (next: AgentSettings) => api.setAgents(next),
@@ -107,6 +131,7 @@ function AgentList({ agents, onEdit }: { agents: Agent[]; onEdit: (id: string) =
             agent={agent}
             pending={save.isPending || remove.isPending}
             onEdit={() => onEdit(agent.id)}
+            onDuplicate={(from) => onDuplicate(agent, from)}
             onDelete={() => remove.mutate(agent.id)}
             onToggle={(on) => save.mutate(settingsWith(agents, on ? { enable: agent.id } : { disable: agent.id }))}
             onDefault={() => save.mutate(settingsWith(agents, { default: agent.id }))}
@@ -122,6 +147,7 @@ function AgentRow({
   onToggle,
   onDefault,
   onEdit,
+  onDuplicate,
   onDelete,
 }: {
   agent: Agent
@@ -129,6 +155,7 @@ function AgentRow({
   onToggle: (on: boolean) => void
   onDefault: () => void
   onEdit: () => void
+  onDuplicate: (from: HTMLElement | null) => void
   onDelete: () => void
 }) {
   const installing = agent.build === "building"
@@ -154,27 +181,37 @@ function AgentRow({
           </Button>
         )}
         {agent.custom && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Editar ${agent.name}`}
-              disabled={pending}
-              onClick={onEdit}
-            >
-              <PencilIcon />
-            </Button>
-            <ConfirmDeleteButton
-              label={`Apagar ${agent.name}`}
-              title={`Apagar ${agent.name}?`}
-              description="Ele sai da lista e da Nova sessão. As sessões abertas com ele continuam até serem encerradas."
-              confirmLabel="Apagar"
-              className=""
-              disabled={pending || agent.default}
-              onConfirm={onDelete}
-            />
-          </>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="pointer-coarse:size-11"
+            aria-label={`Editar ${agent.name}`}
+            title="Editar"
+            disabled={pending}
+            onClick={onEdit}
+          >
+            <PencilIcon />
+          </Button>
         )}
+        <RowMenu
+          name={agent.name}
+          removeDisabled={pending || agent.default}
+          onDuplicate={onDuplicate}
+          remove={
+            agent.custom
+              ? (open, setOpen) => (
+                  <ConfirmDialog
+                    open={open}
+                    onOpenChange={setOpen}
+                    title={`Apagar ${agent.name}?`}
+                    description="Ele sai da lista e da Nova sessão. As sessões abertas com ele continuam até serem encerradas."
+                    confirmLabel="Apagar"
+                    onConfirm={onDelete}
+                  />
+                )
+              : undefined
+          }
+        />
         <Switch
           aria-label={`Homologar ${agent.name}`}
           title={switchHint(agent)}

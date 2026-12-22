@@ -292,3 +292,37 @@ it("diz por que um aviso está sem o conteúdo", async () => {
   expect(screen.getByText("Ainda não saiu.")).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Reenviar" })).toBeNull()
 })
+
+it("duplica um webhook, que nasce pausado e com segredo próprio", async () => {
+  api.listWebhooks.mockResolvedValue([hook()])
+  api.createWebhook.mockResolvedValue({ ...hook({ name: "CI (cópia)", state: "paused" }), secret: "whsec_novo" })
+  renderWithQuery(<WebhooksSection />)
+  await open()
+  await click("Duplicar CI")
+  expect(screen.getByLabelText("Nome")).toHaveFocus()
+  await userEvent.keyboard("{Escape}")
+  // A linha continua aberta, e o foco volta para o botão.
+  expect(await screen.findByRole("button", { name: "Duplicar CI" })).toHaveFocus()
+  await click("Duplicar CI")
+  await click("Criar pausado")
+  await waitFor(() =>
+    expect(api.createWebhook).toHaveBeenCalledWith({
+      name: "CI (cópia)",
+      url: "https://ci.example.com/chave",
+      events: ["task.failed"],
+      scope: "personal",
+      state: "paused",
+    })
+  )
+  expect(await screen.findByText(/O webhook está pausado/)).toBeInTheDocument()
+  expect(screen.getByRole("alert")).toHaveFocus()
+})
+
+it("não duplica com os webhooks desligados pela organização", async () => {
+  api.getWebhookPolicy.mockResolvedValue({ enabled: false, hosts: [] })
+  api.listWebhooks.mockResolvedValue([hook()])
+  renderWithQuery(<WebhooksSection />)
+  await open()
+  expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Duplicar CI" })).toBeNull()
+})

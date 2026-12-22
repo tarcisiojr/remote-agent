@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Access, Person } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import { AccessSection } from "./access-section"
 import { parseAllowed } from "./login-providers-block"
 
@@ -74,6 +75,10 @@ beforeEach(() => {
 
 async function confirm(button: string, action: string) {
   await userEvent.click(screen.getByRole("button", { name: button }))
+  await answer(action)
+}
+
+async function answer(action: string) {
   const dialog = await screen.findByRole("alertdialog")
   await userEvent.click(within(dialog).getByRole("button", { name: action }))
   // Enquanto o diálogo fecha, o resto da página fica escondido dos leitores de tela.
@@ -168,7 +173,8 @@ it("liga, edita e remove um provedor", async () => {
   )
   expect(toast.success).toHaveBeenCalledWith("Google salvo")
 
-  await confirm("Remover Google", "Remover")
+  await rowAction("Google", "Remover")
+  await answer("Remover")
   await waitFor(() => expect(api.deleteLoginProvider).toHaveBeenCalledWith("lp-1"))
 })
 
@@ -207,7 +213,8 @@ it("avisa os erros", async () => {
   renderWithQuery(<AccessSection />)
   await userEvent.click(await screen.findByRole("switch", { name: "E-mail e senha" }))
   await confirm("Gerar nova senha para Ana", "Gerar senha")
-  await confirm("Remover Google", "Remover")
+  await rowAction("Google", "Remover")
+  await answer("Remover")
   await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(3))
 })
 
@@ -215,4 +222,23 @@ it("avisa quando não consegue ler os acessos", async () => {
   api.getAccess.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<AccessSection />)
   expect(await screen.findByText(/os acessos/)).toBeTruthy()
+})
+
+it("duplica um provedor sem o client secret, desligado", async () => {
+  renderWithQuery(<AccessSection />)
+  await screen.findByText("Ana")
+  await rowAction("Google", "Duplicar")
+  const form = within(screen.getByRole("form", { name: "Duplicar provedor" }))
+  expect(form.getByLabelText("Nome no botão de login")).toHaveFocus()
+  expect(form.getByLabelText("Client secret")).toHaveValue("")
+  expect(form.getByRole("button", { name: "Salvar" })).toBeDisabled()
+  await userEvent.type(form.getByLabelText("Client secret"), "outro")
+  await userEvent.click(form.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveLoginProvider).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ name: "Google (cópia)", clientSecret: "outro", enabled: false })
+    )
+  )
+  expect(await screen.findByRole("button", { name: "Mais ações de Google" })).toHaveFocus()
 })

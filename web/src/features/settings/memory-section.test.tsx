@@ -160,3 +160,22 @@ it("mostra a nota do time sem deixar mudá-la, e cria outra para ele", async () 
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
   await waitFor(() => expect(api.createMemory).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team-web" })))
 })
+
+it("duplica uma nota com o repositório dela", async () => {
+  renderWithQuery(<MemorySection />)
+  await userEvent.click(await screen.findByRole("button", { name: /^Deploy/ }))
+  await userEvent.click(await screen.findByRole("button", { name: "Duplicar Deploy" }))
+  const form = within(screen.getByRole("form", { name: "Duplicar Deploy" }))
+  expect(form.getByLabelText("Título")).toHaveFocus()
+  await userEvent.click(form.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.createMemory).toHaveBeenCalledWith({
+      title: "Deploy (cópia)",
+      summary: "Via Helm",
+      content: "Detalhes da nota",
+      repoUrl: "https://github.com/dono/api",
+      teamId: undefined,
+    })
+  )
+  expect(await screen.findByRole("button", { name: "Duplicar Deploy" })).toHaveFocus()
+})

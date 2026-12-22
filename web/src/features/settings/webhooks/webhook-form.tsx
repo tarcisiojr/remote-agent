@@ -12,25 +12,30 @@ import { api, type CreatedWebhook, type Webhook, type WebhookPolicy } from "@/li
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { EVENT_GROUPS, scopeOptions } from "@/lib/webhooks"
+import type { WebhookDraft } from "../duplicate/drafts"
 
 interface WebhookFormProps {
   policy: WebhookPolicy
   /** O webhook a editar; sem ele, cria um. De quem são os eventos não muda depois. */
   webhook?: Webhook
+  /** O rascunho da cópia de outro; nasce pausada. */
+  copy?: { from: string; draft: WebhookDraft }
   onCancel: () => void
   onCreated?: (webhook: CreatedWebhook) => void
   onSaved?: () => void
 }
 
 /** Nome, destino, de quem são os eventos e quais interessam. */
-export function WebhookForm({ policy, webhook, onCancel, onCreated, onSaved }: WebhookFormProps) {
+export function WebhookForm({ policy, webhook, copy, onCancel, onCreated, onSaved }: WebhookFormProps) {
   const queryClient = useQueryClient()
   const scopes = scopeOptions(useMe())
   const id = webhook?.id ?? "webhook-new"
-  const [name, setName] = useState(webhook?.name ?? "")
-  const [url, setUrl] = useState(webhook?.url ?? "")
-  const [scope, setScope] = useState(scopes[0].value)
-  const [events, setEvents] = useState<string[]>(webhook?.events ?? [])
+  const from = webhook ?? copy?.draft
+  const [name, setName] = useState(from?.name ?? "")
+  const [url, setUrl] = useState(from?.url ?? "")
+  // O alcance do original pode não ser mais um que a pessoa escolhe.
+  const [scope, setScope] = useState((scopes.find((s) => s.value === copy?.draft.scope) ?? scopes[0]).value)
+  const [events, setEvents] = useState<string[]>(from?.events ?? [])
   const save = useMutation({
     mutationFn: async () => {
       const fields = { name: name.trim(), url: url.trim(), events }
@@ -39,7 +44,12 @@ export function WebhookForm({ policy, webhook, onCancel, onCreated, onSaved }: W
         return null
       }
       const chosen = scopes.find((s) => s.value === scope)!
-      return api.createWebhook({ ...fields, scope: chosen.scope, teamId: chosen.teamId })
+      return api.createWebhook({
+        ...fields,
+        scope: chosen.scope,
+        teamId: chosen.teamId,
+        state: copy ? "paused" : undefined,
+      })
     },
     onSuccess: (created) => (created ? onCreated?.(created) : onSaved?.()),
     onError: toastError(webhook ? "Não foi possível salvar o webhook" : "Não foi possível criar o webhook"),
@@ -49,7 +59,7 @@ export function WebhookForm({ policy, webhook, onCancel, onCreated, onSaved }: W
   const ready = name.trim() && url.trim() && events.length > 0
   return (
     <form
-      aria-label={webhook ? `Editar ${webhook.name}` : "Novo webhook"}
+      aria-label={webhook ? `Editar ${webhook.name}` : copy ? `Duplicar ${copy.from}` : "Novo webhook"}
       className="max-w-xl"
       onSubmit={(e) => {
         e.preventDefault()
@@ -136,7 +146,7 @@ export function WebhookForm({ policy, webhook, onCancel, onCreated, onSaved }: W
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || save.isPending}>
             {save.isPending && <Spinner data-icon="inline-start" />}
-            {webhook ? "Salvar" : "Criar webhook"}
+            {webhook ? "Salvar" : copy ? "Criar pausado" : "Criar webhook"}
           </Button>
           <Button type="button" size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={onCancel}>
             Cancelar

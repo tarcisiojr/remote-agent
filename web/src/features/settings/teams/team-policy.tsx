@@ -8,6 +8,7 @@ import { api, type Organization, type Team } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
+import { DuplicateButton } from "../duplicate/row-menu"
 import { SettingsGroupBlock } from "../settings-section"
 import { OrganizationAuthorship, TeamAuthorship } from "./authorship-options"
 import { PolicySwitch } from "./policy-switch"
@@ -18,7 +19,16 @@ import { useRefreshTeams } from "./use-refresh-teams"
 const MAINTAINERS = "Maintainers agem no que é dos colegas de time"
 
 /** Nome, regras e fim do time. */
-export function TeamSettings({ team, organization }: { team: Team; organization: Organization }) {
+export function TeamSettings({
+  team,
+  organization,
+  onDuplicate,
+}: {
+  team: Team
+  organization: Organization
+  /** Só para quem cria times. */
+  onDuplicate?: (from: HTMLElement) => void
+}) {
   const refresh = useRefreshTeams()
   const remove = useMutation({
     mutationFn: () => api.deleteTeam(team.id),
@@ -70,16 +80,19 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
         disabled={save.isPending}
         onChange={(authorship) => save.mutate({ policy: { ...team.policy, authorship } })}
       />
-      <ConfirmDeleteButton
-        label={`Apagar o time ${team.name}`}
-        title={`Apagar o time ${team.name}?`}
-        description="Nada do que é dele se perde: sandboxes, automações, blueprints e notas voltam a ser só dos donos."
-        confirmLabel="Apagar time"
-        text="Apagar o time"
-        className="-ml-2.5 self-start"
-        disabled={remove.isPending}
-        onConfirm={() => remove.mutate()}
-      />
+      <div className="-ml-2.5 flex flex-wrap gap-1">
+        {onDuplicate && <DuplicateButton text name={`o time ${team.name}`} onDuplicate={onDuplicate} />}
+        <ConfirmDeleteButton
+          label={`Apagar o time ${team.name}`}
+          title={`Apagar o time ${team.name}?`}
+          description="Nada do que é dele se perde: sandboxes, automações, blueprints e notas voltam a ser só dos donos."
+          confirmLabel="Apagar time"
+          text="Apagar o time"
+          className=""
+          disabled={remove.isPending}
+          onConfirm={() => remove.mutate()}
+        />
+      </div>
     </div>
   )
 }

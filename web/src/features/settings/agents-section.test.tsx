@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Agent } from "@/lib/api"
 import { renderWithQuery } from "@/test/render"
+import { rowAction } from "@/test/row-menu"
 import { AgentsSection, settingsWith } from "./agents-section"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -199,7 +200,7 @@ it("edita, apaga e volta sem salvar", async () => {
     )
   )
 
-  await userEvent.click(await screen.findByRole("button", { name: "Apagar Acme" }))
+  await rowAction("Acme", "Apagar")
   await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteAgent).toHaveBeenCalledWith("acme"))
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Agente apagado"))
@@ -214,7 +215,7 @@ it("avisa quando não cadastra nem apaga", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
   await userEvent.click(screen.getByRole("button", { name: "Agentes homologados" }))
-  await userEvent.click(await screen.findByRole("button", { name: "Apagar Acme" }))
+  await rowAction("Acme", "Apagar")
   await userEvent.click(await screen.findByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
 })
@@ -250,5 +251,41 @@ it("mostra o log da instalação que falhou", async () => {
     expect(toast.success).toHaveBeenCalledWith("Agente salvo", {
       description: "A instalação começou; a lista mostra quando terminar.",
     })
+  )
+})
+
+it("duplica um cadastrado e volta com o foco no menu dele", async () => {
+  api.listAgents.mockResolvedValue([claude, { ...acme, enabled: true }])
+  renderWithQuery(<AgentsSection />)
+  await rowAction("Acme", "Duplicar")
+  expect(screen.getByRole("heading", { name: "Duplicar Acme" })).toBeInTheDocument()
+  const name = screen.getByLabelText("Nome")
+  expect(name).toHaveFocus()
+  expect(name).toHaveValue("Acme (cópia)")
+  expect(screen.getByLabelText("Identificador")).toHaveValue("acme-copia")
+  await userEvent.keyboard("{Escape}")
+  expect(await screen.findByRole("button", { name: "Mais ações de Acme" })).toHaveFocus()
+  expect(api.createAgent).not.toHaveBeenCalled()
+
+  await rowAction("Acme", "Duplicar")
+  await userEvent.keyboard("Acme homologação")
+  await userEvent.clear(screen.getByLabelText("Instalação"))
+  await userEvent.type(screen.getByLabelText("Instalação"), "RUN false")
+  await userEvent.click(screen.getByRole("button", { name: "Cadastrar agente" }))
+  await waitFor(() =>
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "acme-homologacao", args: acme.args, install: "RUN false", hosts: acme.hosts })
+    )
+  )
+  // Cadastrar não homologa.
+  expect(api.setAgents).not.toHaveBeenCalled()
+})
+
+it("o agente da plataforma também se duplica, como base da cópia", async () => {
+  renderWithQuery(<AgentsSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Duplicar OpenCode" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cadastrar agente" }))
+  await waitFor(() =>
+    expect(api.createAgent).toHaveBeenCalledWith(expect.objectContaining({ id: "opencode-copia", base: "opencode" }))
   )
 })

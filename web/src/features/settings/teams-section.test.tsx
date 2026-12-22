@@ -28,6 +28,8 @@ const { api, toast } = vi.hoisted(() => ({
     setTeamRepos: vi.fn(),
     getTeamReposImpact: vi.fn(),
     listConnections: vi.fn(),
+    getTeamProfilePolicy: vi.fn(),
+    setTeamProfilePolicy: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -310,4 +312,54 @@ it("não mostra lista que não conseguiu ler", async () => {
   await openTeam()
   expect(await screen.findByText(/os repositórios: fora do ar/)).toBeInTheDocument()
   expect(screen.queryByLabelText(KIND)).toBeNull()
+})
+
+it("duplica um time com as regras dele e sem as pessoas", async () => {
+  const policy = { maintainersEdit: false, noWebhooks: true, limits: { idleSuspend: 600 } }
+  api.listTeams.mockResolvedValue([web({ policy })])
+  api.getTeamRepos.mockResolvedValue({ all: false, only: ["gitlab.com/acme"] })
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: false, commands: false })
+  api.createTeam.mockResolvedValue(web({ id: "team-2", name: "Web (cópia)" }))
+  renderWithQuery(<TeamsSection />, admin)
+  await openTeam()
+  await userEvent.click(screen.getByRole("button", { name: "Duplicar o time Web" }))
+  expect(screen.getByLabelText("Nome do time", { selector: "#team-name" })).toHaveFocus()
+  await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
+  await waitFor(() => expect(api.setTeamProfilePolicy).toHaveBeenCalled())
+  expect(api.createTeam).toHaveBeenCalledWith("Web (cópia)")
+  expect(api.updateTeam).toHaveBeenCalledWith("team-2", { name: "Web (cópia)", policy })
+  expect(api.setTeamRepos).toHaveBeenCalledWith("team-2", {
+    all: false,
+    only: ["gitlab.com/acme"],
+    previous: ALL_REPOS,
+  })
+  expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-2", { personalSkills: false, commands: false })
+  expect(api.addTeamMember).not.toHaveBeenCalled()
+  await waitFor(() => expect(screen.getByRole("button", { name: "Duplicar o time Web" })).toHaveFocus())
+})
+
+it("diz quando a cópia do time parou no meio, e não cria nada se não leu as regras", async () => {
+  api.getTeamProfilePolicy.mockRejectedValueOnce(new Error("fora do ar"))
+  api.createTeam.mockResolvedValue(web({ id: "team-2", name: "Web (cópia)" }))
+  api.updateTeam.mockRejectedValue(new Error("caiu"))
+  renderWithQuery(<TeamsSection />, admin)
+  await openTeam()
+  await userEvent.click(screen.getByRole("button", { name: "Duplicar o time Web" }))
+  await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+  expect(api.createTeam).not.toHaveBeenCalled()
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true })
+  await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenLastCalledWith("Não foi possível duplicar o time", {
+      description: expect.stringMatching(/foi criado, mas sem todas as regras.*caiu/),
+    })
+  )
+})
+
+it("quem não cria times não vê a ação", async () => {
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  expect(await screen.findByRole("button", { name: "Apagar o time Web" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /Duplicar/ })).toBeNull()
 })

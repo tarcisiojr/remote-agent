@@ -11,8 +11,12 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { api, type LoginProvider, type LoginProviderInput, type LoginProviderKind } from "@/lib/api"
-import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { ConfirmDialog } from "./confirm-delete-button"
 import { CopyRow } from "./copy-row"
+import { providerCopy } from "./duplicate/drafts"
+import { DuplicateForm } from "./duplicate/duplicate-form"
+import { RowMenu } from "./duplicate/row-menu"
+import { useDuplicate } from "./duplicate/use-duplicate"
 import { SettingsGroupBlock } from "./settings-section"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -31,11 +35,13 @@ export function parseAllowed(text: string): string[] {
 export function LoginProvidersBlock({ providers, callbackUrl }: { providers: LoginProvider[]; callbackUrl: string }) {
   const [editing, setEditing] = useState<string | null>(null) // ID, "new" ou nada
   const close = () => setEditing(null)
+  const copy = useDuplicate<{ id: string; from: string; draft: LoginProviderInput }>()
   return (
     <SettingsGroupBlock
       title="Provedores"
       action={
-        editing !== "new" && (
+        editing !== "new" &&
+        !copy.copying && (
           <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setEditing("new")}>
             <PlusIcon data-icon="inline-start" />
             Adicionar provedor
@@ -44,6 +50,17 @@ export function LoginProvidersBlock({ providers, callbackUrl }: { providers: Log
       }
     >
       {editing === "new" && <ProviderForm callbackUrl={callbackUrl} onClose={close} />}
+      {copy.copying && (
+        <DuplicateForm
+          key={copy.copying.id}
+          from={copy.copying.from}
+          note="O client secret não vem junto: informe o da cópia. Ela nasce desligada."
+          focus="provider-name"
+          onCancel={copy.close}
+        >
+          <ProviderForm copy={copy.copying.draft} callbackUrl={callbackUrl} onClose={copy.close} />
+        </DuplicateForm>
+      )}
       {providers.length === 0 && editing !== "new" && (
         <p className="max-w-[65ch] text-sm text-muted-foreground">
           Nenhum provedor cadastrado. Adicione o Google, ou outro serviço compatível com OpenID Connect, como Microsoft
@@ -57,7 +74,17 @@ export function LoginProvidersBlock({ providers, callbackUrl }: { providers: Log
               {editing === p.id ? (
                 <ProviderForm provider={p} callbackUrl={callbackUrl} onClose={close} />
               ) : (
-                <ProviderRow provider={p} onEdit={() => setEditing(p.id)} />
+                <ProviderRow
+                  provider={p}
+                  onEdit={() => {
+                    copy.leave()
+                    setEditing(p.id)
+                  }}
+                  onDuplicate={(from) => {
+                    close()
+                    copy.start({ id: p.id, from: p.name, draft: providerCopy(p, providers) }, from)
+                  }}
+                />
               )}
             </li>
           ))}
@@ -67,7 +94,15 @@ export function LoginProvidersBlock({ providers, callbackUrl }: { providers: Log
   )
 }
 
-function ProviderRow({ provider, onEdit }: { provider: LoginProvider; onEdit: () => void }) {
+function ProviderRow({
+  provider,
+  onEdit,
+  onDuplicate,
+}: {
+  provider: LoginProvider
+  onEdit: () => void
+  onDuplicate: (from: HTMLElement | null) => void
+}) {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.access })
   const toggle = useMutation({
@@ -106,14 +141,21 @@ function ProviderRow({ provider, onEdit }: { provider: LoginProvider; onEdit: ()
         >
           <PencilIcon />
         </Button>
-        <ConfirmDeleteButton
-          label={`Remover ${provider.name}`}
-          title={`Remover ${provider.name}?`}
-          description="Quem entra por ele perde o acesso quando a sessão atual vencer. Para cortar na hora, bloqueie a pessoa em Pessoas."
-          confirmLabel="Remover"
-          className=""
-          disabled={remove.isPending}
-          onConfirm={() => remove.mutate()}
+        <RowMenu
+          name={provider.name}
+          removeLabel="Remover"
+          removeDisabled={remove.isPending}
+          onDuplicate={onDuplicate}
+          remove={(open, setOpen) => (
+            <ConfirmDialog
+              open={open}
+              onOpenChange={setOpen}
+              title={`Remover ${provider.name}?`}
+              description="Quem entra por ele perde o acesso quando a sessão atual vencer. Para cortar na hora, bloqueie a pessoa em Pessoas."
+              confirmLabel="Remover"
+              onConfirm={() => remove.mutate()}
+            />
+          )}
         />
       </div>
     </div>
@@ -122,22 +164,25 @@ function ProviderRow({ provider, onEdit }: { provider: LoginProvider; onEdit: ()
 
 function ProviderForm({
   provider,
+  copy,
   callbackUrl,
   onClose,
 }: {
   provider?: LoginProvider
+  copy?: LoginProviderInput
   callbackUrl: string
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const from = provider ?? copy
   const [form, setForm] = useState(() => ({
-    name: provider?.name ?? "",
-    kind: provider?.kind ?? ("google" as LoginProviderKind),
-    issuerUrl: provider?.issuerUrl ?? "",
-    clientId: provider?.clientId ?? "",
+    name: from?.name ?? "",
+    kind: from?.kind ?? ("google" as LoginProviderKind),
+    issuerUrl: from?.issuerUrl ?? "",
+    clientId: from?.clientId ?? "",
     clientSecret: "",
-    allowed: provider?.allowed.join("\n") ?? "",
-    adminRole: provider?.adminRole ?? "",
+    allowed: from?.allowed.join("\n") ?? "",
+    adminRole: from?.adminRole ?? "",
   }))
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
   const google = form.kind === "google"
@@ -149,7 +194,7 @@ function ProviderForm({
         name: form.name.trim() || (google ? "Google" : ""),
         issuerUrl: google ? "" : form.issuerUrl.trim(),
         allowed,
-        enabled: provider?.enabled ?? true,
+        enabled: from?.enabled ?? true,
       }
       return api.saveLoginProvider(provider?.id ?? null, req)
     },
@@ -164,16 +209,28 @@ function ProviderForm({
     form.clientId.trim() &&
     (provider || form.clientSecret.trim()) &&
     (google ? allowed.length > 0 : form.name.trim() && form.issuerUrl.trim())
+  const nameField = (
+    <TextField
+      id="provider-name"
+      label="Nome no botão de login"
+      placeholder="Microsoft"
+      value={form.name}
+      onChange={(name) => set({ name })}
+    />
+  )
 
   return (
     <form
       className="max-w-xl py-1"
+      aria-label={provider ? `Editar ${provider.name}` : copy ? "Duplicar provedor" : "Adicionar provedor"}
       onSubmit={(e) => {
         e.preventDefault()
         if (ready) save.mutate()
       }}
     >
       <FieldGroup>
+        {/* Na cópia, o nome distingue os dois botões de login, mesmo que ambos sejam do Google. */}
+        {copy && nameField}
         {!provider && (
           <Field>
             <FieldLabel htmlFor="provider-kind">Serviço</FieldLabel>
@@ -203,13 +260,7 @@ function ProviderForm({
         </div>
         {!google && (
           <>
-            <TextField
-              id="provider-name"
-              label="Nome no botão de login"
-              placeholder="Microsoft"
-              value={form.name}
-              onChange={(name) => set({ name })}
-            />
+            {!copy && nameField}
             <TextField
               id="provider-issuer"
               label="Endereço do provedor (issuer)"

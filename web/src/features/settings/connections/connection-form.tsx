@@ -25,6 +25,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { ALL_REPOS, NO_REPOS } from "@/lib/repo-rule"
 import { hostOf, parseScopes, SCM, type ScmProvider } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
+import type { ConnectionDraft } from "../duplicate/drafts"
 import { ALL_LABEL } from "./connection-repos"
 
 const PROVIDERS = [
@@ -57,25 +58,31 @@ const TOKENS: Record<ScmProvider, { placeholder: string; help: ReactNode }> = {
 
 interface NewConnectionFormProps {
   accounts: Connection[]
+  copy?: { from: string; draft: ConnectionDraft }
   /** Salva a conta, falta escolher os repositórios dela. */
   onChooseRepos: (connectionId: string) => void
   onDone: () => void
 }
 
 /** Conecta uma conta. Nome e alcance só aparecem quando já há outra para distinguir. */
-export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnectionFormProps) {
+export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: NewConnectionFormProps) {
   const queryClient = useQueryClient()
   const servers = useQuery({ queryKey: queryKeys.connectionServers, queryFn: () => api.listConnectionServers() })
-  const [provider, setProvider] = useState<ScmProvider>("gitlab")
-  const [baseUrl, setBaseUrl] = useState("")
+  const [provider, setProvider] = useState<ScmProvider>(copy?.draft.provider ?? "gitlab")
+  const [baseUrl, setBaseUrl] = useState(copy?.draft.baseUrl ?? "")
   const [token, setToken] = useState("")
-  const [name, setName] = useState("")
+  const [name, setName] = useState(copy?.draft.name ?? "")
   const [scopes, setScopes] = useState("")
   const [preferred, setPreferred] = useState(false)
-  const [repos, setRepos] = useState("all")
+  const listed = copy?.draft.repositories
+  const [reposChoice, setRepos] = useState(!listed || listed.all ? "all" : listed.only.length > 0 ? "same" : "only")
   const suggested = servers.data?.find((s) => s.provider === provider)?.baseUrl ?? ""
   const another = accounts.length > 0
   const shared = connectionsAt(accounts, baseUrl.trim() || suggested).length > 0
+  // A lista do original é do servidor dele: em outro, a pessoa escolhe de novo.
+  const sameServer = !!copy && hostOf(baseUrl.trim() || suggested) === hostOf(copy.draft.baseUrl)
+  const canRepeat = sameServer && !!listed && !listed.all && listed.only.length > 0
+  const repos = reposChoice === "same" && !canRepeat ? "only" : reposChoice
 
   const connect = useMutation({
     mutationFn: () =>
@@ -87,7 +94,7 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
         scopes: parseScopes(scopes),
         default: shared && preferred,
         // Fechada até a pessoa escolher: a busca precisa do token já guardado.
-        repositories: repos === "all" ? ALL_REPOS : NO_REPOS,
+        repositories: repos === "all" ? ALL_REPOS : repos === "same" && listed ? listed : NO_REPOS,
       }),
     onSuccess: async (c) => {
       setToken("")
@@ -98,16 +105,25 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
     },
     onError: toastError("Não foi possível conectar"),
   })
+  const nameField = (
+    <NameField
+      id="connection-name"
+      value={name}
+      onChange={setName}
+      help="Como ela aparece nas escolhas. Em branco, usuário em servidor."
+    />
+  )
   return (
     <form
       className="max-w-md"
-      aria-label="Conectar conta"
+      aria-label={copy ? `Duplicar ${copy.from}` : "Conectar conta"}
       onSubmit={(e) => {
         e.preventDefault()
         if (token.trim() && !connect.isPending) connect.mutate()
       }}
     >
       <FieldGroup>
+        {copy && nameField}
         <Field>
           <FieldLabel htmlFor="connection-provider">Servidor</FieldLabel>
           <OptionSelect
@@ -116,7 +132,7 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
             value={provider}
             onChange={(v) => setProvider(v as ScmProvider)}
             // Aberto por um botão que sai da tela: o foco segue para cá.
-            autoFocus={another}
+            autoFocus={another && !copy}
           />
         </Field>
         <AddressField
@@ -140,6 +156,7 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
             id="connection-repos"
             options={[
               { value: "all", label: ALL_LABEL },
+              ...(canRepeat ? [{ value: "same", label: `Os mesmos de ${copy.from}` }] : []),
               { value: "only", label: "Só os que eu escolher" },
             ]}
             value={repos}
@@ -151,12 +168,7 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
         </Field>
         {another && (
           <>
-            <NameField
-              id="connection-name"
-              value={name}
-              onChange={setName}
-              help="Como ela aparece nas escolhas. Em branco, usuário em servidor."
-            />
+            {!copy && nameField}
             <ScopesField id="connection-scopes" value={scopes} onChange={setScopes} />
           </>
         )}
@@ -172,7 +184,7 @@ export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnec
   )
 }
 
-interface EditConnectionFormProps extends NewConnectionFormProps {
+interface EditConnectionFormProps extends Omit<NewConnectionFormProps, "copy"> {
   connection: Connection
 }
 
