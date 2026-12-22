@@ -64,7 +64,8 @@ func (k *kv) Delete(ctx context.Context, path string) error {
 func (t *Telemetry) Provider(inner provider.Provider) provider.Provider {
 	p := &prov{inner, t}
 	if builder, ok := inner.(provider.ImageBuilder); ok {
-		return &buildingProv{p, builder}
+		scanner, _ := inner.(provider.ImageScanner)
+		return &buildingProv{p, builder, scanner}
 	}
 	return p
 }
@@ -148,6 +149,7 @@ func (p *prov) SnapshotVolume(ctx context.Context, image, from, to string) error
 type buildingProv struct {
 	*prov
 	builder provider.ImageBuilder
+	scanner provider.ImageScanner // nil se o provider não verifica
 }
 
 func (p *buildingProv) CanBuild() bool { return p.builder.CanBuild() }
@@ -170,6 +172,18 @@ func (p *buildingProv) ImageRef(image, digest string) string {
 
 func (p *buildingProv) RemoveImage(ctx context.Context, tag string) error {
 	return p.done("remove_image", p.builder.RemoveImage(ctx, tag))
+}
+
+func (p *buildingProv) CanScan() bool { return p.scanner != nil && p.scanner.CanScan() }
+
+func (p *buildingProv) ScanImage(ctx context.Context, ref string) (provider.ScanReport, error) {
+	report, err := p.scanner.ScanImage(ctx, ref)
+	return report, p.done("scan_image", err)
+}
+
+func (p *buildingProv) UpdateScanDB(ctx context.Context) (time.Time, error) {
+	at, err := p.scanner.UpdateScanDB(ctx)
+	return at, p.done("update_scan_db", err)
 }
 
 // AutomationStore acompanha as rotinas da automação pela primeira leitura de

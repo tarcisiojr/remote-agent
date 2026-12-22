@@ -29,6 +29,8 @@ type Docker struct {
 	// vai como rótulo em tudo que é criado, e as limpezas por rótulo só alcançam
 	// o que é dela. Vazia é a instalação única, sem o rótulo.
 	Instance string
+	// Scan é como as imagens são verificadas.
+	Scan     ScanConfig
 	base     string
 	client   *http.Client
 	installs installs

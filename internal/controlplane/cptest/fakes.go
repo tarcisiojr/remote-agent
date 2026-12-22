@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/memstore"
@@ -209,6 +210,11 @@ func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
 type Builder struct {
 	*Provider
 	Build func(req provider.BuildRequest, log io.Writer) error
+	// Scan são as falhas de cada imagem, DBAt, a data da base (agora, sem ela), e
+	// NoScanner tira o verificador da instalação.
+	Scan      func(ref string) ([]provider.Vulnerability, error)
+	DBAt      func() (time.Time, error)
+	NoScanner bool
 
 	images sync.Map // nome da imagem → digest
 }
@@ -234,6 +240,37 @@ func DigestOf(image string) string {
 
 // Push põe outro conteúdo sob o nome; vazio, a imagem deixa de existir.
 func (f *Builder) Push(image, digest string) { f.images.Store(image, digest) }
+
+// CanScan diz se o ambiente de teste tem um verificador: basta não desligá-lo.
+func (f *Builder) CanScan() bool { return !f.NoScanner }
+
+// ScanImage devolve o que Scan disser da imagem, ou nenhuma falha, com a base de DBAt.
+func (f *Builder) ScanImage(_ context.Context, ref string) (provider.ScanReport, error) {
+	if err := f.Record("scan " + ref); err != nil {
+		return provider.ScanReport{}, err
+	}
+	at, err := f.dbAt()
+	if err != nil || f.Scan == nil {
+		return provider.ScanReport{DBAt: at}, err
+	}
+	found, err := f.Scan(ref)
+	return provider.ScanReport{DBAt: at, Vulnerabilities: found}, err
+}
+
+// UpdateScanDB diz a data da base.
+func (f *Builder) UpdateScanDB(context.Context) (time.Time, error) {
+	if err := f.Record("update-db"); err != nil {
+		return time.Time{}, err
+	}
+	return f.dbAt()
+}
+
+func (f *Builder) dbAt() (time.Time, error) {
+	if f.DBAt == nil {
+		return time.Now(), nil
+	}
+	return f.DBAt()
+}
 
 // Take fica com as imagens de outro, como um control plane que reinicia.
 func (f *Builder) Take(from *Builder) {

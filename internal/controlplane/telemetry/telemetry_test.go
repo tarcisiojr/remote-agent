@@ -148,8 +148,15 @@ func TestProvider(t *testing.T) {
 		t.Fatalf("digest: %+v %q %v", image, digest, err)
 	}
 	_ = b.RemoveImage(ctx, "x")
+	scanner := b.(provider.ImageScanner)
+	if _, err := scanner.ScanImage(ctx, "x"); err != nil || !scanner.CanScan() {
+		t.Fatal(err)
+	}
+	if _, err := scanner.UpdateScanDB(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var want []string
-	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "build_image", "resolve_image", "remove_image"} {
+	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db"} {
 		want = append(want, `provider_requests_total{operation="`+op+`",result="ok"} 1`)
 	}
 	f.has(t, append(want, `provider_requests_total{operation="build_image",result="error"} 1`, `provider_requests_total{operation="build_image",result="refused"} 1`)...)

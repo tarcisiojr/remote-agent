@@ -28,6 +28,9 @@ type fakeKube struct {
 	noSnapshot bool
 	exitCode   int
 	message    string // o que o build deixou em /dev/termination-log
+	log        string // a saída do pod, se não for a de um build
+	// created recebe cada objeto criado.
+	created func(map[string]any)
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
 	patched any // último corpo de PATCH
@@ -68,6 +71,10 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	obj, exists := f.objects[path]
 	if pod, ok := strings.CutSuffix(path, "/log"); ok && f.objects[pod] != nil {
+		if f.log != "" {
+			_, _ = io.WriteString(w, f.log)
+			return
+		}
 		_, _ = io.WriteString(w, "Step 1/2 : FROM base\nStep 2/2 : RUN make\n")
 		return
 	}
@@ -79,6 +86,9 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.objects[path] = body
+		if f.created != nil {
+			f.created(body)
+		}
 		f.sync()
 		f.reply(w, http.StatusCreated, body)
 		return
@@ -116,7 +126,7 @@ func (f *fakeKube) sync() {
 			}
 			obj["status"] = map[string]any{"phase": phase, "containerStatuses": []any{
 				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}}}}
-		} else if isPod && strings.HasPrefix(name, "ra-build-") {
+		} else if isPod && (strings.HasPrefix(name, "ra-build-") || strings.HasPrefix(name, "ra-scan-")) {
 			state := map[string]any{"terminated": map[string]any{"exitCode": f.exitCode, "message": f.message}}
 			if f.waiting != "" {
 				state = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}

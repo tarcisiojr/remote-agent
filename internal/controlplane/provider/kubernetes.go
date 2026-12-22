@@ -64,6 +64,9 @@ type KubernetesConfig struct {
 	// DockerImage, a plataforma constrói as imagens dos blueprints.
 	Registry   string
 	RegistryIP string
+	// Scan é como as imagens são verificadas; o volume da base é um PVC que a
+	// instalação cria.
+	Scan ScanConfig
 	// Hosts são os nomes que a sandbox alcança (Relay e proxy de saída). Eles são
 	// gravados no pod, que fica sem DNS: consultas serviriam para vazar dados.
 	Hosts []string

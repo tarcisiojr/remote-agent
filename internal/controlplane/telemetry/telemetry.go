@@ -96,7 +96,7 @@ func New(reg *metrics.Registry) *Telemetry {
 		vault: reg.Counter("vault_requests_total", "Chamadas ao cofre de segredos.",
 			metrics.Label{Name: "operation", Values: []string{"read", "write", "delete", "renew"}}, metrics.Label{Name: "result", Values: []string{resultOK, resultError}}),
 		providers: reg.Counter("provider_requests_total", "Chamadas a quem roda as sandboxes (Docker ou Kubernetes).",
-			metrics.Label{Name: "operation", Values: []string{"create", "recreate", "find", "start", "stop", "delete", "delete_volume", "volume_exists", "running", "stopped", "copy_volume", "snapshot_volume", "build_image", "resolve_image", "remove_image"}},
+			metrics.Label{Name: "operation", Values: []string{"create", "recreate", "find", "start", "stop", "delete", "delete_volume", "volume_exists", "running", "stopped", "copy_volume", "snapshot_volume", "build_image", "resolve_image", "remove_image", "scan_image", "update_scan_db"}},
 			metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
