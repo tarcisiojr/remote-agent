@@ -272,8 +272,16 @@ async function saveLogs() {
   )
   mkdirSync(join(reportDir, "logs"), { recursive: true })
   for (const name of lines(listed.join("\n"))) {
-    await docker(["logs", "--timestamps", name], { protectedStep: true, log: `logs/${name.replace(`${id}-`, "")}.log` })
+    const file = `logs/${name.replace(`${id}-`, "")}.log`
+    await docker(["logs", "--timestamps", name], { protectedStep: true, log: file })
+    if (process.env.GITHUB_ACTIONS) annotate(name, readFileSync(join(reportDir, file), "utf8"))
   }
+}
+
+/** Os últimos avisos de um serviço na página da execução: os arquivos dela exigem login. */
+function annotate(name: string, log: string) {
+  const warnings = lines(log).filter((line) => /level"?[=:]"?(WARN|ERROR)/.test(line))
+  if (warnings.length > 0) console.log(`::warning title=${name}::${warnings.slice(-12).join("\n").slice(-3000).replaceAll("%", "%25").replaceAll("\n", "%0A")}`)
 }
 
 // ---------------------------------------------------------------- execução

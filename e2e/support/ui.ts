@@ -10,6 +10,14 @@ export async function signIn(page: Page, person: Pick<Person, "email" | "passwor
   await page.getByRole("button", { name: "Entrar", exact: true }).click()
 }
 
+/** Faz o que envia um POST ao caminho e cobra uma resposta boa: a recusa diz mais do que uma tela parada. */
+export async function posting(page: Page, path: RegExp, act: () => Promise<void>) {
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && path.test(new URL(r.url()).pathname))
+  await Promise.all([answer, act()])
+  const response = await answer
+  expect(response.ok(), response.ok() ? "" : `${response.status()} ${await response.text()}`).toBe(true)
+}
+
 /** O grupo da sandbox na barra lateral; o contador de sessões só aparece com ela conectada. */
 export function sandboxHeading(page: Page, title: string): Locator {
   return page.getByRole("button", { name: new RegExp(`^${title}`) })
@@ -23,7 +31,7 @@ export async function expectConnected(page: Page, title: string) {
 export async function createSandbox(page: Page, title: string) {
   await page.getByRole("button", { name: "Nova sandbox" }).click()
   await page.getByLabel("Do que se trata").fill(title)
-  await page.getByRole("button", { name: "Criar sandbox" }).click()
+  await posting(page, /\/sandboxes$/, () => page.getByRole("button", { name: "Criar sandbox" }).click())
   await expectConnected(page, title)
 }
 
@@ -47,7 +55,7 @@ export async function openSession(
     await page.getByRole("combobox", { name: "Agente" }).click()
     await page.getByRole("option", { name: other.agent, exact: true }).click()
   }
-  await page.getByRole("button", { name: "Criar sessão" }).click()
+  await posting(page, /\/sessions$/, () => page.getByRole("button", { name: "Criar sessão" }).click())
   const terminal = new TerminalPage(page)
   await terminal.expectText(other?.prompt ?? "eco>")
   return terminal
@@ -76,7 +84,12 @@ export class TerminalPage {
 
   /** Espera o texto aparecer, mesmo quebrado entre linhas da tela. */
   async expectText(text: string) {
-    await expect.poll(() => this.text(), { message: `o terminal mostra "${text}"`, timeout: 30_000 }).toContain(text)
+    try {
+      await expect.poll(() => this.text(), { message: `o terminal mostra "${text}"`, timeout: 30_000 }).toContain(text)
+    } catch (err) {
+      const notices = await this.page.locator("[role=status], [role=alert], [data-sonner-toast]").allTextContents()
+      throw new Error(`terminais na tela: ${await this.screen.count()}; avisos: ${JSON.stringify(notices)}`, { cause: err })
+    }
   }
 
   /** O que está na tela, sem as quebras do fim de cada linha. */
