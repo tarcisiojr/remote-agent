@@ -18,7 +18,10 @@ interface Agent {
  */
 export default async function setup() {
   const admin = await Api.login(platform.admin.email, platform.admin.firstPassword, adminPassword)
-  const script = readFileSync(join(import.meta.dirname, "../platform/eco.sh")).toString("base64")
+  const install = (name: string) => {
+    const script = readFileSync(join(import.meta.dirname, `../platform/${name}.sh`)).toString("base64")
+    return `RUN echo ${script} | base64 -d > $AGENT_HOME/bin/${name} && chmod 755 $AGENT_HOME/bin/${name}`
+  }
   await admin.send("POST", "/api/v1/agents/custom", {
     id: "eco",
     name: "Eco",
@@ -26,7 +29,8 @@ export default async function setup() {
     prompt: "argument",
     hosts: [],
     env: [],
-    install: `RUN echo ${script} | base64 -d > $AGENT_HOME/bin/eco && chmod 755 $AGENT_HOME/bin/eco`,
+    // O claude vem junto: a plataforma já o conhece, e não deixa cadastrar outro.
+    install: `${install("eco")}\n${install("claude")}`,
   })
   await expect
     .poll(

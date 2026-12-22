@@ -20,6 +20,11 @@ export default defineConfig({
     ["html", { outputFolder: join(platform.report, "html"), open: "never" }],
     ...(process.env.CI ? [["github"] as const] : []),
   ],
+  projects: [
+    { name: "geral", testIgnore: "plataforma/**" },
+    // Mudam ajustes da plataforma inteira: esperam os outros acabarem.
+    { name: "plataforma", testMatch: "plataforma/**/*.spec.ts", dependencies: ["geral"] },
+  ],
   use: {
     ...devices["Desktop Chrome"],
     baseURL: platform.url,

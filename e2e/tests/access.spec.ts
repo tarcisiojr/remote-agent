@@ -18,6 +18,7 @@ test("quem é dev não vê telas nem alcança rotas de administrador", async ({ 
     ["DELETE", "/api/v1/agents/custom/eco"],
     ["GET", "/api/v1/limits"],
     ["PUT", "/api/v1/limits", {}],
+    ["POST", "/api/v1/limits/preview", {}],
     ["GET", "/api/v1/network/hosts"],
     ["POST", "/api/v1/network/hosts", { host: "proibido.example.com" }],
     ["GET", "/api/v1/themes"],

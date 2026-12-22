@@ -292,6 +292,9 @@ async function main(playwrightArgs: string[]) {
     E2E_DIR: platformDir,
     SANDBOX_IMAGE: image,
     METRICS_PORT: 9464,
+    // Mais que os 90 s de um cenário comum: só alcança quem espera por ela. Os do
+    // backup passam disso com a sandbox ligada.
+    CP_IDLE_TIMEOUT: playwrightArgs.includes("backup.config.ts") ? "0" : "2m",
     LOG_FORMAT: "json",
     LOG_LEVEL: "debug",
   })

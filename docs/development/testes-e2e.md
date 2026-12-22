@@ -27,6 +27,7 @@ Um teste não é repetido quando falha: uma falha intermitente é um defeito, do
 |---|---|---|
 | Agente `eco` | Claude Code e os outros | `e2e/platform/eco.sh`, cadastrado e instalado pela API como qualquer agente |
 | `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e os repositórios git `acme/api` e `ana/site`. Cada `token-<usuário>` é uma conta |
+| Claude Code | o Claude Code de verdade | `e2e/platform/claude.sh`: só guarda a conversa e a mostra ao ser retomado. Vem desligado; o cenário que precisa dele o homologa |
 | `git.example.com/hooks/…` | O programa que recebe os [webhooks](webhooks.md) | o mesmo `scm.py`. A assinatura é conferida com o exemplo em Node, e a rede dos testes é liberada por `CP_WEBHOOK_ALLOWED_CIDRS`. Um segundo control plane, sem essa variável, recusa o mesmo destino |
 | Login com senha | Keycloak | é o login da própria plataforma (`CP_AUTH_MODE=local`) |
 
@@ -45,6 +46,8 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 | `openSession(page, sandbox, nome)` | abre a sessão e devolve o terminal: `type(linha)`, `expectText(texto)` |
 | `sandboxAction(page, sandbox, ação)` | escolhe uma ação no menu da sandbox |
 
+- Um cenário que muda ajustes da plataforma inteira (limites, agentes homologados) vai em `e2e/tests/plataforma`: esses rodam depois dos outros, e cada um desfaz o que mudou.
+- Uma sandbox sem uso por 2 minutos é suspensa (`CP_IDLE_TIMEOUT` em `e2e/run.ts`). Um cenário comum tem 90 segundos e não chega lá.
 - Prepare pela API o que não é o assunto do teste, e faça pela interface o que é.
 - Espere por um estado, nunca por um tempo: `expect` e `expect.poll` já tentam de novo.
 - Procure pelo papel e pelo nome acessível (`getByRole`, `getByLabel`), como a pessoa.

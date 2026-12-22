@@ -34,12 +34,22 @@ export async function sandboxAction(page: Page, title: string, action: string) {
 }
 
 /** Abre uma sessão pela interface e espera o agente eco responder. */
-export async function openSession(page: Page, sandboxTitle: string, name: string): Promise<TerminalPage> {
+export async function openSession(
+  page: Page,
+  sandboxTitle: string,
+  name: string,
+  /** Outro agente homologado, pelo nome dele e pelo que ele mostra ao esperar a pessoa. */
+  other?: { agent: string; prompt: string }
+): Promise<TerminalPage> {
   await page.getByRole("button", { name: `Nova sessão em ${sandboxTitle}` }).click()
   await page.getByRole("dialog", { name: "Nova sessão" }).getByRole("textbox").fill(name)
+  if (other) {
+    await page.getByRole("combobox", { name: "Agente" }).click()
+    await page.getByRole("option", { name: other.agent, exact: true }).click()
+  }
   await page.getByRole("button", { name: "Criar sessão" }).click()
   const terminal = new TerminalPage(page)
-  await terminal.expectText("eco>")
+  await terminal.expectText(other?.prompt ?? "eco>")
   return terminal
 }
 

@@ -6,6 +6,7 @@
 #   guardar TEXTO   grava TEXTO no workspace
 #   ler ARQUIVO     mostra um arquivo
 #   buscar          faz um git fetch e mostra o que ele respondeu
+#   trabalhar N     passa N segundos sem escrever nada, como uma compilação
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 echo "eco pronto em $PWD"
 [ $# -eq 0 ] || printf 'tarefa: %s\n' "$*"
@@ -23,6 +24,7 @@ while IFS= read -r -p 'eco> ' line; do
       echo "conteúdo: $(cat -- "$file" 2>&1)"
       ;;
     buscar) git fetch 2>&1 && echo "busca concluída" ;;
+    "trabalhar "*) sleep "${line#trabalhar }" && echo "trabalho concluído" ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
