@@ -367,6 +367,13 @@ func TestReinicioNoMeioDaRecriacaoAchaOContainer(t *testing.T) {
 	}
 
 	l = setupLost(t)
+	l.lose(t)
+	l.restart(t, true)
+	if sb := cptest.WaitState(t, l.Env, l.sb.ID, cp.StateRunning); !strings.Contains(sb.LastError, "fora do workspace se perdeu") {
+		t.Errorf("só o container se perdeu: %q", sb.LastError)
+	}
+
+	l = setupLost(t)
 	l.lose(t, cp.HomeVolume(l.sb.ID))
 	l.restart(t, false)
 	sb = cptest.WaitState(t, l.Env, l.sb.ID, cp.StateFailed)
@@ -563,4 +570,157 @@ func TestVolumeIncertoNaoEhDadoComoGuardado(t *testing.T) {
 	if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossContainer || strings.Contains(sb.LastError, "guardad") {
 		t.Errorf("PVC em remoção: %q", sb.LastError)
 	}
+}
+
+// A home foi refeita, vazia, numa tentativa que falhou. Se o workspace some e é
+// restaurado depois, ela não pode passar pela antiga.
+func TestAHomePerdidaNaoEhEsquecidaComOWorkspace(t *testing.T) {
+	ws := func(l *lostEnv) string { return cp.WorkspaceVolume(l.sb.ID) }
+	for name, meanwhile := range map[string]func(t *testing.T, l *lostEnv){
+		"restaurado": func(*testing.T, *lostEnv) {},
+		"com uma falha antes": func(t *testing.T, l *lostEnv) {
+			l.Prov.Fail["volume"] = errors.New("docker fora")
+			l.resume(t, cp.StateFailed)
+			delete(l.Prov.Fail, "volume")
+		},
+		"o workspace some duas vezes": func(t *testing.T, l *lostEnv) {
+			setRepos(t, l, cp.RepoRule{})
+			l.resume(t, cp.StateFailed)
+			l.Prov.Remove(ws(l))
+			l.resume(t, cp.StateFailed)
+			delete(l.Prov.Gone, ws(l))
+			setRepos(t, l, cp.RepoRule{All: true})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := setupLost(t)
+			l.sb = cptest.RunningSandboxOn(t, l.Env, l.Ana, autoRepo)
+			l.lose(t, cp.HomeVolume(l.sb.ID))
+			h := &halfway{Provider: l.Prov, fail: true}
+			l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, h, l.live, nil)
+			l.resume(t, cp.StateFailed) // cria a home, vazia, e falha
+			h.fail = false
+			l.Prov.Remove(ws(l))
+			if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossWorkspace {
+				t.Fatalf("motivo: %q", sb.LastError)
+			}
+			delete(l.Prov.Gone, ws(l))
+			meanwhile(t, l)
+			if sb := l.resume(t, cp.StateRunning); !strings.Contains(sb.LastError, "conversas anteriores") {
+				t.Errorf("a home vazia passou pela antiga: %q", sb.LastError)
+			}
+		})
+	}
+}
+
+func setRepos(t *testing.T, l *lostEnv, rule cp.RepoRule) {
+	t.Helper()
+	if err := cptest.SetOrganizationRepos(context.Background(), l.Store, rule); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A dúvida sobre o volume vale até a sandbox ligar: nem outra falha nem uma queda
+// da plataforma a apagam.
+func TestADuvidaSobreOVolumeNaoEhEsquecida(t *testing.T) {
+	ctx := context.Background()
+	build := func(l *lostEnv, prov provider.Provider) {
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, prov, l.live, nil)
+	}
+	inDoubt := func(t *testing.T, sb cp.Sandbox, cause string) {
+		t.Helper()
+		if !cp.VolumeInDoubt(sb) || strings.Contains(sb.LastError, "guardad") || !strings.Contains(sb.LastError, cause) {
+			t.Fatalf("a dúvida e o motivo (%s) precisam aparecer: %q", cause, sb.LastError)
+		}
+		if n := strings.Count(sb.LastError, provider.ErrVolumeDoubt.Error()); n != 1 {
+			t.Errorf("dita %d vezes: %q", n, sb.LastError)
+		}
+	}
+	doubtful := func(t *testing.T) *lostEnv {
+		l := setupLost(t)
+		l.lose(t)
+		build(l, &refusing{Provider: l.Prov, err: provider.ErrVolumeDoubt})
+		inDoubt(t, l.resume(t, cp.StateFailed), "")
+		return l
+	}
+
+	t.Run("outra falha", func(t *testing.T) {
+		l := doubtful(t)
+		build(l, &refusing{Provider: l.Prov, err: errors.New("docker fora")})
+		for range 2 {
+			inDoubt(t, l.resume(t, cp.StateFailed), "docker fora")
+		}
+		build(l, l.Prov)
+		if sb := l.resume(t, cp.StateRunning); cp.VolumeInDoubt(sb) {
+			t.Errorf("a pessoa conferiu e retomou: %q", sb.LastError)
+		}
+	})
+	t.Run("queda no meio", func(t *testing.T) {
+		l := doubtful(t)
+		l.restart(t, false)
+		inDoubt(t, cptest.WaitState(t, l.Env, l.sb.ID, cp.StateFailed), "operação interrompida")
+	})
+	t.Run("o workspace some", func(t *testing.T) {
+		l := doubtful(t)
+		l.Prov.Remove(cp.WorkspaceVolume(l.sb.ID))
+		if sb := l.resume(t, cp.StateFailed); cp.VolumeInDoubt(sb) || cp.LossOf(sb) != cp.LossWorkspace {
+			t.Errorf("sem volume, não há dúvida sobre ele: %q", sb.LastError)
+		}
+	})
+	t.Run("sem perda registrada", func(t *testing.T) {
+		l := setupLost(t)
+		if _, err := l.Svc.Suspend(ctx, l.Ana, l.sb.ID); err != nil {
+			t.Fatal(err)
+		}
+		cptest.WaitState(t, l.Env, l.sb.ID, cp.StateSuspended)
+		l.Prov.Fail["start"] = provider.ErrVolumeDoubt
+		inDoubt(t, l.resume(t, cp.StateFailed), "")
+		l.Prov.Fail["start"] = errors.New("docker fora")
+		inDoubt(t, l.resume(t, cp.StateFailed), "docker fora")
+	})
+}
+
+// partial refaz a home e o container, que não chega a ligar.
+type partial struct{ *cptest.Provider }
+
+func (p *partial) Recreate(ctx context.Context, spec provider.Spec) (string, error) {
+	ref, err := p.Provider.Recreate(ctx, spec)
+	return ref, errors.Join(err, errors.New("não iniciou"))
+}
+
+func TestAHomeRefeitaEhAvisadaMesmoSemRecriarDeNovo(t *testing.T) {
+	setup := func(t *testing.T) *lostEnv {
+		l := setupLost(t)
+		l.lose(t, cp.HomeVolume(l.sb.ID))
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, &partial{l.Prov}, l.live, nil)
+		l.resume(t, cp.StateFailed)
+		return l
+	}
+	warned := func(t *testing.T, l *lostEnv) {
+		t.Helper()
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, nil)
+		if sb := l.resume(t, cp.StateRunning); !strings.Contains(sb.LastError, "conversas anteriores") {
+			t.Errorf("a home vazia passou pela antiga: %q", sb.LastError)
+		}
+	}
+	t.Run("o container refeito liga depois", func(t *testing.T) {
+		l := setup(t)
+		l.Prov.Fail["start"] = errors.New("volume não montou")
+		l.Prov.Remove(cp.WorkspaceVolume(l.sb.ID))
+		if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossWorkspace {
+			t.Fatalf("motivo: %q", sb.LastError)
+		}
+		delete(l.Prov.Fail, "start")
+		delete(l.Prov.Gone, cp.WorkspaceVolume(l.sb.ID))
+		warned(t, l)
+	})
+	t.Run("o workspace some durante a recriação", func(t *testing.T) {
+		l := setup(t)
+		l.Prov.Remove("ref2-" + l.sb.ID)
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, &refusing{Provider: l.Prov, err: provider.ErrVolumeMissing}, l.live, nil)
+		if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossWorkspace {
+			t.Fatalf("motivo: %q", sb.LastError)
+		}
+		warned(t, l)
+	})
 }

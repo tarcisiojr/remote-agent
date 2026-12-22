@@ -293,7 +293,7 @@ Uma limpeza do Docker (`docker container prune`), a troca da máquina ou um Stat
 | Sem o workspace | A sandbox aparece como **perdida**: a pessoa confere com quem administra e, se o código não estiver em outro lugar, a apaga |
 
 - O volume do login é recriado vazio se faltar: a pessoa entra de novo no agente.
-- Para trazer um workspace de uma cópia, crie o volume com o mesmo nome e os rótulos, copie e só então retome pelo menu da sandbox. Retomar antes de a cópia acabar abre o que já chegou:
+- Para trazer um workspace de uma cópia, crie o volume com o mesmo nome e os rótulos, copie e só então retome pelo menu da sandbox. Retomar antes de a cópia acabar abre o que já chegou. Se já houver um volume com esse nome, veja antes o que há nele; se estiver vazio, apague o container `ra-<id>`, se existir, e o volume. O `docker volume create` não avisa que ele existe, e o que tem o rótulo `remote-agents.born-empty` nasceu vazio no lugar do original: a plataforma continua a tratá-lo como perdido, mesmo que você copie algo para dentro:
 
   ```bash
   docker volume create --label remote-agents.sandbox=<id> --label remote-agents.owner=<id da pessoa> ra-ws-<id>
@@ -302,9 +302,9 @@ Uma limpeza do Docker (`docker container prune`), a troca da máquina ou um Stat
 
   No Kubernetes, o mesmo vale para o PVC, em `ra-exec`. Um que esteja em `Terminating` ainda aparece na lista, mas não serve: a retomada pede para tentar de novo quando ele sumir.
 - Se **todas** as sandboxes ligadas somem de uma vez, com os volumes, nenhuma é marcada como perdida. A rotina `lost_containers` passa a falhar, e a auditoria registra. Confira se o control plane está ligado ao Docker ou ao cluster certo (`DOCKER_HOST`, contexto). Com uma sandbox só, não há como distinguir: antes de apagar, confira o mesmo.
-  - **É o lugar errado:** corrija a ligação e reinicie o control plane, sem criar sandboxes antes. As criadas depois do sumiço não contam como prova de que o lugar é o certo, mas, se o control plane reiniciar com elas ligadas, passam a contar.
+  - **É o lugar errado:** corrija a ligação e reinicie o control plane, sem criar sandboxes antes. As criadas depois do primeiro sumiço não contam como prova de que o lugar é o certo, nem as que continuam conectadas mas não existem nele; mas, se o control plane reiniciar com elas ligadas, passam a contar.
   - **É o lugar certo, e elas se perderam mesmo:** suspenda cada uma. A plataforma confere os volumes e a mostra como perdida; então restaure o workspace ou apague-a.
-- Se a retomada diz que **não dá para saber se o volume é o original**, ele pode ter nascido vazio no lugar do antigo, e a plataforma não o apaga. Veja o que há nele, com `docker run --rm -v ra-ws-<id>:/w:ro alpine ls -la /w`, antes de retomar de novo: a tentativa seguinte pode aceitá-lo como está. Se estiver vazio, apague o container `ra-<id>`, se existir, e o volume, e restaure a cópia. Se for o certo, apague só o container e retome.
+- Se a retomada diz que **não dá para saber se o volume é o original**, ele pode ter nascido vazio no lugar do antigo, e a plataforma não o apaga. Veja o que há nele, com `docker run --rm -v ra-ws-<id>:/w:ro alpine ls -la /w`, antes de retomar de novo: a tentativa seguinte pode aceitá-lo como está. Por isso, até alguém a retomar pela interface, um gatilho não a retoma, e a tarefa falha com esse motivo. Se estiver vazio, apague o container `ra-<id>`, se existir, e o volume, e restaure a cópia. Se for o certo, apague só o container e retome.
 - Um container ou StatefulSet com o nome `ra-<id>` só é aproveitado se tiver o rótulo desta sandbox e, no Docker, também o desta instalação. Um alheio não é tocado, e a retomada falha dizendo isso.
 - No Kubernetes, o control plane não lê Secrets: se só o da sandbox foi apagado, ele não percebe. Apague também o StatefulSet `ra-<id>` e retome.
 - O Docker dentro da sandbox começa vazio no Kubernetes, porque o disco dele é apagado com o StatefulSet.

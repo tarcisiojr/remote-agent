@@ -10,6 +10,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/provider"
 )
 
 // full é um ambiente em que a Ana só liga uma sandbox, e ela já está ligada.
@@ -211,5 +212,47 @@ func TestReservaNaoTomaAVagaDaPessoa(t *testing.T) {
 	}
 	if got := pooled(t, a, tr.ID); len(got) != 0 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// Só uma pessoa pode conferir o que há no volume: o comentário não a retoma.
+func TestComentarioNaoRetomaSandboxComVolumeEmDuvida(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	tr := cptest.StartedTask(t, a)
+	task := settled(t, a, tr, 7)
+	suspend(t, a, task.SandboxID)
+	a.Sessions.InputErr = errors.New("sandbox não conectada")
+	a.Prov.Fail["start"] = provider.ErrVolumeDoubt
+	if _, err := a.Svc.Resume(ctx, a.Ana, task.SandboxID); err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, a.Env, task.SandboxID, cp.StateFailed)
+	delete(a.Prov.Fail, "start") // a tentativa seguinte aceitaria o volume
+
+	comment := func() cp.Task {
+		t.Helper()
+		if err := a.Auto.HandleNote(ctx, tr, automation.NoteInput{Project: "grupo/api", IssueIID: 7, Author: "ana", Body: "continue"}); err != nil {
+			t.Fatal(err)
+		}
+		return settled(t, a, tr, 7)
+	}
+	for range 2 {
+		if got := comment(); got.State != cp.TaskFailed || !strings.Contains(got.Detail, "conferir o workspace") {
+			t.Fatalf("a tarefa precisa dizer o que espera: %+v", got)
+		}
+		cptest.WaitState(t, a.Env, task.SandboxID, cp.StateFailed)
+	}
+	// A pessoa a retoma, e o comentário chega antes de ela ligar.
+	if err := a.Store.ResumeSandbox(ctx, task.SandboxID, cp.StateFailed, 0); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(20*time.Millisecond, func() {
+		if err := a.Store.UpdateSandbox(ctx, task.SandboxID, cp.StateResuming, cp.StateRunning, "", ""); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := comment(); got.State != cp.TaskRunning || got.SandboxID != task.SandboxID {
+		t.Errorf("retomada pela pessoa, a tarefa continua nela: %+v", got)
 	}
 }

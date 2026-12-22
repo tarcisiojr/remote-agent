@@ -50,6 +50,21 @@ const remakingText = " A recriação começou e não terminou"
 // podem ser dela, e não os originais.
 func remaking(sb Sandbox) bool { return strings.Contains(sb.LastError, remakingText) }
 
+// homeText acompanha a perda do workspace quando a home já tinha se perdido e
+// sido refeita: a que existe pode ser a nova, vazia.
+const homeText = " As conversas já tinham se perdido antes."
+
+// remadeHome diz se a home que existe pode ser a que uma recriação fez.
+func remadeHome(sb Sandbox) bool {
+	return markedLoss(sb) == LossHome && remaking(sb) || strings.Contains(sb.LastError, homeText)
+}
+
+// VolumeInDoubt diz se não se sabe se o workspace guardado é o original. Vale até
+// ela voltar a ligar, e retomá-la é decisão de uma pessoa, que pode conferi-lo.
+func VolumeInDoubt(sb Sandbox) bool {
+	return strings.Contains(sb.LastError, provider.ErrVolumeDoubt.Error())
+}
+
 // errUnknownLoss é não saber o que ficou da sandbox.
 var errUnknownLoss = errors.New("o ambiente não existe, e não deu para saber o que ficou dele")
 
@@ -67,6 +82,23 @@ type LossError struct {
 	Remaking bool
 	// Access diz que o container saiu por ter perdido o acesso.
 	Access bool
+	// Home diz, sem o workspace, que a home já tinha sido refeita.
+	Home bool
+	// Doubt diz que não se sabe se o workspace é o original.
+	Doubt bool
+}
+
+// known é a perda de sb com o que já se sabia dela, que a tentativa de agora não
+// desfaz.
+func known(sb Sandbox, loss Loss, cause error) *LossError {
+	e := &LossError{Loss: loss, Cause: cause, Remaking: remaking(sb), Access: markedAccess(sb)}
+	if loss == LossWorkspace {
+		e.Home = remadeHome(sb)
+		return e // sem o volume, não há dúvida sobre ele
+	}
+	e.Remaking = e.Remaking || loss == LossHome && remadeHome(sb)
+	e.Doubt = VolumeInDoubt(sb)
+	return e
 }
 
 func (e *LossError) mark() string {
@@ -77,18 +109,28 @@ func (e *LossError) mark() string {
 }
 
 func (e *LossError) Error() string {
-	text, tried := e.mark()+" "+lossAdvice[e.Loss], " A última tentativa falhou"
-	if e.Cause == nil {
-		return text
-	}
+	text, tried, doubt := e.mark()+" "+lossAdvice[e.Loss], " A última tentativa falhou", ""
 	// Com o Docker proibido, retomar de novo só repete a recusa: ela diz o que fazer.
-	if _, gained := errors.AsType[*DockerGainedError](e.Cause); gained || unsureVolumes(e.Cause) {
+	if _, gained := errors.AsType[*DockerGainedError](e.Cause); gained || e.Doubt || unsureVolumes(e.Cause) {
 		text = e.mark()
+	}
+	if e.Home {
+		text += homeText
+	}
+	if e.Doubt && !errors.Is(e.Cause, provider.ErrVolumeDoubt) {
+		doubt = " Atenção: " + provider.ErrVolumeDoubt.Error() + "."
+	}
+	if e.Cause == nil {
+		return text + doubt
 	}
 	if e.Remaking {
 		tried = remakingText
 	}
-	return text + tried + ": " + e.Cause.Error()
+	text += tried + ": " + e.Cause.Error()
+	if doubt != "" {
+		text += "." + doubt
+	}
+	return text
 }
 
 func (e *LossError) Unwrap() error {
@@ -182,24 +224,33 @@ func recoveredNote(loss Loss) string {
 // startedNote é a de quem ligou sem ser refeita agora: só há o que avisar se o
 // container é de uma tentativa anterior, e não o original que reapareceu.
 func startedNote(sb Sandbox) string {
+	if remadeHome(sb) {
+		return recoveredNote(LossHome)
+	}
 	if !remaking(sb) {
 		return ""
 	}
 	return recoveredNote(markedLoss(sb))
 }
 
-// turnOn liga a sandbox que já existiu ou, se ela sumiu, a refaz. Uma falha não
-// apaga a perda que já estava registrada.
-func (s *Service) turnOn(ctx context.Context, user, owner User, sb Sandbox, size provider.Size) (outcome, error) {
-	done, err := s.startOrRecreate(ctx, user, owner, sb, size)
-	var known *LossError
-	if marked := markedLoss(sb); err != nil && marked != "" && !errors.As(err, &known) {
-		err = &LossError{Loss: marked, Cause: err, Remaking: remaking(sb), Access: markedAccess(sb)}
+// keepLoss não deixa a falha err apagar o que já se sabia de sb: a perda
+// registrada e a dúvida sobre o volume.
+func keepLoss(sb Sandbox, err error) error {
+	var loss *LossError
+	if err == nil || errors.As(err, &loss) {
+		return err
 	}
-	return done, err
+	if marked := markedLoss(sb); marked != "" {
+		return known(sb, marked, err)
+	}
+	if VolumeInDoubt(sb) && !errors.Is(err, provider.ErrVolumeDoubt) {
+		return fmt.Errorf("%w. Atenção: %w", err, provider.ErrVolumeDoubt)
+	}
+	return err
 }
 
-func (s *Service) startOrRecreate(ctx context.Context, user, owner User, sb Sandbox, size provider.Size) (outcome, error) {
+// turnOn liga a sandbox que já existiu ou, se ela sumiu, a refaz.
+func (s *Service) turnOn(ctx context.Context, user, owner User, sb Sandbox, size provider.Size) (outcome, error) {
 	err := s.prov.Start(ctx, sb.ProviderRef, size)
 	if err == nil {
 		return outcome{note: startedNote(sb)}, nil
@@ -214,7 +265,7 @@ func (s *Service) startOrRecreate(ctx context.Context, user, owner User, sb Sand
 	case errors.Is(lossErr, provider.ErrRemoving):
 		return outcome{}, lossErr
 	case lossErr == nil && loss == LossWorkspace:
-		return outcome{}, &LossError{Loss: loss}
+		return outcome{}, known(sb, loss, nil)
 	case lossErr == nil && loss == LossHome:
 		// A credencial de agora foi com a home, e a do container é a primeira.
 		return s.remake(ctx, user, owner, sb, true, "")
@@ -243,20 +294,29 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 		return outcome{}, fmt.Errorf("%w: %w", errUnknownLoss, err)
 	}
 	if loss == LossWorkspace {
-		return outcome{}, &LossError{Loss: loss}
+		return outcome{}, known(sb, loss, nil)
 	}
-	if markedLoss(sb) == LossHome {
+	if markedLoss(sb) == LossHome || remadeHome(sb) {
 		loss = LossHome // uma tentativa anterior pode ter criado a home, vazia
 	}
-	access := why != "" || markedAccess(sb)
-	failed := func(err error) error { return &LossError{Loss: loss, Cause: err, Remaking: true, Access: access} }
+	lost := func(err error) *LossError {
+		e := known(sb, loss, err)
+		e.Access = e.Access || why != ""
+		return e
+	}
+	failed := func(err error) error {
+		e := lost(err)
+		e.Remaking = true
+		return e
+	}
+	noWorkspace := &LossError{Loss: LossWorkspace, Home: loss == LossHome}
 	spec, err := s.recoverySpec(ctx, owner, sb)
 	if err != nil {
-		return outcome{}, &LossError{Loss: loss, Cause: err, Remaking: remaking(sb), Access: access}
+		return outcome{}, lost(err)
 	}
 	// Registrada antes de criar qualquer coisa: a home nova, vazia, passaria pela
 	// antiga se a plataforma parasse no meio.
-	if err := s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, "", (&LossError{Loss: loss, Access: access}).Error()+remakingText+"."); err != nil {
+	if err := s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, "", lost(nil).Error()+remakingText+"."); err != nil {
 		return outcome{}, err
 	}
 	if discard {
@@ -269,11 +329,11 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 	}
 	ref, err := s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Recreate(ctx, spec) })
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência
-		return outcome{}, &LossError{Loss: LossWorkspace}
+		return outcome{}, noWorkspace
 	}
 	if err != nil {
 		if now, lossErr := s.findLoss(ctx, sb); lossErr == nil && now == LossWorkspace {
-			return outcome{ref: ref}, &LossError{Loss: now}
+			return outcome{ref: ref}, noWorkspace
 		}
 		return outcome{ref: ref}, failed(err)
 	}

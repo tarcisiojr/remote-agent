@@ -680,7 +680,8 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 		s.yieldReserves(ctx, sb)
 		return nil
 	}
-	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) (outcome, error) {
+	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) (done outcome, err error) {
+		defer func() { err = keepLoss(sb, err) }()
 		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.
@@ -827,10 +828,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 		}
 		state, msg := StateFailed, "operação interrompida; tente retomar"
-		loss := markedLoss(sb)
-		if loss != "" {
-			msg = (&LossError{Loss: loss, Cause: errors.New(msg), Remaking: remaking(sb), Access: markedAccess(sb)}).Error()
-		}
+		msg = keepLoss(sb, errors.New(msg)).Error()
 		switch {
 		case running:
 			state, msg = StateRunning, startedNote(sb)

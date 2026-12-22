@@ -336,6 +336,9 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 		return err
 	}
 	if sb.State == cp.StateSuspended || sb.State == cp.StateFailed {
+		if cp.VolumeInDoubt(sb) {
+			return fmt.Errorf("%w: a sandbox espera uma pessoa conferir o workspace e retomá-la: %s", cp.ErrConflict, sb.LastError)
+		}
 		if _, err := a.svc.Resume(ctx, owner, sb.ID); err != nil {
 			return err
 		}
