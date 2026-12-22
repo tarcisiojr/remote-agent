@@ -2,7 +2,7 @@
 
 `make e2e` sobe uma plataforma descartável, roda os cenários de `e2e/tests` num Chromium e apaga tudo no fim, também em falha e em Ctrl+C. Os cenários passam por interface, API, Relay, sandbox e terminal de verdade. Não usam LLM nem token de ninguém, e a plataforma só fala com o que ela mesma subiu; a internet é usada apenas para baixar dependências, imagens e o navegador.
 
-Requer Docker, Go, pnpm e Node.js 22.18+ (ou 24). A primeira execução constrói a base da imagem da sandbox e leva alguns minutos; as seguintes, cerca de um.
+Requer Docker (não Podman), Go, pnpm e Node.js 22.18+ (ou 24). A primeira execução constrói a base da imagem da sandbox e leva alguns minutos; as seguintes, cerca de um.
 
 ```bash
 make e2e                          # tudo

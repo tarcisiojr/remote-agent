@@ -278,7 +278,11 @@ async function saveLogs() {
 // ---------------------------------------------------------------- execução
 
 async function main(playwrightArgs: string[]) {
-  const arch = await docker(["version", "-f", "{{.Server.Arch}}"])
+  const [arch, ...engine] = lines(await docker(["version", "-f", "{{.Server.Arch}}{{range .Server.Components}}\n{{.Name}}{{end}}"]))
+  // O control plane não alcança o socket do Podman de dentro do container.
+  if (engine.some((name) => name.includes("Podman"))) {
+    throw new StepError("make e2e precisa do Docker, e DOCKER_HOST ou o contexto atual aponta para o Podman")
+  }
   await removeDead()
   const [base] = await together([
     step("base da sandbox", buildSandboxBase),
