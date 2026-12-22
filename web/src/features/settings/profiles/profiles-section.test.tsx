@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import type { ComposedSkill, Profile, ProfileItem } from "@/lib/api"
 import { ADMIN_CAN, renderWithQuery, TEAM_WEB } from "@/test/render"
@@ -81,7 +81,12 @@ beforeEach(() => {
     api[fn].mockResolvedValue(undefined)
   }
 })
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
+/** Segura os quadros: o foco que dependesse de um não chegaria, como na máquina carregada. */
+const holdFrames = () => vi.stubGlobal("requestAnimationFrame", () => 0)
 const pick = async (label: string, option: string) => {
   await userEvent.click(await screen.findByRole("combobox", { name: label }))
   await userEvent.click(await screen.findByRole("option", { name: option }))
@@ -168,6 +173,7 @@ it("cria uma skill com mais de um arquivo", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Incluir" }))
   await userEvent.click(screen.getByRole("button", { name: "Tirar este arquivo" }))
   expect(screen.queryByRole("button", { name: "b.md" })).toBeNull()
+  holdFrames()
   await userEvent.click(screen.getByRole("button", { name: "Salvar skill" }))
   await waitFor(() =>
     expect(api.createSkill).toHaveBeenCalledWith("me", {
@@ -175,8 +181,23 @@ it("cria uma skill com mais de um arquivo", async () => {
       "ref/a.md": "rotas",
     })
   )
-  expect(await screen.findByText("O que o agente vai receber")).toBeTruthy()
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Perfil" })))
+  expect(await screen.findByRole("combobox", { name: "Perfil" })).toBe(document.activeElement)
+})
+
+it("devolve o foco ao perfil ao sair do editor sem salvar", async () => {
+  renderWithQuery(<ProfilesSection />)
+  expect(await screen.findByRole("combobox", { name: "Perfil" })).not.toBe(document.activeElement)
+  await userEvent.click(await screen.findByRole("button", { name: "Nova skill" }))
+  holdFrames()
+  await userEvent.click(screen.getByRole("button", { name: "Perfis e skills" }))
+  expect(screen.getByRole("combobox", { name: "Perfil" })).toBe(document.activeElement)
+  vi.unstubAllGlobals()
+
+  await userEvent.click(screen.getByRole("button", { name: "Nova skill" }))
+  await userEvent.type(screen.getByRole("textbox", { name: "Conteúdo de SKILL.md" }), "!")
+  await userEvent.click(screen.getByRole("button", { name: "Voltar para Perfis e skills" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar" }))
+  expect(await screen.findByRole("combobox", { name: "Perfil" })).toBe(document.activeElement)
 })
 
 it("confere a skill importada antes de gravar, como versão nova da que já existe", async () => {

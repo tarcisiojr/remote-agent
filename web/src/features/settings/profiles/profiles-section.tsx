@@ -31,6 +31,7 @@ export function ProfilesSection() {
   const uses = allows(me, "agents:use")
   const [level, setLevel] = useState(uses ? MINE : ORGANIZATION)
   const [draft, setDraft] = useState<SkillDraft | null>(null)
+  const [returned, setReturned] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
   const readable = (teams.data ?? []).filter((t) => allows(t, "team:profile"))
   const team = readable.find((t) => t.id === level)
@@ -45,7 +46,7 @@ export function ProfilesSection() {
         policy={profile.data.policy}
         onClose={() => {
           setDraft(null)
-          requestAnimationFrame(() => document.getElementById("profile-level")?.focus())
+          setReturned(true)
         }}
       />
     )
@@ -63,7 +64,8 @@ export function ProfilesSection() {
     >
       <Field className="max-w-sm">
         <FieldLabel htmlFor="profile-level">Perfil</FieldLabel>
-        <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} />
+        {/* O botão que fechou o editor saiu da tela: o foco vem para cá junto com o campo. */}
+        <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} autoFocus={returned} />
         <FieldDescription>{HELP[level] ?? TEAM_HELP}</FieldDescription>
       </Field>
       {teams.isError && <LoadError what="os times" error={teams.error} onRetry={() => void teams.refetch()} />}
