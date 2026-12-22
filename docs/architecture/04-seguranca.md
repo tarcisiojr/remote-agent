@@ -88,8 +88,8 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 
 ### Integridade do código (T4)
 
-- O token do agente **não tem permissão de merge** nem de push em branch protegido.
-- Todo trabalho do agente vira MR/PR draft; o merge exige aprovação humana.
+- A plataforma abre MR e PR sempre em rascunho e não oferece ao agente uma ferramenta de merge.
+- **Proteja o branch padrão no GitHub ou no GitLab**, exigindo revisão. A plataforma ainda não impede o push direto nele: o agente publica com a permissão da conta usada, e quem recusa é o servidor de código. Dê à conta o menor papel que permita criar branches. Impedir isso também pela plataforma está no [roadmap](09-roadmap.md#próximas-entregas).
 - **O que o agente fez é identificado** ([guia](../operations/autoria-no-git.md), [ADR 0019](../adr/0019-autoria-do-agente-no-git.md)), com o modo: assistido, na sessão que a pessoa abriu, ou autônomo, com o que o acionou e quem autorizou.
   - **Garantido:** a sandbox, o dono, o repositório e a tarefa que abriu a sandbox. Estão em todo `git.push` da auditoria, com os branches e commits pedidos, e na auditoria de MRs e comentários.
   - **Informado pela sandbox:** a sessão, o modo que vem dela e as linhas do commit. O agente é dono do ambiente e pode mudá-los.
