@@ -27,6 +27,7 @@ type fakeKube struct {
 	noRoom     bool
 	noSnapshot bool
 	exitCode   int
+	message    string // o que o build deixou em /dev/termination-log
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
 	patched any // último corpo de PATCH
@@ -116,7 +117,7 @@ func (f *fakeKube) sync() {
 			obj["status"] = map[string]any{"phase": phase, "containerStatuses": []any{
 				map[string]any{"state": map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}}}}
 		} else if isPod && strings.HasPrefix(name, "ra-build-") {
-			state := map[string]any{"terminated": map[string]any{"exitCode": f.exitCode}}
+			state := map[string]any{"terminated": map[string]any{"exitCode": f.exitCode, "message": f.message}}
 			if f.waiting != "" {
 				state = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
 			}

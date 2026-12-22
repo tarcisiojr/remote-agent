@@ -259,7 +259,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	}
 	log := &buildLog{now: s.now, save: func(text string) { save(cp.VersionBuilding, text) }}
 	proxyHost, goProxy := s.cfg.ProxyAddresses()
-	err := builder.BuildImage(ctx, provider.BuildRequest{
+	_, err := builder.BuildImage(ctx, provider.BuildRequest{
 		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
 		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB,
 	}, log)

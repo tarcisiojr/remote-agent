@@ -20,7 +20,7 @@ func instanceCalls(t *testing.T, instance string) (labels map[string]map[string]
 		switch r.URL.Path {
 		case "/build":
 			build = r.URL.Query()
-			_, _ = io.WriteString(w, `{"stream":"ok"}`)
+			_, _ = io.WriteString(w, `{"aux":{"ID":"`+digestA+`"}}`)
 			return
 		case "/images/prune":
 			prune = r.URL.Query()
@@ -50,7 +50,7 @@ func instanceCalls(t *testing.T, instance string) (labels map[string]map[string]
 		t.Fatal(err)
 	}
 	created("modelo de blueprint", "POST /volumes/create")
-	if err := d.BuildImage(ctx, BuildRequest{Tag: "agente:1", Dockerfile: "FROM base", Volume: true}, io.Discard); err != nil {
+	if _, err := d.BuildImage(ctx, BuildRequest{Tag: "agente:1", Dockerfile: "FROM base", Volume: true}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	var image map[string]any

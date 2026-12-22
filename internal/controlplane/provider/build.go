@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -32,7 +33,24 @@ type BuildRequest struct {
 	// NoCache refaz todos os passos: a instalação de um agente baixa o que
 	// houver de novo, e um passo que falhou em silêncio não fica guardado.
 	NoCache bool
+	// Base é a imagem de que a construída parte. No Kubernetes, uma cópia dela vai
+	// ao registry do cluster, para ser verificada como as outras; vazia, não vai.
+	Base string
 }
+
+// Built é a imagem que saiu de um build.
+type Built struct {
+	// Digest identifica o conteúdo: é por ele, e nunca pelo nome, que ela é usada.
+	Digest string
+	// Base e BaseDigest são a cópia da imagem de partida, se o build a guardou.
+	Base, BaseDigest string
+}
+
+// digestPattern é um digest como o Docker e o registry o escrevem.
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// ValidDigest diz se o texto é um digest.
+func ValidDigest(digest string) bool { return digestPattern.MatchString(digest) }
 
 // A etapa intermediária do build de um agente leva InstallStageLabel, com o
 // valor do argumento InstallStageArg (o Dockerfile declara os dois): o Docker
@@ -52,8 +70,14 @@ type ImageBuilder interface {
 	CanBuild() bool
 	// ImageName é o nome completo com que a imagem é guardada e baixada.
 	ImageName(name string) string
-	// BuildImage constrói e confere a imagem, escrevendo o progresso em log.
-	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error
+	// BuildImage constrói e confere a imagem, escrevendo o progresso em log. O
+	// digest vem do próprio build: o nome pode apontar para outra logo depois.
+	BuildImage(ctx context.Context, req BuildRequest, log io.Writer) (Built, error)
+	// ResolveImage devolve o digest da imagem, dada pelo nome ou por ImageRef.
+	// ErrNotFound se ela não está guardada nesta instalação.
+	ResolveImage(ctx context.Context, image string) (string, error)
+	// ImageRef é como uma sandbox usa o conteúdo exato de uma imagem construída.
+	ImageRef(image, digest string) string
 	// RemoveImage apaga a imagem; pode devolver ErrInUse se uma
 	// sandbox ainda depende dela.
 	RemoveImage(ctx context.Context, tag string) error
@@ -70,32 +94,49 @@ func (d *Docker) CanBuild() bool { return true }
 // ImageName: a imagem fica no próprio Docker, com o nome dado.
 func (d *Docker) ImageName(name string) string { return name }
 
-// BuildImage usa o construtor clássico da API do Docker, o único que aceita a
-// rede das sandboxes (sem saída direta) durante o RUN.
-func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer) error {
-	if req.Volume {
-		d.installs.start()
-		err := d.build(ctx, req, log)
-		return errors.Join(err, d.installs.finish(func() error { return d.pruneInstallStages(ctx) }))
+// ImageRef: no Docker local, o digest é o próprio ID da imagem.
+func (d *Docker) ImageRef(_, digest string) string { return digest }
+
+func (d *Docker) ResolveImage(ctx context.Context, image string) (string, error) {
+	var found struct {
+		ID string `json:"Id"`
 	}
-	if err := d.build(ctx, req, log); err != nil {
-		return err
+	if err := d.do(ctx, http.MethodGet, "/images/"+image+"/json", nil, &found); err != nil {
+		return "", err
 	}
-	code, err := d.runHelper(ctx, req.Tag, "", "", checkScript)
-	if err != nil {
-		return fmt.Errorf("conferindo a imagem: %w", err)
+	if !ValidDigest(found.ID) {
+		return "", fmt.Errorf("o Docker não disse o digest da imagem %s", image)
 	}
-	if code != 0 {
-		return errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
-	}
-	return nil
+	return found.ID, nil
 }
 
-// build pede a imagem ao Docker e espera ela ficar pronta.
-func (d *Docker) build(ctx context.Context, req BuildRequest, log io.Writer) error {
+// BuildImage usa o construtor clássico da API do Docker, o único que aceita a
+// rede das sandboxes (sem saída direta) durante o RUN.
+func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer) (Built, error) {
+	if req.Volume {
+		d.installs.start()
+		digest, err := d.build(ctx, req, log)
+		return Built{Digest: digest}, errors.Join(err, d.installs.finish(func() error { return d.pruneInstallStages(ctx) }))
+	}
+	digest, err := d.build(ctx, req, log)
+	if err != nil {
+		return Built{}, err
+	}
+	code, err := d.runHelper(ctx, digest, "", "", checkScript)
+	if err != nil {
+		return Built{}, fmt.Errorf("conferindo a imagem: %w", err)
+	}
+	if code != 0 {
+		return Built{}, errors.New("a imagem final precisa partir da imagem base da plataforma (FROM)")
+	}
+	return Built{Digest: digest}, nil
+}
+
+// build pede a imagem ao Docker, espera ela ficar pronta e devolve o digest dela.
+func (d *Docker) build(ctx context.Context, req BuildRequest, log io.Writer) (string, error) {
 	buildCtx, err := dockerfileTar(req.Dockerfile)
 	if err != nil {
-		return err
+		return "", err
 	}
 	buildArgs := map[string]string{
 		"HTTP_PROXY": req.Proxy, "HTTPS_PROXY": req.Proxy, "http_proxy": req.Proxy, "https_proxy": req.Proxy,
@@ -107,11 +148,11 @@ func (d *Docker) build(ctx context.Context, req BuildRequest, log io.Writer) err
 	}
 	args, err := json.Marshal(buildArgs)
 	if err != nil {
-		return err
+		return "", err
 	}
 	labels, err := json.Marshal(d.labels(map[string]string{labelPrefix + "blueprint": "true"}))
 	if err != nil {
-		return err
+		return "", err
 	}
 	query := url.Values{
 		"t": {req.Tag}, "version": {"1"}, "networkmode": {req.Network}, "buildargs": {string(args)},
@@ -123,18 +164,18 @@ func (d *Docker) build(ctx context.Context, req BuildRequest, log io.Writer) err
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, d.base+"/build?"+query.Encode(), buildCtx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	r.Header.Set("Content-Type", "application/x-tar")
 	resp, err := d.client.Do(r)
 	if err != nil {
-		return fmt.Errorf("construindo a imagem: %w", err)
+		return "", fmt.Errorf("construindo a imagem: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		var de dockerError
 		_ = json.NewDecoder(resp.Body).Decode(&de)
-		return fmt.Errorf("construindo a imagem: %d %s", resp.StatusCode, de.Message)
+		return "", fmt.Errorf("construindo a imagem: %d %s", resp.StatusCode, de.Message)
 	}
 	return copyBuildLog(resp.Body, log)
 }
@@ -212,30 +253,41 @@ func dockerfileTar(dockerfile string) (*bytes.Buffer, error) {
 	return &buf, errors.Join(err, tw.Close())
 }
 
-// copyBuildLog repassa a saída do build; um passo que falha vem no fluxo.
-func copyBuildLog(body io.Reader, log io.Writer) error {
+// copyBuildLog repassa a saída do build e devolve o digest da imagem, que vem
+// fora do texto dos passos; um passo que falha vem no fluxo.
+func copyBuildLog(body io.Reader, log io.Writer) (string, error) {
+	digest := ""
 	dec := json.NewDecoder(body)
 	for {
 		var line struct {
 			Stream string `json:"stream"`
 			Status string `json:"status"`
 			Error  string `json:"error"`
+			Aux    struct {
+				ID string `json:"ID"`
+			} `json:"aux"`
 		}
 		err := dec.Decode(&line)
 		if errors.Is(err, io.EOF) {
-			return nil
+			if !ValidDigest(digest) {
+				return "", errors.New("o build terminou sem dizer o digest da imagem")
+			}
+			return digest, nil
 		}
 		if err != nil {
-			return fmt.Errorf("lendo a saída do build: %w", err)
+			return "", fmt.Errorf("lendo a saída do build: %w", err)
 		}
 		if line.Error != "" {
-			return errors.New(line.Error)
+			return "", errors.New(line.Error)
+		}
+		if line.Aux.ID != "" {
+			digest = line.Aux.ID
 		}
 		if line.Status != "" {
 			line.Stream = line.Status + "\n"
 		}
 		if _, err := io.WriteString(log, line.Stream); err != nil {
-			return err
+			return "", err
 		}
 	}
 }

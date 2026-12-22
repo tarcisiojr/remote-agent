@@ -42,7 +42,7 @@ func TestKubernetesBuildReal(t *testing.T) {
 		"RUN curl -s -m 5 -o /dev/null http://10.43.250.250:5000/v2/ && echo REGISTRY-ALCANCADO || echo registry-bloqueado\n" +
 		"RUN curl -s -m 20 -o /dev/null -w 'proxy %{http_code}\\n' https://deb.debian.org/\n"
 	var log strings.Builder
-	err = k.BuildImage(ctx, BuildRequest{
+	_, err = k.BuildImage(ctx, BuildRequest{
 		Tag: tag, Dockerfile: dockerfile, Proxy: "http://egress.ra-control.svc:3128", NoProxy: "egress.ra-control.svc", MemoryMB: 2048,
 	}, &log)
 	t.Log(log.String())

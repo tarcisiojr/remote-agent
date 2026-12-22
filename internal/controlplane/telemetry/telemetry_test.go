@@ -131,14 +131,19 @@ func TestProvider(t *testing.T) {
 	if !ok || !b.CanBuild() || b.ImageName("x") != "x" {
 		t.Fatal("o original constrói imagens")
 	}
-	if err := b.BuildImage(ctx, provider.BuildRequest{}, io.Discard); !errors.Is(err, errX) {
+	if _, err := b.BuildImage(ctx, provider.BuildRequest{}, io.Discard); !errors.Is(err, errX) {
 		t.Fatal(err)
 	}
 	built = provider.ErrNotFound
-	_ = b.BuildImage(ctx, provider.BuildRequest{}, io.Discard)
+	_, _ = b.BuildImage(ctx, provider.BuildRequest{}, io.Discard)
+	built = nil
+	image, err := b.BuildImage(ctx, provider.BuildRequest{Tag: "x"}, io.Discard)
+	if digest, resolveErr := b.ResolveImage(ctx, "x"); errors.Join(err, resolveErr) != nil || digest != image.Digest || b.ImageRef("x", digest) != "x@"+digest {
+		t.Fatalf("digest: %+v %q %v", image, digest, err)
+	}
 	_ = b.RemoveImage(ctx, "x")
 	var want []string
-	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "remove_image"} {
+	for _, op := range []string{"create", "start", "stop", "running", "copy_volume", "snapshot_volume", "delete_volume", "delete", "build_image", "resolve_image", "remove_image"} {
 		want = append(want, `provider_requests_total{operation="`+op+`",result="ok"} 1`)
 	}
 	f.has(t, append(want, `provider_requests_total{operation="build_image",result="error"} 1`, `provider_requests_total{operation="build_image",result="refused"} 1`)...)

@@ -93,7 +93,7 @@ func (s *Service) startInstall(from context.Context, a Agent) {
 		var log logTail
 		s.awaitEgress(ctx, a.ID)
 		proxyHost, goProxy := s.cfg.ProxyAddresses()
-		err := builder.BuildImage(ctx, provider.BuildRequest{
+		_, err := builder.BuildImage(ctx, provider.BuildRequest{
 			Tag: tag, Dockerfile: agentDockerfile(s.cfg.SandboxImage, a), Network: s.cfg.Network,
 			Proxy: s.cfg.EgressProxy, NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: agentBuildMemoryMB, Volume: true,
 			// Sem cache: reinstalar baixa a versão nova, e um passo que falhou

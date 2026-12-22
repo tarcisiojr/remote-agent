@@ -149,9 +149,17 @@ func (p *buildingProv) CanBuild() bool { return p.builder.CanBuild() }
 
 func (p *buildingProv) ImageName(name string) string { return p.builder.ImageName(name) }
 
-func (p *buildingProv) BuildImage(ctx context.Context, req provider.BuildRequest, log io.Writer) error {
-	return p.done("build_image", p.builder.BuildImage(ctx, req, log))
+func (p *buildingProv) BuildImage(ctx context.Context, req provider.BuildRequest, log io.Writer) (provider.Built, error) {
+	built, err := p.builder.BuildImage(ctx, req, log)
+	return built, p.done("build_image", err)
 }
+
+func (p *buildingProv) ResolveImage(ctx context.Context, image string) (string, error) {
+	digest, err := p.builder.ResolveImage(ctx, image)
+	return digest, p.done("resolve_image", err)
+}
+
+func (p *buildingProv) ImageRef(image, digest string) string { return p.builder.ImageRef(image, digest) }
 
 func (p *buildingProv) RemoveImage(ctx context.Context, tag string) error {
 	return p.done("remove_image", p.builder.RemoveImage(ctx, tag))

@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +20,81 @@ func setupBuilder(t *testing.T) (*Kubernetes, *fakeKube) {
 	k, fake := setupKube(t)
 	k.cfg.DockerImage, k.cfg.Registry, k.cfg.RegistryIP = "dockerd:1", "10.43.250.250:5000", "10.43.250.250"
 	return k, fake
+}
+
+// withRegistry põe no lugar do registry do cluster um que responde digest, e no log
+// de término do build, message.
+func withRegistry(t *testing.T, k *Kubernetes, fake *fakeKube, digest, message string) BuildRequest {
+	t.Helper()
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if digest == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Docker-Content-Digest", digest)
+	}))
+	t.Cleanup(reg.Close)
+	u, _ := url.Parse(reg.URL)
+	k.cfg.Registry, k.cfg.RegistryIP, fake.message = "reg.local:"+u.Port(), u.Hostname(), message
+	req := buildReq
+	req.Tag, req.Base = k.ImageName("remote-agents/blueprint-a:1"), "ghcr.io/acme/sandbox:1"
+	return req
+}
+
+func TestKubernetesConfereODigestComORegistry(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored, message string
+		want            Built
+	}{
+		"igual":             {digestA, digestA + "\n", Built{Digest: digestA}},
+		"com a base":        {digestA, digestA + "\n" + digestB + "\n", Built{Digest: digestA, BaseDigest: digestB}},
+		"outro":             {digestB, digestA, Built{}},
+		"sem mensagem":      {digestA, "", Built{}},
+		"mensagem estranha": {digestA, "sha256:abc", Built{}},
+		"não chegou":        {"", digestA, Built{}},
+	} {
+		k, fake := setupBuilder(t)
+		req := withRegistry(t, k, fake, c.stored, c.message)
+		got, err := k.BuildImage(t.Context(), req, &strings.Builder{})
+		if c.want.BaseDigest != "" {
+			c.want.Base = k.baseCopy(req.Base)
+		}
+		if got != c.want || (err == nil) != (c.want.Digest != "") {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	k, _ := setupBuilder(t)
+	if _, err := k.ResolveImage(t.Context(), "ghcr.io/acme/sandbox:1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outro registry: %v", err)
+	}
+	if ref := k.ImageRef("reg/a:1", digestA); ref != "reg/a:1@"+digestA || k.baseCopy("") != "" {
+		t.Fatalf("referência: %s", ref)
+	}
+}
+
+// O texto roda de verdade, com um docker de mentira: a porta no nome do registry e
+// outro digest da mesma imagem não podem confundi-lo.
+func TestScriptDoBuildDizOsDigests(t *testing.T) {
+	dir := t.TempDir()
+	out, tag := filepath.Join(dir, "saida"), "10.43.250.250:5000/remote-agents/blueprint-a:1-ab"
+	docker := `#!/bin/sh
+case "$1 $2 $3" in
+"image inspect --format") echo "docker.io/outra@` + digestB + `"; echo "${5%:*}@$DIGEST" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.NewReplacer("/dev/termination-log", out, "/tmp/ctx", filepath.Join(dir, "ctx")).Replace(buildScript)
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "DIGEST=" + digestA, "TAG=" + tag, "CLOSED=" + dir, "CHECK=true", "DOCKERFILE=FROM a",
+		"MEMORY=1m", "ADD_HOSTS=", "NO_CACHE=", "HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "BASE=base:1", "BASE_COPY=10.43.250.250:5000/remote-agents/base:1"}
+	if said, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, said)
+	}
+	if got, _ := os.ReadFile(out); string(got) != digestA+"\n"+digestA+"\n" {
+		t.Fatalf("digests: %q", got)
+	}
 }
 
 var buildReq = BuildRequest{Tag: "10.43.250.250:5000/remote-agents/blueprint-a:1", Dockerfile: "FROM base\nRUN make\n", Proxy: "http://egress:3128", NoProxy: "egress", GoProxy: "http://egress:3128/go", MemoryMB: 4096}
@@ -43,7 +121,7 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 		t.Fatalf("CanBuild/ImageName: %v %s", k.CanBuild(), k.ImageName("x"))
 	}
 	var log strings.Builder
-	if err := k.BuildImage(context.Background(), buildReq, &log); err != nil {
+	if _, err := k.BuildImage(context.Background(), withRegistry(t, k, fake, digestA, digestA), &log); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(log.String(), "Step 2/2 : RUN make") {
@@ -55,6 +133,7 @@ func TestKubernetesConstroiAImagemNumPodDescartavel(t *testing.T) {
 		t.Fatalf("o pod de build precisa ser criado e apagado: %v", fake.calls)
 	}
 
+	k.cfg.Registry, k.cfg.RegistryIP = "10.43.250.250:5000", "10.43.250.250"
 	spec := buildPodOf(t, k)["spec"].(map[string]any)
 	if spec["runtimeClassName"] != "kata" || spec["restartPolicy"] != "Never" || spec["dnsPolicy"] != "None" {
 		t.Fatalf("spec: %v", spec)
@@ -106,21 +185,21 @@ func TestKubernetesBuildExplicaAsFalhas(t *testing.T) {
 	for code, want := range map[int]string{42: "partir da imagem base", 43: "recusou a imagem", 2: "código 2"} {
 		k, fake := setupBuilder(t)
 		fake.exitCode = code
-		if err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("código %d: %v", code, err)
 		}
 	}
 	k, fake := setupBuilder(t)
 	fake.waiting = "ErrImagePull"
-	if err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "não iniciou") {
+	if _, err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "não iniciou") {
 		t.Fatalf("imagem que não baixa: %v", err)
 	}
 	fake.waiting, fake.failCall = "", "POST pods"
-	if err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil {
+	if _, err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); err == nil {
 		t.Fatal("criar o pod falhou")
 	}
 	k.cfg.Registry = ""
-	if k.CanBuild() || k.BuildImage(context.Background(), buildReq, &strings.Builder{}) != ErrDockerUnavailable {
+	if _, err := k.BuildImage(context.Background(), buildReq, &strings.Builder{}); k.CanBuild() || !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatal("sem registry não constrói")
 	}
 	if registryPort("reg") != "" || registryHost("reg:5000") != "reg" {
@@ -139,7 +218,7 @@ func TestKubernetesApagaAImagemDoRegistry(t *testing.T) {
 		case r.Method == http.MethodHead && !strings.Contains(r.Header.Get("Accept"), "application/vnd.oci.image.index.v1+json"):
 			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodHead:
-			w.Header().Set("Docker-Content-Digest", "sha256:abc")
+			w.Header().Set("Docker-Content-Digest", digestA)
 		case r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusAccepted)
 		}
@@ -167,9 +246,20 @@ func TestKubernetesApagaAImagemDoRegistry(t *testing.T) {
 	if err := k.RemoveImage(ctx, k.ImageName("remote-agents/blueprint-a:1")); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"HEAD /v2/remote-agents/blueprint-a/manifests/1", "DELETE /v2/remote-agents/blueprint-a/manifests/sha256:abc"}
+	want := []string{"HEAD /v2/remote-agents/blueprint-a/manifests/1", "DELETE /v2/remote-agents/blueprint-a/manifests/" + digestA}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("chamadas: %v", calls)
+	}
+	// O mesmo conteúdo com outro nome, usado por digest, também fica.
+	exact := kubeSpec
+	exact.SandboxID, exact.Image = "sbx-digest", k.ImageRef(k.ImageName("remote-agents/blueprint-b:1"), digestA)
+	if _, err := k.Create(ctx, exact); err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range []string{"remote-agents/blueprint-a:1", "remote-agents/blueprint-b:1"} {
+		if err := k.RemoveImage(ctx, k.ImageName(image)); !errors.Is(err, ErrInUse) {
+			t.Fatalf("%s em uso pelo digest: %v", image, err)
+		}
 	}
 	missing = true
 	if err := k.RemoveImage(ctx, k.ImageName("remote-agents/blueprint-a:1")); err != nil {

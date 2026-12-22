@@ -3,6 +3,8 @@ package cptest
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -207,15 +209,44 @@ func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
 type Builder struct {
 	*Provider
 	Build func(req provider.BuildRequest, log io.Writer) error
+
+	images sync.Map // nome da imagem → digest
 }
 
 func (f *Builder) CanBuild() bool { return true }
 
 func (f *Builder) ImageName(name string) string { return name }
 
-func (f *Builder) BuildImage(_ context.Context, req provider.BuildRequest, log io.Writer) error {
-	return f.Build(req, log)
+func (f *Builder) BuildImage(_ context.Context, req provider.BuildRequest, log io.Writer) (provider.Built, error) {
+	if err := f.Build(req, log); err != nil {
+		return provider.Built{}, err
+	}
+	digest := DigestOf(req.Tag)
+	f.Push(req.Tag, digest)
+	return provider.Built{Digest: digest}, nil
 }
+
+// DigestOf é o digest que Builder dá à imagem construída com esse nome.
+func DigestOf(image string) string {
+	sum := sha256.Sum256([]byte(image))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// Push põe outro conteúdo sob o nome; vazio, a imagem deixa de existir.
+func (f *Builder) Push(image, digest string) { f.images.Store(image, digest) }
+
+func (f *Builder) ResolveImage(_ context.Context, image string) (string, error) {
+	if err := f.Record("resolve " + image); err != nil {
+		return "", err
+	}
+	digest, _ := f.images.Load(image)
+	if digest == nil || digest == "" {
+		return "", provider.ErrNotFound
+	}
+	return digest.(string), nil
+}
+
+func (f *Builder) ImageRef(image, digest string) string { return image + "@" + digest }
 
 func (f *Builder) RemoveImage(_ context.Context, tag string) error { return f.Record("rmi " + tag) }
 
