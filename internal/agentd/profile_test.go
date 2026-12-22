@@ -262,6 +262,14 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatal(what)
 }
 
+// arrives espera a plataforma saber que o perfil de agora foi aplicado. É a
+// última coisa que a aplicação faz: antes disso, ela ainda grava na pasta que o
+// fim do teste apaga.
+func (e profileEnv) arrives(t *testing.T) {
+	t.Helper()
+	eventually(t, "o perfil não chegou", func() bool { return e.platform.last() == protocol.ProfileResult{Hash: e.platform.profile.Hash} })
+}
+
 // Sem rede, a sandbox sobe com o último perfil e o novo chega depois.
 func TestPerfilSemRede(t *testing.T) {
 	e := newProfiles(t)
@@ -273,9 +281,10 @@ func TestPerfilSemRede(t *testing.T) {
 	e.platform.gets, e.platform.failFor = 0, profileAttempts+3
 	e.platform.mu.Unlock()
 	e.Start(t.Context())
-	eventually(t, "o perfil novo não chegou", func() bool {
-		return tree(t, e.Dirs[0]) == "nova/SKILL.md" && strings.Contains(read(t, e.Context.Path), "Segundo.")
-	})
+	e.arrives(t)
+	if got := read(t, e.Context.Path); tree(t, e.Dirs[0]) != "nova/SKILL.md" || !strings.Contains(got, "Segundo.") {
+		t.Errorf("o perfil novo: %s %q", tree(t, e.Dirs[0]), got)
+	}
 
 	off := newProfiles(t)
 	off.RelayURL = "ws://127.0.0.1:1"
@@ -531,12 +540,13 @@ func TestPartidaComPlataformaTravada(t *testing.T) {
 	e.RelayURL, e.Patience = "ws"+strings.TrimPrefix(slow.URL, "http"), 100*time.Millisecond
 	start := time.Now()
 	e.Start(t.Context())
-	if took := time.Since(start); took > 2*time.Second {
+	// Sem Patience, a primeira tentativa sozinha levaria profileTimeout.
+	if took := time.Since(start); took >= profileTimeout {
 		t.Errorf("a partida esperou %s", took)
 	}
 	close(release)
-	eventually(t, "o perfil não chegou depois", func() bool {
-		text, _ := os.ReadFile(e.Context.Path) // pode ainda não existir
-		return strings.Contains(string(text), "Chegou.")
-	})
+	e.arrives(t)
+	if got := read(t, e.Context.Path); !strings.Contains(got, "Chegou.") {
+		t.Errorf("instruções: %q", got)
+	}
 }
