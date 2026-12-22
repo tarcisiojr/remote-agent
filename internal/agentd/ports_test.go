@@ -25,6 +25,15 @@ func echoServer(t *testing.T, network, addr string) int {
 		t.Skipf("sem %s: %v", network, err)
 	}
 	t.Cleanup(func() { ln.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	if network == "tcp6" {
+		// O agentd tenta antes o 127.0.0.1, onde a porta pode ser de outro programa.
+		v4, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			return echoServer(t, network, addr)
+		}
+		v4.Close()
+	}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -38,7 +47,7 @@ func echoServer(t *testing.T, network, addr string) int {
 			}()
 		}
 	}()
-	return ln.Addr().(*net.TCPAddr).Port
+	return port
 }
 
 func TestPreviewChegaAPortaDaSandbox(t *testing.T) {
