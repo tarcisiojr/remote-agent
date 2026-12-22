@@ -117,7 +117,7 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
    | `make web-check` | Lint, tipos, testes com cobertura e build do frontend |
    | `make check` | Os dois anteriores |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
-   | `make vm-check` | Os scripts da VM na nuvem, sem tocar na nuvem |
+   | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
 
    Com a plataforma de pé (`make up`), o `make go-check` também testa contra o Postgres local.
 4. Faça commits pequenos, no estilo do histórico: `tipo(escopo): descrição`, por exemplo `feat(ui): …` ou `fix(sandbox): …`.

@@ -1,12 +1,15 @@
 #!/bin/sh
 # Constrói e instala a plataforma na VM de teste. Roda como root, na raiz do
 # código, depois do setup.sh; pode repetir para atualizar.
+# BLOCKED_CIDRS: redes internas fora das faixas usuais (veja blocked-cidrs.sh).
 set -eu
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 TAG="${TAG:-vm-$(date +%Y%m%d%H%M%S)}"
 DIR="$(mktemp -d)"
 trap 'rm -rf "$DIR"' EXIT
 apply() { kubectl apply -f - >/dev/null; }
+# Antes do build, para uma rede inválida não custar minutos.
+BLOCKED="$(sh deploy/vm/blocked-cidrs.sh)"
 
 # As atualizações automáticas de segurança continuam, mas sem reiniciar o k3s a
 # cada pacote: numa atualização grande, o needrestart o reiniciou dezenas de
@@ -98,7 +101,7 @@ to_registry() {
 }
 # Antes do helm: o control plane novo já monta estas imagens nas sandboxes.
 for i in claude opencode; do to_registry "agent-$i" "$REGISTRY/remote-agents/agent-$i:$TAG"; done
-helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --wait --timeout 5m
+helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control -f deploy/vm/values.yaml "$@" --set-json "egress.blockedCIDRs=$BLOCKED" --wait --timeout 5m
 
 # A imagem base vai também ao registry do cluster: o build de blueprints parte
 # dela (FROM), e o dockerd de build a busca lá, como espelho do Docker Hub.

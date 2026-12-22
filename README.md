@@ -121,7 +121,7 @@ Issues and pull requests are welcome. For larger changes, open an issue first to
    | `make web-check` | Frontend lint, types, tests with coverage and build |
    | `make check` | Both of the above |
    | `make kube-check` | The Helm chart, in a disposable kind cluster |
-   | `make vm-check` | The cloud VM scripts, without touching the cloud |
+   | `make vm-check` | The test VM scripts, with simulated commands |
 
    With the platform running (`make up`), `make go-check` also tests against the local Postgres.
 4. Commit in small steps, following the style of the history: `type(scope): description`, for example `feat(ui): …` or `fix(sandbox): …`.

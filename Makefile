@@ -68,7 +68,7 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	sh deploy/k8s/test.sh
 
 .PHONY: vm-check
-vm-check: ## Testa os scripts da VM de teste (sem tocar na nuvem)
+vm-check: ## Testa os scripts da VM de teste (com comandos simulados)
 	sh deploy/vm/test.sh
 
 .PHONY: web-check

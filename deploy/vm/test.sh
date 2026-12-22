@@ -1,5 +1,6 @@
 #!/bin/sh
-# Testa o desligamento automático e o vm.sh com comandos simulados (sem nuvem).
+# Testa o desligamento automático, o vm.sh e as redes bloqueadas com comandos
+# simulados, sem VM nem provedor.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"
@@ -16,14 +17,6 @@ esac
 F
 printf '#!/bin/sh\ncat "$T/web" 2>/dev/null || true\n' > "$T/bin/ss"
 printf '#!/bin/sh\necho "$*" >> "$T/power"\n' > "$T/bin/systemctl"
-cat > "$T/bin/mgc" <<'F'
-#!/bin/sh
-case "$3" in
-  list) printf '{"instances":[{"id":"abc","name":"%s","state":"%s","network":{"interfaces":[{"ip_addresses":{"private_ipv4":"10.0.0.2"},"associated_public_ipv4":"203.0.113.9"}]}}]}' "$(cat "$T/name")" "$(cat "$T/state")" ;;
-  start) echo running > "$T/state"; echo "start $4" >> "$T/calls" ;;
-  stop) echo stopped > "$T/state"; echo "stop $4" >> "$T/calls" ;;
-esac
-F
 printf '#!/bin/sh\necho "$*" > "$T/ssh"\n' > "$T/bin/ssh"
 chmod +x "$T"/bin/*
 
@@ -57,16 +50,57 @@ idle_case "pedido inválido é ignorado"            off 90  3600  ""  "abc"
 
 check() { [ "$2" = "$3" ] || { echo "FALHOU: $1 (esperado '$3', veio '$2')"; exit 1; }; echo "ok: $1"; }
 vm() { sh "$HERE/vm.sh" "$@"; }
-echo poc-remote-agent > "$T/name"; echo stopped > "$T/state"
+fails() { # fails <descrição> <trecho do erro> <comando...>
+  what="$1"; want="$2"; shift 2
+  if "$@" >/dev/null 2>"$T/err"; then echo "FALHOU: $what (não deu erro)"; exit 1; fi
+  grep -q -- "$want" "$T/err" || { echo "FALHOU: $what (erro: $(cat "$T/err"))"; exit 1; }
+  echo "ok: $what"
+}
+
+# O provedor simulado: o estado num arquivo, e cada chamada anotada.
+export VM_SSH=ubuntu@203.0.113.9 VM_STATUS_CMD='cat "$T/state"' \
+  VM_START_CMD='echo running > "$T/state"; echo start >> "$T/calls"' \
+  VM_STOP_CMD='echo stopped > "$T/state"; echo stop >> "$T/calls"'
+echo stopped > "$T/state"
 check "up liga"              "$(vm up)" ligada
 check "up repetido não liga" "$(vm up; cat "$T/calls")" "ligada
-start abc"
+start"
 check "down desliga"         "$(vm down)" desligada
+check "down repetido não desliga" "$(vm down; cat "$T/calls")" "desligada
+start
+stop"
 check "status"               "$(vm status)" stopped
 vm tunnel >/dev/null
-check "túnel só em localhost, no IP público" "$(grep -c -- '-L 127.0.0.1:8443:127.0.0.1:8443 ubuntu@203.0.113.9' "$T/ssh")" 1
-echo outra-vm > "$T/name"
-if vm down 2>/dev/null; then echo "FALHOU: mexeu em outra VM"; exit 1; fi
-check "não mexe em VM de outro nome" "$(tail -1 "$T/calls")" "stop abc"
-if vm keep 25 2>/dev/null; then echo "FALHOU: keep aceitou 25"; exit 1; fi
-echo "ok: keep limita a 24 h"
+check "túnel só em localhost, no destino do SSH" "$(grep -c -- '-L 127.0.0.1:8443:127.0.0.1:8443 ubuntu@203.0.113.9' "$T/ssh")" 1
+vm keep 6 >/dev/null
+check "keep grava o prazo na VM" "$(grep -c -- '^ubuntu@203.0.113.9 .*6 \* 3600.*keep-until' "$T/ssh")" 1
+echo running > "$T/state"; : > "$T/calls"
+fails "sem saber o estado, não desliga" "VM_STATUS_CMD falhou" env VM_STATUS_CMD=false sh "$HERE/vm.sh" down
+fails "estado vazio é erro"      "não informou" env VM_STATUS_CMD=true sh "$HERE/vm.sh" down
+fails "falta o comando de ligar" "defina VM_START_CMD" env VM_START_CMD= sh "$HERE/vm.sh" up
+fails "falta o destino do SSH"   "defina VM_SSH" env VM_SSH= sh "$HERE/vm.sh" tunnel
+check "nenhum erro chamou o provedor" "$(cat "$T/calls")" ""
+fails "falha ao desligar não vira sucesso" "VM_STOP_CMD falhou" env VM_STOP_CMD=false sh "$HERE/vm.sh" down
+fails "keep limita a 24 h" "24 horas" sh "$HERE/vm.sh" keep 25
+
+cat > "$T/bin/helm" <<'F'
+#!/bin/sh
+[ ! -f "$T/helm-fora" ] || exit 1
+case "$1" in
+  list) [ ! -f "$T/release" ] || echo remote-agents ;;
+  get) cat "$T/release" ;;
+esac
+F
+printf '#!/bin/sh\necho "198.51.100.0/24 dev eth0 src 198.51.100.7"\n' > "$T/bin/ip"
+chmod +x "$T/bin/helm" "$T/bin/ip"
+cidrs() { sh "$HERE/blocked-cidrs.sh"; }
+usual='"10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "198.51.100.0/24"'
+check "bloqueia as faixas usuais e a rede da VM" "$(cidrs)" "[$usual]"
+check "BLOCKED_CIDRS soma redes" "$(BLOCKED_CIDRS='203.0.113.0/25, 203.0.113.128/25 10.1.0.0/16' cidrs)" "[$usual, \"203.0.113.0/24\"]"
+echo '{"egress":{"blockedCIDRs":["10.0.0.0/8","203.0.113.0/24"]}}' > "$T/release"
+check "atualizar mantém o que já era bloqueado" "$(cidrs)" "[$usual, \"203.0.113.0/24\"]"
+echo null > "$T/release"
+check "instalação sem valores próprios" "$(cidrs)" "[$usual]"
+fails "rede inválida é erro" "rede inválida" env BLOCKED_CIDRS=rede sh "$HERE/blocked-cidrs.sh"
+: > "$T/helm-fora"
+fails "sem ler a instalação atual, não devolve lista menor" "consultar a instalação" sh "$HERE/blocked-cidrs.sh"
