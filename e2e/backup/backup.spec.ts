@@ -85,7 +85,7 @@ test("sem a AGENT_KEY original, o make restore para antes de mexer em algo", asy
 
 test("tudo volta em outra plataforma, com a credencial usável", async ({ person }) => {
   const first = envFile(".env")
-  await person.api.send("PUT", "/api/v1/integrations/gitlab", { baseUrl: "", token: "token-ana" })
+  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
   await person.api.send("PUT", "/api/v1/secrets/CHAVE_DO_TIME", { value: SECRET })
   const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
   const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {

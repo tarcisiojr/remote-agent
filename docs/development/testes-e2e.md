@@ -26,7 +26,7 @@ Um teste não é repetido quando falha: uma falha intermitente é um defeito, do
 | Peça | No lugar de | Onde |
 |---|---|---|
 | Agente `eco` | Claude Code e os outros | `e2e/platform/eco.sh`, cadastrado e instalado pela API como qualquer agente |
-| `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e um repositório git |
+| `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e os repositórios git `acme/api` e `ana/site`. Cada `token-<usuário>` é uma conta |
 | Login com senha | Keycloak | é o login da própria plataforma (`CP_AUTH_MODE=local`) |
 
 O resto é o ambiente local (`deploy/compose/docker-compose.yml`) com os ajustes de `e2e/platform/compose.yml`. Os binários e a interface são compilados na sua máquina e montados em imagens prontas, então os Dockerfiles `go` e `web` **não** são exercitados aqui.

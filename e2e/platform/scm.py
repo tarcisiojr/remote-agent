@@ -1,9 +1,11 @@
 """Servidor de código simulado: a parte da API do GitLab que os cenários usam e
-um repositório git (acme/api) servido por HTTPS.
+os repositórios git de REPOS, servidos por HTTPS.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
-fica guardado em /recebido, para o teste conferir.
+fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
+o teste conferir.
 """
+import base64
 import json
 import os
 import ssl
@@ -13,22 +15,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 ROOT = "/repos"
+REPOS = ("acme/api", "ana/site")
 MAX_BODY = 32 << 20
 received = []
+reads = []
 lock = threading.Lock()
 
 
-def create_repo():
-    work = "/tmp/semente"
+def create_repo(path):
+    owner = path.split("/")[0]
+    work = f"/tmp/semente-{owner}"
     git = ["git", "-c", "user.name=Acme", "-c", "user.email=acme@example.com"]
     subprocess.run(["git", "init", "-q", "-b", "main", work], check=True)
     with open(f"{work}/LEIAME.md", "w") as f:
-        f.write("repositório da acme\n")
+        f.write(f"repositório da {owner}\n")
     subprocess.run([*git, "-C", work, "add", "."], check=True)
     subprocess.run([*git, "-C", work, "commit", "-qm", "docs: leia-me"], check=True)
-    os.makedirs(f"{ROOT}/acme")
-    subprocess.run(["git", "clone", "-q", "--bare", work, f"{ROOT}/acme/api.git"], check=True)
-    subprocess.run(["git", "-C", f"{ROOT}/acme/api.git", "config", "uploadpack.allowFilter", "true"], check=True)
+    os.makedirs(f"{ROOT}/{owner}")
+    subprocess.run(["git", "clone", "-q", "--bare", work, f"{ROOT}/{path}.git"], check=True)
+    subprocess.run(["git", "-C", f"{ROOT}/{path}.git", "config", "uploadpack.allowFilter", "true"], check=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -67,8 +72,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(201, {"iid": 1, "web_url": "https://git.example.com/acme/api/-/merge_requests/1"})
         return self.reply(404, {"message": "404 Not Found"})
 
+    def git_account(self):
+        """A conta do token que veio na senha; vazia se o pedido veio sem credencial."""
+        encoded = self.headers.get("Authorization", "").removeprefix("Basic ")
+        return base64.b64decode(encoded).decode().partition(":")[2].removeprefix("token-")
+
     def git(self, method, url, body):
         """Repassa ao git-http-backend, o CGI que vem com o git."""
+        with lock:
+            reads.append({"repo": url.path.split(".git/")[0].strip("/"), "account": self.git_account()})
         env = {
             "PATH": os.environ["PATH"], "GIT_PROJECT_ROOT": ROOT, "GIT_HTTP_EXPORT_ALL": "1",
             "REQUEST_METHOD": method, "PATH_INFO": url.path, "QUERY_STRING": url.query,
@@ -90,9 +102,12 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/recebido":
             with lock:
                 self.reply(200, received)
+        elif url.path == "/leituras":
+            with lock:
+                self.reply(200, reads)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), body)
-        elif url.path.startswith("/acme/api.git/"):
+        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS)):
             self.git(self.command, url, body)
         else:
             self.reply(404, {"message": "404 Not Found"})
@@ -100,7 +115,8 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = handle_any
 
 
-create_repo()
+for repo in REPOS:
+    create_repo(repo)
 server = ThreadingHTTPServer(("", 443), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("/scm/tls.crt", "/scm/tls.key")
