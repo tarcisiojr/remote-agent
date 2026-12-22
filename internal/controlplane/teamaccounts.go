@@ -221,7 +221,7 @@ func (a *Accounts) Commanders(ctx context.Context, t Trigger, c Connection) (Com
 		return Commanders{}, nil // quem aciona é o segredo ou o relógio
 	}
 	if c.TeamID == "" {
-		return PersonalCommanders(t, c), nil
+		return a.besideRobots(ctx, t, c)
 	}
 	mine, err := a.store.ListConnections(ctx, t.OwnerID)
 	if err != nil {
@@ -246,6 +246,29 @@ func (a *Accounts) Commanders(ctx context.Context, t Trigger, c Connection) (Com
 			out.Users = append(out.Users, name)
 		}
 	}
+	return out, nil
+}
+
+// besideRobots é quem comanda o gatilho com a conta pessoal c. Se ele é de um
+// time, os robôs do time também não comandam: um deles move cartões e comenta no
+// mesmo lugar, a mando de outro gatilho. A própria conta c fica: é a pessoa.
+func (a *Accounts) besideRobots(ctx context.Context, t Trigger, c Connection) (Commanders, error) {
+	out := PersonalCommanders(t, c)
+	if t.TeamID == "" || c.Username == "" {
+		return out, nil
+	}
+	ofTeam, err := a.store.TeamConnections(ctx, t.TeamID)
+	if err != nil {
+		return Commanders{}, err
+	}
+	out.Robots = slices.DeleteFunc(usernamesAt(ofTeam, c.BaseURL), func(name string) bool { return strings.EqualFold(name, c.Username) })
+	out.Users = slices.DeleteFunc(out.Users, func(name string) bool {
+		robot := out.IsRobot(name)
+		if robot {
+			out.Ignored = append(out.Ignored, name)
+		}
+		return robot
+	})
 	return out, nil
 }
 

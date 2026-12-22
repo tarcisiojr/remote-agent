@@ -183,11 +183,11 @@ func TestGatilhoComContaPessoalNaoMuda(t *testing.T) {
 	old := cp.Trigger{ID: "trg-antigo", Provider: cp.ProviderGitLab, OwnerID: a.Ana.ID, TeamID: "web", Blueprint: "linux-claude", RepoURL: labRepo, Label: "agent", AllowedUsers: []string{"caio"}}
 	ok(t, a.Store.CreateTrigger(ctx, old))
 	for i, c := range []struct {
-		author   string
-		commands bool
-	}{{"ana", true}, {"caio", true}, {"ana-lima", false}, {"acme-bot", false}} {
+		author string
+		want   error
+	}{{"ana", nil}, {"caio", nil}, {"ana-lima", cp.ErrForbidden}, {"acme-bot", automation.ErrAgentNote}} {
 		_, err := a.Auto.StartIssueTask(ctx, old, automation.IssueInput{Project: "acme/api", IID: i + 1, Title: "x", Author: c.author})
-		if c.commands != (err == nil) || !c.commands && !errors.Is(err, cp.ErrForbidden) {
+		if !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", c.author, err)
 		}
 	}

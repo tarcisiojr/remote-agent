@@ -10,6 +10,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/storetest"
 )
 
@@ -221,4 +222,43 @@ func TestQuadroSemGravarQuemPediu(t *testing.T) {
 			t.Errorf("chegou ao agente: %v", f.Sessions.Inputs)
 		}
 	})
+}
+
+// Num gatilho com a conta da pessoa, o robô do time também não comanda: ele move
+// os cartões a mando de outro gatilho no mesmo quadro.
+func TestORoboNaoComandaOQuadroDeUmGatilhoPessoal(t *testing.T) {
+	robotBoards(t, func(t *testing.T, f robotBoard) {
+		ctx, tr := context.Background(), f.saved()
+		ok(t, f.Store.SetTriggerConnection(ctx, tr.ID, tr.ConnectionID, "minha-ana"), f.Store.SetTriggerUsers(ctx, tr.ID, []string{"caio", "acme-bot"}))
+		f.anyMover()
+		f.drag(7, colQueue, "Acme-Bot")
+		f.noTask(7)
+		for i, who := range []string{"ana", "caio", "dora"} {
+			f.drag(8+i, colQueue, who)
+			if got := f.requester(8 + i); got != who {
+				t.Errorf("a pedido de %q, esperado %q", got, who)
+			}
+		}
+		accounts := cp.NewAccounts(f.db, tokens{}, cptest.SCM(f.Commenter))
+		states, err := accounts.TriggerStates(ctx, []cp.Trigger{f.saved()})
+		ok(t, err)
+		if got := states[0]; got.TeamAccount != "" || !slices.Equal(got.Commanders.Ignored, []string{"acme-bot"}) {
+			t.Errorf("situação: %+v", got)
+		}
+		f.db.Fail("TeamConnections")
+		if _, err := accounts.Commanders(ctx, tr, cp.Connection{Provider: tr.Provider, BaseURL: tr.RepoURL, Username: "ana"}); !errors.Is(err, storetest.ErrInjected) {
+			t.Errorf("sem saber quem é robô: %v", err)
+		}
+	})
+}
+
+// Quem cadastrou a mesma conta como pessoal continua comandando por ela.
+func TestAContaPessoalIgualADoTimeComanda(t *testing.T) {
+	a, _, _ := robotTeam(t)
+	tr, _ := robotTrigger(t, a, labRepo, "caio")
+	who, err := cp.NewAccounts(a.Store, tokens{}, cptest.SCM(a.Commenter)).Commanders(context.Background(), tr, cp.Connection{Provider: tr.Provider, BaseURL: "https://gitlab.com", Username: "acme-bot"})
+	ok(t, err)
+	if !who.Allows("acme-bot") || who.IsRobot("acme-bot") {
+		t.Errorf("%+v", who)
+	}
 }
