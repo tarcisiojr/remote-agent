@@ -2,10 +2,11 @@ package storetest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -24,7 +25,8 @@ func NewDatabase(t *testing.T) string {
 		t.Fatal(err)
 	}
 	defer admin.Close(ctx)
-	name := fmt.Sprintf("ra_test_%d", time.Now().UnixNano())
+	// Sorteado: dois testes paralelos podem ler o mesmo instante no relógio.
+	name := "ra_test_" + strings.ToLower(rand.Text())
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
