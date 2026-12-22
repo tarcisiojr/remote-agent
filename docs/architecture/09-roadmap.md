@@ -12,9 +12,9 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Suspensão por ociosidade | ✅ Tempo ajustável pelo administrador, com os demais limites (desligada no ambiente local) | Definir o tempo com o piloto |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; lançar a primeira versão (o workflow já constrói, assina e publica imagens e chart: [versões](../operations/versoes.md)); mais de uma réplica do control plane e do Relay |
-| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Build no CI com scan e assinatura; limpeza periódica do registry |
+| Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Verificação e assinatura da imagem; atualização automática, teste antes de publicar e limpeza do registry |
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
-| Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
+| Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | O token vale 30 dias desde a criação e não se renova: falta o de vida curta, com renovação, revogação e troca da chave; mTLS, para quem exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | Observabilidade | ✅ Métricas do Prometheus em porta própria, prontidão, alertas, painel e registros em JSON com o número do pedido: [como ligar](../operations/observabilidade.md) | Ajustar os limites dos alertas com o piloto; rastreamento, se surgirem mais serviços |
 | Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
@@ -39,15 +39,19 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 1. Economia de recursos: hibernação, limpeza das sandboxes esquecidas e tamanhos por política.
 2. Escolher quais repositórios a plataforma pode usar, por organização, time e conta.
 3. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
-4. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-5. Políticas de segurança customizáveis por organização e por time.
-6. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-7. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-8. Painel de uso e, a partir dele, quotas e orçamento por time.
+4. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
+5. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+6. Token do `agentd` de vida curta, com renovação e revogação.
+7. Políticas de segurança customizáveis por organização e por time.
+8. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+9. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+10. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+11. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
 - Agente revisor de MRs e PRs, e correção automática do CI que falhou no próprio MR ou PR.
+- Manutenção dos blueprints: atualização automática, teste antes de publicar e limpeza do registry.
 - Navegador da sandbox, para ver e testar a aplicação com prints do agente.
 - GitHub App e OAuth do GitLab no lugar do token pessoal.
 - Mais de uma réplica do control plane e do Relay.
@@ -154,7 +158,7 @@ Objetivo explícito do produto: além do uso interativo, os agentes trabalham de
 ### Fase 3 — Multi-client e Windows
 
 - ✅ Segundo adaptador de client (valida a abstração): OpenCode com Platform MCP e instruções; agente escolhido na sessão entre os homologados pelo administrador, com os destinos de cada um na allowlist. Pergunta e pedido de variável viram alerta pelas chamadas ao Platform MCP, em qualquer agente. O administrador cadastra agentes novos, inclusive launchers "baseados em" um agente conhecido. Cada agente cadastrado é instalado numa imagem própria, montada só para leitura nas sandboxes novas. Um client com login próprio tem uma entrada de login na Nova sessão e uma pasta de estado que vale em todas as sandboxes da pessoa. Gatilhos e tarefas agendadas escolhem o agente que executa as tarefas; o Claude Code e os launchers dele retomam a conversa pelo id, e os demais recomeçam com o contexto da tarefa. O agente também escolhe o agente das sessões que abre pelo Platform MCP. O control plane e o `agentd` perguntam ao adaptador de cada agente (`internal/adapter`) em vez de conferir se é o Claude Code. O Claude Code e o OpenCode também saíram da imagem base: cada um vem numa imagem própria, montada como a dos cadastrados.
-- Contexto em camadas completo (empresa, time, repositório, tarefa).
+- ✅ Contexto em camadas: instruções e skills da organização, do time e da pessoa, além das do repositório e da tarefa.
 - `KubeVirtProvider` e blueprints Windows.
 - IDE no navegador.
 - ✅ Preview das portas (adiantado: ADR 0010).
