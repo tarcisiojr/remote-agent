@@ -313,6 +313,27 @@ Com o nível de sugerir ([ADR 0025](../adr/0025-sugerir-na-sessao.md)), a pessoa
 
 **O que não dá para garantir ao mostrar a tela:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 
+### Passar o trabalho adiante
+
+O dono oferece o trabalho de uma sandbox, e a outra pessoa continua numa sandbox dela ([ADR 0027](../adr/0027-passar-adiante.md), [guia](../operations/compartilhar-sessao.md#passar-adiante)).
+
+| Regra | Onde é imposta |
+|---|---|
+| Só o branch e o resumo mudam de mão | Nenhum volume é copiado. A sandbox nova nasce por `CreateSandbox`, que só lê contas, variáveis e login de quem cria |
+| Só o dono oferece, e só quem recebeu responde | `HandOffSandbox` e `AnswerHandoff`, em `authz.go`. A oferta de outra pessoa é 404 |
+| A oferta não abre a sandbox original | Quem recebe não vê nem o id dela |
+| O que é de um time não sai dele | A função dos convites (`ShareTeam`) vale ao oferecer, ao aceitar e a cada conferência, e as marcas de time passam para a sandbox nova |
+| Nada é criado sem as duas pessoas aceitarem, nem duas vezes | `AcceptHandoff` apaga a oferta e grava a sandbox na mesma transação |
+| Repositório, branch e título não vêm de quem aceita | O servidor os tira da oferta; um campo a mais no pedido é recusado |
+| O que falta enviar não passa despercebido | O control plane pergunta de novo à sandbox. Sem resposta, trata como faltando |
+| O resumo não esconde nada | `sharing/handoff.go` recusa caracteres invisíveis, formatos de credencial e os valores das variáveis salvas do dono; a tela mostra texto puro |
+| O agente sabe que o texto é de outra pessoa | O servidor monta a primeira mensagem; o navegador só pede para usá-la |
+| O texto não vaza | Auditoria, registros, avisos e webhooks não o trazem, e a resposta à oferta o apaga da fila |
+| Descobrir quem tem conta pela oferta | O e-mail desconhecido e o de quem a política não deixa receber têm a mesma resposta |
+| Agente e token de API não passam trabalho nem aceitam | Nenhuma das ações está em `scopes.go`, e não há ferramenta para isso |
+
+**O que não dá para garantir:** que o código e o resumo sejam bons. Os scripts do branch rodam com as contas de quem aceitou, como ao clonar qualquer repositório, e um resumo pode pedir algo hostil ao agente. Por isso a pessoa lê tudo antes, e o resumo só entra se ela quiser. Um segredo já commitado vai com o branch.
+
 ### Temas e assets (T9)
 
 Ver [07 — Frontend e temas](07-frontend-e-temas.md#segurança-dos-temas).

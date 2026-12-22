@@ -20,6 +20,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
 | [Convites para acompanhar sessões](compartilhar-sessao.md) e as sugestões feitas por eles | Sim, mas **a restauração os apaga**: um encerrado depois da cópia voltaria a valer | O dono convida de novo |
+| [Trabalhos oferecidos a outra pessoa](compartilhar-sessao.md#passar-adiante), ainda sem resposta | Sim, mas **a restauração os apaga**: um cancelado depois da cópia voltaria a valer | O dono oferece de novo |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
 | Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume |
 | Imagens dos agentes e dos blueprints, e o registry do cluster | Não | São reconstruídas: instale de novo o agente ou salve uma versão nova do blueprint |

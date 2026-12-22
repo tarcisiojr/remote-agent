@@ -106,6 +106,14 @@ A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compart
 - Uma sugestão marca a sessão na lista e nos alertas, mas o que o próprio agente espera vem antes.
 - No celular, o painel sobe da base da tela.
 
+## Passar o trabalho adiante
+
+As telas ficam em `web/src/features/handoff`. A oferta recebida abre por cima da tela em que a pessoa está, com o endereço `#/recebida/<id>`, que também sobrevive ao login.
+
+- O resumo recebido é texto puro, sem links nem Markdown, e vem antes das escolhas da sandbox.
+- A confirmação do que não foi enviado vale para o que a pessoa leu: se a sandbox responder outra coisa depois, a marca cai.
+- Um erro ao oferecer mantém o texto escrito.
+
 ## Digitar antes de o terminal abrir
 
 O que a pessoa digita enquanto a sessão conecta fica guardado e é enviado, na ordem, quando o terminal abre (`web/src/lib/early-input.ts`).

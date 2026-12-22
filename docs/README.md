@@ -32,7 +32,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker e preview, por organização e time, e o que o token precisa |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Painel de uso](operations/uso.md) | Pessoas, sessões, tarefas, tempo e recursos por período: quem vê o quê, o que cada número conta e como exportar |
-| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo e sugerir textos ao agente: convidar, aceitar, parar, o que a pessoa vê e as regras |
+| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo, sugerir textos ao agente ou continuar o trabalho numa sandbox própria: convidar, aceitar, parar, o que a pessoa vê e as regras |
 | [Preço e orçamento](operations/orcamento.md) | Dar preço ao recurso reservado, a verba mensal de cada time e os avisos |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
@@ -72,6 +72,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0023](adr/0023-politicas-de-seguranca.md) | Regras de segurança da organização, que o time só restringe, com origem, conflito e auditoria do que afrouxou | Aceito |
 | [0024](adr/0024-medir-o-uso.md) | Uso medido em trechos gravados junto com cada mudança, só em totais, sem dizer de quem | Aceito |
 | [0025](adr/0025-sugerir-na-sessao.md) | Sugerir numa sessão compartilhada: o texto só chega ao agente parado, com o aceite do dono | Aceito |
+| [0027](adr/0027-passar-adiante.md) | Passar o trabalho adiante pelo branch e por um resumo: as duas pessoas aceitam, e nada do disco muda de mão | Aceito |
 | [0028](adr/0028-custo-do-recurso-reservado.md) | Custo é o recurso reservado vezes um preço da organização; o orçamento do time só avisa | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

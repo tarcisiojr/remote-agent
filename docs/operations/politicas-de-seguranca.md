@@ -24,7 +24,7 @@ Em **Configurações → Segurança**, escolha a organização ou um time em **R
 
 - O que fecha mais vale na hora. O que abre pede confirmação, com o risco escrito.
 - No topo, a organização vê o que está mais aberto do que numa instalação nova.
-- Maintainers, contas do time, quem comanda pelo quadro, convites para sessões e webhooks aparecem ali só para consulta: mudam em **Configurações → Times**.
+- Maintainers, contas do time, quem comanda pelo quadro, convites para sessões, [trabalho passado adiante](compartilhar-sessao.md#as-regras) (`sharing.handoff`) e webhooks aparecem ali só para consulta: mudam em **Configurações → Times**.
 
 Pela API, só o administrador muda, e tokens são recusados nessas rotas. Os campos vão em `PUT /api/v1/organization` e `PUT /api/v1/teams/{id}` ([API REST](../development/api-rest.md)). `GET /api/v1/policy?teamId=…` mostra o que vale e de onde veio cada valor.
 
@@ -103,6 +103,7 @@ Os pushes, recusados ou não, estão em `git.push`.
 | O texto do agente não é executado como ação rápida do GitLab | Um `/approve` escrito por ele valeria como o da pessoa |
 | Com a conta do time, as opções do `git push` são recusadas | O MR sairia sem dizer quem o pediu |
 | Só o dono abre o terminal, e só ele convida | Ali estão o login e os segredos dele, inclusive para quem administra |
+| Ao passar o trabalho adiante, só vão o branch e o resumo, e a outra pessoa aceita antes | O disco da sandbox tem o login e os segredos do dono |
 | A sandbox só sai para a rede pelo proxy | É o que contém vazamentos. A lista de destinos se ajusta; o caminho, não |
 | Docker só dentro da microVM | Num container comum, ele daria acesso à máquina |
 | O agente não entrega um blueprint a outras pessoas sem aprovação | Ele roda scripts com a conta de quem o usa |
