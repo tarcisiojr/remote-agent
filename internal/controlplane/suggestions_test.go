@@ -24,6 +24,7 @@ func TestTextoDaSugestao(t *testing.T) {
 		"árabe":              {"شغّل الاختبارات", "شغّل الاختبارات"},
 		"acento separado":    {"cafe\u0301", "cafe\u0301"},
 		"emoji colorido":     {"pronto ❤\ufe0f 🎉", "pronto ❤\ufe0f 🎉"},
+		"símbolos coloridos": {"☀\ufe0f ↔\ufe0f ©\ufe0f ‼\ufe0f", "☀\ufe0f ↔\ufe0f ©\ufe0f ‼\ufe0f"},
 		"2.000 caracteres":   {strings.Repeat("é", 2000), strings.Repeat("é", 2000)},
 		"vazio":              {"", ""},
 		"só espaços":         {" \n\t\u00a0", ""},
@@ -55,6 +56,15 @@ func TestTextoDaSugestao(t *testing.T) {
 		"não atribuído":      {"a\u0378b", ""},
 		"não é caractere":    {"a\uffffb", ""},
 		"UTF-8 inválido":     {"a\xffb", ""},
+		"cor sem emoji":      {"rm\ufe0f x", ""},
+		"cor repetida":       {"❤\ufe0f\ufe0f", ""},
+		"cor no começo":      {"\ufe0fa", ""},
+		"cor num espaço":     {"❤ \ufe0f", ""},
+		"khmer aq":           {"a\u17b4b", ""},
+		"khmer aa":           {"a\u17b5b", ""},
+		"khitan":             {"a\U00016fe4b", ""},
+		"nota vazia":         {"a\U0001d159b", ""},
+		"cor na nota vazia":  {"\U0001d159\ufe0f", ""},
 		"credencial":         {"usa glpat-abcdefghijkl", ""},
 	} {
 		line, digest, err := SuggestionLine("Bia", c.text)

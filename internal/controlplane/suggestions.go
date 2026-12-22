@@ -113,12 +113,31 @@ const (
 // veem, ou que cada programa mostra de um jeito.
 func invisible(r rune) bool {
 	switch r {
-	case '\ufe0f': // o que pede a versão colorida de um emoji
-		return false
-	case '\u034f', '\u115f', '\u1160', '\u2028', '\u2029', '\u2800', '\u3164', '\uffa0', utf8.RuneError:
+	case '\u034f', '\u115f', '\u1160', '\u17b4', '\u17b5', '\u2028', '\u2029', '\u2800', '\u3164', '\uffa0', '\U00016fe4', '\U0001d159', utf8.RuneError:
 		return true
 	}
 	return unicode.In(r, unicode.Variation_Selector, unicode.Co, unicode.Cn)
+}
+
+// colored é o que pede a versão colorida do emoji antes dele.
+const colored = '\ufe0f'
+
+// takesColor diz se r é um símbolo que pode ter a versão colorida. Depois de outro
+// caractere, ou repetido, colored não aparece.
+func takesColor(r rune) bool {
+	return strings.ContainsRune("©®‼⁉ℹ〰", r) || r >= '\u2000' && !invisible(r) && unicode.In(r, unicode.So, unicode.Sm)
+}
+
+// hasHidden diz se a linha tem algo que quem lê não veria.
+func hasHidden(line string) bool {
+	var last rune
+	for _, r := range line {
+		if (HiddenRune(r) || invisible(r)) && (r != colored || !takesColor(last)) {
+			return true
+		}
+		last = r
+	}
+	return false
 }
 
 // VisibleLine é o texto numa linha só, com cada espaço em branco valendo um espaço.
@@ -126,8 +145,7 @@ func invisible(r rune) bool {
 func VisibleLine(text string) (string, bool) {
 	blank := func(r rune) bool { return r == '\n' || r == '\r' || r == '\t' || unicode.Is(unicode.Zs, r) }
 	line := strings.Join(strings.FieldsFunc(text, blank), " ")
-	hidden := func(r rune) bool { return HiddenRune(r) || invisible(r) }
-	return line, utf8.ValidString(text) && !strings.ContainsFunc(line, hidden)
+	return line, utf8.ValidString(text) && !hasHidden(line)
 }
 
 // suggesterName é o nome de quem sugere sem nada que não se veja.
