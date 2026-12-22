@@ -21,9 +21,11 @@ export default defineConfig({
     ...(process.env.CI ? [["github"] as const] : []),
   ],
   projects: [
-    { name: "geral", testIgnore: "plataforma/**" },
+    { name: "geral", testIgnore: ["plataforma/**", "chave/**"] },
     // Mudam ajustes da plataforma inteira: esperam os outros acabarem.
     { name: "plataforma", testMatch: "plataforma/**/*.spec.ts", dependencies: ["geral"] },
+    // Reinicia o Relay e o control plane: precisa estar sozinho.
+    { name: "chave", testMatch: "chave/**/*.spec.ts", dependencies: ["plataforma"] },
   ],
   use: {
     ...devices["Desktop Chrome"],

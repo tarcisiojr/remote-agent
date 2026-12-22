@@ -8,6 +8,7 @@ import { promisify } from "node:util"
 export const ROOT = resolve(import.meta.dirname, "../..")
 /** Variáveis que mudariam a plataforma de teste, além das escritas no .env dela. */
 const COMPOSE_VARS = [
+  "AGENT_KEY_PREVIOUS", "CP_AGENT_BOOT_TOKEN_TTL", "CP_AGENT_TOKEN_TTL",
   "COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER",
   "CP_WEBHOOK_ALLOWED_CIDRS", "CP_WEBHOOK_PROXY",
   "LOG_FORMAT", "LOG_LEVEL", "METRICS_PORT", "METRICS_TOKEN"]

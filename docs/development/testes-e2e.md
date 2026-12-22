@@ -47,6 +47,8 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 | `sandboxAction(page, sandbox, ação)` | escolhe uma ação no menu da sandbox |
 
 - Um cenário que muda ajustes da plataforma inteira (limites, agentes homologados) vai em `e2e/tests/plataforma`: esses rodam depois dos outros, e cada um desfaz o que mudou.
+- O acesso das sandboxes à plataforma vale 1 minuto (`CP_AGENT_TOKEN_TTL` em `e2e/platform/compose.yml`), o menor prazo aceito: todo cenário mais longo passa por renovações.
+- O que reinicia os serviços da plataforma, como a troca da `AGENT_KEY`, vai em `e2e/tests/chave`, que roda sozinho, por último.
 - Uma sandbox sem uso por 2 minutos é suspensa (`CP_IDLE_TIMEOUT` em `e2e/run.ts`). Um cenário comum tem 90 segundos e não chega lá.
 - Prepare pela API o que não é o assunto do teste, e faça pela interface o que é.
 - Espere por um estado, nunca por um tempo: `expect` e `expect.poll` já tentam de novo.
