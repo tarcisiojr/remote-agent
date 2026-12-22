@@ -87,6 +87,7 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   const first = envFile(".env")
   await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
   await person.api.send("PUT", "/api/v1/secrets/CHAVE_DO_TIME", { value: SECRET })
+  await person.api.send("PUT", "/api/v1/profiles/me/instructions", { text: "Escreva em português.", version: 0 })
   const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
   const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {
     repoUrl: REPO_URL,
@@ -146,6 +147,9 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   // As duas usam o mesmo Docker: o banco dizia suspensa, e o control plane viu que está ligada.
   expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL, state: "running" })
   expect(JSON.stringify(await ana.send("GET", "/api/v1/secrets"))).toContain("CHAVE_DO_TIME")
+  expect(await ana.send("GET", "/api/v1/profiles/me")).toMatchObject({
+    instructions: { version: 1, files: { "instructions.md": "Escreva em português." } },
+  })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 
   // A issue chega pelo webhook antigo; clonar e comentar usam a credencial do cofre.
