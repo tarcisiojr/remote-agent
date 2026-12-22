@@ -78,6 +78,7 @@ func TestMigracaoDosTimesComBancoPopulado(t *testing.T) {
 	off := cp.LevelOff // quem já usava segue sem a proteção do branch padrão (0047)
 	want := cp.DefaultOrganization
 	want.Policy.Git.ProtectDefault = &off
+	want.Policy.Blueprints.BlockFrom = new(cp.SeverityNever) // e só é avisado das falhas das imagens (0051)
 	org, err := s.Organization(ctx)
 	want.Revision = org.Revision
 	if err != nil || !reflect.DeepEqual(org, want) {

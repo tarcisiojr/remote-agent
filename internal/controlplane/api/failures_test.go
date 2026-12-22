@@ -21,6 +21,7 @@ import (
 	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/scm"
@@ -109,7 +110,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
 		&Integrations{Secrets: sec, Connections: accounts}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
-		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
+		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}
@@ -184,6 +185,14 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"ListNetworkRules", "GET", "/api/v1/network/hosts", ""},
 		{"PutNetworkRule", "POST", "/api/v1/network/hosts", `{"host":"api.example.com"}`},
 		{"ListNetworkBlocks", "GET", "/api/v1/network/blocks", ""},
+		{"ImageExceptions", "GET", "/api/v1/image-exceptions", ""},
+		{"CreateImageException", "POST", "/api/v1/image-exceptions", `{"scope":"organization","kind":"vulnerability","vulnId":"CVE-2099-0001","package":"tmux","reason":"não é alcançável","days":30}`},
+		{"RevokeImageException", "DELETE", "/api/v1/image-exceptions/exc-x", ""},
+		{"ImageScans", "GET", "/api/v1/image-security", ""},
+		{"ImageScans", "GET", "/api/v1/blueprints/linux-claude", ""},
+		{"ImageScans", "GET", "/api/v1/blueprints/linux-claude/versions/0/findings", ""},
+		{"ListTeams", "GET", "/api/v1/blueprints", ""},
+		{"ListBlueprints", "POST", "/api/v1/image-security/signing-key/rotate", `{}`},
 		{"CustomAgents", "GET", "/api/v1/agents", ""},
 		{"ListConnections", "GET", "/api/v1/connections", ""},
 		{"GetConnection", "GET", "/api/v1/connections/con-x/usage", ""},

@@ -33,6 +33,8 @@ func choices(t *testing.T, name string, kind reflect.Type) []any {
 		return []any{[]string{"release/*"}}
 	case *Level:
 		return []any{level(LevelOff), level(LevelTasks), level(LevelAll)}
+	case *Severity:
+		return []any{new(SeverityNever), new(SeverityHigh), new(SeverityMedium)}
 	}
 	t.Fatalf("%s: diga em choices os valores de %s", name, kind)
 	return nil
@@ -83,6 +85,7 @@ func TestOTimeNuncaAmplia(t *testing.T) {
 		{NoWebhooks: true, Sharing: Sharing{Watch: new(false), Suggest: new(false), Handoff: new(false), OutsideTeam: new(false)}, Sandbox: SandboxRules{Docker: new(false), Preview: new(false)}},
 		{Git: GitRules{ProtectDefault: level(LevelTasks), PushOptions: level(LevelTasks), Protected: []string{"main"}}},
 		{Git: GitRules{ProtectDefault: level(LevelOff), PushOptions: level(LevelOff), Protected: []string{"prod"}}},
+		{Blueprints: BlueprintRules{BlockFrom: new(SeverityNever)}}, {Blueprints: BlueprintRules{BlockFrom: new(SeverityHigh), Unfixed: new(true), Unverified: new(true)}},
 	}
 	// Conferido pelo efeito: subir um nível não pode abrir outro branch.
 	blocks := func(p GitPolicy) (n int) {
@@ -129,6 +132,9 @@ func TestOTimeNuncaAmplia(t *testing.T) {
 					"protectDefault":  got.Git.ProtectDefault.Value.rank() < alone.Git.ProtectDefault.Value.rank(),
 					"pushOptions":     got.Git.PushOptions.Value.rank() < alone.Git.PushOptions.Value.rank(),
 					"protected":       !contains(got.Git.Protected.Value, alone.Git.Protected.Value),
+					"blockFrom":       got.Blueprints.BlockFrom.Value.rank() < alone.Blueprints.BlockFrom.Value.rank(),
+					"unfixed":         !got.Blueprints.Unfixed.Value && alone.Blueprints.Unfixed.Value,
+					"unverified":      !got.Blueprints.Unverified.Value && alone.Blueprints.Unverified.Value,
 					"git":             blocks(got.Git) < blocks(alone.Git),
 				} {
 					if open {

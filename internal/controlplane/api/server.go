@@ -390,6 +390,8 @@ func myTeams(user cp.User) []myTeam {
 type blueprintView struct {
 	cp.Blueprint
 	Can []cp.Action `json:"can"`
+	// Blocked é por que as regras impedem abrir sandboxes dele.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
@@ -398,9 +400,14 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	blocked, err := s.blueprints.Blocked(r.Context(), list)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	items := make([]blueprintView, 0, len(list))
 	for _, b := range list {
-		items = append(items, blueprintView{b, cp.Allowed(UserFrom(r), "blueprint:", b.Resource())})
+		items = append(items, blueprintView{b, cp.Allowed(UserFrom(r), "blueprint:", b.Resource()), blocked[b.ID]})
 	}
 	writeList(w, r, blueprintList, items)
 }

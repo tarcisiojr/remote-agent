@@ -57,9 +57,11 @@ func (v BlueprintVersion) ImageUse(teamID string) ImageUse {
 	return ImageUse{Kind: imagesign.KindBlueprint, ID: v.BlueprintID, Version: v.Version, Image: v.Image, Source: ImageSource(v.Devcontainer, v.Dockerfile), Proof: v.Proof, TeamID: teamID}
 }
 
-// ImageUse é a imagem da instalação do agente.
+// ImageUse é a imagem da instalação do agente. Ela não leva os passos: os de agora
+// podem ser de uma instalação que ainda não terminou ou que falhou, e até lá vale a
+// imagem anterior.
 func (a Agent) ImageUse() ImageUse {
-	return ImageUse{Kind: imagesign.KindAgent, ID: a.ID, Image: a.Image, Source: ImageSource(a.Install), Proof: a.Proof, Platform: !a.Custom}
+	return ImageUse{Kind: imagesign.KindAgent, ID: a.ID, Image: a.Image, Proof: a.Proof, Platform: !a.Custom}
 }
 
 // ImageSource resume os arquivos de que a imagem saiu.
@@ -127,7 +129,11 @@ func NewImageError(code string, use ImageUse, detail string) *ImageError {
 	case ImageSignature:
 		return &ImageError{code, fmt.Sprintf("A assinatura da imagem %s não confere: %s. %s.", use.what(), detail, hint)}
 	}
-	return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida: %s", use.what(), detail)}
+	const except = "peça uma exceção a quem administra a plataforma"
+	if code == ImageUnverified {
+		return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida porque não está verificada: %s. Espere a verificação ou %s.", use.what(), detail, except)}
+	}
+	return &ImageError{code, fmt.Sprintf("A imagem %s foi impedida: %s. Construa-a de novo com a correção ou %s.", use.what(), detail, except)}
 }
 
 // ImageGuard confere e assina as imagens.
@@ -139,6 +145,18 @@ type ImageGuard interface {
 	Seal(ctx context.Context, use ImageUse) (ImageProof, error)
 	// Reseal confere a imagem de from e a assina para to, que a reaproveita.
 	Reseal(ctx context.Context, from, to ImageUse) (ImageProof, error)
+	// Inspect verifica a imagem que acabou de ser construída, se as regras impedem
+	// alguma. ImageError diz que ela não pode valer.
+	Inspect(ctx context.Context, use ImageUse, rules Rules) error
+	// KeepBase guarda a cópia da imagem base que um build deixou no registry, para
+	// verificá-la. digest vazio é um build que não a deixou.
+	KeepBase(ctx context.Context, image, digest string) error
+	// Views diz o que se sabe de cada imagem, na mesma ordem, com as regras do time dela.
+	Views(ctx context.Context, uses []ImageUse) ([]ImageView, error)
+	// Findings são as falhas da imagem.
+	Findings(ctx context.Context, use ImageUse) ([]FindingView, error)
+	// Request pede para verificá-la de novo.
+	Request(ctx context.Context, use ImageUse) error
 }
 
 // plainImages usa as imagens pelo nome, sem conferir nada: é o de quem monta o
@@ -154,6 +172,18 @@ func (plainImages) Seal(_ context.Context, use ImageUse) (ImageProof, error) { r
 func (plainImages) Reseal(_ context.Context, from, _ ImageUse) (ImageProof, error) {
 	return from.Proof, nil
 }
+
+func (plainImages) Inspect(context.Context, ImageUse, Rules) error { return nil }
+
+func (plainImages) KeepBase(context.Context, string, string) error { return nil }
+
+func (plainImages) Views(_ context.Context, uses []ImageUse) ([]ImageView, error) {
+	return make([]ImageView, len(uses)), nil
+}
+
+func (plainImages) Findings(context.Context, ImageUse) ([]FindingView, error) { return nil, nil }
+
+func (plainImages) Request(context.Context, ImageUse) error { return ErrInvalidInput }
 
 // UseImages liga a conferência das imagens. Chame antes de começar a atender.
 func (s *Service) UseImages(g ImageGuard) { s.images = g }

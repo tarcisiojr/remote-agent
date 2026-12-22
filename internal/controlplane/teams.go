@@ -55,6 +55,8 @@ type TeamPolicy struct {
 	Git GitRules `json:"git,omitzero"`
 	// Sandbox é o que uma sandbox pode ter (ver EffectiveSandbox).
 	Sandbox SandboxRules `json:"sandbox,omitzero"`
+	// Blueprints é o que impede uma imagem (ver EffectiveBlueprints).
+	Blueprints BlueprintRules `json:"blueprints,omitzero"`
 }
 
 // ErrPolicyChanged recusa uma mudança feita sobre um nome ou regras que não são

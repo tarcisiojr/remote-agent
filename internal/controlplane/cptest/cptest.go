@@ -92,7 +92,10 @@ func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.
 	if e.Keys == nil {
 		e.Keys = secrets.NewStore(secrets.NewMemory())
 	}
-	e.Images = images.New(images.Deps{Store: db, Keys: e.Keys, Provider: prov, Audit: e.Svc, Log: QuietLog(), SandboxImage: cfg.SandboxImage})
+	e.Images = images.New(images.Deps{
+		Store: db, Library: library, Policies: e.Svc, Keys: e.Keys, Provider: prov, Audit: e.Svc, Notify: e.Svc.Notify, Log: QuietLog(),
+		SandboxImage: cfg.SandboxImage, AgentImages: cfg.AgentImages,
+	})
 	e.Svc.UseImages(e.Images)
 	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, userSecrets, QuietLog())
 	e.Memories = memory.New(db, e.Svc, userSecrets)

@@ -24,6 +24,7 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/images"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/network"
@@ -116,9 +117,14 @@ var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
 
 // testServices monta os serviços do domínio com um blueprint no catálogo.
 func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserSecrets) Services {
+	return testServicesOn(nopProvider{}, cfg, db, live, users)
+}
+
+func testServicesOn(prov provider.Provider, cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserSecrets) Services {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	library := blueprints.NewLibrary(db, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
-	svc := cp.NewService(cfg, db, nopProvider{}, live, users, library, log)
+	svc := cp.NewService(cfg, db, prov, live, users, library, log)
+	svc.UseImages(images.New(images.Deps{Store: db, Library: library, Policies: svc, Keys: secrets.NewStore(secrets.NewMemory()), Provider: prov, Audit: svc, Log: log}))
 	sender, _ := webhooks.NewSender("", "")
 	typist, _ := live.(cp.Typist) // só os testes das sugestões digitam
 	shares := sharing.New(db, svc, live, typist, log)
@@ -127,7 +133,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserS
 	groups.AccessChanged, groups.Leaving = shares.Recheck, shares.Leaving
 	return Services{
 		Sharing:   shares,
-		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, users, log),
+		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, prov, svc, users, log),
 		Memories: memory.New(db, svc, users), Profiles: profiles.New(db, svc, library, nopApplier{}, users, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
@@ -155,7 +161,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	vault := secrets.NewStore(secrets.NewMemory())
 	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
 	srv := New(cfg, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
-		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken})
+		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken}, &ImageRoutes{Images: svc.Images().(*images.Service)})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }

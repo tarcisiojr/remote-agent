@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
@@ -21,6 +22,11 @@ func (s *Server) blueprintRoutes(mux *http.ServeMux) {
 		},
 		route{pattern: "DELETE /api/v1/blueprints/{id}", summary: "Apaga um blueprint salvo", handler: s.handleDeleteBlueprint, scopes: write},
 		route{pattern: "POST /api/v1/blueprints/{id}/duplicate", summary: "Duplica um blueprint", handler: s.handleDuplicateBlueprint, scopes: write, status: http.StatusCreated, out: cp.Blueprint{}},
+		route{
+			pattern: "GET /api/v1/blueprints/{id}/versions/{n}/findings", summary: "Lista as falhas da imagem de uma versão", handler: s.handleFindings, scopes: read, list: &findingList, out: cp.FindingView{},
+			note: "Das mais graves para as menos. `group` diz de onde a falha vem: `own` é da versão, `base`, da imagem da plataforma, e `excepted` tem uma exceção em vigor. A versão 0 é a do blueprint original.",
+		},
+		route{pattern: "POST /api/v1/blueprints/{id}/versions/{n}/scan", summary: "Pede para verificar de novo a imagem de uma versão", handler: s.handleScan, scopes: write, status: http.StatusAccepted},
 		route{pattern: "DELETE /api/v1/blueprints/{id}/versions", summary: "Volta ao blueprint original", handler: s.handleRestoreBlueprint, scopes: write},
 		route{pattern: "GET /api/v1/blueprint-proposals", summary: "Lista as propostas de blueprint dos agentes", handler: s.handleListProposals, scopes: read, list: &proposalList, out: cp.BlueprintProposal{}},
 		route{pattern: "POST /api/v1/blueprint-proposals/{id}/approve", summary: "Aprova uma proposta", handler: s.handleApproveProposal, status: http.StatusCreated, out: cp.Blueprint{}},
@@ -64,6 +70,40 @@ func (s *Server) handleUpdateBlueprint(w http.ResponseWriter, r *http.Request) {
 		warnings = []string{}
 	}
 	writeJSON(w, http.StatusAccepted, savedVersion{version, warnings})
+}
+
+// versionNumber lê o número da versão do caminho; o que não é um número não existe.
+func versionNumber(r *http.Request) (int, error) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 0 {
+		return 0, cp.ErrNotFound
+	}
+	return n, nil
+}
+
+func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
+	n, err := versionNumber(r)
+	var list []cp.FindingView
+	if err == nil {
+		list, err = s.blueprints.Findings(r.Context(), UserFrom(r), r.PathValue("id"), n)
+	}
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeList(w, r, findingList, list)
+}
+
+func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
+	n, err := versionNumber(r)
+	if err == nil {
+		err = s.blueprints.Scan(r.Context(), UserFrom(r), r.PathValue("id"), n)
+	}
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *Server) handleDuplicateBlueprint(w http.ResponseWriter, r *http.Request) {

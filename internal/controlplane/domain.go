@@ -152,6 +152,10 @@ type Auditor interface {
 // Estados de uma versão de blueprint.
 const (
 	VersionBuilding = "building"
+	// VersionScanning é a construída que espera a verificação, porque as regras impedem
+	// imagens; VersionBlocked, a que elas impediram.
+	VersionScanning = "scanning"
+	VersionBlocked  = "blocked"
 	VersionReady    = "ready"
 	VersionFailed   = "failed"
 )
@@ -165,10 +169,12 @@ type BlueprintVersion struct {
 	Dockerfile   string     `json:"dockerfile"`
 	Image        string     `json:"-"`
 	Proof        ImageProof `json:"-"`
-	Status       string     `json:"status"`
-	Log          string     `json:"log,omitempty"`
-	Author       string     `json:"author"`
-	CreatedAt    time.Time  `json:"createdAt"`
+	// Check é o que se sabe da imagem dela; nil enquanto não há uma.
+	Check     *ImageView `json:"imageCheck,omitempty"`
+	Status    string     `json:"status"`
+	Log       string     `json:"log,omitempty"`
+	Author    string     `json:"author"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // BlueprintProposal é um blueprint sugerido pelo agente de uma sandbox, à

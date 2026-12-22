@@ -10,6 +10,14 @@ var (
 		filters: map[string]fieldKind{"sandboxId": textField, "blueprintId": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
+	findingList = listSpec{
+		filters: map[string]fieldKind{"id": textField, "package": textField, "severity": textField, "group": textField, "blocking": boolField},
+		key:     "key",
+	}
+	exceptionList = listSpec{
+		filters: map[string]fieldKind{"scope": textField, "targetId": textField, "kind": textField, "vulnId": textField, "createdAt": timeField, "expiresAt": timeField},
+		sort:    []string{"createdAt", "expiresAt"},
+	}
 	sandboxList = listSpec{
 		filters: map[string]fieldKind{
 			"id": textField, "title": textField, "ownerId": textField, "teamId": textField, "blueprint": textField, "repoUrl": textField,

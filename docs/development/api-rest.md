@@ -123,6 +123,8 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/tokens`, `/access/tokens` | `name`, `ownerId`, `ownerEmail`, `createdAt`, `expiresAt` | `name`, `createdAt`, `expiresAt` |
 | `/audit` | `actorId`, `actor`, `tokenId`, `action`, `target`, `at` | `at` |
 | `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `teamId`, `repo`, `createdAt` | `name`, `createdAt` |
+| `/blueprints/{id}/versions/{n}/findings` | `id`, `package`, `severity`, `group`, `blocking` | |
+| `/image-exceptions` | `scope`, `targetId`, `kind`, `vulnId`, `createdAt`, `expiresAt` | `createdAt`, `expiresAt` |
 | `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
 | `/triggers` | `provider`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
 | `/triggers/{id}/boards` | `name` | `name` |
@@ -260,6 +262,13 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprints/{id}` | Apaga |
 | `POST /blueprints/{id}/duplicate` | Duplica; a cópia do que veio de um time fica nele ou só com a pessoa, como ao salvar |
 | `DELETE /blueprints/{id}/versions` | Volta ao original |
+| `GET /blueprints/{id}/versions/{n}/findings` | Falhas da imagem de uma versão, das mais graves para as menos. `group` diz de onde vêm: `own` (da versão), `base` (da imagem da plataforma) ou `excepted` (com exceção em vigor) |
+| `POST /blueprints/{id}/versions/{n}/scan` | Pede para verificar a imagem de novo; no máximo uma vez a cada 10 minutos |
+| `GET /image-exceptions` | Exceções de segurança que alcançam o que a pessoa vê, com as vencidas e as revogadas |
+| `POST /image-exceptions` | Aceita uma falha (`vulnId` e `package`) ou uma imagem não verificada, com motivo e de 1 a 90 `days` (administrador; sem token) |
+| `DELETE /image-exceptions/{id}` | Encerra antes do prazo (administrador; sem token) |
+| `GET /image-security` | Chave de assinatura, base de falhas e imagem base (administrador; sem token) |
+| `POST /image-security/signing-key/rotate` | Troca a chave que assina as imagens; com `leaked`, a anterior deixa de valer na hora (administrador; sem token) |
 | `GET /blueprint-proposals` | Propostas dos agentes |
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |

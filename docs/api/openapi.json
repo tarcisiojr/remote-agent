@@ -903,6 +903,9 @@
           "baseImage": {
             "type": "string"
           },
+          "imageCheck": {
+            "$ref": "#/components/schemas/ImageView"
+          },
           "can": {
             "type": "array",
             "items": {
@@ -928,7 +931,27 @@
           "editable",
           "canBuild",
           "baseImage",
+          "imageCheck",
           "can"
+        ]
+      },
+      "BlueprintPolicy": {
+        "type": "object",
+        "properties": {
+          "blockFrom": {
+            "$ref": "#/components/schemas/SeveritySetting"
+          },
+          "unfixed": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "unverified": {
+            "$ref": "#/components/schemas/Toggle"
+          }
+        },
+        "required": [
+          "blockFrom",
+          "unfixed",
+          "unverified"
         ]
       },
       "BlueprintProposal": {
@@ -979,6 +1002,53 @@
           "createdAt"
         ]
       },
+      "BlueprintRules": {
+        "type": "object",
+        "properties": {
+          "blockFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unfixed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "unverified": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "BlueprintRulesInput": {
+        "type": "object",
+        "properties": {
+          "blockFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unfixed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "unverified": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "BlueprintVersion": {
         "type": "object",
         "properties": {
@@ -990,6 +1060,16 @@
           },
           "dockerfile": {
             "type": "string"
+          },
+          "imageCheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "type": "string"
@@ -1074,6 +1154,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "blocked": {
+            "type": "string"
           }
         },
         "required": [
@@ -2190,6 +2273,64 @@
           "patch"
         ]
       },
+      "FindingView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "since": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "key": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "blocksAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "package",
+          "version",
+          "severity",
+          "key",
+          "group",
+          "blocking"
+        ]
+      },
       "Flow": {
         "type": "object",
         "properties": {
@@ -2294,6 +2435,215 @@
           }
         },
         "additionalProperties": false
+      },
+      "ImageException": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "vulnId": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedBy": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "kind",
+          "reason",
+          "author",
+          "createdAt",
+          "expiresAt"
+        ]
+      },
+      "ImageView": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "signedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "signatureError": {
+            "type": "string"
+          },
+          "adopted": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "dbAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "scannedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "own": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          },
+          "base": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          },
+          "excepted": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          },
+          "blocking": {
+            "type": "integer"
+          },
+          "blockedReason": {
+            "type": "string"
+          },
+          "blocksAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "own",
+          "base",
+          "excepted",
+          "blocking"
+        ]
+      },
+      "ImagesExceptionRequestInput": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "vulnId": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "days": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImagesRotation": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "refused": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "refused"
+        ]
+      },
+      "ImagesSecurity": {
+        "type": "object",
+        "properties": {
+          "signingKey": {
+            "type": "string"
+          },
+          "scanner": {
+            "type": "boolean"
+          },
+          "dbAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dbOld": {
+            "type": "boolean"
+          },
+          "dbTriedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dbError": {
+            "type": "string"
+          },
+          "base": {
+            "$ref": "#/components/schemas/ImageView"
+          }
+        },
+        "required": [
+          "scanner",
+          "base"
+        ]
       },
       "InstalledTheme": {
         "type": "object",
@@ -3330,6 +3680,9 @@
           },
           "sharing": {
             "$ref": "#/components/schemas/SharingPolicy"
+          },
+          "blueprints": {
+            "$ref": "#/components/schemas/BlueprintPolicy"
           }
         },
         "required": [
@@ -3350,7 +3703,8 @@
           "sandbox",
           "teamAccounts",
           "boardMovers",
-          "sharing"
+          "sharing",
+          "blueprints"
         ]
       },
       "PolicyBodyInput": {
@@ -4017,6 +4371,15 @@
         "properties": {
           "version": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RotateBodyInput": {
+        "type": "object",
+        "properties": {
+          "leaked": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -4890,6 +5253,48 @@
           "origin"
         ]
       },
+      "SeverityCounts": {
+        "type": "object",
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "fixable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "fixable"
+        ]
+      },
+      "SeveritySetting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
+      },
       "SharesBody": {
         "type": "object",
         "properties": {
@@ -5753,6 +6158,9 @@
           },
           "sandbox": {
             "$ref": "#/components/schemas/SandboxRules"
+          },
+          "blueprints": {
+            "$ref": "#/components/schemas/BlueprintRules"
           }
         },
         "required": [
@@ -5911,6 +6319,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SandboxRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blueprints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlueprintRulesInput"
               },
               {
                 "type": "null"
@@ -9518,6 +9936,278 @@
         ]
       }
     },
+    "/api/v1/blueprints/{id}/versions/{n}/findings": {
+      "get": {
+        "description": "Das mais graves para as menos. `group` diz de onde a falha vem: `own` é da versão, `base`, da imagem da plataforma, e `excepted` tem uma exceção em vigor. A versão 0 é a do blueprint original.\n\nToken de API com `blueprints:read`.",
+        "operationId": "getBlueprintsByIdVersionsByNFindings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: ",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "blocking",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "group__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "group__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "id__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "id__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "package",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "package__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "package__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "severity__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "severity__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/FindingView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "key"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Lista as falhas da imagem de uma versão",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/versions/{n}/scan": {
+      "post": {
+        "description": "Token de API com `blueprints:write`.",
+        "operationId": "postBlueprintsByIdVersionsByNScan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:write"
+            ]
+          }
+        ],
+        "summary": "Pede para verificar de novo a imagem de uma versão",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
     "/api/v1/budgets": {
       "get": {
         "description": "Os valores são inteiros em milionésimos da moeda: 1500000 é 1,50.\n\nToken de API com `usage:read`.",
@@ -10671,6 +11361,488 @@
         "summary": "Recusa o trabalho",
         "tags": [
           "handoffs"
+        ]
+      }
+    },
+    "/api/v1/image-exceptions": {
+      "get": {
+        "description": "Inclui as vencidas e as revogadas. Quem não administra vê as da organização, as dos agentes e as dos blueprints que usa.\n\nToken de API com `blueprints:read`.",
+        "operationId": "getImageExceptions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: createdAt, expiresAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "expiresAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "expiresAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "expiresAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "expiresAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "expiresAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "expiresAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "kind__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "kind__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "scope__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "scope__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "targetId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "targetId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "targetId__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "vulnId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "vulnId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "vulnId__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/ImageException"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "blueprints:read"
+            ]
+          }
+        ],
+        "summary": "Lista as exceções de segurança das imagens",
+        "tags": [
+          "image-exceptions"
+        ]
+      },
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postImageExceptions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ImagesExceptionRequestInput"
+                  },
+                  {
+                    "required": [
+                      "scope",
+                      "kind",
+                      "reason",
+                      "days"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageException"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aceita uma falha por um prazo",
+        "tags": [
+          "image-exceptions"
+        ]
+      }
+    },
+    "/api/v1/image-exceptions/{id}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteImageExceptionsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra uma exceção antes do prazo",
+        "tags": [
+          "image-exceptions"
+        ]
+      }
+    },
+    "/api/v1/image-security": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getImageSecurity",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesSecurity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra a situação da verificação e da assinatura das imagens",
+        "tags": [
+          "image-security"
+        ]
+      }
+    },
+    "/api/v1/image-security/signing-key/rotate": {
+      "post": {
+        "description": "Com `leaked`, a chave anterior deixa de valer na hora, e cada imagem precisa ser construída de novo.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postImageSecuritySigningKeyRotate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateBodyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesRotation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca a chave que assina as imagens",
+        "tags": [
+          "image-security"
         ]
       }
     },

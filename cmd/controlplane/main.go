@@ -221,7 +221,10 @@ func run(log *slog.Logger) error {
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	svc.UseAgentAccess(relay)
-	imageService := images.New(images.Deps{Store: store, Keys: signingKeys(kv, userSecrets, log), Provider: prov, Audit: svc, Meter: measures, Log: log, SandboxImage: cfg.SandboxImage})
+	imageService := images.New(images.Deps{
+		Store: store, Library: library, Policies: svc, Keys: signingKeys(kv, userSecrets, log), Provider: prov, Audit: svc, Notify: svc.Notify,
+		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: agentImages,
+	})
 	svc.UseImages(imageService)
 	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
@@ -233,6 +236,7 @@ func run(log *slog.Logger) error {
 
 	go shares.Run(ctx)
 	go imageService.Watch(ctx, time.Minute)
+	go imageService.WatchScans(ctx, time.Minute)
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
@@ -301,6 +305,7 @@ func run(log *slog.Logger) error {
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
 		api.AgentTools{Token: must("RELAY_API_TOKEN")},
 		&api.NetworkRoutes{Network: networkService(store, svc, log), Token: must("RELAY_API_TOKEN")},
+		&api.ImageRoutes{Images: imageService},
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 

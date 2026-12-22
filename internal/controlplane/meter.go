@@ -24,6 +24,7 @@ const (
 	RoutineUsage       = "usage"
 	RoutineBudgets     = "budgets"
 	RoutineImages      = "images"
+	RoutineImageScans  = "image_scans"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

@@ -54,6 +54,8 @@ type Detail struct {
 	Editable      bool                  `json:"editable"`
 	CanBuild      bool                  `json:"canBuild"`
 	BaseImage     string                `json:"baseImage"`
+	// Check é o que se sabe da imagem em vigor.
+	Check cp.ImageView `json:"imageCheck"`
 }
 
 func editable(b cp.Blueprint, user cp.User) bool {
@@ -107,7 +109,100 @@ func (s *Service) Detail(ctx context.Context, user cp.User, id string) (Detail, 
 			d.Versions[i].Log = "" // só o da última interessa
 		}
 	}
-	return d, nil
+	return d, s.addChecks(ctx, &d)
+}
+
+// addChecks acrescenta o que se sabe da imagem em vigor e da de cada versão.
+func (s *Service) addChecks(ctx context.Context, d *Detail) error {
+	uses, versions := []cp.ImageUse{d.ImageUse()}, []int{}
+	for i, v := range d.Versions {
+		if v.Status != cp.VersionBuilding && v.Status != cp.VersionFailed {
+			uses, versions = append(uses, v.ImageUse(d.TeamID)), append(versions, i)
+		}
+	}
+	views, err := s.sandboxes.Images().Views(ctx, uses)
+	if err != nil {
+		return err
+	}
+	d.Check = views[0]
+	for i, n := range versions {
+		d.Versions[n].Check = &views[i+1]
+	}
+	return nil
+}
+
+// Blocked diz por que as regras impedem cada blueprint, pelo id. Os outros não aparecem.
+func (s *Service) Blocked(ctx context.Context, list []cp.Blueprint) (map[string]string, error) {
+	policies, err := s.sandboxes.Policies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var uses []cp.ImageUse
+	for _, b := range list {
+		if policies(b.TeamID).Blueprints.Blocks() {
+			uses = append(uses, b.ImageUse())
+		}
+	}
+	out := map[string]string{}
+	if len(uses) == 0 {
+		return out, nil
+	}
+	views, err := s.sandboxes.Images().Views(ctx, uses)
+	for i, v := range views {
+		if v.BlockedReason != "" {
+			out[uses[i].ID] = v.BlockedReason
+		}
+	}
+	return out, err
+}
+
+// versionImage é a imagem de uma versão; 0 é a do blueprint original.
+func (s *Service) versionImage(ctx context.Context, b cp.Blueprint, version int) (cp.ImageUse, error) {
+	if version == b.Version {
+		return b.ImageUse(), nil
+	}
+	versions, err := s.store.ListBlueprintVersions(ctx, b.ID)
+	if err != nil {
+		return cp.ImageUse{}, err
+	}
+	i := slices.IndexFunc(versions, func(v cp.BlueprintVersion) bool { return v.Version == version })
+	if i < 0 {
+		return cp.ImageUse{}, cp.ErrNotFound
+	}
+	return versions[i].ImageUse(b.TeamID), nil
+}
+
+// Findings são as falhas da imagem de uma versão, para quem vê o blueprint.
+func (s *Service) Findings(ctx context.Context, user cp.User, id string, version int) ([]cp.FindingView, error) {
+	b, err := s.find(ctx, user, id)
+	if err != nil {
+		return nil, err
+	}
+	use, err := s.versionImage(ctx, b, version)
+	if err != nil {
+		return nil, err
+	}
+	return s.sandboxes.Images().Findings(ctx, use)
+}
+
+// Scan pede para verificar de novo a imagem de uma versão.
+func (s *Service) Scan(ctx context.Context, user cp.User, id string, version int) error {
+	b, err := s.find(ctx, user, id)
+	if err != nil {
+		return err
+	}
+	if err := cp.Authorize(user, cp.EditBlueprint, b.Resource()); err != nil {
+		return err
+	}
+	use, err := s.versionImage(ctx, b, version)
+	if err != nil {
+		return err
+	}
+	if err := s.sandboxes.Images().Request(ctx, use); err != nil {
+		return err
+	}
+	s.sandboxes.Audit(ctx, user, "blueprint.scan", id, "versão "+strconv.Itoa(version))
+	return nil
 }
 
 func (s *Service) render(b cp.Blueprint) string {
@@ -218,6 +313,13 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		if v.Proof, err = s.sealChoice(ctx, v, b.TeamID); err != nil {
 			return cp.BlueprintVersion{}, nil, err
 		}
+		blocked, err := s.blocked(ctx, v, b.TeamID)
+		if err != nil {
+			return cp.BlueprintVersion{}, nil, err
+		}
+		if blocked != "" {
+			v.Status, warnings = cp.VersionBlocked, append(warnings, blocked)
+		}
 		if err := s.store.CreateBlueprintVersion(ctx, v); err != nil {
 			return cp.BlueprintVersion{}, nil, err
 		}
@@ -259,13 +361,27 @@ func (s *Service) sealChoice(ctx context.Context, v cp.BlueprintVersion, teamID 
 	return s.sandboxes.Images().Reseal(ctx, all[i].ImageUse(), use)
 }
 
+// blocked diz por que as regras impedem a imagem escolhida; vazio, se não impedem.
+func (s *Service) blocked(ctx context.Context, v cp.BlueprintVersion, teamID string) (string, error) {
+	policy, err := s.sandboxes.PolicyFor(ctx, teamID)
+	if err != nil {
+		return "", err
+	}
+	_, err = s.sandboxes.Images().Resolve(ctx, v.ImageUse(teamID), policy.Rules)
+	var refusal *cp.ImageError
+	if errors.As(err, &refusal) && (refusal.Code == cp.ImageBlocked || refusal.Code == cp.ImageUnverified) {
+		return refusal.Message, nil
+	}
+	return "", err
+}
+
 // prove assina a imagem construída e guarda a prova, antes de a versão valer.
-func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID string) error {
+func (s *Service) prove(ctx context.Context, v cp.BlueprintVersion, teamID string) (cp.ImageProof, error) {
 	proof, err := s.sandboxes.Images().Seal(ctx, v.ImageUse(teamID))
 	if err != nil {
-		return err
+		return cp.ImageProof{}, err
 	}
-	return s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof)
+	return proof, s.store.SetBlueprintProof(context.WithoutCancel(ctx), v.BlueprintID, v.Version, proof)
 }
 
 // reuse prepara o blueprint novo que aproveita a imagem de from.
@@ -285,10 +401,52 @@ func (s *Service) latestVersion(ctx context.Context, id string) (int, error) {
 	if err != nil || len(versions) == 0 {
 		return 0, err
 	}
-	if versions[0].Status == cp.VersionBuilding {
+	switch versions[0].Status {
+	case cp.VersionBuilding:
 		return 0, fmt.Errorf("%w: a imagem da versão %d ainda está sendo construída", cp.ErrConflict, versions[0].Version)
+	case cp.VersionScanning:
+		return 0, fmt.Errorf("%w: a imagem da versão %d ainda está sendo verificada", cp.ErrConflict, versions[0].Version)
 	}
 	return versions[0].Version, nil
+}
+
+// inspectTimeout cobre a verificação da imagem, a da base e a espera por outras.
+const inspectTimeout = 30 * time.Minute
+
+// inspect põe em vigor a versão construída, depois de verificá-la se as regras impedem
+// imagens, e diz se ela passou a valer. A que não se conseguiu decidir continua à
+// espera: a rotina das imagens termina o trabalho, também depois de um reinício.
+func (s *Service) inspect(ctx context.Context, v cp.BlueprintVersion, teamID string, save func(status string)) bool {
+	// Contexto próprio: o build pode ter usado quase todo o prazo.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inspectTimeout)
+	defer cancel()
+	policy, err := s.sandboxes.PolicyFor(ctx, teamID)
+	waits := err != nil || policy.Blueprints.Blocks()
+	if waits {
+		save(cp.VersionScanning)
+	} else {
+		save(cp.VersionReady)
+	}
+	if err == nil {
+		err = s.sandboxes.Images().Inspect(ctx, v.ImageUse(teamID), policy.Rules)
+	}
+	to := cp.VersionReady
+	var refusal *cp.ImageError
+	if errors.As(err, &refusal) {
+		to, err = cp.VersionBlocked, nil
+	}
+	moved := false
+	if err == nil && waits {
+		moved, err = s.store.SetVersionStatus(ctx, v.BlueprintID, v.Version, cp.VersionScanning, to)
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "imagem de blueprint ainda não verificada", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
+		return !waits
+	}
+	if moved && refusal != nil {
+		s.sandboxes.Audit(ctx, cp.User{ID: "platform", Name: "Plataforma"}, "blueprint.blocked", v.BlueprintID, "versão "+strconv.Itoa(v.Version)+": "+refusal.Message)
+	}
+	return to == cp.VersionReady
 }
 
 func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp.BlueprintVersion, teamID string) {
@@ -304,11 +462,11 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	proxyHost, goProxy := s.cfg.ProxyAddresses()
 	built, err := builder.BuildImage(ctx, provider.BuildRequest{
 		Tag: v.Image, Dockerfile: v.Dockerfile, Network: s.cfg.Network, Proxy: s.cfg.EgressProxy,
-		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB,
+		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB, Base: s.cfg.SandboxImage,
 	}, log)
 	if err == nil {
 		v.Proof.Digest = built.Digest
-		err = s.prove(ctx, v, teamID)
+		v.Proof, err = s.prove(ctx, v, teamID)
 	}
 	if err != nil {
 		s.log.WarnContext(ctx, "imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
@@ -316,7 +474,12 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 		save(cp.VersionFailed, log.text())
 		return
 	}
-	save(cp.VersionReady, log.text())
+	if err := s.sandboxes.Images().KeepBase(ctx, built.Base, built.BaseDigest); err != nil {
+		s.log.WarnContext(ctx, "imagem base não guardada para verificar", "erro", err)
+	}
+	if !s.inspect(ctx, v, teamID, func(status string) { save(status, log.text()) }) {
+		return
+	}
 	// Contexto próprio: o build pode ter usado quase todo o prazo.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
@@ -348,7 +511,7 @@ func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersio
 		return
 	}
 	for _, v := range versions {
-		if v.Dockerfile == "" || v.Status == cp.VersionBuilding ||
+		if v.Dockerfile == "" || v.Status == cp.VersionBuilding || v.Status == cp.VersionScanning ||
 			slices.ContainsFunc(current, func(b cp.Blueprint) bool { return b.Image == v.Image }) {
 			continue
 		}

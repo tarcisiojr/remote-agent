@@ -61,12 +61,20 @@ func onlyOff(org Toggle, team *bool) Toggle {
 	return org
 }
 
-// stricter escolhe o nível mais fechado.
-func stricter(org LevelSetting, team *Level) LevelSetting {
-	if team == nil || team.rank() <= org.Value.rank() {
-		return org
+// onlyOn aplica a escolha de um time que só pode ligar.
+func onlyOn(org Toggle, team *bool) Toggle {
+	if !org.Value && team != nil && *team {
+		return Toggle{true, FromTeam}
 	}
-	return LevelSetting{*team, FromTeam}
+	return org
+}
+
+// stricter escolhe o valor mais fechado, o de maior rank.
+func stricter[T interface{ rank() int }](org T, origin PolicyOrigin, team *T) (T, PolicyOrigin) {
+	if team == nil || (*team).rank() <= org.rank() {
+		return org, origin
+	}
+	return *team, FromTeam
 }
 
 // union acrescenta à lista os nomes que faltam.

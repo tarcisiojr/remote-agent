@@ -119,6 +119,8 @@ type PolicyChange struct {
 	Git *cp.GitRules `json:"git,omitempty"`
 	// Sandbox ausente fica como está; vazio, volta a herdar tudo.
 	Sandbox *cp.SandboxRules `json:"sandbox,omitempty"`
+	// Blueprints ausente fica como está; vazio, volta a herdar tudo.
+	Blueprints *cp.BlueprintRules `json:"blueprints,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -158,6 +160,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 	}
 	if c.Sandbox != nil {
 		p.Sandbox = *c.Sandbox
+	}
+	if c.Blueprints != nil {
+		if err := c.Blueprints.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Blueprints = *c.Blueprints
 	}
 	return p, nil
 }

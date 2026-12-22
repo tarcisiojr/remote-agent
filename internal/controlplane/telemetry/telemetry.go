@@ -77,6 +77,9 @@ type Telemetry struct {
 	hooks     *metrics.Counter
 	hooksTook *metrics.Durations
 	forged    *metrics.Counter
+	scans     *metrics.Counter
+	scansTook *metrics.Durations
+	scanDB    atomic.Int64         // de quando é a base de falhas, em segundos; 0 sem ela
 	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
 
@@ -87,7 +90,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, cp.RoutineUsage, cp.RoutineBudgets, cp.RoutineImages, cp.RoutineImageScans, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -102,9 +105,21 @@ func New(reg *metrics.Registry) *Telemetry {
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		hooks: reg.Counter("webhook_deliveries_total", "Tentativas de entrega dos webhooks de saída.",
 			metrics.Label{Name: "result", Values: []string{webhooks.ResultDelivered, webhooks.ResultRetry, webhooks.ResultFailed, webhooks.ResultDiscarded}}),
-		forged:    reg.Counter("image_signature_refused_total", "Imagens recusadas porque a assinatura não confere."),
+		forged: reg.Counter("image_signature_refused_total", "Imagens recusadas porque a assinatura não confere."),
+		scans: reg.Counter("image_scans_total", "Verificações de imagem, por resultado.",
+			metrics.Label{Name: "result", Values: []string{cp.ScanDone, cp.ScanUnverified}}),
+		scansTook: reg.Durations("image_scan_duration_seconds", "Duração das verificações de imagem.", operationBuckets),
 		hooksTook: reg.Durations("webhook_delivery_duration_seconds", "Duração das tentativas de entrega dos webhooks que chegaram a ser feitas.", deliveryBuckets),
 	}
+	reg.Read([]metrics.Family{
+		{Name: "image_scan_db_timestamp_seconds", Help: "De quando é a base de falhas em uso; ausente sem ela."},
+	}, func() []metrics.Sample {
+		at := t.scanDB.Load()
+		if at == 0 {
+			return nil
+		}
+		return []metrics.Sample{{Name: "image_scan_db_timestamp_seconds", Value: float64(at)}}
+	})
 	reg.Read([]metrics.Family{
 		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},
 	}, func() []metrics.Sample {
@@ -147,6 +162,15 @@ func (t *Telemetry) WebhookDelivery(result string, took time.Duration) {
 
 // SignatureRefused implementa images.Meter.
 func (t *Telemetry) SignatureRefused() { t.forged.Inc() }
+
+// ImageScanned implementa images.Meter.
+func (t *Telemetry) ImageScanned(result string, took time.Duration) {
+	t.scans.Inc(result)
+	t.scansTook.Observe(took)
+}
+
+// ScanDB implementa images.Meter.
+func (t *Telemetry) ScanDB(at time.Time) { t.scanDB.Store(at.Unix()) }
 
 // VaultRenewed registra o resultado de uma renovação do token do cofre. O estado
 // fica à parte do contador: a primeira renovação é na partida, antes da primeira

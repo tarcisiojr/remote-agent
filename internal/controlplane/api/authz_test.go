@@ -171,6 +171,8 @@ var routeAccess = map[string]struct {
 	"DELETE /blueprints/{id}":                                 {"", []string{"dona", "maintainer", "admin"}},
 	"POST /blueprints/{id}/duplicate":                         {"", []string{"dona", "membro", "maintainer"}},
 	"DELETE /blueprints/{id}/versions":                        {"", []string{"dona"}},
+	"GET /blueprints/{id}/versions/{n}/findings":              {"", []string{"dona", "membro", "maintainer"}},
+	"POST /blueprints/{id}/versions/{n}/scan":                 {"", []string{"dona"}},
 	"POST /blueprint-proposals/{id}/approve":                  {`{"name":"x"}`, []string{"dona"}},
 	"DELETE /blueprint-proposals/{id}":                        {"", []string{"dona"}},
 	"PATCH /connections/{id}":                                 {`{"name":"x"}`, []string{"dona"}},
@@ -237,6 +239,7 @@ var editorRoutes = []string{
 	"PUT /memories/{id}",
 	"PUT /blueprints/{id}",
 	"DELETE /blueprints/{id}/versions",
+	"POST /blueprints/{id}/versions/{n}/scan",
 	"PUT /profiles/{level}/instructions",
 	"POST /profiles/{level}/skills",
 	"POST /profiles/{level}/imports",
@@ -249,7 +252,7 @@ var editorRoutes = []string{
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
 var adminRoutes = []string{
 	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
-	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "DELETE /themes/{id}",
+	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "DELETE /themes/{id}", "DELETE /image-exceptions/{id}",
 }
 
 // otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
@@ -266,39 +269,42 @@ var organizationRoutes = map[string]struct {
 	body string
 	who  []string
 }{
-	"GET /audit":                             {"", []string{"admin", "auditor"}},
-	"GET /budgets":                           {"", []string{"admin", "auditor"}},
-	"PUT /budgets/price":                     {"{}", []string{"admin"}},
-	"DELETE /budgets/price":                  {"", []string{"admin"}},
-	"PUT /organization":                      {`{"name":"x"}`, []string{"admin"}},
-	"GET /organization/repositories":         {"", []string{"admin"}},
-	"PUT /organization/repositories":         {sameRepos, []string{"admin"}},
-	"POST /organization/repositories/impact": {allRepos, []string{"admin"}},
-	"POST /teams":                            {`{"name":"x"}`, []string{"admin"}},
-	"PUT /profile-policy":                    {"{}", []string{"admin"}},
-	"GET /limits":                            {"", []string{"admin"}},
-	"GET /policy/docker":                     {"", []string{"admin"}},
-	"PUT /limits":                            {"{}", []string{"admin"}},
-	"DELETE /limits":                         {"", []string{"admin"}},
-	"POST /limits/preview":                   {"{}", []string{"admin"}},
-	"PUT /agents":                            {"{}", []string{"admin"}},
-	"DELETE /agents":                         {"", []string{"admin"}},
-	"POST /agents/custom":                    {"{}", []string{"admin"}},
-	"PUT /token-policy":                      {"{}", []string{"admin"}},
-	"GET /access/tokens":                     {"", []string{"admin"}},
-	"PUT /webhook-policy":                    {"{}", []string{"admin"}},
-	"GET /themes":                            {"", []string{"admin"}},
-	"POST /themes":                           {"{}", []string{"admin"}},
-	"PUT /themes/active":                     {"{}", []string{"admin"}},
-	"GET /access":                            {"", []string{"admin"}},
-	"PATCH /access":                          {"{}", []string{"admin"}},
-	"GET /access/providers":                  {"", []string{"admin"}},
-	"POST /access/providers":                 {"{}", []string{"admin"}},
-	"GET /access/people":                     {"", []string{"admin"}},
-	"POST /access/people":                    {"{}", []string{"admin"}},
-	"GET /network/hosts":                     {"", []string{"admin"}},
-	"POST /network/hosts":                    {"{}", []string{"admin"}},
-	"GET /network/blocks":                    {"", []string{"admin"}},
+	"GET /audit":                              {"", []string{"admin", "auditor"}},
+	"GET /budgets":                            {"", []string{"admin", "auditor"}},
+	"PUT /budgets/price":                      {"{}", []string{"admin"}},
+	"DELETE /budgets/price":                   {"", []string{"admin"}},
+	"PUT /organization":                       {`{"name":"x"}`, []string{"admin"}},
+	"GET /organization/repositories":          {"", []string{"admin"}},
+	"PUT /organization/repositories":          {sameRepos, []string{"admin"}},
+	"POST /organization/repositories/impact":  {allRepos, []string{"admin"}},
+	"POST /teams":                             {`{"name":"x"}`, []string{"admin"}},
+	"PUT /profile-policy":                     {"{}", []string{"admin"}},
+	"GET /limits":                             {"", []string{"admin"}},
+	"GET /policy/docker":                      {"", []string{"admin"}},
+	"PUT /limits":                             {"{}", []string{"admin"}},
+	"DELETE /limits":                          {"", []string{"admin"}},
+	"POST /limits/preview":                    {"{}", []string{"admin"}},
+	"PUT /agents":                             {"{}", []string{"admin"}},
+	"DELETE /agents":                          {"", []string{"admin"}},
+	"POST /agents/custom":                     {"{}", []string{"admin"}},
+	"PUT /token-policy":                       {"{}", []string{"admin"}},
+	"GET /access/tokens":                      {"", []string{"admin"}},
+	"PUT /webhook-policy":                     {"{}", []string{"admin"}},
+	"GET /themes":                             {"", []string{"admin"}},
+	"POST /themes":                            {"{}", []string{"admin"}},
+	"PUT /themes/active":                      {"{}", []string{"admin"}},
+	"GET /access":                             {"", []string{"admin"}},
+	"PATCH /access":                           {"{}", []string{"admin"}},
+	"GET /access/providers":                   {"", []string{"admin"}},
+	"POST /access/providers":                  {"{}", []string{"admin"}},
+	"GET /access/people":                      {"", []string{"admin"}},
+	"POST /access/people":                     {"{}", []string{"admin"}},
+	"GET /network/hosts":                      {"", []string{"admin"}},
+	"POST /network/hosts":                     {"{}", []string{"admin"}},
+	"GET /network/blocks":                     {"", []string{"admin"}},
+	"POST /image-exceptions":                  {"{}", []string{"admin"}},
+	"GET /image-security":                     {"", []string{"admin"}},
+	"POST /image-security/signing-key/rotate": {"{}", []string{"admin"}},
 }
 
 // openRoutes atendem qualquer pessoa logada, e por que isso não mostra nem muda o
@@ -315,6 +321,7 @@ var openRoutes = map[string]string{
 	"GET /shared-sessions":              "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /handoffs":                     "só as ofertas à pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /blueprints":                   "os da instalação e os que a pessoa alcança",
+	"GET /image-exceptions":             "as da organização, as dos agentes e as dos blueprints que a pessoa alcança",
 	"GET /blueprint-proposals":          "só as das sandboxes da pessoa",
 	"POST /sandboxes":                   "cria para a própria pessoa; ver TestQuemCria",
 	"POST /triggers":                    "cria para a própria pessoa; ver TestQuemCria",
@@ -402,7 +409,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)

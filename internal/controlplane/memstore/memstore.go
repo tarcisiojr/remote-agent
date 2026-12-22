@@ -30,6 +30,8 @@ type Store struct {
 	blueprints     map[string]cp.Blueprint
 	proposals      map[string]cp.BlueprintProposal // por sandbox
 	versions       []cp.BlueprintVersion           // na ordem de criação
+	imageScans     map[string]cp.ImageScan         // por digest
+	exceptions     []cp.ImageException             // na ordem de criação
 	audit          []cp.AuditEntry
 	triggers       map[string]cp.Trigger
 	tasks          map[string]cp.Task

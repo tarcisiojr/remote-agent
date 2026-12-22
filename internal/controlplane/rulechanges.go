@@ -134,6 +134,18 @@ var ruleLoosens = map[string]loosens{
 	},
 	"sandbox.docker":  switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Docker.Value }),
 	"sandbox.preview": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Preview.Value }),
+	// No time, não escolher é o mais aberto.
+	"blueprints.blockFrom": func(from, to TeamPolicy, team bool) bool {
+		rank := func(p TeamPolicy) int {
+			if team && p.Blueprints.BlockFrom == nil {
+				return SeverityNever.rank()
+			}
+			return EffectiveBlueprints(p.Blueprints, nil).BlockFrom.Value.rank()
+		}
+		return rank(to) < rank(from)
+	},
+	"blueprints.unfixed":    switchesOn(func(p TeamPolicy) bool { return !EffectiveBlueprints(p.Blueprints, nil).Unfixed.Value }),
+	"blueprints.unverified": switchesOn(func(p TeamPolicy) bool { return !EffectiveBlueprints(p.Blueprints, nil).Unverified.Value }),
 }
 
 func contains(all, some []string) bool {

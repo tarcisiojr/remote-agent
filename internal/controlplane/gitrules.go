@@ -120,8 +120,8 @@ func EffectiveGit(org GitRules, team *GitRules) GitPolicy {
 	}
 	p.Protected = union(p.Protected, org.Protected, FromOrganization)
 	if team != nil {
-		p.ProtectDefault = stricter(p.ProtectDefault, team.ProtectDefault)
-		p.PushOptions = stricter(p.PushOptions, team.PushOptions)
+		p.ProtectDefault.Value, p.ProtectDefault.Origin = stricter(p.ProtectDefault.Value, p.ProtectDefault.Origin, team.ProtectDefault)
+		p.PushOptions.Value, p.PushOptions.Origin = stricter(p.PushOptions.Value, p.PushOptions.Origin, team.PushOptions)
 		p.Protected = union(p.Protected, team.Protected, FromTeam)
 	}
 	return p

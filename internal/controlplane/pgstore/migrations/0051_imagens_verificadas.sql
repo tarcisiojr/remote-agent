@@ -21,15 +21,15 @@ UPDATE custom_agents SET adoptable = true WHERE coalesce(agent->>'image', '') <>
 ALTER TABLE sandboxes ADD COLUMN image_digest text NOT NULL DEFAULT '';
 
 -- O resultado da verificação é do conteúdo, e não da versão: cópias e versões que
--- usam a mesma imagem o dividem. requested_at marca as que esperam na fila.
+-- usam a mesma imagem o dividem. As falhas ficam à parte, porque são muitas e quase
+-- toda consulta só quer a situação. requested_at marca as pedidas de novo.
 CREATE TABLE image_scans (
     digest       text PRIMARY KEY,
     base         text NOT NULL DEFAULT '',
     requested_at timestamptz,
-    scan         jsonb NOT NULL
+    scan         jsonb NOT NULL,
+    findings     jsonb NOT NULL DEFAULT '[]'
 );
-CREATE INDEX image_scans_queue ON image_scans (requested_at) WHERE requested_at IS NOT NULL;
-CREATE INDEX image_scans_base ON image_scans (base) WHERE base <> '';
 
 CREATE TABLE image_exceptions (
     id         text PRIMARY KEY,
@@ -40,11 +40,13 @@ CREATE TABLE image_exceptions (
     package    text NOT NULL DEFAULT '',
     reason     text NOT NULL,
     author     text NOT NULL,
+    author_id  text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
     revoked_by text NOT NULL DEFAULT '',
     revoked_at timestamptz,
-    noticed_at timestamptz
+    noticed    boolean NOT NULL DEFAULT false,
+    closed     boolean NOT NULL DEFAULT false
 );
 
 -- Impedir versões com falhas críticas é o padrão das instalações novas. Quem já usa

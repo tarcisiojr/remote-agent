@@ -76,7 +76,7 @@ func (e *env) restart(signs bool) {
 		e.prov.Take(pushed)
 	}
 	if !signs {
-		e.Images = images.New(images.Deps{Store: e.db, Provider: e.prov, Audit: e.Svc, Log: cptest.QuietLog(), SandboxImage: "img:dev"})
+		e.Images = images.New(images.Deps{Store: e.db, Library: e.Blueprints.Library, Policies: e.Svc, Provider: e.prov, Audit: e.Svc, Log: cptest.QuietLog(), SandboxImage: "img:dev"})
 		e.Svc.UseImages(e.Images)
 	}
 	e.Images.UseClock(func() time.Time { return e.now })

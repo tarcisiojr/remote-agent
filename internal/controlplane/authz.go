@@ -35,6 +35,8 @@ const (
 	UseAgents Action = "agents:use"
 	// UseAnyImage deixa um blueprint usar uma imagem que ninguém liberou ainda.
 	UseAnyImage Action = "images:any"
+	// ManageImageExceptions deixa usar por um prazo uma imagem que as regras impedem.
+	ManageImageExceptions Action = "images:exceptions"
 	// RotateSigningKey troca a chave que assina as imagens.
 	RotateSigningKey Action = "images:signing_key"
 	// ManageWebhooks muda as regras dos webhooks e cria os da organização, que
@@ -177,22 +179,23 @@ const (
 
 // rules diz quais relações liberam cada ação. Ação fora daqui é negada.
 var rules = map[Action][]Relation{
-	ManageAccess:       {IsOrgAdmin},
-	ManageAgents:       {IsOrgAdmin},
-	ManageLimits:       {IsOrgAdmin},
-	ManageNetwork:      {IsOrgAdmin},
-	ManageOrganization: {IsOrgAdmin},
-	ManageThemes:       {IsOrgAdmin},
-	CreateTeam:         {IsOrgAdmin},
-	UseAnyImage:        {IsOrgAdmin},
-	RotateSigningKey:   {IsOrgAdmin},
-	ReadAudit:          {IsOrgAdmin, IsAuditor},
-	ReadUsage:          {IsOrgAdmin, IsAuditor},
-	ManageBudgets:      {IsOrgAdmin},
-	UseAgents:          {IsOrgAdmin, IsDev},
-	ManageWebhooks:     {IsOrgAdmin},
-	ViewOrgProfile:     {IsOrgAdmin, IsAuditor, IsDev},
-	EditOrgProfile:     {IsOrgAdmin},
+	ManageAccess:          {IsOrgAdmin},
+	ManageAgents:          {IsOrgAdmin},
+	ManageLimits:          {IsOrgAdmin},
+	ManageNetwork:         {IsOrgAdmin},
+	ManageOrganization:    {IsOrgAdmin},
+	ManageThemes:          {IsOrgAdmin},
+	CreateTeam:            {IsOrgAdmin},
+	UseAnyImage:           {IsOrgAdmin},
+	RotateSigningKey:      {IsOrgAdmin},
+	ManageImageExceptions: {IsOrgAdmin},
+	ReadAudit:             {IsOrgAdmin, IsAuditor},
+	ReadUsage:             {IsOrgAdmin, IsAuditor},
+	ManageBudgets:         {IsOrgAdmin},
+	UseAgents:             {IsOrgAdmin, IsDev},
+	ManageWebhooks:        {IsOrgAdmin},
+	ViewOrgProfile:        {IsOrgAdmin, IsAuditor, IsDev},
+	EditOrgProfile:        {IsOrgAdmin},
 
 	ViewTeam:      {IsOrgAdmin, IsMember},
 	EditTeam:      {IsOrgAdmin},

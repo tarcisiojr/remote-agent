@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -22,11 +23,35 @@ type Store interface {
 	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p cp.ImageProof) error
 	CustomAgents(ctx context.Context) ([]cp.Agent, error)
 	SetAgentProof(ctx context.Context, id, image string, p cp.ImageProof) error
+
+	SetVersionStatus(ctx context.Context, blueprintID string, version int, from, to string) (bool, error)
+	ImageScans(ctx context.Context) ([]cp.ImageScan, error)
+	ImageFindings(ctx context.Context, digest string) ([]cp.ImageFinding, error)
+	SaveImageScan(ctx context.Context, scan cp.ImageScan) error
+	RequestImageScan(ctx context.Context, digest string, at time.Time) error
+	DeleteImageScan(ctx context.Context, digest string) error
+	CreateImageException(ctx context.Context, e cp.ImageException) error
+	ImageExceptions(ctx context.Context) ([]cp.ImageException, error)
+	RevokeImageException(ctx context.Context, id, by string, at time.Time) error
+	MarkImageException(ctx context.Context, id string, closed bool) (bool, error)
+}
+
+// Library são os blueprints em vigor.
+type Library interface {
+	ByID(ctx context.Context, id string) (cp.Blueprint, error)
+	ForUser(ctx context.Context, user cp.User) ([]cp.Blueprint, error)
+}
+
+// Policies são as regras em vigor, de cada time.
+type Policies interface {
+	Policies(ctx context.Context) (cp.Policies, error)
 }
 
 // Deps são as dependências do serviço.
 type Deps struct {
-	Store Store
+	Store    Store
+	Library  Library
+	Policies Policies
 	// Keys é o cofre; nil não assina nada, e vale só o digest.
 	Keys     KeyStore
 	Provider provider.Provider
@@ -35,6 +60,10 @@ type Deps struct {
 	Log      *slog.Logger
 	// SandboxImage é a imagem base da plataforma.
 	SandboxImage string
+	// AgentImages são as imagens dos agentes que vêm com a instalação, por agente.
+	AgentImages map[string]string
+	// Notify avisa uma pessoa; nil não avisa.
+	Notify func(userID, text string)
 }
 
 // Meter recebe as medidas. Nenhuma leva o nome de uma imagem.
@@ -43,18 +72,30 @@ type Meter interface {
 	Routine(name string, err error)
 	// SignatureRefused conta cada imagem recusada pela assinatura.
 	SignatureRefused()
+	// ImageScanned conta cada verificação: cp.ScanDone ou cp.ScanUnverified.
+	ImageScanned(result string, took time.Duration)
+	// ScanDB diz de quando é a base de falhas.
+	ScanDB(at time.Time)
 }
 
 type noMeter struct{}
 
-func (noMeter) Routine(string, error) {}
-func (noMeter) SignatureRefused()     {}
+func (noMeter) Routine(string, error)              {}
+func (noMeter) SignatureRefused()                  {}
+func (noMeter) ImageScanned(string, time.Duration) {}
+func (noMeter) ScanDB(time.Time)                   {}
 
-// Service assina e confere as imagens.
+// Service assina, confere e verifica as imagens.
 type Service struct {
 	Deps
 	keys *keys
 	now  func() time.Time
+
+	scanning sync.Mutex // uma verificação por vez
+	found    findings
+	dbMu     sync.Mutex
+	db       scanDB
+	woken    chan struct{} // há o que verificar
 }
 
 var _ cp.ImageGuard = (*Service)(nil)
@@ -64,7 +105,7 @@ func New(d Deps) *Service {
 	if d.Meter == nil {
 		d.Meter = noMeter{}
 	}
-	s := &Service{Deps: d, now: time.Now}
+	s := &Service{Deps: d, now: time.Now, woken: make(chan struct{}, 1)}
 	if d.Keys != nil {
 		s.keys = &keys{store: d.Keys, now: func() time.Time { return s.now() }}
 	}
@@ -77,6 +118,15 @@ func (s *Service) UseClock(now func() time.Time) { s.now = now }
 // platform assina na auditoria o que ninguém pediu.
 var platform = cp.User{ID: "platform", Name: "Plataforma", Role: cp.RoleAdmin}
 
+// rules são as regras em vigor, por time.
+func (s *Service) rules(ctx context.Context) (func(teamID string) cp.Rules, error) {
+	policies, err := s.Policies.Policies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func(teamID string) cp.Rules { return policies(teamID).Rules }, nil
+}
+
 func (s *Service) builder() (provider.ImageBuilder, bool) {
 	b, ok := s.Provider.(provider.ImageBuilder)
 	return b, ok && b.CanBuild()
@@ -87,12 +137,16 @@ func (s *Service) trusted(use cp.ImageUse) bool {
 }
 
 // Resolve implementa cp.ImageGuard.
-func (s *Service) Resolve(ctx context.Context, use cp.ImageUse, _ cp.Rules) (string, error) {
+func (s *Service) Resolve(ctx context.Context, use cp.ImageUse, rules cp.Rules) (string, error) {
 	if s.trusted(use) {
 		return use.Image, nil
 	}
 	proof, err := s.verified(ctx, use)
 	if err != nil {
+		return "", err
+	}
+	use.Proof = proof
+	if err := s.allowed(ctx, use, rules); err != nil {
 		return "", err
 	}
 	if proof.Digest == "" {
@@ -234,41 +288,67 @@ func (s *Service) save(ctx context.Context, use cp.ImageUse, proof cp.ImageProof
 	return s.Store.SetBlueprintProof(ctx, use.ID, use.Version, proof)
 }
 
-// stored são todas as imagens guardadas no banco, em vigor ou não.
-func (s *Service) stored(ctx context.Context) ([]cp.ImageUse, error) {
+// inventory são as imagens guardadas no banco.
+type inventory struct {
+	// all são todas, em vigor ou não, e current, as que uma sandbox nova usaria.
+	all, current []cp.ImageUse
+	// waiting são as versões mais novas que a em vigor, à espera ou impedidas.
+	waiting []waiting
+	owners  map[string]string // quem criou cada blueprint
+}
+
+type waiting struct {
+	use    cp.ImageUse
+	status string
+}
+
+func (s *Service) inventory(ctx context.Context) (inventory, error) {
+	inv := inventory{owners: map[string]string{}}
 	saved, err := s.Store.ListBlueprints(ctx)
 	if err != nil {
-		return nil, err
+		return inv, err
 	}
-	versions, err := s.Store.ImageVersions(ctx)
+	versions, err := s.Store.ImageVersions(ctx) // da mais nova para a mais antiga
 	if err != nil {
-		return nil, err
+		return inv, err
 	}
 	agents, err := s.Store.CustomAgents(ctx)
 	if err != nil {
-		return nil, err
+		return inv, err
 	}
-	var out []cp.ImageUse
-	teams := map[string]string{}
+	add := func(use cp.ImageUse, current bool) {
+		if s.trusted(use) {
+			return
+		}
+		inv.all = append(inv.all, use)
+		if current {
+			inv.current = append(inv.current, use)
+		}
+	}
+	teams, edited := map[string]string{}, map[string]bool{}
 	for _, b := range saved {
-		teams[b.ID] = b.TeamID
-		out = append(out, b.ImageUse())
+		teams[b.ID], inv.owners[b.ID] = b.TeamID, b.CreatedBy
 	}
 	for _, v := range versions {
-		if v.Status != cp.VersionBuilding && v.Status != cp.VersionFailed {
-			out = append(out, v.ImageUse(teams[v.BlueprintID]))
+		use := v.ImageUse(teams[v.BlueprintID])
+		switch v.Status {
+		case cp.VersionReady:
+			add(use, !edited[v.BlueprintID])
+			edited[v.BlueprintID] = true
+		case cp.VersionScanning, cp.VersionBlocked:
+			add(use, false)
+			if !edited[v.BlueprintID] {
+				inv.waiting = append(inv.waiting, waiting{use, v.Status})
+			}
 		}
+	}
+	for _, b := range saved {
+		add(b.ImageUse(), !edited[b.ID])
 	}
 	for _, a := range agents {
-		out = append(out, a.ImageUse())
+		add(a.ImageUse(), true)
 	}
-	kept := out[:0]
-	for _, use := range out {
-		if !s.trusted(use) {
-			kept = append(kept, use)
-		}
-	}
-	return kept, nil
+	return inv, nil
 }
 
 // Maintain adota as imagens de antes das assinaturas e assina com a chave de agora
@@ -288,12 +368,12 @@ func (s *Service) Maintain(ctx context.Context) error {
 	if ring.adopted && !s.now().Before(ring.previousUntil) {
 		return s.keys.forgetPrevious(ctx)
 	}
-	uses, err := s.stored(ctx)
+	inv, err := s.inventory(ctx)
 	if err != nil {
 		return err
 	}
 	var failed []error
-	for _, use := range uses {
+	for _, use := range inv.all {
 		switch {
 		case use.Proof.Signature == nil && use.Proof.Adoptable && !ring.adopted:
 			_, err = s.adopt(ctx, ring, use)
@@ -355,15 +435,59 @@ func (s *Service) Rotate(ctx context.Context, user cp.User, leaked bool) (Rotati
 		// A chave já trocou, e a anterior ainda confere: a rotina termina o trabalho.
 		s.Log.WarnContext(ctx, "nem todas as imagens foram assinadas com a chave nova", "erro", err)
 	}
-	uses, err := s.stored(ctx)
+	inv, err := s.inventory(ctx)
 	if err != nil {
 		return Rotation{}, err
 	}
 	out := Rotation{Key: ring.fingerprint()}
-	for _, use := range uses {
+	for _, use := range inv.all {
 		if s.mismatch(ring, use) != "" {
 			out.Refused++
 		}
 	}
 	return out, nil
+}
+
+// Security é a situação da verificação e da assinatura na instalação.
+type Security struct {
+	// SigningKey é a impressão digital da chave; vazia sem cofre.
+	SigningKey string `json:"signingKey,omitempty"`
+	// Scanner diz se a instalação tem um verificador.
+	Scanner bool `json:"scanner"`
+	// DBAt é de quando é a base de falhas; DBOld, que ela passou da idade; DBTriedAt e
+	// DBError, a última tentativa de atualizá-la.
+	DBAt      *time.Time `json:"dbAt,omitempty"`
+	DBOld     bool       `json:"dbOld,omitempty"`
+	DBTriedAt *time.Time `json:"dbTriedAt,omitempty"`
+	DBError   string     `json:"dbError,omitempty"`
+	// Base é a imagem de que os blueprints partem.
+	Base cp.ImageView `json:"base"`
+}
+
+// Security devolve a situação da verificação e da assinatura.
+func (s *Service) Security(ctx context.Context, user cp.User) (Security, error) {
+	if err := cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
+		return Security{}, err
+	}
+	var out Security
+	if s.keys != nil {
+		ring, err := s.keys.get(ctx)
+		if err != nil {
+			return Security{}, err
+		}
+		out.SigningKey = ring.fingerprint()
+	}
+	_, out.Scanner = s.scanner()
+	db := s.scanDB()
+	if !db.at.IsZero() {
+		out.DBAt, out.DBOld = &db.at, s.now().Sub(db.at) > dbValid
+	}
+	if !db.tried.IsZero() {
+		out.DBTriedAt, out.DBError = &db.tried, db.err
+	}
+	views, err := s.Views(ctx, []cp.ImageUse{{Kind: imagesign.KindBlueprint, Platform: true}})
+	if err == nil {
+		out.Base = views[0]
+	}
+	return out, err
 }

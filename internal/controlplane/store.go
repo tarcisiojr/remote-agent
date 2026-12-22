@@ -206,6 +206,25 @@ type BlueprintStore interface {
 	// SetBlueprintProof troca a prova da imagem da versão ou, com version 0, do
 	// blueprint salvo.
 	SetBlueprintProof(ctx context.Context, blueprintID string, version int, p ImageProof) error
+	// SetVersionStatus troca a situação da versão, se ela ainda é from, e diz se trocou.
+	SetVersionStatus(ctx context.Context, blueprintID string, version int, from, to string) (bool, error)
+	// ImageScans são as verificações de todas as imagens, sem as falhas.
+	ImageScans(ctx context.Context) ([]ImageScan, error)
+	// ImageFindings são as falhas de um conteúdo; vazio, se ele não foi verificado.
+	ImageFindings(ctx context.Context, digest string) ([]ImageFinding, error)
+	// SaveImageScan grava a verificação no lugar da anterior e atende o pedido dela.
+	SaveImageScan(ctx context.Context, scan ImageScan) error
+	// RequestImageScan pede de novo uma verificação guardada.
+	RequestImageScan(ctx context.Context, digest string, at time.Time) error
+	DeleteImageScan(ctx context.Context, digest string) error
+	CreateImageException(ctx context.Context, e ImageException) error
+	// ImageExceptions são todas, da mais nova para a mais antiga, com as que não valem mais.
+	ImageExceptions(ctx context.Context) ([]ImageException, error)
+	// RevokeImageException encerra uma exceção em vigor; ErrNotFound se não há.
+	RevokeImageException(ctx context.Context, id, by string, at time.Time) error
+	// MarkImageException guarda que o autor foi avisado ou, com closed, que ela venceu.
+	// Só a primeira vez devolve true.
+	MarkImageException(ctx context.Context, id string, closed bool) (bool, error)
 	// DeleteBlueprintVersions apaga todas as edições do blueprint.
 	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
 	// FailBuildingVersions marca como falhas as construções interrompidas.

@@ -98,12 +98,15 @@ func (s *Service) startInstall(from context.Context, a Agent) {
 			Proxy: s.cfg.EgressProxy, NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: agentBuildMemoryMB, Volume: true,
 			// Sem cache: reinstalar baixa a versão nova, e um passo que falhou
 			// sem acusar erro (curl | sh) não fica guardado.
-			NoCache: true,
+			NoCache: true, Base: s.cfg.SandboxImage,
 		}, &log)
 		result := a
 		result.Image, result.Proof = tag, ImageProof{Digest: built.Digest}
 		if err == nil {
 			result.Proof, err = s.images.Seal(ctx, result.ImageUse())
+		}
+		if err == nil {
+			err = s.inspectAgent(ctx, result, built)
 		}
 		result.Build = AgentReady
 		if err != nil {
@@ -117,6 +120,22 @@ func (s *Service) startInstall(from context.Context, a Agent) {
 		result.BuildLog = log.String()
 		s.finishInstall(done, builder, result)
 	})
+}
+
+// inspectAgent verifica a imagem do agente com as regras da organização. Impedida, a
+// instalação falha, e a anterior continua valendo.
+func (s *Service) inspectAgent(ctx context.Context, a Agent, built provider.Built) error {
+	if err := s.images.KeepBase(ctx, built.Base, built.BaseDigest); err != nil {
+		return err
+	}
+	policy, err := s.PolicyFor(ctx, "")
+	if err != nil {
+		return err
+	}
+	// Contexto próprio: o build pode ter usado quase todo o prazo.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentBuildTimeout)
+	defer cancel()
+	return s.images.Inspect(ctx, a.ImageUse(), policy.Rules)
 }
 
 // egressSyncLimit é quanto a instalação espera o proxy de saída: algumas

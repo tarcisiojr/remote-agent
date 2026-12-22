@@ -681,3 +681,43 @@ func (f *Faulty) AcceptHandoff(ctx context.Context, id string, now time.Time, sb
 func (f *Faulty) SandboxBrief(ctx context.Context, sandboxID string) (cp.SandboxBrief, error) {
 	return query(f, "SandboxBrief", func() (cp.SandboxBrief, error) { return f.Store.SandboxBrief(ctx, sandboxID) })
 }
+
+func (f *Faulty) SetVersionStatus(ctx context.Context, id string, n int, from, to string) (bool, error) {
+	return query(f, "SetVersionStatus", func() (bool, error) { return f.Store.SetVersionStatus(ctx, id, n, from, to) })
+}
+
+func (f *Faulty) ImageScans(ctx context.Context) ([]cp.ImageScan, error) {
+	return query(f, "ImageScans", func() ([]cp.ImageScan, error) { return f.Store.ImageScans(ctx) })
+}
+
+func (f *Faulty) ImageFindings(ctx context.Context, digest string) ([]cp.ImageFinding, error) {
+	return query(f, "ImageFindings", func() ([]cp.ImageFinding, error) { return f.Store.ImageFindings(ctx, digest) })
+}
+
+func (f *Faulty) SaveImageScan(ctx context.Context, scan cp.ImageScan) error {
+	return run(f, "SaveImageScan", func() error { return f.Store.SaveImageScan(ctx, scan) })
+}
+
+func (f *Faulty) RequestImageScan(ctx context.Context, digest string, at time.Time) error {
+	return run(f, "RequestImageScan", func() error { return f.Store.RequestImageScan(ctx, digest, at) })
+}
+
+func (f *Faulty) DeleteImageScan(ctx context.Context, digest string) error {
+	return run(f, "DeleteImageScan", func() error { return f.Store.DeleteImageScan(ctx, digest) })
+}
+
+func (f *Faulty) CreateImageException(ctx context.Context, e cp.ImageException) error {
+	return run(f, "CreateImageException", func() error { return f.Store.CreateImageException(ctx, e) })
+}
+
+func (f *Faulty) ImageExceptions(ctx context.Context) ([]cp.ImageException, error) {
+	return query(f, "ImageExceptions", func() ([]cp.ImageException, error) { return f.Store.ImageExceptions(ctx) })
+}
+
+func (f *Faulty) RevokeImageException(ctx context.Context, id, by string, at time.Time) error {
+	return run(f, "RevokeImageException", func() error { return f.Store.RevokeImageException(ctx, id, by, at) })
+}
+
+func (f *Faulty) MarkImageException(ctx context.Context, id string, closed bool) (bool, error) {
+	return query(f, "MarkImageException", func() (bool, error) { return f.Store.MarkImageException(ctx, id, closed) })
+}
