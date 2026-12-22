@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"encoding/csv"
 	"errors"
 	"net/http"
 	"slices"
@@ -97,8 +96,7 @@ func usageCSV(view cp.UsageView) []byte {
 		rows = []cp.UsageTeamTotals{{Name: view.TeamName, Kind: cp.UsageRowTeam, UsageTotals: view.Totals}}
 	}
 	var out bytes.Buffer
-	file := csv.NewWriter(&out)
-	_ = file.Write(usageColumns) // escrever na memória não falha
+	writeCSV(&out, usageColumns)
 	for _, row := range rows {
 		name, people := row.Name, ""
 		switch {
@@ -113,14 +111,26 @@ func usageCSV(view cp.UsageView) []byte {
 			people = strconv.Itoa(*row.ActivePeople)
 		}
 		n := strconv.Itoa
-		_ = file.Write([]string{
+		writeCSV(&out, []string{
 			plainCell(name), view.From, view.To, view.TimeZone, people, n(row.Sessions.Total), n(row.Sessions.Assisted), n(row.Sessions.Autonomous),
 			n(row.Tasks.Total), n(row.Tasks.Done), n(row.Tasks.Failed), n(row.Tasks.Stopped), n(row.Tasks.Active),
 			hours(row.RunSeconds), hours(row.ByKind.Person), hours(row.ByKind.Task), hours(row.ByKind.Reserve), hours(row.CPUSeconds), gbHours(row.MemoryMBSeconds),
 		})
 	}
-	file.Flush()
 	return out.Bytes()
+}
+
+// writeCSV escreve uma linha com aspas em todos os campos. O encoding/csv só as põe
+// quando há vírgula ou aspas: uma planilha que separa por ponto e vírgula, como a em
+// português, dividiria o texto "x;=1+1" e tomaria o resto por fórmula.
+func writeCSV(out *bytes.Buffer, fields []string) {
+	for i, field := range fields {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		out.WriteString(`"` + strings.ReplaceAll(field, `"`, `""`) + `"`)
+	}
+	out.WriteByte('\n')
 }
 
 func hours(seconds int64) string { return strconv.FormatFloat(float64(seconds)/3600, 'f', 2, 64) }

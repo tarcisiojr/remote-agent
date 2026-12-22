@@ -117,7 +117,7 @@ func TestNumerosDoUso(t *testing.T) {
 	if v := decodeUsage(t, body); v.Totals.RunSeconds != 0 || v.Totals.Sessions.Total != 0 {
 		t.Errorf("do Leo, que não usou: %s", body)
 	}
-	// O dia num time pequeno diria quando cada pessoa trabalha.
+	// A resposta do time não traz os dias.
 	_, body = h.get(t, h.login(t, leo), "?scope=team&teamId=t1")
 	if v := decodeUsage(t, body); v.TeamName != "=1+1" || *v.Totals.ActivePeople != 1 || v.Days != nil || v.Teams != nil {
 		t.Errorf("do time: %s", body)
@@ -131,6 +131,22 @@ func TestNumerosDoUso(t *testing.T) {
 	_, body = h.get(t, h.login(t, ops), "?scope=organization&from=2020-01-01&to=2020-01-31")
 	if v := decodeUsage(t, body); v.Totals.RunSeconds != 0 || v.MeasuredSince.IsZero() || len(v.Teams) != 0 || len(v.Days) != 31 {
 		t.Errorf("antes de medir: %s", body)
+	}
+}
+
+// Uma planilha pode separar por ponto e vírgula ou tab: entre aspas, o nome fica numa
+// célula só.
+func TestNomeDeTimeNaoViraFormula(t *testing.T) {
+	for name, want := range map[string]string{
+		"x;=1+1": `"x;=1+1",`, "x\t=1+1": "\"x\t=1+1\",", "x\n=1+1": "\"x\n=1+1\",", `x";=1+1`: `"x"";=1+1",`, "@soma": `"'@soma",`,
+	} {
+		file := string(usageCSV(cp.UsageView{Scope: cp.UsageTeam, TeamName: name}))
+		if _, row, _ := strings.Cut(file, "\n"); !strings.HasPrefix(row, want) {
+			t.Errorf("%q: %q", name, row)
+		}
+		if rows, err := csv.NewReader(strings.NewReader(file)).ReadAll(); err != nil || len(rows) != 2 || len(rows[1]) != len(usageColumns) {
+			t.Errorf("%q: %v %v", name, rows, err)
+		}
 	}
 }
 
