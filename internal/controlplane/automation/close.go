@@ -47,6 +47,7 @@ func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) 
 		if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskDone, ""); err != nil {
 			return err
 		}
+		a.closeChange(ctx, task, true)
 		a.svc.Audit(ctx, owner, "task.done", task.ID, fmt.Sprintf("%s, MR %d aceito por %s", in.Project, in.MRIID, in.Author))
 		return nil
 	}
@@ -56,6 +57,7 @@ func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) 
 	if err := a.countNote(ctx, task.ID); err != nil {
 		return err
 	}
+	a.closeChange(ctx, task, false)
 	a.svc.Audit(ctx, owner, "task.rejected", task.ID, fmt.Sprintf("%s, MR %d fechado sem merge por %s", in.Project, in.MRIID, in.Author))
 	a.inBackground(func(ctx context.Context) {
 		note := NoteInput{Project: in.Project, MRIID: in.MRIID, IssueIID: task.IssueIID, Author: in.Author, Outsider: true}
@@ -86,6 +88,7 @@ func (a *Service) Reconcile(ctx context.Context) error {
 			continue
 		}
 		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))
+		a.inBackground(func(ctx context.Context) { a.stageFailed(ctx, task) })
 	}
 	return errors.Join(errs...)
 }
@@ -115,7 +118,8 @@ func (a *Service) SweepDone(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Watch executa as tarefas agendadas, começa as que esperavam uma vaga e limpa as concluídas a cada interval até ctx terminar.
+// Watch executa as tarefas agendadas, acompanha os quadros, começa as que esperavam
+// uma vaga e limpa as concluídas a cada interval até ctx terminar.
 func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -126,6 +130,12 @@ func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 		case <-ticker.C:
 			if err := a.RunDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
 				a.log.Warn("execução das tarefas agendadas falhou", "erro", err)
+			}
+			if err := a.PollBoards(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				a.log.Warn("os quadros não foram consultados", "erro", err)
+			}
+			if err := a.PlaceDue(ctx); err != nil && ctx.Err() == nil {
+				a.log.Warn("os cartões atrasados não foram movidos", "erro", err)
 			}
 			if err := a.StartWaiting(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("as tarefas em espera não começaram", "erro", err)

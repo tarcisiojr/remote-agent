@@ -532,6 +532,9 @@ func (s *Server) handleOpenMergeRequest(w http.ResponseWriter, r *http.Request) 
 		writeDomainError(w, err)
 		return
 	}
+	if s.automation != nil {
+		s.automation.ChangeOpened(r.Context(), sb.ID)
+	}
 	writeJSON(w, http.StatusCreated, mr)
 }
 

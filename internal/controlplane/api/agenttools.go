@@ -373,7 +373,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID, session string, task 
 			"Use para responder a perguntas, publicar o resultado ou pedir o que falta.", task.IssueIID),
 		Annotations: &mcp.ToolAnnotations{Title: "Comentar na issue", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, issueOutput, error) {
-		task, err := s.automation.CommentIssue(ctx, sandboxID, session, in.Text)
+		task, err := s.automation.ReplyIssue(ctx, sandboxID, session, in.Text)
 		if err != nil {
 			return nil, issueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
@@ -428,6 +428,9 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID, session string)
 			return nil, openMROutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		s.svc.NotifyChange(sb, in.Title, mr.WebURL)
+		if s.automation != nil {
+			s.automation.ChangeOpened(ctx, sandboxID)
+		}
 		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL, Warning: warning}, nil
 	})
 }

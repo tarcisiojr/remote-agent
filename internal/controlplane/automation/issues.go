@@ -83,7 +83,9 @@ func (a *Service) UpdateIssue(ctx context.Context, sandboxID, session string, ch
 	}
 	detail := fmt.Sprintf(" estado=%s +%v -%v", change.State, change.AddLabels, change.RemoveLabels)
 	return a.onIssue(ctx, sandboxID, session, "task.issue", detail, needIssues, func(c issueCall) error {
-		return c.client.UpdateIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, change)
+		return a.ownMove(ctx, c, func() error {
+			return c.client.UpdateIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, change)
+		})
 	})
 }
 
@@ -99,9 +101,10 @@ func (a *Service) MoveIssue(ctx context.Context, sandboxID, session, column stri
 	}
 	var moved []string
 	task, err := a.onIssue(ctx, sandboxID, session, "task.move", " coluna="+column, needBoards, func(c issueCall) error {
-		var err error
-		moved, err = c.client.MoveIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, column)
-		return err
+		return a.ownMove(ctx, c, func() (err error) {
+			moved, err = c.client.MoveIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, column)
+			return err
+		})
 	})
 	return task, moved, err
 }

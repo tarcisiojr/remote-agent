@@ -72,7 +72,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
 		if s.automation == nil {
 			return nil, out, nil
 		}
-		task, err := s.automation.CommentIssue(ctx, sandboxID, session, q.Markdown())
+		task, err := s.automation.AskIssue(ctx, sandboxID, session, q.Markdown())
 		switch {
 		case err == nil:
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))

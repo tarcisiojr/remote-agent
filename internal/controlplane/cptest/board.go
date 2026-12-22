@@ -18,6 +18,7 @@ type FakeBoard struct {
 	fail    map[string]error
 	placed  []string
 	onPlace func(iid int)
+	onMove  func(iid int, column string)
 }
 
 // SetBoard cria o quadro "1" com as colunas, cujo ID é o nome.
@@ -75,6 +76,22 @@ func (f *FakeBoard) OnPlace(fn func(iid int)) {
 	f.boardMu.Lock()
 	defer f.boardMu.Unlock()
 	f.onPlace = fn
+}
+
+// OnMove roda em cada MoveIssue aceito, que age em todos os quadros.
+func (f *FakeBoard) OnMove(fn func(iid int, column string)) {
+	f.boardMu.Lock()
+	defer f.boardMu.Unlock()
+	f.onMove = fn
+}
+
+func (f *FakeBoard) moved(iid int, column string) {
+	f.boardMu.Lock()
+	hook := f.onMove
+	f.boardMu.Unlock()
+	if hook != nil {
+		hook(iid, column)
+	}
 }
 
 // Column diz onde está o cartão.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -15,22 +16,40 @@ import (
 // waits põe a tarefa na fila se foi o limite de ligadas que a impediu.
 func (a *Service) waits(ctx context.Context, task cp.Task, prompt string, err error) bool {
 	var full *cp.RunningLimitError
-	if !errors.As(err, &full) {
+	var total *cp.SandboxLimitError
+	detail := ""
+	switch {
+	case errors.As(err, &full):
+		detail = fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes ligadas ao mesmo tempo", full.Limit)
+	case errors.As(err, &total):
+		// Fora do quadro, quem acionou está ali para remover uma e tentar de novo.
+		if _, ok := a.flowOf(ctx, task); !ok {
+			return false
+		}
+		detail = fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes por pessoa, e é preciso remover uma", total.Limit)
+	default:
 		return false
 	}
 	again := task.Pending != ""
 	if again {
 		prompt = "" // já está guardado
 	}
-	detail := fmt.Sprintf("esperando uma vaga: o limite é de %d sandboxes ligadas ao mesmo tempo", full.Limit)
 	if err := a.store.WaitTask(ctx, task.ID, prompt, detail); err != nil {
 		a.log.Error("não foi possível pôr a tarefa em espera", "tarefa", task.ID, "erro", err)
 		return false
 	}
 	if !again {
 		a.svc.Decided(ctx, cp.DecisionWait, "task.wait", task.ID, detail)
-		a.svc.NotifyTaskWaiting(task.OwnerID, task.Title, full.Limit)
 	}
+	if !again && full != nil {
+		a.svc.NotifyTaskWaiting(task.OwnerID, task.Title, full.Limit)
+	} else if total != nil {
+		a.tellQueue(task, detail)
+	}
+	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
+		card.Stage = cp.StageQueue // o cartão só anda quando ela começar
+		return ""
+	})
 	return true
 }
 
@@ -43,6 +62,12 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 	}
 	var errs []error
 	seen := map[string]bool{}
+	a.queueTold.Range(func(owner, _ any) bool {
+		if !slices.ContainsFunc(tasks, func(t cp.Task) bool { return t.OwnerID == owner }) {
+			a.queueTold.Delete(owner)
+		}
+		return true
+	})
 	for _, task := range tasks {
 		if seen[task.OwnerID] {
 			continue
@@ -55,6 +80,8 @@ func (a *Service) StartWaiting(ctx context.Context) error {
 		if ready {
 			seen[task.OwnerID] = true
 			a.inBackground(func(ctx context.Context) { a.startWaiting(ctx, task) })
+		} else if task.Detail == queueDetail {
+			a.tellQueue(task, "você já está no limite de sandboxes ligadas")
 		}
 	}
 	return errors.Join(errs...)

@@ -191,6 +191,9 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in Not
 	if t.Listen == cp.ListenAll {
 		return // nem todo comentário é para o agente: ele fala se tiver o que dizer
 	}
+	if err != nil && a.toldFailure(ctx, task) {
+		return
+	}
 	reply := "Recebido. O agente está cuidando disso e responde na issue."
 	if in.IssueIID == 0 {
 		reply = "Recebido. O agente está cuidando disso."
@@ -210,6 +213,15 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in Not
 		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
 	a.commentFailed(ctx, t, comment(ctx, account.BaseURL, account.Token, in.Project, number, a.signed(ctx, t, a.noticeMark(ctx, t, task), reply, "")))
+}
+
+// toldFailure diz se a falha já foi contada na issue, por stageFailed.
+func (a *Service) toldFailure(ctx context.Context, task cp.Task) bool {
+	if _, ok := a.flowOf(ctx, task); !ok {
+		return false
+	}
+	now, err := a.currentTask(ctx, task)
+	return err == nil && now.State == cp.TaskFailed
 }
 
 // signed é o único caminho de um comentário para fora: põe a autoria que a
@@ -264,10 +276,11 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 	if task.Session != "" {
 		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
-			if task.State == cp.TaskRunning {
-				return nil
+			if task.State != cp.TaskRunning {
+				err = a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskRunning, "")
 			}
-			return a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskRunning, "")
+			a.setStage(ctx, task, cp.StageWorking)
+			return err
 		}
 		a.log.Info("sessão da tarefa indisponível; reabrindo", "tarefa", task.ID, "erro", err)
 	}
@@ -341,7 +354,11 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 			return err
 		}
 	}
-	return a.store.UpdateTask(ctx, task.ID, "", session, cp.TaskRunning, "")
+	if err := a.store.UpdateTask(ctx, task.ID, "", session, cp.TaskRunning, ""); err != nil {
+		return err
+	}
+	a.setStage(ctx, task, cp.StageWorking)
+	return nil
 }
 
 // settle espera o agente de uma sessão recém-aberta começar a ler o teclado.

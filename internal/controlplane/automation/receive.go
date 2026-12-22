@@ -30,6 +30,9 @@ type Outcome struct {
 	TaskID string
 	// quiet não mostra o resultado ao dono, para não esconder o anterior.
 	quiet bool
+	// unhandled indica que o movimento do cartão não pede nada, e o evento ainda
+	// pode ser de outro interesse.
+	unhandled bool
 }
 
 func done(format string, args ...any) (Outcome, error) {
@@ -170,6 +173,11 @@ const (
 )
 
 func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEvent) (Outcome, error) {
+	if sameProject(t, ev.Project) {
+		if out, handled, err := a.receiveCard(ctx, t, ev); handled {
+			return out, err
+		}
+	}
 	if !(ev.Opened && t.Listen == cp.ListenAll) && !ev.HasLabel(t.Label) {
 		return done("ignorado: a issue não recebeu a label %s", t.Label)
 	}

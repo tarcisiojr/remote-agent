@@ -439,6 +439,7 @@ func (f *Commenter) MoveIssue(ctx context.Context, _, _, project string, iid int
 	case "negada":
 		return nil, scm.ErrUnauthorized
 	case "Pronto", "Em revisão":
+		f.moved(iid, column)
 		return []string{"Quadro"}, f.CommentIssue(ctx, "", "", project, iid, "coluna "+column)
 	}
 	return nil, &scm.ColumnError{Column: column, Available: []string{"Pronto", "Em revisão"}}

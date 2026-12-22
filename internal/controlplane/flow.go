@@ -37,12 +37,9 @@ type Flow struct {
 	AnyMover bool `json:"anyMover"`
 }
 
-// StageOf diz qual etapa é a coluna. Se várias têm a mesma, prefer vale mais; na
-// falta dela, a primeira na ordem do trabalho. Vazio, a coluna é de fora do fluxo.
-func (f Flow) StageOf(column, prefer string) string {
-	if c, ok := f.Stages[prefer]; ok && c.ID == column {
-		return prefer
-	}
+// StageOf diz qual etapa é a coluna; se várias têm a mesma, a primeira na ordem do
+// trabalho. Vazio, a coluna é de fora do fluxo.
+func (f Flow) StageOf(column string) string {
 	i := slices.IndexFunc(Stages, func(s string) bool {
 		c, ok := f.Stages[s]
 		return ok && c.ID == column

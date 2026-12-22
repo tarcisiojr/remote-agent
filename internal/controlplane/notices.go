@@ -277,6 +277,12 @@ func (s *Service) NotifyMoveStuck(old Sandbox, limit int) {
 		"ficou suspensa: a troca por uma com mais recursos falhou, e você já tem %d sandboxes ligadas, que é o limite. Suspenda uma e retome esta para o agente continuar", limit)))
 }
 
+// NotifyQueueWaiting avisa o dono que as tarefas da fila de um quadro esperam uma
+// vaga. title é a primeira delas.
+func (s *Service) NotifyQueueWaiting(ownerID, title, reason string) {
+	s.Notify(ownerID, "*Fila do quadro em espera* · "+notify.Plain(title)+": "+notify.Plain(reason)+". As tarefas começam sozinhas, na ordem dos cartões.")
+}
+
 // NotifyTaskWaiting avisa o dono que uma tarefa espera uma sandbox dele parar.
 func (s *Service) NotifyTaskWaiting(ownerID, title string, limit int) {
 	s.Notify(ownerID, fmt.Sprintf("*Tarefa autônoma em espera* · %s: você já tem %d sandboxes ligadas, que é o limite. Ela começa sozinha quando uma for suspensa.", notify.Plain(title), limit))

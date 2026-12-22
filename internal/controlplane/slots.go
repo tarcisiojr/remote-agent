@@ -37,7 +37,7 @@ func (q Quota) Check(owned, on, warm int) error {
 		on += warm + 1
 	}
 	if q.Owned > 0 && owned >= q.Owned {
-		return SandboxLimitError(q.Owned)
+		return &SandboxLimitError{q.Owned}
 	}
 	if q.Running > 0 && on >= q.Running {
 		return &RunningLimitError{Limit: q.Running}

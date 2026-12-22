@@ -27,6 +27,7 @@ type Store interface {
 	cp.TriggerStore
 	cp.TaskStore
 	cp.PlatformKeyStore
+	cp.FlowStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
@@ -78,6 +79,9 @@ type Service struct {
 	SettleTime time.Duration
 	events     sync.Mutex // evita duas tarefas do mesmo evento
 	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
+	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
+	boardTurns sync.Map   // boardTurn por gatilho
+	queueTold  sync.Map   // donos já avisados de que a fila do quadro espera
 }
 
 // New cria o executor de tarefas.
@@ -156,6 +160,15 @@ func (a *Service) StartIssueTask(ctx context.Context, t cp.Trigger, in IssueInpu
 // startIssue abre a tarefa de uma issue que ainda não tem uma. note é o
 // comentário que a acionou, se foi um.
 func (a *Service) startIssue(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput, note string) (cp.Task, error) {
+	task, err := a.createIssueTask(ctx, owner, t, in)
+	if err != nil {
+		return cp.Task{}, err
+	}
+	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), startPrompt(t, task, in, note))
+	return task, nil
+}
+
+func (a *Service) createIssueTask(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput) (cp.Task, error) {
 	task := cp.Task{
 		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting,
@@ -164,7 +177,6 @@ func (a *Service) startIssue(ctx context.Context, owner cp.User, t cp.Trigger, i
 		return cp.Task{}, err
 	}
 	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
-	a.launch(owner, t, task, fmt.Sprintf("issue-%d", in.IID), startPrompt(t, task, in, note))
 	return task, nil
 }
 
@@ -183,6 +195,7 @@ func (a *Service) fail(ctx context.Context, task cp.Task, sandboxID string, err 
 	a.log.Error("tarefa autônoma falhou", "tarefa", task.ID, "erro", err)
 	_ = a.store.UpdateTask(ctx, task.ID, sandboxID, "", cp.TaskFailed, err.Error())
 	a.svc.NotifyTaskFailed(task.OwnerID, task.Title, err.Error(), task.IssueURL)
+	a.stageFailed(ctx, task)
 	return err
 }
 
@@ -214,6 +227,7 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		return err
 	}
 	task.SandboxID, task.Session = sb.ID, session
+	a.setStage(ctx, task, cp.StageWorking)
 	a.announce(ctx, t, task)
 	return nil
 }

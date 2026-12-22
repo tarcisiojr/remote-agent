@@ -75,7 +75,12 @@ func StaleStateError(from SandboxState) error {
 	return fmt.Errorf("%w: a sandbox não está mais em %s; outra operação chegou antes", ErrConflict, from)
 }
 
-// SandboxLimitError é a recusa de criar além do limite da pessoa.
-func SandboxLimitError(limit int) error {
-	return fmt.Errorf("%w: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, limit)
+// SandboxLimitError é a recusa de criar além do limite da pessoa. É um
+// ErrConflict.
+type SandboxLimitError struct{ Limit int }
+
+func (e *SandboxLimitError) Error() string {
+	return fmt.Sprintf("%s: limite de %d sandboxes por usuário; remova uma antes", ErrConflict, e.Limit)
 }
+
+func (e *SandboxLimitError) Unwrap() error { return ErrConflict }
