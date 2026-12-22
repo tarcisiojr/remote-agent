@@ -56,6 +56,8 @@ type Config struct {
 	OnNote func(session, text, want string)
 	// Workspace responde o que mudou no workspace (Workspace.Answer); nil recusa.
 	Workspace func(ctx context.Context, path string) (json.RawMessage, error)
+	// ApplyProfile busca e aplica o perfil de agora (Profiles.Apply); nil recusa.
+	ApplyProfile func(ctx context.Context) error
 }
 
 // Validate confere se a configuração está completa.
@@ -183,6 +185,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.answerNote(ctx, conn, msg)
 	case protocol.TypeWorkspace:
 		go a.answerWorkspace(ctx, conn, msg)
+	case protocol.TypeApplyProfile:
+		go a.answerApplyProfile(ctx, conn, msg)
 	default:
 		a.log.Warn("tipo de mensagem não esperado do relay", "tipo", msg.Type)
 	}
@@ -422,6 +426,19 @@ func (a *Agent) answerWorkspace(ctx context.Context, conn *websocket.Conn, msg p
 		}
 	} else {
 		reply.Data = data
+	}
+	if err := wsjson.Write(ctx, conn, reply); err != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", err)
+	}
+}
+
+// answerApplyProfile aplica o perfil de agora e diz se deu certo.
+func (a *Agent) answerApplyProfile(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	reply := protocol.NewReply(msg.RequestID, "", "")
+	if a.cfg.ApplyProfile == nil {
+		reply.Error, reply.ErrorCode = "esta sandbox não recebe perfis", protocol.ErrCodeInvalid
+	} else if err := a.cfg.ApplyProfile(ctx); err != nil {
+		reply.Error, reply.ErrorCode = err.Error(), protocol.ErrCodeInternal
 	}
 	if err := wsjson.Write(ctx, conn, reply); err != nil {
 		a.log.Warn("falha ao responder ao relay", "erro", err)

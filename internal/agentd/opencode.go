@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"remote-agents/internal/adapter"
 	"remote-agents/internal/protocol"
 )
 
@@ -33,6 +34,8 @@ func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, 
 			"oauth":   false,
 			"headers": map[string]string{"Authorization": "Bearer {env:AGENTD_TOKEN}", protocol.SessionHeader: "{env:" + protocol.SessionEnv + "}"},
 		}}},
+		// As skills dos perfis; as do repositório e as da pessoa seguem valendo.
+		"skills": []string{adapter.Of(adapter.OpenCodeBinary).SkillsDir()},
 	}
 	if instructions != "" {
 		config["instructions"] = []string{instructions}

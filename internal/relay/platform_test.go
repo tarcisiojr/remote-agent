@@ -94,3 +94,35 @@ func TestGitSegueComASandboxDoToken(t *testing.T) {
 		t.Fatalf("token falso: %d %v", resp.StatusCode, resp.Header)
 	}
 }
+
+// O perfil é o da sandbox do token: dizer que é outra não adianta.
+func TestPerfilSegueComASandboxDoToken(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Join([]string{r.Method, r.URL.String(), strings.Join(r.Header.Values(protocol.SandboxHeader), "+"), r.Header.Get("Authorization")}, "|"))
+	}))
+	defer platform.Close()
+	ts := platformRelay(t, platform.URL)
+	call := func(method, token string) (int, string) {
+		req, _ := http.NewRequest(method, ts.URL+protocol.AgentProfilePath+"?sandbox=sbx-vitima", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(protocol.SandboxHeader, "sbx-vitima")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if _, got := call(method, tok("sbx-a")); got != method+"|/internal/profile|sbx-a|Bearer interno" {
+			t.Errorf("%q", got)
+		}
+	}
+	if status, _ := call(http.MethodGet, "falso"); status != http.StatusUnauthorized {
+		t.Errorf("token falso: %d", status)
+	}
+	if status, _ := call(http.MethodDelete, tok("sbx-a")); status == http.StatusOK {
+		t.Error("só GET e POST")
+	}
+}

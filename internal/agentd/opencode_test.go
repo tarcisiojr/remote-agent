@@ -26,6 +26,7 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 		Update       string   `json:"update"`
 		Share        string   `json:"share"`
 		Instructions []string `json:"instructions"`
+		Skills       []string `json:"skills"`
 		MCP          struct {
 			Servers map[string]struct {
 				Type    string            `json:"type"`
@@ -38,7 +39,7 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := cfg.MCP.Servers[platformServer]
-	if cfg.Update != "disable" || cfg.Share != "disabled" || cfg.Instructions[0] != "/etc/claude-code/CLAUDE.md" ||
+	if cfg.Update != "disable" || cfg.Share != "disabled" || cfg.Instructions[0] != "/etc/claude-code/CLAUDE.md" || cfg.Skills[0] != "/etc/remote-agents/skills" ||
 		server.Type != "remote" || server.URL != "https://relay:8080/v1/agent/mcp" ||
 		server.Headers["Authorization"] != "Bearer {env:AGENTD_TOKEN}" || server.Headers[protocol.SessionHeader] != "{env:AGENTD_SESSION}" {
 		t.Fatalf("configuração: %s", data)

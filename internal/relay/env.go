@@ -61,6 +61,13 @@ func (s *Server) handleSessionNote(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleApplyProfile pede à sandbox que busque e aplique o perfil de agora.
+func (s *Server) handleApplyProfile(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.sessionCommand(w, r, protocol.NewApplyProfile); ok {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // handleWorkspace pergunta à sandbox o que mudou no workspace: o resumo ou,
 // com ?path=, o diff de um arquivo. A resposta do agentd vai como veio.
 func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {

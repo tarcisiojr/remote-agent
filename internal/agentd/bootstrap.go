@@ -42,6 +42,9 @@ type Bootstrap struct {
 	Workdir     string
 	Context     string // instruções da empresa e do blueprint
 	ContextPath string
+	// File é o arquivo de instruções, se outra parte do agentd também escreve
+	// nele; nil usa Context e ContextPath.
+	File *ContextFile
 	// SandboxID distingue o workspace próprio do que veio copiado de outra.
 	SandboxID string
 	RepoURL   string
@@ -87,8 +90,11 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if b.Git == nil {
 		b.Git = ExecGit
 	}
+	if b.File == nil {
+		b.File = &ContextFile{Path: b.ContextPath, Text: b.Context}
+	}
 	var errs []error
-	if err := b.writeContext(); err != nil {
+	if err := b.File.Write(); err != nil {
 		errs = append(errs, err)
 	}
 	if err := b.configureGit(ctx); err != nil {
@@ -106,8 +112,7 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	if note, err := b.repoNeedsNote(); err != nil {
 		errs = append(errs, err)
 	} else if note != "" {
-		b.Context = JoinNote(b.Context, note)
-		if err := b.writeContext(); err != nil {
+		if err := b.File.Add(note); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -118,8 +123,7 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	}
 	if err := b.runSetup(ctx); err != nil {
 		errs = append(errs, err)
-		b.Context = JoinNote(b.Context, b.setupFailureNote(err))
-		if err := b.writeContext(); err != nil {
+		if err := b.File.Add(b.setupFailureNote(err)); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -217,23 +221,6 @@ func UseProxyByIP() error {
 		errs = append(errs, os.Setenv(name, direct))
 	}
 	return errors.Join(errs...)
-}
-
-func (b Bootstrap) writeContext() error {
-	if strings.TrimSpace(b.Context) == "" {
-		return nil
-	}
-	path := b.ContextPath
-	if path == "" {
-		path = DefaultContextPath
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("criando a pasta do contexto: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(b.Context+"\n"), 0o644); err != nil {
-		return fmt.Errorf("gravando o contexto: %w", err)
-	}
-	return nil
 }
 
 // relayCredential entrega ao git o token da sandbox, que só vale no Relay. Ele

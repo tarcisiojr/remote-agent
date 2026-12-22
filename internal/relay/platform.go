@@ -11,7 +11,8 @@ import (
 	"remote-agents/internal/protocol"
 )
 
-// newPlatformProxy repassa ao control plane as chamadas MCP e o git dos agentes.
+// newPlatformProxy repassa ao control plane as chamadas MCP e o git dos
+// agentes e os pedidos de perfil do agentd.
 func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 	target, err := url.Parse(raw)
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
@@ -24,6 +25,9 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			path, query := protocol.PlatformMCPPath, ""
+			if r.In.URL.Path == protocol.AgentProfilePath {
+				path = protocol.PlatformProfilePath
+			}
 			if repo, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentGitPath); ok {
 				path, query = protocol.PlatformGitPath+repo, r.In.URL.RawQuery
 			}

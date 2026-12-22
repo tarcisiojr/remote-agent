@@ -108,11 +108,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/profile", s.api(s.handleApplyProfile))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/workspace", s.api(s.handleWorkspace))
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
 	mux.HandleFunc(protocol.AgentGitPath, s.handlePlatform)
+	mux.HandleFunc("GET "+protocol.AgentProfilePath, s.handlePlatform)
+	mux.HandleFunc("POST "+protocol.AgentProfilePath, s.handlePlatform)
 	return logging.Identify(httpwatch.Watch(mux, s.log, s.cfg.Observe))
 }
 

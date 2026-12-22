@@ -52,6 +52,9 @@ const (
 	// TypeWorkspace pede o que mudou no workspace: o resumo (Text vazio) ou o
 	// diff de um arquivo (Text é o caminho). A resposta vem em Data.
 	TypeWorkspace = "workspace"
+	// TypeApplyProfile pede ao agentd que busque e aplique o perfil de agora. As
+	// sessões abertas continuam com o que leram ao começar.
+	TypeApplyProfile = "apply_profile"
 )
 
 // Tipos de mensagem de controle dos fluxos de terminal e upload.
@@ -284,6 +287,11 @@ func NewSessionNote(requestID, session, text, want string) ControlMessage {
 	return ControlMessage{Type: TypeSessionNote, RequestID: requestID, Session: session, Text: text, EnvName: want}
 }
 
+// NewApplyProfile pede que a sandbox aplique o perfil de agora.
+func NewApplyProfile(requestID string) ControlMessage {
+	return ControlMessage{Type: TypeApplyProfile, RequestID: requestID}
+}
+
 // MaxNoteText limita o texto de uma anotação, que vira o texto do alerta.
 const MaxNoteText = 1024
 
@@ -368,6 +376,8 @@ func (m ControlMessage) Validate() error {
 		if len(m.Text) > MaxWorkspacePath || strings.ContainsFunc(m.Text, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			return fmt.Errorf("%w: caminho", ErrInvalidMessage)
 		}
+		return requireID("requestId", m.RequestID)
+	case TypeApplyProfile:
 		return requireID("requestId", m.RequestID)
 	case TypeReply:
 		if len(m.Data) > MaxWorkspaceData {

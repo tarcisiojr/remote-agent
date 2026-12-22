@@ -12,6 +12,7 @@
 //	AGENTD_TMUX_SOCKET      nome do socket tmux (padrão: "remote-agents")
 //	AGENTD_ATTACHMENTS_DIR  pasta dos anexos (padrão: ~/.remote-agents/anexos)
 //	AGENTD_CONTEXT          instruções da empresa (vão para /etc/claude-code/CLAUDE.md)
+//	AGENTD_CONTEXT_ORG      o começo de AGENTD_CONTEXT que é da empresa; os perfis entram depois dele
 //	AGENTD_MOVED_CONTINUE   "true": depois de uma troca, o agentd continua a conversa mais recente
 //	AGENTD_RESOURCES        recursos da sandbox, em JSON, comparados com o devcontainer.json do repositório
 //	AGENTD_SETUP            script do blueprint, executado a cada início (opcional)
@@ -104,6 +105,15 @@ func run(log *slog.Logger) error {
 	if err := env.Reset(); err != nil {
 		log.Warn("arquivo de variáveis da execução anterior", "erro", err)
 	}
+	instructions := &agentd.ContextFile{Text: os.Getenv("AGENTD_CONTEXT"), Org: os.Getenv("AGENTD_CONTEXT_ORG")}
+	profiles := &agentd.Profiles{
+		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), Token: os.Getenv("AGENTD_TOKEN"),
+		Context: instructions, Dirs: adapter.SkillsDirs(), SavedPath: filepath.Join(filepath.Dir(attachments), "perfil.md"),
+		Log: log, Backoff: agentd.Backoff{Min: time.Second, Max: 5 * time.Minute},
+	}
+	if adapter.Of(sessions.InitCommand).SkillsDir() == "" {
+		profiles.Index = adapter.SharedSkillsDir
+	}
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
@@ -116,6 +126,7 @@ func run(log *slog.Logger) error {
 		WaitingFor:     waitingFor,
 		OnNote:         notes.Note,
 		Workspace:      agentd.Workspace{Dir: workdir, Activity: hooks.Activity}.Answer,
+		ApplyProfile:   profiles.Apply,
 	}, notes, agentd.PTYSpawner{
 		Dir: workdir,
 		Env: []string{"TERM=xterm-256color"},
@@ -136,7 +147,7 @@ func run(log *slog.Logger) error {
 	}
 	boot := agentd.Bootstrap{
 		Workdir:         workdir,
-		Context:         os.Getenv("AGENTD_CONTEXT"),
+		File:            instructions,
 		SandboxID:       os.Getenv("AGENTD_SANDBOX_ID"),
 		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
 		RepoBase:        os.Getenv("AGENTD_REPO_BASE") == "true",
@@ -157,11 +168,14 @@ func run(log *slog.Logger) error {
 		Setup:           os.Getenv("AGENTD_SETUP"),
 		SetupLog:        filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}
+	applied := make(chan struct{})
+	go func() { defer close(applied); profiles.Start(ctx) }()
 	if err := boot.Prepare(ctx); err != nil {
 		// A sandbox continua útil mesmo sem clone ou contexto: registra e segue.
 		log.Warn("preparação da sandbox incompleta", "erro", err)
 	}
 
+	<-applied // as primeiras sessões já abrem com ele
 	if resume != nil {
 		resume.Restore(ctx)
 	}
