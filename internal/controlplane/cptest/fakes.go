@@ -453,6 +453,11 @@ func (f *Commenter) Permissions(context.Context, string, string, []string) (scm.
 	}}, nil
 }
 
+// DefaultBranch devolve main.
+func (f *Commenter) DefaultBranch(context.Context, string, string, string) (string, error) {
+	return "main", f.Err
+}
+
 func (f *Commenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid int) (string, error) {
 	if iid == 404 {
 		return "", errors.New("PR não encontrado")

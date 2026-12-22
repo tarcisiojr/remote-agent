@@ -27,6 +27,8 @@ type MergeRequest struct {
 	TargetBranch string `json:"targetBranch"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
+	// ByAgent diz que o texto é de um agente: nada nele vira comando do servidor.
+	ByAgent bool `json:"-"`
 }
 
 // Estados de uma issue.

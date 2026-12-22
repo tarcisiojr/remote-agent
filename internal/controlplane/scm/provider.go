@@ -28,6 +28,9 @@ type Client interface {
 	LabelMergeRequest(ctx context.Context, base, token, project string, iid int, label string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
 	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
+	// DefaultBranch devolve o branch padrão, ou vazio se o repositório ainda não
+	// tem nenhum. Se o servidor não o disser, é um erro.
+	DefaultBranch(ctx context.Context, base, token, project string) (string, error)
 	// MoveIssue põe o cartão da issue na coluna dos quadros do projeto e devolve
 	// os quadros onde ele mudou. Coluna que não existe é *ColumnError.
 	MoveIssue(ctx context.Context, base, token, project string, iid int, column string) ([]string, error)

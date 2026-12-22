@@ -72,11 +72,15 @@ func (c *Client) CreateMergeRequest(ctx context.Context, base, token, project st
 	if !strings.HasPrefix(strings.ToLower(title), "draft:") {
 		title = "Draft: " + title
 	}
+	description := mr.Description
+	if mr.ByAgent {
+		description = plainText(description)
+	}
 	body := map[string]any{
 		"source_branch":        mr.SourceBranch,
 		"target_branch":        mr.TargetBranch,
 		"title":                title,
-		"description":          mr.Description,
+		"description":          description,
 		"remove_source_branch": true,
 	}
 	var out struct {
@@ -110,6 +114,22 @@ func (c *Client) LabelMergeRequest(ctx context.Context, base, token, project str
 	return c.do(ctx, base, token, http.MethodPut, path, map[string]string{"add_labels": label}, nil)
 }
 
+// DefaultBranch devolve o branch padrão do projeto, ou vazio se ele não tem commits.
+func (c *Client) DefaultBranch(ctx context.Context, base, token, project string) (string, error) {
+	var p struct {
+		DefaultBranch string `json:"default_branch"`
+		Empty         bool   `json:"empty_repo"`
+	}
+	if err := c.do(ctx, base, token, http.MethodGet, "/projects/"+url.PathEscape(project), nil, &p); err != nil {
+		return "", err
+	}
+	// Quem não pode ler o código recebe o projeto sem o branch.
+	if p.DefaultBranch == "" && !p.Empty {
+		return "", scm.ErrNoDefaultBranch
+	}
+	return p.DefaultBranch, nil
+}
+
 // CommentMergeRequest publica um comentário no MR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error {
 	return c.comment(ctx, base, token, project, "merge_requests", iid, text)
@@ -137,5 +157,5 @@ func (c *Client) UpdateIssue(ctx context.Context, base, token, project string, i
 
 func (c *Client) comment(ctx context.Context, base, token, project, kind string, iid int, text string) error {
 	path := fmt.Sprintf("/projects/%s/%s/%d/notes", url.PathEscape(project), kind, iid)
-	return c.do(ctx, base, token, http.MethodPost, path, map[string]string{"body": text}, nil)
+	return c.do(ctx, base, token, http.MethodPost, path, map[string]string{"body": plainText(text)}, nil)
 }

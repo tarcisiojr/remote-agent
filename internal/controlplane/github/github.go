@@ -169,6 +169,25 @@ func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project st
 	return pr.Head.branchIn(project), nil
 }
 
+// DefaultBranch devolve o branch padrão. Num repositório vazio, o GitHub diz o
+// que ele terá.
+func (c *Client) DefaultBranch(ctx context.Context, base, token, project string) (string, error) {
+	repo, err := repoPath(project)
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := c.do(ctx, base, token, http.MethodGet, repo, nil, &r); err != nil {
+		return "", err
+	}
+	if r.DefaultBranch == "" {
+		return "", scm.ErrNoDefaultBranch
+	}
+	return r.DefaultBranch, nil
+}
+
 // CommentIssue comenta numa issue; no GitHub, issues e PRs dividem a mesma rota.
 func (c *Client) CommentIssue(ctx context.Context, base, token, project string, number int, text string) error {
 	return c.CommentMergeRequest(ctx, base, token, project, number, text)

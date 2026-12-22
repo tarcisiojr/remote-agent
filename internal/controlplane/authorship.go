@@ -311,6 +311,7 @@ type AgentMergeRequest struct {
 func (s *Service) OpenAgentMergeRequest(ctx context.Context, owner User, sb Sandbox, req AgentMergeRequest) (mr scm.CreatedMR, warning string, err error) {
 	mark, policy := s.SessionMark(ctx, sb, req.Session), s.AuthorshipFor(ctx, sb.TeamID)
 	req.Description = policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
+	req.ByAgent = true
 	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session))
 	if err != nil {
 		return scm.CreatedMR{}, "", err
