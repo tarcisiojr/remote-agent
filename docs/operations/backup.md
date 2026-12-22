@@ -192,14 +192,15 @@ O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar
 
 | Na cópia | No banco restaurado | Sem isso |
 |---|---|---|
-| Tarefa ainda abrindo | Falha; acione de novo | A sandbox dela seria apagada ao ligar |
+| Tarefa ainda abrindo ou à espera de uma vaga | Falha; acione de novo | A sandbox dela seria apagada ao ligar, ou ela rodaria duas vezes |
 | Sandbox sendo apagada | O control plane confere se ela está ligada e mantém | Seria apagada ao ligar |
 | Sandbox sendo criada, ou que falhou ao ser criada | Aponta para a que pode já existir. Se não existir, apague-a e crie outra | Retomá-la copiaria o blueprint por cima do workspace |
 | Outras sandboxes | O control plane anota se estão ligadas ou suspensas de fato, e os prazos recomeçam | A de uma tarefa concluída poderia ser apagada logo |
+| Sandbox avisada de que seria apagada, ou com tudo enviado | Sem data, e com o trabalho como não conferido; o dono é avisado de novo | Seria apagada pelo aviso antigo, com o trabalho feito depois da cópia |
 | Reserva de um gatilho | Sandbox comum, que conta no limite da pessoa; o gatilho cria outra | Seria entregue a outra tarefa, com os arquivos da anterior |
 | Bases de repositório (volumes `ra-base-…`) | Esquecidas; são refeitas | A primeira sandbox de cada repositório poderia falhar |
 
-**Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:
+**Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), com um aviso ao dono pelo menos 7 dias antes, mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:
 
 ```bash
 make backup-sandboxes      # Docker Compose

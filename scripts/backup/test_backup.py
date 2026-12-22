@@ -291,7 +291,8 @@ class EstadoAntigo(Caso):
               ('falhou', '{ANA}', 'linux', 'failed', '', '', {VELHO}), ('reserva', '{ANA}', 'linux', 'suspended', 'c4', 'trg-issue', {VELHO});
             INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
               ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
-              ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running');
+              ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running'), ('na-fila', 'trg-issue', '{ANA}', '', '', 'acme/api', 3, 'd', 'waiting');
+            UPDATE sandboxes SET work = 'clean', agreed_keep = 604800, keep_on_since = {VELHO}, suspended_at = {VELHO}, delete_at = {VELHO}, notice_at = {VELHO}, notice_sent = true, pinned = true WHERE id = 'suspensa';
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
@@ -305,13 +306,16 @@ class EstadoAntigo(Caso):
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())
-        self.assertEqual(sql("destino", "SELECT id, state, detail <> '' FROM tasks ORDER BY id"), ["abrindo|failed|t", "agendada|running|f", "pronta|done|f"])
+        self.assertEqual(sql("destino", "SELECT id, state, detail <> '' FROM tasks ORDER BY id"), ["abrindo|failed|t", "agendada|running|f", "na-fila|failed|t", "pronta|done|f"])
         # Em suspending, ele confere se está ligada; em deleting, apagaria. Sem a
         # referência, retomar copiaria o blueprint por cima do workspace.
         self.assertEqual(sql("destino", "SELECT id, state, provider_ref FROM sandboxes WHERE id <> 'sbx1' ORDER BY id"), [
             "apagando|suspending|c3", "criando|suspending|ra-criando", "falhou|failed|ra-falhou",
             "ligada|suspending|c2", "reserva|suspending|c4", "suspensa|suspending|c1"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM sandboxes WHERE pool <> '' OR updated_at < now() - interval '1 hour'"), ["0"])
+        # O aviso e o "tudo enviado" são de antes da cópia: o dono é avisado de novo.
+        self.assertEqual(sql("destino", "SELECT work, agreed_keep, keep_on_since IS NULL, delete_at IS NULL, notice_at IS NULL, notice_sent, suspended_at > now() - interval '1 hour', pinned FROM sandboxes WHERE id = 'suspensa'"),
+                         ["unknown|0|t|t|t|f|t|t"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
@@ -328,7 +332,7 @@ class EstadoAntigo(Caso):
         # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
         self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),
-                         ["abrindo|github", "agendada|schedule", "pronta|github"])
+                         ["abrindo|github", "agendada|schedule", "na-fila|github", "pronta|github"])
 
     def test_os_ajustes_valem_para_toda_versao_do_banco(self):
         for i, migracao in enumerate(sorted((pathlib.Path(backup.__file__).parent / "migrations").glob("*.sql"))):

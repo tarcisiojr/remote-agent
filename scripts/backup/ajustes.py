@@ -9,9 +9,11 @@ ser de uma versão anterior a ela.
 """
 
 SEMPRE = [
-    # Ao iniciar, o control plane apaga a sandbox da tarefa que ainda abria.
+    # Ao iniciar, o control plane apaga a sandbox da tarefa que ainda abria. A que
+    # esperava uma vaga pode já ter rodado depois da cópia.
     ("tasks", "state", """UPDATE public.tasks SET state = 'failed', updated_at = now(),
-        detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state = 'starting'"""),
+        detail = 'a plataforma foi restaurada de um backup antes de o agente começar; acione de novo' WHERE state IN ('starting', 'waiting')"""),
+    ("tasks", "pending", "UPDATE public.tasks SET pending = '', waiting_since = NULL"),
     # A reserva pode já ter dono: seria entregue a outra tarefa, ou apagada.
     ("sandboxes", "pool", "UPDATE public.sandboxes SET pool = '' WHERE pool <> ''"),
     # Sem a referência, retomar criaria a sandbox de novo e copiaria o blueprint
@@ -22,6 +24,10 @@ SEMPRE = [
     # para apagar a sandbox de uma tarefa concluída.
     ("sandboxes", "state", """UPDATE public.sandboxes SET updated_at = now(),
         state = CASE state WHEN 'failed' THEN state ELSE 'suspending' END"""),
+    # O aviso de exclusão, a data e o "tudo enviado" são de antes da cópia, e a
+    # pessoa pode ter trabalhado nela depois. O dono é avisado de novo.
+    ("sandboxes", "delete_at", """UPDATE public.sandboxes SET suspended_at = now(), delete_at = NULL, notice_at = NULL,
+        notice_sent = false, keep_on_until = NULL, keep_on_since = NULL, work = 'unknown', agreed_keep = 0"""),
     # São só cópias para clonar mais rápido, e as trocadas depois não existem mais.
     ("repo_bases", "volume", "DELETE FROM public.repo_bases"),
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
