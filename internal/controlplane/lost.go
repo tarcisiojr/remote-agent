@@ -41,8 +41,11 @@ type absence struct {
 // muda quando duas conferências seguidas dizem a mesma coisa. Um provider que não
 // responde não diz nada.
 type LostCheck struct {
-	s         *Service
-	absent    map[string]absence
+	s      *Service
+	absent map[string]absence
+	// missing é desde quando cada sandbox ligada falta no provider. Fica até ele a
+	// achar, mesmo que ela conecte: a de outro Docker continua ligada ao Relay.
+	missing   map[string]time.Time
 	started   bool
 	from      string // a sandbox em que a rodada anterior parou, por falhas
 	elsewhere bool   // já se avisou que todas sumiram, com os volumes
@@ -79,17 +82,32 @@ func (c *LostCheck) Round(ctx context.Context) error {
 	now, failures, stoppedAt := c.s.now(), 0, ""
 	var present []Sandbox // as que o provider ou o Relay viram
 	next := make(map[string]absence, len(c.absent))
+	missing := make(map[string]time.Time, len(c.missing))
 	var gone []Sandbox
+	strays := 0  // as conectadas que o provider não acha
 	waiting := 0 // as que ainda não se sabe se existem
 	for _, sb := range c.resumeOrder(list) {
 		if sb.State != StateRunning {
 			continue
 		}
-		if connected[sb.ID] {
-			present = append(present, sb)
-			if c.started {
-				continue
+		since, isMissing := c.missing[sb.ID]
+		if connected[sb.ID] && c.started {
+			if isMissing && failures < lostFailures {
+				found, err := c.ask(ctx, sb)
+				if err != nil {
+					failures++
+					errs = append(errs, fmt.Errorf("%s: %w", sb.ID, err))
+				} else {
+					isMissing = found == foundGone
+				}
 			}
+			if isMissing {
+				missing[sb.ID] = since
+				strays++
+			} else {
+				present = append(present, sb)
+			}
+			continue
 		}
 		seen, ok := c.absent[sb.ID]
 		if !ok || !seen.version.Equal(sb.UpdatedAt) {
@@ -107,10 +125,14 @@ func (c *LostCheck) Round(ctx context.Context) error {
 			switch {
 			case err != nil:
 			case found == foundGone:
+				if !isMissing {
+					since, isMissing = seen.since, true
+				}
 				if confirmed {
 					gone = append(gone, sb)
 				}
 			default:
+				isMissing = false
 				present = append(present, sb)
 				if found == foundStopped && confirmed {
 					if err = c.s.stoppedOutside(ctx, sb); err == nil {
@@ -131,8 +153,12 @@ func (c *LostCheck) Round(ctx context.Context) error {
 			waiting++
 		}
 		next[sb.ID] = seen
+		if isMissing {
+			missing[sb.ID] = since
+		}
 	}
-	errs = append(errs, c.lose(ctx, gone, present, waiting, next))
+	c.missing = missing
+	errs = append(errs, c.lose(ctx, gone, present, waiting, strays, next))
 	c.absent, c.started, c.from = next, true, stoppedAt
 	return errors.Join(errs...)
 }
@@ -151,18 +177,21 @@ func (c *LostCheck) resumeOrder(list []Sandbox) []Sandbox {
 var errElsewhere = errors.New("nenhuma sandbox ligada existe no provider, nem os volumes delas: a plataforma pode estar ligada a outro Docker ou a outro cluster. Nenhuma foi marcada como perdida")
 
 // lose registra as que sumiram, e tira de next as que mudaram de estado. present
-// são as que foram vistas, e waiting, quantas faltam conferir. Se todas somem com
-// os volumes, é mais provável que o provider seja outro: ninguém deve ser levado a
-// apagá-las. Uma criada depois do sumiço existiria também no provider errado, e
-// não prova nada.
-func (c *LostCheck) lose(ctx context.Context, gone []Sandbox, present []Sandbox, waiting int, next map[string]absence) error {
+// são as que foram vistas; waiting, quantas faltam conferir; strays, as conectadas
+// que o provider não acha. Se todas somem com os volumes, é mais provável que o
+// provider seja outro: ninguém deve ser levado a apagá-las. Uma criada depois do
+// primeiro sumiço existiria também no provider errado, e não prova nada, nem com os
+// volumes dela.
+func (c *LostCheck) lose(ctx context.Context, gone []Sandbox, present []Sandbox, waiting, strays int, next map[string]absence) error {
 	var errs []error
 	losses := make(map[string]Loss, len(gone))
-	since := c.s.now() // de quando é o sumiço mais antigo
-	for _, sb := range gone {
-		if seen := next[sb.ID].since; seen.Before(since) {
-			since = seen
+	first := c.s.now() // de quando é o sumiço mais antigo
+	for _, since := range c.missing {
+		if since.Before(first) {
+			first = since
 		}
+	}
+	for _, sb := range gone {
 		if len(errs) == lostFailures {
 			continue // espera a próxima rodada, como está
 		}
@@ -177,9 +206,9 @@ func (c *LostCheck) lose(ctx context.Context, gone []Sandbox, present []Sandbox,
 			present = append(present, sb)
 		}
 	}
-	if slices.ContainsFunc(present, func(sb Sandbox) bool { return sb.CreatedAt.Before(since) }) {
+	if slices.ContainsFunc(present, func(sb Sandbox) bool { return sb.CreatedAt.Before(first) }) {
 		c.elsewhere = false
-	} else if len(gone)+waiting > 1 {
+	} else if len(gone) > 0 && len(gone)+waiting+strays > 1 {
 		if len(losses) < len(gone) || waiting > 0 {
 			return errors.Join(errs...) // as outras dizem na próxima rodada
 		}

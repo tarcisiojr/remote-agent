@@ -545,3 +545,96 @@ func TestSandboxNovaNaoProvaQueEhOMesmoDocker(t *testing.T) {
 		})
 	}
 }
+
+// elsewhere liga a plataforma ao Docker errado, em que nenhuma das duas existe, e
+// cria nele uma terceira. As duas continuam ligadas ao Relay, pelo Docker de antes.
+func (l *lostEnv) elsewhere(t *testing.T) (old []cp.Sandbox, created cp.Sandbox) {
+	t.Helper()
+	l.clock.at = time.Now().Add(-time.Hour)
+	old = l.more(t, 1)
+	l.removeAll(old)
+	l.live.Connected = []cp.LiveSandbox{{ID: old[0].ID}, {ID: old[1].ID}}
+	l.rounds(3)
+	l.clock.at = time.Now()
+	created = cptest.RunningSandbox(t, l.Env)
+	l.clock.add(time.Hour)
+	return old, created
+}
+
+// rounds faz n rodadas, sem ligar para as falhas.
+func (l *lostEnv) rounds(n int) {
+	for range n {
+		_ = l.check.Round(context.Background())
+		l.clock.add(3 * time.Minute)
+	}
+}
+
+// O sumiço é de quando o provider não achou a sandbox, e não de quando ela caiu:
+// a criada entre um e outro não prova que o Docker é o certo.
+func TestAConectadaQueOProviderNaoAchaJaSumiu(t *testing.T) {
+	for name, volumesOnly := range map[string]bool{"a nova está ligada": false, "da nova só há os volumes": true} {
+		t.Run(name, func(t *testing.T) {
+			l := setupLost(t)
+			old, created := l.elsewhere(t)
+			l.live.Connected = nil
+			if volumesOnly {
+				l.Prov.Remove(created.ProviderRef)
+			}
+			l.rounds(4)
+			if got := l.states(t, old); got[cp.StateRunning] != 2 {
+				t.Fatalf("as antigas não podem ser dadas como perdidas: %v", got)
+			}
+			if a := l.lastAudit(t); a.Action != "sandbox.lost_all" {
+				t.Errorf("quem administra precisa saber: %+v", a)
+			}
+		})
+	}
+}
+
+// A que segue ligada pelo Docker de antes não prova que o de agora é o certo.
+func TestAConectadaQueOProviderNaoAchaNaoEhProva(t *testing.T) {
+	l := setupLost(t)
+	old, _ := l.elsewhere(t)
+	l.live.Connected = l.live.Connected[1:]
+	l.rounds(4)
+	if got := l.states(t, old); got[cp.StateRunning] != 2 {
+		t.Fatalf("a que caiu não pode ser dada como perdida: %v", got)
+	}
+	if a := l.lastAudit(t); a.Action != "sandbox.lost_all" {
+		t.Errorf("quem administra precisa saber: %+v", a)
+	}
+
+	// Sem resposta sobre ela, nada muda.
+	l.Prov.Fail["stopped"] = errors.New("docker fora")
+	l.rounds(2)
+	delete(l.Prov.Fail, "stopped")
+	l.rounds(2)
+	if got := l.states(t, old); got[cp.StateRunning] != 2 {
+		t.Fatalf("uma falha não é prova: %v", got)
+	}
+
+	// O provider a acha: é o Docker certo, e a outra se perdeu.
+	delete(l.Prov.Gone, old[1].ProviderRef)
+	l.Prov.Up[old[1].ProviderRef] = true
+	l.rounds(2)
+	cptest.WaitState(t, l.Env, old[0].ID, cp.StateFailed)
+	cptest.WaitState(t, l.Env, old[1].ID, cp.StateRunning)
+}
+
+// A que caiu antes de a nova ser criada já tinha sumido, mesmo que o provider só
+// seja consultado depois.
+func TestOSumicoContaDesdeAQueda(t *testing.T) {
+	l := setupLost(t)
+	l.clock.at = time.Now().Add(-time.Hour)
+	old := l.more(t, 1)
+	l.round(t)
+	l.removeAll(old)
+	l.round(t)
+	l.clock.at = time.Now()
+	cptest.RunningSandbox(t, l.Env)
+	l.clock.add(time.Hour)
+	l.rounds(4)
+	if got := l.states(t, old); got[cp.StateRunning] != 2 {
+		t.Errorf("a nova não prova nada: %v", got)
+	}
+}
