@@ -18,7 +18,7 @@ tests:
       - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "20x200" }
       - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "900000x200" }
       - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0x200" }
-      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="renew",result="error"}', values: "0x200" }
+      - { series: 'remote_agents_vault_token_renewed{component="controlplane"}', values: "1x200" }
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="ok"}', values: "0+10x200" }
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="error"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "2x200" }
@@ -42,7 +42,7 @@ tests:
       - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "0+60x200" }
       - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "3600x200" }
       - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0+1x200" }
-      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="renew",result="error"}', values: "0x100 1x100" }
+      - { series: 'remote_agents_vault_token_renewed{component="controlplane"}', values: "0x200" }
       - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="read",result="error"}', values: "0+2x200" }
       - { series: 'remote_agents_provider_requests_total{component="controlplane",operation="start",result="error"}', values: "0+2x200" }
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="ok"}', values: "0+1x200" }
@@ -60,6 +60,22 @@ tests:
       - expr: count by (dependency) (ALERTS{alertname="RemoteAgentsDependenciaForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{dependency="vault"}', value: 1 }]
+
+  # A renovação roda assim que o control plane sobe: a primeira coleta já vê a falha.
+  - name: a renovação do token do cofre falha na partida e depois funciona
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_vault_token_renewed{component="controlplane"}', values: "0x10 1x10" }
+      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="renew",result="error"}', values: "1x20" }
+    promql_expr_test:
+      - expr: ALERTS{alertname="RemoteAgentsCofreSemRenovacao"}
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="RemoteAgentsCofreSemRenovacao",alertstate="firing",component="controlplane",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="RemoteAgentsCofreSemRenovacao"}
+        eval_time: 15m
+        exp_samples: []
 
   - name: ninguém responde desde o começo
     interval: 1m

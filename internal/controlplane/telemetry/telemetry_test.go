@@ -88,7 +88,13 @@ func TestCofre(t *testing.T) {
 		t.Fatalf("o erro precisa chegar igual: %v", err)
 	}
 	_ = f.KV(brokenKV{context.Canceled}).Write(ctx, "a", nil) // quem pediu desistiu
-	f.VaultRenewFailed()
+	if strings.Contains(f.scrape(t), "vault_token_renewed ") {
+		t.Error("sem renovação, não há o que dizer")
+	}
+	f.VaultRenewed(true)
+	f.has(t, `vault_token_renewed 1`, `vault_requests_total{operation="renew",result="ok"} 1`)
+	f.VaultRenewed(false)
+	f.has(t, `vault_token_renewed 0`)
 	f.has(t, `vault_requests_total{operation="read",result="ok"} 1`, `vault_requests_total{operation="read",result="error"} 1`,
 		`vault_requests_total{operation="write",result="ok"} 1`, `vault_requests_total{operation="write",result="error"} 0`,
 		`vault_requests_total{operation="delete",result="ok"} 1`, `vault_requests_total{operation="renew",result="error"} 1`)

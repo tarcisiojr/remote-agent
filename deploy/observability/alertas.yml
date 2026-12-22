@@ -63,7 +63,7 @@ groups:
           description: "As tarefas agendadas não estão começando. Procure por agendamentos nos registros do control plane e confira o banco."
       - alert: RemoteAgentsCofreSemRenovacao
         expr: >-
-          increase(remote_agents_vault_requests_total{operation="renew",result="error"}[25h]) > 0
+          remote_agents_vault_token_renewed == 0
         for: 0m
         labels: { severity: warning }
         annotations:

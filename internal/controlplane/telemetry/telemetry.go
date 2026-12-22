@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -69,6 +70,7 @@ type Telemetry struct {
 	vault     *metrics.Counter
 	providers *metrics.Counter
 	servers   *metrics.Counter
+	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
 
 var _ cp.Meter = (*Telemetry)(nil)
@@ -76,7 +78,7 @@ var _ cp.Meter = (*Telemetry)(nil)
 // New cria as medidas em reg.
 func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
-	return &Telemetry{
+	t := &Telemetry{
 		reg:      reg,
 		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
@@ -90,6 +92,20 @@ func New(reg *metrics.Registry) *Telemetry {
 		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 	}
+	reg.Read([]metrics.Family{
+		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},
+	}, func() []metrics.Sample {
+		ok := t.renewed.Load()
+		if ok == nil {
+			return nil
+		}
+		value := 0.0
+		if *ok {
+			value = 1
+		}
+		return []metrics.Sample{{Name: "vault_token_renewed", Value: value}}
+	})
+	return t
 }
 
 // SandboxOperation implementa cp.Meter.
@@ -104,8 +120,17 @@ func (t *Telemetry) SandboxOperation(operation string, took time.Duration, err e
 // Routine implementa cp.Meter.
 func (t *Telemetry) Routine(name string, err error) { t.routines.Done(name, err) }
 
-// VaultRenewFailed conta uma falha ao renovar o token do cofre.
-func (t *Telemetry) VaultRenewFailed() { t.vault.Inc("renew", resultError) }
+// VaultRenewed registra o resultado de uma renovação do token do cofre. O estado
+// fica à parte do contador: a primeira renovação é na partida, antes da primeira
+// coleta, e um contador que já nasce em 1 não mostra aumento.
+func (t *Telemetry) VaultRenewed(ok bool) {
+	t.renewed.Store(&ok)
+	result := resultOK
+	if !ok {
+		result = resultError
+	}
+	t.vault.Inc("renew", result)
+}
 
 // reasonOf escolhe o motivo numa lista fixa: a mensagem do erro traz nomes e
 // endereços, e fica só nos registros.

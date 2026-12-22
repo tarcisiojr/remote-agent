@@ -221,7 +221,7 @@ func run(log *slog.Logger) error {
 		&api.AutomationRoutes{Automation: automation, HookBaseURL: env("CP_HOOK_BASE_URL", publicURL)},
 	)
 
-	httpSrv := &http.Server{Addr: env("CP_ADDR", ":8090"), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Addr: env("CP_ADDR", ":8090"), Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("control plane ouvindo", "endereco", httpSrv.Addr)
@@ -305,8 +305,8 @@ func computeProvider() (provider.Provider, error) {
 func secretsKV(ctx context.Context, log *slog.Logger, measures *telemetry.Telemetry) secrets.KV {
 	if addr := os.Getenv("CP_OPENBAO_URL"); addr != "" {
 		vault := secrets.NewVault(addr, must("OPENBAO_TOKEN"))
+		vault.WatchRenewals(measures.VaultRenewed)
 		go vault.KeepRenewed(ctx, 24*time.Hour, func(err error) {
-			measures.VaultRenewFailed()
 			log.Error("o token do cofre não foi renovado; ao expirar, os segredos ficam inacessíveis", "erro", err)
 		})
 		return vault
