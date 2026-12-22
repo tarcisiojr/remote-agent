@@ -77,7 +77,7 @@ Pontos de atenção:
 - **O CNI precisa bloquear até a política valer.** No kindnet, do kind, um pod novo sai livremente nos primeiros instantes; como a preparação do blueprint roda nessa hora, isso bastaria para vazar dados. `deploy/vm/test-isolation.py` testa esse intervalo com Calico.
 - **A StorageClass precisa limitar o volume.** A `local-path`, do k3s, ignora o tamanho pedido, e uma sandbox encheria o disco de todas. Testado com o OpenEBS LVM LocalPV, que cria um volume lógico por PVC (ver `deploy/vm/setup.sh`). Com `ReadWriteOnce`, ela também precisa deixar vários pods do mesmo nó usarem o volume do login (`shared: "yes"` no OpenEBS).
 - **A memória das microVMs precisa caber em `/dev/shm`.** O Kata guarda ali a memória de todas, e o padrão do Linux é metade da RAM. Cheio, ele trava todas as microVMs do nó, mesmo com RAM livre. Monte `/dev/shm` com o tamanho da RAM e reserve memória para o sistema no kubelet (`system-reserved`), como faz o `deploy/vm/setup.sh`. Com microVM, a sandbox reserva no cluster toda a memória do seu limite; sem espaço, ela não inicia e o erro diz por quê.
-- **Inclua em `egress.blockedCIDRs` todas as redes internas**, mesmo as de faixa pública ou incomum (ex.: 172.40.0.0/16 na Magalu Cloud).
+- **Inclua em `egress.blockedCIDRs` todas as redes internas**, mesmo as de faixa pública ou incomum. Há provedores de nuvem cuja rede privada fica fora das faixas usuais (RFC 1918): sem declará-la, uma sandbox alcançaria, pelo proxy, outras máquinas da conta. Definir a lista substitui a padrão do chart, então repita as faixas dela.
 - O volume do login é o mesmo em todas as sandboxes do usuário. Com mais de um nó, ele precisa de armazenamento `ReadWriteMany`; com `ReadWriteOnce`, sandboxes do mesmo usuário ficam presas ao mesmo nó.
 - **A sandbox não tem DNS**, porque consultas a nomes externos serviriam para vazar dados. O control plane resolve os nomes do Relay e do proxy a cada início e os grava no pod. Quem resolve os domínios liberados é o proxy; programas que ignoram `HTTPS_PROXY` não saem. Se esses dois Services forem recriados com outro IP, suspenda e retome as sandboxes.
 - Usamos StatefulSet em vez do `agent-sandbox` para não depender de um controlador extra; a interface `Provider` permite trocar depois.
@@ -88,7 +88,7 @@ Pontos de atenção:
 
 `sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. Publique também `dockerd.Dockerfile` (`images.dockerd`). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.
 
-O teste completo, com microVM e tentativas de fuga, roda numa VM na nuvem: [`deploy/vm`](../../deploy/vm/README.md).
+O teste completo, com microVM e tentativas de fuga, roda numa VM Linux com virtualização aninhada: [`deploy/vm`](../../deploy/vm/README.md).
 
 ### Build de blueprints
 

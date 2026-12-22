@@ -6,11 +6,11 @@ product
 
 ## Users
 
-Desenvolvedores da empresa que operam agentes de código (começando pelo Claude Code) em ambientes remotos, sem ambiente de desenvolvimento na própria máquina. O dispositivo principal é o desktop; tablet também precisa ser plenamente utilizável. Trabalham em várias sessões em paralelo: abrem uma sessão, acompanham o agente, intervêm no terminal, anexam contexto (arquivos, imagens, prints) e validam o resultado por MR no GitLab ou PR no GitHub e pela própria plataforma. O trabalho é longo e focado, então a interface acompanha horas de uso contínuo.
+Desenvolvedores de equipes que hospedam a própria plataforma e operam agentes de código (começando pelo Claude Code) em ambientes remotos, sem ambiente de desenvolvimento na própria máquina. O dispositivo principal é o desktop; tablet também precisa ser plenamente utilizável. Trabalham em várias sessões em paralelo: abrem uma sessão, acompanham o agente, intervêm no terminal, anexam contexto (arquivos, imagens, prints) e validam o resultado por MR no GitLab ou PR no GitHub e pela própria plataforma. O trabalho é longo e focado, então a interface acompanha horas de uso contínuo.
 
 ## Product Purpose
 
-Remote Agents provisiona ambientes remotos a partir de blueprints e transmite as sessões dos agentes para o navegador. Existe para que o dev trabalhe com agentes de qualquer dispositivo, sem instalar nada, num ambiente seguro dentro da rede da empresa.
+Remote Agents provisiona ambientes remotos a partir de blueprints e transmite as sessões dos agentes para o navegador. Existe para que o dev trabalhe com agentes de qualquer dispositivo, sem instalar nada, num ambiente seguro dentro da rede de quem hospeda a plataforma.
 
 Sucesso é o dev **não sentir falta de nada do que tinha rodando o agente na própria máquina**: terminal completo, colar e anexar imagens e arquivos, várias sessões, atalhos de teclado, retomada sem perda de trabalho. É uma ferramenta de produtividade antes de tudo.
 
@@ -39,4 +39,4 @@ Precisa, calma, confiável. A interface sai do caminho: o trabalho do agente e o
 - Navegação completa por teclado, com foco visível e atalhos documentados.
 - Status nunca comunicado só por cor (ícone e texto acompanham).
 - Respeitar `prefers-reduced-motion`.
-- Temas instaláveis pela empresa precisam passar na checagem de contraste AA.
+- Temas instalados pelo administrador precisam passar na checagem de contraste AA.

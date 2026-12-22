@@ -19,23 +19,14 @@ O isolamento local é mais fraco: **não use repositórios ou credenciais sensí
 
 ## Pré-requisitos
 
-### Já disponíveis nesta máquina (verificado em 2026-12-19)
-
-| Ferramenta | Versão |
+| Ferramenta | Requisito |
 |---|---|
-| macOS | 27.0.1, Apple M4 Pro, 24 GB |
-| Docker Desktop | Docker 29.4.3 |
-| kubectl | 1.32.3 |
-| Node.js / npm | 22.22.1 / 10.9.4 |
-| git | 2.54.0 |
-| glab | 1.124.0 (autenticado em gitlab.com) |
-| tmux | 3.6a |
-| make, jq, openssl, Homebrew | ok |
-
-### A instalar
+| Docker | 28 ou mais novo, com Docker Compose: Docker Desktop ou Colima ([outros runtimes](#outros-runtimes-de-container)) |
+| Node.js | 22.12 ou mais novo |
+| Go | A versão do [`go.mod`](../../go.mod), para rodar os testes fora do container |
+| git, make, openssl | As versões do macOS servem |
 
 ```bash
-# Obrigatório
 brew install go
 
 # pnpm via corepack (vem com o Node)
@@ -93,8 +84,8 @@ colima ssh -- sudo systemctl restart docker
 
 ## GitLab para testes
 
-- Conta em gitlab.com já autenticada no `glab`.
-- Criar um **grupo de testes** com um ou dois repositórios de exemplo.
+- Tenha uma conta no gitlab.com ou numa instância própria.
+- Crie um **grupo de testes** com um ou dois repositórios de exemplo.
 - A plataforma usa hoje o **token pessoal** de cada usuário, guardado no OpenBao. O plano é trocá-lo por OAuth e tokens de curta duração ([ADR 0004](../adr/0004-credenciais-e-licencas.md)).
 
 ## Subindo o ambiente
