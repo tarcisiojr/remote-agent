@@ -82,6 +82,21 @@ func TestOTimeNuncaAmplia(t *testing.T) {
 		{}, {MaintainersEdit: true, TeamAccounts: true, TeamAccountsAnyRepo: true, BoardMovers: true},
 		{NoWebhooks: true, Sharing: Sharing{Watch: new(false), OutsideTeam: new(false)}, Sandbox: SandboxRules{Docker: new(false), Preview: new(false)}},
 		{Git: GitRules{ProtectDefault: level(LevelTasks), PushOptions: level(LevelTasks), Protected: []string{"main"}}},
+		{Git: GitRules{ProtectDefault: level(LevelOff), PushOptions: level(LevelOff), Protected: []string{"prod"}}},
+	}
+	// Conferido pelo efeito: subir um nível não pode abrir outro branch.
+	blocks := func(p GitPolicy) (n int) {
+		for _, task := range []bool{true, false} {
+			for _, ref := range []string{"refs/heads/main", "refs/heads/prod"} {
+				if _, _, refused := p.Refused([]BranchUpdate{{Ref: ref}}, "main", task); refused {
+					n++
+				}
+			}
+			if p.RefusesOptions(task) {
+				n++
+			}
+		}
+		return n
 	}
 	for _, org := range orgs {
 		alone := EffectiveRules(org, nil)
@@ -112,6 +127,7 @@ func TestOTimeNuncaAmplia(t *testing.T) {
 					"protectDefault":  got.Git.ProtectDefault.Value.rank() < alone.Git.ProtectDefault.Value.rank(),
 					"pushOptions":     got.Git.PushOptions.Value.rank() < alone.Git.PushOptions.Value.rank(),
 					"protected":       !contains(got.Git.Protected.Value, alone.Git.Protected.Value),
+					"git":             blocks(got.Git) < blocks(alone.Git),
 				} {
 					if open {
 						t.Errorf("com %s = %v no time, %s ficou mais aberta", name, value, rule)

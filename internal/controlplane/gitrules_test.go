@@ -94,7 +94,7 @@ func TestRefused(t *testing.T) {
 		"da lista, parecido":                   {policy(LevelAll, "release/*"), push("refs/heads/releases/1"), "main", false, ""},
 		"da lista, com caracteres especiais":   {policy(LevelAll, "ação#1+x"), push("refs/heads/ação#1+x"), "main", false, "ação#1+x"},
 		"a lista vale com o padrão aberto":     {policy(LevelOff, "prod"), push("refs/heads/prod"), "main", false, "prod"},
-		"a lista segue o nível do padrão":      {policy(LevelTasks, "prod"), push("refs/heads/prod"), "main", false, ""},
+		"a lista não segue o nível do padrão":  {policy(LevelTasks, "prod"), push("refs/heads/prod"), "main", false, "prod"},
 	} {
 		if got, _, refused := c.policy.Refused(c.updates, c.def, c.task); got != c.want || refused != (c.want != "") {
 			t.Errorf("%s: %q %v, esperado %q", name, got, refused, c.want)

@@ -128,10 +128,7 @@ export function EditableRules({
             setting={policy.git.protected}
             own={own}
             help={
-              "Um nome ou um padrão, em que * é qualquer trecho. " +
-              (policy.git.protectDefault.value === "tasks"
-                ? "Valem só nas tarefas, como o branch padrão."
-                : "Valem em todas as sandboxes.") +
+              "Um nome ou um padrão, em que * é qualquer trecho. Valem em todas as sandboxes." +
               (team ? " Os do time se somam aos da organização." : "")
             }
             editable={editable}

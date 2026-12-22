@@ -52,8 +52,8 @@ type BranchList struct {
 type GitRules struct {
 	// ProtectDefault é onde não se publica direto no branch padrão.
 	ProtectDefault *Level `json:"protectDefault,omitempty"`
-	// Protected são outros branches: "release/1.0" ou "release/*". O time só
-	// acrescenta.
+	// Protected são outros branches: "release/1.0" ou "release/*". Valem em todas
+	// as sandboxes, e o time só acrescenta.
 	Protected []string `json:"protected,omitempty"`
 	// PushOptions é onde se recusam as opções de "git push -o" com que o servidor
 	// abre e até aceita um MR por fora da plataforma.
@@ -127,22 +127,13 @@ func EffectiveGit(org GitRules, team *GitRules) GitPolicy {
 	return p
 }
 
-// listed é o nível dos branches da lista: o do branch padrão, ou todas as
-// sandboxes se ele não é protegido.
-func (p GitPolicy) listed() Level {
-	if p.ProtectDefault.Value == LevelOff {
-		return LevelAll
-	}
-	return p.ProtectDefault.Value
-}
-
 // GuardsDefault diz se o branch padrão está protegido na sandbox: só então é
 // preciso perguntar qual é.
 func (p GitPolicy) GuardsDefault(task bool) bool { return p.ProtectDefault.Value.Covers(task) }
 
 // Guards diz se há algum branch protegido na sandbox.
 func (p GitPolicy) Guards(task bool) bool {
-	return p.GuardsDefault(task) || len(p.Protected.Value) > 0 && p.listed().Covers(task)
+	return p.GuardsDefault(task) || len(p.Protected.Value) > 0
 }
 
 // RefusesOptions diz se as opções de push são recusadas na sandbox. Com um branch
@@ -172,7 +163,7 @@ func (p GitPolicy) Refused(updates []BranchUpdate, defaultBranch string, task bo
 		if strings.EqualFold(name, defaultBranch) && !u.Creates && p.GuardsDefault(task) {
 			return name, p.ProtectDefault.Origin, true
 		}
-		if p.listed().Covers(task) && slices.ContainsFunc(p.Protected.Value, func(pattern string) bool { return matchBranch(pattern, name) }) {
+		if slices.ContainsFunc(p.Protected.Value, func(pattern string) bool { return matchBranch(pattern, name) }) {
 			return name, p.Protected.Origin, true
 		}
 	}
