@@ -19,6 +19,7 @@
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
 //	AGENTD_GIT_HOST         servidor cujo git passa pela plataforma, que tem a credencial
+//	LOG_FORMAT, LOG_LEVEL   registros: text (padrão) ou json; debug, info (padrão), warn ou error
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
 // "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
@@ -40,6 +41,7 @@ import (
 	"remote-agents/internal/adapter"
 	"remote-agents/internal/agentd"
 	"remote-agents/internal/claudecode"
+	"remote-agents/internal/logging"
 )
 
 // version é definido no build via -ldflags "-X main.version=...".
@@ -51,7 +53,12 @@ func main() {
 		_ = agentd.RunHook(os.Args[2], os.Stdin)
 		return
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log, err := logging.New(os.Stderr, os.Getenv)
+	slog.SetDefault(log)
+	if err != nil {
+		// A sandbox não deixa de subir por causa dos registros.
+		log.Warn("configuração dos registros ignorada", "erro", err)
+	}
 	if err := run(log); err != nil {
 		log.Error("agentd encerrado com erro", "erro", err)
 		os.Exit(1)

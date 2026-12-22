@@ -9,6 +9,11 @@
 //	                   vale a lista de Configurações > Rede, que parte de
 //	                   EGRESS_ALLOW; sem ela, só EGRESS_ALLOW
 //	RELAY_API_TOKEN    segredo para consultar o control plane
+//	LOG_FORMAT         registros em text (padrão) ou json
+//	LOG_LEVEL          debug, info (padrão), warn ou error
+//	EGRESS_METRICS_ADDR  métricas do Prometheus em outra porta; vazio (padrão) desliga
+//	METRICS_TOKEN      token exigido na porta das métricas; obrigatório se ela
+//	                   escutar em todas as interfaces
 package main
 
 import (
@@ -22,10 +27,20 @@ import (
 	"time"
 
 	"remote-agents/internal/egress"
+	"remote-agents/internal/logging"
+	"remote-agents/internal/metrics"
 )
 
+// version é definido no build via -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log, err := logging.New(os.Stderr, os.Getenv)
+	slog.SetDefault(log)
+	if err != nil {
+		log.Error("egress não iniciado", "erro", err)
+		os.Exit(1)
+	}
 	raw := os.Getenv("EGRESS_ALLOW")
 	if raw == "" {
 		log.Error("egress não iniciado", "erro", egress.ErrNoAllowlist)
@@ -36,6 +51,10 @@ func main() {
 		addr = ":3128"
 	}
 	proxy := egress.New(egress.ParseAllowlist(raw), log)
+	reg := metrics.New("egress", version)
+	decisions := reg.Counter("egress_connections_total", "Pedidos de saída das sandboxes, por decisão.",
+		metrics.Label{Name: "decision", Values: egress.Decisions})
+	proxy.Decided = func(decision string) { decisions.Inc(decision) }
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if url := os.Getenv("EGRESS_POLICY_URL"); url != "" {
@@ -44,9 +63,16 @@ func main() {
 			log.Error("egress não iniciado: EGRESS_POLICY_URL exige RELAY_API_TOKEN")
 			os.Exit(1)
 		}
+		const routine = "network_policy"
+		routines := reg.Routines(routine)
+		proxy.Synced = func(err error) { routines.Done(routine, err) }
 		base := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
 		go proxy.FollowPolicy(ctx, egress.PolicySource{URL: url, Token: token, Base: base, Interval: 15 * time.Second,
 			Client: &http.Client{Timeout: 10 * time.Second}})
+	}
+	if _, err := reg.Start(ctx, os.Getenv("EGRESS_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
+		log.Error("egress não iniciado", "erro", err)
+		os.Exit(1)
 	}
 	srv := &http.Server{Addr: addr, Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

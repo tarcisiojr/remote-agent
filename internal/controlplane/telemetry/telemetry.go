@@ -1,0 +1,164 @@
+// Package telemetry liga o control plane às métricas. O que dá para medir por
+// fora fica em decoradores do cofre, do provider, dos servidores de código e do
+// banco: os pacotes do domínio não sabem que são medidos.
+package telemetry
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/health"
+	"remote-agents/internal/controlplane/pgstore"
+	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/toolhook"
+	"remote-agents/internal/metrics"
+)
+
+// Resultados de uma chamada a uma dependência.
+const (
+	resultOK = "ok"
+	// resultRefused é a recusa que depende da pessoa (o token dela não pode, a
+	// issue não existe): não indica a dependência fora do ar.
+	resultRefused = "refused"
+	resultError   = "error"
+)
+
+// Motivos de uma operação de sandbox falhar.
+const (
+	reasonTimeout  = "timeout"
+	reasonVault    = "vault"
+	reasonDocker   = "docker_unavailable"
+	reasonMissing  = "missing_resource"
+	reasonProvider = "provider"
+)
+
+// Rotinas da automação, medidas pelo que elas leem do banco.
+const (
+	routineSchedules = "schedules"
+	routineDoneTasks = "done_tasks"
+)
+
+// Dependências conferidas pelo health.Checker.
+const (
+	Database = "database"
+	Vault    = "vault"
+	Relay    = "relay"
+)
+
+var (
+	operationBuckets = []float64{.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600}
+
+	sandboxStates = []string{
+		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),
+		string(cp.StateResuming), string(cp.StateDeleting), string(cp.StateFailed),
+	}
+	taskStates  = []string{cp.TaskStarting, cp.TaskRunning, cp.TaskFailed, cp.TaskDone}
+	taskSources = []string{cp.ProviderGitLab, cp.ProviderGitHub, cp.ProviderSchedule, toolhook.Grafana, toolhook.Datadog, toolhook.Custom}
+)
+
+// Telemetry são as medidas do control plane. Implementa cp.Meter.
+type Telemetry struct {
+	reg       *metrics.Registry
+	routines  *metrics.Routines
+	took      *metrics.Durations
+	failures  *metrics.Counter
+	vault     *metrics.Counter
+	providers *metrics.Counter
+	servers   *metrics.Counter
+}
+
+var _ cp.Meter = (*Telemetry)(nil)
+
+// New cria as medidas em reg.
+func New(reg *metrics.Registry) *Telemetry {
+	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
+	return &Telemetry{
+		reg:      reg,
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, routineSchedules, routineDoneTasks),
+		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
+		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
+			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
+		vault: reg.Counter("vault_requests_total", "Chamadas ao cofre de segredos.",
+			metrics.Label{Name: "operation", Values: []string{"read", "write", "delete", "renew"}}, metrics.Label{Name: "result", Values: []string{resultOK, resultError}}),
+		providers: reg.Counter("provider_requests_total", "Chamadas a quem roda as sandboxes (Docker ou Kubernetes).",
+			metrics.Label{Name: "operation", Values: []string{"create", "start", "stop", "delete", "delete_volume", "running", "copy_volume", "snapshot_volume", "build_image", "remove_image"}},
+			metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
+		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
+			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
+	}
+}
+
+// SandboxOperation implementa cp.Meter.
+func (t *Telemetry) SandboxOperation(operation string, took time.Duration, err error) {
+	if err != nil {
+		t.failures.Inc(operation, reasonOf(err))
+		return
+	}
+	t.took.Observe(took, operation)
+}
+
+// Routine implementa cp.Meter.
+func (t *Telemetry) Routine(name string, err error) { t.routines.Done(name, err) }
+
+// VaultRenewFailed conta uma falha ao renovar o token do cofre.
+func (t *Telemetry) VaultRenewFailed() { t.vault.Inc("renew", resultError) }
+
+// reasonOf escolhe o motivo numa lista fixa: a mensagem do erro traz nomes e
+// endereços, e fica só nos registros.
+func reasonOf(err error) string {
+	var vault *vaultError
+	var prov *providerError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return reasonTimeout
+	case errors.As(err, &vault):
+		return reasonVault
+	case errors.Is(err, provider.ErrDockerUnavailable):
+		return reasonDocker
+	case errors.Is(err, provider.ErrNotFound):
+		return reasonMissing
+	case errors.As(err, &prov):
+		return reasonProvider
+	}
+	return metrics.Other
+}
+
+// scmTimeout é o prazo de cada chamada, o mesmo do cliente padrão de scm.
+const scmTimeout = 15 * time.Second
+
+// HTTPClient é o cliente das chamadas a um servidor de código, com as medidas.
+func (t *Telemetry) HTTPClient(server string) *http.Client {
+	return &http.Client{Timeout: scmTimeout, Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		result := resultOK
+		switch {
+		case err != nil && errors.Is(err, context.Canceled):
+			result = resultRefused
+		case err != nil || resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests:
+			result = resultError
+		case resp.StatusCode >= http.StatusBadRequest:
+			result = resultRefused
+		}
+		t.servers.Inc(server, result)
+		return resp, err
+	})}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Sources é o que as medidas consultam a cada coleta.
+type Sources struct {
+	Stats interface {
+		Stats(ctx context.Context) (cp.Stats, error)
+		PoolStats() pgstore.PoolStats
+	}
+	Health *health.Checker
+	// TokenTTL é a validade do token do cofre; nil sem cofre.
+	TokenTTL func(ctx context.Context) (time.Duration, bool, error)
+}

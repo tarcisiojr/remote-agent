@@ -11,6 +11,10 @@
 //	                       (ex.: "localhost:5173")
 //	RELAY_TLS_CERT_FILE    certificado TLS (PEM); relido quando o arquivo muda
 //	RELAY_TLS_KEY_FILE     chave do certificado; sem os dois, o relay fala HTTP puro
+//	LOG_FORMAT, LOG_LEVEL  registros: text (padrão) ou json; debug, info (padrão), warn ou error
+//	RELAY_METRICS_ADDR     métricas do Prometheus em outra porta; vazio (padrão) desliga
+//	METRICS_TOKEN          token exigido na porta das métricas; obrigatório se ela
+//	                       escutar em todas as interfaces
 package main
 
 import (
@@ -24,24 +28,35 @@ import (
 	"syscall"
 	"time"
 
+	"remote-agents/internal/logging"
+	"remote-agents/internal/metrics"
 	"remote-agents/internal/relay"
 	"remote-agents/internal/tlsconf"
 )
 
+// version é definido no build via -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log); err != nil {
+	log, err := logging.New(os.Stderr, os.Getenv)
+	slog.SetDefault(log)
+	if err == nil {
+		err = run(log)
+	}
+	if err != nil {
 		log.Error("relay encerrado com erro", "erro", err)
 		os.Exit(1)
 	}
 }
 
 func run(log *slog.Logger) error {
+	reg := metrics.New("relay", version)
 	srv, err := relay.NewServer(relay.Config{
 		AgentKey:       []byte(os.Getenv("RELAY_AGENT_KEY")),
 		APIToken:       os.Getenv("RELAY_API_TOKEN"),
 		PlatformURL:    os.Getenv("RELAY_PLATFORM_URL"),
 		AllowedOrigins: splitList(os.Getenv("RELAY_ALLOWED_ORIGINS")),
+		Observe:        reg.HTTP(),
 	}, log)
 	if err != nil {
 		return err
@@ -63,6 +78,12 @@ func run(log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	reg.Gauge("relay_agents", "Sandboxes com o agentd conectado.", func() float64 { return float64(srv.Hub().Count()) })
+	reg.Gauge("relay_terminals", "Terminais abertos no navegador.", func() float64 { return float64(srv.Terminals()) })
+	if _, err := reg.Start(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
+		return err
+	}
 
 	errc := make(chan error, 1)
 	go func() {

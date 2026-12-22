@@ -16,6 +16,11 @@
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_SNAPSHOT_CLASS, CP_KUBE_*_SIZE,
 //	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
+//
+// Observação da plataforma (ver docs/operations/observabilidade.md):
+//
+//	LOG_FORMAT (text|json), LOG_LEVEL (debug|info|warn|error),
+//	CP_METRICS_ADDR (métricas em outra porta; vazio desliga) e METRICS_TOKEN
 package main
 
 import (
@@ -41,6 +46,7 @@ import (
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
+	"remote-agents/internal/controlplane/health"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/notify"
@@ -51,13 +57,22 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/teams"
+	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/logging"
+	"remote-agents/internal/metrics"
 )
 
+// version é definido no build via -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log, err := logging.New(os.Stderr, os.Getenv)
 	slog.SetDefault(log)
-	if err := run(log); err != nil {
+	if err == nil {
+		err = run(log)
+	}
+	if err != nil {
 		log.Error("control plane encerrado com erro", "erro", err)
 		os.Exit(1)
 	}
@@ -77,6 +92,13 @@ func run(log *slog.Logger) error {
 	}
 	defer store.Close()
 
+	reg := metrics.New("controlplane", version)
+	measures := telemetry.New(reg)
+	// Antes do resto: as métricas também mostram uma partida que não termina.
+	if _, err := reg.Start(ctx, os.Getenv("CP_METRICS_ADDR"), os.Getenv(metrics.TokenEnv), log); err != nil {
+		return err
+	}
+
 	relayCA, err := readOptional(os.Getenv("CP_RELAY_CA_FILE"))
 	if err != nil {
 		return fmt.Errorf("lendo a CA do Relay: %w", err)
@@ -86,8 +108,20 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	vault := secretsKV(ctx, log)
-	userSecrets := secrets.NewStore(vault)
+	checks := []health.Check{
+		{Name: telemetry.Database, Required: true, Probe: store.Ping},
+		{Name: telemetry.Relay, Probe: func(ctx context.Context) error { _, err := relay.List(ctx); return err }},
+	}
+	sources := telemetry.Sources{Stats: store}
+	kv := secretsKV(ctx, log, measures)
+	if vault, ok := kv.(*secrets.Vault); ok {
+		// Um caminho que não existe: basta o cofre responder que não há nada nele.
+		checks = append(checks, health.Check{Name: telemetry.Vault, Probe: func(ctx context.Context) error { _, err := vault.Read(ctx, "health"); return err }})
+		sources.TokenTTL = vault.TokenTTL
+	}
+	sources.Health = health.New(log, checks...)
+	measures.Collect(sources, log)
+	userSecrets := secrets.NewStore(measures.KV(kv))
 	maxPerUser, err := strconv.Atoi(env("CP_MAX_SANDBOXES_PER_USER", "5"))
 	if err != nil || maxPerUser < 1 {
 		return fmt.Errorf("CP_MAX_SANDBOXES_PER_USER precisa ser um número maior que zero")
@@ -106,6 +140,7 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
+	prov = measures.Provider(prov) // depois de saber o tipo dele
 	agentImages, err := cp.ParseAgentImages(os.Getenv("CP_AGENT_IMAGES"))
 	if err != nil {
 		return err
@@ -113,8 +148,8 @@ func run(log *slog.Logger) error {
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
-			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.New()),
-			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.New()),
+			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(measures.HTTPClient(scm.GitLab))),
+			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.NewWithHTTP(measures.HTTPClient(scm.GitHub))),
 		},
 		AgentKey:      []byte(must("AGENT_KEY")),
 		AgentRelayURL: relayURL.String(),
@@ -131,6 +166,7 @@ func run(log *slog.Logger) error {
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
+	svc.UseMeter(measures)
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
@@ -156,7 +192,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 	automation := automation.New(automation.Deps{
-		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: store, Sessions: relay, Accounts: userSecrets,
+		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: userSecrets,
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL,
 	})
 	if err := automation.Reconcile(ctx); err != nil {
@@ -164,6 +200,7 @@ func run(log *slog.Logger) error {
 	}
 	go automation.Watch(ctx, 20*time.Second)
 	srv := api.New(api.Config{
+		Observe:        reg.HTTP(),
 		PublicURL:      publicURL,
 		AllowedOrigins: split(os.Getenv("CP_ALLOWED_ORIGINS")),
 		SecureCookies:  os.Getenv("CP_SECURE_COOKIES") == "true",
@@ -174,6 +211,7 @@ func run(log *slog.Logger) error {
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
+		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
@@ -264,10 +302,11 @@ func computeProvider() (provider.Provider, error) {
 
 // secretsKV usa o OpenBao quando configurado; sem ele, guarda em memória
 // (só para desenvolvimento: os segredos somem ao reiniciar).
-func secretsKV(ctx context.Context, log *slog.Logger) secrets.KV {
+func secretsKV(ctx context.Context, log *slog.Logger, measures *telemetry.Telemetry) secrets.KV {
 	if addr := os.Getenv("CP_OPENBAO_URL"); addr != "" {
 		vault := secrets.NewVault(addr, must("OPENBAO_TOKEN"))
 		go vault.KeepRenewed(ctx, 24*time.Hour, func(err error) {
+			measures.VaultRenewFailed()
 			log.Error("o token do cofre não foi renovado; ao expirar, os segredos ficam inacessíveis", "erro", err)
 		})
 		return vault
