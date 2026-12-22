@@ -14,6 +14,7 @@ import { parseUsernames, SCM, type ScmProvider } from "@/lib/scm"
 import { isTool, type ToolSource } from "@/lib/trigger-source"
 import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "../task-agent-field"
+import { CommandingNote, useCommanding, type Commanding } from "./commanding"
 import { triggerTitle } from "./trigger-title"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -125,12 +126,15 @@ export function AllowedUsersField({
   id,
   className,
   provider,
+  commanding,
   value,
   onChange,
 }: {
   id: string
   className?: string
   provider: ScmProvider
+  /** Quem comanda com a conta do time; nulo, o gatilho age com a do dono. */
+  commanding: Commanding | null
   value: string
   onChange: (value: string) => void
 }) {
@@ -147,11 +151,26 @@ export function AllowedUsersField({
         onChange={(e) => onChange(e.target.value)}
       />
       <FieldDescription>
-        Usuários do {SCM[provider].name}, separados por vírgula. O agente trabalha com a sua conta, mesmo quando outra
-        pessoa aciona. Issues, labels e comentários dos demais são ignorados, mesmo em repositório público.
+        Usuários do {SCM[provider].name}, separados por vírgula.{" "}
+        {commanding
+          ? "Além deles, comandam as suas contas pessoais do servidor."
+          : "O agente trabalha com a sua conta, mesmo quando outra pessoa aciona."}{" "}
+        Issues, labels e comentários dos demais são ignorados, mesmo em repositório público.
       </FieldDescription>
+      {commanding && <CommandingNote who={commanding} provider={provider} />}
     </Field>
   )
+}
+
+/** Quem aciona, em poucas palavras; com a conta do time, o dono vê os nomes. */
+function whoTriggers({ teamAccount, commanders = [], allowedUsers, ignoredUsers = [], can }: Trigger): string {
+  if (teamAccount && can.includes("trigger:lend")) {
+    const [first, ...rest] = commanders
+    if (!first) return "Ninguém"
+    return rest.length === 0 ? `@${first}` : `@${first} e mais ${rest.length}`
+  }
+  const others = allowedUsers.length - ignoredUsers.length
+  return others === 0 ? "Só o dono" : `Dono e mais ${others}`
 }
 
 /** Mostra quem aciona o gatilho e deixa o dono mudar sem refazer o webhook. */
@@ -167,8 +186,13 @@ export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; pr
     },
     onError: toastError("Não foi possível mudar quem aciona"),
   })
-  const others = trigger.allowedUsers.length
-  const summary = others === 0 ? "Só o dono" : `Dono e mais ${others}`
+  const commanding = useCommanding(
+    open && !!trigger.teamAccount,
+    trigger.repoUrl,
+    trigger.teamId ?? "",
+    parseUsernames(text)
+  )
+  const summary = whoTriggers(trigger)
   if (!allows(trigger, "trigger:lend")) {
     return <span className="px-2.5 text-xs text-muted-foreground">{summary}</span>
   }
@@ -200,8 +224,19 @@ export function AllowedUsersEditor({ trigger, provider }: { trigger: Trigger; pr
             save.mutate()
           }}
         >
-          <AllowedUsersField id={`users-${trigger.id}`} provider={provider} value={text} onChange={setText} />
-          <Button type="submit" size="sm" className="self-start pointer-coarse:h-11" disabled={save.isPending}>
+          <AllowedUsersField
+            id={`users-${trigger.id}`}
+            provider={provider}
+            commanding={commanding}
+            value={text}
+            onChange={setText}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            className="self-start pointer-coarse:h-11"
+            disabled={save.isPending || !!commanding?.nobody}
+          >
             Salvar
           </Button>
         </form>

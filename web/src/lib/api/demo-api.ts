@@ -52,9 +52,11 @@ import {
   demoUsage,
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
+import { commandersOf } from "../commanders"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
+import { isTool, type TriggerSource } from "../trigger-source"
 
 /**
  * API de demonstração, em memória. Permite ver e testar a interface sem
@@ -490,14 +492,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return c
   }
   /** Versão curta da escolha do servidor: o alcance e, sem ele, a padrão ou a única. */
-  const matchConnection = (repoUrl: string, teamId = "", unattended = false): ConnectionMatch => {
+  const matchConnection = (
+    repoUrl: string,
+    teamId = "",
+    { unattended = false, existing = false } = {}
+  ): ConnectionMatch => {
     const mine = connectionsAt(repoUrl)
     const robots =
-      teamId && !unattended && teamAccountRules(teamId).enabled
+      teamId && teamAccountRules(teamId).enabled
         ? connectionsAt(repoUrl, teamId).filter((c) => allowsRepo(c.repositories, repoUrl))
         : []
-    // A conta da pessoa vence: a do time só entra sozinha para quem não tem nenhuma.
-    const candidates = mine.length > 0 ? mine : robots
+    // Num gatilho ou agendamento novo a do time vence; no resto, a da pessoa.
+    const robotFirst = unattended && !existing && robots.length > 0
+    const candidates = mine.length > 0 && !robotFirst ? mine : unattended && existing ? [] : robots
     const path = `${new URL(repoUrl).pathname.slice(1).toLowerCase()}/`
     const free = candidates.filter((c) => allowsRepo(c.repositories, repoUrl))
     const chosen =
@@ -516,13 +523,35 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       candidates: [...mine, ...robots],
     }
   }
-  const bindConnection = (id: string | undefined, repoUrl: string | undefined, teamId = "") => {
+  const bindConnection = (id: string | undefined, repoUrl: string | undefined, teamId = "", use = {}) => {
     if (!repoUrl) return undefined
-    const match = matchConnection(repoUrl, teamId)
+    const match = matchConnection(repoUrl, teamId, use)
     if (!id && match.reason === "connection_ambiguous") {
       throw new ApiError(409, "connection_ambiguous", "Mais de uma conta serve a este repositório: escolha uma.")
     }
     return id || match.connectionId
+  }
+  type Unattended = Pick<Trigger, "repoUrl" | "teamId" | "connectionId"> & { allowedUsers?: string[] }
+  /** Quem comanda o que age com a conta do time; sem ela, nada. */
+  const commandersIn = ({ repoUrl, connectionId, allowedUsers = [] }: Unattended) => {
+    const robot = connections.find((c) => c.id === connectionId && c.teamId)
+    if (!robot) return undefined
+    const names = (teamId?: string) => connectionsAt(repoUrl, teamId).map((c) => c.username)
+    return { robot, ...commandersOf(names(), names(robot.teamId), allowedUsers) }
+  }
+  const NOBODY =
+    "ninguém pode comandar o agente: a conta do time não comanda, e o dono do gatilho não tem uma conta pessoal neste servidor; ele pode conectar a dele em Configurações ou liberar o usuário de alguém"
+  const checkCommanders = (t: Unattended) => {
+    if (commandersIn(t)?.users.length === 0) throw new ApiError(412, "connection_without_commander", NOBODY)
+  }
+  const triggerState = (t: Unattended & { provider?: TriggerSource }) => {
+    const who = commandersIn(t)
+    const nobody = who?.users.length === 0 && t.provider && !isTool(t.provider)
+    return {
+      blocked: blockedBy(t.repoUrl, t.teamId, t.connectionId) || (nobody ? NOBODY : ""),
+      ...(who && { teamAccount: who.robot.username }),
+      ...(who && t.provider && !isTool(t.provider) && { commanders: who.users, ignoredUsers: who.ignored }),
+    }
   }
   const checkToken = (provider: Connection["provider"], token: string) => {
     if (!(provider === "gitlab" ? /^glpat-/ : /^(github_pat_|ghp_)/).test(token)) {
@@ -1534,6 +1563,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const { teamId } = findConnection(id)
       const uses = (r: { connectionId?: string; repoUrl: string; teamId?: string }) =>
         r.repoUrl !== "" && (r.connectionId || matchConnection(r.repoUrl, r.teamId).connectionId) === id
+      const own = teamId ? { owner: "Dev Demonstração" } : {}
       return {
         sandboxes: [...sandboxes.values()]
           .filter((s) => (teamId ? s.teamId === teamId : !s.owner) && uses(s))
@@ -1544,8 +1574,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             ...(teamId && { owner: s.owner?.name ?? "Dev Demonstração" }),
           })),
         triggers: [
-          ...triggers.filter(uses).map((t) => ({ id: t.id, name: t.name, repoUrl: t.repoUrl, schedule: false })),
-          ...schedules.filter(uses).map((s) => ({ id: s.id, name: s.name, repoUrl: s.repoUrl, schedule: true })),
+          ...triggers
+            .filter(uses)
+            .map((t) => ({ id: t.id, name: t.name, repoUrl: t.repoUrl, schedule: false, ...own })),
+          ...schedules
+            .filter(uses)
+            .map((s) => ({ id: s.id, name: s.name, repoUrl: s.repoUrl, schedule: true, ...own })),
         ],
       }
     },
@@ -1567,9 +1601,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         nextPage: from + DEMO_REPO_PAGE < found.length ? page + 1 : null,
       }
     },
-    async matchConnection(repoUrl, { teamId, connectionId, unattended } = {}) {
+    async matchConnection(repoUrl, { teamId, connectionId, ...use } = {}) {
       return structuredClone({
-        ...matchConnection(repoUrl, teamId, unattended),
+        ...matchConnection(repoUrl, teamId, use),
         blocked: blockedBy(repoUrl, teamId, connectionId),
       })
     },
@@ -1605,7 +1639,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       secrets.delete(name)
     },
     async listSchedules() {
-      return schedules.map((s) => ({ ...s, blocked: blockedBy(s.repoUrl, s.teamId, s.connectionId) }))
+      return schedules.map((s) => ({ ...s, ...triggerState(s) }))
     },
     async saveSchedule(id, req) {
       checkRepo(req.repoUrl, req.teamId, req.connectionId)
@@ -1622,7 +1656,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         }),
         ...req,
         connectionId:
-          req.connectionId || (old?.repoUrl === req.repoUrl ? old.connectionId : bindConnection("", req.repoUrl)),
+          req.connectionId ||
+          (old?.repoUrl === req.repoUrl
+            ? old.connectionId
+            : bindConnection("", req.repoUrl, req.teamId, { unattended: true, existing: !!old })),
         nextRunAt: req.paused ? null : new Date(now() + 3600_000).toISOString(),
       }
       schedules = old ? schedules.map((s) => (s.id === id ? saved : s)) : [...schedules, saved]
@@ -1640,18 +1677,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return triggers.map((t) => ({
         ...t,
         secret: undefined,
-        blocked: blockedBy(t.repoUrl, t.teamId, t.connectionId),
+        ...triggerState(t),
       }))
     },
     async createTrigger(req) {
       checkRepo(req.repoUrl, req.teamId, req.connectionId)
+      const connectionId = bindConnection(req.connectionId, req.repoUrl, req.teamId, { unattended: true })
+      if (!req.source) checkCommanders({ ...req, connectionId, allowedUsers: req.allowedUsers ?? [] })
       counter += 1
       const provider = req.source ?? repoProvider(req.repoUrl, connections)
       const trigger: Trigger = {
         id: `trg-demo${counter}`,
         provider,
         repoUrl: req.repoUrl,
-        connectionId: bindConnection(req.connectionId, req.repoUrl),
+        connectionId,
         name: req.name ?? "",
         label: req.source ? "" : req.label || "agent",
         blueprint: req.blueprint,
@@ -1674,7 +1713,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
-      return { ...trigger, secret: "segredo-de-demonstracao" }
+      return { ...trigger, ...triggerState(trigger), secret: "segredo-de-demonstracao" }
     },
     async getTriggerWebhook(id) {
       const trigger = findTrigger(id)
@@ -1682,9 +1721,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async updateTrigger(id, patch) {
       const trigger = findTrigger(id)
+      if (!isTool(trigger.provider)) checkCommanders({ ...trigger, ...patch })
       Object.assign(trigger, patch)
       trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
-      return { ...trigger }
+      return { ...trigger, ...triggerState(trigger) }
     },
     async listMemories() {
       return { enabled: memoryEnabled, items: memories.map((m) => ({ ...m, content: undefined })) }
@@ -1869,11 +1909,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         stages: Object.fromEntries(chosen),
         anyMover,
       }
-      return { ...trigger }
+      return { ...trigger, ...triggerState(trigger) }
     },
     async clearFlow(id) {
       const trigger = Object.assign(findTrigger(id), { flow: null, flowError: "" })
-      return { ...trigger }
+      return { ...trigger, ...triggerState(trigger) }
     },
     async listTasks() {
       return { items: tasks, nextCursor: null }

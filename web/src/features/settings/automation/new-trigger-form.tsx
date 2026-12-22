@@ -19,6 +19,7 @@ import { ListenField } from "../listen-field"
 import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import type { TriggerDraft } from "../duplicate/drafts"
+import { useCommanding } from "./commanding"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
 import { OptionSelect } from "@/components/option-select"
 import { queryKeys } from "@/lib/query-keys"
@@ -37,7 +38,7 @@ export function NewTriggerForm({
   onCancel,
   onCreated,
 }: {
-  copy?: { from: string; draft: TriggerDraft }
+  copy?: { from: string; draft: TriggerDraft; teamAccount?: string }
   onCancel: () => void
   onCreated: (trigger: Trigger) => void
 }) {
@@ -64,14 +65,19 @@ export function NewTriggerForm({
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
-  const account = useAccountChoice(repoUrl.trim(), from?.repoUrl === repoUrl.trim() ? from.connectionId : "", teamId, {
+  const sameRepo = from?.repoUrl === repoUrl.trim()
+  const account = useAccountChoice(repoUrl.trim(), sameRepo ? from.connectionId : "", teamId, {
     unattended: true,
+    prefer: sameRepo ? copy?.teamAccount : "",
   })
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
+  const commanding = useCommanding(!tool && !!account.robot, repoUrl.trim(), teamId, parseUsernames(users))
   const valid =
     live &&
+    !commanding?.nobody &&
+    !(account.gone && !account.picked && account.candidates.length > 0) &&
     !repoError &&
     !account.undecided &&
     !account.blocked &&
@@ -136,7 +142,6 @@ export function NewTriggerForm({
         <Field data-invalid={shownRepoError ? true : undefined}>
           <FieldLabel htmlFor="trigger-repo">{tool ? "Repositório (opcional)" : "Repositório"}</FieldLabel>
           <RepoUrlInput
-            unattended
             id="trigger-repo"
             placeholder="https://github.com/grupo/projeto"
             value={repoUrl}
@@ -158,7 +163,11 @@ export function NewTriggerForm({
             </FieldDescription>
           )}
         </Field>
-        <AccountField id="trigger-account" choice={account} />
+        <AccountField
+          id="trigger-account"
+          choice={account}
+          credit={tool ? "O MR ou PR diz que você autorizou." : "O MR ou PR diz a pedido de quem foi."}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           {!tool && (
             <Field>
@@ -206,6 +215,7 @@ export function NewTriggerForm({
               id="trigger-users"
               className="sm:col-span-2"
               provider={provider}
+              commanding={commanding}
               value={users}
               onChange={setUsers}
             />
@@ -214,7 +224,11 @@ export function NewTriggerForm({
             id="trigger-team"
             className="sm:col-span-2"
             help="O time vê o gatilho e as sandboxes dele, e os maintainers podem apagar."
-            risk="Neste time, eles também mudam as instruções e o agente: o que pedirem roda com a sua conta."
+            risk={
+              account.robot
+                ? "Neste time, eles também mudam as instruções e o agente: o que pedirem sai como autorizado por você."
+                : "Neste time, eles também mudam as instruções e o agente: o que pedirem roda com a sua conta."
+            }
             value={teamId}
             onChange={setTeamId}
           />

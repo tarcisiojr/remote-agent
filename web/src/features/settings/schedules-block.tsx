@@ -20,6 +20,7 @@ import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
 import { allows } from "@/lib/permissions"
 import { formatRelative } from "@/lib/session-status"
 import { validateRepoUrl } from "@/lib/repo-url"
+import { ActsAs } from "./automation/commanding"
 import { ConfirmDialog } from "./confirm-delete-button"
 import { scheduleCopy } from "./duplicate/drafts"
 import { DuplicateForm } from "./duplicate/duplicate-form"
@@ -54,7 +55,7 @@ function toInput(s: Schedule): ScheduleInput {
 /** Tarefas que o agente executa de tempos em tempos. */
 export function SchedulesBlock() {
   const [editing, setEditing] = useState<Schedule | "new" | null>(null)
-  const copy = useDuplicate<{ id: string; from: string; draft: ScheduleInput }>()
+  const copy = useDuplicate<{ id: string; from: string; draft: ScheduleInput; teamAccount?: string }>()
   const context = useCopyContext()
   const list = useQuery({ queryKey: queryKeys.schedules, queryFn: () => api.listSchedules(), refetchInterval: 5000 })
   return (
@@ -107,7 +108,15 @@ export function SchedulesBlock() {
               }}
               onDuplicate={(from) => {
                 setEditing(null)
-                copy.start({ id: s.id, from: s.name, draft: scheduleCopy(s, list.data, context) }, from)
+                copy.start(
+                  {
+                    id: s.id,
+                    from: s.name,
+                    draft: scheduleCopy(s, list.data, context),
+                    teamAccount: s.teamAccount,
+                  },
+                  from
+                )
               }}
             />
           ))}
@@ -165,6 +174,7 @@ function ScheduleRow({
             {s.repoUrl.replace(/^https:\/\//, "")}
           </p>
         )}
+        <ActsAs username={s.teamAccount} />
         <Stopped reason={s.blocked} />
         {s.lastEventAt && (
           <p className="text-xs text-muted-foreground">
@@ -236,7 +246,7 @@ function ScheduleForm({
   onClose,
 }: {
   schedule: Schedule | null
-  copy?: { from: string; draft: ScheduleInput }
+  copy?: { from: string; draft: ScheduleInput; teamAccount?: string }
   onClose: () => void
 }) {
   const source = schedule ?? copy?.draft
@@ -266,12 +276,14 @@ function ScheduleForm({
   const { blueprint } = draft
   const repoUrl = draft.repoUrl.trim()
   const repoError = validateRepoUrl(repoUrl)
-  // Outro repositório pede a escolha de novo, como na plataforma; as contas são as do dono.
+  const sameRepo = source?.repoUrl === repoUrl
+  // Outro repositório pede a escolha de novo, como na plataforma. A conta do time
+  // não sai sem a pessoa escolher outra: trocada em silêncio, seria a dela.
   const account = useAccountChoice(
     lends ? repoUrl : "",
-    source?.repoUrl === repoUrl ? source.connectionId : "",
+    sameRepo || schedule?.teamAccount ? source?.connectionId : "",
     draft.teamId,
-    { unattended: true }
+    { unattended: true, existing: !!schedule, prefer: sameRepo ? copy?.teamAccount : "" }
   )
   // O que já existe e está parado ainda dá para pausar e editar; mudar para um repositório não liberado, não.
   const kept = schedule?.repoUrl === repoUrl && (schedule.teamId ?? "") === draft.teamId && !account.picked
@@ -283,6 +295,7 @@ function ScheduleForm({
     !!draft.instructions.trim() &&
     !repoError &&
     !account.undecided &&
+    (kept || !account.gone || !!account.picked) &&
     !blocked &&
     !!cron &&
     !!recurrence.time
@@ -388,7 +401,6 @@ function ScheduleForm({
           <Field data-invalid={repoError ? true : undefined}>
             <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
             <RepoUrlInput
-              unattended
               id="schedule-repo"
               placeholder="https://github.com/grupo/projeto"
               value={draft.repoUrl}
@@ -405,7 +417,7 @@ function ScheduleForm({
             )}
           </Field>
         )}
-        {lends && <AccountField id="schedule-account" choice={account} />}
+        {lends && <AccountField id="schedule-account" choice={account} credit="O MR ou PR diz que você autorizou." />}
         <div className="grid gap-4 sm:grid-cols-2">
           {lends && (
             <Choice
@@ -437,7 +449,11 @@ function ScheduleForm({
           <TeamField
             id="schedule-team"
             help="O time vê a tarefa e a sandbox dela, e os maintainers podem apagar."
-            risk="Neste time, eles também mudam as instruções e executam: o que pedirem roda com a sua conta."
+            risk={
+              account.robot
+                ? "Neste time, eles também mudam as instruções e executam: o que pedirem sai como autorizado por você."
+                : "Neste time, eles também mudam as instruções e executam: o que pedirem roda com a sua conta."
+            }
             value={draft.teamId}
             onChange={(teamId) => set({ teamId })}
           />
@@ -446,7 +462,7 @@ function ScheduleForm({
           <FieldDescription>
             {lends
               ? "Trocar o repositório ou o blueprint começa outra sandbox e outra conversa na próxima execução."
-              : `Repositório, blueprint e permissões do agente só ${schedule.ownerName || "o dono"} troca: a tarefa roda com a conta dessa pessoa.`}
+              : `Repositório, blueprint e permissões do agente só ${schedule.ownerName || "o dono"} troca: a tarefa roda ${schedule.teamAccount ? "com a autorização" : "com a conta"} dessa pessoa.`}
           </FieldDescription>
         )}
         <div className="flex gap-2">

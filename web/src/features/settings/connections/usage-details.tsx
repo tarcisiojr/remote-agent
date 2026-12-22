@@ -38,7 +38,7 @@ export function UsageDetails({
         {triggers.length > 0 && (
           <UsageList title="Gatilhos e tarefas agendadas">
             {triggers.map((t) => (
-              <UsageItem key={t.id} repoUrl={t.repoUrl} onClick={onOpenAutomation}>
+              <UsageItem key={t.id} repoUrl={t.repoUrl} owner={t.owner} onClick={onOpenAutomation}>
                 {t.name || "Gatilho do repositório"}
               </UsageItem>
             ))}

@@ -223,6 +223,14 @@ it("mostra as recusas do servidor sem fechar", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument()
 })
 
+it.each([
+  ["acme-bot", "O agente age com @acme-bot, a conta do time, que nunca o comanda."],
+  [undefined, "O agente age sempre com a sua conta."],
+])("diz com que conta o agente age: %s", async (teamAccount, text) => {
+  const { dialog } = await open({ teamAccount, flow: { ...flow, anyMover: true } })
+  expect(await dialog.findByText(new RegExp(text))).toBeInTheDocument()
+})
+
 it("quem não é dono só vê o quadro, e nada quando não há um", () => {
   const view = renderWithQuery(<FlowEditor trigger={trigger({ can: ["trigger:view"], flow })} />)
   expect(screen.getByText("Acompanha o quadro Sprint")).toBeInTheDocument()

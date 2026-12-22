@@ -267,9 +267,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
         undefined,
         fetcher
       ),
-    matchConnection: (repoUrl, { teamId = "", connectionId = "", unattended = false } = {}) =>
+    matchConnection: (repoUrl, { teamId = "", connectionId = "", unattended = false, existing = false } = {}) =>
       request(
-        `/v1/connections/match?${new URLSearchParams({ repoUrl, teamId, connectionId, ...(unattended && { unattended: "true" }) })}`,
+        `/v1/connections/match?${new URLSearchParams({ repoUrl, teamId, connectionId, ...(unattended && { unattended: "true" }), ...(existing && { existing: "true" }) })}`,
         undefined,
         fetcher
       ),

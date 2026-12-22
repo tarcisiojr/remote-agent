@@ -18,8 +18,8 @@ export const queryKeys = {
   connectionServers: ["connection-servers"],
   connectionPermissions: (id: string) => ["connections", id, "permissions"],
   connectionUsage: (id: string) => ["connections", id, "usage"],
-  connectionMatch: (repoUrl: string, teamId: string, connectionId: string, unattended: boolean) =>
-    ["connections", "match", repoUrl, teamId, connectionId, unattended] as const,
+  connectionMatch: (repoUrl: string, teamId: string, connectionId: string, unattended: boolean, existing: boolean) =>
+    ["connections", "match", repoUrl, teamId, connectionId, unattended, existing] as const,
   repoSearch: (term: string, connectionIds: string[], teamId: string) =>
     ["connections", "search", term, connectionIds, teamId] as const,
   limits: ["limits"],

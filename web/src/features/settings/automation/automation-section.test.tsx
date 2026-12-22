@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Task } from "@/lib/api"
-import { account, OWNER_CAN, renderWithQuery } from "@/test/render"
+import { account, OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { AutomationSection } from "./automation-section"
 
 const { api } = vi.hoisted(() => ({
   api: {
     listConnections: vi.fn(),
+    listTeamAccounts: vi.fn(),
     listTriggers: vi.fn(),
     listBlueprints: vi.fn(),
     listSchedules: vi.fn(),
@@ -68,6 +69,16 @@ it("pede para conectar uma conta e abre a tarefa em andamento", async () => {
   expect(screen.getByText("grafana")).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Acompanhar" }))
   expect(onOpenSession).toHaveBeenCalledWith("sbx-1", "issue-7")
+})
+
+it("não pede uma conta a quem já tem a do time", async () => {
+  api.listTeamAccounts.mockResolvedValue({
+    rules: { enabled: true, anyRepo: false },
+    items: [{ ...account(), teamId: TEAM_WEB.id }],
+  })
+  renderWithQuery(<AutomationSection onOpenConnections={vi.fn()} onOpenSession={vi.fn()} />, { teams: [TEAM_WEB] })
+  await waitFor(() => expect(api.listTeamAccounts).toHaveBeenCalled())
+  await waitFor(() => expect(screen.queryByText(/Conecte uma conta de código/)).toBeNull())
 })
 
 it("orienta quando não há tarefas e avisa quando não consegue lê-las", async () => {

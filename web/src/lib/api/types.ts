@@ -541,9 +541,9 @@ export type ConnectionPatch = Partial<Omit<ConnectionRequest, "provider" | "repo
 
 /** O que usa uma conta, para a pessoa ver antes de apagá-la. */
 export interface ConnectionUsage {
-  /** `owner` é de quem ela é, na conta de um time. */
+  /** `owner` é de quem é cada um, na conta de um time. */
   sandboxes: { id: string; title: string; repoUrl: string; owner?: string }[]
-  triggers: { id: string; name: string; repoUrl: string; schedule: boolean }[]
+  triggers: { id: string; name: string; repoUrl: string; schedule: boolean; owner?: string }[]
 }
 
 /** Qual conta um repositório usaria. */
@@ -660,8 +660,14 @@ export interface Trigger extends Owned, Permitted {
   /** Marca dos comentários, só com "mention". */
   mention: string
   webhookUrl: string
-  /** Por que está parado: uma lista não libera o repositório. Vazio, trabalha. */
+  /** Por que está parado: uma lista, a conta que sumiu ou ninguém que o comande. Vazio, trabalha. */
   blocked: string
+  /** Usuário da conta do time com que ele age; sem ele, é uma do dono. */
+  teamAccount?: string
+  /** Quem comanda o agente; só vem para o dono. */
+  commanders?: string[]
+  /** Os liberados que não comandam, por serem contas do time. */
+  ignoredUsers?: string[]
   createdAt: string
   /** O que aconteceu com o último evento recebido. */
   lastEvent: string
@@ -792,8 +798,10 @@ export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitte
   id: string
   /** Nulo quando está pausada. */
   nextRunAt: string | null
-  /** Por que está parada: uma lista não libera o repositório. Vazio, trabalha. */
+  /** Por que está parada: uma lista ou a conta que sumiu. Vazio, trabalha. */
   blocked: string
+  /** Usuário da conta do time com que ela age; sem ele, é uma do dono. */
+  teamAccount?: string
   lastEvent: string
   lastEventAt: string | null
 }
@@ -1349,10 +1357,13 @@ export interface PlatformApi {
   getConnectionImpact(id: string, rule: RepoRule, teamId?: string): Promise<ConnectionUsage>
   /** Procura no servidor, com o token da conta; só o dono. */
   searchRepositories(connectionId: string, search: RepoSearch, accountTeamId?: string): Promise<RepoResults>
-  /** `unattended` é um gatilho ou agendamento, que não usa as contas de um time. */
+  /**
+   * `unattended` é um gatilho ou agendamento: num novo, a conta do time vem antes
+   * da pessoal. Com `existing`, ela não entra sozinha.
+   */
   matchConnection(
     repoUrl: string,
-    use?: { teamId?: string; connectionId?: string; unattended?: boolean }
+    use?: { teamId?: string; connectionId?: string; unattended?: boolean; existing?: boolean }
   ): Promise<ConnectionMatch>
   getNotifications(): Promise<NotificationSettings>
   /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */

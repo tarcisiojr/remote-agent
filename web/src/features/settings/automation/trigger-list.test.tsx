@@ -12,6 +12,7 @@ const { api, toast } = vi.hoisted(() => ({
     listTriggers: vi.fn(),
     listBlueprints: vi.fn(),
     listConnections: vi.fn(),
+    listTeamAccounts: vi.fn(),
     matchConnection: vi.fn(),
     updateTrigger: vi.fn(),
     createTrigger: vi.fn(),
@@ -66,6 +67,7 @@ beforeEach(() => {
   api.listBlueprints.mockResolvedValue([])
   api.listAgents.mockResolvedValue(agents)
   api.listConnections.mockResolvedValue([account()])
+  api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [] })
   api.matchConnection.mockImplementation(async (url: string) =>
     url.startsWith("https://gitlab.com")
       ? { connectionId: "con-trabalho", reason: "", candidates: [account()] }
@@ -279,8 +281,9 @@ it("não troca para a conta que a lista não libera, e diz antes", async () => {
   expect(api.matchConnection).toHaveBeenLastCalledWith(trigger.repoUrl, {
     teamId: "team-web",
     connectionId: "con-pessoal",
-    // As contas do time não valem para gatilhos.
+    // O gatilho já existe: a conta do time não entra sozinha nele.
     unattended: true,
+    existing: true,
   })
 })
 
@@ -330,4 +333,125 @@ it("na cópia do gatilho de uma ferramenta, o foco vai para o nome", async () =>
   expect(screen.getByLabelText("Nome")).toHaveValue("Alertas (cópia)")
   await userEvent.keyboard("{Escape}")
   expect(screen.queryByRole("form")).toBeNull()
+})
+
+const robot = {
+  ...account({ id: "con-robo", name: "Robô da Web", username: "acme-bot" }),
+  teamId: TEAM_WEB.id,
+  repositories: { all: false, only: ["gitlab.com/g"] },
+}
+const ofTeam = { ...trigger, teamId: TEAM_WEB.id, teamAccount: "acme-bot", connectionId: robot.id }
+
+/** O time Web com o robô, que a plataforma escolhe num gatilho novo. */
+function withRobot(mine = [account()]) {
+  api.listConnections.mockResolvedValue(mine)
+  api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [robot] })
+  api.matchConnection.mockImplementation(async (_url: string, { teamId }: { teamId: string }) => ({
+    connectionId: teamId ? robot.id : (mine[0]?.id ?? ""),
+    reason: "",
+    blocked: "",
+    candidates: teamId ? [...mine, robot] : mine,
+  }))
+}
+
+async function newOfTeam() {
+  const { user, form } = await openForm({ teams: [TEAM_WEB] })
+  await user.type(form.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  await user.click(form.getByLabelText("Quem vê"))
+  await user.click(await screen.findByRole("option", { name: "Time Web" }))
+  return { user, form }
+}
+
+it("no cadastro, diz com que conta o gatilho age e quem o comanda", async () => {
+  withRobot()
+  const { user, form } = await newOfTeam()
+  expect(await form.findByText(/O agente trabalha como @acme-bot. O MR ou PR diz a pedido de quem foi/)).toBeVisible()
+  expect(await form.findByText("@ana")).toBeVisible()
+  await user.type(form.getByLabelText("Quem mais pode acionar"), "caio, Acme-Bot")
+  expect(form.getByText("@ana, @caio")).toBeVisible()
+  expect(form.getByText(/é conta do time e não comanda/)).toHaveTextContent("@Acme-Bot")
+  expect(form.getByRole("button", { name: "Criar gatilho" })).toBeEnabled()
+})
+
+it("sem ninguém que comande, diz o que fazer e não cria", async () => {
+  withRobot([])
+  const { user, form } = await newOfTeam()
+  expect(await form.findByText(/Conecte a sua conta pessoal do GitLab/)).toBeVisible()
+  const create = form.getByRole("button", { name: "Criar gatilho" })
+  expect(create).toBeDisabled()
+  await user.type(form.getByLabelText("Quem mais pode acionar"), "acme-bot")
+  expect(create).toBeDisabled()
+  await user.type(form.getByLabelText("Quem mais pode acionar"), ", caio")
+  expect(create).toBeEnabled()
+})
+
+it("na lista, o dono vê a conta do time e quem comanda", async () => {
+  withRobot()
+  api.listTriggers.mockResolvedValue([
+    { ...ofTeam, allowedUsers: ["caio", "acme-bot"], commanders: ["ana", "caio"], ignoredUsers: ["acme-bot"] },
+  ])
+  const user = userEvent.setup()
+  renderWithQuery(<Triggers />, { teams: [TEAM_WEB] })
+  expect(await screen.findByRole("button", { name: /^@acme-bot · conta do time: trocar/ })).toBeVisible()
+  expect(screen.getByText(/é conta do time e não comanda/)).toBeVisible()
+  await user.click(screen.getAllByRole("button", { name: /^@ana e mais 1: mudar quem aciona/ })[0])
+  const field = await screen.findByLabelText("Quem mais pode acionar")
+  expect(await screen.findByText("@ana, @caio")).toBeVisible()
+  await user.clear(field)
+  expect(await screen.findByText("@ana")).toBeVisible()
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled()
+})
+
+it("na lista, um colega vê a conta do time, e não os usuários do dono", async () => {
+  api.listTriggers.mockResolvedValue([
+    {
+      ...ofTeam,
+      connectionId: undefined,
+      ownerId: "bia",
+      allowedUsers: ["caio", "acme-bot"],
+      ignoredUsers: ["acme-bot"],
+      can: ["trigger:view"],
+    },
+  ])
+  renderWithQuery(<Triggers />, { teams: [TEAM_WEB] })
+  expect(await screen.findByText(/Age como/)).toHaveTextContent("Age como @acme-bot, conta do time")
+  expect(screen.getAllByText("Dono e mais 1")).not.toHaveLength(0)
+})
+
+it("não passa para a conta do time sem ninguém que comande", async () => {
+  withRobot()
+  api.listTriggers.mockResolvedValue([{ ...trigger, teamId: TEAM_WEB.id, connectionId: "con-trabalho" }])
+  const user = userEvent.setup()
+  renderWithQuery(<Triggers />, { teams: [TEAM_WEB] })
+  await user.click(await screen.findByRole("button", { name: /^Trabalho: trocar a conta/ }))
+  expect(await screen.findByText(/só o usuário da conta nova aciona/)).toBeVisible()
+  await user.click(await screen.findByRole("combobox", { name: "Conta de código" }))
+  await user.click(await screen.findByRole("option", { name: "Robô da Web" }))
+  expect(await screen.findByText("@ana")).toBeVisible()
+  expect(screen.queryByText(/só o usuário da conta nova aciona/)).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { connectionId: "con-robo" }))
+})
+
+it("a cópia do gatilho de um colega traz a conta do time, entre duas", async () => {
+  withRobot([])
+  const other = { ...robot, id: "con-robo-2", name: "Outro robô", username: "outro-bot" }
+  api.matchConnection.mockResolvedValue({
+    connectionId: "",
+    reason: "connection_ambiguous",
+    blocked: "",
+    candidates: [other, robot],
+  })
+  api.listTriggers.mockResolvedValue([{ ...ofTeam, connectionId: undefined, ownerId: "bia", can: ["trigger:view"] }])
+  api.createTrigger.mockResolvedValue({ ...ofTeam, id: "trg-2", secret: "novo" })
+  const user = userEvent.setup()
+  renderWithQuery(<Triggers />, { teams: [TEAM_WEB] })
+  await user.click(await screen.findByRole("button", { name: "Duplicar gatilho de gitlab.com/g/p" }))
+  expect(await screen.findByText(/O agente trabalha como @acme-bot/)).toBeVisible()
+  await user.type(screen.getByLabelText("Quem mais pode acionar"), "ana")
+  await user.click(screen.getByRole("checkbox", { name: "Criar já ligado" }))
+  await user.click(screen.getByRole("button", { name: "Criar gatilho" }))
+  await waitFor(() =>
+    expect(api.createTrigger.mock.calls[0][0]).toMatchObject({ connectionId: "con-robo", teamId: TEAM_WEB.id })
+  )
 })

@@ -239,7 +239,10 @@ function FlowForm({ trigger, boards, onDone }: { trigger: Trigger; boards: Board
           <FieldContent>
             <FieldLabel htmlFor={`${id}-movers`}>Quem move cartões também comanda o agente</FieldLabel>
             <FieldDescription>
-              Desligado, só você e quem está em Quem aciona. O agente age sempre com a sua conta.
+              Desligado, só você e quem está em Quem aciona.{" "}
+              {trigger.teamAccount
+                ? `O agente age com @${trigger.teamAccount}, a conta do time, que nunca o comanda.`
+                : "O agente age sempre com a sua conta."}
             </FieldDescription>
           </FieldContent>
           <Switch

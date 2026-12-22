@@ -148,17 +148,20 @@ it("muda a lista pela rota do time, sem oferecer todos e dizendo quem ganha aces
   )
 })
 
-it("mostra de quem são as sandboxes antes de apagar", async () => {
+it("mostra de quem é o que usa a conta antes de apagar", async () => {
   answer([robot()])
   api.getConnectionUsage.mockResolvedValue({
     sandboxes: [{ id: "sbx-1", title: "Corrigir o login", repoUrl: "https://gitlab.com/acme/site", owner: "Bia" }],
-    triggers: [],
+    triggers: [
+      { id: "trg-1", name: "Toda manhã", repoUrl: "https://gitlab.com/acme/site", schedule: true, owner: "Caio" },
+    ],
   })
   const user = userEvent.setup()
   renderWithQuery(<TeamAccounts team={team()} links={links} />)
   await user.click(await screen.findByRole("button", { name: "Apagar Robô da Web" }))
   const dialog = within(await screen.findByRole("alertdialog"))
   expect(await dialog.findByText("de Bia")).toBeInTheDocument()
+  expect(dialog.getByText("de Caio")).toBeInTheDocument()
   expect(dialog.getByText(/até o dono escolher outra conta/)).toBeInTheDocument()
   await user.click(dialog.getByRole("button", { name: "Apagar conta" }))
   await waitFor(() => expect(api.deleteConnection).toHaveBeenCalledWith("con-robo", "team-web"))

@@ -486,19 +486,29 @@ it("cria, testa, reenvia e apaga webhooks na demonstração", async () => {
   expect((await api.listWebhooks()).every((w) => w.blocked === "policy")).toBe(true)
 })
 
-it("a conta do time só entra sozinha para quem não tem nenhuma, e nunca num gatilho", async () => {
+it("a conta do time só entra sozinha para quem não tem nenhuma, e vem antes num gatilho novo", async () => {
   const api = createDemoApi()
   const repo = "https://gitlab.com/acme/pagamentos"
   const teamId = "team-pagamentos"
   expect(await api.listConnections()).toEqual([])
   expect(await api.matchConnection(repo, { teamId })).toMatchObject({ connectionId: "con-robo" })
   expect(await api.matchConnection(repo)).toMatchObject({ connectionId: "", candidates: [] })
-  expect(await api.matchConnection(repo, { teamId, unattended: true })).toMatchObject({ connectionId: "" })
+  const unattended = { teamId, unattended: true }
+  expect(await api.matchConnection(repo, unattended)).toMatchObject({ connectionId: "con-robo" })
+  // Sem conta pessoal nem alguém liberado, ninguém comandaria o agente.
+  const trigger = { repoUrl: repo, blueprint: "auto", teamId }
+  await expect(api.createTrigger(trigger)).rejects.toMatchObject({ code: "connection_without_commander" })
+  const lent = await api.createTrigger({ ...trigger, allowedUsers: ["bia", "acme-pagamentos-bot"] })
+  expect(lent).toMatchObject({ teamAccount: "acme-pagamentos-bot", commanders: ["bia"], blocked: "" })
+  expect(lent.ignoredUsers).toEqual(["acme-pagamentos-bot"])
+  await expect(api.updateTrigger(lent.id, { allowedUsers: [] })).rejects.toMatchObject({ status: 412 })
 
   const mine = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
   const match = await api.matchConnection(repo, { teamId })
   expect(match.connectionId).toBe(mine.id)
   expect(match.candidates.map((c) => c.id)).toEqual([mine.id, "con-robo"])
+  expect(await api.matchConnection(repo, unattended)).toMatchObject({ connectionId: "con-robo" })
+  expect(await api.matchConnection(repo, { ...unattended, existing: true })).toMatchObject({ connectionId: mine.id })
 
   const { name } = await api.getOrganization()
   await api.setOrganization({ name, policy: { maintainersEdit: false } })

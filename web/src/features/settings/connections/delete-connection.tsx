@@ -112,10 +112,12 @@ function ConnectionUsage({
       usage={usage.data}
       title={
         teamId
-          ? "Param de falar com o repositório até o dono escolher outra conta em cada uma:"
+          ? "Param de falar com o repositório até o dono escolher outra conta em cada um:"
           : "Param de falar com o repositório até você escolher outra conta em cada um:"
       }
-      empty={teamId ? "Nenhuma sandbox do time usa esta conta." : "Nenhuma sandbox ou gatilho usa esta conta."}
+      empty={
+        teamId ? "Nenhuma sandbox ou gatilho do time usa esta conta." : "Nenhuma sandbox ou gatilho usa esta conta."
+      }
       onShowSandbox={onShowSandbox}
       onOpenAutomation={onOpenAutomation}
     />

@@ -84,19 +84,22 @@ export interface AccountChoice {
   undecided: boolean
   /** Quem não deixa trabalhar no repositório e quem pode mudar isso; vazio, pode. */
   blocked: string
+  /** A conta que vale, quando é do time. */
+  robot: Connection | undefined
 }
 
 /**
  * A conta que um repositório usa, decidida pela plataforma enquanto se digita a
  * URL. `current` é a do recurso que já existe, e `teamId`, o time dele: a lista
  * de repositórios do time também decide. `unattended` é um gatilho ou
- * agendamento, que não usa as contas do time.
+ * agendamento: num novo, a conta do time vem antes da pessoal; com `existing`, ela
+ * não entra sozinha. `prefer` é o usuário da conta do time de quem foi copiado.
  */
 export function useAccountChoice(
   repoUrl: string,
   current = "",
   teamId = "",
-  { unattended = false } = {}
+  { unattended = false, existing = false, prefer = "" } = {}
 ): AccountChoice {
   const [choice, setChoice] = useState({ id: "", host: "" })
   const url = useDebounced(repoUrl)
@@ -105,8 +108,14 @@ export function useAccountChoice(
   const chosen = choice.host === hostOf(url) ? choice.id : ""
   const connectionId = chosen || current
   const match = useQuery({
-    queryKey: queryKeys.connectionMatch(url, teamId, connectionId, unattended),
-    queryFn: () => api.matchConnection(url, { teamId, connectionId, ...(unattended && { unattended }) }),
+    queryKey: queryKeys.connectionMatch(url, teamId, connectionId, unattended, existing),
+    queryFn: () =>
+      api.matchConnection(url, {
+        teamId,
+        connectionId,
+        ...(unattended && { unattended }),
+        ...(existing && { existing }),
+      }),
     enabled: valid,
     // Trocar a conta ou o time não muda as opções: elas ficam até a resposta nova.
     placeholderData: (previous, query) => (query?.queryKey[2] === url ? previous : undefined),
@@ -117,15 +126,18 @@ export function useAccountChoice(
   const has = (id: string) => candidates.some((c) => c.id === id)
   const picked = has(chosen) ? chosen : undefined
   const gone = !!data && current !== "" && !has(current)
+  const preferred = prefer && !current ? candidates.find((c) => c.teamId && c.username === prefer)?.id : undefined
+  const selected = picked ?? (gone ? "" : current || preferred || (data?.connectionId ?? ""))
   return {
     candidates,
     // A identidade não muda sozinha: sem a conta atual, a pessoa escolhe outra.
-    selected: picked ?? (gone ? "" : current || (data?.connectionId ?? "")),
+    selected,
     picked,
     pick: (id) => setChoice({ id, host: hostOf(url) ?? "" }),
     missing: !!data && candidates.length === 0,
     gone,
-    undecided: !picked && !current && data?.reason === "connection_ambiguous",
+    undecided: !picked && !current && !preferred && data?.reason === "connection_ambiguous",
     blocked: match.isPlaceholderData ? "" : (data?.blocked ?? ""),
+    robot: candidates.find((c) => c.id === selected && c.teamId),
   }
 }

@@ -192,17 +192,14 @@ export function RepoUrlInput({
   value,
   onChange,
   teamId,
-  unattended = false,
   className,
   ...input
 }: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & {
   value: string
   onChange: (url: string) => void
   teamId?: string
-  /** De um gatilho ou agendamento: só as contas da pessoa procuram. */
-  unattended?: boolean
 }) {
-  const accounts = useSandboxAccounts(teamId, !unattended)
+  const accounts = useSandboxAccounts(teamId)
   return (
     <RepoSearch
       {...input}

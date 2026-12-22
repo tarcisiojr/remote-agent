@@ -2,7 +2,7 @@ import { UnplugIcon } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { useConnections } from "@/features/connections/use-connections"
+import { useConnections, useMyTeamAccounts } from "@/features/connections/use-connections"
 import { SchedulesBlock } from "../schedules-block"
 import { SettingsSection } from "../settings-section"
 import { Triggers } from "./trigger-list"
@@ -19,7 +19,9 @@ export function AutomationSection({
   onOpenSession: (sandboxId: string, session: string) => void
   onOpenConnections: () => void
 }) {
-  const connections = useConnections()
+  const none = useConnections().data?.length === 0
+  // Com a conta do time, dá para trabalhar sem uma pessoal.
+  const ofTeams = useMyTeamAccounts(none)
   return (
     <SettingsSection
       id="automation"
@@ -31,7 +33,7 @@ export function AutomationSection({
         </>
       }
     >
-      {connections.data?.length === 0 && (
+      {none && ofTeams.length === 0 && (
         <Alert>
           <UnplugIcon />
           <AlertTitle>Conecte uma conta de código primeiro</AlertTitle>

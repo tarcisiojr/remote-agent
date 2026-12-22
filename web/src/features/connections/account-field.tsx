@@ -12,13 +12,21 @@ export function RepoBlocked({ reason }: { reason: string }) {
  * pergunta nada; se há uma do time, aparece sempre, para a pessoa saber com que
  * nome o agente trabalha.
  */
-export function AccountField({ id, choice }: { id: string; choice: AccountChoice }) {
-  const { candidates, selected, gone, undecided, pick } = choice
+export function AccountField({
+  id,
+  choice,
+  credit = "O MR ou PR diz que foi a seu pedido.",
+}: {
+  id: string
+  choice: AccountChoice
+  /** O que o MR ou PR diz de quem está por trás da conta do time. */
+  credit?: string
+}) {
+  const { candidates, selected, gone, undecided, pick, robot } = choice
   const ofTeam = candidates.some((c) => c.teamId)
   if (candidates.length === 0 || (candidates.length === 1 && !gone && !ofTeam)) {
     return null
   }
-  const robot = candidates.find((c) => c.id === selected && c.teamId)
   return (
     <Field>
       <FieldLabel htmlFor={id}>Conta de código</FieldLabel>
@@ -34,12 +42,12 @@ export function AccountField({ id, choice }: { id: string; choice: AccountChoice
         placeholder="Escolha a conta"
       />
       <FieldDescription>
-        {gone
+        {gone && !selected
           ? "A conta que era usada não está mais disponível. Escolha com qual o agente continua."
           : undecided
             ? "Mais de uma conta serve a este repositório. Escolha com qual o agente trabalha."
             : robot
-              ? `O agente trabalha como @${robot.username}. O MR ou PR diz que foi a seu pedido.`
+              ? `O agente trabalha como @${robot.username}. ${credit}`
               : "O agente clona, envia branches e abre MRs ou PRs com ela."}
       </FieldDescription>
     </Field>

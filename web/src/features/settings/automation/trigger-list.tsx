@@ -20,6 +20,7 @@ import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { Stopped } from "../stopped"
+import { IgnoredUsers } from "./commanding"
 import { FlowEditor } from "./flow-editor"
 import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
@@ -33,7 +34,7 @@ import { toastError } from "@/lib/toast-error"
 export function Triggers() {
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<Trigger | null>(null)
-  const copy = useDuplicate<{ id: string; from: string; draft: TriggerDraft }>()
+  const copy = useDuplicate<{ id: string; from: string; draft: TriggerDraft; teamAccount?: string }>()
   const context = useCopyContext()
   return (
     <SettingsGroupBlock
@@ -82,7 +83,10 @@ export function Triggers() {
         onDuplicate={(t, all, from) => {
           setCreating(false)
           setCreated(null)
-          copy.start({ id: t.id, from: triggerTitle(t), draft: triggerCopy(t, all, context) }, from)
+          copy.start(
+            { id: t.id, from: triggerTitle(t), draft: triggerCopy(t, all, context), teamAccount: t.teamAccount },
+            from
+          )
         }}
       />
     </SettingsGroupBlock>
@@ -152,11 +156,12 @@ function TriggerList({
               {origin(t) && (
                 <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin(t)}</p>
               )}
-              <Stopped reason={t.blocked} />
-              <InstructionsEditor trigger={t} />
               <div>
                 <TriggerAccountEditor trigger={t} />
               </div>
+              <Stopped reason={t.blocked} />
+              <IgnoredUsers users={t.ignoredUsers} />
+              <InstructionsEditor trigger={t} />
               {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
               {!isTool(t.provider) && <FlowEditor trigger={t} />}
               {!isTool(t.provider) && (

@@ -5,29 +5,40 @@ import { CircleAlertIcon, FolderGit2Icon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
-import { canChooseAccount, useAccountChoice, useConnections } from "@/features/connections/use-connections"
+import {
+  canChooseAccount,
+  useAccountChoice,
+  useConnections,
+  useSandboxAccounts,
+  useTeamAccounts,
+} from "@/features/connections/use-connections"
 import { api, type Trigger } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { isTool } from "@/lib/trigger-source"
+import { ActsAs, CommandingNote, useCommanding } from "./commanding"
 import { triggerTitle } from "./trigger-title"
 
 /**
- * Conta de código com que o gatilho age. Só o dono a vê, e só quando há outra
- * a escolher ou quando a dele foi apagada.
+ * Conta de código com que o gatilho age. A do time, todos veem; a pessoal, só o
+ * dono, e só quando há outra a escolher ou quando a dele foi apagada.
  */
 export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
   const connections = useConnections()
+  const team = useTeamAccounts(trigger.teamId ?? "").data
+  const usable = useSandboxAccounts(trigger.teamId)
   const [open, setOpen] = useState(false)
   if (
     !allows(trigger, "trigger:account") ||
-    !canChooseAccount(connections.data, trigger.repoUrl, trigger.connectionId)
+    !canChooseAccount(connections.data && usable, trigger.repoUrl, trigger.connectionId)
   ) {
-    return null
+    return <ActsAs username={trigger.teamAccount} />
   }
-  const current = connections.data?.find((c) => c.id === trigger.connectionId)
+  const current = [...(connections.data ?? []), ...(team?.items ?? [])].find((c) => c.id === trigger.connectionId)
   const gone = !current && !!trigger.connectionId
-  const summary = current?.name ?? (gone ? "Conta de código apagada: escolha outra" : "Escolher a conta de código")
+  const name = current?.teamId ? `@${current.username} · conta do time` : current?.name
+  const summary = name ?? (gone ? "Conta de código apagada: escolha outra" : "Escolher a conta de código")
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -56,7 +67,12 @@ export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
 
 function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId, trigger.teamId, { unattended: true })
+  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId, trigger.teamId, {
+    unattended: true,
+    existing: true,
+  })
+  const tool = isTool(trigger.provider)
+  const commanding = useCommanding(!tool && !!choice.robot, trigger.repoUrl, trigger.teamId ?? "", trigger.allowedUsers)
   const save = useMutation({
     mutationFn: (connectionId: string) => api.updateTrigger(trigger.id, { connectionId }),
     onSuccess: async () => {
@@ -80,20 +96,25 @@ function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void
         if (choice.picked) save.mutate(choice.picked)
       }}
     >
-      <AccountField id={`account-${trigger.id}`} choice={choice} />
+      <AccountField
+        id={`account-${trigger.id}`}
+        choice={choice}
+        credit={tool ? "O MR ou PR diz que você autorizou." : "O MR ou PR diz a pedido de quem foi."}
+      />
       <RepoBlocked reason={choice.blocked} />
       <div className="flex flex-col gap-2 text-sm text-muted-foreground">
         <p>
           A troca vale também para as sandboxes das tarefas já criadas, em andamento ou concluídas, menos aquelas em que
           você escolheu outra conta.
         </p>
-        <p>Além de quem você liberou, só o usuário da conta nova aciona o gatilho.</p>
+        {!tool && !choice.robot && <p>Além de quem você liberou, só o usuário da conta nova aciona o gatilho.</p>}
       </div>
+      {commanding && !isTool(trigger.provider) && <CommandingNote who={commanding} provider={trigger.provider} />}
       <Button
         type="submit"
         size="sm"
         className="self-start pointer-coarse:h-11"
-        disabled={!choice.picked || choice.blocked !== "" || save.isPending}
+        disabled={!choice.picked || choice.blocked !== "" || !!commanding?.nobody || save.isPending}
       >
         Salvar
       </Button>
