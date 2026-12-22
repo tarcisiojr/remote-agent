@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/protocol"
 )
 
@@ -35,6 +36,9 @@ const (
 	// checkTTL é por quanto tempo a conferência do dono vale sem consultar o banco:
 	// uma página carrega centenas de arquivos.
 	checkTTL = 30 * time.Second
+	// retryWait é a espera, e o prazo, da segunda conferência de uma conexão aberta
+	// quando a primeira não teve resposta.
+	retryWait = 5 * time.Second
 )
 
 // ErrDisabled indica que a instalação não configurou o domínio de preview.
@@ -176,7 +180,9 @@ func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) (time.Tim
 
 // watch confere de novo, a cada vez que a resposta vence, se o pedido pode
 // continuar, e o encerra com end se não puder. Um WebSocket fica aberto por horas, e
-// só o começo dele passa por ServeHTTP. Volta quando ctx acaba.
+// só o começo dele passa por ServeHTTP. A recusa corta na hora; sem resposta, como
+// no banco fora por instantes, confere mais uma vez antes de cortar. Volta quando ctx
+// acaba.
 func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Time, userID, sandboxID string) {
 	for {
 		select {
@@ -185,9 +191,30 @@ func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Ti
 		case <-p.after(until.Sub(p.now())):
 		}
 		var err error
-		if until, err = p.allowed(ctx, userID, sandboxID); err != nil {
+		if until, err = p.recheck(ctx, userID, sandboxID); err != nil && !refused(err) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-p.after(retryWait):
+			}
+			until, err = p.recheck(ctx, userID, sandboxID)
+		}
+		if err != nil {
 			end()
 			return
 		}
 	}
+}
+
+// recheck é allowed com prazo: um banco que não responde não mantém a conexão aberta.
+func (p *Proxy) recheck(ctx context.Context, userID, sandboxID string) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, retryWait)
+	defer cancel()
+	return p.allowed(ctx, userID, sandboxID)
+}
+
+// refused diz se err é um não da conferência, e não a falta de resposta dela.
+func refused(err error) bool {
+	_, off := errors.AsType[*cp.PreviewOffError](err)
+	return off || errors.Is(err, cp.ErrNotFound) || errors.Is(err, cp.ErrForbidden) || errors.Is(err, cp.ErrConflict)
 }

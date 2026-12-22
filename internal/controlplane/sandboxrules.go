@@ -46,6 +46,16 @@ func (p SandboxPolicy) CheckBlueprint(bp Blueprint) error {
 	return nil
 }
 
+// DockerGainedError recusa refazer uma sandbox que nasceu sem Docker, porque o
+// blueprint dela o ganhou depois e as regras não o deixam.
+type DockerGainedError struct{ Origin PolicyOrigin }
+
+func (e *DockerGainedError) Error() string {
+	return "o blueprint ganhou Docker depois que ela foi criada, e " + e.Origin.who() + " não deixa usá-lo. O que está guardado continua lá. Tire o Docker do blueprint ou peça a quem administra a plataforma que libere a regra; só então retome-a"
+}
+
+func (e *DockerGainedError) Unwrap() error { return ErrInvalidInput }
+
 // CheckTeamBlueprint diz se uma sandbox nova do time pode usar o blueprint.
 func (s *Service) CheckTeamBlueprint(ctx context.Context, teamID, blueprintID string) error {
 	bp, err := s.blueprints.ByID(ctx, blueprintID)

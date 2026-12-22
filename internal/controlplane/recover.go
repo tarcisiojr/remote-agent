@@ -81,7 +81,8 @@ func (e *LossError) Error() string {
 	if e.Cause == nil {
 		return text
 	}
-	if unsureVolumes(e.Cause) {
+	// Com o Docker proibido, retomar de novo só repete a recusa: ela diz o que fazer.
+	if _, gained := errors.AsType[*DockerGainedError](e.Cause); gained || unsureVolumes(e.Cause) {
 		text = e.mark()
 	}
 	if e.Remaking {
@@ -294,9 +295,13 @@ func (s *Service) recoverySpec(ctx context.Context, owner User, sb Sandbox) (pro
 	if err != nil {
 		return provider.Spec{}, err
 	}
-	if sb.Docker != nil && !*sb.Docker { // o blueprint pode ter ganhado Docker depois
-		if err := s.checkBlueprint(ctx, sb.TeamID, bp); err != nil {
+	if bp.Docker && sb.Docker != nil && !*sb.Docker {
+		p, err := s.PolicyFor(ctx, sb.TeamID)
+		if err != nil {
 			return provider.Spec{}, err
+		}
+		if docker := p.Sandbox.Docker; !docker.Value {
+			return provider.Spec{}, &DockerGainedError{docker.Origin}
 		}
 	}
 	spec, err := s.buildSpec(ctx, owner, sb, bp)

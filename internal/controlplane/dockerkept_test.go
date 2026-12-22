@@ -10,7 +10,7 @@ import (
 	"remote-agents/internal/controlplane/cptest"
 )
 
-const dockerRefused = "a organização não deixa criar sandboxes com Docker"
+const dockerRefused = "o blueprint ganhou Docker depois que ela foi criada, e a organização não deixa usá-lo."
 
 // setDocker cria o blueprint stack, ou o edita, com ou sem Docker.
 func setDocker(t *testing.T, e cptest.Env, on bool) {
@@ -64,6 +64,9 @@ func TestRefazerNaoAcrescentaDockerContraARegra(t *testing.T) {
 			if c.refused {
 				if sb.State != cp.StateFailed || !strings.Contains(sb.LastError, dockerRefused) || sb.Docker == nil || *sb.Docker {
 					t.Errorf("devia recusar: %+v", sb)
+				}
+				if strings.Contains(sb.LastError, "retome-a para recriar") || strings.Contains(sb.LastError, "escolha um blueprint") || !strings.Contains(sb.LastError, "Tire o Docker do blueprint ou peça") {
+					t.Errorf("o motivo não diz o que resolve: %s", sb.LastError)
 				}
 				return
 			}

@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -392,12 +393,18 @@ func TestPreviewProibidoDizDeQuemEhARegra(t *testing.T) {
 	}
 }
 
+var errDown = errors.New("banco fora")
+
 // Um WebSocket aberto é conferido de novo a cada checkTTL, e cai quando a
-// permissão acaba. O pedido só termina depois de a conferência parar.
+// permissão acaba. Sem resposta da conferência, só a segunda falha o derruba. O
+// pedido só termina depois de a conferência parar.
 func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 	for name, deny := range map[string]error{
 		"regra":           &cp.PreviewOffError{Origin: cp.FromOrganization},
-		"outra razão":     errors.New("desligada"),
+		"não é mais dela": cp.ErrNotFound,
+		"sem permissão":   cp.ErrForbidden,
+		"desligada":       fmt.Errorf("%w: a sandbox está suspensa", cp.ErrConflict),
+		"banco fora":      errDown,
 		"a pessoa fechou": nil,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -416,11 +423,11 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 			}))
 			waits, tick := make(chan time.Duration), make(chan time.Time)
 			h.p.after = func(d time.Duration) <-chan time.Time { waits <- d; return tick }
-			next := func() {
+			next := func(want time.Duration) {
 				t.Helper()
 				select {
 				case d := <-waits:
-					if d != checkTTL {
+					if d != want {
 						t.Errorf("espera de %s", d)
 					}
 				case <-time.After(5 * time.Second):
@@ -448,7 +455,7 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 				})
 				conn <- dialed{c, err}
 			}()
-			next()
+			next(checkTTL)
 			d := <-conn
 			if d.err != nil {
 				t.Fatal(d.err)
@@ -464,16 +471,33 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 
 			h.now = h.now.Add(checkTTL)
 			tick <- h.now
-			next() // ainda pode: segue aberto, e a próxima conferência está marcada
+			next(checkTTL) // ainda pode: segue aberto, e a próxima conferência está marcada
 			if err := echo(); err != nil {
 				t.Fatalf("caiu com permissão: %v", err)
 			}
 			if deny == nil {
 				d.c.CloseNow()
 			} else {
+				if deny == errDown {
+					// Falha uma vez, e a segunda conferência responde: segue aberto.
+					h.deny = errDown
+					h.now = h.now.Add(checkTTL)
+					tick <- h.now
+					next(retryWait)
+					h.deny = nil
+					tick <- h.now
+					next(checkTTL)
+					if err := echo(); err != nil {
+						t.Fatalf("caiu na primeira falha: %v", err)
+					}
+				}
 				h.deny = deny
 				h.now = h.now.Add(checkTTL)
 				tick <- h.now
+				if deny == errDown {
+					next(retryWait)
+					tick <- h.now
+				}
 				if err := echo(); err == nil || ctx.Err() != nil {
 					t.Errorf("continuou aberto: %v", err)
 				}
