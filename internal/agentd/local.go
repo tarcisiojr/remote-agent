@@ -165,8 +165,9 @@ func (l *LocalAccess) serve(what string, run func() error) {
 }
 
 // RunCredential responde ao git, que chama "agentd credential <socket> get". As
-// outras operações são para guardar a credencial, e não há o que guardar.
-func RunCredential(socket, operation string, out io.Writer) error {
+// outras operações são para guardar a credencial, e não há o que guardar. O
+// usuário diz de qual sessão do agente vem a chamada, para o registro do push.
+func RunCredential(socket, operation, session string, out io.Writer) error {
 	if operation != "get" {
 		return nil
 	}
@@ -182,6 +183,10 @@ func RunCredential(socket, operation string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "username=sandbox\npassword=%s\n", token)
+	user := "sandbox"
+	if protocol.ValidID(session) {
+		user = protocol.GitSessionPrefix + session
+	}
+	_, err = fmt.Fprintf(out, "username=%s\npassword=%s\n", user, token)
 	return err
 }

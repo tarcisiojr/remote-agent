@@ -223,7 +223,7 @@ func (a *Agent) answerSessionCommand(ctx context.Context, conn *websocket.Conn, 
 	name, err := msg.Session, error(nil)
 	switch msg.Type {
 	case protocol.TypeCreateSession:
-		name, err = a.sessions.Create(cmdCtx, msg.Session, msg.Command)
+		name, err = a.sessions.Create(WithTrailers(cmdCtx, msg.Trailers), msg.Session, msg.Command)
 	case protocol.TypeSendInput:
 		err = a.sessions.SendInput(cmdCtx, msg.Session, msg.Text)
 	default:

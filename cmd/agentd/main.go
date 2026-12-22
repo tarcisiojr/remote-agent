@@ -23,12 +23,16 @@
 //	AGENTD_REPO_BRANCH      branch do clone (opcional)
 //	AGENTD_GIT_NAME/EMAIL   identidade dos commits
 //	AGENTD_GIT_HOST         servidor cujo git passa pela plataforma, que tem a credencial
+//	AGENTD_GIT_TRAILERS     marca dos commits das sessões que o agentd abre sozinho, em JSON
+//	AGENTD_STATE_DIR        pasta num volume, para o que precisa voltar depois de suspender
 //	LOG_FORMAT, LOG_LEVEL   registros: text (padrão) ou json; debug, info (padrão), warn ou error
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
 // "agentd credential <socket> <operação>" é o git pedindo o token de agora.
 // "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
-// plataforma de que uma sessão precisa da pessoa.
+// plataforma de que uma sessão precisa da pessoa. Chamado de "git", ele é o git
+// das sessões do agente (agentd.RunGit), que usa "agentd commit-editor <arquivo>"
+// para abrir o editor da pessoa.
 package main
 
 import (
@@ -49,19 +53,28 @@ import (
 	"remote-agents/internal/agentd"
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/logging"
+	"remote-agents/internal/protocol"
 )
 
 // version é definido no build via -ldflags "-X main.version=...".
 var version = "dev"
 
 func main() {
+	if filepath.Base(os.Args[0]) == agentd.GitCommandName {
+		// Só volta em caso de erro: o processo vira o git.
+		fmt.Fprintln(os.Stderr, "git:", agentd.RunGit(os.Args[1:]))
+		os.Exit(127)
+	}
+	if len(os.Args) == 3 && os.Args[1] == agentd.EditorCommandName {
+		os.Exit(agentd.RunEditor(os.Args[2]))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "hook" {
 		// Um aviso perdido não pode atrapalhar o agente: nada de erro para ele.
 		_ = agentd.RunHook(os.Args[2], os.Stdin)
 		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == agentd.CredentialCommand {
-		if err := agentd.RunCredential(os.Args[2], os.Args[3], os.Stdout); err != nil {
+		if err := agentd.RunCredential(os.Args[2], os.Args[3], os.Getenv(protocol.SessionEnv), os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "agentd:", err)
 			os.Exit(1)
 		}
@@ -131,6 +144,18 @@ func run(log *slog.Logger) error {
 	// O agente é escolhido em cada sessão: os dois ficam configurados.
 	if _, err := tools.InstallOpenCode(openCodeConfigDir(), agentd.DefaultContextPath); err != nil {
 		log.Warn("configuração do OpenCode incompleta", "erro", err)
+	}
+	marks := &agentd.GitMarks{
+		Bin: filepath.Join(filepath.Dir(attachments), "bin"),
+		Dir: filepath.Join(cmp.Or(os.Getenv("AGENTD_STATE_DIR"), filepath.Dir(attachments)), "autoria"),
+		Log: log,
+	}
+	if self, err := os.Executable(); err != nil {
+		log.Warn("os commits do agente sairão sem a marca dele", "erro", err)
+	} else if err := marks.Install(self); err != nil {
+		log.Warn("os commits do agente sairão sem a marca dele", "erro", err)
+	} else {
+		sessions.Prepare = marks.Prepare
 	}
 	manager, resume, hooks := claudeSessions(sessions, filepath.Dir(attachments), log)
 	// Os pedidos feitos pelo Platform MCP viram alerta em qualquer agente.

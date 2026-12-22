@@ -173,6 +173,9 @@ type ControlMessage struct {
 	// EnvName é a variável de set_env; o valor vai em Text.
 	EnvName string `json:"envName,omitempty"`
 	Unset   bool   `json:"unset,omitempty"`
+	// Trailers são as linhas que identificam o agente nos commits da sessão
+	// criada; ver ValidTrailers.
+	Trailers []string `json:"trailers,omitempty"`
 	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
 }
@@ -254,8 +257,9 @@ func NewOpenTerminal(streamID, session string, cols, rows uint16) ControlMessage
 
 // NewCreateSession pede ao agentd uma nova sessão; name vazio deixa o agentd
 // escolher e command vazio usa o comando inicial padrão da sandbox.
-func NewCreateSession(requestID, name, command string) ControlMessage {
-	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name, Command: command}
+// trailers são as linhas que identificam o agente nos commits da sessão.
+func NewCreateSession(requestID, name, command string, trailers []string) ControlMessage {
+	return ControlMessage{Type: TypeCreateSession, RequestID: requestID, Session: name, Command: command, Trailers: trailers}
 }
 
 // NewSendInput pede ao agentd que digite text (seguido de Enter) na sessão.
@@ -348,6 +352,9 @@ func (m ControlMessage) Validate() error {
 		}
 		if len(m.Command) > MaxCommandSize {
 			return fmt.Errorf("%w: comando grande demais", ErrInvalidMessage)
+		}
+		if !ValidTrailers(m.Trailers) {
+			return fmt.Errorf("%w: marca dos commits", ErrInvalidMessage)
 		}
 		return requireID("requestId", m.RequestID)
 	case TypeSendInput:

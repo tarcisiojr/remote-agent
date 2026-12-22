@@ -27,6 +27,9 @@ const (
 	SessionHeader = "X-Remote-Agents-Session"
 	// SessionEnv é a variável com o nome da sessão, que o agentd põe em cada uma.
 	SessionEnv = "AGENTD_SESSION"
+	// GitSessionPrefix começa o usuário com que o git de uma sessão se apresenta
+	// ao Relay: "session.s1". O ponto não existe num id.
+	GitSessionPrefix = "session."
 	// AgentsDir é onde cada agente cadastrado é montado na sandbox, só para
 	// leitura (AgentsDir/<id>); o que estiver em bin/ entra no PATH das sessões.
 	AgentsDir = "/opt/agents"

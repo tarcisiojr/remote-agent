@@ -409,10 +409,11 @@ func TestGitPedeOTokenDeAgora(t *testing.T) {
 	if info, err := os.Stat(l.Socket); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("socket: %v %v", info, err)
 	}
+	session := ""
 	ask := func(op string) string {
 		t.Helper()
 		var out bytes.Buffer
-		if err := RunCredential(l.Socket, op, &out); err != nil {
+		if err := RunCredential(l.Socket, op, session, &out); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -420,6 +421,13 @@ func TestGitPedeOTokenDeAgora(t *testing.T) {
 	if got := ask("get"); got != "username=sandbox\npassword=primeiro\n" {
 		t.Errorf("get: %q", got)
 	}
+	// O usuário diz a sessão, para o registro do push.
+	for name, want := range map[string]string{"s1": "session.s1", "a\nb": "sandbox"} {
+		if session = name; ask("get") != "username="+want+"\npassword=primeiro\n" {
+			t.Errorf("sessão %q: %q", name, ask("get"))
+		}
+	}
+	session = ""
 	identity.mu.Lock()
 	identity.token = "segundo"
 	identity.mu.Unlock()
@@ -435,7 +443,7 @@ func TestGitPedeOTokenDeAgora(t *testing.T) {
 		t.Errorf("depois de reiniciar: %q", got)
 	}
 	again.Close()
-	if err := RunCredential(l.Socket, "get", &bytes.Buffer{}); err == nil {
+	if err := RunCredential(l.Socket, "get", "", &bytes.Buffer{}); err == nil {
 		t.Error("sem agentd, o git precisa saber")
 	}
 	if got := CredentialHelper("/opt/agentd", l.Socket); !strings.HasPrefix(got, "!") || !strings.Contains(got, "/opt/agentd") || !strings.Contains(got, " credential ") {

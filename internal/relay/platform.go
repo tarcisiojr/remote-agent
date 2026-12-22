@@ -33,6 +33,7 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 			}
 			if repo, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentGitPath); ok {
 				path, query = protocol.PlatformGitPath+repo, r.In.URL.RawQuery
+				setGitSession(r)
 			}
 			r.Out.URL.Path, r.Out.URL.RawPath, r.Out.URL.RawQuery = path, "", query
 			// O token do agente não segue adiante; o id da sandbox vem dele
@@ -46,6 +47,17 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 			writeError(w, http.StatusBadGateway, "platform_unavailable", "a plataforma não respondeu")
 		},
 	}, nil
+}
+
+// setGitSession informa a sessão do agente que chamou o git, que só tem o
+// usuário da credencial para dizê-la. Sem ela, a chamada veio de fora das
+// sessões: do próprio agentd ou de um shell aberto na sandbox.
+func setGitSession(r *httputil.ProxyRequest) {
+	r.Out.Header.Del(protocol.SessionHeader)
+	user, _, _ := r.In.BasicAuth()
+	if session, ok := strings.CutPrefix(user, protocol.GitSessionPrefix); ok && protocol.ValidID(session) {
+		r.Out.Header.Set(protocol.SessionHeader, session)
+	}
 }
 
 // handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele.

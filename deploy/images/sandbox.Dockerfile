@@ -42,9 +42,11 @@ RUN apt-get update && apt-get upgrade -y \
 
 COPY deploy/images/tmux.conf /etc/tmux.conf
 # O shell de login refaz o PATH: devolve o das ferramentas instaladas e, no fim,
-# o dos agentes, montados em /opt/agents.
+# o dos agentes, montados em /opt/agents. Nas sessões do agente, o git da
+# plataforma, que marca os commits dele, vem antes de todos.
 RUN printf '%s\n' '[ -z "$MISE_DATA_DIR" ] || PATH="$MISE_DATA_DIR/shims:$GOPATH/bin:$CARGO_HOME/bin:$PATH"' \
-      'for d in /opt/agents/*/bin; do if [ -d "$d" ]; then PATH="$PATH:$d"; fi; done' > /etc/profile.d/remote-agents.sh
+      'for d in /opt/agents/*/bin; do if [ -d "$d" ]; then PATH="$PATH:$d"; fi; done' \
+      '[ -z "$AGENTD_GIT_BIN" ] || PATH="$AGENTD_GIT_BIN:$PATH"' > /etc/profile.d/remote-agents.sh
 
 # Node e Python trazem as próprias CAs: apontam para as do sistema, que incluem
 # as da empresa. O agentd soma a do Relay a NODE_EXTRA_CA_CERTS.

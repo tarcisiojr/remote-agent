@@ -16,6 +16,8 @@ const maxSessionBody = 4 << 10
 type createSessionRequest struct {
 	Name    string `json:"name"`
 	Command string `json:"command"`
+	// Trailers marcam os commits da sessão.
+	Trailers []string `json:"trailers"`
 }
 
 // handleCreateSession pede ao agentd uma nova sessão e devolve o nome criado.
@@ -31,8 +33,12 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			"nome de sessão inválido: use letras minúsculas, números e hífens")
 		return
 	}
+	if !protocol.ValidTrailers(req.Trailers) {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "marca dos commits inválida")
+		return
+	}
 	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
-		return protocol.NewCreateSession(requestID, req.Name, req.Command)
+		return protocol.NewCreateSession(requestID, req.Name, req.Command, req.Trailers)
 	})
 	if ok {
 		writeJSON(w, http.StatusCreated, map[string]string{"name": reply.Session})
