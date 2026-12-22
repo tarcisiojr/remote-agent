@@ -28,6 +28,17 @@ const platformDir = join(runDir, "platform")
 /** Traces, prints e logs: ficam só se algo falhar. */
 const reportDir = join(runDir, "report")
 
+/** O ritmo das rotinas nos cenários; os do backup ficam com o de fábrica. */
+const ROUTINES = {
+  // Mais que os 90 s de um cenário comum, para não suspender a sandbox no meio
+  // dele. Quem testa a suspensão encurta o prazo só enquanto a espera.
+  CP_IDLE_TIMEOUT: "2m",
+  // Curtos sem risco para os outros: a primeira só muda quando se olha, e uma
+  // sandbox sem conexão só é dada por perdida se o Docker disser que ela sumiu.
+  CP_IDLE_CHECK_INTERVAL: "5s",
+  CP_LOST_AFTER: "10s",
+}
+
 const children = new Set<ChildProcess>()
 let interrupted = false
 let cleaning = false
@@ -292,9 +303,7 @@ async function main(playwrightArgs: string[]) {
     E2E_DIR: platformDir,
     SANDBOX_IMAGE: image,
     METRICS_PORT: 9464,
-    // Mais que os 90 s de um cenário comum: só alcança quem espera por ela. Os do
-    // backup passam disso com a sandbox ligada.
-    CP_IDLE_TIMEOUT: playwrightArgs.includes("backup.config.ts") ? "0" : "2m",
+    ...(playwrightArgs.includes("backup.config.ts") ? {} : ROUTINES),
     LOG_FORMAT: "json",
     LOG_LEVEL: "debug",
   })

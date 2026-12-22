@@ -34,8 +34,11 @@ async function apply(change: (env: string) => string) {
     .toBe(true)
 }
 
-test("troca a chave com sandboxes ligadas e suspensas, sem recusar webhook", async ({ app, person }) => {
+test("troca a chave com sandboxes ligadas e suspensas, sem recusar webhook", async ({ app, person, admin }) => {
   test.setTimeout(480_000)
+  // A ligada passa mais que o CP_IDLE_TIMEOUT sem terminal, enquanto os serviços reiniciam.
+  const { limits } = await admin.send<{ limits: object }>("GET", "/api/v1/limits")
+  await admin.send("PUT", "/api/v1/limits", { ...limits, idleSuspend: 0 })
   await person.api.send("POST", "/api/v1/connections", {
     provider: "gitlab",
     token: "token-ana",

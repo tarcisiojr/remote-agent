@@ -50,6 +50,7 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 - O acesso das sandboxes à plataforma vale 1 minuto (`CP_AGENT_TOKEN_TTL` em `e2e/platform/compose.yml`), o menor prazo aceito: todo cenário mais longo passa por renovações.
 - O que reinicia os serviços da plataforma, como a troca da `AGENT_KEY`, vai em `e2e/tests/chave`, que roda sozinho, por último.
 - Uma sandbox sem uso por 2 minutos é suspensa (`CP_IDLE_TIMEOUT` em `e2e/run.ts`). Um cenário comum tem 90 segundos e não chega lá.
+- As rotinas da plataforma rodam em ritmo mais curto que o de fábrica, para ninguém esperar por elas: ociosas a cada 5 segundos (`CP_IDLE_CHECK_INTERVAL`, 1 minuto de fábrica) e sandboxes sem conexão conferidas depois de 10 (`CP_LOST_AFTER`, 2 minutos).
 - Prepare pela API o que não é o assunto do teste, e faça pela interface o que é.
 - Espere por um estado, nunca por um tempo: `expect` e `expect.poll` já tentam de novo.
 - Procure pelo papel e pelo nome acessível (`getByRole`, `getByLabel`), como a pessoa.

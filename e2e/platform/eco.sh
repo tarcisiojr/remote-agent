@@ -7,7 +7,8 @@
 #   ler ARQUIVO     mostra um arquivo
 #   buscar          faz um git fetch e mostra o que ele respondeu
 #   ferramentas     o que as ferramentas da plataforma respondem a um cliente MCP
-#   trabalhar N     passa N segundos sem escrever nada, como uma compilação
+#   trabalhar       roda um comando que não escreve nada, como uma compilação, até
+#                   o cenário escrever em /tmp/obra
 #   enviar          faz um commit e um push num branch novo
 #   publicar BRANCH commita, envia o branch e abre o MR com a ferramenta da plataforma
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
@@ -45,7 +46,7 @@ while IFS= read -r -p 'eco> ' line; do
       plataforma '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"eco","version":"1"}}}' \
         -o /dev/null -w 'ferramentas: %{http_code}\n'
       ;;
-    "trabalhar "*) sleep "${line#trabalhar }" && echo "trabalho concluído" ;;
+    trabalhar) mkfifo /tmp/obra && cat /tmp/obra > /dev/null && echo "trabalho concluído" ;;
     enviar)
       git -c user.name=Eco -c user.email=eco@example.com commit -q --allow-empty -m "teste: envio" &&
         git push -q origin "HEAD:refs/heads/envio-$RANDOM" 2>&1 && echo "envio concluído"

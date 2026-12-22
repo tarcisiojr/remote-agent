@@ -50,6 +50,8 @@ services:
       CP_MAX_SANDBOXES_PER_USER: "5"
       # A menor validade aceita: toda sandbox dos cenários renova o acesso várias vezes.
       CP_AGENT_TOKEN_TTL: 1m
+      CP_IDLE_CHECK_INTERVAL: ${CP_IDLE_CHECK_INTERVAL:-1m}
+      CP_LOST_AFTER: ${CP_LOST_AFTER:-2m}
       # As faixas de onde o Docker tira as redes: é onde está o receptor dos testes.
       CP_WEBHOOK_ALLOWED_CIDRS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       # Confia no certificado do servidor de código simulado.
