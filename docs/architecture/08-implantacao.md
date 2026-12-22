@@ -147,6 +147,7 @@ Para instalar o que está no código, em vez de uma versão publicada, use `depl
 
 O que saber antes de usar:
 
+- **O token do OpenBao precisa ser renovável, com período de 72 horas ou mais:** o control plane o renova a cada 24 horas ([por quê](../operations/observabilidade.md#alertas-e-painel)).
 - **Trocar a `AGENT_KEY` desconecta todas as sandboxes existentes**, que precisam ser recriadas.
 - Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
 - Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.

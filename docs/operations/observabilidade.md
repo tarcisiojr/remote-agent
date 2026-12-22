@@ -76,6 +76,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_routine_last_success_timestamp_seconds` | Última rodada boa de cada `routine` (ou a partida do processo) |
 | `remote_agents_routine_failures_total` | Rodadas que falharam, por `routine` |
 | `remote_agents_vault_requests_total` | Chamadas ao cofre, por `operation` e `result` |
+| `remote_agents_vault_token_renewed` | 1 se a última renovação do token do cofre deu certo, 0 se falhou. A primeira é na partida; as outras, a cada 24 horas |
 | `remote_agents_vault_token_ttl_seconds` | Tempo até o token do cofre vencer; ausente se ele não vence |
 | `remote_agents_provider_requests_total` | Chamadas ao Docker ou ao Kubernetes, por `operation` e `result` |
 | `remote_agents_scm_requests_total` | Chamadas à API do GitLab e do GitHub, por `provider` e `result` |
@@ -106,6 +107,8 @@ Em [`deploy/observability`](../../deploy/observability):
 - **`alertas.yml`**: regras do Prometheus. Cada uma traz na descrição o que olhar primeiro. Os limites são um ponto de partida: ajuste ao tamanho da sua instalação.
 - **`grafana.json`**: painel para importar no Grafana (Dashboards > Import), com a fonte de dados à escolha.
 
+**Token do cofre:** crie-o com período de **72 horas ou mais**. O control plane o renova a cada 24 horas, e `RemoteAgentsTokenDoCofreVencendo` dispara quando faltam menos de 24. Com período de até 48 horas, o alerta dispararia mesmo com tudo certo; com até 24, o token pode vencer entre duas renovações, e os segredos ficam inacessíveis.
+
 `make observability-check` confere e testa as regras com o `promtool`; rode-o depois de mudar uma.
 
 ## Registros
@@ -125,7 +128,7 @@ Toda resposta da API traz `X-Request-Id`, e a interface mostra o número nos err
 docker compose -f deploy/compose/docker-compose.yml logs | grep 0b9f1b1e-6f0a-4f5e-9c3b-2f8f0f1f2a3b
 ```
 
-Quem chama pode enviar o próprio número, em formato UUID; qualquer outro formato é trocado por um novo. As falhas do servidor (5xx) sempre ganham uma linha; no nível `debug`, todos os pedidos ganham.
+Quem chama pode enviar o próprio número, em formato UUID; qualquer outro formato é trocado por um novo. As falhas do servidor (5xx) ganham uma linha no nível `warn`, e no `debug`, todos os pedidos ganham. Com `LOG_LEVEL=error`, essa linha some e ficam só os erros internos e os pânicos: prefira `warn` para ter menos registros sem perder as falhas. Um pedido que alguém abandonou conta como `4xx`, e uma resposta cortada no meio, como `5xx`, mesmo que o status enviado tenha sido 200.
 
 As linhas das tarefas autônomas não levam o número, porque elas não nascem de um pedido só: procure pelo id da tarefa ou da sandbox.
 

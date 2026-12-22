@@ -129,6 +129,14 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 
 Se o control plane não subir, veja o motivo com `kubectl -n ra-control logs deploy/controlplane`. Uma migração que falha é desfeita inteira, junto com as que rodaram antes dela na mesma subida.
 
+### Migração demorada
+
+A interface só responde depois que todas as migrações terminam, e elas rodam numa transação só. O chart dá 60 minutos para isso; quem passa do prazo é reiniciado, a migração é desfeita e recomeça do zero, sem nunca acabar. Num banco grande:
+
+- aumente `controlplane.startupMinutes` antes de atualizar;
+- dê ao Helm um prazo igual ou maior, com `--timeout 90m`, por exemplo. O dele, de 5 minutos por padrão, só encerra a espera do comando: a migração continua no cluster;
+- acompanhe pelo Postgres, em `pg_stat_activity`, antes de concluir que travou.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.
@@ -189,7 +197,7 @@ Depois da primeira publicação, torne públicos os sete pacotes, que o GitHub c
 
 ### Vulnerabilidades
 
-A varredura reprova em gravidade alta ou crítica quando já existe correção. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
+A varredura reprova em gravidade alta ou crítica quando já existe correção. O mesmo agendamento semanal instala o chart num cluster descartável (`make kube-check`), como no pull request que muda algo dele e a cada versão. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
 
 - `MISE_VERSION`, em `sandbox.Dockerfile`;
 - o `pnpm` do `npm install`, em `web.Dockerfile`.
