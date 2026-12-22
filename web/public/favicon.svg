@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 64 64" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+  <!-- O enquadramento, 2 unidades deslocado, põe os traços retos em pixels inteiros a 16 px. -->
+  <style>
+    .ink { stroke: #13191d }
+    .prompt { stroke: #006871 }
+    @media (prefers-color-scheme: dark) {
+      .ink { stroke: #eceff1 }
+      .prompt { stroke: #4fbec4 }
+    }
+  </style>
+  <path class="ink" d="M14 54V10M32 54h18" />
+  <path class="prompt" d="M28 12l20 12-20 12" />
+</svg>

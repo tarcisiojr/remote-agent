@@ -99,7 +99,8 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
       settingsActive={false}
     />
   )
-  expect(screen.getByText("demonstração")).toBeTruthy()
+  expect(screen.getByText("Remote Agents")).toBeTruthy()
+  expect(screen.getByTitle("Dados de demonstração")).toBeTruthy()
   expect(screen.getByText("imagem não encontrada")).toBeTruthy()
   expect(screen.getByText("Nenhuma sessão. Use + para criar.")).toBeTruthy()
   expect(screen.getByTitle("q (em segundo plano)")).toBeTruthy()

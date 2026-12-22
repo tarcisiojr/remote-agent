@@ -156,3 +156,28 @@ it("sem repositório, não oferece MR", async () => {
   expect(await screen.findByRole("menuitem", { name: "Mudanças" })).toBeTruthy()
   expect(screen.queryByRole("menuitem", { name: /Abrir/ })).toBeNull()
 })
+
+it("mostra a marca só com a barra lateral recolhida, e não no celular", async () => {
+  let narrow = false
+  const listeners = new Set<() => void>()
+  const original = window.matchMedia
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({
+        ...original(query),
+        matches: narrow && query.includes("max-width"),
+        addEventListener: (_: string, listener: () => void) => void listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => void listeners.delete(listener),
+      }) as unknown as MediaQueryList
+  )
+  renderHeader(1000)
+  const brand = () => screen.queryByRole("img", { name: "Remote Agents" })
+  expect(brand()).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Mostrar ou esconder a barra lateral" }))
+  expect(brand()).toBeTruthy()
+
+  // Girar o aparelho com a barra recolhida: o espaço passa a ser do título.
+  narrow = true
+  act(() => listeners.forEach((listener) => listener()))
+  expect(brand()).toBeNull()
+})

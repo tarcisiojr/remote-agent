@@ -2,6 +2,7 @@ import { useContext, useEffect, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ServerOffIcon } from "lucide-react"
 
+import { BrandMark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -34,20 +35,26 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (me.isPending) {
     return (
-      <div className="flex h-svh items-center justify-center" aria-busy="true" aria-label="Carregando">
+      <div className="flex h-svh flex-col items-center justify-center gap-4" aria-busy="true" aria-label="Carregando">
+        <BrandMark className="size-8" />
         <Skeleton className="h-4 w-48" />
       </div>
     )
   }
   if (me.isError) {
-    return isUnauthenticated(me.error) ? <LoginScreen /> : <Unavailable onRetry={() => void me.refetch()} />
+    return isUnauthenticated(me.error) ? (
+      <LoginScreen />
+    ) : (
+      <Unavailable productName={productName} onRetry={() => void me.refetch()} />
+    )
   }
   return <MeContext.Provider value={me.data}>{children}</MeContext.Provider>
 }
 
-function Unavailable({ onRetry }: { onRetry: () => void }) {
+function Unavailable({ productName, onRetry }: { productName: string; onRetry: () => void }) {
   return (
-    <Empty className="h-svh">
+    <Empty className="relative h-svh">
+      <BrandMark label={productName} className="absolute top-6 left-1/2 size-8 -translate-x-1/2" />
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ServerOffIcon />

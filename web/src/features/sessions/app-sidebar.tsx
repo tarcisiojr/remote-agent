@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { LogOutIcon, MonitorIcon, MoonIcon, SettingsIcon, SunIcon } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 
+import { Brand } from "@/components/brand"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -64,9 +65,13 @@ export function AppSidebar(props: AppSidebarProps) {
   return (
     <Sidebar>
       <SidebarHeader className="gap-3 px-4 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-semibold">{productName}</span>
-          {isDemo && <Badge variant="outline">demonstração</Badge>}
+        <div className="flex items-center gap-2 text-sm">
+          <Brand name={productName} markClassName="-ml-[3px]" />
+          {isDemo && (
+            <Badge variant="outline" title="Dados de demonstração">
+              demo
+            </Badge>
+          )}
         </div>
         {allows(me, "agents:use") && <NewSandboxPopover />}
       </SidebarHeader>

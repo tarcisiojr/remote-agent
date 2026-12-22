@@ -46,7 +46,8 @@ it("avisa quando o servidor está fora do ar e tenta de novo", async () => {
       <Hello />
     </AuthGate>
   )
-  await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }))
+  expect(await screen.findByRole("img", { name: "Remote Agents" })).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
   expect(await screen.findByText("Olá, Ana")).toBeTruthy()
 })
 

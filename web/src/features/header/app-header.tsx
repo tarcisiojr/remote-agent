@@ -1,12 +1,14 @@
 import { useRef } from "react"
 import { LayoutListIcon, PaperclipIcon } from "lucide-react"
 
+import { BrandMark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { AlertsPopover } from "@/features/alerts/alerts-popover"
 import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
+import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
@@ -54,6 +56,8 @@ export function AppHeader(props: AppHeaderProps) {
   const shortcuts = useRef<PanelHandle>(null)
   const space = useHeaderSpace(header)
   const touch = useIsTouch()
+  const { state, isMobile } = useSidebar()
+  const productName = useProductName()
 
   const focused = mode === "focus" && selection !== null
   const waiting = sessions.filter((s) => s.alert?.waiting).length
@@ -106,6 +110,8 @@ export function AppHeader(props: AppHeaderProps) {
           aria-label="Mostrar ou esconder a barra lateral"
           className="shrink-0 pointer-coarse:size-11"
         />
+        {/* A marca fica na lateral; com ela recolhida, vem para cá. No celular, o espaço é do título. */}
+        {state === "collapsed" && !isMobile && <BrandMark label={productName} />}
         {focused ? (
           <SessionTitle
             key={`${selection.sandboxId}/${selection.name}`}

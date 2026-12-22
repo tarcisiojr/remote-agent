@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CircleAlertIcon, LogInIcon } from "lucide-react"
 
+import { Brand } from "@/components/brand"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -29,7 +30,9 @@ export function LoginScreen() {
     <main className="flex min-h-svh items-center justify-center p-6">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <h1 className="text-lg font-semibold">{productName}</h1>
+          <h1 className="text-lg">
+            <Brand name={productName} markClassName="size-8 -ml-[5px]" />
+          </h1>
           <p className="text-sm text-muted-foreground">Seus agentes de código rodando em ambientes da empresa.</p>
         </div>
         {error && (

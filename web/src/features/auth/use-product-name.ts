@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import { DEFAULT_PRODUCT_NAME } from "@/lib/product"
 import { queryKeys } from "@/lib/query-keys"
 
 /** Nome do produto: o do tema da empresa ou o padrão. */
@@ -11,5 +12,5 @@ export function useProductName(): string {
     staleTime: Infinity,
     retry: false,
   })
-  return data || "Remote Agents"
+  return data || DEFAULT_PRODUCT_NAME
 }
