@@ -1,28 +1,17 @@
-import { memo, useCallback, useDeferredValue, useEffect, useRef, useState, type KeyboardEvent } from "react"
-import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react"
+import { memo, useCallback, useDeferredValue, useRef, useState, type KeyboardEvent } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   SidebarContent,
   SidebarGroup,
-  SidebarGroupAction,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
-import { AlertIcon } from "@/features/alerts/alert-icon"
 import { useMe } from "@/features/auth/auth-gate"
-import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
-import { sandboxStatusText } from "@/lib/sandbox-state"
-import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
-import { Highlight, ReasonText } from "./highlight"
-import { canOpenSessions, type SandboxView, type SessionView } from "./model"
-import { NewSessionPopover } from "./new-session-popover"
+import type { SandboxView, SessionView } from "./model"
+import { SandboxGroup } from "./sandbox-group"
 import {
   filterSandboxes,
   hasCriteria,
@@ -31,11 +20,8 @@ import {
   searchWords,
   waitingCount,
   type Criteria,
-  type Reason,
-  type SandboxMatch,
 } from "./search"
 import { SearchField } from "./search-field"
-import { SandboxStateIcon, StatusIcon, UnseenMark } from "./status-icon"
 
 interface ListProps {
   sandboxes: SandboxView[]
@@ -48,6 +34,12 @@ interface ListProps {
   reveal: string | null
   onRevealed?: () => void
 }
+
+const NONE: ReadonlySet<string> = new Set()
+
+/** Acrescenta ou tira `id` do conjunto, sem mudar o original. */
+const toggled = (id: string, include: boolean) => (prev: ReadonlySet<string>) =>
+  new Set(include ? [...prev, id] : [...prev].filter((other) => other !== id))
 
 /** Linhas por onde as setas passam: sandboxes e sessões. */
 const ROW = "[data-search-row]"
@@ -96,6 +88,10 @@ export function SandboxList(props: ListProps) {
     if (!regionRef.current?.contains(target) || !(inField || target.matches(ROW))) {
       return
     }
+    // Enquanto um acento ou ideograma é composto, as teclas são do teclado.
+    if (event.nativeEvent.isComposing) {
+      return
+    }
     const rows = [...regionRef.current.querySelectorAll<HTMLElement>(ROW)]
     switch (event.key) {
       case "ArrowDown":
@@ -109,7 +105,7 @@ export function SandboxList(props: ListProps) {
         break
       }
       case "Enter":
-        if (!inField || event.nativeEvent.isComposing) {
+        if (!inField) {
           return
         }
         openFirst(rows)
@@ -170,8 +166,15 @@ const Results = memo(function Results({
   reveal,
   onRevealed,
 }: ListProps & { criteria: Criteria; onClear: () => void }) {
-  // Grupos recolhidos. A busca começa com todos abertos, para mostrar o que achou.
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  // Grupos recolhidos, fora e dentro da busca. Cada busca começa com todos
+  // abertos, para mostrar o que achou, e não mexe nos de fora.
+  const [collapsed, setCollapsed] = useState(NONE)
+  const [collapsedInSearch, setCollapsedInSearch] = useState(NONE)
+  const [lastCriteria, setLastCriteria] = useState(criteria)
+  if (criteria !== lastCriteria) {
+    setLastCriteria(criteria)
+    setCollapsedInSearch(NONE)
+  }
   const matches = filterSandboxes(sandboxes, criteria)
   const words = searchWords(criteria.text)
   const filtering = hasCriteria(criteria)
@@ -196,7 +199,6 @@ const Results = memo(function Results({
       )}
       {matches.map((match) => {
         const { id } = match.sandbox
-        const groupKey = filtering ? `busca:${id}` : id
         return (
           <SandboxGroup
             key={id}
@@ -206,18 +208,8 @@ const Results = memo(function Results({
             selectedKey={selectedKey}
             onSelect={onSelect}
             onCreated={onCreated}
-            open={!collapsed.has(groupKey)}
-            onOpenChange={(open) =>
-              setCollapsed((prev) => {
-                const next = new Set(prev)
-                if (open) {
-                  next.delete(groupKey)
-                } else {
-                  next.add(groupKey)
-                }
-                return next
-              })
-            }
+            open={!(filtering ? collapsedInSearch : collapsed).has(id)}
+            onOpenChange={(open) => (filtering ? setCollapsedInSearch : setCollapsed)(toggled(id, !open))}
             revealed={reveal === id}
             onRevealed={onRevealed}
           />
@@ -226,170 +218,6 @@ const Results = memo(function Results({
     </>
   )
 })
-
-function SandboxGroup({
-  match,
-  words,
-  now,
-  selectedKey,
-  onSelect,
-  onCreated,
-  open,
-  onOpenChange,
-  revealed,
-  onRevealed,
-}: {
-  match: SandboxMatch
-  words: string[]
-  now: Date
-  selectedKey: string | null
-  onSelect: (session: SessionView) => void
-  onCreated: (sandboxId: string, name: string) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  revealed: boolean
-  onRevealed?: () => void
-}) {
-  const { sandbox, sessions, reason, sessionReasons } = match
-  const me = useMe()
-  const status = sandboxStatusText(sandbox.state, sandbox.connected)
-  const accepts = canOpenSessions(sandbox)
-  const headerRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (revealed) {
-      headerRef.current?.focus()
-      headerRef.current?.scrollIntoView?.({ block: "nearest" })
-      onRevealed?.()
-    }
-  }, [revealed, onRevealed])
-  return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="group/collapsible">
-      <SidebarGroup className="py-1">
-        <SidebarGroupLabel
-          render={<CollapsibleTrigger ref={headerRef} data-search-row />}
-          className="gap-1.5 pr-14 text-xs text-sidebar-foreground pointer-coarse:h-11 pointer-coarse:pr-24"
-          title={`${sandbox.label} (${sandbox.id})`}
-        >
-          <ChevronRightIcon className="transition-transform duration-150 group-data-[open]/collapsible:rotate-90" />
-          <span className={cn("truncate", sandbox.label === sandbox.id && "font-mono")}>
-            <Highlight text={sandbox.label} words={words} />
-          </span>
-          {status ? (
-            <span className="flex shrink-0 items-center gap-1 font-sans text-muted-foreground">
-              <SandboxStateIcon sandbox={sandbox} />
-              {status}
-            </span>
-          ) : (
-            <span className="ml-1 shrink-0 font-sans text-muted-foreground">
-              {sessions.length < sandbox.sessions.length && `${sessions.length} de `}
-              {sandbox.sessions.length}
-            </span>
-          )}
-        </SidebarGroupLabel>
-        <SandboxMenu
-          sandbox={sandbox}
-          mine={!sandbox.ownerId || sandbox.ownerId === me.id}
-          trigger={
-            <SidebarGroupAction
-              aria-label={`Ações de ${sandbox.label}`}
-              title="Ações da sandbox"
-              className="top-2.5 right-9 pointer-coarse:top-4 pointer-coarse:right-14 pointer-coarse:after:-inset-3 pointer-coarse:after:block!"
-            >
-              <MoreHorizontalIcon />
-            </SidebarGroupAction>
-          }
-        />
-        {accepts && (
-          <NewSessionPopover
-            sandboxId={sandbox.id}
-            onCreated={onCreated}
-            trigger={
-              <SidebarGroupAction
-                aria-label={`Nova sessão em ${sandbox.label}`}
-                title="Nova sessão"
-                className="top-2.5 pointer-coarse:top-4 pointer-coarse:after:-inset-3 pointer-coarse:after:block!"
-              >
-                <PlusIcon />
-              </SidebarGroupAction>
-            }
-          />
-        )}
-        {reason && (
-          <div className="pr-2 pb-1 pl-7.5">
-            <ReasonText reason={reason} words={words} lead={6} />
-          </div>
-        )}
-        <CollapsibleContent>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {sandbox.state === "failed" && sandbox.lastError && (
-                <p className="px-2 py-1 text-xs break-words text-destructive">{sandbox.lastError}</p>
-              )}
-              {accepts && sandbox.sessions.length === 0 && (
-                <p className="px-2 py-1 text-xs text-muted-foreground">Nenhuma sessão. Use + para criar.</p>
-              )}
-              {sessions.map((s) => (
-                <SessionRow
-                  key={s.key}
-                  session={s}
-                  reason={sessionReasons[s.key]}
-                  words={words}
-                  now={now}
-                  selected={s.key === selectedKey}
-                  onSelect={onSelect}
-                />
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </CollapsibleContent>
-      </SidebarGroup>
-    </Collapsible>
-  )
-}
-
-function SessionRow({
-  session: s,
-  reason,
-  words,
-  now,
-  selected,
-  onSelect,
-}: {
-  session: SessionView
-  reason?: Reason
-  words: string[]
-  now: Date
-  selected: boolean
-  onSelect: (session: SessionView) => void
-}) {
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        data-search-row
-        isActive={selected}
-        onClick={() => onSelect(s)}
-        className={cn("pointer-coarse:h-11", reason && "h-auto flex-wrap gap-y-0 pointer-coarse:h-auto")}
-      >
-        {s.alert ? <AlertIcon kind={s.alert.kind} /> : <StatusIcon status={s.status} />}
-        <span
-          className="min-w-0 flex-1 truncate font-mono"
-          title={s.background ? `${s.label} (em segundo plano)` : s.label}
-        >
-          <Highlight text={s.label} words={words} />
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {s.unseen && !s.alert && <UnseenMark />}
-          {formatRelative(s.alert?.at ?? s.lastActivity, now)}
-        </span>
-        {reason && (
-          <span className="w-full min-w-0 pl-5.5">
-            <ReasonText reason={reason} words={words} lead={6} />
-          </span>
-        )}
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  )
-}
 
 function SidebarSkeleton() {
   return (

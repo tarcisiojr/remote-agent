@@ -1,11 +1,21 @@
 import { useState } from "react"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 
 import { makeSession } from "@/test/session"
 import { GoToPalette, MAX_SHOWN } from "./go-to-palette"
 import type { SandboxView } from "./model"
+
+// Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
+const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useDeferredValue: (value: unknown) => deferred.held ?? value,
+}))
+afterEach(() => {
+  deferred.held = undefined
+})
 
 const sandbox = (p: Partial<SandboxView>): SandboxView => ({
   id: "sbx-1",
@@ -33,15 +43,18 @@ const empty = sandbox({ id: "sbx-3", title: "", label: "sbx-3" })
 function setup(sandboxes = [login, billing, empty]) {
   const onOpenSession = vi.fn()
   const onShowSandbox = vi.fn()
+  let update: (next: SandboxView[]) => void = () => {}
   function Page() {
     const [open, setOpen] = useState(false)
+    const [list, setList] = useState(sandboxes)
+    update = setList
     return (
       <>
         <button onClick={() => setOpen(true)}>origem</button>
         <GoToPalette
           open={open}
           onOpenChange={setOpen}
-          sandboxes={sandboxes}
+          sandboxes={list}
           onOpenSession={onOpenSession}
           onShowSandbox={onShowSandbox}
         />
@@ -49,7 +62,7 @@ function setup(sandboxes = [login, billing, empty]) {
     )
   }
   render(<Page />)
-  return { onOpenSession, onShowSandbox }
+  return { onOpenSession, onShowSandbox, update: (next: SandboxView[]) => act(() => update(next)) }
 }
 
 async function openPalette() {
@@ -59,6 +72,8 @@ async function openPalette() {
   return input
 }
 
+/** Nome da sessão na linha, sem o texto do ícone. */
+const sessionName = (option: HTMLElement) => option.querySelector(".font-mono")?.textContent
 const selected = () => screen.getByRole("option", { selected: true })
 
 it("abre pelo teclado a sessão achada pelo repositório", async () => {
@@ -137,4 +152,67 @@ it("limita as linhas, mas conta todos os resultados", async () => {
   await openPalette()
   expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(MAX_SHOWN)
   expect(screen.getByRole("status")).toHaveTextContent("200 resultados, mostrando os 50 primeiros")
+})
+
+/** A sessão "fix" passa a esperar a pessoa há mais tempo e sobe na lista. */
+const reordered = [
+  {
+    ...login,
+    sessions: [{ ...login.sessions[0], alert: { ...login.sessions[1].alert!, at: new Date(0) } }, login.sessions[1]],
+  },
+  billing,
+  empty,
+]
+
+it.each(["", "acme"])("com o texto '%s', a lista se reordena sem trocar a escolha", async (text) => {
+  const { onOpenSession, update } = setup()
+  await openPalette()
+  if (text) {
+    await userEvent.keyboard(text)
+  }
+  const chosen = selected().id
+  expect(sessionName(selected())).toBe("q")
+  update(reordered)
+  expect(sessionName(screen.getAllByRole("option")[0])).toBe("fix")
+  expect(sessionName(selected())).toBe("q")
+  expect(selected().id).not.toBe(chosen)
+  await userEvent.keyboard("{Enter}")
+  expect(onOpenSession).toHaveBeenCalledWith(login.sessions[1])
+})
+
+it("se o escolhido some da lista, Enter não abre outro no lugar", async () => {
+  const { onOpenSession, onShowSandbox, update } = setup()
+  const input = await openPalette()
+  update([{ ...login, sessions: [login.sessions[0]] }, billing, empty])
+  expect(screen.queryByRole("option", { selected: true })).toBeNull()
+  expect(input).not.toHaveAttribute("aria-activedescendant")
+  await userEvent.keyboard("{Enter}")
+  expect(onOpenSession).not.toHaveBeenCalled()
+  expect(onShowSandbox).not.toHaveBeenCalled()
+  await userEvent.keyboard("{ArrowUp}")
+  expect(screen.getAllByRole("option").at(-1)).toHaveAttribute("aria-selected", "true")
+  update([login, billing, empty])
+  await userEvent.keyboard("{ArrowDown}{Enter}")
+  expect(onOpenSession).toHaveBeenCalledWith(login.sessions[1])
+})
+
+it("Enter logo depois de digitar vale para o texto atual", async () => {
+  const { onOpenSession, onShowSandbox } = setup()
+  const input = await openPalette()
+  deferred.held = ""
+  fireEvent.change(input, { target: { value: "cobranca" } })
+  expect(sessionName(selected())).toBe("q")
+  await userEvent.keyboard("{Enter}")
+  expect(onShowSandbox).toHaveBeenCalledWith(billing)
+  expect(onOpenSession).not.toHaveBeenCalled()
+})
+
+it("Enter e setas durante a composição do texto não escolhem", async () => {
+  const { onOpenSession } = setup()
+  const input = await openPalette()
+  const before = selected().id
+  fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true })
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+  expect(selected().id).toBe(before)
+  expect(onOpenSession).not.toHaveBeenCalled()
 })

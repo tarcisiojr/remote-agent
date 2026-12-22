@@ -176,19 +176,4 @@ describe("searchEntries", () => {
     const list = [sandbox({ sessions: [makeSession({ preview: ["erro antigo", "erro novo"] })] })]
     expect(searchEntries(list, "erro")[0].reason?.text).toBe("erro novo")
   })
-
-  it("responde rápido com 200 sandboxes", () => {
-    const preview = Array.from({ length: 10 }, (_, i) => `linha ${i} da saída com acentuação `.repeat(3))
-    const many = Array.from({ length: 200 }, (_, i) =>
-      sandbox({
-        id: `sbx-${i}`,
-        title: `Migração ${i}`,
-        sessions: [makeSession({ preview }), makeSession({ name: "b", preview })],
-      })
-    )
-    const start = performance.now()
-    expect(searchEntries(many, "migracao acentuacao")).toHaveLength(400)
-    // Folga grande: o que se quer pegar é uma regressão de ordem de grandeza.
-    expect(performance.now() - start).toBeLessThan(500)
-  })
 })

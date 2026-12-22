@@ -154,7 +154,7 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 - **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel verde-petróleo).
 
 ### Busca (lateral e paleta "Ir para")
-- **Campo:** no topo da lateral, com filtros curtos de 24px (44px no toque) logo abaixo. Filtro ligado usa Prateleira Selecionada e peso 500, sem acento.
+- **Campo:** no topo da lateral, com uma só linha de filtros de 24px (44px no toque) logo abaixo: "Espera você", com a contagem, e o menu dos demais, que mostra os ligados. Filtro ligado usa Prateleira Selecionada e peso 500, sem acento.
 - **Trecho encontrado:** fundo neutro translúcido e peso 600. O verde-petróleo não marca texto.
 - **Motivo:** quando o que casou não está no nome, uma segunda linha em label quieta diz o campo e o trecho, em mono.
 - **Paleta:** superfície flutuante no alto da tela, com linhas de 32px, estado com ícone e texto e destaque em tom.

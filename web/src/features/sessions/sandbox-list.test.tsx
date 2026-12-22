@@ -1,15 +1,26 @@
 import { useState } from "react"
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { renderWithQuery } from "@/test/render"
 import { makeSession } from "@/test/session"
 import type { SandboxView } from "./model"
 import { SandboxList } from "./sandbox-list"
+import { NO_CRITERIA } from "./search"
 
 vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => ({ id: "ana", name: "Ana", role: "admin" }) }))
+
+// Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
+const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useDeferredValue: (value: unknown) => deferred.held ?? value,
+}))
+afterEach(() => {
+  deferred.held = undefined
+})
 
 const now = new Date("2026-12-20T12:00:00Z")
 
@@ -62,6 +73,11 @@ const ui = (props: Partial<Parameters<typeof SandboxList>[0]> = {}) => (
 
 const field = () => screen.getByRole("searchbox", { name: "Procurar sessões e sandboxes" })
 const group = (name: RegExp) => screen.queryByRole("button", { name, expanded: true })
+const choose = async (role: "menuitemradio" | "menuitemcheckbox", name: string) => {
+  await userEvent.click(screen.getByRole("button", { name: /^Filtros/ }))
+  await userEvent.click(await screen.findByRole(role, { name }))
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+}
 const status = () => screen.getByRole("status")
 
 it("filtra pela saída, explica o motivo e abre com Enter", async () => {
@@ -119,7 +135,7 @@ it("Enter numa sandbox sem sessão leva até ela, sem retomar", async () => {
 it("filtra por situação sem mudar o total de quem espera", async () => {
   renderWithQuery(ui())
   const waiting = screen.getByRole("button", { name: "Espera você 1" })
-  await userEvent.click(screen.getByRole("button", { name: "Suspensas" }))
+  await choose("menuitemradio", "Suspensas")
   expect(status()).toHaveTextContent(/^1 sandbox$/)
   expect(group(/Login/)).toBeNull()
   expect(waiting).toHaveTextContent("Espera você 1")
@@ -132,14 +148,19 @@ it("filtra por situação sem mudar o total de quem espera", async () => {
 
 it("oferece 'só as minhas' a quem vê as de outros", async () => {
   const { unmount } = renderWithQuery(ui())
-  const mine = screen.getByRole("button", { name: "Só as minhas" })
-  await userEvent.click(mine)
+  await choose("menuitemcheckbox", "Só as minhas")
   expect(group(/Cobrança/)).toBeNull()
-  await userEvent.click(mine)
+  await choose("menuitemradio", "Rodando")
+  expect(screen.getByRole("button", { name: "Filtros: Rodando, Minhas" })).toHaveTextContent("2 filtros")
+  await choose("menuitemradio", "Todas")
+  await choose("menuitemcheckbox", "Só as minhas")
+  expect(screen.getByRole("button", { name: "Filtros" })).toBeTruthy()
   expect(group(/Cobrança/)).toBeTruthy()
   unmount()
   renderWithQuery(ui({ sandboxes: [login] }))
-  expect(screen.queryByRole("button", { name: "Só as minhas" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Filtros" }))
+  await screen.findByRole("menu")
+  expect(screen.queryByRole("menuitemcheckbox")).toBeNull()
 })
 
 it("sem resultado, diz o que a busca olha e limpa", async () => {
@@ -154,7 +175,7 @@ it("sem resultado, diz o que a busca olha e limpa", async () => {
 
 it("sem sandbox na situação, não fala de palavras", async () => {
   renderWithQuery(ui({ sandboxes: [login] }))
-  await userEvent.click(screen.getByRole("button", { name: "Suspensas" }))
+  await choose("menuitemradio", "Suspensas")
   expect(screen.getByText("Nenhuma sandbox nesta situação agora.")).toBeTruthy()
 })
 
@@ -198,4 +219,31 @@ it("não toma as teclas dos menus abertos na lista", async () => {
   await screen.findByRole("menu")
   await userEvent.keyboard("{Escape}")
   expect(field()).toHaveValue("login")
+})
+
+it("grupo recolhido numa busca abre de novo na seguinte", async () => {
+  renderWithQuery(ui())
+  await userEvent.type(field(), "token")
+  await userEvent.click(group(/Login/)!)
+  expect(group(/Login/)).toBeNull()
+  await userEvent.type(field(), ".ts")
+  expect(group(/Login/)).toBeTruthy()
+})
+
+it("Enter logo depois de digitar vale para o texto atual", async () => {
+  const onSelect = vi.fn()
+  renderWithQuery(ui({ onSelect }))
+  deferred.held = NO_CRITERIA
+  await userEvent.type(field(), "q{Enter}")
+  expect(onSelect).toHaveBeenCalledWith(question)
+})
+
+it.each(["ArrowDown", "Enter", "Escape"])("%s durante a composição do texto fica com o teclado", async (key) => {
+  const onSelect = vi.fn()
+  renderWithQuery(ui({ onSelect }))
+  await userEvent.type(field(), "log")
+  fireEvent.keyDown(field(), { key, isComposing: true })
+  expect(field()).toHaveFocus()
+  expect(field()).toHaveValue("log")
+  expect(onSelect).not.toHaveBeenCalled()
 })

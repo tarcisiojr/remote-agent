@@ -1,4 +1,4 @@
-import { useDeferredValue, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { SearchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -30,14 +30,13 @@ interface GoToPaletteProps {
 export function GoToPalette({ open, onOpenChange, ...props }: GoToPaletteProps) {
   // Quem abre um destino decide o foco; desistir devolve o foco de onde veio.
   const chosen = useRef(false)
+  useEffect(() => {
+    if (open) {
+      chosen.current = false
+    }
+  }, [open])
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        chosen.current = false
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
         finalFocus={() => !chosen.current}
@@ -68,26 +67,24 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
   const id = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState("")
-  // A escolha segue o item, e não a posição: a lista se reordena enquanto os agentes trabalham.
-  const [activeKey, setActiveKey] = useState<string | null>(null)
   const applied = useDeferredValue(text)
   const entries = useMemo(() => searchEntries(sandboxes, applied), [sandboxes, applied])
   const words = useMemo(() => searchWords(applied), [applied])
   const shown = entries.slice(0, MAX_SHOWN)
-  const active = Math.max(
-    0,
-    shown.findIndex((e) => e.key === activeKey)
-  )
+  // A escolha segue o item, e não a posição: a lista se reordena enquanto os
+  // agentes trabalham, e Enter não pode abrir outra sessão. Cada texto começa no
+  // primeiro resultado; se o escolhido some, nada fica escolhido.
+  const [choice, setChoice] = useState<{ text: string; key: string } | null>(null)
+  if (shown.length > 0 && choice?.text !== applied) {
+    setChoice({ text: applied, key: shown[0].key })
+  }
+  const active = shown.findIndex((e) => e.key === choice?.key)
   const optionId = (index: number) => `${id}-${index}`
 
-  const change = (value: string) => {
-    setText(value)
-    setActiveKey(null)
-  }
-
-  const move = (index: number) => {
-    const next = (index + shown.length) % shown.length
-    setActiveKey(shown[next].key)
+  const move = (delta: 1 | -1) => {
+    const from = active === -1 && delta === -1 ? 0 : active
+    const next = (from + delta + shown.length) % shown.length
+    setChoice({ text: applied, key: shown[next].key })
     document.getElementById(optionId(next))?.scrollIntoView?.({ block: "nearest" })
   }
 
@@ -98,7 +95,7 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
-      move(active + (event.key === "ArrowDown" ? 1 : -1))
+      move(event.key === "ArrowDown" ? 1 : -1)
     } else if (event.key === "Enter") {
       event.preventDefault()
       // Enter logo depois de digitar vale para o texto atual, não para a lista anterior.
@@ -118,14 +115,14 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
           role="combobox"
           aria-expanded={shown.length > 0}
           aria-controls={`${id}-lista`}
-          aria-activedescendant={shown.length > 0 ? optionId(active) : undefined}
+          aria-activedescendant={active === -1 ? undefined : optionId(active)}
           aria-autocomplete="list"
           aria-label="Ir para sessão ou sandbox"
           placeholder="Ir para sessão ou sandbox"
           autoComplete="off"
           spellCheck={false}
           value={text}
-          onChange={(e) => change(e.target.value)}
+          onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
           className="h-11 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
         />
@@ -143,7 +140,7 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
             entry={entry}
             words={words}
             active={i === active}
-            onPoint={() => setActiveKey(entry.key)}
+            onPoint={() => setChoice({ text: applied, key: entry.key })}
             onChoose={() => onChoose(entry)}
           />
         ))}
@@ -161,7 +158,7 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
               size="sm"
               className="pointer-coarse:h-11"
               onClick={() => {
-                change("")
+                setText("")
                 inputRef.current?.focus()
               }}
             >

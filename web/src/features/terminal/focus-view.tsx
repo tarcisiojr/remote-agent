@@ -16,7 +16,7 @@ export interface FocusHandle {
   focusTerminal(): void
 }
 
-interface FocusViewProps {
+export interface FocusViewProps {
   session: SessionView | null
   /** Sessão pedida, mesmo que ela não exista mais. */
   requested: { sandboxId: string; name: string }

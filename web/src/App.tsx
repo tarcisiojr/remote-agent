@@ -52,6 +52,8 @@ export function App() {
   const [selection, setSelection] = useState<Selection | null>(null)
   const focusRef = useRef<FocusHandle>(null)
   const [goTo, setGoTo] = useState(false)
+  // Onde estava o foco ao abrir a paleta, para quando o destino não abre.
+  const goToOrigin = useRef<Element | null>(null)
   // Sandbox a mostrar na barra lateral, escolhida na paleta.
   const [reveal, setReveal] = useState<string | null>(null)
 
@@ -74,10 +76,11 @@ export function App() {
     async (s: Pick<SessionView, "sandboxId" | "name"> & { background?: boolean }) => {
       // Um agente em segundo plano só tem terminal depois de ligado a uma sessão.
       if (s.background && !(await openBackground(s.sandboxId, s.name))) {
-        return
+        return false
       }
       setSelection({ sandboxId: s.sandboxId, name: s.name })
       setMode("focus")
+      return true
     },
     [openBackground]
   )
@@ -118,6 +121,17 @@ export function App() {
     setMode("overview")
   }, [])
 
+  const goToSession = async (s: SessionView) => {
+    if (!(await open(s))) {
+      if (goToOrigin.current instanceof HTMLElement) {
+        goToOrigin.current.focus()
+      }
+    } else if (focused && s.key === selectedKey) {
+      // A sessão que já está na tela não monta outro terminal, que pegaria o foco.
+      focusRef.current?.focusTerminal()
+    }
+  }
+
   const clearReveal = useCallback(() => setReveal(null), [])
 
   useShortcuts((action) => {
@@ -127,6 +141,9 @@ export function App() {
     }
     switch (action) {
       case "go-to":
+        if (!goTo) {
+          goToOrigin.current = document.activeElement
+        }
         setGoTo(!goTo)
         break
       case "next-session":
@@ -177,13 +194,7 @@ export function App() {
         open={goTo}
         onOpenChange={setGoTo}
         sandboxes={sandboxes}
-        onOpenSession={(s) => {
-          void open(s)
-          // A sessão que já está na tela não monta outro terminal, que pegaria o foco.
-          if (focused && s.key === selectedKey) {
-            focusRef.current?.focusTerminal()
-          }
-        }}
+        onOpenSession={(s) => void goToSession(s)}
         onShowSandbox={(s) => setReveal(s.id)}
       />
       <SidebarInset className="flex h-full min-w-0 flex-col">
@@ -328,7 +339,10 @@ function useShortcuts(handler: (action: ShortcutAction) => void) {
       if (action) {
         event.preventDefault()
         event.stopPropagation()
-        handlerRef.current(action)
+        // Segurar a tecla percorre sessões, mas não pode abrir e fechar a paleta sem parar.
+        if (!(event.repeat && action === "go-to")) {
+          handlerRef.current(action)
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown, { capture: true })

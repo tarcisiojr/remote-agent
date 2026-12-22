@@ -1,19 +1,31 @@
 import type { FocusEventHandler, RefObject } from "react"
-import { SearchIcon } from "lucide-react"
+import { ChevronDownIcon, SearchIcon } from "lucide-react"
 
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Toggle } from "@/components/ui/toggle"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Toggle, toggleVariants } from "@/components/ui/toggle"
+import { cn } from "@/lib/utils"
 import type { Criteria, StateFilter } from "./search"
 
-const FILTERS: Array<{ value: StateFilter; label: string }> = [
-  { value: "waiting", label: "Espera você" },
-  { value: "running", label: "Rodando" },
-  { value: "suspended", label: "Suspensas" },
-]
+const STATE_LABEL: Record<StateFilter, string> = {
+  waiting: "Espera você",
+  running: "Rodando",
+  suspended: "Suspensas",
+}
 
-const CHIP =
-  "h-6 px-2 text-xs font-normal text-muted-foreground aria-pressed:bg-sidebar-accent aria-pressed:font-medium aria-pressed:text-sidebar-accent-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+const CHIP = "h-6 px-2 text-xs font-normal text-muted-foreground pointer-coarse:h-11"
+const CHIP_ON = "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+const ITEM = "pointer-coarse:min-h-11"
 
 interface SearchFieldProps {
   inputRef: RefObject<HTMLInputElement | null>
@@ -26,8 +38,9 @@ interface SearchFieldProps {
   onFocus: FocusEventHandler<HTMLInputElement>
 }
 
-/** Campo de busca e filtros curtos, no topo da barra lateral. */
+/** Campo de busca e filtros, no topo da barra lateral. */
 export function SearchField({ inputRef, criteria, onChange, waiting, mine, onFocus }: SearchFieldProps) {
+  const waitingOn = criteria.state === "waiting"
   return (
     <div role="search" className="flex flex-col gap-2 px-4 pb-2">
       <div className="relative">
@@ -49,37 +62,74 @@ export function SearchField({ inputRef, criteria, onChange, waiting, mine, onFoc
           className="pl-8 [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
-      <div className="flex flex-wrap gap-1">
-        <ToggleGroup
+      <div className="flex gap-1">
+        <Toggle
           size="sm"
           variant="outline"
-          // Os botões quebram linha junto com "Só as minhas".
-          className="contents"
-          aria-label="Filtrar por situação"
-          value={criteria.state ? [criteria.state] : []}
-          onValueChange={(value: string[]) => onChange({ ...criteria, state: (value[0] as StateFilter) ?? null })}
+          className={cn(CHIP, "shrink-0", waitingOn && CHIP_ON)}
+          pressed={waitingOn}
+          onPressedChange={(on) => onChange({ ...criteria, state: on ? "waiting" : null })}
         >
-          {FILTERS.map((f) => (
-            <ToggleGroupItem key={f.value} value={f.value} className={CHIP}>
-              {f.label}{" "}
-              {f.value === "waiting" && waiting > 0 && (
-                <span className="font-medium text-foreground tabular-nums">{waiting}</span>
-              )}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        {(mine || criteria.ownerId) && (
-          <Toggle
-            size="sm"
-            variant="outline"
-            className={CHIP}
-            pressed={criteria.ownerId !== undefined}
-            onPressedChange={(on) => onChange({ ...criteria, ownerId: on && mine ? mine : undefined })}
-          >
-            Só as minhas
-          </Toggle>
-        )}
+          {STATE_LABEL.waiting}{" "}
+          {waiting > 0 && <span className="font-medium text-foreground tabular-nums">{waiting}</span>}
+        </Toggle>
+        <FilterMenu criteria={criteria} onChange={onChange} mine={mine} />
       </div>
     </div>
+  )
+}
+
+/** Os demais filtros. O botão mostra os que estão ligados, para a lista curta não surpreender. */
+function FilterMenu({ criteria, onChange, mine }: Pick<SearchFieldProps, "criteria" | "onChange" | "mine">) {
+  const on = [
+    ...(criteria.state && criteria.state !== "waiting" ? [STATE_LABEL[criteria.state]] : []),
+    ...(criteria.ownerId ? ["Minhas"] : []),
+  ]
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={on.length > 0 ? `Filtros: ${on.join(", ")}` : "Filtros"}
+        title={on.length > 0 ? on.join(", ") : undefined}
+        className={cn(toggleVariants({ size: "sm", variant: "outline" }), CHIP, "min-w-0", on.length > 0 && CHIP_ON)}
+      >
+        {/* Dois nomes não cabem na largura da barra; o rótulo e o título trazem ambos. */}
+        <span className="truncate">{on.length > 1 ? `${on.length} filtros` : (on[0] ?? "Filtros")}</span>
+        <ChevronDownIcon aria-hidden className="size-3" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-52">
+        <DropdownMenuRadioGroup
+          value={criteria.state ?? "all"}
+          onValueChange={(value: StateFilter | "all") =>
+            onChange({ ...criteria, state: value === "all" ? null : value })
+          }
+        >
+          <DropdownMenuLabel>Situação</DropdownMenuLabel>
+          <DropdownMenuRadioItem className={ITEM} closeOnClick value="all">
+            Todas
+          </DropdownMenuRadioItem>
+          {Object.entries(STATE_LABEL).map(([value, label]) => (
+            <DropdownMenuRadioItem key={value} className={ITEM} closeOnClick value={value}>
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {(mine || criteria.ownerId) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Dono</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                className={ITEM}
+                closeOnClick
+                checked={criteria.ownerId !== undefined}
+                onCheckedChange={(checked) => onChange({ ...criteria, ownerId: checked && mine ? mine : undefined })}
+              >
+                Só as minhas
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuGroup>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
