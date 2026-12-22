@@ -66,7 +66,8 @@ test("cada repositório usa a conta certa, e apagar uma não passa para a outra"
 
   await test.step("apagar a conta mostra quem a usa e não troca a identidade", async () => {
     await openAccounts(app)
-    await app.getByRole("button", { name: "Apagar Pessoal" }).click()
+    await app.getByRole("button", { name: "Mais ações de Pessoal" }).click()
+    await app.getByRole("menuitem", { name: "Apagar" }).click()
     const dialog = app.getByRole("alertdialog")
     await expect(dialog.getByRole("button", { name: "Site pessoal" })).toBeVisible()
     await expect(dialog.getByRole("button", { name: "API da acme" })).toHaveCount(0)

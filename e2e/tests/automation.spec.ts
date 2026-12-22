@@ -142,3 +142,42 @@ test("na sessão que a pessoa abriu, o commit e o MR dizem que ela participou", 
   )
   expect(await mergeRequestText("agent/assistido")).toContain("Agente: Eco (assistido), em sessão aberta pela pessoa.")
 })
+
+test("a cópia de um agendamento nasce pausada, e o original continua ligado", async ({ app, person }) => {
+  await person.api.send("POST", "/api/v1/schedules", {
+    name: "Dependências",
+    repoUrl: "",
+    blueprint: "auto",
+    agent: "",
+    permissionMode: "default",
+    instructions: "Atualize as dependências",
+    cron: "0 9 1 1 *",
+    timeZone: "UTC",
+    paused: false,
+    teamId: "",
+  })
+  await app.getByRole("button", { name: "Configurações" }).click()
+  await app.getByRole("button", { name: "Automação" }).click()
+  const menu = app.getByRole("button", { name: "Mais ações de Dependências", exact: true })
+  const duplicate = async () => {
+    await menu.click()
+    await app.getByRole("menuitem", { name: "Duplicar" }).click()
+  }
+
+  await duplicate()
+  const form = app.getByRole("form", { name: "Duplicar Dependências" })
+  await expect(form.getByLabel("Nome")).toBeFocused()
+  await app.keyboard.press("Escape")
+  await expect(form).toHaveCount(0)
+  await expect(menu).toBeFocused()
+
+  await duplicate()
+  await expect(form.getByLabel("Nome")).toHaveValue("Dependências (cópia)")
+  await form.getByRole("button", { name: "Criar pausada" }).click()
+  await expect(app.getByRole("switch", { name: "Tarefa Dependências (cópia) ativa" })).not.toBeChecked()
+  await expect(app.getByRole("switch", { name: "Tarefa Dependências ativa" })).toBeChecked()
+
+  const { results } = await person.api.send<{ results: Record<string, unknown>[] }>("GET", "/api/v1/schedules")
+  const copy = results.find((s) => s.name === "Dependências (cópia)")
+  expect(copy).toMatchObject({ paused: true, cron: "0 9 1 1 *", instructions: "Atualize as dependências" })
+})

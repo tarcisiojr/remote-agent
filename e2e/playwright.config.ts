@@ -22,8 +22,8 @@ export default defineConfig({
   ],
   projects: [
     { name: "geral", testIgnore: ["plataforma/**", "chave/**"] },
-    // Mudam ajustes da plataforma inteira: esperam os outros acabarem.
-    { name: "plataforma", testMatch: "plataforma/**/*.spec.ts", dependencies: ["geral"] },
+    // Mudam ajustes da plataforma inteira: esperam os outros acabarem e rodam um por vez.
+    { name: "plataforma", testMatch: "plataforma/**/*.spec.ts", dependencies: ["geral"], workers: 1 },
     // Reinicia o Relay e o control plane: precisa estar sozinho.
     { name: "chave", testMatch: "chave/**/*.spec.ts", dependencies: ["plataforma"] },
   ],
