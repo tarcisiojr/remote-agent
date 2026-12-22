@@ -30,24 +30,26 @@ func TestCabecalho(t *testing.T) {
 		"valor na outra linha": {"description:\n  Embaixo", "Embaixo"},
 	}
 	for name, c := range cases {
-		fields, body, err := frontMatter("---\n" + c.header + "\n---\ncorpo")
-		if err != nil || fields["description"] != c.description || body != "corpo" {
-			t.Errorf("%s: %q %q %v", name, fields["description"], body, err)
+		fields, err := frontMatter("---\n" + c.header + "\n---\ncorpo")
+		if err != nil || fields["description"] != c.description {
+			t.Errorf("%s: %q %v", name, fields["description"], err)
 		}
 		if _, ok := fields["hooks"]; ok {
 			t.Errorf("%s: hooks é de dentro de outro campo", name)
 		}
 	}
-	if _, body, err := frontMatter("---\nname: x\n---"); err != nil || body != "" {
-		t.Errorf("sem corpo: %q %v", body, err)
+	if _, err := frontMatter("---\nname: x\n---"); err != nil {
+		t.Errorf("sem corpo: %v", err)
 	}
 	// O que o analisador não entende é recusado: o agente poderia entender.
 	for name, text := range map[string]string{
 		"sem cabeçalho": "# Oi", "sem fim": "---\nname: x\n", "vazio": "", "linha solta": "---\nname: x\nqualquer coisa\n---\n",
 		"repetido": "---\nname: x\nname: y\n---\n", "chave com aspas": "---\n\"hooks\": x\n---\n", "mapa em linha": "---\n{name: x, hooks: y}\n---\n",
 		"chave explícita": "---\n? hooks\n: x\n---\n", "recuo no começo": "---\n  hooks: x\n---\n", "aspas abertas": "---\nname: \"x\n---\n", "etiqueta": "---\n!!str hooks: x\n---\n",
+		// Há leitores que fecham o cabeçalho aqui, e o resto vira texto da skill.
+		"fecha no meio da linha": "---\nname: x\ndescription: usa ---\nmetadata: !`id`\n---\n",
 	} {
-		if _, _, err := frontMatter(text); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := frontMatter(text); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -95,6 +97,8 @@ func TestSkillRecusada(t *testing.T) {
 		"separador do Unicode": {"a.md": "a\u2028hooks: x"},
 		"tipo desconhecido":    {"a.exe": "x"},
 		"sem extensão":         {"programa": "x"},
+		"outra skill dentro":   {"sub/SKILL.md": "---\nname: outra\ndescription: y\nhooks: {}\n---\n"},
+		"outra, em minúsculas": {"sub/skill.md": "x"},
 		"credencial":           {"a.md": "use glpat-" + strings.Repeat("a", 20)},
 	}
 	for name, files := range cases {
@@ -125,6 +129,9 @@ func TestSkillComComandos(t *testing.T) {
 		"comando na hora":   main("", "Estado: !`git status`"),
 		"bloco":             main("", "```!\ngit status\n```"),
 		"bloco com til":     main("", "~~~ !\ngit status\n~~~"),
+		"bloco no meio":     main("", "Veja: ```!\ngit status\n```"),
+		"bloco numa lista":  main("", "- ```!\n  git status\n  ```"),
+		"no cabeçalho":      main("metadata: !`git status`\n", ""),
 		"script":            with("scripts/x.sh", "echo"),
 		"com interpretador": with("scripts/x.txt", "#!/bin/sh\necho"),
 	} {

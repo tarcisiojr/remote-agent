@@ -65,7 +65,7 @@ func checkSkill(files map[string]string, policy cp.ProfilePolicy) (parsedSkill, 
 	if !ok {
 		return out, invalid("falta o arquivo %s na raiz da skill", skillFile)
 	}
-	fields, body, err := frontMatter(main)
+	fields, err := frontMatter(main)
 	if err != nil {
 		return out, err
 	}
@@ -76,7 +76,7 @@ func checkSkill(files map[string]string, policy cp.ProfilePolicy) (parsedSkill, 
 	if n := utf8.RuneCountInString(out.description); n == 0 || n > maxSkillDescription {
 		return out, invalid("o campo description do %s diz quando usar a skill, em até %d caracteres", skillFile, maxSkillDescription)
 	}
-	out.commands = out.commands || adapter.SkillRunsAlone(slices.Collect(maps.Keys(fields)), body)
+	out.commands = out.commands || adapter.SkillRunsAlone(slices.Collect(maps.Keys(fields)), main)
 	if out.commands && !policy.Commands {
 		return out, invalid("a skill traz scripts ou comandos que rodam sozinhos (hooks, allowed-tools ou !`comando`), e a organização ou o time não os aceita")
 	}
@@ -90,6 +90,10 @@ func checkPaths(names []string) error {
 	for _, name := range names {
 		if !protocol.ValidSkillPath(name) {
 			return invalid("o caminho %q não é aceito: use letras sem acento, números, \"-\", \"_\" e \".\", sem \"..\" nem nomes que comecem com ponto", name)
+		}
+		// Um agente poderia tratá-lo como outra skill, que a tela não apresenta.
+		if name != skillFile && strings.EqualFold(path.Base(name), skillFile) {
+			return invalid("%q: a skill tem um %s só, na raiz", name, skillFile)
 		}
 		key := strings.ToLower(name)
 		if other, ok := files[key]; ok {
@@ -151,13 +155,17 @@ var headerKey = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$`)
 // texto dos que são texto. É um subconjunto de propósito: o que ele não
 // entende é recusado, para o agente não achar no cabeçalho um campo que a
 // conferência não viu.
-func frontMatter(text string) (fields map[string]string, body string, err error) {
-	header, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+func frontMatter(text string) (fields map[string]string, err error) {
+	header, _, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
 	if !strings.HasPrefix(text, "---\n") || !ok {
 		if header, ok = strings.CutSuffix(header, "\n---"); !ok || !strings.HasPrefix(text, "---\n") {
-			return nil, "", invalid("o %s precisa começar com um cabeçalho entre linhas \"---\", com name e description", skillFile)
+			return nil, invalid("o %s precisa começar com um cabeçalho entre linhas \"---\", com name e description", skillFile)
 		}
-		body = ""
+	}
+	// Há leitores que terminam o cabeçalho no primeiro "---", mesmo no meio de
+	// uma linha.
+	if strings.Contains(header, "---") {
+		return nil, invalid("o cabeçalho do %s não pode ter \"---\" no meio do texto", skillFile)
 	}
 	fields = map[string]string{}
 	current, values := "", map[string][]string{}
@@ -174,21 +182,21 @@ func frontMatter(text string) (fields map[string]string, body string, err error)
 		}
 		m := headerKey.FindStringSubmatch(line)
 		if m == nil {
-			return nil, "", invalid("não entendi a linha %q do cabeçalho do %s; use \"campo: valor\"", trimmed, skillFile)
+			return nil, invalid("não entendi a linha %q do cabeçalho do %s; use \"campo: valor\"", trimmed, skillFile)
 		}
 		current = m[1]
 		if _, repeated := values[current]; repeated {
-			return nil, "", invalid("o campo %s aparece duas vezes no cabeçalho do %s", current, skillFile)
+			return nil, invalid("o campo %s aparece duas vezes no cabeçalho do %s", current, skillFile)
 		}
 		values[current] = []string{strings.TrimSpace(m[2])}
 	}
 	for name, lines := range values {
 		// Dos outros campos, só o nome importa.
 		if fields[name], err = scalar(lines); err != nil && (name == "name" || name == "description") {
-			return nil, "", invalid("o campo %s do %s tem aspas sem fechar", name, skillFile)
+			return nil, invalid("o campo %s do %s tem aspas sem fechar", name, skillFile)
 		}
 	}
-	return fields, body, nil
+	return fields, nil
 }
 
 var errQuotes = fmt.Errorf("aspas sem fechar")

@@ -73,12 +73,14 @@ func (claude) Env(home, login string) map[string]string {
 func (claude) SkillsDir() string { return "/etc/claude-code/.claude/skills" }
 
 // skillCommand é a marca de um comando que o Claude Code roda ao abrir a skill,
-// antes de o agente lê-la: !`comando` ou um bloco ```!.
-var skillCommand = regexp.MustCompile("(?m)!`|^[ \t]*(```+|~~~+)[ \t]*!")
+// antes de o agente lê-la: !`comando` ou um bloco ```!. Vale em qualquer ponto
+// da linha: ele também a reconhece depois de um texto ou num item de lista.
+var skillCommand = regexp.MustCompile("!`|(```|~~~)[ \t]*!")
 
 // SkillRunsAlone diz se a skill faz algum agente da plataforma executar
 // comandos, ou dispensar a aprovação deles, sem ninguém pedir. fields são os
-// campos do cabeçalho do SKILL.md.
+// campos do cabeçalho do SKILL.md, e text é o arquivo inteiro: o agente pode
+// discordar de onde o cabeçalho termina.
 func SkillRunsAlone(fields []string, text string) bool {
 	return slices.Contains(fields, "hooks") || slices.Contains(fields, "allowed-tools") || skillCommand.MatchString(text)
 }
