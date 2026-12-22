@@ -82,6 +82,10 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_vault_requests_total` | Chamadas ao cofre, por `operation` e `result` |
 | `remote_agents_vault_token_renewed` | 1 se a última renovação do token do cofre deu certo, 0 se falhou. A primeira é na partida; as outras, a cada 24 horas |
 | `remote_agents_vault_token_ttl_seconds` | Tempo até o token do cofre vencer; ausente se ele não vence |
+| `remote_agents_image_scans_total` | Verificações de imagem, por `result`: `scanned` ou `unverified` |
+| `remote_agents_image_scan_duration_seconds` | Duração das verificações de imagem |
+| `remote_agents_image_scan_db_timestamp_seconds` | De quando é a [base de falhas](seguranca-blueprints.md#a-base-de-falhas) em uso; ausente sem ela |
+| `remote_agents_image_signature_refused_total` | Imagens recusadas porque a assinatura não confere. Qualquer valor acima de zero merece investigação |
 | `remote_agents_provider_requests_total` | Chamadas ao Docker ou ao Kubernetes, por `operation` e `result` |
 | `remote_agents_scm_requests_total` | Chamadas à API do GitLab e do GitHub, por `provider` e `result` |
 | `remote_agents_db_pool_connections` | Conexões com o banco, por `state` (`in_use`, `idle`) |
@@ -96,6 +100,7 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `routine` | O que faz |
 |---|---|
 | `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
+| `images`, `image_scans` | Assina as imagens, encerra as exceções vencidas e decide as versões que esperam; baixa a base de falhas e verifica as imagens |
 | `lost_containers` | Confere se o container das sandboxes sem conexão ainda existe. Falha sem marcar nenhuma se todas sumiram com os volumes: [confira a qual Docker ou cluster a plataforma está ligada](backup.md#recuperar-uma-sandbox-removida-por-fora) |
 | `usage` | Registra, a cada minuto, que a plataforma está no ar e apaga o uso com mais de 400 dias. Falhando, [o painel de uso](uso.md) pode perder o fim de quem cair junto com a plataforma |
 | `budgets` | Confere, a cada 5 minutos, o gasto dos times que têm [orçamento](orcamento.md) e avisa em 80% e 100%. Falhando, os avisos atrasam; a tela continua certa |

@@ -43,12 +43,12 @@ flowchart TB
 | Banco | Postgres via CloudNativePG |
 | Mensageria | NATS JetStream |
 | Secrets | OpenBao (fork aberto do Vault) |
-| Registry | Harbor (com scan e verificação de assinatura) |
+| Registry | O do cluster, para o que a plataforma constrói; as imagens dela vêm do registry em que foram publicadas |
 | Objetos | MinIO |
 | Identidade | Keycloak ou o IdP corporativo existente (OIDC), ou só contas da plataforma (`auth.mode=local`, com `auth.adminEmail` e `ADMIN_PASSWORD` no Secret, de 12 caracteres ou mais). O administrador soma outros provedores pela interface |
 | Entrega | GitOps com Argo CD + Helm charts |
 | Observabilidade | Prometheus e Grafana ([implementado](../operations/observabilidade.md)); registros em JSON para o coletor que houver (Loki ou outro); exportação de auditoria para o SIEM |
-| Admissão | Política que só aceita imagens assinadas (Kyverno ou similar) |
+| Admissão | `sandboxes.requireDigest`: só aceita por digest as imagens construídas na instalação. Conferir também a assinatura no cluster (Kyverno ou similar) é planejado |
 
 ### Rastreamento sem OpenTelemetry
 
@@ -101,6 +101,8 @@ Com `registry.enabled=true` (exige o Docker nas sandboxes), a plataforma constr�
 1. Escolha um IP livre da faixa de Services para `registry.clusterIP` (no k3s, `10.43.0.0/16`).
 2. Configure em cada nó um espelho HTTP para `<clusterIP>:<porta>` (no k3s, `/etc/rancher/k3s/registries.yaml`) e ponha em `registry.nodeCIDRs` os nós além daquele em que o registry roda.
 3. Copie a imagem base para o registry e aponte `images.sandbox` para ela ([como](../operations/versoes.md#com-o-registry-do-cluster)): é de lá que o build parte.
+
+Com o registry, o chart liga também o verificador de imagens, que baixa uma base de falhas de uns 3,3 GB para o volume `ra-vulndb`. Numa instalação nova, ligue `sandboxes.requireDigest`. Espaço, rede sem internet e CAs próprias: [segurança dos blueprints](../operations/seguranca-blueprints.md#a-base-de-falhas).
 
 O espaço das imagens apagadas só volta com `registry garbage-collect`, que precisa do registry parado.
 

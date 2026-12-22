@@ -15,7 +15,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Estado | No pacote | Se perder |
 |---|---|---|
 | Banco: pessoas, sandboxes, sessões, gatilhos, tarefas, blueprints, memória, temas, configurações e auditoria | Sim | — |
-| Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login | Sim, só a versão atual de cada um | — |
+| Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login, e a chave que [assina as imagens](seguranca-blueprints.md#a-assinatura) | Sim, só a versão atual de cada um | — |
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |

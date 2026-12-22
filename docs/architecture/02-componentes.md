@@ -52,7 +52,7 @@ flowchart TB
 
 > A tabela descreve a arquitetura-alvo. No código, quase tudo é um processo só, o `controlplane`, dividido em pacotes: veja [Organização do código](../development/organizacao-do-codigo.md).
 >
-> **Ainda não existem:** warm pools genéricos (há as reservas por gatilho, abaixo), os providers KubeVirt e Orchard, o Adapter Registry como serviço (os adaptadores do Claude Code e do OpenCode estão em `internal/adapter`), os Channel Connectors, scan e assinatura das imagens de blueprints, NATS e MinIO.
+> **Ainda não existem:** warm pools genéricos (há as reservas por gatilho, abaixo), os providers KubeVirt e Orchard, o Adapter Registry como serviço (os adaptadores do Claude Code e do OpenCode estão em `internal/adapter`), os Channel Connectors, NATS e MinIO.
 
 | Componente | Responsabilidade |
 |---|---|
@@ -62,7 +62,7 @@ flowchart TB
 | **Provisioner** | Traduz "workspace do blueprint X" em chamadas ao `ComputeProvider` certo; mantém warm pools |
 | **Compute Providers** | `K8sSandboxProvider`, `KubeVirtProvider`, `OrchardProvider` (detalhes abaixo) |
 | **Blueprint Service** | Catálogo versionado de blueprints ([06 — Blueprints](06-blueprints.md)) |
-| **Image Builder** | BuildKit e Packer, com scan (Trivy) e assinatura (cosign); publica no Harbor |
+| **Image Builder** | Constrói as imagens dos blueprints e dos agentes, assina com a chave da instalação e verifica com o Trivy num contêiner isolado ([ADR 0026](../adr/0026-verificacao-e-assinatura-das-imagens.md)); Packer é planejado |
 | **Adapter Registry** | Catálogo de adaptadores de client ([05 — Adaptadores](05-adaptadores-e-contexto.md)) |
 | **Context Composer** | Monta as camadas de contexto e gera os arquivos no formato de cada client |
 | **Platform MCP** | MCP server que o agente usa para falar com a plataforma |

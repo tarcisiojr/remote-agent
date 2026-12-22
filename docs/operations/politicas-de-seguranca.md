@@ -11,12 +11,17 @@ O que os agentes podem fazer é decidido pela organização. Cada time pode fech
 | Recusar as opções de `git push -o` | `git.pushOptions` | `off`, `tasks`, `all` | `tasks` | `tasks` |
 | Criar sandboxes com Docker | `sandbox.docker` | `true`, `false` | `true` | `true` |
 | Abrir no navegador as portas da sandbox | `sandbox.preview` | `true`, `false` | `true` | `true` |
+| Impedir imagens com falhas de segurança | `blueprints.blockFrom` | `never`, `critical`, `high`, `medium` | `critical` | `never` |
+| Contar também as falhas sem correção | `blueprints.unfixed` | `true`, `false` | `false` | `false` |
+| Impedir imagens não verificadas | `blueprints.unverified` | `true`, `false` | `false` | `false` |
+
+As três últimas valem para as imagens dos blueprints e dos agentes cadastrados: [segurança dos blueprints](seguranca-blueprints.md).
 
 `tasks` são as sandboxes abertas por gatilho ou agendamento; `all`, todas, inclusive as que a pessoa abre.
 
 O campo ausente herda: no time, da organização; na organização, o padrão de instalação nova da tabela. Os branches do time se somam aos da organização.
 
-**Ao atualizar uma instalação que já tem pessoas, nada muda.** Para proteger o branch padrão, a organização precisa ligar a regra.
+**Ao atualizar uma instalação que já tem pessoas, nada muda.** Para proteger o branch padrão ou impedir imagens com falhas, a organização precisa ligar a regra.
 
 ## Onde mudar
 
@@ -108,6 +113,7 @@ Os pushes, recusados ou não, estão em `git.push`.
 | Docker só dentro da microVM | Num container comum, ele daria acesso à máquina |
 | O agente não entrega um blueprint a outras pessoas sem aprovação | Ele roda scripts com a conta de quem o usa |
 | O time só fecha mais, e um token de API não muda as regras | Um script vazado abriria tudo |
+| A sandbox usa exatamente a imagem que foi construída | Quem trocasse a etiqueta no registry escolheria o que roda com a conta das pessoas |
 | Mudanças de segurança vão para a auditoria | Uma regra que apagasse o próprio rastro não serviria |
 
 O porquê do desenho está no [ADR 0023](../adr/0023-politicas-de-seguranca.md).

@@ -31,6 +31,7 @@ Um teste não é repetido quando falha: uma falha intermitente é um defeito, do
 | Quadros, issues e webhooks dos dois | GitLab e GitHub Projects | `e2e/platform/quadros.py`. As pessoas agem por `support/board.ts`, e tudo que muda uma issue gera o webhook, também quando quem mudou foi a plataforma |
 | Claude Code | o Claude Code de verdade | `e2e/platform/claude.sh`: guarda a conversa e a mostra ao ser retomado, e emite os avisos (hooks) que o `agentd` pede: abriu, recebeu uma instrução, pede permissão (`pedir`) e terminou. Vem desligado; o cenário que precisa dele o homologa |
 | `git.example.com/hooks/…` | O programa que recebe os [webhooks](webhooks.md) | o mesmo `scm.py`. A assinatura é conferida com o exemplo em Node, e a rede dos testes é liberada por `CP_WEBHOOK_ALLOWED_CIDRS`. Um segundo control plane, sem essa variável, recusa o mesmo destino |
+| Base de falhas do Trivy | a que a plataforma baixa todo dia | `e2e/vulndb`: duas falhas inventadas, com a data do dia. O verificador é o de verdade |
 | Login com senha | Keycloak | é o login da própria plataforma (`CP_AUTH_MODE=local`) |
 
 O resto é o ambiente local (`deploy/compose/docker-compose.yml`) com os ajustes de `e2e/platform/compose.yml`. Os binários e a interface são compilados na sua máquina e montados em imagens prontas, então os Dockerfiles `go` e `web` **não** são exercitados aqui.

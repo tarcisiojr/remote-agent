@@ -112,19 +112,18 @@ Toda imagem leva:
 
 ```mermaid
 flowchart LR
-    def[Definição do blueprint<br/>em git] --> build[Image Builder<br/>BuildKit / Packer]
-    build --> scan[Scan<br/>Trivy]
-    scan -->|aprovado| sign[Assinatura<br/>cosign]
-    scan -->|vulnerabilidade crítica| fail[Build falha]
-    sign --> reg[(Harbor)]
-    reg --> pool[Warm pool]
+    def[Dockerfile<br/>salvo na interface] --> build[Build]
+    build --> sign[Assinatura<br/>do digest]
+    sign --> scan[Verificação<br/>Trivy]
+    scan -->|dentro da regra| ready[Passa a valer]
+    scan -->|impedida| old[A anterior<br/>continua]
 ```
 
-> **Implementado hoje:** no Docker local, o próprio Docker constrói a imagem. No Kubernetes, um pod descartável na microVM constrói com o `dockerd` das sandboxes e envia ao registry do cluster, de onde os nós baixam (ADR 0009). Scan e assinatura dessas imagens ainda não existem; as da plataforma já os têm ([versões](../operations/versoes.md)).
+No Docker local, o próprio Docker constrói a imagem. No Kubernetes, um pod descartável na microVM constrói com o `dockerd` das sandboxes e envia ao registry do cluster, de onde os nós baixam ([ADR 0009](../adr/0009-registry-do-cluster-para-blueprints.md)). O que a verificação acha, as regras, as exceções e a assinatura: [segurança dos blueprints](../operations/seguranca-blueprints.md).
 
-- O cluster de execução só aceita imagens assinadas (política de admissão).
+- A sandbox usa a imagem pelo digest, e a assinatura é conferida antes de criá-la. O chart pode fazer o cluster exigir o digest (`sandboxes.requireDigest`).
 - Uma nova versão não substitui a anterior em sessões ativas; vale para as próximas.
-- Rebuild periódico para receber atualizações de segurança.
+- As imagens em vigor são verificadas de novo toda semana. Construir de novo sozinha, para receber as correções, ainda é planejado.
 
 ## Blueprint configurado (snapshot do ambiente)
 
@@ -184,7 +183,7 @@ Para subir stacks com `docker compose` ou construir imagens, o blueprint pede a 
 
 Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisar, um `Dockerfile`, editados em Configurações > Blueprints.
 
-- Salvar cria uma versão. Vale a mais recente que estiver pronta; se a imagem não construir, a anterior continua.
+- Salvar cria uma versão. Vale a mais recente que estiver pronta; se a imagem não construir, ou for [impedida por uma falha de segurança](../operations/seguranca-blueprints.md), a anterior continua.
 - O catálogo é editado por administradores; os demais, por quem os criou, ou por um maintainer, se for de um time e a regra `maintainersEdit` estiver ligada. Quem edita um blueprint executa scripts nas sandboxes de quem o usa.
 - Quem vê um blueprint pode duplicá-lo. A cópia do que é de um time fica no mesmo time, assim como o blueprint salvo ou proposto a partir de uma sandbox que nasceu dele. Quem não é mais do time, ou cujo time foi apagado, ainda salva e duplica o que tem, mas a cópia fica só com a pessoa (ver [Papéis e times](04-seguranca.md#papéis-e-times)).
 - `runArgs`, `mounts`, `privileged` e `initializeCommand` são recusados. De `features`, só a de Docker é aceita. O que não tem efeito vira aviso.
@@ -193,5 +192,3 @@ Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisa
 
 - Imagens que nenhum blueprint usa são apagadas a cada build e ao restaurar ou apagar. As sandboxes criadas com elas continuam funcionando, inclusive ao suspender e retomar.
 - Mudar a imagem base da plataforma não atualiza as já construídas: use "Construir de novo".
-
-**Ainda não:** construção de imagens no Kubernetes.
