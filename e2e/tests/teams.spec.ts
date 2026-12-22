@@ -101,11 +101,77 @@ test("um time vê a sandbox de quem a criou, e só a dona entra nela", async ({ 
     expect(await status(caio, "GET", base)).toBe(404)
   })
 
-  await test.step("a maintainer cuida do time e suspende a sandbox", async () => {
+  const { teams } = await bia.api.send<{ teams: { id: string }[] }>("GET", "/api/v1/me")
+  const task = {
+    name: `Rotina ${team}`,
+    repoUrl: "",
+    blueprint: "auto",
+    agent: "",
+    permissionMode: "default",
+    instructions: "Atualize o relatório",
+    cron: "0 9 1 1 *",
+    timeZone: "UTC",
+    paused: false,
+    teamId: teams[0].id,
+  }
+  const schedule = await ana.api.send<{ id: string }>("POST", "/api/v1/schedules", task)
+  const routine = `/api/v1/schedules/${schedule.id}`
+  const openAutomation = async () => {
+    await page.getByRole("button", { name: "Configurações" }).click()
+    await page
+      .getByRole("navigation", { name: "Seções das configurações" })
+      .getByRole("button", { name: "Automação", exact: true })
+      .click()
+    await expect(page.getByText(task.name)).toBeVisible()
+  }
+
+  await test.step("a maintainer suspende, mas não age com a conta da dona", async () => {
     await enterAs(page, bia)
     await page.getByRole("button", { name: `Ações de ${TITLE}` }).click()
     await page.getByRole("menuitem", { name: "Suspender" }).click()
     await expect(sandboxHeading(page, TITLE)).toContainText("suspensa", { timeout: 30_000 })
+    await page.getByRole("button", { name: `Ações de ${TITLE}` }).click()
+    await expect(page.getByRole("menuitem")).toHaveText(["Apagar sandbox"])
+    await page.keyboard.press("Escape")
+    expect(await status(bia, "POST", `${base}/resume`)).toBe(404)
+    await openAutomation()
+    await expect(page.getByRole("button", { name: `Remover ${task.name}` })).toBeVisible()
+    await expect(page.getByRole("button", { name: `Editar ${task.name}` })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: `Executar ${task.name} agora` })).toHaveCount(0)
+    expect(await status(bia, "PUT", routine, { ...task, instructions: "Outra coisa" })).toBe(404)
+    expect(await status(bia, "POST", `${routine}/run`)).toBe(404)
+  })
+
+  await test.step("com a regra ligada, ela age, mas não troca repositório nem blueprint", async () => {
+    await enterAs(page, boss)
+    await openTeams(page)
+    const rule = page.getByRole("switch", { name: "Maintainers agem no que é dos colegas de time" })
+    await expect(rule).not.toBeChecked()
+    await rule.click()
+    await expect(rule).toBeChecked()
+
+    await enterAs(page, bia)
+    await openAutomation()
+    await page.getByRole("button", { name: `Editar ${task.name}` }).click()
+    await expect(page.getByText(/só Ana troca/)).toBeVisible()
+    await expect(page.getByLabel("Repositório (opcional)")).toHaveCount(0)
+    await page.getByLabel("O que o agente deve fazer").fill("Atualize o resumo")
+    await page.getByRole("button", { name: "Salvar", exact: true }).click()
+    await expect(page.getByText("Tarefa alterada")).toBeVisible()
+    const edited = { ...task, instructions: "Atualize o resumo" }
+    for (const change of [
+      { repoUrl: "https://github.com/acme/outro" },
+      { blueprint: "linux-claude" },
+      { permissionMode: "bypassPermissions" },
+    ]) {
+      expect(await status(bia, "PUT", routine, { ...edited, ...change }), JSON.stringify(change)).toBe(404)
+    }
+    expect(await status(bia, "POST", `${base}/resume`)).toBeLessThan(300)
+    expect(await status(bia, "GET", `${base}/changes`)).toBe(404)
+  })
+
+  await test.step("a maintainer cuida dos membros do time", async () => {
+    await enterAs(page, bia)
     await openTeams(page)
     await page.getByRole("button", { name: new RegExp(`^${team}`) }).click()
     await expect(page.getByLabel("Nome do time")).toHaveCount(0)
@@ -116,7 +182,6 @@ test("um time vê a sandbox de quem a criou, e só a dona entra nela", async ({ 
   })
 
   await test.step("sem o time, a sandbox volta a ser só da dona", async () => {
-    const { teams } = await bia.api.send<{ teams: { id: string }[] }>("GET", "/api/v1/me")
     expect(await status(bia, "DELETE", `/api/v1/teams/${teams[0].id}`)).toBe(404)
     await boss.api.send("DELETE", `/api/v1/teams/${teams[0].id}`)
     expect(await status(bia, "GET", base)).toBe(404)
