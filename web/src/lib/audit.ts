@@ -8,6 +8,7 @@ const ACTIONS: Record<string, string> = {
   "login.provider_delete": "removeu o provedor de login",
   "person.create": "criou a conta de",
   "person.access": "mudou o acesso de",
+  "person.last_admin": "manteve como administrador, por ser o último ativo,",
   "person.password_reset": "gerou nova senha para",
   "organization.update": "mudou a organização",
   "team.create": "criou o time",
@@ -17,6 +18,7 @@ const ACTIONS: Record<string, string> = {
   "team.member_role": "mudou o papel de uma pessoa no time",
   "team.member_remove": "tirou uma pessoa do time",
   "sandbox.create": "criou a sandbox",
+  "sandbox.claim": "usou uma sandbox de reserva em",
   "sandbox.move": "trocou a sandbox por uma de outro blueprint",
   "sandbox.suspend": "suspendeu a sandbox",
   "sandbox.suspend_idle": "suspendeu por ociosidade a sandbox",
@@ -39,6 +41,9 @@ const ACTIONS: Record<string, string> = {
   "blueprint.restore": "restaurou o blueprint original",
   "blueprint.duplicate": "duplicou um blueprint em",
   "blueprint.delete": "apagou o blueprint",
+  "agents.save": "cadastrou o agente",
+  "agents.update": "mudou o agente",
+  "agents.delete": "removeu o agente",
   "secret.put": "salvou a variável",
   "secret.delete": "removeu a variável",
   "integration.gitlab.connect": "conectou o GitLab",
@@ -56,6 +61,8 @@ const ACTIONS: Record<string, string> = {
   "trigger.users": "mudou quem aciona o gatilho",
   "trigger.listen": "mudou o que aciona o gatilho",
   "trigger.instructions": "mudou as instruções do gatilho",
+  "trigger.agent": "mudou o agente do gatilho",
+  "trigger.warm": "mudou a reserva de sandboxes do gatilho",
   "trigger.secret": "consultou o secret do webhook",
   "memory.enable": "ligou a memória dos agentes de",
   "memory.disable": "desligou a memória dos agentes de",
@@ -72,6 +79,7 @@ const ACTIONS: Record<string, string> = {
   "task.done": "concluiu a tarefa",
   "task.rejected": "teve o MR recusado na tarefa",
   "sandbox.suspend_done": "suspendeu, com a tarefa concluída, a sandbox",
+  "notifications.google_chat": "mudou os avisos no Google Chat",
   "limits.update": "mudou os tempos e limites",
   "network.allow": "liberou o destino",
   "network.block": "desligou o destino da instalação",
@@ -80,6 +88,9 @@ const ACTIONS: Record<string, string> = {
   "theme.activate": "ativou o tema",
   "theme.delete": "removeu o tema",
 }
+
+/** No lugar do detalhe que traz texto da sessão e só o dono lê. */
+export const HIDDEN_DETAIL = "Texto visível só para o dono"
 
 /** Descrição legível de uma ação da auditoria; ações novas aparecem pelo código. */
 export function auditLabel(action: string): string {

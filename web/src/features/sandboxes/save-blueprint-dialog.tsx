@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -12,10 +12,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { useMe } from "@/features/auth/auth-gate"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -26,10 +27,13 @@ import { queryKeys } from "@/lib/query-keys"
  */
 export function SaveBlueprintDialog({
   sandboxId,
+  blueprint,
   open,
   onOpenChange,
 }: {
   sandboxId: string
+  /** Em que blueprint a sandbox nasceu: a cópia do que é de um time fica nele. */
+  blueprint?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -37,19 +41,27 @@ export function SaveBlueprintDialog({
   const [description, setDescription] = useState("")
   const [teamId, setTeamId] = useState("")
   const queryClient = useQueryClient()
+  const me = useMe()
+  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
+  const origin = blueprints.data?.find((b) => b.id === blueprint)?.teamId
+  const originName = me.teams.find((t) => t.id === origin)?.name
 
   const save = useMutation({
     mutationFn: () =>
       api.saveBlueprint(sandboxId, {
         name: name.trim(),
         description: description.trim(),
-        teamId: teamId || undefined,
+        teamId: origin || teamId || undefined,
       }),
     onSuccess: async (bp) => {
       onOpenChange(false)
       setName("")
       setDescription("")
-      toast.success(`Blueprint "${bp.name}" salvo`, { description: "Já pode ser escolhido em Nova sandbox." })
+      toast.success(`Blueprint "${bp.name}" salvo`, {
+        description: bp.teamId
+          ? "Seu time já pode escolhê-lo em Nova sandbox."
+          : "Já pode ser escolhido em Nova sandbox.",
+      })
       await queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
     onError: (err) => {
@@ -77,8 +89,9 @@ export function SaveBlueprintDialog({
             <DialogTitle>Salvar como blueprint</DialogTitle>
             <DialogDescription>
               Copia o workspace de <span className="font-mono">{sandboxId}</span> como está agora. O blueprint fica
-              disponível para {teamId ? "o time escolhido" : "toda a organização"}; seu login e suas variáveis não
-              entram na cópia.
+              disponível para{" "}
+              {origin ? "o time do blueprint de origem" : teamId ? "o time escolhido" : "toda a organização"}; seu login
+              e suas variáveis não entram na cópia.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -103,13 +116,21 @@ export function SaveBlueprintDialog({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
-            <TeamField
-              id="blueprint-team"
-              personal="Toda a organização"
-              help="Só quem está no time vê e usa este blueprint."
-              value={teamId}
-              onChange={setTeamId}
-            />
+            {origin ? (
+              <FieldDescription>
+                A sandbox nasceu de um blueprint {originName ? `do time ${originName}` : "de um time"}, e a cópia fica
+                nele.
+              </FieldDescription>
+            ) : (
+              <TeamField
+                id="blueprint-team"
+                personal="Toda a organização"
+                help="Só quem está no time vê e usa este blueprint."
+                risk="Os maintainers podem editá-lo, e o que ele executa roda nas sandboxes de quem o usa."
+                value={teamId}
+                onChange={setTeamId}
+              />
+            )}
             {save.isError && <FieldError>{save.error.message}</FieldError>}
           </FieldGroup>
           <DialogFooter>

@@ -7,9 +7,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Skeleton } from "@/components/ui/skeleton"
 import { AlertIcon } from "@/features/alerts/alert-icon"
 import { ALERT_LABEL } from "@/lib/session-alert"
+import { useMe } from "@/features/auth/auth-gate"
+import { allows } from "@/lib/permissions"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import type { SandboxView, SessionView } from "./model"
-import { sessionsByActivity } from "./model"
+import { canOpenSessions, sessionsByActivity } from "./model"
 import { StatusIcon } from "./status-icon"
 
 interface OverviewProps {
@@ -23,6 +25,7 @@ interface OverviewProps {
 
 /** Todas as sessões em linhas compactas: as que esperam a pessoa vêm primeiro. */
 export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: OverviewProps) {
+  const creates = allows(useMe(), "agents:use")
   if (loading) {
     return <OverviewSkeleton />
   }
@@ -49,10 +52,16 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
           <EmptyMedia variant="icon">
             <ServerOffIcon />
           </EmptyMedia>
-          <EmptyTitle>Nenhuma sandbox ainda</EmptyTitle>
+          <EmptyTitle>{creates ? "Nenhuma sandbox ainda" : "Nenhuma sandbox para ver"}</EmptyTitle>
           <EmptyDescription>
-            Crie uma em <strong className="font-medium">Nova sandbox</strong>, na barra lateral: escolha o blueprint e,
-            se quiser, o repositório para clonar.
+            {creates ? (
+              <>
+                Crie uma em <strong className="font-medium">Nova sandbox</strong>, na barra lateral: escolha o blueprint
+                e, se quiser, o repositório para clonar.
+              </>
+            ) : (
+              "Sua conta não cria sandboxes. As dos seus times aparecem aqui, e a auditoria fica em Configurações."
+            )}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -68,7 +77,7 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
             <TerminalSquareIcon />
           </EmptyMedia>
           <EmptyTitle>Nenhuma sessão aberta</EmptyTitle>
-          <EmptyDescription>Crie uma sessão pelo + ao lado de uma sandbox na barra lateral.</EmptyDescription>
+          <EmptyDescription>{noSessionHint(sandboxes, creates)}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -86,6 +95,14 @@ export function Overview({ sandboxes, loading, error, now, onOpen, onRetry }: Ov
       </ul>
     </div>
   )
+}
+
+/** O que fazer quando há sandboxes, mas nenhuma sessão que a pessoa possa abrir. */
+function noSessionHint(sandboxes: SandboxView[], creates: boolean): string {
+  if (sandboxes.some(canOpenSessions)) return "Crie uma sessão pelo + ao lado de uma sandbox na barra lateral."
+  if (sandboxes.some((s) => allows(s, "sandbox:open"))) return "Suas sandboxes estão paradas: retome uma no menu dela."
+  const others = "As sandboxes da lista são de outras pessoas, e só o dono abre as sessões."
+  return creates ? `${others} Crie a sua em Nova sandbox.` : others
 }
 
 function Summary({ sessions }: { sessions: SessionView[] }) {

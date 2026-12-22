@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 
+import { allows } from "@/lib/permissions"
 import { rememberLink, sessionHash, takeLink, type SessionLink } from "@/lib/session-link"
 import type { SandboxView, SessionView } from "./model"
 
@@ -23,6 +24,10 @@ export function useSessionLink({ ready, sandboxes, focused, onOpen }: Options) {
       const sandbox = sandboxes.find((s) => s.id === link.sandboxId)
       const session = sandbox?.sessions.find((s) => s.name === link.name) ?? sandbox?.sessions[0]
       if (session) onOpen(session)
+      else if (sandbox && !allows(sandbox, "sandbox:open"))
+        toast.info(`Só ${sandbox.ownerName || "o dono"} abre ${sandbox.label}`, {
+          description: "O terminal usa a conta e as variáveis de quem criou a sandbox.",
+        })
       else if (sandbox)
         toast.info(`${sandbox.label} não tem sessão aberta`, {
           description: "Se ela estiver suspensa, retome para continuar a conversa.",

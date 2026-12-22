@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { AlertIcon } from "@/features/alerts/alert-icon"
+import { useMe } from "@/features/auth/auth-gate"
+import { allows } from "@/lib/permissions"
 import { sandboxStatusText } from "@/lib/sandbox-state"
 import { ALERT_LABEL } from "@/lib/session-alert"
 import { STATUS_LABEL } from "@/lib/session-status"
@@ -65,6 +67,7 @@ export function GoToPalette({ open, onOpenChange, ...props }: GoToPaletteProps) 
 
 function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (entry: Entry) => void }) {
   const id = useId()
+  const creates = allows(useMe(), "agents:use")
   const inputRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState("")
   const applied = useDeferredValue(text)
@@ -149,7 +152,9 @@ function Search({ sandboxes, onChoose }: { sandboxes: SandboxView[]; onChoose: (
         <div className="flex flex-col items-start gap-2 px-4 py-4">
           <p className="text-sm text-pretty">
             {sandboxes.length === 0
-              ? "Nenhuma sandbox ainda. Crie a primeira na barra lateral."
+              ? creates
+                ? "Nenhuma sandbox ainda. Crie a primeira na barra lateral."
+                : "Nenhuma sandbox para ver."
               : "Nenhuma sessão ou sandbox com essas palavras."}
           </p>
           {text && (

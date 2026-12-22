@@ -34,7 +34,7 @@ const web = (p: Partial<Team> = {}): Team => ({
   ...p,
 })
 const admin = { role: "admin" as const, can: ADMIN_CAN }
-const SWITCH = "Maintainers alteram e apagam o que é do time"
+const SWITCH = "Maintainers agem no que é dos colegas de time"
 
 beforeEach(() => {
   vi.clearAllMocks()

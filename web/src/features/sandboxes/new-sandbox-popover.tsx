@@ -157,6 +157,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
             <TeamField
               id="new-sandbox-team"
               help="O time vê que ela existe, e os maintainers podem suspender e apagar. O terminal continua só seu."
+              risk="Neste time, eles também retomam a sandbox."
               value={teamId}
               onChange={setTeamId}
             />

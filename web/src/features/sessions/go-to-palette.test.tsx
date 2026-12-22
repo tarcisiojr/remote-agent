@@ -1,12 +1,12 @@
 import { useState } from "react"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
 import { makeSession } from "@/test/session"
 import { GoToPalette, MAX_SHOWN } from "./go-to-palette"
 import type { SandboxView } from "./model"
-import { OWNER_CAN } from "@/test/render"
+import { ANA, OWNER_CAN, renderWithQuery } from "@/test/render"
 
 // Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
 const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
@@ -42,7 +42,7 @@ const login = sandbox({
 const billing = sandbox({ id: "sbx-2", title: "Cobrança", label: "Cobrança", state: "suspended", connected: false })
 const empty = sandbox({ id: "sbx-3", title: "", label: "sbx-3" })
 
-function setup(sandboxes = [login, billing, empty]) {
+function setup(sandboxes = [login, billing, empty], can = ANA.can) {
   const onOpenSession = vi.fn()
   const onShowSandbox = vi.fn()
   let update: (next: SandboxView[]) => void = () => {}
@@ -63,7 +63,7 @@ function setup(sandboxes = [login, billing, empty]) {
       </>
     )
   }
-  render(<Page />)
+  renderWithQuery(<Page />, { can })
   return { onOpenSession, onShowSandbox, update: (next: SandboxView[]) => act(() => update(next)) }
 }
 
@@ -217,4 +217,10 @@ it("Enter e setas durante a composição do texto não escolhem", async () => {
   fireEvent.keyDown(input, { key: "Enter", isComposing: true })
   expect(selected().id).toBe(before)
   expect(onOpenSession).not.toHaveBeenCalled()
+})
+
+it("não manda criar sandbox a quem não cria", async () => {
+  setup([], ["audit:read"])
+  await openPalette()
+  expect(screen.getByText("Nenhuma sandbox para ver.")).toBeTruthy()
 })

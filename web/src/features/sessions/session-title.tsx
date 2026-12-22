@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/features/settings/load-error"
 import { api, type AuditEntry, type WorkLink } from "@/lib/api"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
+import { HIDDEN_DETAIL } from "@/lib/audit"
 import { activityLabel, LINK_STATE, linkLabel, webUrl } from "@/lib/work"
 import type { SessionView } from "./model"
 import { StatusIcon } from "./status-icon"
@@ -175,6 +176,7 @@ function Activity({ entries, now }: { entries: AuditEntry[]; now: Date }) {
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{activityLabel(e.action)}</span>
               {e.detail && <span className="line-clamp-2 text-xs break-words text-muted-foreground">{e.detail}</span>}
+              {e.detailHidden && <span className="text-xs text-muted-foreground">{HIDDEN_DETAIL}</span>}
             </span>
             <time
               dateTime={e.at}

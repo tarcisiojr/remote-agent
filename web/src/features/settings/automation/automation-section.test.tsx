@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Task } from "@/lib/api"
-import { renderWithQuery } from "@/test/render"
+import { OWNER_CAN, renderWithQuery } from "@/test/render"
 import { AutomationSection } from "./automation-section"
 
 const { api } = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ const task = (p: Partial<Task>): Task => ({
   state: "running",
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
+  can: OWNER_CAN.task,
   ...p,
 })
 
@@ -83,4 +84,11 @@ it("orienta quando não há tarefas e avisa quando não consegue lê-las", async
   api.listTasks.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<AutomationSection onOpenScm={vi.fn()} onOpenSession={vi.fn()} />)
   await waitFor(() => expect(screen.getByText("Não foi possível carregar as tarefas: fora do ar")).toBeTruthy())
+})
+
+it("não oferece acompanhar a tarefa de outra pessoa", async () => {
+  api.listTasks.mockResolvedValue({ items: [task({ can: ["task:view"] })], nextCursor: null })
+  renderWithQuery(<AutomationSection onOpenScm={vi.fn()} onOpenSession={vi.fn()} />)
+  expect(await screen.findByText("Corrige login")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Acompanhar" })).toBeNull()
 })

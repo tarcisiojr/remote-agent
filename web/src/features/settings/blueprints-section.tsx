@@ -31,7 +31,9 @@ export function BlueprintsSection() {
   const all = list.data ?? []
   const catalog = all.filter((b) => b.source !== "snapshot")
   const saved = all.filter((b) => b.source === "snapshot" && !b.private)
-  const byAgents = all.filter((b) => b.private && !b.teamId)
+  const personal = all.filter((b) => b.private && !b.teamId)
+  const byAgents = personal.filter((b) => b.repo)
+  const onlyMine = personal.filter((b) => !b.repo)
   const ofTeams = all.filter((b) => b.teamId)
   const teamName = (b: Blueprint) => me.teams.find((t) => t.id === b.teamId)?.name
 
@@ -74,6 +76,29 @@ export function BlueprintsSection() {
               />
             )}
           </SettingsGroupBlock>
+          {onlyMine.length > 0 && (
+            <SettingsGroupBlock title="Só seus">
+              <p className="max-w-[65ch] text-sm text-muted-foreground">
+                Eram de um time que não existe mais ou de que você saiu.
+              </p>
+              <BlueprintList
+                items={onlyMine}
+                onOpen={setEditing}
+                action={(b) =>
+                  allows(b, "blueprint:delete") && (
+                    <ConfirmDeleteButton
+                      label={`Apagar blueprint ${b.name}`}
+                      title={`Apagar ${b.name}?`}
+                      description="Só você o usa. As sandboxes em uso precisam ser apagadas antes."
+                      confirmLabel="Apagar"
+                      disabled={remove.isPending}
+                      onConfirm={() => remove.mutate(b.id)}
+                    />
+                  )
+                }
+              />
+            </SettingsGroupBlock>
+          )}
           {ofTeams.length > 0 && (
             <SettingsGroupBlock title="Dos seus times">
               <BlueprintList

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, type AuditEntry } from "@/lib/api"
-import { auditLabel } from "@/lib/audit"
+import { auditLabel, HIDDEN_DETAIL } from "@/lib/audit"
 import { usePages } from "@/lib/use-pages"
 import { LoadError } from "./load-error"
 import { LoadMore } from "./load-more"
@@ -20,7 +20,7 @@ function matches(e: AuditEntry, filter: string): boolean {
   return [e.actor, auditLabel(e.action), e.target, e.detail ?? ""].join(" ").toLowerCase().includes(filter)
 }
 
-/** Últimas ações registradas na plataforma (só administradores). */
+/** Últimas ações registradas na plataforma (administradores e auditores). */
 export function AuditSection() {
   const list = usePages(["audit"], (cursor) => api.listAudit(cursor), 15_000)
   const [filter, setFilter] = useState("")
@@ -72,6 +72,9 @@ export function AuditSection() {
                       <TableCell className="w-full max-w-0 truncate" title={e.detail}>
                         {auditLabel(e.action)} <span className="font-mono text-xs">{e.target}</span>
                         {e.detail && <span className="font-mono text-xs text-muted-foreground"> {e.detail}</span>}
+                        {e.detailHidden && (
+                          <p className="truncate pt-1 text-xs text-muted-foreground">{HIDDEN_DETAIL}</p>
+                        )}
                         <p className="truncate pt-1 text-xs text-muted-foreground tabular-nums sm:hidden">
                           {e.actor}, {WHEN.format(new Date(e.at))}
                         </p>

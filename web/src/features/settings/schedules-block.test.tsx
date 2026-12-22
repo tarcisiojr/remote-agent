@@ -188,3 +188,28 @@ it("o maintainer altera a tarefa de um colega sem trocar o time", async () => {
     expect(api.saveSchedule).toHaveBeenCalledWith("sch-1", expect.objectContaining({ teamId: "team-web" }))
   )
 })
+
+it("o maintainer não troca o que roda com a conta da dona", async () => {
+  const can = OWNER_CAN.trigger.filter((a) => a !== "trigger:lend")
+  api.listSchedules.mockResolvedValue([{ ...deps, ownerId: "bia", ownerName: "Bia", teamId: "team-web", can }])
+  renderWithQuery(<SchedulesBlock />, { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  expect(screen.getByText(/só Bia troca/)).toBeTruthy()
+  for (const label of ["Repositório (opcional)", "Blueprint", "Permissões do agente", "Quem vê"]) {
+    expect(screen.queryByLabelText(label), label).toBeNull()
+  }
+  await userEvent.type(screen.getByLabelText("O que o agente deve fazer"), " do front")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenCalledWith(
+      "sch-1",
+      expect.objectContaining({
+        instructions: "Atualize as dependências do front",
+        repoUrl: deps.repoUrl,
+        blueprint: deps.blueprint,
+        permissionMode: deps.permissionMode,
+        teamId: "team-web",
+      })
+    )
+  )
+})

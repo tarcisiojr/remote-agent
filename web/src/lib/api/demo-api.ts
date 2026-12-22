@@ -244,7 +244,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   ])
-  let organization: Organization = { name: "Acme", policy: { maintainersEdit: true } }
+  let organization: Organization = { name: "Acme", policy: { maintainersEdit: false } }
   const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
     [
       "team-pagamentos",
@@ -461,6 +461,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       state: "running",
       createdAt: new Date(t0 - 2_400_000).toISOString(),
       updatedAt: new Date(t0 - 60_000).toISOString(),
+      can: ["task:follow", "task:view"],
     },
   ]
 
@@ -732,12 +733,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           target: "tsk-demo1",
           detail: "empresa/api#128",
         },
+        { id: "aud-3", at, actor: "Bia Campos", action: "agent.ask", target: "sbx-relatorio", detailHidden: true },
         { id: "aud-1", at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
       ]
       return { items, nextCursor: null }
     },
     async saveBlueprint(sandboxId, { name, description, teamId }) {
       const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]
+      const team = base.teamId ?? teamId
       counter += 1
       const saved: Blueprint = {
         ...base,
@@ -745,8 +748,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         name,
         description,
         source: "snapshot",
-        teamId,
-        private: !!teamId,
+        teamId: team,
+        private: !!team,
         can: verbs("blueprint", "delete edit view"),
       }
       blueprints.push(saved)

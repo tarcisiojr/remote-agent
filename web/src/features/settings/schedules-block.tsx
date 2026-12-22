@@ -200,6 +200,8 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
         }
   )
   const [recurrence, setRecurrence] = useState(() => fromCron(schedule?.cron ?? "0 9 * * 1-5"))
+  // O que roda com a conta do dono só ele troca.
+  const lends = !schedule || allows(schedule, "trigger:lend")
   const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
   const { blueprint } = draft
   const repoError = validateRepoUrl(draft.repoUrl.trim())
@@ -300,26 +302,30 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             No fuso {draft.timeZone}. Se a execução anterior ainda estiver em andamento, esta é pulada.
           </FieldDescription>
         </div>
-        <Field data-invalid={repoError ? true : undefined}>
-          <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
-          <Input
-            id="schedule-repo"
-            className="font-mono"
-            placeholder="https://github.com/grupo/projeto"
-            value={draft.repoUrl}
-            onChange={(e) => set({ repoUrl: e.target.value })}
-            aria-invalid={repoError ? true : undefined}
-          />
-          {repoError && <FieldError>{repoError}</FieldError>}
-        </Field>
+        {lends && (
+          <Field data-invalid={repoError ? true : undefined}>
+            <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
+            <Input
+              id="schedule-repo"
+              className="font-mono"
+              placeholder="https://github.com/grupo/projeto"
+              value={draft.repoUrl}
+              onChange={(e) => set({ repoUrl: e.target.value })}
+              aria-invalid={repoError ? true : undefined}
+            />
+            {repoError && <FieldError>{repoError}</FieldError>}
+          </Field>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Choice
-            id="schedule-blueprint"
-            label="Blueprint"
-            items={blueprintItems(blueprints.data)}
-            value={blueprint}
-            onChange={(v) => set({ blueprint: v })}
-          />
+          {lends && (
+            <Choice
+              id="schedule-blueprint"
+              label="Blueprint"
+              items={blueprintItems(blueprints.data)}
+              value={blueprint}
+              onChange={(v) => set({ blueprint: v })}
+            />
+          )}
           <TaskAgentField
             id="schedule-agent"
             comments={false}
@@ -327,7 +333,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             value={draft.agent}
             onChange={(agent) => set({ agent })}
           />
-          {usesPermissionMode(draft.agent, agents) && (
+          {lends && usesPermissionMode(draft.agent, agents) && (
             <Choice
               id="schedule-mode"
               label="Permissões do agente"
@@ -337,17 +343,20 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
             />
           )}
         </div>
-        {(!schedule || allows(schedule, "trigger:lend")) && (
+        {lends && (
           <TeamField
             id="schedule-team"
-            help="O time vê a tarefa e a sandbox dela. Os maintainers podem mudar o que o agente faz, com a sua conta."
+            help="O time vê a tarefa e a sandbox dela, e os maintainers podem apagar."
+            risk="Neste time, eles também mudam as instruções e executam: o que pedirem roda com a sua conta."
             value={draft.teamId}
             onChange={(teamId) => set({ teamId })}
           />
         )}
         {schedule && (
           <FieldDescription>
-            Trocar o repositório ou o blueprint começa outra sandbox e outra conversa na próxima execução.
+            {lends
+              ? "Trocar o repositório ou o blueprint começa outra sandbox e outra conversa na próxima execução."
+              : `Repositório, blueprint e permissões do agente só ${schedule.ownerName || "o dono"} troca: a tarefa roda com a conta dessa pessoa.`}
           </FieldDescription>
         )}
         <div className="flex gap-2">

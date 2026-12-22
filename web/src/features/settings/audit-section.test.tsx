@@ -63,3 +63,12 @@ it("avisa quando não consegue ler a auditoria", async () => {
   renderWithQuery(<AuditSection />)
   expect(await screen.findByText(/a auditoria/)).toBeTruthy()
 })
+
+it("diz quando o detalhe é só do dono", async () => {
+  api.listAudit.mockResolvedValue({
+    items: [{ ...entry("a1", "Bia", "agent.ask", "sbx-1"), detailHidden: true }],
+    nextCursor: null,
+  })
+  renderWithQuery(<AuditSection />)
+  expect(await screen.findByText(/Texto visível só para o dono/)).toBeTruthy()
+})

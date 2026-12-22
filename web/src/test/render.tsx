@@ -14,6 +14,7 @@ export const TEAM_WEB: MyTeam = { id: "team-web", name: "Web", role: "member", c
 export const OWNER_CAN = {
   sandbox: ["activity", "delete", "open", "preview", "rename", "resume", "suspend", "view"].map((a) => `sandbox:${a}`),
   trigger: ["delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
+  task: ["task:follow", "task:view"],
   memory: ["memory:delete", "memory:edit", "memory:view"],
   blueprint: ["blueprint:delete", "blueprint:edit", "blueprint:view"],
 }

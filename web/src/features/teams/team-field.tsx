@@ -1,6 +1,6 @@
 import { OptionSelect } from "@/components/option-select"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { useShareTeams } from "./use-teams"
+import { useMaintainersEdit, useShareTeams } from "./use-teams"
 
 /** O Select mostra o valor vazio como campo por preencher. */
 const PERSONAL = "personal"
@@ -11,6 +11,7 @@ export function TeamField({
   className,
   personal = "Só eu",
   help,
+  risk,
   value,
   onChange,
 }: {
@@ -20,10 +21,13 @@ export function TeamField({
   personal?: string
   /** O que muda com um time escolhido. */
   help: string
+  /** O que mais os maintainers podem, se a regra em vigor no time deixar. */
+  risk?: string
   value: string
   onChange: (teamId: string) => void
 }) {
   const teams = useShareTeams()
+  const maintainersEdit = useMaintainersEdit(risk ? value : "")
   if (teams.length === 0) {
     return null
   }
@@ -39,7 +43,7 @@ export function TeamField({
         value={value || PERSONAL}
         onChange={(v) => onChange(v === PERSONAL ? "" : v)}
       />
-      {value && <FieldDescription>{help}</FieldDescription>}
+      {value && <FieldDescription>{maintainersEdit ? `${help} ${risk}` : help}</FieldDescription>}
     </Field>
   )
 }

@@ -9,6 +9,7 @@ import {
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
 import { useMe } from "@/features/auth/auth-gate"
+import { allows } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import type { SandboxView, SessionView } from "./model"
 import { SandboxGroup } from "./sandbox-group"
@@ -147,7 +148,9 @@ export function SandboxList(props: ListProps) {
       <SidebarContent>
         {loading && <SidebarSkeleton />}
         {!loading && sandboxes.length === 0 && (
-          <p className="px-4 py-2 text-xs text-muted-foreground">Nenhuma sandbox ainda. Crie a primeira acima.</p>
+          <p className="px-4 py-2 text-xs text-muted-foreground">
+            {allows(me, "agents:use") ? "Nenhuma sandbox ainda. Crie a primeira acima." : "Nenhuma sandbox para ver."}
+          </p>
         )}
         <Results {...props} criteria={applied} onClear={clear} />
       </SidebarContent>

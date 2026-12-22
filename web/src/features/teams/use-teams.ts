@@ -1,10 +1,22 @@
+import { useQuery } from "@tanstack/react-query"
+
 import { useMe } from "@/features/auth/auth-gate"
-import type { MyTeam } from "@/lib/api"
+import { api, type MyTeam } from "@/lib/api"
 import { allows } from "@/lib/permissions"
+import { queryKeys } from "@/lib/query-keys"
 
 /** Times em que a pessoa pode pôr o que cria. */
 export function useShareTeams(): MyTeam[] {
   return useMe().teams.filter((t) => allows(t, "team:share"))
+}
+
+/** Se os maintainers do time agem no que é dos colegas: vale a regra mais restrita, a dele ou a da organização. */
+export function useMaintainersEdit(teamId: string): boolean {
+  const enabled = teamId !== ""
+  const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization(), enabled })
+  const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams(), enabled })
+  const team = teams.data?.find((t) => t.id === teamId)
+  return !!organization.data?.policy.maintainersEdit && !!team?.policy.maintainersEdit
 }
 
 /**

@@ -15,9 +15,11 @@ describe("seções das configurações", () => {
     expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["audit"])
   })
 
-  it("mostra os times a quem está em algum", () => {
+  it("mostra os times a quem pode ver algum", () => {
     const member = settingsGroups({ ...ANA, teams: [TEAM_WEB] })
     expect(member[2].items).toEqual([{ id: "teams", label: "Times" }])
+    const blocked = settingsGroups({ ...ANA, teams: [{ ...TEAM_WEB, can: [] }] })
+    expect(blocked.map((g) => g.label)).not.toContain("Empresa")
   })
 
   it("mostra a senha só para contas da plataforma", () => {

@@ -14,6 +14,7 @@ const sandboxes = toSandboxViews(
   [
     { id: "sbx-1", can: OWNER_CAN.sandbox, sessions: [session("a"), session("b")] },
     { id: "sbx-2", can: OWNER_CAN.sandbox, sessions: [] },
+    { id: "sbx-3", title: "Relatório", ownerName: "Bia", can: ["sandbox:view"], sessions: [] },
   ] as never,
   {},
   new Date()
@@ -47,6 +48,11 @@ it("explica quando não há o que abrir", () => {
   expect(toast.info).toHaveBeenCalledOnce()
   expect(open("#/sandbox/sbx-9")).not.toHaveBeenCalled()
   expect(toast.error).toHaveBeenCalledOnce()
+})
+
+it("diz que só o dono abre a sandbox de outra pessoa", () => {
+  expect(open("#/sandbox/sbx-3/a")).not.toHaveBeenCalled()
+  expect(toast.info).toHaveBeenCalledWith("Só Bia abre Relatório", expect.anything())
 })
 
 it("segue um endereço novo e mostra o da sessão em foco", () => {

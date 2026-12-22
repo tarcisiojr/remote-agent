@@ -142,7 +142,12 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       </DropdownMenu>
 
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
-      <SaveBlueprintDialog sandboxId={sandbox.id} open={saving} onOpenChange={setSaving} />
+      <SaveBlueprintDialog
+        sandboxId={sandbox.id}
+        blueprint={sandbox.blueprint}
+        open={saving}
+        onOpenChange={setSaving}
+      />
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>

@@ -1,11 +1,11 @@
-import { render, screen } from "@testing-library/react"
+import { cleanup, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vitest"
 
 import { makeSession } from "@/test/session"
 import type { SandboxView } from "./model"
 import { Overview } from "./overview"
-import { OWNER_CAN } from "@/test/render"
+import { OWNER_CAN, renderWithQuery as render } from "@/test/render"
 
 const now = new Date("2026-12-20T12:00:00Z")
 
@@ -51,14 +51,33 @@ it("lista primeiro as sessões que esperam a pessoa", async () => {
 })
 
 it("conta no singular e mostra os estados vazios", () => {
-  const { rerender } = render(<Overview {...props} sandboxes={[sandbox([makeSession({ status: "idle" })])]} />)
+  const show = (ui: Partial<Parameters<typeof Overview>[0]>, can?: string[]) => {
+    cleanup()
+    render(<Overview {...props} sandboxes={[]} {...ui} />, can && { can })
+  }
+  show({ sandboxes: [sandbox([makeSession({ status: "idle" })])] })
   expect(screen.getByText("1 sessão · 0 ativas")).toBeTruthy()
-  rerender(<Overview {...props} sandboxes={[sandbox([])]} />)
-  expect(screen.getByText("Nenhuma sessão aberta")).toBeTruthy()
-  rerender(<Overview {...props} sandboxes={[]} />)
+  show({ sandboxes: [sandbox([])] })
+  expect(screen.getByText(/pelo \+ ao lado/)).toBeTruthy()
+  show({ sandboxes: [{ ...sandbox([]), state: "suspended", connected: false }] })
+  expect(screen.getByText(/retome uma no menu/)).toBeTruthy()
+  show({})
   expect(screen.getByText("Nenhuma sandbox ainda")).toBeTruthy()
-  rerender(<Overview {...props} sandboxes={[]} loading />)
+  show({ loading: true })
   expect(screen.getByLabelText("Carregando sessões")).toBeTruthy()
+})
+
+it("não manda criar nem abrir o que a pessoa não pode", () => {
+  const others = [{ ...sandbox([]), can: ["sandbox:view"] }]
+  render(<Overview {...props} sandboxes={others} />)
+  expect(screen.getByText(/só o dono abre as sessões\. Crie a sua/)).toBeTruthy()
+  cleanup()
+  render(<Overview {...props} sandboxes={others} />, { can: ["audit:read"] })
+  expect(screen.getByText(/só o dono abre as sessões\.$/)).toBeTruthy()
+  cleanup()
+  render(<Overview {...props} sandboxes={[]} />, { can: ["audit:read"] })
+  expect(screen.getByText("Nenhuma sandbox para ver")).toBeTruthy()
+  expect(screen.queryByText("Nova sandbox")).toBeNull()
 })
 
 it("avisa quando não fala com a plataforma", async () => {

@@ -55,7 +55,9 @@ const COMPANY: (SettingsGroup["items"][number] & { action: string })[] = [
 /** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
   const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
-  const company = COMPANY.filter((s) => allows(me, s.action) || (s.id === "teams" && me.teams.length > 0))
+  const company = COMPANY.filter(
+    (s) => allows(me, s.action) || (s.id === "teams" && me.teams.some((t) => allows(t, "team:view")))
+  )
   return [
     personal,
     ...(allows(me, "agents:use") ? [AGENTS] : []),

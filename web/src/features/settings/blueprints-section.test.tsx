@@ -301,3 +301,14 @@ it("separa os dos times e só deixa apagar quem pode", async () => {
   expect(screen.getByRole("button", { name: "Apagar blueprint Meu" })).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Apagar blueprint Do time" })).toBeNull()
 })
+
+it("não diz que um agente preparou o blueprint que perdeu o time", async () => {
+  api.listBlueprints.mockResolvedValue([bp({ id: "bp-s", name: "Sem time", source: "snapshot", private: true })])
+  renderWithQuery(<BlueprintsSection />)
+  const mine = (await screen.findByRole("heading", { name: "Só seus" })).closest("section, div")!
+  expect(mine.parentElement).toHaveTextContent("Sem time")
+  expect(screen.getByText(/Ao terminar uma tarefa, o agente pode guardar/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Apagar blueprint Sem time" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(api.deleteBlueprint).toHaveBeenCalledWith("bp-s"))
+})

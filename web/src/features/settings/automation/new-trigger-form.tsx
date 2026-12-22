@@ -193,7 +193,8 @@ export function NewTriggerForm({
           <TeamField
             id="trigger-team"
             className="sm:col-span-2"
-            help="O time vê o gatilho e as sandboxes dele. Os maintainers podem mudar as instruções, que rodam com a sua conta."
+            help="O time vê o gatilho e as sandboxes dele, e os maintainers podem apagar."
+            risk="Neste time, eles também mudam as instruções e o agente: o que pedirem roda com a sua conta."
             value={teamId}
             onChange={setTeamId}
           />

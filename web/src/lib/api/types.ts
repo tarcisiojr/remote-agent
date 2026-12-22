@@ -140,7 +140,7 @@ export interface MyTeam extends Permitted {
 
 /** Regras que a organização define e cada time só pode restringir. */
 export interface TeamPolicy {
-  /** Os maintainers alteram e apagam o que é do time. */
+  /** Os maintainers também mudam e põem para rodar o que é dos colegas, com a conta deles. */
   maintainersEdit: boolean
 }
 
@@ -434,7 +434,7 @@ export interface MemoryText {
 }
 
 /** Tarefa autônoma disparada por um evento. */
-export interface Task {
+export interface Task extends Permitted {
   id: string
   sandboxId: string
   session: string
@@ -558,6 +558,8 @@ export interface AuditEntry {
   action: string
   target: string
   detail?: string
+  /** O detalhe existe, mas só o dono o lê. */
+  detailHidden?: boolean
 }
 
 /** Pedido de merge request (ou pull request, no GitHub) a partir de uma sandbox. */

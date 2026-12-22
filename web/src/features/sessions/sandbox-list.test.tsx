@@ -246,3 +246,11 @@ it.each(["ArrowDown", "Enter", "Escape"])("%s durante a composição do texto fi
   expect(field()).toHaveValue("log")
   expect(onSelect).not.toHaveBeenCalled()
 })
+
+it("vazia, só convida a criar quem pode criar", () => {
+  const view = renderWithQuery(ui({ sandboxes: [] }))
+  expect(screen.getByText("Nenhuma sandbox ainda. Crie a primeira acima.")).toBeTruthy()
+  view.unmount()
+  renderWithQuery(ui({ sandboxes: [] }), { can: ["audit:read"] })
+  expect(screen.getByText("Nenhuma sandbox para ver.")).toBeTruthy()
+})

@@ -15,6 +15,9 @@ const { api, toast } = vi.hoisted(() => ({
     renameSandbox: vi.fn(),
     saveBlueprint: vi.fn(),
     openPreview: vi.fn(),
+    listBlueprints: vi.fn(),
+    getOrganization: vi.fn(),
+    listTeams: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -45,6 +48,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const fn of Object.values(api)) fn.mockResolvedValue(undefined)
   api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API pronta" })
+  for (const list of [api.listBlueprints, api.listTeams]) list.mockResolvedValue([])
+  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
 })
 
 it("suspende e apaga depois de confirmar", async () => {
@@ -175,6 +180,20 @@ it("salva o blueprint para um time", async () => {
   await userEvent.type(await screen.findByLabelText("Nome"), "API")
   await userEvent.click(screen.getByRole("combobox", { name: "Quem vê" }))
   await userEvent.click(await screen.findByRole("option", { name: "Time Web" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar blueprint" }))
+  await waitFor(() =>
+    expect(api.saveBlueprint).toHaveBeenCalledWith("sbx-abc", { name: "API", description: "", teamId: "team-web" })
+  )
+})
+
+it("a cópia de um blueprint do time fica no time", async () => {
+  api.listBlueprints.mockResolvedValue([{ id: "bp-time", name: "Do time", teamId: "team-web", can: [] }])
+  api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API", teamId: "team-web" })
+  await open(sandbox({ blueprint: "bp-time" }), { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
+  expect(await screen.findByText(/blueprint do time Web, e a cópia fica nele/)).toBeTruthy()
+  expect(screen.queryByRole("combobox", { name: "Quem vê" })).toBeNull()
+  await userEvent.type(screen.getByLabelText("Nome"), "API")
   await userEvent.click(screen.getByRole("button", { name: "Salvar blueprint" }))
   await waitFor(() =>
     expect(api.saveBlueprint).toHaveBeenCalledWith("sbx-abc", { name: "API", description: "", teamId: "team-web" })

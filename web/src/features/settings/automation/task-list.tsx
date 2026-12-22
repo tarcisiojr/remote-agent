@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { allows } from "@/lib/permissions"
 import { usePages } from "@/lib/use-pages"
 import { api, type Task } from "@/lib/api"
 import { formatRelative } from "@/lib/session-status"
@@ -93,7 +94,7 @@ export function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string,
                   {formatRelative(new Date(t.updatedAt), now)}
                 </TableCell>
                 <TableCell>
-                  {t.session && t.state === "running" && (
+                  {t.session && t.state === "running" && allows(t, "task:follow") && (
                     <Button
                       variant="outline"
                       size="sm"

@@ -274,6 +274,7 @@ function NoteForm({ note, onClose }: { note?: Memory; onClose: () => void }) {
           <TeamField
             id="note-team"
             help="Os agentes leem a nota em todas as sandboxes do time. Não ponha segredos nem dados pessoais."
+            risk="Neste time, os maintainers também a editam."
             value={teamId}
             onChange={setTeamId}
           />
