@@ -28,7 +28,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 
 Num cofre de senhas, longe do pacote:
 
-- **`AGENT_KEY`**: com outra, as sandboxes existentes não reconectam e os webhooks de todos os gatilhos são recusados. Guarde-a no dia da instalação; ela não muda.
+- **`AGENT_KEY`**: com outra, os webhooks do GitHub e das ferramentas são recusados, os do GitLab continuam aceitando o segredo antigo, e as sandboxes existentes podem não reconectar. Guarde-a no dia da instalação e a cada [troca](chave-dos-agentes.md#trocar-a-chave), com a data: cada backup pede a chave da época dele. Se ele foi feito no meio de uma troca, guarde também a `AGENT_KEY_PREVIOUS`.
 - **Chave privada do backup**: sem ela, nenhum pacote abre.
 - **Certificado e chave da CA do Relay** (Kubernetes): as sandboxes só confiam na CA com que nasceram.
 - **`values.yaml` ou `deploy/compose/.env`**: endereços, login, limites, destinos de rede e catálogo de blueprints.
@@ -235,6 +235,8 @@ A opção não para agentes que já estejam rodando nas sandboxes, nem os prazos
 ## Conferir
 
 Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova clona um repositório privado: isso prova que o cofre voltou.
+
+**As sandboxes voltam a conectar sozinhas** com a `AGENT_KEY` da cópia, mesmo que tenham renovado o acesso depois dela. Com outra chave, as que renovaram depois da cópia são recusadas e ficam sem conexão. Suspenda cada uma, remova o container (`docker rm`) ou o StatefulSet dela, **sem apagar os volumes**, e retome: o ambiente é [recriado](#recuperar-uma-sandbox-removida-por-fora) com outra credencial.
 
 Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia não sabe quais foram revogados depois dela. Cada pessoa cria outro em **Configurações > Tokens de API**.
 

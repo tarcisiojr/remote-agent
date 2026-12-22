@@ -37,7 +37,7 @@ flowchart TB
     bff --> ui
     bff --> svc --> data
     bff <--> relay
-    sbx1 & sbx2 & sbx3 ==>|mTLS, saída| relay
+    sbx1 & sbx2 & sbx3 ==>|TLS, saída| relay
     sbx1 & sbx2 & sbx3 -->|todo tráfego externo| proxy --> ext
 ```
 
@@ -73,7 +73,7 @@ flowchart TB
 | **Trigger Engine** | Avalia regras (fonte, filtro, ação) e cria ou retoma sessões |
 | **Channel Connectors** (futuro) | Canais de conversa com as sessões: Google Chat primeiro. Entregam mensagens ao agente e respostas/avisos ao dev |
 | **Theme Service** | Instala, valida, versiona e serve temas ([07 — Frontend e temas](07-frontend-e-temas.md)) |
-| **Relay Gateway** | Termina o mTLS dos `agentd`; multiplexa PTY, eventos e chamadas MCP |
+| **Relay Gateway** | Termina o TLS dos `agentd` e confere o token de cada um; multiplexa PTY, eventos e chamadas MCP |
 | **Audit Service** | Registro imutável de ações, gravações de sessão, exportação para o SIEM |
 
 ### Interface `ComputeProvider`
@@ -106,7 +106,7 @@ O nome do provider entra no blueprint, então trocar de infraestrutura não exig
 
 Binário Go único (Linux, Windows, macOS). Responsabilidades:
 
-1. **Bootstrap:** registra-se com um token de uso único (injetado na criação) e recebe um certificado mTLS de curta duração.
+1. **Identidade:** troca a credencial posta no ambiente do container por um token de vida curta e o renova enquanto a sandbox estiver ligada ([ADR 0020](../adr/0020-acesso-do-agentd.md)).
 2. **Conexão:** abre e mantém uma conexão de saída com o Relay (WebSocket ou gRPC bidirecional), com reconexão automática.
 3. **Contexto:** recebe do Context Composer o pacote de contexto e o materializa no disco.
 4. **Execução:** inicia o client pelo adaptador:
@@ -125,6 +125,17 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 |---|---|
 | Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
+
+Pedidos HTTP do `agentd` ao Relay, sempre com o token da sandbox, menos o primeiro:
+
+| Método e rota | Função |
+|---|---|
+| `POST /v1/agent/renew` | Troca a credencial (`{"credential"}`) por um token e pela próxima credencial |
+| `/v1/agent/mcp` | Ferramentas da plataforma |
+| `/v1/agent/git/…` | Git do repositório da sandbox |
+| `/v1/agent/profile` | Perfil de instruções e skills |
+
+Os programas da sandbox não veem o token: as ferramentas passam por um endereço em `127.0.0.1` que o `agentd` abre, e o git pede a credencial a ele por um socket local.
 
 API do Relay para a interface:
 

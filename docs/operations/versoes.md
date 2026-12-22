@@ -147,6 +147,17 @@ Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 
 
 A versão que traz as [listas de repositórios](repositorios.md) não muda nenhum acesso: a organização, os times e as contas que já existem ficam em "todos". Na API, `POST /connections` passa a exigir `repositories`: um script que conecta contas precisa mandar `{"all": true, "only": []}` para continuar como antes.
 
+### Acesso das sandboxes
+
+A versão que traz o [token de vida curta](chave-dos-agentes.md) não desconecta ninguém. As sandboxes que já existem têm um `agentd` antigo, que não renova, e continuam com o token de 30 dias com que nasceram:
+
+- Vencido o token de uma **suspensa**, retomá-la recria o ambiente sozinho. O código, a home e as conversas ficam; o que foi instalado fora deles se perde, e a pessoa é avisada.
+- Vencido o de uma **ligada**, ela aparece sem conexão: suspenda e retome.
+- Uma que já não conectava por causa disso volta do mesmo jeito.
+- Os blueprints com Dockerfile usam o `agentd` da base com que foram construídos. Salve uma versão nova deles para as próximas sandboxes renovarem.
+
+Atualize o Relay e o control plane juntos, como o chart e o Compose fazem.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.

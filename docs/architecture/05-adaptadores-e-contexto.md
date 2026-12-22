@@ -131,7 +131,7 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 | Instalação | Binário da release numa imagem própria, com versão fixa (`OPENCODE_VERSION`), montada em `/opt/agents/opencode` |
 | Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
-| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa e dos perfis (`instructions`), skills dos perfis (`skills`), atualização automática e compartilhamento de sessões desligados |
+| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (pelo endereço local do `agentd`; o token não vai para o disco), instruções da empresa e dos perfis (`instructions`), skills dos perfis (`skills`), atualização automática e compartilhamento de sessões desligados |
 | Alertas | Pergunta e pedido de variável, pelas chamadas ao Platform MCP (ver "Alertas da sessão"). Sem hooks, não há alerta de permissão, de plano nem de fim de turno |
 
 O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Uma variável salva chega à sandbox, e a sessão que a pediu é avisada, como no Claude Code.
@@ -206,7 +206,8 @@ MCP server da plataforma: dá ao agente um jeito padronizado de falar com ela, i
 
 ```mermaid
 flowchart LR
-    cc[Claude Code] -->|"MCP por HTTP(S) + token da sandbox"| relay[Relay]
+    cc[Agente] -->|"MCP por HTTP em 127.0.0.1"| agentd[agentd]
+    agentd -->|"HTTP(S) + token do momento"| relay[Relay]
     relay -->|"token interno + id da sandbox"| cp[Control plane]
     cp --> prop[(Propostas)]
     prop -->|aprovação na interface| bp[Blueprint]
@@ -214,6 +215,7 @@ flowchart LR
 
 - O control plane define as ferramentas (`internal/controlplane/api/agenttools.go`): mudá-las não exige refazer as imagens.
 - O Relay confere o token do agente e informa a sandbox. O agente não escolhe em nome de quem age.
+- O agente fala com o `agentd` da própria sandbox, em `127.0.0.1`, e é ele que põe o token do momento: um agente aberto há dias não percebe as renovações ([ADR 0020](../adr/0020-acesso-do-agentd.md)).
 - O `agentd` grava `~/.remote-agents/mcp.json` e abre o Claude Code com `--mcp-config`. Os MCPs que a pessoa configurar continuam valendo; um `managed-mcp.json` os bloquearia.
 
 | Ferramenta | Função | Estado |

@@ -113,10 +113,32 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
 - Papéis da organização e dos times, decididos num lugar só: ver [Papéis e times](#papéis-e-times).
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
-- `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token HMAC dela, que não serve para outra. Certificado de cliente por sandbox (mTLS) fica para depois, se a empresa exigir.
+- `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token dela: ver [Acesso das sandboxes](#acesso-das-sandboxes). Não há certificado de cliente por sandbox (mTLS); fica para depois, se a empresa exigir.
 - As ferramentas da plataforma usadas pelo agente passam pelo Relay, cuja única saída é o control plane. O agente só propõe blueprints: textos com caracteres invisíveis são recusados e o dono da sandbox aprova vendo as instruções completas.
 - Fora do provider Docker, o control plane se recusa a iniciar sem `wss://` e `https://` para o Relay. O ambiente local usa HTTP numa rede interna do Docker.
 - O Relay só liga uma conexão de UI a uma sandbox se o usuário tiver permissão naquela sessão.
+
+### Acesso das sandboxes
+
+Cada sandbox tem um token de vida curta, assinado e amarrado a ela, e uma credencial que só serve para pedir o próximo ([ADR 0020](../adr/0020-acesso-do-agentd.md), [como operar](../operations/chave-dos-agentes.md)).
+
+**O que é garantido**
+
+- **Prazo:** 1 hora por padrão. A organização escolhe de 1 minuto a 24 horas, e o time só encurta. Uma conexão aberta também cai se o token dela vence sem ser renovado.
+- **Cada credencial é superada pela seguinte.** Usar de novo uma já superada corta o acesso, suspende a sandbox e vai para a auditoria (`sandbox.access_reused`). Depois de retomar, as de antes são só recusadas e não derrubam a sandbox outra vez.
+- **O banco guarda só hashes** das credenciais, e nenhum token ou credencial vai para log, auditoria ou mensagem de erro.
+- **Apagar, suspender ou bloquear a pessoa** corta o acesso na hora, no terminal, no git e nas ferramentas; vale também quando o provedor de login tira o papel da pessoa. O que já estava em andamento no git ou numa ferramenta termina.
+- **Duplicar, salvar como blueprint ou trocar de sandbox não leva a identidade**, nem se a home for copiada inteira.
+- **A chave da plataforma pode ser trocada** sem recriar sandboxes nem recusar webhooks, desde que a anterior continue configurada durante a troca.
+
+**O que não é garantido**
+
+- **O agente alcança o acesso da própria sandbox.** Ele roda com o mesmo usuário do `agentd`: pode usar o git e as ferramentas em nome dela, que é o esperado, mas também ler o token e a credencial e enviá-los a um destino liberado. O token só serve onde o Relay é alcançável, e uma credencial copiada nem sempre é percebida, como dizem os dois itens seguintes.
+- **Uma cópia serve por algum tempo.** Se a cópia e a sandbox renovam, cada uma com a credencial nova que recebe, menos de duas vezes o prazo do token. Se a cópia renova uma vez só, ela pode não ser percebida; se leva apenas o token, nunca é. Nos dois casos, serve até o token vencer.
+- **Se a sandbox não consegue gravar a credencial, a cópia pode nunca ser percebida**, e serve sem prazo. O agente pode causar isso, porque é dono da pasta. O único sinal é um aviso no log do container, e suspender e retomar não basta: veja [como cortar](../operations/chave-dos-agentes.md#cortar-uma-cópia-que-não-foi-percebida).
+- **Uma cópia usada com a sandbox desconectada só é percebida quando a verdadeira voltar** a renovar.
+- **Se o Relay reiniciar, ele esquece as revogações.** O limite passa a ser o prazo do token. O git e as ferramentas continuam recusados, porque o control plane confere o estado da sandbox.
+- **Imagens antigas**, com um `agentd` que não renova, usam um token de 30 dias, que fica no ambiente do container. Apagar, suspender e bloquear o recusam do mesmo jeito. Desligue-o com `CP_AGENT_BOOT_TOKEN_TTL=0` quando não houver mais nenhuma.
 
 ### Tokens de API
 

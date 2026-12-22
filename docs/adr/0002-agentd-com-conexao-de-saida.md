@@ -9,9 +9,9 @@ A UI precisa de terminal, eventos e chamadas MCP das sandboxes em tempo real. Ab
 
 ## Decisão
 
-Cada sandbox roda um daemon próprio, o `agentd` (Go, binário único para Linux, Windows e macOS), que **abre uma conexão de saída** com mTLS para o **Relay Gateway**. O Relay multiplexa PTY, eventos e MCP entre a UI e a sandbox. O control plane nunca conecta para dentro da sandbox.
+Cada sandbox roda um daemon próprio, o `agentd` (Go, binário único para Linux, Windows e macOS), que **abre uma conexão de saída** com TLS para o **Relay Gateway**. O Relay multiplexa PTY, eventos e MCP entre a UI e a sandbox. O control plane nunca conecta para dentro da sandbox.
 
-Bootstrap com token de uso único injetado na criação; certificado mTLS de curta duração emitido em seguida.
+A identidade da sandbox é um token de vida curta, renovado pelo `agentd`: [ADR 0020](0020-acesso-do-agentd.md). A proposta original previa um certificado mTLS por sandbox, que não foi implementado.
 
 ## Alternativas consideradas
 

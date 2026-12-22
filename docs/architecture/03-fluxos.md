@@ -20,7 +20,7 @@ sequenceDiagram
     BFF->>SS: cria sessão (requested)
     SS->>PV: claim/criação de sandbox
     PV-->>SBX: sobe a partir do warm pool ou do zero
-    SBX->>RL: conecta (mTLS, saída)
+    SBX->>RL: troca a credencial por um token e conecta (TLS, saída)
     RL->>SS: sandbox pronta (ready)
     SS->>CC: monta o contexto
     CC-->>SBX: pacote de contexto

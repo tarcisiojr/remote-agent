@@ -14,7 +14,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; lançar a primeira versão (o workflow já constrói, assina e publica imagens e chart: [versões](../operations/versoes.md)); mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Verificação e assinatura da imagem; atualização automática, teste antes de publicar e limpeza do registry |
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
-| Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | O token vale 30 dias desde a criação e não se renova: falta o de vida curta, com renovação, revogação e troca da chave; mTLS, para quem exigir |
+| Conexão do `agentd` | ✅ TLS com CA própria (obrigatório no Kubernetes) e token de vida curta por sandbox, com renovação, revogação e [troca da chave](../operations/chave-dos-agentes.md) sem recriar sandboxes | mTLS, para quem exigir; esconder a credencial do próprio agente |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | Observabilidade | ✅ Métricas do Prometheus em porta própria, prontidão, alertas, painel e registros em JSON com o número do pedido: [como ligar](../operations/observabilidade.md) | Ajustar os limites dos alertas com o piloto; rastreamento, se surgirem mais serviços |
 | Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
@@ -39,12 +39,11 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 1. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
 2. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-3. Token do `agentd` de vida curta, com renovação e revogação.
-4. Políticas de segurança customizáveis por organização e por time.
-5. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-6. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-7. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-8. Painel de uso e, a partir dele, quotas e orçamento por time.
+3. Políticas de segurança customizáveis por organização e por time.
+4. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+5. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+6. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+7. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
@@ -83,7 +82,7 @@ Tudo que não serve a essa prova fica para depois. A interface de infraestrutura
 | Git | **GitLab** (primeiro SCM; testes em gitlab.com): clone com token de curta duração e criação de MR draft |
 | Contexto | `CLAUDE.md` da empresa injetado na sessão (uma camada só) |
 | Secrets | Variáveis de ambiente por projeto, guardadas no OpenBao |
-| Segurança | Namespace/cluster isolado, NetworkPolicy default-deny, Egress Proxy com allowlist, bloqueio de metadados, `agentd` com mTLS, log de auditoria básico |
+| Segurança | Namespace/cluster isolado, NetworkPolicy default-deny, Egress Proxy com allowlist, bloqueio de metadados, `agentd` com token de vida curta, log de auditoria básico |
 | UI | Lista de sessões, tela de sessão (terminal + status), nova sessão, secrets. Tudo validado com impeccable |
 
 ### Fora (fica para as próximas fases)
@@ -134,7 +133,7 @@ O escopo descrito acima. Ordem sugerida:
 1. API e Session Service (máquina de estados, Postgres).
 2. `K8sSandboxProvider` com agent-sandbox e RuntimeClass de isolamento.
 3. PVCs, suspensão e retomada, push de branch WIP.
-4. SSO, RBAC mínimo, mTLS do `agentd`.
+4. SSO, RBAC mínimo, token de vida curta do `agentd`.
 5. Segmentação de rede e Egress Proxy.
 6. Conector GitLab/GitHub com token de curta duração e MR draft.
 7. Secrets via OpenBao; `CLAUDE.md` da empresa.

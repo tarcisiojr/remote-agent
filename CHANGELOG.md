@@ -27,6 +27,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 - **Tokens de API** pessoais, com escopos e validade, para scripts e CI. O administrador os liga em **Configurações → Acesso**: [como usar](docs/development/api-tokens.md). A API está descrita em OpenAPI 3.1, em [`docs/api/openapi.json`](docs/api/openapi.json) e em `GET /api/v1/openapi.json`.
 - **Webhooks**: eventos de tarefas, sandboxes, sessões e merge requests enviados a um programa seu, assinados no formato Standard Webhooks, com novas tentativas, histórico e exemplos em Go, Node, Python e shell. Nascem desligados; o administrador os liga em **Configurações → Webhooks**: [como usar](docs/development/webhooks.md).
 - **Perfis e skills** da organização, do time e de cada pessoa, entregues a todo agente nas sandboxes, com histórico, prévia do que ele vai receber e importação. O perfil pessoal só a própria pessoa lê. Skills com scripts ou comandos automáticos nascem recusadas: [como usar](docs/operations/perfis-e-skills.md). Sandboxes criadas antes desta versão recebem as instruções, mas não as skills.
+- **Acesso das sandboxes de vida curta**: cada sandbox usa um token de 1 hora, que ela renova sozinha, no lugar de um de 30 dias. O prazo é ajustável em **Configurações → Tempos e limites**, e o time pode encurtá-lo. A `AGENT_KEY` pode ser trocada sem recriar sandboxes nem recusar webhooks: [como fazer](docs/operations/chave-dos-agentes.md). As sandboxes que já existem continuam com o token antigo; quando ele vencer, retomar [recria o ambiente](docs/operations/versoes.md#acesso-das-sandboxes).
 - **Observabilidade**: métricas do Prometheus numa porta à parte, desligada por padrão e fora do alcance das sandboxes; `GET /api/readyz`; registros em JSON com o número do pedido; regras de alerta e painel do Grafana: [como ligar](docs/operations/observabilidade.md).
 - **Proteção do banco na troca de versão**: o control plane não inicia num banco migrado por uma versão mais nova, ou por uma migração com outro conteúdo, e não muda nada nele: [o que fazer](docs/operations/versoes.md#quando-o-control-plane-recusa-o-banco).
 - **Instalação** por um chart Helm, com imagens para `linux/amd64` e `linux/arm64` publicadas por digest, assinadas e com SBOM e proveniência. As imagens dos agentes não são publicadas: cada instalação constrói as suas.
@@ -34,9 +35,13 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 ### Segurança
 
 - Saída de rede só pelo proxy, com lista de domínios liberados, e sandbox sem DNS no Kubernetes.
-- TLS entre sandboxes, Relay e control plane, com um token por sandbox.
+- TLS entre sandboxes, Relay e control plane, com um token de vida curta por sandbox. Apagar, suspender ou bloquear a pessoa corta o acesso na hora, e o uso de uma credencial copiada suspende a sandbox e vai para a auditoria.
 - Segredos no OpenBao, com token renovado sozinho.
 - Texto de terceiros em issues e alertas chega ao agente como dado, não como ordem.
 - Dependências e imagens examinadas a cada versão e toda semana.
+
+### Corrigido
+
+- Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
 [Não lançado]: https://github.com/tarcisiojr/remote-agent/commits/main

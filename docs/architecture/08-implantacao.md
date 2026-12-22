@@ -26,8 +26,8 @@ flowchart TB
     end
     C2 --> egress
     MAC --> egress
-    C2 -->|mTLS| cp
-    MAC -->|mTLS| cp
+    C2 -->|TLS + token por sandbox| cp
+    MAC -->|TLS + token por sandbox| cp
 ```
 
 ## Componentes de infraestrutura
@@ -148,7 +148,7 @@ Para instalar o que está no código, em vez de uma versão publicada, use `depl
 O que saber antes de usar:
 
 - **O token do OpenBao precisa ser renovável, com período de 72 horas ou mais:** o control plane o renova a cada 24 horas ([por quê](../operations/observabilidade.md#alertas-e-painel)).
-- **Trocar a `AGENT_KEY` desconecta todas as sandboxes existentes**, que precisam ser recriadas.
+- **Para trocar a `AGENT_KEY`, siga o [guia](../operations/chave-dos-agentes.md#trocar-a-chave)**, que mantém a anterior aceita durante a troca. Trocada de uma vez, os webhooks do GitHub e das ferramentas são recusados, os do GitLab continuam aceitando o segredo antigo, e as sandboxes ligadas ficam sem conexão até renovarem o token.
 - Control plane e Relay rodam com uma réplica. Uma atualização interrompe a interface por alguns segundos; as sessões continuam e os terminais reconectam.
 - Desinstalar mantém o namespace das sandboxes, com os workspaces. Apague-o à mão se for o caso.
 - O proxy de saída não alcança IPs internos. Para um GitLab ou GitHub Enterprise na rede da empresa, inclua o domínio em `egress.allow` e o IP em `egress.allowedCIDRs`.
