@@ -6,18 +6,16 @@
  * control plane (CP_INSTANCE_ID) e o prefixo das redes. A limpeza só procura
  * por esse nome: outra plataforma no mesmo Docker não é tocada.
  */
-import { appendFileSync, chmodSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { chmodSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { spawn, type ChildProcess } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { createServer, type AddressInfo } from "node:net"
 import { hostname } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 
-const ROOT = resolve(import.meta.dirname, "..")
+import { composeCommand, freePort, ROOT, secondPlatform, writeEnv } from "./support/compose.ts"
+
 const RUNS = join(import.meta.dirname, ".run")
 const IMAGES = "remote-agents-e2e"
-/** Variáveis que mudariam a plataforma de teste, além das escritas no .env dela. */
-const COMPOSE_VARS = ["COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER"]
 const ADMIN_EMAIL = "admin@example.com"
 
 // O nome traz a máquina e o processo: assim dá para saber se o dono das sobras
@@ -108,18 +106,6 @@ async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
 
 // ---------------------------------------------------------------- preparação
 
-/** Uma porta livre nesta máquina. O endereço público precisa dela antes de subir. */
-function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const server = createServer()
-    server.on("error", fail)
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo
-      server.close(() => done(port))
-    })
-  })
-}
-
 async function buildBinaries(arch: string) {
   const env = { GOOS: "linux", GOARCH: arch, CGO_ENABLED: "0" }
   const commands = ["controlplane", "relay", "egress", "agentd"].map((c) => `./cmd/${c}`)
@@ -164,15 +150,6 @@ async function buildSandbox(base: string): Promise<string> {
   return tag
 }
 
-async function writeSecrets(port: number, sandboxImage: string): Promise<string> {
-  const file = join(platformDir, ".env")
-  await run("sh", ["deploy/compose/env.sh", file])
-  const adminPassword = randomBytes(16).toString("hex")
-  const vars = { ADMIN_EMAIL, ADMIN_PASSWORD: adminPassword, WEB_PORT: port, E2E_DIR: platformDir, SANDBOX_IMAGE: sandboxImage }
-  for (const [name, value] of Object.entries(vars)) appendFileSync(file, `${name}=${value}\n`)
-  return adminPassword
-}
-
 /** Certificado do servidor de código simulado, que só o control plane aceita. */
 async function writeCertificate() {
   const [crt, key] = ["scm.crt", "scm.key"].map((f) => join(platformDir, f))
@@ -182,14 +159,8 @@ async function writeCertificate() {
 }
 
 function compose(args: string[], options: RunOptions = {}) {
-  const files = ["-f", "deploy/compose/docker-compose.yml", "-f", "e2e/platform/compose.yml"]
-  const envFile = join(platformDir, ".env")
-  // O ambiente da pessoa vale mais que o --env-file: sai dele tudo o que o arquivo define.
-  const written = lines(readFileSync(envFile, "utf8")).map((line) => line.split("=")[0])
-  return docker(["compose", "-p", id, ...files, "--env-file", envFile, ...args], {
-    ...options,
-    env: Object.fromEntries([...COMPOSE_VARS, ...written].map((name) => [name, undefined])),
-  })
+  const command = composeCommand(id, join(platformDir, ".env"), args)
+  return docker(command.args, { ...options, env: command.env })
 }
 
 async function waitHealthy(url: string) {
@@ -219,6 +190,11 @@ async function leftovers(run: string) {
     volumes: await list(["volume", "ls", "-q"]),
     images: await list(["images", "-q", "--no-trunc"], OWNERS.slice(1)),
   }
+}
+
+/** A segunda plataforma sai antes: as sandboxes dela usam volumes e imagens da primeira. */
+async function removeAll(): Promise<string[]> {
+  return [...(await remove(secondPlatform(id))), ...(await remove(id))]
 }
 
 /** Apaga tudo da execução; devolve o que resistiu. */
@@ -267,7 +243,8 @@ async function removeDead() {
     docker(["images", `${IMAGES}/sandbox`, "--format", "{{.Tag}}"]),
   ])
   const dead = lines(found.join("\n")).filter((run) => run.startsWith(`${MACHINE}-`) && !alive(run))
-  for (const run of dead) {
+  // De trás para a frente, a segunda plataforma vem antes da primeira.
+  for (const run of dead.sort().reverse()) {
     console.log(`  recolhendo a execução interrompida ${run}`)
     await remove(run)
   }
@@ -278,10 +255,12 @@ async function removeDead() {
 
 /** Guarda os logs dos serviços e das sandboxes que ainda existem. */
 async function saveLogs() {
-  const listed = await docker(["ps", "-a", "--format", "{{.Names}}", ...ownedBy(OWNERS[0], id)], { protectedStep: true })
-  const sandboxes = await docker(["ps", "-a", "--format", "{{.Names}}", ...ownedBy(OWNERS[1], id)], { protectedStep: true })
+  const owners = [id, secondPlatform(id)].flatMap((run) => OWNERS.map((label) => ownedBy(label, run)))
+  const listed = await Promise.all(
+    owners.map((owner) => docker(["ps", "-a", "--format", "{{.Names}}", ...owner], { protectedStep: true }))
+  )
   mkdirSync(join(reportDir, "logs"), { recursive: true })
-  for (const name of lines(`${listed}\n${sandboxes}`)) {
+  for (const name of lines(listed.join("\n"))) {
     await docker(["logs", "--timestamps", name], { protectedStep: true, log: `logs/${name.replace(`${id}-`, "")}.log` })
   }
 }
@@ -305,12 +284,26 @@ async function main(playwrightArgs: string[]) {
   const image = await step("imagem da sandbox", () => buildSandbox(base))
   const port = await freePort()
   const url = `http://localhost:${port}`
-  const adminPassword = await writeSecrets(port, image)
+  const adminPassword = randomBytes(16).toString("hex")
+  await writeEnv(join(platformDir, ".env"), {
+    ADMIN_EMAIL,
+    ADMIN_PASSWORD: adminPassword,
+    WEB_PORT: port,
+    E2E_DIR: platformDir,
+    SANDBOX_IMAGE: image,
+  })
   await step("plataforma no ar", async () => {
     await compose(["up", "-d", "--no-build", "--quiet-pull", "--wait", "--wait-timeout", "180"], { log: "compose.log" })
     await waitHealthy(url)
   })
-  const env = { E2E_URL: url, E2E_RUN: id, E2E_REPORT: reportDir, E2E_ADMIN_EMAIL: ADMIN_EMAIL, E2E_ADMIN_PASSWORD: adminPassword }
+  const env = {
+    E2E_URL: url,
+    E2E_RUN: id,
+    E2E_DIR: platformDir,
+    E2E_REPORT: reportDir,
+    E2E_ADMIN_EMAIL: ADMIN_EMAIL,
+    E2E_ADMIN_PASSWORD: adminPassword,
+  }
   try {
     await run("pnpm", ["--dir", "e2e", "exec", "playwright", "test", ...playwrightArgs], { env, show: true })
   } finally {
@@ -345,7 +338,7 @@ if (failure && !interrupted) {
 }
 let left: string[] = []
 try {
-  left = await step("limpeza", () => remove(id))
+  left = await step("limpeza", removeAll)
 } finally {
   rmSync(platformDir, { recursive: true, force: true })
 }

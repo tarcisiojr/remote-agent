@@ -10,6 +10,8 @@ export const platform = {
   /** Nome da execução: projeto do compose e instância do control plane. */
   run: need("E2E_RUN"),
   report: need("E2E_REPORT"),
+  /** Binários, certificados e o .env, com os segredos da execução. */
+  dir: need("E2E_DIR"),
   admin: { email: need("E2E_ADMIN_EMAIL"), firstPassword: need("E2E_ADMIN_PASSWORD") },
 }
 

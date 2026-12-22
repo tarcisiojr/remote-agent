@@ -1,0 +1,157 @@
+import { execFile } from "node:child_process"
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
+import { promisify } from "node:util"
+
+import { Api } from "../support/api.ts"
+import { composeCommand, freePort, ROOT, secondPlatform, writeEnv } from "../support/compose.ts"
+import { docker } from "../support/docker.ts"
+import { platform, REPO_URL } from "../support/platform.ts"
+import { receivedByScm } from "../support/scm.ts"
+import { expect, test } from "../support/test.ts"
+
+interface Trigger {
+  id: string
+  webhookUrl: string
+  secret: string
+}
+
+const IMAGE = `remote-agents-e2e/backup:${platform.run}`
+const OWNER = `remote-agents.instance=${platform.run}`
+const SECOND = secondPlatform(platform.run)
+const SECRET = "valor-que-so-o-cofre-guarda"
+
+const issue = (iid: number, title: string) => ({
+  object_kind: "issue",
+  project: { path_with_namespace: "acme/api" },
+  user: { id: 7, username: "ana" },
+  object_attributes: {
+    iid,
+    author_id: 7,
+    title,
+    description: "O total ignora o desconto.",
+    url: `https://git.example.com/acme/api/-/issues/${iid}`,
+    action: "open",
+  },
+  labels: [{ title: "agent" }],
+})
+
+const envFile = (name: string) => join(platform.dir, name)
+const packages = envFile("pacotes")
+const identity = envFile("chave")
+
+/** Roda o compose numa das plataformas; devolve o código e tudo o que ele escreveu. */
+async function compose(project: string, env: string, args: string[], input = "") {
+  const command = composeCommand(project, env, args)
+  const user = `${process.getuid?.()}:${process.getgid?.()}`
+  const extra = { BACKUP_IMAGE: IMAGE, BACKUP_DIR: packages, BACKUP_IDENTITY: identity, BACKUP_USER: user }
+  const running = promisify(execFile)("docker", command.args, { cwd: ROOT, env: { ...process.env, ...command.env, ...extra } })
+  running.child.stdin?.end(input)
+  return running.then(
+    ({ stdout, stderr }) => ({ code: 0, output: stdout + stderr }),
+    (err: { code: number; stdout: string; stderr: string }) => ({ code: err.code, output: err.stdout + err.stderr })
+  )
+}
+
+/** Roda a ferramenta de backup, que precisa dar certo. */
+async function backup(project: string, env: string, args: string[], input?: string) {
+  const { code, output } = await compose(project, env, ["run", "--rm", "-T", "backup", ...args], input)
+  expect(code, output).toBe(0)
+  expect(output).not.toContain(SECRET)
+  return output
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(300_000)
+  await docker("build", "-q", "-t", IMAGE, "--label", OWNER, "-f", join(ROOT, "scripts/backup/Dockerfile"), ROOT)
+})
+
+test("as falhas deixam o destino intacto e nada em claro", async () => {
+  const tests = join(ROOT, "scripts/backup/test_backup.py")
+  const isolation = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--tmpfs", "/tmp:mode=1777"]
+  const files = ["-v", `${tests}:/testes/test_backup.py:ro`, "-e", "PYTHONPATH=/backup", "--entrypoint", "python3"]
+  await docker("run", "--rm", "--init", "--label", OWNER, ...isolation, ...files, IMAGE, "-m", "unittest", "discover", "-s", "/testes")
+})
+
+test("tudo volta em outra plataforma, com a credencial usável", async ({ person }) => {
+  const first = envFile(".env")
+  await person.api.send("PUT", "/api/v1/integrations/gitlab", { baseUrl: "", token: "token-ana" })
+  await person.api.send("PUT", "/api/v1/secrets/CHAVE_DO_TIME", { value: SECRET })
+  const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
+  const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {
+    repoUrl: REPO_URL,
+    label: "agent",
+    blueprint: "linux-claude",
+  })
+
+  mkdirSync(packages, { mode: 0o700 })
+  await docker("run", "--rm", "--label", OWNER, "--user", `${process.getuid?.()}:${process.getgid?.()}`, "-v", `${platform.dir}:/saida`,
+    "--entrypoint", "age-keygen", IMAGE, "-o", `/saida/chave`)
+  const recipient = /public key: (age1\w+)/.exec(readFileSync(identity, "utf8"))![1]
+  await backup(platform.run, first, ["criar", "--chave", recipient])
+  const [name, ...others] = readdirSync(packages)
+  expect(others).toEqual([])
+  expect(statSync(join(packages, name)).mode & 0o777).toBe(0o600)
+  const restore = ["restaurar", `/pacotes/${name}`]
+
+  // A cópia não pode cair por engano na plataforma que está no ar.
+  const refused = await compose(platform.run, first, ["run", "--rm", "-T", "backup", ...restore])
+  expect(refused.code).toBe(1)
+  expect(refused.output).toContain("pare o control plane")
+
+  // Outra instalação: banco, cofre e senhas novos; só a AGENT_KEY é a mesma.
+  const second = envFile(".env-b")
+  const port = await freePort()
+  const kept = Object.fromEntries(
+    readFileSync(first, "utf8").split("\n").filter(Boolean).map((line) => [line.split("=")[0], line.slice(line.indexOf("=") + 1)])
+  )
+  await writeEnv(second, {
+    AGENT_KEY: kept.AGENT_KEY,
+    ADMIN_EMAIL: kept.ADMIN_EMAIL,
+    ADMIN_PASSWORD: kept.ADMIN_PASSWORD,
+    WEB_PORT: port,
+    E2E_DIR: platform.dir,
+    SANDBOX_IMAGE: kept.SANDBOX_IMAGE,
+  })
+  const up = async (...services: string[]) => {
+    const { code, output } = await compose(SECOND, second, ["up", "-d", "--no-build", "--wait", "--wait-timeout", "120", ...services])
+    expect(code, output).toBe(0)
+  }
+  await up("postgres", "openbao")
+  await backup(SECOND, second, ["verificar", restore[1]])
+  await backup(SECOND, second, restore)
+  await up()
+
+  const url = `http://localhost:${port}`
+  await expect.poll(() => fetch(`${url}/api/healthz`).then((r) => r.ok, () => false), { timeout: 60_000 }).toBe(true)
+  const ana = await Api.login(person.email, person.password, undefined, url)
+  expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL })
+  expect(JSON.stringify(await ana.send("GET", "/api/v1/secrets"))).toContain("CHAVE_DO_TIME")
+  expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
+
+  // A issue chega pelo webhook antigo; clonar e comentar usam a credencial do cofre.
+  const outside = await Api.anonymous(url)
+  const hook = new URL(trigger.webhookUrl).pathname
+  const accepted = await outside.http.post(hook, { headers: { "X-Gitlab-Token": trigger.secret }, data: issue(12, "Corrigir o total") })
+  expect(accepted.ok(), await accepted.text()).toBe(true)
+  await outside.close()
+  await expect
+    .poll(async () => (await receivedByScm(SECOND)).map((r) => r.path), { timeout: 60_000 })
+    .toContain("/projects/acme/api/issues/12/notes")
+  const { results } = await ana.send<{ results: { id: string; state: string; connected: boolean }[] }>("GET", "/api/v1/sandboxes")
+  const task = results.find((s) => s.id !== sandbox.id)!
+  await expect.poll(async () => (await ana.sandbox(task.id)).connected, { timeout: 60_000 }).toBe(true)
+  const cloned = await docker("ps", "-q", "--filter", `label=remote-agents.sandbox=${task.id}`)
+  await expect
+    .poll(() => docker("exec", cloned.trim(), "sh", "-c", "cat ~/workspace/LEIAME.md ~/workspace/*/LEIAME.md 2>/dev/null || true"))
+    .toContain("repositório da acme")
+  // O segredo da pessoa chega ao ambiente da sandbox nova.
+  expect(await docker("exec", cloned.trim(), "env")).toContain(SECRET)
+
+  // No Docker da segunda só existe a sandbox da tarefa: a restaurada aparece como faltando.
+  const listed = await docker("ps", "-a", "--filter", `label=remote-agents.instance=${SECOND}`, "--format", '{{.Label "remote-agents.sandbox"}}')
+  const compared = await backup(SECOND, second, ["sandboxes"], listed)
+  expect(compared).toMatch(new RegExp(`só no banco.*: 1\\n  ${sandbox.id}\\n`))
+  expect(compared).toMatch(/só no Docker.*: 0\n/)
+  await ana.close()
+})

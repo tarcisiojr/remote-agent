@@ -34,7 +34,7 @@ services:
       postgres: { condition: service_healthy }
       openbao: { condition: service_healthy }
       scm: { condition: service_healthy }
-    env_file: !override ["${E2E_DIR}/.env"]
+    env_file: !override ["${E2E_ENV}"]
     environment:
       NO_PROXY: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com
       no_proxy: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com

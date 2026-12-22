@@ -19,14 +19,14 @@ export class Api {
   }
 
   /** Sem login, a API responde 401. */
-  static async anonymous(): Promise<Api> {
+  static async anonymous(baseURL = platform.url): Promise<Api> {
     return new Api(
-      await request.newContext({ baseURL: platform.url, extraHTTPHeaders: { "X-Requested-With": "e2e" } })
+      await request.newContext({ baseURL, extraHTTPHeaders: { "X-Requested-With": "e2e" } })
     )
   }
 
-  static async login(email: string, password: string, newPassword?: string): Promise<Api> {
-    const api = await Api.anonymous()
+  static async login(email: string, password: string, newPassword?: string, baseURL?: string): Promise<Api> {
+    const api = await Api.anonymous(baseURL)
     await api.send("POST", "/api/auth/password", { email, password, newPassword })
     return api
   }
