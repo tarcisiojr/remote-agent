@@ -27,6 +27,7 @@ import { allows } from "@/lib/permissions"
 import { openPreview } from "@/lib/preview"
 import { canOpenSessions, type SandboxView } from "../sessions/model"
 import { AccountDialog } from "./account-dialog"
+import { CostLabel } from "./cost-label"
 import { KeepingItems } from "./keeping-items"
 import { RenameDialog } from "./rename-dialog"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
@@ -144,6 +145,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
               </DropdownMenuGroup>
             </>
           )}
+          {allows(sandbox, "sandbox:cost") && <CostLabel sandbox={sandbox} />}
         </DropdownMenuContent>
       </DropdownMenu>
 

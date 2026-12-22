@@ -24,6 +24,7 @@ const { api, toast } = vi.hoisted(() => ({
     listTeamAccounts: vi.fn(),
     matchConnection: vi.fn(),
     setSandboxConnection: vi.fn(),
+    getSandboxCost: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -56,6 +57,7 @@ beforeEach(() => {
   api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API pronta" })
   for (const list of [api.listBlueprints, api.listTeams, api.listConnections]) list.mockResolvedValue([])
   api.getPolicy.mockResolvedValue(policy())
+  api.getSandboxCost.mockResolvedValue({})
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
 })
 
@@ -425,4 +427,34 @@ it("oferece a conta do time a quem tem uma só, se ela alcança o repositório",
   await open(sandbox({ ...onGitLab, teamId: "team-web", state: "provisioning" }))
   await screen.findAllByRole("menuitem")
   expect(screen.queryByRole("menuitem", { name: "Trocar conta de código" })).toBeNull()
+})
+
+it("mostra ao dono o custo da sandbox, buscado ao abrir", async () => {
+  const session = { name: "s" } as SandboxView["sessions"][number]
+  api.getSandboxCost.mockResolvedValue({ cost: 4_200_000, currency: "BRL" })
+  renderWithQuery(
+    <SandboxMenu sandbox={sandbox({ sessions: [session, session, session] })} trigger={<button>Ações</button>} />
+  )
+  expect(api.getSandboxCost).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole("button", { name: "Ações" }))
+  expect(await screen.findByText("Custou 4,20 BRL até agora, em 3 sessões")).toBeVisible()
+  cleanup()
+
+  await open(sandbox({ sessions: [session] }))
+  expect(await screen.findByText("Custou 4,20 BRL até agora")).toBeVisible()
+  cleanup()
+
+  api.getSandboxCost.mockResolvedValue({ cost: 1, currency: "BRL", keptDays: 400 })
+  await open(sandbox())
+  expect(await screen.findByText("Custou menos de 0,01 BRL nos últimos 400 dias")).toBeVisible()
+})
+
+it("não fala em custo sem preço, nem a quem não é dono", async () => {
+  await open(sandbox())
+  await waitFor(() => expect(api.getSandboxCost).toHaveBeenCalledTimes(1))
+  expect(screen.queryByText(/Custou/)).toBeNull()
+  cleanup()
+  await open(sandbox({ can: ["sandbox:view", "sandbox:suspend"] }))
+  await screen.findByRole("menuitem", { name: "Suspender" })
+  expect(api.getSandboxCost).toHaveBeenCalledTimes(1)
 })
