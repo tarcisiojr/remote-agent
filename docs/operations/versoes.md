@@ -140,15 +140,16 @@ O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode g
 
 1. Faça outro backup, do estado atual, para poder desistir da volta.
 2. Pare o control plane: `kubectl -n ra-control scale deploy/controlplane --replicas 0`.
-3. Crie um banco novo e vazio, para não perder o atual, e [restaure nele](backup.md#restaurar) o pacote de antes da atualização. O cofre é o mesmo e tem segredos, então o Job precisa de `--substituir`, que troca os atuais pelos do pacote.
-4. Aponte `CP_DATABASE_URL`, no Secret `remote-agents`, para o banco novo e instale a versão anterior:
+3. Crie um banco novo e vazio, para não perder o atual, e [restaure nele](backup.md#restaurar) o pacote de antes da atualização. O cofre é o mesmo e tem segredos, então o Job precisa de `--substituir`, que troca os atuais pelos do pacote. Confirme antes que o control plane parou: com o banco novo, a ferramenta não consegue perceber que ele ainda usa o cofre.
+4. **Antes de ligar**, [compare as sandboxes e copie os workspaces](backup.md#antes-de-ligar-a-plataforma) usados depois da cópia. O control plane age sobre eles pelo que diz o banco antigo e, com o tempo, apaga a sandbox de uma tarefa que a cópia dá como concluída.
+5. Aponte `CP_DATABASE_URL`, no Secret `remote-agents`, para o banco novo e instale a versão anterior:
 
    ```bash
    helm upgrade remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version <anterior> -n ra-control -f values.yaml --wait
    kubectl -n ra-control scale deploy/controlplane --replicas 1   # o chart não mexe no número de réplicas
    ```
 
-O que foi criado depois da cópia some do banco, mas não do cluster: [ache as sandboxes sem par](backup.md#depois-de-restaurar) e apague à mão, em `ra-exec`, as que não têm trabalho a salvar.
+O que foi criado depois da cópia some do banco, mas não do cluster: [ache as sandboxes sem par](backup.md#antes-de-ligar-a-plataforma) e apague à mão, em `ra-exec`, as que não têm trabalho a salvar.
 
 ## Lançar uma versão
 

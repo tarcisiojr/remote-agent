@@ -40,14 +40,14 @@ Num cofre de senhas, longe do pacote:
 O pacote é cifrado com o [age](https://age-encryption.org) para uma chave pública. Quem faz o backup só tem a pública: a máquina que copia não consegue abrir o que copiou. Gere o par **em outra máquina**:
 
 ```bash
-age-keygen -o chave-do-backup.txt      # mostra a chave pública (age1…)
+age-keygen -o ~/chave-do-backup.txt      # mostra a chave pública (age1…)
 ```
 
-Sem o age instalado, use o da imagem da ferramenta, na raiz do código:
+Gere-a **fora da pasta do código**, para ela não acabar num commit nem numa imagem. Sem o age instalado, use o da imagem da ferramenta, na raiz do código:
 
 ```bash
 docker build -t remote-agents/backup:dev -f scripts/backup/Dockerfile .
-(umask 077; docker run --rm --entrypoint age-keygen remote-agents/backup:dev > chave-do-backup.txt)
+(umask 077; docker run --rm --entrypoint age-keygen remote-agents/backup:dev > ~/chave-do-backup.txt)
 ```
 
 Guarde o arquivo num cofre de senhas e ponha a pública numa linha `BACKUP_RECIPIENT=age1…` de `deploy/compose/.env`. Para mais de uma pessoa conseguir abrir, separe as chaves públicas por vírgula.
@@ -61,18 +61,21 @@ O age garante que o pacote está inteiro e que só o dono da chave o lê, mas **
 ### Restaurar numa instalação nova
 
 1. Baixe o código **na mesma versão** da instalação de origem, ou numa mais nova.
-2. Crie `deploy/compose/.env` com a `AGENT_KEY` original e as suas outras configurações. Não suba a plataforma ainda: ela preencheria o banco.
-3. `make restore FILE=<pacote> IDENTITY=chave-do-backup.txt`. Ele sobe só o banco e o cofre e restaura.
-4. `make up` e [confira](#depois-de-restaurar).
+2. Crie `deploy/compose/.env` com a `AGENT_KEY` original e as suas outras configurações. Sem ela, o `make restore` para antes de começar. Não suba a plataforma ainda: ela preencheria o banco.
+3. `make restore FILE=<pacote> IDENTITY=$HOME/chave-do-backup.txt`. Ele sobe só o banco e o cofre e restaura. Se a `AGENT_KEY` não for a da cópia, ele avisa.
+4. `make up` e [confira](#conferir).
 
 ### Voltar um ambiente que já tem dados
 
 ```bash
 make backup                                            # o estado atual, para poder desistir
 docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env stop controlplane
-make restore FILE=<pacote> IDENTITY=chave-do-backup.txt ARGS=--substituir
+make restore FILE=<pacote> IDENTITY=$HOME/chave-do-backup.txt ARGS=--substituir
+make backup-sandboxes                                  # compare e copie os workspaces ANTES de ligar
 make up
 ```
+
+**Não pule a comparação.** Os workspaces não voltam no tempo com o banco: veja [antes de ligar a plataforma](#antes-de-ligar-a-plataforma).
 
 `--substituir` apaga as tabelas e os segredos que houver no destino e põe os do pacote no lugar.
 
@@ -110,10 +113,14 @@ bao token create -policy=remote-agents-backup -orphan -period=768h -field=token
 
 Cada backup renova esse token. Parado por mais que o período (32 dias, no exemplo), ele expira, e é preciso criar outro.
 
+Ponha as duas num arquivo, e não na linha de comando, que fica no histórico e na lista de processos:
+
 ```bash
-kubectl -n ra-control create secret generic remote-agents-backup \
-  --from-literal CP_DATABASE_URL='postgres://backup:…@db.example.com:5432/remote_agents?sslmode=verify-full' \
-  --from-literal OPENBAO_TOKEN='…'
+(umask 077; ${EDITOR:-vi} ~/backup.env)
+#   CP_DATABASE_URL=postgres://backup:…@db.example.com:5432/remote_agents?sslmode=verify-full
+#   OPENBAO_TOKEN=…
+kubectl -n ra-control create secret generic remote-agents-backup --from-env-file ~/backup.env
+rm ~/backup.env
 ```
 
 ### Agendar
@@ -131,14 +138,16 @@ kubectl -n ra-control logs -f job/backup-agora
 2. Crie os dois Secrets da restauração. O token e o usuário precisam **gravar** no destino; os do control plane servem.
 
    ```bash
-   kubectl -n ra-control create secret generic remote-agents-restore \
-     --from-literal CP_DATABASE_URL='postgres://…' --from-literal OPENBAO_TOKEN='…'
-   kubectl -n ra-control create secret generic remote-agents-restore-key --from-file chave=chave-do-backup.txt
+   (umask 077; ${EDITOR:-vi} ~/restore.env)   # CP_DATABASE_URL=… e OPENBAO_TOKEN=…, sem aspas
+   kubectl -n ra-control create secret generic remote-agents-restore --from-env-file ~/restore.env
+   kubectl -n ra-control create secret generic remote-agents-restore-key --from-file chave="$HOME/chave-do-backup.txt"
+   rm ~/restore.env
    ```
 
 3. Copie [`restore.yaml`](../../scripts/backup/kubernetes/restore.yaml), ajuste e aplique. Ele lê o pacote do volume do CronJob; se o pacote está fora do cluster, ponha-o nesse volume com `kubectl cp` por um pod temporário.
 4. Veja o resultado em `kubectl -n ra-control logs job/remote-agents-restore` e apague o que não deve ficar: `kubectl -n ra-control delete secret/remote-agents-restore secret/remote-agents-restore-key job/remote-agents-restore`.
-5. Aponte o Secret `remote-agents` para o banco e o cofre restaurados, instale com o chart ou volte o control plane a uma réplica, e [confira](#depois-de-restaurar).
+5. [Compare as sandboxes e copie os workspaces](#antes-de-ligar-a-plataforma) que importam.
+6. Aponte o Secret `remote-agents` para o banco e o cofre restaurados, instale com o chart ou volte o control plane a uma réplica, e [confira](#conferir).
 
 ## O que a restauração garante
 
@@ -147,17 +156,30 @@ Ela lê e confere o pacote inteiro **antes** de tocar no destino, e recusa:
 - pacote corrompido, incompleto ou cifrado para outra chave;
 - pacote de uma versão mais nova que o código, cujas tabelas ele não entenderia;
 - banco ou cofre com dados, a não ser com `--substituir`;
-- banco com o control plane ainda conectado, mesmo com `--substituir`.
+- banco com qualquer outra conexão aberta, mesmo com `--substituir`.
 
-O banco é restaurado numa transação que só vale depois de os segredos estarem no cofre. Se algo falha no meio, ou com Ctrl+C, o banco não muda e os segredos já gravados são desfeitos. Se nem isso for possível, porque o cofre não voltou, a ferramenta lista o que ficou nele; rodar a mesma restauração de novo resolve.
+**Pare o control plane você mesmo.** A última recusa só vê o banco de destino: com um banco novo e o cofre em uso, um control plane ligado ao banco antigo passa despercebido, e `--substituir` trocaria os segredos debaixo dele. A ferramenta avisa quando encontra essa combinação, mas não tem como recusá-la.
+
+O banco é restaurado numa transação que só vale depois de os segredos estarem no cofre. Se algo falha no meio, ou com Ctrl+C, o banco não muda e os segredos já gravados são desfeitos. Se nem isso for possível, porque o cofre não voltou, a ferramenta lista o que ficou nele; rodar a mesma restauração de novo resolve. Com `--substituir`, os segredos que não estão no pacote só são apagados no fim, com o banco já valendo: se o cofre cair aí, basta rodar o mesmo comando de novo.
 
 Nada em claro é gravado em disco, em argumento de processo nem em log.
 
 **Entre o banco e o cofre não há transação comum.** O backup copia o banco primeiro: um segredo criado durante a cópia vira uma sobra sem dono, que não atrapalha. Na ordem inversa, haveria registros apontando para segredos que não existem.
 
-## Depois de restaurar
+## Antes de ligar a plataforma
 
-O banco volta ao instante da cópia, e as sandboxes não. Compare as duas listas:
+O banco volta ao instante da cópia, e os containers e workspaces não. Ao ligar, o control plane age sobre eles **pelo que está no banco**. Para ele não apagar trabalho mais novo que a cópia, a restauração já muda o banco:
+
+| Na cópia | No banco restaurado | Sem isso |
+|---|---|---|
+| Tarefa ainda abrindo | Falha; acione de novo | A sandbox dela seria apagada ao ligar |
+| Sandbox sendo apagada | O control plane confere se ela está ligada e mantém | Seria apagada ao ligar |
+| Sandbox sendo criada, ou que falhou ao ser criada | Aponta para a que pode já existir. Se não existir, apague-a e crie outra | Retomá-la copiaria o blueprint por cima do workspace |
+| Outras sandboxes | O control plane anota se estão ligadas ou suspensas de fato, e os prazos recomeçam | A de uma tarefa concluída poderia ser apagada logo |
+| Reserva de um gatilho | Sandbox comum, que conta no limite da pessoa; o gatilho cria outra | Seria entregue a outra tarefa, com os arquivos da anterior |
+| Bases de repositório (volumes `ra-base-…`) | Esquecidas; são refeitas | A primeira sandbox de cada repositório poderia falhar |
+
+**Isso não substitui a sua conferência.** A sandbox de uma tarefa que a cópia dá como concluída continua com prazo: suspensa, é apagada depois do tempo de **Configurações > Tempos e limites** (7 dias por padrão), mesmo que alguém a tenha usado depois da cópia. Com a plataforma ainda desligada, compare as duas listas e [copie os workspaces](#copiar-o-workspace-de-uma-sandbox) que importam:
 
 ```bash
 make backup-sandboxes      # Docker Compose
@@ -173,9 +195,20 @@ comm -13 no-banco.txt existem.txt    # só no cluster
 ```
 
 - **Só no banco:** foram apagadas depois da cópia, ou os volumes ficaram na instalação antiga. A interface as mostra, mas elas não voltam a ligar: apague-as por lá.
-- **Só no Docker ou no cluster:** nasceram depois da cópia, e a interface não as conhece. Pode haver trabalho nelas: [copie o workspace](#copiar-o-workspace-de-uma-sandbox) antes de apagá-las à mão.
+- **Só no Docker ou no cluster:** nasceram depois da cópia, e a interface não as conhece. A plataforma não as apaga nem as usa. Copie o workspace antes de apagá-las à mão.
+- **Nas duas:** voltam a aparecer na interface, com o estado real. Copie as que alguém usou depois da cópia.
 
-Nada é apagado sozinho. Confira também se uma pessoa consegue entrar e se uma sandbox nova clona um repositório privado: isso prova que o cofre voltou.
+No Kubernetes, os volumes `ra-base-…` que existirem neste momento ficaram sem dono. São só cache, e podem ser apagados antes de ligar.
+
+**Os agendamentos vencidos rodam uma vez, logo ao ligar**, mesmo os que já tinham rodado depois da cópia. Para decidir um por um, restaure com `--sem-automacao` (`ARGS="--substituir --sem-automacao"`):
+
+- os agendamentos voltam pausados; cada pessoa retoma os seus em **Configurações > Automação**;
+- as reservas dos gatilhos ficam em zero;
+- os gatilhos ganham outro endereço, e os webhooks antigos são recusados. Para religar um, configure o endereço e o segredo novos na origem; um do GitLab precisa ser criado de novo.
+
+## Conferir
+
+Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova clona um repositório privado: isso prova que o cofre voltou.
 
 ## Retenção, envio e teste mensal
 
@@ -184,13 +217,28 @@ Ficam com quem opera:
 - **Envio:** copie os pacotes para outro lugar logo depois de criados, por exemplo com `rclone copy backups/ destino:remote-agents`. Eles já estão cifrados.
 - **Retenção:** `find backups -name 'remote-agents-*.tar.age' -mtime +30 -delete`, só depois de confirmar que há pacotes novos. Prefira a regra de expiração do armazenamento, com bloqueio contra exclusão.
 - **Alerta:** avise se o último pacote tiver mais de dois dias. Um backup que parou não reclama sozinho.
-- **Teste, uma vez por mês:** restaure o último pacote numa instalação descartável e entre nela. O `backup-verify` prova que o pacote abre e está íntegro; só a restauração prova que ele serve.
+- **Teste, uma vez por mês:** [restaure numa instalação descartável](#o-teste-mensal). O `backup-verify` prova que o pacote abre e está íntegro; só a restauração prova que ele serve.
 
 Um arquivo `.remote-agents-….parcial` é um backup morto à força (`kill -9`). Está cifrado e incompleto: apague-o.
 
+### O teste mensal
+
+A instalação de teste recebe os **tokens de verdade** de todo mundo. Ligada sem cuidado, ela repete os agendamentos, com agentes que fazem push e comentam em nome das pessoas. Por isso:
+
+1. Use **outra máquina ou outro cluster**, nunca o Docker ou o `ra-exec` da instalação em uso: as sandboxes têm os mesmos nomes, e apagar uma no teste apagaria a verdadeira.
+2. No `.env` ou no Secret, use uma `AGENT_KEY` **nova** (`openssl rand -hex 32`). O aviso de que ela não é a da cópia é esperado.
+3. Restaure com `--sem-automacao` e, se puder, ligue sem saída para a internet.
+
+   ```bash
+   make restore FILE=<pacote> IDENTITY=$HOME/chave-do-backup.txt ARGS=--sem-automacao
+   ```
+
+4. Entre, confira se as pessoas, as sandboxes e os segredos estão lá e **não abra tarefas** em repositórios de verdade.
+5. Apague a instalação inteira, com os volumes.
+
 ## Copiar o workspace de uma sandbox
 
-Com a sandbox suspensa. No Docker:
+Com a sandbox suspensa ou, se a plataforma está desligada, parada à mão: `docker stop $(docker ps -q --filter label=remote-agents.sandbox=<id>)`. No Docker:
 
 ```bash
 docker volume ls --filter label=remote-agents.sandbox=<id>
@@ -204,11 +252,11 @@ No Kubernetes, tire um `VolumeSnapshot` do PVC, em `ra-exec`, com a classe do se
 O formato é um tar comum dentro do age. Faça isso num disco em memória, porque o conteúdo sai em claro:
 
 ```bash
-age -d -i chave-do-backup.txt <pacote> | tar -x
+age -d -i ~/chave-do-backup.txt <pacote> | tar -x
 cat banco/* > banco.dump       # pg_restore
 less cofre.json manifesto.json
 ```
 
 ## Como é testado
 
-`make backup-check` sobe uma plataforma descartável, cria pessoa, credencial de Git, sandbox e gatilho, faz o backup e o restaura em outra, vazia. Lá, a mesma pessoa entra e o webhook antigo abre uma tarefa que clona o repositório com a credencial restaurada. Ele também prova as falhas acima com um Postgres e um age de verdade. Leva cerca de um minuto e roda no CI.
+`make backup-check` sobe uma plataforma descartável, cria pessoa, credencial de Git, sandbox e gatilho, faz o backup e o restaura em outra, vazia. Lá, a mesma pessoa entra e o webhook antigo abre uma tarefa que clona o repositório com a credencial restaurada. Ele também prova as falhas acima e os ajustes no banco restaurado, em todas as versões do esquema, com um Postgres e um age de verdade. Leva cerca de um minuto e roda no CI.
