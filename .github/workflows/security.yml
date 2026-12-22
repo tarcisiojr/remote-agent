@@ -1,5 +1,6 @@
 # Uma vulnerabilidade nova aparece em código que não mudou: toda semana, procura
-# nas dependências e nas imagens da main, e nas da última versão publicada.
+# nas dependências e nas imagens da main, e nas da última versão publicada. O
+# chart também é instalado num cluster, porque nem toda mudança passa por lá.
 name: Vulnerabilidades
 
 on:
@@ -30,6 +31,11 @@ jobs:
       - run: make deps-check
       - run: sh scripts/release/build.sh amd64 dev "$RUNNER_TEMP/built"
       - run: sh scripts/release/scan.sh layout "$RUNNER_TEMP"/built/*
+
+  kubernetes:
+    name: Kubernetes
+    # Nesta posição, ./ já é o mesmo commit; o actionlint ainda não conhece o $/.
+    uses: ./.github/workflows/kubernetes.yml # zizmor: ignore[self-repository]
 
   published:
     name: Última versão

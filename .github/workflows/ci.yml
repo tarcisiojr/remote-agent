@@ -6,8 +6,8 @@ on:
     branches: [main]
   workflow_call: # os testes de uma versão (release.yml)
     inputs:
-      scan:
-        description: Examina as dependências mesmo que nada nelas tenha mudado
+      full:
+        description: Faz também o que só roda quando algo muda (dependências e chart)
         type: boolean
         default: false
 
@@ -41,9 +41,35 @@ jobs:
       # Uma falha nova em código que não mudou não pode travar quem não mexeu nas
       # dependências: essa aparece na varredura semanal (security.yml).
       - env:
-          SCAN: ${{ inputs.scan }}
+          FULL: ${{ inputs.full }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: if [ "$SCAN" = true ] || sh scripts/release/deps-changed.sh "$BASE"; then make deps-check; fi
+        run: if [ "$FULL" = true ] || sh scripts/release/changed.sh deps "$BASE"; then make deps-check; fi
+
+  changes:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      chart: ${{ steps.check.outputs.chart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # para comparar com a base
+      - id: check
+        env:
+          FULL: ${{ inputs.full }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: if [ "$FULL" = true ] || sh scripts/release/changed.sh chart "$BASE"; then echo chart=true; fi >> "$GITHUB_OUTPUT"
+
+  # Demora: só quando muda algo que o cluster exercita. O resto aparece na
+  # conferência semanal (security.yml).
+  kubernetes:
+    name: Kubernetes
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
+    # Nesta posição, ./ já é o mesmo commit; o actionlint ainda não conhece o $/.
+    uses: ./.github/workflows/kubernetes.yml # zizmor: ignore[self-repository]
 
   go:
     name: Go

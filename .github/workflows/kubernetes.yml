@@ -1,0 +1,29 @@
+# Instala o chart num cluster descartável e testa a plataforma nele, inclusive as
+# políticas de rede. Quem chama: o CI, quando muda algo que afeta o chart, e a
+# conferência semanal. Uma versão passa por aqui dentro do CI.
+name: Kubernetes
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # com pipefail; sem isto, a falha antes de um | passa despercebida
+
+jobs:
+  chart:
+    name: Chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make env kube-check

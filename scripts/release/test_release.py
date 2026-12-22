@@ -266,7 +266,7 @@ class SwallowedFailureTest(unittest.TestCase):
                 self.assertNotRegex(file.read_text(), r"(for \w+ in|set --) [^\n;]*\$\(")
 
 
-class DepsChangedTest(Folder):
+class ChangedTest(Folder):
     def git(self, *args):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
                               cwd=self.tmp, check=True, capture_output=True, text=True).stdout.strip()
@@ -279,8 +279,8 @@ class DepsChangedTest(Folder):
         self.git("commit", "-q", "-m", "x")
         return self.git("rev-parse", "HEAD")
 
-    def changed(self, base):
-        return subprocess.run(["sh", HERE / "deps-changed.sh", base], cwd=self.tmp, capture_output=True).returncode == 0
+    def changed(self, base, what="deps"):
+        return subprocess.run(["sh", HERE / "changed.sh", what, base], cwd=self.tmp, capture_output=True).returncode == 0
 
     def test_scans_only_when_dependencies_or_the_scan_change(self):
         self.git("init", "-q")
@@ -292,12 +292,29 @@ class DepsChangedTest(Folder):
                 self.assertEqual(self.changed(base), expected)
                 base = head
 
+    def test_installs_the_chart_only_when_something_it_uses_changes(self):
+        self.git("init", "-q")
+        base = self.commit("README.md")
+        for name, expected in (("web/src/app.ts", False), ("docs/operations/backup.md", False), ("internal/controlplane/api/server.go", False),
+                               ("deploy/helm/remote-agents/values.yaml", True), ("deploy/k8s/test.sh", True), ("deploy/images/go.Dockerfile", True),
+                               ("cmd/relay/main.go", True), ("internal/controlplane/provider/kubernetes.go", True), ("go.sum", True),
+                               (".github/workflows/kubernetes.yml", True), (".github/workflows/ci.yml", False), ("scripts/release/changed.sh", True)):
+            with self.subTest(name):
+                head = self.commit(name)
+                self.assertEqual(self.changed(base, "chart"), expected)
+                base = head
+
+    def test_refuses_an_unknown_kind(self):
+        r = subprocess.run(["sh", HERE / "changed.sh", "tudo", ""], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+
     def test_scans_when_the_base_is_unknown(self):
         self.git("init", "-q")
         self.commit("README.md")
         for base in ("", "0" * 40, "f" * 40):
             with self.subTest(base):
                 self.assertTrue(self.changed(base))
+                self.assertTrue(self.changed(base, "chart"))
 
 
 class PublishTest(Folder):
