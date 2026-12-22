@@ -6,10 +6,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
 
@@ -189,5 +191,54 @@ func TestTrocaQueFalhaSemSessaoAbreUmaQueContinua(t *testing.T) {
 	last := a.Sessions.Created[len(a.Sessions.Created)-1]
 	if !strings.HasPrefix(last, sb.ID+"|continua|claude --continue $'") || !strings.Contains(last, "sem memória") {
 		t.Fatalf("sessão: %s", last)
+	}
+}
+
+func TestTrocaQueNaoConsegueSeguirMarcaATarefa(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		prepare func(cptest.AutoEnv)
+		want    string
+	}{
+		"sessão não abre": {func(a cptest.AutoEnv) { a.Sessions.CreateErr = errors.New("relay fora") }, "relay fora"},
+		"nem a nova nem a anterior": {func(a cptest.AutoEnv) {
+			a.Prov.Fail["create"], a.Prov.Fail["start"] = errors.New("nó cheio"), errors.New("nó cheio")
+		}, "nó cheio"},
+	} {
+		a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+		bigger(t, a)
+		tr, task := runningTask(t, a)
+		a.Auto.ReadyTimeout = 50 * time.Millisecond
+		c.prepare(a)
+		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+			t.Fatal(err)
+		}
+		a.Svc.Wait()
+		a.Auto.Wait()
+		got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+		if got.State != cp.TaskFailed || !strings.Contains(got.Detail, c.want) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+func TestTrocaSegueMesmoSemPoderComentarNaIssue(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	tr, task := runningTask(t, a)
+	a.Commenter.Err = scm.ErrUnauthorized
+	moved, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	if got, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7); got.SandboxID != moved.ID || got.State != cp.TaskRunning {
+		t.Fatalf("a tarefa segue: %+v", got)
+	}
+	// Só a pessoa resolve a permissão do token: o aviso fica no gatilho.
+	if got, _ := a.Store.GetTrigger(ctx, tr.ID); !strings.Contains(got.LastEvent, "token não deixa o agente comentar") {
+		t.Fatalf("aviso no gatilho: %q", got.LastEvent)
 	}
 }

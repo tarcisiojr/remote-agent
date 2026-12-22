@@ -13,14 +13,17 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
+	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
+	"remote-agents/internal/protocol"
 )
 
 // faultyKV é um cofre que pode cair.
@@ -93,7 +96,9 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, SCM: registry}, &AutomationRoutes{Automation: auto})
+		&Integrations{Secrets: sec, SCM: registry}, &AutomationRoutes{Automation: auto},
+		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
+		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
@@ -138,12 +143,28 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"Limits", "POST", "/api/v1/sandboxes", `{"blueprint":"linux-claude"}`},
 		{"SetLimits", "DELETE", "/api/v1/limits", ""},
 		{"DeleteTrigger", "DELETE", "/api/v1/triggers/" + trigger.ID, ""},
+		{"LocalLogin", "GET", "/api/auth/options", ""},
+		{"ListLoginProviders", "GET", "/api/auth/options", ""},
+		{"LocalLogin", "GET", "/api/v1/access", ""},
+		{"ListLoginProviders", "GET", "/api/v1/access/providers", ""},
+		{"ListLoginProviders", "PUT", "/api/v1/access/providers/x", `{"name":"Empresa","kind":"oidc","issuerUrl":"https://idp.example.com","clientId":"c","allowed":["example.com"]}`},
+		{"PutLoginProvider", "POST", "/api/v1/access/providers", `{"name":"Empresa","clientSecret":"s","kind":"oidc","issuerUrl":"https://idp.example.com","clientId":"c","allowed":["example.com"]}`},
+		{"SetLocalLogin", "PATCH", "/api/v1/access", `{"local":true}`},
+		{"ListNetworkRules", "GET", "/api/v1/network/hosts", ""},
+		{"PutNetworkRule", "POST", "/api/v1/network/hosts", `{"host":"api.example.com"}`},
+		{"ListNetworkBlocks", "GET", "/api/v1/network/blocks", ""},
+		{"CustomAgents", "GET", "/api/v1/agents", ""},
 	} {
 		h.db.Fail(rc.fail)
 		status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf)
 		if status != http.StatusInternalServerError || strings.Contains(body, "falha simulada") {
 			t.Errorf("%s %s: %d %s", rc.method, rc.path, status, body)
 		}
+	}
+	// O proxy de saída fica com a última lista que recebeu.
+	h.db.Fail("ListNetworkRules")
+	if status, allow := egressSync(t, h.harness, relayToken, `{"base":["pypi.org"]}`); status != http.StatusInternalServerError || allow != nil {
+		t.Errorf("%s: %d %v", protocol.EgressPolicyPath, status, allow)
 	}
 	for _, method := range []string{"UpsertUser", "CreateWebSession"} {
 		h.db.Fail(method)
@@ -180,6 +201,14 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`, 404},
 		{"POST", "/api/v1/sandboxes/sbx-x/sessions", `{"name":"a"}`, 404},
 		{"GET", "/api/v1/themes/thm-x/theme.css", "", 404},
+		{"PATCH", "/api/v1/access", `{`, 400},
+		{"PATCH", "/api/v1/access", `{}`, 422},
+		{"POST", "/api/v1/access/providers", `{`, 400},
+		{"POST", "/api/v1/access/people", `{`, 400},
+		{"PUT", "/api/v1/access/people/x", `{`, 400},
+		{"PUT", "/api/v1/me/password", `{`, 400},
+		{"PUT", "/api/v1/access/providers/x", `{"name":"Empresa","kind":"oidc","issuerUrl":"https://idp.example.com","clientId":"c","allowed":["example.com"]}`, 404},
+		{"POST", "/api/v1/network/hosts", `{`, 400},
 	} {
 		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != rc.want {
 			t.Errorf("%s %s: %d, esperado %d: %s", rc.method, rc.path, status, rc.want, body)

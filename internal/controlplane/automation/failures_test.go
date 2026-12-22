@@ -104,3 +104,74 @@ func TestTarefaUsaOPadraoSeOBlueprintDoAgenteNaoSobe(t *testing.T) {
 		t.Fatalf("uma falha não apaga a escolha: %q", got)
 	}
 }
+
+// Cada operação para na falha do banco e a devolve: o servidor de código tenta
+// o webhook de novo, e a próxima volta da limpeza repete o resto.
+func TestBancoForaInterrompeEAvisa(t *testing.T) {
+	ctx := context.Background()
+	merged, refused := closed(true, "ana"), closed(false, "ana")
+	for name, c := range map[string]struct {
+		methods []string
+		run     func(a cptest.AutoEnv, tr cp.Trigger) error
+	}{
+		"merge": {[]string{"SetLinkState", "FindTaskByBranch", "GetUser", "UpdateTask"}, func(a cptest.AutoEnv, tr cp.Trigger) error {
+			return a.Auto.HandleClose(ctx, tr, merged)
+		}},
+		"recusa do MR": {[]string{"CountNote", "Limits"}, func(a cptest.AutoEnv, tr cp.Trigger) error {
+			return a.Auto.HandleClose(ctx, tr, refused)
+		}},
+		"limpeza das concluídas": {[]string{"Limits", "DoneTasks", "GetSandbox"}, func(a cptest.AutoEnv, _ cp.Trigger) error {
+			return a.Auto.SweepDone(ctx)
+		}},
+		"reinício": {[]string{"StartingTasks"}, func(a cptest.AutoEnv, _ cp.Trigger) error {
+			return a.Auto.Reconcile(ctx)
+		}},
+		"reservas": {[]string{"ListTriggers", "ListSandboxes", "GetUser", "CreateSandbox"}, func(a cptest.AutoEnv, _ cp.Trigger) error {
+			return a.Auto.KeepWarm(ctx)
+		}},
+	} {
+		a, db := cptest.SetupFaulty(t, nil)
+		tr := cptest.StartedTask(t, a)
+		setWarm(t, a, tr.ID, 1)
+		if name == "limpeza das concluídas" {
+			if err := a.Auto.HandleClose(ctx, tr, merged); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, method := range c.methods {
+			db.Fail(method)
+			if err := c.run(a, tr); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("%s, %s fora: %v", name, method, err)
+			}
+		}
+		// De volta o banco, a mesma operação passa.
+		db.Fail()
+		if err := c.run(a, tr); err != nil {
+			t.Errorf("%s com o banco de volta: %v", name, err)
+		}
+		a.Auto.Wait()
+		a.Svc.Wait()
+	}
+}
+
+func TestReservaOrfaSoSaiComOBancoDePe(t *testing.T) {
+	ctx := context.Background()
+	a, db := cptest.SetupFaulty(t, nil)
+	tr, _ := cptest.NewTrigger(t, a)
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil || len(pooled(t, a, tr.ID)) != 1 {
+		t.Fatalf("reserva: %v", err)
+	}
+	if err := a.Auto.DeleteTrigger(ctx, a.Ana, tr.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Sem poder conferir se uma tarefa pegou a reserva, ela não é apagada.
+	db.Fail("GetSandbox")
+	if err := a.Auto.KeepWarm(ctx); err != nil || len(pooled(t, a, tr.ID)) != 1 {
+		t.Fatalf("reserva não conferida: %v", err)
+	}
+	db.Fail("GetUser")
+	if err := a.Auto.KeepWarm(ctx); !errors.Is(err, storetest.ErrInjected) || len(pooled(t, a, tr.ID)) != 1 {
+		t.Fatalf("dono desconhecido: %v", err)
+	}
+}
