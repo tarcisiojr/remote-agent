@@ -107,8 +107,8 @@ O de escrita inclui a leitura do mesmo recurso. Não existe um escopo "tudo".
 
 | Escopo | Libera |
 |---|---|
-| `sandboxes:read` | Ver as sandboxes, as sessões, os vínculos, a atividade e o que mudou no workspace |
-| `sandboxes:write` | Criar, renomear, suspender, retomar e apagar sandboxes; abrir e encerrar sessões; abrir MR e PR |
+| `sandboxes:read` | Ver as sandboxes, as sessões, os vínculos, a atividade e o que mudou no workspace. O fim da tela e o aviso de cada sessão (`preview` e `alert`) não vêm: pode haver um segredo neles |
+| `sandboxes:write` | Ver também `preview` e `alert`; criar, renomear, suspender, retomar e apagar sandboxes; abrir e encerrar sessões; abrir MR e PR |
 | `tasks:read` | Ver as tarefas dos gatilhos e agendamentos |
 | `triggers:read`, `triggers:write` | Ver; criar, alterar e apagar gatilhos. O segredo do webhook só sai pela interface |
 | `schedules:read`, `schedules:write` | Ver; criar, alterar, executar e apagar agendamentos |
@@ -129,7 +129,7 @@ variáveis: trate um token desses como a sua senha.
 
 | Status | `code` | O que houve |
 |---|---|---|
-| 401 | `invalid_token` | O token não existe, venceu ou foi revogado, a organização desligou os tokens, ou a sua conta está bloqueada ou com senha provisória. A mensagem diz qual |
+| 401 | `invalid_token` | O token não existe, venceu ou foi revogado, a organização desligou os tokens, a sua conta está bloqueada ou com senha provisória, ou faz tempo que você não entra na plataforma. A mensagem diz qual |
 | 403 | `insufficient_scope` | Falta um escopo. A mensagem e o cabeçalho `WWW-Authenticate` dizem qual |
 | 403 | `token_not_allowed` | A rota, ou o que se pediu nela, não é para tokens |
 | 403 | `forbidden` | O token tem o escopo, mas você não tem a permissão |
@@ -137,6 +137,9 @@ variáveis: trate um token desses como a sua senha.
 
 - Com o cabeçalho `Authorization: Bearer rat_...`, o cookie de sessão é ignorado:
   um token recusado nunca cai na sessão do navegador.
+- Se você entra por um provedor de login (SSO), o token só vale enquanto você
+  entrar na plataforma de tempos em tempos: a cada 30 dias, ou o prazo da
+  organização. Parou por isso? Entre no navegador, e ele volta a valer.
 - Pedidos com token não levam o `X-Requested-With`, que protege contra CSRF.
 - A API não tem CORS: chame-a do seu servidor ou script, nunca de uma página.
 
@@ -146,3 +149,16 @@ Revogue-o em **Configurações → Tokens de API**: ele deixa de valer no pedido
 seguinte. Um administrador revoga o de qualquer pessoa em **Acesso**, ou desliga
 todos de uma vez, sem apagá-los. Depois, filtre a auditoria pelo token
 (`GET /audit?tokenId=tok-...`): toda ação feita com ele traz o nome e o ID dele.
+
+**Revogar não desfaz o que ele criou.** Um gatilho ou agendamento continua
+acionando agentes com as suas contas. Procure na auditoria do token:
+
+- `trigger.create` e `schedule.create`: confira cada um e apague os que não são seus;
+- `trigger.users`: veja em `allowedUsers` do gatilho quem mais pode acioná-lo;
+- `schedule.update`, `trigger.instructions` e as outras mudanças: confira as
+  instruções, o repositório e o blueprint;
+- `sandbox.create` e `session.create`: apague as sandboxes que não são suas;
+- `blueprint.update`: volte à versão anterior, porque ela vale para as próximas sandboxes.
+
+O mesmo vale se a sua senha vazou. Quando um administrador a redefine, os seus
+tokens são apagados; quando é você que a troca, marque a opção de apagá-los.

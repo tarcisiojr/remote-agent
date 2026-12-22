@@ -191,13 +191,13 @@ Endereços relativos a `/api/v1`.
 | Rota | O que faz |
 |---|---|
 | `GET /me` | Quem está logado, com `can` e `teams` (`id`, `name`, `role`, `can`) |
-| `PUT /me/password` | Troca a própria senha |
+| `PUT /me/password` | Troca a própria senha; `revokeTokens` apaga também os tokens de API |
 | `GET /openapi.json` | Esta API em OpenAPI 3.1; aceita login ou qualquer token |
 | `GET /tokens` | Tokens de API da pessoa, sem o valor. `expired` diz se venceu; `expiresAt` já conta a validade máxima da organização |
 | `POST /tokens` | Cria: `name`, `scopes` e `expiresInDays` (30, se faltar). O valor vem só aqui, em `secret`. 409 se a organização desligou os tokens, se o nome se repete ou no limite de 20 |
 | `DELETE /tokens/{id}` | Revoga um token próprio; o administrador, o de qualquer pessoa |
-| `GET /token-policy` | Regras dos tokens: `enabled` e `maxDays` |
-| `PUT /token-policy` | Altera (administrador); vale na hora para os que já existem |
+| `GET /token-policy` | Regras dos tokens: `enabled`, `maxDays` e `loginDays` (de quantos em quantos dias quem entra por um provedor precisa entrar; 0 não exige) |
+| `PUT /token-policy` | Altera (administrador), com os três campos; vale na hora para os que já existem |
 | `GET /access/tokens` | Tokens de todos (administrador) |
 | `GET /sandboxes` | Lista |
 | `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`) |
@@ -226,7 +226,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
 | `GET /triggers` | Lista |
-| `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
+| `POST /triggers` | Cria; a resposta traz o segredo, menos para um token de API. `repoUrl` é obrigatório sem `source`. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
 | `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta, e um token de API não a troca; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
@@ -285,7 +285,7 @@ Endereços relativos a `/api/v1`.
 | `GET /access/people` | Pessoas |
 | `POST /access/people` | Cria uma conta com senha provisória |
 | `PUT /access/people/{id}` | Papel (`admin`, `auditor` ou `dev`) e bloqueio; 409 se não sobrar nenhum administrador |
-| `POST /access/people/{id}/password` | Gera outra senha provisória |
+| `POST /access/people/{id}/password` | Gera outra senha provisória, encerra os logins e apaga os tokens de API da pessoa |
 | `GET /themes` | Temas instalados (administrador) |
 | `POST /themes` | Instala |
 | `PUT /themes/active` | Ativa; `id` vazio volta ao padrão |

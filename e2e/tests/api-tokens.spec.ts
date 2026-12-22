@@ -16,7 +16,7 @@ function documentedScript(): string {
 }
 
 test("o script da documentação cria a sandbox, abre o MR e apaga tudo com um token", async ({ app, admin, person }) => {
-  await admin.send("PUT", "/api/v1/token-policy", { enabled: true, maxDays: 30 })
+  await admin.send("PUT", "/api/v1/token-policy", { enabled: true, maxDays: 30, loginDays: 30 })
   await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
 
   await app.getByRole("button", { name: "Configurações" }).click()
@@ -64,4 +64,39 @@ test("o script da documentação cria a sandbox, abre o MR e apaga tudo com um t
   await expect(app.getByText("Nenhum token.")).toBeVisible()
   expect(await call("/api/v1/sandboxes")).toBe(401)
   await outside.close()
+})
+
+test("trocar a senha oferece apagar os tokens, e redefini-la apaga sempre", async ({ app, admin, person }) => {
+  await admin.send("PUT", "/api/v1/token-policy", { enabled: true, maxDays: 30, loginDays: 30 })
+  const outside = await Api.anonymous()
+  const create = async (name: string) =>
+    (await person.api.send<{ secret: string }>("POST", "/api/v1/tokens", { name, scopes: ["tasks:read"] })).secret
+  const call = async (token: string) =>
+    (await outside.http.get("/api/v1/tasks", { headers: { Authorization: `Bearer ${token}` } })).status()
+
+  const first = await create("Primeiro")
+  expect(await call(first)).toBe(200)
+  await app.getByRole("button", { name: "Configurações" }).click()
+  await app.getByRole("button", { name: "Senha", exact: true }).click()
+  await app.getByLabel("Senha atual").fill(person.password)
+  await app.getByLabel("Nova senha").fill("outra senha bem comprida")
+  await app.getByRole("checkbox", { name: "Apagar também os meus tokens de API" }).click()
+  await app.getByRole("button", { name: "Trocar senha" }).click()
+  await expect(app.getByText("Senha trocada")).toBeVisible()
+  expect(await call(first)).toBe(401)
+
+  // A troca saiu da conta nos outros navegadores, inclusive no `person.api`.
+  const again = await Api.login(person.email, "outra senha bem comprida")
+  const { secret: second } = await again.send<{ secret: string }>("POST", "/api/v1/tokens", {
+    name: "Segundo",
+    scopes: ["tasks:read"],
+  })
+  expect(await call(second)).toBe(200)
+  const { id } = await again.send<{ id: string }>("GET", "/api/v1/me")
+  const { password } = await admin.send<{ password: string }>("POST", `/api/v1/access/people/${id}/password`)
+  expect(await call(second)).toBe(401)
+  // Trocar a provisória não traz o token de volta.
+  const back = await Api.login(person.email, password, "mais uma senha comprida")
+  expect(await call(second)).toBe(401)
+  await Promise.all([again.close(), back.close(), outside.close()])
 })

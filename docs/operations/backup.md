@@ -18,6 +18,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso e segredos dos provedores de login | Sim, só a versão atual de cada um | — |
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
+| Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
 | Login do agente (volume por pessoa) | Não | A pessoa entra de novo no agente |
 | Workspace dos blueprints salvos de uma sandbox (volumes `ra-tpl-…`) | Não | O blueprint continua na lista, mas sem os arquivos: salve-o de novo, ou copie o volume |
 | Imagens dos agentes e dos blueprints, e o registry do cluster | Não | São reconstruídas: instale de novo o agente ou salve uma versão nova do blueprint |
@@ -232,6 +233,8 @@ A opção não para agentes que já estejam rodando nas sandboxes, nem os prazos
 ## Conferir
 
 Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova clona um repositório privado: isso prova que o cofre voltou.
+
+Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia não sabe quais foram revogados depois dela. Cada pessoa cria outro em **Configurações > Tokens de API**.
 
 ## Retenção, envio e teste mensal
 

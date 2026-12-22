@@ -115,11 +115,15 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 Um token deixa um script agir como a pessoa, com um pedaço das permissões dela ([ADR 0013](../adr/0013-tokens-de-api-pessoais.md), [como usar](../development/api-tokens.md)).
 
 - **Desligados de fábrica.** O administrador liga, escolhe a validade máxima (90 dias, até 365), vê os de todos e revoga. Desligar ou encurtar vale no pedido seguinte, também para os que já existem.
-- **Permissões do momento.** Quem é bloqueado, rebaixado ou tirado de um time perde o acesso também pelo token. A senha provisória o suspende até a troca.
-- **Escopo por recurso**, em leitura e escrita, conferido na rota e na autorização. A rota que não declara escopo recusa tokens. O terminal, os anexos, o preview, as credenciais, os próprios tokens, as pessoas, os times e a configuração da plataforma nunca os aceitam. Um token também não troca a conta de código de uma sandbox, gatilho ou agendamento; ao criar, escolhe só entre as da própria pessoa.
-- **O valor aparece uma vez.** O banco guarda o SHA-256 e os 4 últimos caracteres, os registros cobrem `rat_...`, e a memória dos agentes recusa notas com um. O preview tira do pedido um token da plataforma, para ele não chegar ao programa da sandbox.
+- **Permissões do momento.** Quem é bloqueado, rebaixado ou tirado de um time perde o acesso também pelo token.
+- **Senha redefinida apaga os tokens** da pessoa: quem tinha a antiga pode ter criado um. Ao trocar a própria senha, ela escolhe se os apaga.
+- **Login recente**, para quem entra por um provedor externo: sem entrar nos últimos 30 dias (a organização muda o prazo; 0 desliga), os tokens param, e entrar de novo os reativa.
+- **Escopo por recurso**, em leitura e escrita, conferido na rota e na autorização. O fim da tela das sessões, onde pode haver um segredo impresso, só vai com `sandboxes:write`. A rota que não declara escopo recusa tokens. O terminal, os anexos, o preview, as credenciais, os próprios tokens, as pessoas, os times e a configuração da plataforma nunca os aceitam. Um token também não troca a conta de código de uma sandbox, gatilho ou agendamento; ao criar, escolhe só entre as da própria pessoa.
+- **O valor aparece uma vez.** O banco guarda o SHA-256 e os 4 últimos caracteres, os registros cobrem `rat_...`, a restauração de um backup apaga todos, e a memória dos agentes recusa notas com um. O preview tira do pedido um token da plataforma, para ele não chegar ao programa da sandbox.
 - **Auditoria:** criar, revogar e mudar as regras, e toda ação feita com um token, com o nome e o ID dele.
 - **Um token recusado nunca vira sessão**: com o cabeçalho dele, o cookie é ignorado. A API não tem CORS.
+
+> **Quem sai da empresa:** a plataforma não é avisada quando alguém é desligado ou rebaixado no provedor de login. Até o prazo do login recente acabar, o token segue valendo, com o papel do último login. **Bloqueie a pessoa em Configurações → Acesso**: corta na hora o navegador e os tokens.
 
 > **O que o escopo não limita:** quem pode criar sandboxes, gatilhos, agendamentos ou blueprints pode fazer um agente agir com as contas e as variáveis da pessoa. Trate um token de escrita como uma senha.
 
