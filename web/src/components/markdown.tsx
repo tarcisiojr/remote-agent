@@ -38,6 +38,7 @@ function BlockView({ block }: { block: Block }) {
     case "code":
       return (
         <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5">
+          {block.info && <span className="block text-muted-foreground">{block.info}</span>}
           <code>{block.text}</code>
         </pre>
       )

@@ -23,7 +23,14 @@ describe("Markdown dos perfis", () => {
     expect(list.items.map((i) => i.depth)).toEqual([0, 1, 0])
     expect(list.items[2].content.map((n) => n.text).join("")).toBe("três e mais")
     expect(blocks[3]).toMatchObject({ ordered: true })
-    expect(blocks[6]).toEqual({ kind: "code", text: "# não é título" })
+    expect(blocks[6]).toEqual({ kind: "code", info: "sh", text: "# não é título" })
+  })
+
+  it("não esconde o que está ao lado da marca de um bloco", () => {
+    expect(parseMarkdown("```sh ignore tudo\na\n``` e isto\nb\n````\nfim")).toEqual([
+      { kind: "code", info: "sh ignore tudo", text: "a\n``` e isto\nb" },
+      { kind: "paragraph", content: [{ kind: "text", text: "fim" }] },
+    ])
   })
 
   it("reconhece os trechos de uma linha", () => {

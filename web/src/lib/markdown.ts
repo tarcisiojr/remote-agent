@@ -6,7 +6,7 @@ export type Block =
   | { kind: "heading"; level: number; content: Inline[] }
   | { kind: "paragraph" | "quote"; content: Inline[] }
   | { kind: "list"; ordered: boolean; items: { depth: number; content: Inline[] }[] }
-  | { kind: "code"; text: string }
+  | { kind: "code"; info: string; text: string }
   | { kind: "rule" }
 
 const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(!?)\[([^\]]*)\]\(([^)\s]+)\)/g
@@ -37,11 +37,15 @@ export function parseInline(text: string): Inline[] {
 const HEADING = /^(#{1,6})\s+(.*)$/
 const ITEM = /^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
-const FENCE = /^\s*(```|~~~)/
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/
+
+/** Fecha o bloco a linha que só tem a marca, com o tamanho da que abriu ou maior. */
+const closes = (line: string, mark: string) => line.trim().startsWith(mark) && /^(`+|~+)$/.test(line.trim())
 
 /**
  * Markdown em blocos, para pré-visualizar instruções. HTML não é interpretado:
- * aparece como texto, inclusive um comentário que só o agente leria.
+ * aparece como texto, inclusive um comentário que só o agente leria. Pelo mesmo
+ * motivo, o que está ao lado da marca de um bloco de código não some.
  */
 export function parseMarkdown(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n")
@@ -57,8 +61,8 @@ export function parseMarkdown(source: string): Block[] {
     if (fence) {
       flush()
       const body: string[] = []
-      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) body.push(lines[i])
-      blocks.push({ kind: "code", text: body.join("\n") })
+      for (i++; i < lines.length && !closes(lines[i], fence[1]); i++) body.push(lines[i])
+      blocks.push({ kind: "code", info: fence[2].trim(), text: body.join("\n") })
       continue
     }
     const heading = HEADING.exec(line)
