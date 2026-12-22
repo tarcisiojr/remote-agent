@@ -194,9 +194,11 @@ comm -23 no-banco.txt existem.txt    # só no banco
 comm -13 no-banco.txt existem.txt    # só no cluster
 ```
 
-- **Só no banco:** foram apagadas depois da cópia, ou os volumes ficaram na instalação antiga. A interface as mostra, mas elas não voltam a ligar: apague-as por lá.
+- **Só no banco:** foram apagadas depois da cópia, ou os volumes ficaram na instalação antiga. A interface as mostra, mas elas não voltam a ligar: apague-as por lá. Até lá, as tarefas e os agendamentos ligados a elas falham a cada acionamento.
 - **Só no Docker ou no cluster:** nasceram depois da cópia, e a interface não as conhece. A plataforma não as apaga nem as usa. Copie o workspace antes de apagá-las à mão.
 - **Nas duas:** voltam a aparecer na interface, com o estado real. Copie as que alguém usou depois da cópia.
+
+**Confirme que o Docker ou o Kubernetes responde antes de ligar.** Se ele estiver fora do ar, o control plane anota as sandboxes ligadas como suspensas e não confere de novo.
 
 No Kubernetes, os volumes `ra-base-…` que existirem neste momento ficaram sem dono. São só cache, e podem ser apagados antes de ligar.
 
@@ -205,6 +207,8 @@ No Kubernetes, os volumes `ra-base-…` que existirem neste momento ficaram sem 
 - os agendamentos voltam pausados; cada pessoa retoma os seus em **Configurações > Automação**;
 - as reservas dos gatilhos ficam em zero;
 - os gatilhos ganham outro endereço, e os webhooks antigos são recusados. Para religar um, configure o endereço e o segredo novos na origem; um do GitLab precisa ser criado de novo.
+
+A opção não para agentes que já estejam rodando nas sandboxes, nem os prazos que suspendem e apagam sandboxes.
 
 ## Conferir
 
