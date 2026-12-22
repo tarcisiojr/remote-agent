@@ -17,7 +17,9 @@ Um webhook avisa um programa seu quando algo acontece na plataforma: uma tarefa 
 | De um time | Um maintainer do time | O que está no time |
 | Da organização | Um administrador | Tudo |
 
-O alcance é conferido de novo **em cada entrega**. Quem sai do time, é bloqueado ou vira auditor para de receber, inclusive o que já esperava para sair.
+Os de um time e os da organização contam que uma tarefa existe, o estado, o projeto e a issue dela, **também de tarefas que a tela não lista** para quem criou o webhook. Leve isso em conta ao escolher o destino.
+
+O alcance é conferido de novo **em cada entrega**. Quem sai do time, é bloqueado ou vira auditor para de receber, inclusive o que já esperava para sair, e não lê mais os corpos no histórico. O que sai do time também deixa de ir para o webhook dele.
 
 Um administrador também pode fechar um time, em **Configurações → Times**. O que é dele deixa de sair pelos webhooks do time e pelos pessoais; os da organização continuam.
 
@@ -80,7 +82,7 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 O formato de cada um está na seção `webhooks` de [`docs/api/openapi.json`](../api/openapi.json). Um campo novo pode aparecer a qualquer momento: ignore o que não conhece. Se um campo sair ou mudar de sentido, `version` muda.
 
 - **Nunca vão no corpo** a saída do terminal, as instruções, o texto do agente, segredos e mensagens de erro. O evento diz que algo aconteceu; o detalhe se vê na plataforma, com login.
-- **O título** da sandbox, da sessão, da tarefa e do merge request só vai no webhook de **Meus recursos**. Nos outros vem `titleHidden`.
+- **O título** da sandbox, da sessão, da tarefa e do merge request só vai no webhook de **Meus recursos**. Nos outros vem `titleHidden`, e o nome da sessão (`name`, `session`) não vem.
 - **A ordem não é garantida.** `sandbox.ready` pode chegar antes de `sandbox.created`: use o `timestamp`.
 
 ## Quando o destino falha
@@ -88,8 +90,9 @@ O formato de cada um está na seção `webhooks` de [`docs/api/openapi.json`](..
 - Qualquer resposta fora de 2xx, também um redirecionamento, é uma falha. A plataforma tenta de novo com intervalos crescentes, de segundos a horas, **por até 24 horas**.
 - **410** desliga o webhook na hora: é o jeito de o destino dizer que não quer mais eventos.
 - Um destino que só falha, há três dias ou mais, é desligado, e quem o criou recebe um aviso. Depois de corrigi-lo, ligue de novo na mesma tela; os eventos desse intervalo não são reenviados.
-- O histórico guarda 7 dias, com horário, status, duração e o corpo enviado. **Reenviar** repete o evento com o mesmo `id`. A resposta do destino não é guardada.
-- Cada destino recebe no máximo 4 entregas ao mesmo tempo, e as de uma pessoa, 8.
+- O histórico guarda 7 dias, com horário, status, o corpo enviado e, se o destino respondeu, a duração. **Reenviar** repete o evento com o mesmo `id`. A resposta do destino não é guardada.
+- O que passa 24 horas sem nenhuma tentativa, como um evento que coincidiu com a pausa do webhook, é descartado.
+- Cada destino recebe no máximo 4 entregas ao mesmo tempo, e as de uma pessoa, 8. A fila se reveza entre as pessoas.
 
 O motivo da falha é sempre um destes:
 
@@ -111,9 +114,11 @@ A plataforma recusa endereços da rede interna, o que impede alguém de usar um 
 
 | Variável | Chart | O que faz |
 |---|---|---|
-| `CP_WEBHOOK_ALLOWED_CIDRS` | `webhooks.allowedCIDRs` | Faixas liberadas, separadas por vírgula (ex.: `10.20.30.0/24`). Libere só a rede dos destinos: todo webhook passa a alcançá-la. Os endereços de metadados das nuvens não abrem nem assim |
+| `CP_WEBHOOK_ALLOWED_CIDRS` | `webhooks.allowedCIDRs` | Faixas liberadas, separadas por vírgula (ex.: `10.20.30.0/24`). Libere só a rede dos destinos: todo webhook passa a alcançá-la. A maior faixa aceita é `/8` em IPv4 e `/48` em IPv6. Os endereços de metadados das nuvens não abrem nem assim |
 | `CP_WEBHOOK_PROXY` | `webhooks.proxy` | Proxy HTTP por onde as entregas saem. As variáveis `HTTP_PROXY` não valem aqui |
 
-> **Com um proxy, é ele quem barra a rede interna.** A plataforma recusa um IP proibido escrito no endereço, mas quem resolve os nomes é o proxy. Configure nele a recusa das faixas internas.
+> **Com um proxy, é ele quem barra a rede interna.** A plataforma recusa um IP proibido escrito no endereço, mas quem resolve os nomes é o proxy. Configure nele a recusa das faixas internas. Sem isso, o motivo da falha ainda diz, a quem cria um webhook, se algo atende num nome interno: "falha de TLS" quando atende, "não respondeu" quando não.
+
+Para um destino que se alcança por NAT64, libere a faixa IPv4 dele: as faixas IPv6 que embutem um IPv4 (`64:ff9b::/96`, `64:ff9b:1::/48`, `2002::/16`, `2001::/32`, `::/96`) são recusadas. Se a sua rede usa um **prefixo de NAT64 próprio**, a plataforma não tem como reconhecê-lo: não o libere, e barre nele os endereços de metadados.
 
 Um destino com certificado de uma autoridade interna precisa dela na imagem ou em `SSL_CERT_FILE`.

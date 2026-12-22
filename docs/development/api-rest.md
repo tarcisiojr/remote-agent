@@ -278,11 +278,11 @@ Endereços relativos a `/api/v1`.
 | `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /organization` | Nome e regras (`policy`) da organização |
-| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar |
+| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar. Sem `noWebhooks` no pedido, fica o valor atual; sem `maintainersEdit`, ela é desligada |
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |
-| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador) |
+| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization` |
 | `DELETE /teams/{id}` | Apaga (administrador); os recursos voltam a ser pessoais do dono |
 | `GET /teams/{id}/members` | Membros |
 | `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |

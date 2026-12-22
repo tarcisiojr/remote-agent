@@ -25,7 +25,9 @@ key=$(printf %s "${WEBHOOK_SECRET#whsec_}" | openssl base64 -d -A | od -An -v -t
 [ -n "$key" ] || refuse "WEBHOOK_SECRET inválido"
 want=v1,$({ printf '%s.%s.' "$id" "$timestamp"; cat "$body"; } | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$key" -binary | openssl base64 -A)
 
-# Durante a troca do segredo vêm duas assinaturas: basta uma bater.
+# Durante a troca do segredo vêm duas assinaturas: basta uma bater. O shell não
+# compara em tempo constante: num programa que responde à internet, quem mede as
+# respostas teria uma pista da assinatura. Nele, use um dos outros exemplos.
 case " $signatures " in *" $want "*) ;; *) refuse "assinatura inválida" ;; esac
 
 mkdir -p "$seen"

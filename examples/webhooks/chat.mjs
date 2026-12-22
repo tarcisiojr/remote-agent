@@ -5,12 +5,13 @@
 import { listen } from "./receptor.mjs"
 
 const messages = {
-  "session.waiting": ({ sandbox, session }) => [`A sessão ${session.name} de ${name(sandbox)} espera alguém`, session.url],
+  "session.waiting": ({ sandbox, session }) => [`${session.name ? `A sessão ${session.name}` : "Uma sessão"} de ${name(sandbox)} espera alguém`, session.url],
   "task.waiting": ({ task }) => [`A tarefa em ${task.project} espera alguém`, task.url],
   "task.failed": ({ task }) => [`A tarefa em ${task.project} falhou`, task.url],
   "change.opened": ({ change }) => [`${change.ref} está pronto para revisão`, change.url],
 }
 
+// O título e o nome da sessão só vêm no webhook de "Meus recursos".
 const name = (sandbox) => sandbox.title ?? sandbox.id
 
 listen(async (event) => {
