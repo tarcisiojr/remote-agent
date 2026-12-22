@@ -149,15 +149,24 @@ Defina em `deploy/compose/.env` e rode `make up`:
 - `CP_MAX_SANDBOXES_PER_USER` (padrão 5).
 - `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`) é só o valor inicial: o administrador muda este e outros tempos em **Configurações → Tempos e limites**. Suspende sandboxes sem terminal aberto e sem atividade do agente. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Vale a conversa atual, mesmo depois de um `/clear` ou `/resume` dentro do agente.
 
+### Contas de código
+
+Em **Configurações → Contas de código**, conecte as contas do GitLab e do GitHub que você usa, inclusive mais de uma no mesmo servidor. Quando há mais de uma, a plataforma escolhe pela URL do repositório:
+
+1. a que tem o grupo do repositório em **Preferida em** (`acme/web` vale mais que `acme`);
+2. sem nenhuma, a **Padrão** do servidor.
+
+Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O que foi criado continua com a mesma conta, mesmo que a padrão mude; para trocar, use **Trocar conta de código** no menu da sandbox, ou o nome da conta na lista de gatilhos. Apagar uma conta mostra antes o que a usa.
+
 ### GitLab e automação
 
-1. Em **Configurações → GitLab**, conecte com um token pessoal com o escopo `api`.
+1. Em **Configurações → Contas de código**, conecte o GitLab com um token pessoal com o escopo `api`.
 2. Em **Configurações → Automação**, crie um gatilho e copie a URL e o token para o webhook do projeto (eventos de issues, comentários e merge requests). Quem põe a label ou comenta precisa ser o dono do gatilho ou alguém que ele liberou em **Quem aciona**. O agente age sempre com a conta do dono, então libere só quem poderia usá-la.
 3. O gitlab.com e o github.com não alcançam `localhost`. Para receber webhooks reais é preciso um túnel para a porta 8090, com `CP_HOOK_BASE_URL` apontando para o endereço público. O túnel expõe o control plane à internet: use só durante o teste.
 
 ### GitHub
 
-1. Em **Configurações → GitHub**, conecte com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
+1. Em **Configurações → Contas de código**, conecte o GitHub com um token *fine-grained* que tenha acesso aos repositórios e as permissões `Contents`, `Pull requests` e `Issues` de leitura e escrita (`Issues` deixa o agente comentar, fechar e pôr labels na issue que o acionou). Para o agente alterar arquivos em `.github/workflows`, inclua `Workflows`.
 2. Para um GitHub Enterprise Server, informe o endereço dele (ex.: `https://git.empresa.com`) e libere o domínio em `EGRESS_ALLOW`. O endereço sugerido vem de `CP_GITHUB_URL`.
 3. Crie uma sandbox com um repositório desse endereço. O botão da sessão passa a ser **Abrir PR**.
 
@@ -171,13 +180,13 @@ A sandbox não recebe o token do GitLab nem do GitHub. O `git` dela passa pela p
 
 | Repositório | `git` na sandbox |
 |---|---|
-| O da sandbox | lê e publica com a conta conectada |
+| O da sandbox | lê e publica com a conta de código dela |
 | Outro do mesmo servidor | só leitura, e só se for público |
 | De outro servidor | vai direto, sem credencial |
 
 - Para abrir o MR ou PR, o agente usa a ferramenta `open_merge_request`; `glab` e `gh` não têm credencial e o `glab` saiu da imagem.
 - Dependências privadas em outros repositórios e o Git LFS não funcionam por esse caminho. Se precisar, guarde em **Variáveis** um token próprio, restrito a eles: esse valor fica visível na sandbox.
-- A conta é consultada a cada operação: trocar ou revogar o token vale na hora. Se conectar a conta depois de criar a sandbox, suspenda e retome.
+- A conta é consultada a cada operação: trocar ou revogar o token vale na hora. Uma sandbox criada sem nenhuma conta do servidor dela não passa a usar a que você conectar depois: crie outra.
 - Imagens de blueprint próprias precisam ser construídas de novo para ter o `agentd` que conhece esse caminho.
 
 ### Atenção: acesso ao Docker

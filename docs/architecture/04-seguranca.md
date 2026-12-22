@@ -66,7 +66,12 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 ### Credenciais (T3)
 
 - **Tokens de curta duração e escopo mínimo**: token de instalação do GitHub App por repositório; token de projeto do GitLab com expiração.
-- **Hoje**, enquanto isso não existe, vale o token pessoal de cada usuário, mas **ele não entra na sandbox**. O git passa pelo Relay, que identifica a sandbox, e o control plane acrescenta a credencial só no clone, fetch e push do repositório dela. Outros repositórios do mesmo servidor são lidos sem credencial, e cada push vai para a auditoria. MR e PR são abertos por uma ferramenta da plataforma, sempre como rascunho.
+- **Hoje**, enquanto isso não existe, vale o token pessoal de cada conta de código, mas **ele não entra na sandbox**. O git passa pelo Relay, que identifica a sandbox, e o control plane acrescenta a credencial só no clone, fetch e push do repositório dela. Outros repositórios do mesmo servidor são lidos sem credencial, e cada push vai para a auditoria. MR e PR são abertos por uma ferramenta da plataforma, sempre como rascunho.
+- **Contas de código**: cada pessoa conecta quantas usar, até 20 ([ADR 0012](../adr/0012-varias-contas-de-codigo.md)). O cofre guarda só o token, e nenhuma rota o devolve; o banco, o nome, o servidor e o usuário.
+  - A sandbox, o gatilho e o agendamento ficam presos à conta com que nasceram. Se ela for apagada, param até o dono escolher outra: a plataforma nunca troca a identidade do agente sozinha.
+  - Só o dono vê e escolhe a conta, e conectar, mudar, apagar ou trocar vai para a auditoria (`connection.*`, `sandbox.connection`, `trigger.connection`), sem o token.
+  - O token guardado nunca vai a outro endereço: mudar o do servidor exige informar o token de novo. Se o novo for de outro usuário ou servidor, é preciso confirmar.
+  - O alcance de uma conta ("Preferida em") só ajuda a escolher. O que limita o agente são as permissões do token: crie um por servidor, com o mínimo.
 - As chamadas às APIs do GitLab e do GitHub não seguem redirecionamento para outro endereço.
 - **Limite**: com o servidor git liberado no egress, um agente malicioso ainda pode enviar dados para lá com uma credencial que não é da pessoa. Onde o git é só o da empresa, tire-o de `egress.allow`: clone e push do repositório da sandbox continuam pela plataforma.
 - **Credential Injector** no Egress Proxy: o proxy adiciona o token às requisições para hosts permitidos, então o segredo não entra na sandbox. 🔬 Validar com git sobre HTTPS e com cada client.

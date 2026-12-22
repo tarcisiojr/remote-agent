@@ -12,7 +12,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 - **Sessões** do agente no navegador: terminal completo, anexos, status com prévia, busca e paleta "Ir para", linha do tempo do agente e diff dos arquivos. As conversas voltam depois de suspender a sandbox.
 - **Agentes**: Claude Code e OpenCode em imagens próprias, e cadastro de outros pelo administrador. Eles têm memória entre tarefas e ferramentas da plataforma para relatar progresso, perguntar e pedir segredos.
 - **Blueprints** em `devcontainer.json` e Dockerfile, salvos a partir de uma sandbox ou propostos pelo agente, com imagens construídas também no Kubernetes.
-- **GitLab e GitHub**: clone, push e abertura de MR ou PR em rascunho com a conta da pessoa, sem o token entrar na sandbox.
+- **GitLab e GitHub**: clone, push e abertura de MR ou PR em rascunho com a conta da pessoa, sem o token entrar na sandbox. Cada pessoa conecta quantas contas usar, e a plataforma escolhe a do repositório; as que já estavam conectadas são importadas sozinhas.
 - **Automação**: gatilhos por issue, comentário e alertas (Grafana, Datadog e qualquer webhook), tarefas agendadas e sandboxes de reserva por gatilho.
 - **Docker por sandbox**, isolado na microVM, e preview no navegador das portas que o agente sobe.
 - **Login** por OIDC, e-mail e senha, Google e outros provedores, com os papéis `admin`, `auditor` e `dev`.
