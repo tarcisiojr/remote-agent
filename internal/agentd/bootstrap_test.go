@@ -470,3 +470,68 @@ func TestSandboxIntocadaVoltaComOCodigoNovo(t *testing.T) {
 		t.Fatal("remoto fora do ar deveria falhar")
 	}
 }
+
+// Se a sandbox cai em qualquer ponto do clone, o próximo início chega ao
+// repositório inteiro, e nunca a um pela metade.
+func TestCloneInterrompidoRecomeca(t *testing.T) {
+	ctx := context.Background()
+	git := isolatedGit(t)
+	bare := originRepo(t, git)
+	for name, crash := range map[string]func(t *testing.T, dir string){
+		"no meio do clone": func(t *testing.T, dir string) {
+			half := filepath.Join(dir, cloningDir, ".git", "objects")
+			if err := os.MkdirAll(half, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no meio da mudança de pasta": func(t *testing.T, dir string) {
+			from := filepath.Join(dir, clonedDir)
+			if _, err := git(ctx, dir, nil, "clone", "--branch", "dev", bare, from); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(from, "dev.txt"), filepath.Join(dir, "dev.txt")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"antes de apagar a pasta vazia": func(t *testing.T, dir string) {
+			if _, err := git(ctx, dir, nil, "clone", "--branch", "dev", bare, "."); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, clonedDir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			crash(t, dir)
+			b := Bootstrap{Workdir: dir, SandboxID: "sbx-1", RepoURL: bare, Branch: "dev", Git: git}
+			for range 2 { // o segundo início não muda nada
+				if err := b.clone(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if status, err := git(ctx, dir, nil, "status", "--porcelain"); err != nil || status != "" {
+				t.Fatalf("status: %q %v", status, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "dev.txt")); err != nil {
+				t.Fatal(err)
+			}
+			for _, left := range []string{cloningDir, clonedDir} {
+				if _, err := os.Stat(filepath.Join(dir, left)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("sobrou %s", left)
+				}
+			}
+		})
+	}
+
+	// Cancelado, o próprio git não limpa: a pasta sai, e o workspace fica vazio.
+	dir := t.TempDir()
+	b := Bootstrap{Workdir: dir, RepoURL: bare, Git: func(_ context.Context, dir string, _ []string, _ ...string) (string, error) {
+		_ = os.Mkdir(filepath.Join(dir, cloningDir), 0o755)
+		return "", errors.New("signal: killed")
+	}}
+	if err := b.clone(ctx); err == nil || !isEmptyDir(dir) {
+		t.Fatalf("clone cancelado: %v", err)
+	}
+}

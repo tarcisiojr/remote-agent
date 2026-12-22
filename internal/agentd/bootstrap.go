@@ -280,10 +280,14 @@ func (b Bootstrap) clone(ctx context.Context) error {
 		return nil
 	}
 	if isRepo(b.Workdir) {
+		_ = os.Remove(filepath.Join(b.Workdir, clonedDir)) // vazia, se a sandbox caiu logo depois do clone
 		if err := b.refreshCopy(ctx); err != nil {
 			return err
 		}
 		return b.catchUp(ctx)
+	}
+	if done, err := b.finishClone(); done || err != nil {
+		return err
 	}
 	// Discos formatados em ext4 nascem com esta pasta. Só sai se estiver vazia.
 	_ = os.Remove(filepath.Join(b.Workdir, "lost+found"))
@@ -295,11 +299,50 @@ func (b Bootstrap) clone(ctx context.Context) error {
 	if b.Branch != "" {
 		args = append(args, "--branch", b.Branch)
 	}
-	args = append(args, b.RepoURL, ".")
+	args = append(args, b.RepoURL, cloningDir)
 	if _, err := b.Git(ctx, b.Workdir, nil, args...); err != nil {
+		_ = os.RemoveAll(filepath.Join(b.Workdir, cloningDir))
 		return fmt.Errorf("clonando %s: %w", b.RepoURL, err)
 	}
-	return b.markWorkspace()
+	if err := os.Rename(filepath.Join(b.Workdir, cloningDir), filepath.Join(b.Workdir, clonedDir)); err != nil {
+		return err
+	}
+	_, err := b.finishClone()
+	return err
+}
+
+// O clone nasce numa pasta à parte: se a sandbox cai no meio, um repositório pela
+// metade não passa por pronto no próximo início.
+const (
+	cloningDir = ".remote-agents-cloning"
+	clonedDir  = ".remote-agents-cloned"
+)
+
+// finishClone põe no workspace o clone completo e joga fora o interrompido. O
+// .git vai por último: enquanto ele não está lá, o próximo início continua daqui.
+func (b Bootstrap) finishClone() (bool, error) {
+	if err := os.RemoveAll(filepath.Join(b.Workdir, cloningDir)); err != nil {
+		return false, err
+	}
+	from := filepath.Join(b.Workdir, clonedDir)
+	entries, err := os.ReadDir(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if e.Name() != ".git" {
+			if err := os.Rename(filepath.Join(from, e.Name()), filepath.Join(b.Workdir, e.Name())); err != nil {
+				return false, err
+			}
+		}
+	}
+	if err := os.Rename(filepath.Join(from, ".git"), filepath.Join(b.Workdir, ".git")); err != nil {
+		return false, err
+	}
+	return true, errors.Join(os.Remove(from), b.markWorkspace())
 }
 
 // workspaceMark fica em .git e diz de qual sandbox é o workspace.
