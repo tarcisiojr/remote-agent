@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // fakeTmux responde como o tmux, para as regras das sessões valerem também
 // onde ele não está instalado. O tmux de verdade é usado em sessions_test.go.
 type fakeTmux struct {
+	// mu protege o resto: num teste com o agente inteiro, ele lista as sessões ao
+	// fundo.
+	mu    sync.Mutex
 	panes map[string]string // terminal de cada sessão
 	calls [][]string
 	// fail é a mensagem de erro por comando do tmux.
@@ -24,6 +28,8 @@ func newFakeTmux() (*fakeTmux, *TmuxSessions) {
 }
 
 func (f *fakeTmux) run(_ context.Context, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	args = args[2:] // -L socket
 	f.calls = append(f.calls, args)
 	if msg := f.fail[args[0]]; msg != "" {
@@ -46,6 +52,13 @@ func (f *fakeTmux) run(_ context.Context, args ...string) ([]byte, error) {
 		delete(f.panes, strings.TrimPrefix(args[2], "="))
 	}
 	return nil, nil
+}
+
+// log devolve as chamadas até agora, numa linha só.
+func (f *fakeTmux) log() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fmt.Sprint(f.calls)
 }
 
 func (f *fakeTmux) last() string { return strings.Join(f.calls[len(f.calls)-1], " ") }

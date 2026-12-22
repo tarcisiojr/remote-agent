@@ -387,7 +387,7 @@ func TestSessaoCriadaGuardaAMarca(t *testing.T) {
 			t.Errorf("%q abriu sem a marca pronta: %v", name, ready.Load())
 		}
 	}
-	calls := fmt.Sprint(fake.calls)
+	calls := fake.log()
 	for _, want := range []string{"-e " + GitBinEnv + "=/b -e " + GitMarksEnv + "=" + marks.Dir, ` PATH="$` + GitBinEnv + `:$PATH"; claude`} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("faltou %q em %s", want, calls)
