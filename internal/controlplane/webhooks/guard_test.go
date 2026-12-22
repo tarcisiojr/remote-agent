@@ -45,19 +45,22 @@ func TestEnderecosProibidos(t *testing.T) {
 }
 
 func TestExcecoesDaInstalacao(t *testing.T) {
-	g, err := NewGuard(" 10.20.0.0/16, ,fd12::/32,169.254.0.0/16")
+	g, err := NewGuard(" 10.20.0.0/16, ,fd12::/48,169.254.0.0/16,192.0.0.0/24,fd00:ec2::/48,fd20:ce::/48,fd00:c1::/48,fd00:42::/48")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for addr, want := range map[string]bool{
 		"10.20.1.1": true, "::ffff:10.20.1.1": true, "10.21.0.1": false, "fd12::1": true, "fd13::1": false, "127.0.0.1": false,
+		"192.0.0.1": true, "192.0.0.192": false, "fd00:ec2::254": false, "fd00:ec2::23": false, "fd20:ce::1": true, "fd20:ce::254": false,
+		"fd00:c1::a9fe:a9fe": false, "fd00:42::42": false,
 		"169.254.169.254": false, // as credenciais da máquina não saem nem com exceção
 	} {
 		if g.Allows(netip.MustParseAddr(addr)) != want {
 			t.Errorf("%s: %v", addr, !want)
 		}
 	}
-	for _, bad := range []string{"10.20.0.1/16", "10.20.0.0", "rede", "0.0.0.0/0", "::/0", "::ffff:10.0.0.0/104"} {
+	for _, bad := range []string{"10.20.0.1/16", "10.20.0.0", "rede", "0.0.0.0/0", "::/0", "::ffff:10.0.0.0/104", "fd00::/8", "fd12::/47", "2000::/3",
+		"::/96", "64:ff9b::/96", "64:ff9b::a9fe:a9fe/128", "64:ff9b:1::/48", "2002:a9fe:a9fe::/48", "2001:0:a00::/48"} {
 		if _, err := NewSender(bad, ""); err == nil || !strings.Contains(err.Error(), "CP_WEBHOOK_ALLOWED_CIDRS") {
 			t.Errorf("%q: %v", bad, err)
 		}
