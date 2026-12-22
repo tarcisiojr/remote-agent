@@ -709,6 +709,23 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	return nil
 }
 
+func (s *Store) SetTaskRequester(_ context.Context, id, username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.RequestedBy = username
+	s.tasks[id] = t
+	return nil
+}
+
+func (s *Store) TaskRequester(_ context.Context, id string) (string, error) {
+	t, err := s.findTask(func(t cp.Task) bool { return t.ID == id })
+	return t.RequestedBy, err
+}
+
 // linkSandbox guarda na sandbox a tarefa que a abriu.
 func (s *Store) linkSandbox(sandboxID, taskID string) {
 	if sb, ok := s.sandboxes[sandboxID]; ok {

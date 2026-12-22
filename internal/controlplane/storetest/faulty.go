@@ -130,6 +130,14 @@ func (f *Faulty) UpdateTask(ctx context.Context, id, sandboxID, session, state, 
 	return run(f, "UpdateTask", func() error { return f.Store.UpdateTask(ctx, id, sandboxID, session, state, detail) })
 }
 
+func (f *Faulty) SetTaskRequester(ctx context.Context, id, username string) error {
+	return run(f, "SetTaskRequester", func() error { return f.Store.SetTaskRequester(ctx, id, username) })
+}
+
+func (f *Faulty) TaskRequester(ctx context.Context, id string) (string, error) {
+	return query(f, "TaskRequester", func() (string, error) { return f.Store.TaskRequester(ctx, id) })
+}
+
 func (f *Faulty) ListLinks(ctx context.Context, sandboxID string) ([]cp.Link, error) {
 	return query(f, "ListLinks", func() ([]cp.Link, error) { return f.Store.ListLinks(ctx, sandboxID) })
 }

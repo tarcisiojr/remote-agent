@@ -40,14 +40,17 @@ type Mark struct {
 	Trigger      string `json:"trigger,omitempty"`
 	AuthorizedBy string `json:"authorizedBy,omitempty"`
 
-	// requestedBy é a pessoa da sessão, quando a conta usada não é a dela.
+	// requestedBy é quem pediu, quando a conta usada não é a de uma pessoa.
 	requestedBy string
 }
 
-// ForTeamAccount é a marca do que sai com a conta de um time: o rodapé diz a
-// pedido de quem, porque no servidor o autor é o robô.
+// ForTeamAccount é a marca do que sai com a conta de um time: ela diz a pedido
+// de quem, porque no servidor o autor é o robô. Num trabalho autônomo que
+// ninguém pediu na hora (name vazio), basta quem o autorizou.
 func (m Mark) ForTeamAccount(name string) Mark {
-	m.requestedBy = requester(name)
+	if m.requestedBy = person(name); m.requestedBy == "" && (m.Mode != Autonomous || person(m.AuthorizedBy) == "") {
+		m.requestedBy = someone
+	}
 	return m
 }
 
@@ -56,9 +59,12 @@ func RequestedFooter(name string) string {
 	return "Aberto a pedido de " + requester(name) + "."
 }
 
+// someone é quem pediu, quando não se sabe o nome.
+const someone = "uma pessoa do time"
+
 func requester(name string) string {
 	if name = person(name); name == "" {
-		return "uma pessoa do time"
+		return someone
 	}
 	return escape(name)
 }
@@ -82,7 +88,7 @@ const unnamed = "agente"
 func (m Mark) Trailers() []string {
 	lines := []string{"Agent: " + m.agent(), "Agent-Mode: " + string(m.Mode)}
 	if m.Mode == Autonomous {
-		for _, field := range [][2]string{{"Agent-Trigger", m.Trigger}, {"Agent-Task", m.TaskID}, {"Authorized-By", person(m.AuthorizedBy)}} {
+		for _, field := range [][2]string{{"Agent-Trigger", m.Trigger}, {"Agent-Task", m.TaskID}, {"Authorized-By", person(m.AuthorizedBy)}, {"Requested-By", m.requestedBy}} {
 			if field[1] != "" {
 				lines = append(lines, field[0]+": "+field[1])
 			}
@@ -135,13 +141,16 @@ func (m Mark) Footer() string {
 		}
 		session := ", em sessão aberta pela pessoa"
 		if m.requestedBy != "" {
-			session = ", a pedido de " + m.requestedBy
+			session = ", a pedido de " + escape(m.requestedBy)
 		}
 		return signature + " " + escape(m.agent()) + " (assistido)" + session + where + "."
 	}
 	parts := []string{signature + " " + escape(m.agent()) + " (autônomo)"}
 	if cause := causes[m.Trigger]; cause != "" {
 		parts = append(parts, cause)
+	}
+	if m.requestedBy != "" {
+		parts = append(parts, "a pedido de "+escape(m.requestedBy))
 	}
 	if name := person(m.AuthorizedBy); name != "" {
 		parts = append(parts, "autorizado por "+escape(name))

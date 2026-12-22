@@ -126,7 +126,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	if err != nil {
 		return err
 	}
-	in.Outsider = !canCommand(t, account.Username, in.Opener)
+	in.Outsider = !canCommand(account, in.Opener)
 	task, err := a.noteTask(ctx, t, account, in)
 	newTask := errors.Is(err, cp.ErrNotFound)
 	if newTask && (in.IssueIID == 0 || t.Listen != cp.ListenMention && t.Listen != cp.ListenAll) {
@@ -151,6 +151,9 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 		}
 	}
 	if err := a.countNote(ctx, task.ID); err != nil {
+		return err
+	}
+	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
 		return err
 	}
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
@@ -225,9 +228,14 @@ func (a *Service) toldFailure(ctx context.Context, task cp.Task) bool {
 }
 
 // signed é o único caminho de um comentário para fora: põe a autoria que a
-// política pede e a marca que impede o agente de responder a si mesmo.
+// política pede e a marca que impede o agente de responder a si mesmo. Com a
+// conta de um time, o rodapé não é opcional: no servidor, o autor é o robô.
 func (a *Service) signed(ctx context.Context, t cp.Trigger, mark authorship.Mark, text, link string) string {
 	policy := a.svc.AuthorshipFor(ctx, t.TeamID)
+	if a.svc.OfTeam(ctx, t.ConnectionID) {
+		policy.Comment.Value = true
+		mark = a.svc.TeamMark(ctx, mark, a.ownerName(ctx, t))
+	}
 	return policy.Compose(policy.Comment, mark, text, link)
 }
 
@@ -239,11 +247,16 @@ func (a *Service) noticeMark(ctx context.Context, t cp.Trigger, task cp.Task) au
 			return a.svc.SessionMark(ctx, sb, task.Session)
 		}
 	}
+	return a.svc.TaskMark(ctx, t, task, a.ownerName(ctx, t))
+}
+
+// ownerName é o dono do gatilho, para o nome dele; sem conseguir ler, vazio.
+func (a *Service) ownerName(ctx context.Context, t cp.Trigger) cp.User {
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
 	if err != nil {
-		a.log.Warn("sem o nome de quem autorizou a tarefa", "tarefa", task.ID, "erro", err)
+		a.log.Warn("sem o nome do dono do gatilho", "gatilho", t.ID, "erro", err)
 	}
-	return a.svc.TaskMark(ctx, t, task, owner)
+	return owner
 }
 
 // noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
@@ -378,6 +391,9 @@ func (a *Service) restart(ctx context.Context, owner cp.User, t cp.Trigger, task
 	}
 	if !gone || task.State == cp.TaskWaiting {
 		return cp.Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", cp.ErrConflict, in.IID)
+	}
+	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
+		return cp.Task{}, err
 	}
 	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {
 		return cp.Task{}, err

@@ -122,20 +122,8 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
 		return err
 	}
-	// Quem não mexe no repositório nem na conta segue com a que já tem, mas o time
-	// novo também precisa deixar trabalhar nele.
-	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, Unattended: true}
-	if req.RepoURL != t.RepoURL || req.changesAccount(*t) {
-		conn, err := cp.BindConnection(ctx, a.accounts, use)
-		if err != nil {
-			return err
-		}
-		t.ConnectionID = conn.ID
-	} else if req.TeamID != t.TeamID {
-		use.ConnectionID = t.ConnectionID
-		if err := a.accounts.CheckRepo(ctx, use); err != nil {
-			return err
-		}
+	if t.ConnectionID, err = a.scheduleAccount(ctx, owner, *t, req); err != nil {
+		return err
 	}
 	expr := strings.Join(strings.Fields(req.Cron), " ")
 	now := time.Now()
@@ -150,6 +138,50 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 		t.NextRunAt = &next
 	}
 	return nil
+}
+
+// scheduleAccount é a conta com que o agendamento segue depois do pedido.
+func (a *Service) scheduleAccount(ctx context.Context, owner cp.User, t cp.Trigger, req ScheduleRequest) (string, error) {
+	created, moved, shared := t.ID == "", req.RepoURL != t.RepoURL, req.TeamID != t.TeamID
+	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: created, Unattended: true, ByToken: created && owner.Token != nil}
+	if created || req.changesAccount(t) {
+		conn, err := cp.BindConnection(ctx, a.accounts, use)
+		return conn.ID, err
+	}
+	if req.RepoURL == "" { // sem repositório, sem conta
+		return "", nil
+	}
+	if !moved && !shared {
+		return t.ConnectionID, nil
+	}
+	personal, err := a.personalAccount(ctx, t)
+	switch {
+	case err != nil:
+		return "", err
+	case !personal && shared:
+		return "", fmt.Errorf("%w: a conta de código deste agendamento não vai com ele para outro time; escolha com qual ele continua", cp.ErrInvalidInput)
+	case !personal: // a do time segue no repositório novo, se servir: nunca cai sozinha na pessoal
+		use.ConnectionID = t.ConnectionID
+	case !moved:
+		// Segue com a que já tem, mas o time novo também precisa deixar trabalhar nele.
+		use.ConnectionID = t.ConnectionID
+		return t.ConnectionID, a.accounts.CheckRepo(ctx, use)
+	}
+	conn, err := cp.BindConnection(ctx, a.accounts, use)
+	return conn.ID, err
+}
+
+// personalAccount diz se a conta do agendamento é do dono dele, ou se ainda não
+// há uma. A apagada pode ter sido do time: conta como se fosse.
+func (a *Service) personalAccount(ctx context.Context, t cp.Trigger) (bool, error) {
+	if t.ConnectionID == "" {
+		return true, nil
+	}
+	c, err := a.store.GetConnection(ctx, t.ConnectionID)
+	if errors.Is(err, cp.ErrNotFound) {
+		return false, nil
+	}
+	return c.TeamID == "", err
 }
 
 // ListSchedules devolve as tarefas agendadas da pessoa e as dos times dela.
@@ -270,6 +302,7 @@ func (a *Service) RunDue(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if err := a.fire(ctx, cp.Platform, t); err != nil {
+			a.stopped(t, err)
 			a.RecordEvent(ctx, t.ID, "não executou: "+err.Error())
 		}
 	}
@@ -290,7 +323,7 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 	defer a.events.Unlock()
 	owner, err := a.owner(ctx, t)
 	if err == nil {
-		err = a.accounts.CheckRepo(ctx, t.RepoUse())
+		err = a.accounts.CheckTrigger(ctx, t)
 	}
 	if err != nil {
 		return err

@@ -153,6 +153,7 @@ type ServiceStore interface {
 	ListTeams(ctx context.Context) ([]Team, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	DoneTasks(ctx context.Context) ([]Task, error)
+	TaskRequester(ctx context.Context, taskID string) (string, error)
 	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	EmitEvents(ctx context.Context, facts ...Fact) error

@@ -59,23 +59,34 @@ type triggerView struct {
 	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
 	// Blocked diz por que o gatilho está parado: o repositório saiu da lista da
-	// organização, do time ou da conta. Vazio, ele trabalha.
+	// organização, do time ou da conta, a conta sumiu ou ninguém o comanda.
+	// Vazio, ele trabalha.
 	Blocked string `json:"blocked"`
+	// TeamAccount é o usuário da conta do time com que ele age; vazio, é uma do dono.
+	TeamAccount string `json:"teamAccount,omitempty"`
+	// Commanders é quem comanda o agente, só para o dono.
+	Commanders []string `json:"commanders,omitempty"`
+	// IgnoredUsers são os liberados que não comandam: são contas do time.
+	IgnoredUsers []string `json:"ignoredUsers,omitempty"`
 }
 
-func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner, blocked string) triggerView {
-	return triggerView{Blocked: blocked, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
-}
-
-// blocked diz por que o gatilho está parado. Quem chama já fez o que foi pedido:
-// não conseguir saber fica no registro, e não vira erro.
-func (a *AutomationRoutes) blocked(r *http.Request, t cp.Trigger) string {
-	why, err := a.Automation.Refusals(r.Context(), t)
-	if err != nil {
-		a.server.log.WarnContext(r.Context(), "não foi possível conferir a lista de repositórios", "gatilho", t.ID, "erro", err)
-		return ""
+func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) triggerView {
+	v := triggerView{Blocked: state.Blocked, TeamAccount: state.TeamAccount, IgnoredUsers: state.Commanders.Ignored, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
+	if cp.Can(UserFrom(r), cp.LendTrigger, t.Resource()) { // tem os usuários das contas pessoais do dono
+		v.Commanders = state.Commanders.Users
 	}
-	return why[0]
+	return v
+}
+
+// state é a situação do gatilho. Quem chama já fez o que foi pedido: não
+// conseguir saber fica no registro, e não vira erro.
+func (a *AutomationRoutes) state(r *http.Request, t cp.Trigger) cp.TriggerState {
+	states, err := a.Automation.States(r.Context(), t)
+	if err != nil {
+		a.server.log.WarnContext(r.Context(), "não foi possível conferir a situação do gatilho", "gatilho", t.ID, "erro", err)
+		return cp.TriggerState{}
+	}
+	return states[0]
 }
 
 // ownConnection é a conta de código do gatilho, vazia para quem não a escolhe.
@@ -88,9 +99,9 @@ func ownConnection(r *http.Request, t cp.Trigger) string {
 
 func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) {
 	list, err := a.Automation.ListTriggers(r.Context(), UserFrom(r))
-	var blocked []string
+	var states []cp.TriggerState
 	if err == nil {
-		blocked, err = a.Automation.Refusals(r.Context(), list...)
+		states, err = a.Automation.States(r.Context(), list...)
 	}
 	if err != nil {
 		writeDomainError(w, err)
@@ -98,7 +109,7 @@ func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) 
 	}
 	names, items := a.server.svc.OwnerNames(r.Context()), make([]triggerView, 0, len(list))
 	for i, t := range list {
-		items = append(items, a.view(r, t, names(t.OwnerID), blocked[i]))
+		items = append(items, a.view(r, t, names(t.OwnerID), states[i]))
 	}
 	writeList(w, r, triggerList, items)
 }
@@ -113,7 +124,7 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	view := a.view(r, t, UserFrom(r).Name, "") // acabou de passar pelas listas
+	view := a.view(r, t, UserFrom(r).Name, a.state(r, t))
 	if cp.Can(UserFrom(r), cp.ReadTriggerSecret, t.Resource()) {
 		view.Secret = secret
 	}
@@ -128,7 +139,7 @@ func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	view := a.view(r, t, UserFrom(r).Name, a.blocked(r, t))
+	view := a.view(r, t, UserFrom(r).Name, a.state(r, t))
 	view.Secret = secret
 	writeJSON(w, http.StatusOK, view)
 }

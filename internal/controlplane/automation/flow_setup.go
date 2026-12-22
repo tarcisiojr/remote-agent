@@ -80,7 +80,8 @@ type FlowCheck struct {
 }
 
 // boardAccess é a conta e o servidor com que um gatilho usa os quadros. Quem o
-// configura é só o dono: os quadros são lidos com a conta dele.
+// configura é só o dono: os quadros são lidos com a conta dele ou, se ele também
+// tem uma pessoal no servidor, com a do time.
 type boardAccess struct {
 	trigger  cp.Trigger
 	provider scm.Provider
@@ -103,6 +104,9 @@ func (a *Service) boardAccess(ctx context.Context, t cp.Trigger) (boardAccess, e
 	}
 	account, err := a.accounts.TriggerAccount(ctx, t)
 	if err != nil {
+		return boardAccess{}, err
+	}
+	if err := cp.CheckBoardOwner(account); err != nil {
 		return boardAccess{}, err
 	}
 	project, err := scm.ProjectPath(t.RepoURL, account.BaseURL)
@@ -203,7 +207,7 @@ func flowProblem(err error, column scm.Column) string {
 	case errors.Is(err, scm.ErrRateLimited):
 		return "o servidor de código atingiu o limite de uso da conta; a plataforma tenta de novo daqui a pouco"
 	case errors.Is(err, scm.ErrUnauthorized):
-		return "a conta de código não alcança o quadro; inclua no token " + needBoards + " e conecte de novo em Configurações"
+		return "a conta de código não alcança o quadro; inclua no token " + needBoards + " e conecte de novo em Configurações ou, se a conta é do time, troque o token em Times"
 	}
 	return "o servidor de código não respondeu como esperado; a plataforma tenta de novo daqui a pouco"
 }

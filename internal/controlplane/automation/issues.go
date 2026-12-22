@@ -45,7 +45,7 @@ func (a *Service) IssueTask(ctx context.Context, sandboxID string) (cp.Task, err
 }
 
 // CommentIssue publica um comentário do agente na issue que abriu a sandbox, com
-// a conta do dono. O agente não escolhe a issue: só a da própria tarefa.
+// a conta do gatilho. O agente não escolhe a issue: só a da própria tarefa.
 func (a *Service) CommentIssue(ctx context.Context, sandboxID, session, text string) (cp.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -115,6 +115,15 @@ const (
 	needBoards = "acesso aos quadros (no GitHub, o escopo project de um token clássico ou a permissão Projects da organização; no GitLab, o escopo api)"
 )
 
+// tokenRefused explica ao agente que o token da conta não permite a ação, e
+// quem pode resolver.
+func tokenRefused(account cp.GitAccount, what, need string) error {
+	if account.TeamID != "" {
+		return fmt.Errorf("%w: o token da conta do time não permite %s; peça a quem cuida do time para incluir %s e trocar o token em Times", cp.ErrConflict, what, need)
+	}
+	return fmt.Errorf("%w: o token da pessoa não permite %s; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, what, need)
+}
+
 // issueCall é uma ação do agente na issue da tarefa.
 type issueCall struct {
 	client  scm.Client
@@ -124,7 +133,7 @@ type issueCall struct {
 	mark    authorship.Mark // da sessão que pediu
 }
 
-// onIssue age na issue da tarefa com a conta do dono e registra na auditoria,
+// onIssue age na issue da tarefa com a conta do gatilho e registra na auditoria,
 // com a autoria da sessão que pediu.
 func (a *Service) onIssue(ctx context.Context, sandboxID, session, action, detail, need string, do func(issueCall) error) (cp.Task, error) {
 	task, t, account, err := a.issueAccess(ctx, sandboxID)
@@ -148,19 +157,19 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, session, action, detai
 		return cp.Task{}, err
 	}
 	if errors.Is(err, scm.ErrUnauthorized) {
-		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite esta ação; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, need)
+		return cp.Task{}, tokenRefused(account, "esta ação", need)
 	}
 	if err != nil {
 		return cp.Task{}, fmt.Errorf("%w: %s", cp.ErrConflict, err)
 	}
 	if owner, err := a.store.GetUser(ctx, task.OwnerID); err == nil {
-		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s %s", task.Project, task.IssueIID, detail, a.svc.AuthorDetail(ctx, sandboxID, session)))
+		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s %s", task.Project, task.IssueIID, detail, a.svc.AuthorDetail(ctx, sandboxID, session)+cp.TeamAccountNote(account.Connection)))
 	}
 	return task, nil
 }
 
-// issueAccess acha a tarefa de issue da sandbox, o gatilho dela e a conta do
-// dono.
+// issueAccess acha a tarefa de issue da sandbox, o gatilho dela e a conta
+// com que ele age.
 func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Task, t cp.Trigger, account cp.GitAccount, err error) {
 	if task, err = a.IssueTask(ctx, sandboxID); err != nil {
 		return

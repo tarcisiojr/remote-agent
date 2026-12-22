@@ -239,13 +239,16 @@ type RepoUse struct {
 	// New é o recurso que a pessoa está criando agora: só ele começa com uma
 	// conta do time sem que alguém a escolha. O que já existe não muda de conta.
 	New bool
-	// Unattended é o trabalho de um gatilho ou agendamento.
+	// Unattended é o trabalho de um gatilho ou agendamento. Num novo, do time, a
+	// conta do time vem antes da pessoal.
 	Unattended bool
+	// ByToken é o pedido de um token de API, que não alcança as contas do time.
+	ByToken bool
 }
 
 // RepoUse é o repositório em que a sandbox trabalha.
 func (sb Sandbox) RepoUse() RepoUse {
-	return RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: sb.ConnectionID, RepoURL: sb.RepoURL, Unattended: sb.OriginTask != ""}
+	return RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: sb.ConnectionID, RepoURL: sb.RepoURL, Unattended: sb.OriginTask != "" || sb.Pool != ""}
 }
 
 // RepoUse é o repositório em que o gatilho trabalha.

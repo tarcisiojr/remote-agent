@@ -402,7 +402,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 }
 
 // Permissions confere ao vivo o que o token permite, nos repositórios dos
-// gatilhos da pessoa, ou das sandboxes do time, que usam a conta e ainda podem
+// gatilhos da pessoa, ou das sandboxes e gatilhos do time, que usam a conta e ainda podem
 // trabalhar neles.
 func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm.TokenReport, error) {
 	c, err := s.get(ctx, user, cp.ViewConnection, id)

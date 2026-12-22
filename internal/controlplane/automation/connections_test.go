@@ -187,10 +187,10 @@ func TestReservaAcompanhaAContaDoGatilho(t *testing.T) {
 }
 
 // issue abre a tarefa de uma issue e devolve a sandbox dela.
-func issue(t *testing.T, a cptest.AutoEnv, tr cp.Trigger) cp.Sandbox {
+func issue(t *testing.T, a cptest.AutoEnv, tr cp.Trigger, project ...string) cp.Sandbox {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 7, Author: "ana", Title: "x"}); err != nil {
+	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: append(project, "grupo/api")[0], IID: 7, Author: "ana", Title: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	a.Auto.Wait()

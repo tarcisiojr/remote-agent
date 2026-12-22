@@ -45,13 +45,17 @@ func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task) {
 }
 
 // commentFailed registra por que um comentário não saiu. A falta de permissão
-// aparece no gatilho: só a pessoa pode resolver.
+// aparece no gatilho: só quem cuida da conta pode resolver.
 func (a *Service) commentFailed(ctx context.Context, t cp.Trigger, err error) {
 	if err == nil {
 		return
 	}
 	a.log.Warn("não foi possível comentar", "gatilho", t.ID, "erro", err)
 	if errors.Is(err, scm.ErrUnauthorized) {
-		a.RecordEvent(ctx, t.ID, "atenção: o seu token não deixa o agente comentar; inclua a permissão Issues (leitura e escrita) e conecte de novo em Configurações. Motivo: "+err.Error())
+		fix := "o seu token não deixa o agente comentar; inclua " + needIssues + " e conecte de novo em Configurações"
+		if a.svc.OfTeam(ctx, t.ConnectionID) {
+			fix = "o token da conta do time não deixa o agente comentar; quem cuida do time pode incluir " + needIssues + " e trocá-lo em Times"
+		}
+		a.RecordEvent(ctx, t.ID, "atenção: "+fix+". Motivo: "+err.Error())
 	}
 }

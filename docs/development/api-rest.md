@@ -177,6 +177,7 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
 | 412 | `connection_gone`, `connection_token_missing` | A conta escolhida foi apagada, ou está sem token |
+| 412 | `connection_without_commander` | O gatilho age com a conta do time, e ninguém pode comandar o agente |
 | 413 | `too_large` | Corpo ou arquivo grande demais |
 | 422 | `validation_failed`, `invalid_theme`, `provider_unreachable`, `gitlab_rejected`, `github_rejected` | O pedido foi entendido, mas um valor não serve |
 | 429 | `too_many_attempts` | Tentativas demais |
@@ -247,8 +248,8 @@ Endereços relativos a `/api/v1`.
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão, e `board`, em que etapa do quadro ela está |
-| `GET /triggers` | Lista; `blocked` diz por que o gatilho está parado, quando uma lista não libera o repositório dele |
-| `POST /triggers` | Cria; a resposta traz o segredo, menos para um token de API. `repoUrl` é obrigatório sem `source`. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
+| `GET /triggers` | Lista; `blocked` diz por que o gatilho está parado: uma lista, a conta que se perdeu ou ninguém que o comande. `teamAccount` é o usuário da conta do time com que ele age (ausente, é uma do dono), `commanders`, quem comanda o agente (só para o dono), e `ignoredUsers`, os liberados que são contas do time e não comandam |
+| `POST /triggers` | Cria; a resposta traz o segredo, menos para um token de API. `repoUrl` é obrigatório sem `source`. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório; num time, a dele vem antes da pessoal, menos para um token de API). 412 `connection_without_commander` se a conta é do time e ninguém pode comandar o agente |
 | `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta, e um token de API não a troca; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `GET /triggers/{id}/boards` | Quadros do repositório, lidos na hora com a conta do dono, com as colunas e, em `suggested`, a de nome parecido para cada etapa. Só para o dono, como as três seguintes |
@@ -256,9 +257,9 @@ Endereços relativos a `/api/v1`.
 | `PUT /triggers/{id}/flow` | [Acompanha as tarefas por um quadro](../operations/trabalhar-pelo-quadro.md): `boardId`, `stages` (o ID da coluna de cada etapa: `queue`, obrigatória, `working`, `waiting`, `review`, `done` e `failed`), `anyMover` e `startQueued`. O gatilho passa a trazer `flow` e, se o cartão não puder andar, o motivo em `flowError` |
 | `DELETE /triggers/{id}/flow` | Deixa de acompanhar; as tarefas continuam |
 | `DELETE /triggers/{id}` | Apaga |
-| `GET /schedules` | Tarefas agendadas, com `blocked`, como nos gatilhos |
+| `GET /schedules` | Tarefas agendadas, com `blocked` e `teamAccount`, como nos gatilhos |
 | `POST /schedules` | Cria; aceita `agent`, `teamId` e `connectionId`, como os gatilhos |
-| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual; um token de API não troca a conta) |
+| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual; um token de API não troca a conta). Trocar o `teamId` de um que usa a conta do time exige `connectionId` |
 | `POST /schedules/{id}/run` | Executa agora (202) |
 | `DELETE /schedules/{id}` | Apaga |
 | `GET /memories` | Notas, sem o conteúdo |
@@ -276,7 +277,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /notifications/google-chat` | Desliga os avisos |
 | `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`, `repositories`). O token nunca volta |
 | `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`), `token` e `repositories` (a [lista de repositórios](#listas-de-repositórios) em que ela pode ser usada); opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
-| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`, `repository_not_allowed`), e `candidates`, as contas do servidor dele. `blocked` diz qual lista não libera o repositório (vazio, todas liberam), contando o time de `teamId` e a conta de `connectionId`, se vierem. Com `teamId`, entram as contas do time liberadas para o repositório (com `teamId` em cada uma), menos com `unattended=true`: gatilhos e agendamentos ainda não as usam |
+| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`, `repository_not_allowed`), e `candidates`, as contas do servidor dele. `blocked` diz qual lista não libera o repositório (vazio, todas liberam), contando o time de `teamId` e a conta de `connectionId`, se vierem. Com `teamId`, entram as contas do time liberadas para o repositório (com `teamId` em cada uma). `unattended=true` é um gatilho ou agendamento: num novo, a do time vem antes; `existing=true` é um recurso que já existe, em que ela não entra sozinha |
 | `GET /connections/servers` | Servidores em que dá para conectar uma conta (`provider`, `name` e `baseUrl`, o endereço sugerido) |
 | `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token` e, se a conta tem uma lista de repositórios, a lista nova. `repositories` ausente mantém a atual; para trocá-la, leva também [`previous`](#listas-de-repositórios). Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
 | `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
@@ -315,7 +316,7 @@ Endereços relativos a `/api/v1`.
 | `PATCH /teams/{id}/connections/{connectionId}` | Muda o nome, a lista ou o token, como `PATCH /connections/{id}` |
 | `DELETE /teams/{id}/connections/{connectionId}` | Apaga a conta e o token dela no cofre; o que a usava pede outra |
 | `GET /teams/{id}/connections/{connectionId}/permissions` | O que o token permite (maintainer e administrador) |
-| `GET /teams/{id}/connections/{connectionId}/usage` | Sandboxes que usam a conta, com `owner` (maintainer e administrador) |
+| `GET /teams/{id}/connections/{connectionId}/usage` | Sandboxes, gatilhos e agendamentos que usam a conta, com `owner` (maintainer e administrador) |
 | `GET /teams/{id}/connections/{connectionId}/repositories` | Procura repositórios (`search`, `page`). Quem só é membro recebe apenas os liberados, em uma página, sem aviso do que ficou de fora |
 | `POST /teams/{id}/connections/{connectionId}/repositories/impact` | O que uma lista nova pararia (maintainer e administrador) |
 | `GET /teams/{id}/repositories` | Lista de repositórios do time (quem é dele e o administrador) |

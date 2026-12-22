@@ -126,7 +126,7 @@ func (a *Service) moved(ctx context.Context, b boardAccess, card cp.FlowCard, m 
 		if err := a.store.PutFlowCard(ctx, card); err != nil {
 			return Outcome{}, err
 		}
-		return done(notAllowed, moverName(m.by, issue))
+		return notMoved(b, m.by, issue)
 	}
 	owner, err := a.owner(ctx, b.trigger)
 	if err != nil {
@@ -140,15 +140,29 @@ func (a *Service) moved(ctx context.Context, b boardAccess, card cp.FlowCard, m 
 
 // mayMove diz se quem moveu o cartão comanda o agente. Se o servidor não diz quem
 // foi, vale quem escreveu a issue: assim o cartão que um estranho abriu, e que uma
-// automação do quadro pôs na fila, não vira uma ordem.
+// automação do quadro pôs na fila, não vira uma ordem. A conta do time nunca
+// comanda, nem onde quem move cartões comanda.
 func (a *Service) mayMove(ctx context.Context, b boardAccess, issue scm.Issue, by string) (bool, error) {
-	if canCommand(b.trigger, b.account.Username, cmp.Or(by, issue.Author)) {
+	who := cmp.Or(by, issue.Author)
+	if b.account.Commanders.IsRobot(who) {
+		return false, nil
+	}
+	if canCommand(b.account, who) {
 		return true, nil
 	}
 	if !b.trigger.Flow.AnyMover {
 		return false, nil
 	}
 	return a.svc.BoardMovers(ctx, b.trigger.TeamID)
+}
+
+// notMoved é o resultado do movimento de quem não comanda o agente. O da conta do
+// time não vira um evento: ela move os cartões de todos os gatilhos que a usam.
+func notMoved(b boardAccess, by string, issue scm.Issue) (Outcome, error) {
+	if b.account.Commanders.IsRobot(by) {
+		return Outcome{quiet: true}, nil
+	}
+	return done(notAllowed, moverName(by, issue))
 }
 
 func moverName(by string, issue scm.Issue) string {
@@ -175,7 +189,7 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 		if err := a.store.PutFlowCard(ctx, card); err != nil {
 			return Outcome{}, err
 		}
-		return done(notAllowed, moverName(by, issue))
+		return notMoved(b, by, issue)
 	}
 	owner, err := a.owner(ctx, b.trigger)
 	if err != nil {
@@ -183,7 +197,7 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 	}
 	task, err := a.queueIssue(ctx, owner, b.trigger, IssueInput{
 		Project: b.project, IID: card.IssueIID, Title: issue.Title, Description: issue.Body, URL: issue.URL,
-		Author: cmp.Or(by, issue.Author), Outsider: !canCommand(b.trigger, b.account.Username, issue.Author),
+		Author: by, Outsider: !canCommand(b.account, issue.Author),
 	})
 	if err != nil && !errors.Is(err, cp.ErrConflict) {
 		return Outcome{}, err
@@ -284,6 +298,9 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 		}
 		return Outcome{}, err
 	}
+	if err := a.store.SetTaskRequester(ctx, task.ID, m.by); err != nil {
+		return Outcome{}, err
+	}
 	by := cmp.Or(m.by, "alguém")
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, by+" moveu o cartão para "+t.Flow.Stages[t.Flow.StageOf(m.column)].Name)
 	card.Ending = false
@@ -293,7 +310,7 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 	}
 	note := NoteInput{
 		Project: b.project, IssueIID: card.IssueIID, Description: issue.Body, Author: m.by,
-		Outsider: !canCommand(t, b.account.Username, issue.Author),
+		Outsider: !canCommand(b.account, issue.Author),
 	}
 	a.inBackground(func(ctx context.Context) {
 		if err := a.deliver(ctx, owner, t, task, note, resumedPrompt(*t.Flow, card.IssueIID, by)); err != nil {

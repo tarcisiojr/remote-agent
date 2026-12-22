@@ -634,12 +634,12 @@ func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
-	branch, state, detail, created_at, updated_at, event_key, pending`
+	branch, state, detail, created_at, updated_at, event_key, pending, requested_by`
 
 func scanTask(row pgx.Row) (cp.Task, error) {
 	var t cp.Task
 	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
-		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending)
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending, &t.RequestedBy)
 	return t, mapErr(err)
 }
 
@@ -656,9 +656,9 @@ func linkSandbox(ctx context.Context, tx pgx.Tx, sandboxID, taskID string) error
 func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey)
+			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key, requested_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey, t.RequestedBy)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -690,6 +690,16 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 		}
 		return s.emit(ctx, tx, cp.TaskFacts(before, t))
 	})
+}
+
+func (s *Store) SetTaskRequester(ctx context.Context, id, username string) error {
+	return s.changeOne(ctx, "UPDATE tasks SET requested_by = $2 WHERE id = $1", id, username)
+}
+
+func (s *Store) TaskRequester(ctx context.Context, id string) (string, error) {
+	var by string
+	err := s.pool.QueryRow(ctx, "SELECT requested_by FROM tasks WHERE id = $1", id).Scan(&by)
+	return by, mapErr(err)
 }
 
 func (s *Store) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {

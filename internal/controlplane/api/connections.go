@@ -83,6 +83,7 @@ func (in *Integrations) matchConnection(w http.ResponseWriter, r *http.Request) 
 	query := r.URL.Query()
 	match, err := in.Connections.Match(r.Context(), UserFrom(r), connections.MatchQuery{
 		RepoURL: query.Get("repoUrl"), TeamID: query.Get("teamId"), ConnectionID: query.Get("connectionId"), Unattended: query.Get("unattended") == "true",
+		Existing: query.Get("existing") == "true",
 	})
 	if err != nil {
 		writeDomainError(w, err)

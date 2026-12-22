@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -166,7 +167,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
-	conn, err := cp.BindConnection(ctx, a.accounts, cp.RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, Unattended: true})
+	conn, err := cp.BindConnection(ctx, a.accounts, cp.RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: true, Unattended: true, ByToken: user.Token != nil})
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
@@ -183,10 +184,13 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 		Instructions: instructions, Listen: listen, Mention: mention,
 	}
+	if err := a.checkCommanders(ctx, t, conn); err != nil {
+		return cp.Trigger{}, "", err
+	}
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, "", err
 	}
-	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL))
+	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL)+cp.TeamAccountNote(conn))
 	created, err := a.store.GetTrigger(ctx, t.ID)
 	return created, secret, err
 }
@@ -206,8 +210,8 @@ type TriggerPatch struct {
 	ConnectionID *string `json:"connectionId"`
 }
 
-// UpdateTrigger muda um gatilho. O agente age com a conta do dono: só ele a
-// empresta a outros (AllowedUsers) e escolhe qual é (ConnectionID), nem um maintainer nem um administrador.
+// UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
+// mais o comanda (AllowedUsers) e com que conta (ConnectionID), nem um maintainer nem um administrador.
 // Confere tudo antes de gravar.
 func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p TriggerPatch) (cp.Trigger, error) {
 	t, err := a.trigger(ctx, user, cp.EditTrigger, id)
@@ -229,6 +233,9 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	}
 	conn, err := a.newAccount(ctx, user, t, p.ConnectionID)
 	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if err := a.keepsCommanders(ctx, t, p, conn); err != nil {
 		return cp.Trigger{}, err
 	}
 	listens := p.Listen != nil || p.Mention != nil
@@ -258,7 +265,7 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 		t.ConnectionID = conn.ID
-		a.svc.Audit(ctx, user, "trigger.connection", id, conn.Name+" ("+conn.ID+")")
+		a.svc.Audit(ctx, user, "trigger.connection", id, conn.Name+" ("+conn.ID+")"+cp.TeamAccountNote(conn))
 	}
 	if p.AllowedUsers != nil {
 		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
@@ -287,8 +294,34 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	return t, nil
 }
 
+// checkCommanders recusa o gatilho com a conta c, de um time, que ninguém comandaria.
+func (a *Service) checkCommanders(ctx context.Context, t cp.Trigger, c cp.Connection) error {
+	who, err := a.accounts.Commanders(ctx, t, c)
+	if err != nil {
+		return err
+	}
+	return cp.CheckCommanders(t, c, who)
+}
+
+// keepsCommanders confere se, com a conta (conn) ou a lista de liberados nova, o
+// gatilho ainda tem quem o comande.
+func (a *Service) keepsCommanders(ctx context.Context, t cp.Trigger, p TriggerPatch, conn cp.Connection) error {
+	if p.ConnectionID == nil && p.AllowedUsers == nil {
+		return nil
+	}
+	if p.ConnectionID == nil {
+		var err error
+		if conn, err = a.store.GetConnection(ctx, t.ConnectionID); errors.Is(err, cp.ErrNotFound) {
+			return nil // sem conta, ou com uma apagada: a escolha dela é que confere
+		} else if err != nil {
+			return err
+		}
+	}
+	return a.checkCommanders(ctx, t, conn)
+}
+
 // newAccount confere a conta que a pessoa escolheu para o gatilho; nil não a
-// troca. Ela é sempre do dono, e só ele a escolhe.
+// troca. Ela é do dono ou do time dele, e só ele a escolhe.
 func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id *string) (cp.Connection, error) {
 	if id == nil {
 		return cp.Connection{}, nil
@@ -335,15 +368,10 @@ func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) er
 	return nil
 }
 
-// Refusals diz, na ordem de list, por que cada gatilho ou agendamento está
-// parado: o repositório saiu da lista da organização, do time ou da conta de
-// código. Vazio, ele trabalha.
-func (a *Service) Refusals(ctx context.Context, list ...cp.Trigger) ([]string, error) {
-	uses := make([]cp.RepoUse, len(list))
-	for i, t := range list {
-		uses[i] = t.RepoUse()
-	}
-	return a.accounts.Refusals(ctx, uses)
+// States diz, na ordem de list, com que conta cada gatilho ou agendamento age,
+// quem o comanda e, se ele está parado, por quê.
+func (a *Service) States(ctx context.Context, list ...cp.Trigger) ([]cp.TriggerState, error) {
+	return a.accounts.TriggerStates(ctx, list)
 }
 
 // ListTriggers devolve os gatilhos da pessoa e os dos times dela.

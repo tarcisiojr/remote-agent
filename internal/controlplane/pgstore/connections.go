@@ -197,10 +197,16 @@ func (s *Store) SetTriggerConnection(ctx context.Context, id, from, to string) e
 // followConnection leva à conta nova do gatilho as reservas e as sandboxes das
 // tarefas que usavam a anterior no mesmo repositório. A da tarefa em que a
 // pessoa trocou a conta à mão fica como está. A reserva sem conta também:
-// nasceu sem o git da plataforma, e a automação a refaz.
+// nasceu sem o git da plataforma. E a reserva lida ou a ler com a conta de um
+// time: o conteúdo é dele. A automação refaz as duas.
 func followConnection(ctx context.Context, tx pgx.Tx, triggerID, from, to string) error {
-	_, err := tx.Exec(ctx, `UPDATE sandboxes s SET connection_id = $3 FROM triggers t
-		WHERE t.id = $1 AND s.owner_id = t.owner_id AND s.repo_url = t.repo_url
-			AND s.connection_id = $2 AND (s.pool = t.id AND $2 <> '' OR s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
+	// O mesmo que Sandbox.ReadWith, para todas de uma vez.
+	_, err := tx.Exec(ctx, `WITH account AS (SELECT coalesce((SELECT team_id FROM git_connections WHERE id = $3), '') AS team)
+		UPDATE sandboxes s SET connection_id = $3,
+			origin_team = CASE WHEN a.team = '' THEN s.origin_team WHEN s.origin_team IN ('', a.team) THEN a.team ELSE $4 END,
+			account_team = CASE WHEN a.team = '' THEN s.account_team WHEN s.account_team IN ('', a.team) THEN a.team ELSE $4 END
+		FROM triggers t, account a
+		WHERE t.id = $1 AND s.owner_id = t.owner_id AND s.repo_url = t.repo_url AND s.connection_id = $2
+			AND (s.pool = t.id AND $2 <> '' AND a.team = '' AND s.account_team = '' OR s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to, cp.ManyTeams)
 	return err
 }

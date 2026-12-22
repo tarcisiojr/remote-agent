@@ -70,5 +70,5 @@ func (a *AutomationRoutes) writeTrigger(w http.ResponseWriter, r *http.Request, 
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID), a.blocked(r, t)))
+	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID), a.state(r, t)))
 }

@@ -283,6 +283,73 @@ func testTeamConnections(t *testing.T, s cp.Store) {
 	}
 }
 
+// testFollowTeamAccount: a sandbox da tarefa que passa à conta de um time leva a
+// origem do conteúdo; a reserva, em que o time dono do conteúdo mudaria, fica.
+func testFollowTeamAccount(t *testing.T, s cp.Store) {
+	const repo = "https://gitlab.com/acme/api"
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "ana", Email: "ana@x.com", Name: "Ana"})
+	robot := func(id, team string) cp.Connection {
+		return cp.Connection{ID: id, TeamID: team, Provider: cp.ProviderGitLab, Name: id, BaseURL: "https://gitlab.com", Username: id, Repositories: cp.AllRepos}
+	}
+	sandbox := func(id, pool, team string) cp.Sandbox {
+		return cp.Sandbox{ID: id, OwnerID: ana.ID, Blueprint: "linux", RepoURL: repo, State: cp.StateRunning, ConnectionID: "con-1", Pool: pool, OriginTeam: team, AccountTeam: team}
+	}
+	err := errors.Join(
+		s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}), s.CreateTeam(ctx, cp.Team{ID: "dados", Name: "Dados"}),
+		s.CreateConnection(ctx, robot("bot", "web"), 0), s.CreateConnection(ctx, robot("bot-dados", "dados"), 0),
+		s.CreateTrigger(ctx, cp.Trigger{ID: "trg", Provider: cp.ProviderGitLab, OwnerID: ana.ID, Blueprint: "linux", RepoURL: repo, ConnectionID: "con-1"}),
+		s.CreateSandbox(ctx, sandbox("tarefa", "", ""), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("de-outro", "", "dados"), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("reserva", "trg", ""), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("reserva-lida", "trg", "web"), cp.Quota{}),
+	)
+	for _, id := range []string{"tarefa", "de-outro"} {
+		err = errors.Join(err,
+			s.CreateTask(ctx, cp.Task{ID: "t-" + id, TriggerID: "trg", OwnerID: ana.ID, Branch: id, State: cp.TaskRunning, RequestedBy: "bia"}),
+			s.UpdateTask(ctx, "t-"+id, id, "", cp.TaskRunning, ""))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want map[string]string) {
+		t.Helper()
+		for id, w := range want {
+			sb, err := s.GetSandbox(ctx, id)
+			if got := sb.ConnectionID + " " + sb.AccountTeam + " " + sb.OriginTeam; err != nil || got != w {
+				t.Errorf("%s, %s: %q, esperado %q (%v)", when, id, got, w, err)
+			}
+		}
+	}
+	if err := s.SetTriggerConnection(ctx, "trg", "con-1", "bot"); err != nil {
+		t.Fatal(err)
+	}
+	check("para o robô", map[string]string{"tarefa": "bot web web", "de-outro": "bot * *", "reserva": "con-1  ", "reserva-lida": "con-1 web web"})
+	if err := errors.Join(s.SetTriggerConnection(ctx, "trg", "bot", "con-1"), s.SetTriggerConnection(ctx, "trg", "con-1", "con-2")); err != nil {
+		t.Fatal(err)
+	}
+	check("de volta à pessoal", map[string]string{"tarefa": "con-2 web web", "reserva": "con-2  ", "reserva-lida": "con-1 web web"})
+
+	// Quem acionou por último.
+	if by, err := s.TaskRequester(ctx, "t-tarefa"); err != nil || by != "bia" {
+		t.Errorf("quem abriu: %q %v", by, err)
+	}
+	if err := s.SetTaskRequester(ctx, "t-tarefa", "caio"); err != nil {
+		t.Fatal(err)
+	}
+	if by, err := s.TaskRequester(ctx, "t-tarefa"); err != nil || by != "caio" {
+		t.Errorf("quem comentou depois: %q %v", by, err)
+	}
+	if task, err := s.FindTaskByBranch(ctx, "trg", "tarefa"); err != nil || task.RequestedBy != "caio" {
+		t.Errorf("na tarefa: %+v %v", task, err)
+	}
+	if _, err := s.TaskRequester(ctx, "x"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("tarefa que não há: %v", err)
+	}
+	if err := s.SetTaskRequester(ctx, "x", "bia"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("tarefa que não há: %v", err)
+	}
+}
+
 func testBoundConnections(t *testing.T, s cp.Store) {
 	const repo = "https://gitlab.com/acme/api"
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "ana", Email: "ana@x.com", Name: "Ana"})

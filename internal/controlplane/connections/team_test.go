@@ -342,23 +342,35 @@ func TestOQueUsaAContaDoTime(t *testing.T) {
 		{ID: "sbx-1", TeamID: "web", ConnectionID: c.ID, Title: "Ajuste", RepoURL: lab + "/acme/api"},
 		{ID: "sbx-2", TeamID: "web", RepoURL: lab + "/acme/api"},
 		{ID: "sbx-3", RepoURL: lab + "/acme/api"},
+		{ID: "sbx-4", TeamID: "web", ConnectionID: c.ID, RepoURL: lab + "/acme/api", Pool: "trg-1"},
 	} {
 		sb.OwnerID, sb.Blueprint, sb.State = e.Ana.ID, "linux-claude", cp.StateRunning
 		if err := e.Store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for _, tr := range []cp.Trigger{
+		{ID: "trg-1", Provider: cp.ProviderGitLab, TeamID: "web", ConnectionID: c.ID, RepoURL: lab + "/acme/site"},
+		{ID: "trg-2", Provider: cp.ProviderSchedule, Name: "Toda manhã", TeamID: "web", ConnectionID: c.ID, RepoURL: lab + "/acme/api"},
+		{ID: "trg-3", Provider: cp.ProviderGitLab, TeamID: "web", RepoURL: lab + "/acme/api"},
+	} {
+		tr.OwnerID, tr.Blueprint = e.Ana.ID, "linux-claude"
+		if err := e.Store.CreateTrigger(ctx, tr); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got, err := e.web.Usage(ctx, e.Bia, c.ID)
-	if err != nil || len(got.Sandboxes) != 1 || got.Sandboxes[0].ID != "sbx-1" || got.Sandboxes[0].Owner != "Ana" || len(got.Triggers) != 0 {
+	if err != nil || len(got.Sandboxes) != 1 || got.Sandboxes[0].ID != "sbx-1" || got.Sandboxes[0].Owner != "Ana" ||
+		len(got.Triggers) != 2 || got.Triggers[0].ID != "trg-1" || got.Triggers[0].Owner != "Ana" || !got.Triggers[1].Schedule {
 		t.Errorf("uso: %+v %v", got, err)
 	}
-	if got, err := e.web.Impact(ctx, e.Bia, c.ID, *only("acme/site")); err != nil || len(got.Sandboxes) != 1 {
+	if got, err := e.web.Impact(ctx, e.Bia, c.ID, *only("acme/site")); err != nil || len(got.Sandboxes) != 1 || len(got.Triggers) != 1 {
 		t.Errorf("impacto: %+v %v", got, err)
 	}
-	if _, err := e.web.Permissions(ctx, e.Bia, c.ID); err != nil || !slices.Equal(e.code.repos, []string{"acme/api"}) {
+	if _, err := e.web.Permissions(ctx, e.Bia, c.ID); err != nil || !slices.Equal(e.code.repos, []string{"acme/site", "acme/api"}) {
 		t.Errorf("permissões: %v %v", e.code.repos, err)
 	}
-	for _, op := range []string{"ListSandboxes", "ListMembers"} {
+	for _, op := range []string{"ListSandboxes", "ListTriggers", "ListMembers"} {
 		e.db.Fail(op)
 		if _, err := e.web.Usage(ctx, e.Bia, c.ID); !errors.Is(err, storetest.ErrInjected) {
 			t.Errorf("%s: %v", op, err)
@@ -381,8 +393,11 @@ func TestContaDoTimeNaEscolha(t *testing.T) {
 	if m, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api"}); err != nil || len(m.Candidates) != 1 {
 		t.Errorf("fora do time: %+v %v", m, err)
 	}
-	if m, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api", TeamID: "web", Unattended: true}); err != nil || m.ConnectionID != mine.ID || len(m.Candidates) != 1 {
-		t.Errorf("num gatilho: %+v %v", m, err)
+	if m, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api", TeamID: "web", Unattended: true}); err != nil || m.ConnectionID != c.ID || len(m.Candidates) != 2 {
+		t.Errorf("num gatilho novo: %+v %v", m, err)
+	}
+	if m, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api", TeamID: "web", Unattended: true, Existing: true}); err != nil || m.ConnectionID != mine.ID || len(m.Candidates) != 2 {
+		t.Errorf("num gatilho que já existe: %+v %v", m, err)
 	}
 	e.policy(t, cp.TeamPolicy{})
 	if m, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api", TeamID: "web"}); err != nil || len(m.Candidates) != 1 {

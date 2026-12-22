@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/scm"
@@ -137,8 +138,10 @@ func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outco
 	var denied *cp.RepoDeniedError
 	switch {
 	case errors.As(err, &missing): // quem resolve é o dono, escolhendo ou conectando uma conta
+		a.stopped(t, missing)
 		out, err = done("não tratado: %s", missing)
 	case errors.As(err, &denied):
+		a.stopped(t, denied)
 		out, err = done("não tratado: %s", denied)
 	}
 	if err != nil {
@@ -153,6 +156,29 @@ func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outco
 		a.RecordEvent(ctx, t.ID, out.Result+note)
 	}
 	return out, nil
+}
+
+// noticeGap é de quanto em quanto tempo o dono é avisado de novo da mesma parada.
+const noticeGap = 24 * time.Hour
+
+// notice é uma parada já avisada.
+type notice struct {
+	reason string
+	at     time.Time
+}
+
+// stopped avisa o dono de que o gatilho ou agendamento perdeu a conta com que
+// trabalhava. Os eventos continuam chegando: a mesma parada avisa uma vez por dia.
+func (a *Service) stopped(t cp.Trigger, err error) {
+	if !cp.AccountLost(err) {
+		return
+	}
+	now := notice{err.Error(), time.Now()}
+	if last, ok := a.warned.Swap(t.ID, now); ok && last.(notice).reason == now.reason && now.at.Sub(last.(notice).at) < noticeGap {
+		a.warned.Store(t.ID, last)
+		return
+	}
+	a.svc.NotifyTriggerStopped(t, now.reason)
 }
 
 // unrelated responde aos eventos que o gatilho não usa, como pushes. Eles só
@@ -190,6 +216,8 @@ func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEv
 	switch {
 	case errors.Is(err, cp.ErrConflict):
 		return done("ignorado: a issue já tem uma tarefa; comente nela para falar com o agente")
+	case errors.Is(err, ErrAgentNote):
+		return Outcome{quiet: true}, nil
 	case errors.Is(err, cp.ErrForbidden):
 		return done(notAllowed, ev.Author)
 	case err != nil:
@@ -232,6 +260,8 @@ func (a *Service) receiveClose(ctx context.Context, t cp.Trigger, ev scm.CloseEv
 	switch {
 	case errors.Is(err, cp.ErrNotFound): // não é de uma tarefa
 		return unrelated(t), nil
+	case errors.Is(err, ErrAgentNote):
+		return Outcome{quiet: true}, nil
 	case errors.Is(err, cp.ErrForbidden):
 		return done("ignorado: %s fechou o MR, mas não pode acionar o agente", ev.Author)
 	case errors.Is(err, ErrNoteIgnored):

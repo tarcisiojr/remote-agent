@@ -251,7 +251,7 @@ func resolve(global []string, path string) string {
 
 // markBlock são as linhas que a plataforma escreve, na ordem em que as escreve.
 // Um "Authorized-By" sozinho, ou depois de um commit assistido, é da pessoa.
-var markBlock = regexp.MustCompile(`(?m)^Agent: .*\nAgent-Mode: (?:assisted|autonomous(?:\nAgent-Trigger: .*)?(?:\nAgent-Task: .*)?(?:\nAuthorized-By: .*)?)$\n?`)
+var markBlock = regexp.MustCompile(`(?m)^Agent: .*\nAgent-Mode: (?:assisted|autonomous(?:\nAgent-Trigger: .*)?(?:\nAgent-Task: .*)?(?:\nAuthorized-By: .*)?(?:\nRequested-By: .*)?)$\n?`)
 
 // dropMarks tira do último parágrafo as linhas de outra sessão: quem refez o
 // commit foi esta. As que já são dela ficam onde estão.

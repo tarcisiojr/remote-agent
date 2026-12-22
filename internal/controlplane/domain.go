@@ -326,7 +326,8 @@ type Trigger struct {
 	OwnerID  string `json:"ownerId"`
 	TeamID   string `json:"teamId,omitempty"` // time que o vê; vazio, é pessoal
 	RepoURL  string `json:"repoUrl"`
-	// ConnectionID é a conta do dono que o gatilho e as sandboxes dele usam.
+	// ConnectionID é a conta, do dono ou do time, que o gatilho e as sandboxes
+	// dele usam.
 	// Como em Sandbox, vazio é a regra automática.
 	ConnectionID string `json:"-"`
 	Label        string `json:"label"`
@@ -341,8 +342,8 @@ type Trigger struct {
 	SecretDrawn bool `json:"-"`
 	// OldSecret diz que o evento de agora chegou com o segredo da chave anterior.
 	OldSecret bool `json:"-"`
-	// AllowedUsers são as contas do servidor que também acionam o gatilho. O
-	// agente age sempre com a conta do dono, que é quem as escolhe.
+	// AllowedUsers são as contas do servidor que também acionam o gatilho. Só o
+	// dono as escolhe: quem elas acionam age por ele.
 	AllowedUsers []string `json:"allowedUsers"`
 	// Instructions dizem ao agente o que fazer ao receber um evento.
 	Instructions string `json:"instructions"`
@@ -419,7 +420,10 @@ type Task struct {
 	EventKey string `json:"-"`
 	// Pending é o que falta dizer ao agente, guardado enquanto a tarefa espera
 	// uma vaga.
-	Pending   string    `json:"-"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Pending string `json:"-"`
+	// RequestedBy é o usuário do servidor de código que acionou a tarefa por
+	// último; vazio num agendamento ou evento, que ninguém pediu na hora.
+	RequestedBy string    `json:"-"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }

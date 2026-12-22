@@ -359,8 +359,16 @@ func (f Accounts) CheckRepo(context.Context, cp.RepoUse) error { return nil }
 
 func (f Accounts) CheckShared(context.Context, string, string) error { return nil }
 
-func (f Accounts) Refusals(_ context.Context, uses []cp.RepoUse) ([]string, error) {
-	return make([]string, len(uses)), nil
+// CheckTrigger libera qualquer gatilho.
+func (f Accounts) CheckTrigger(context.Context, cp.Trigger) error { return nil }
+
+// Commanders é a regra das contas pessoais: as daqui são todas de pessoas.
+func (f Accounts) Commanders(_ context.Context, t cp.Trigger, c cp.Connection) (cp.Commanders, error) {
+	return cp.PersonalCommanders(t, c), nil
+}
+
+func (f Accounts) TriggerStates(_ context.Context, list []cp.Trigger) ([]cp.TriggerState, error) {
+	return make([]cp.TriggerState, len(list)), nil
 }
 
 func (f Accounts) TriggerConnection(ctx context.Context, t cp.Trigger) (cp.Connection, error) {
@@ -373,7 +381,7 @@ func (f Accounts) TriggerConnection(ctx context.Context, t cp.Trigger) (cp.Conne
 
 func (f Accounts) TriggerAccount(ctx context.Context, t cp.Trigger) (cp.GitAccount, error) {
 	c, err := f.TriggerConnection(ctx, t)
-	return cp.GitAccount{Connection: c, Token: "tok"}, err
+	return cp.GitAccount{Connection: c, Token: "tok", Commanders: cp.PersonalCommanders(t, c)}, err
 }
 
 func (f *Commenter) CurrentUser(context.Context, string, string) (string, error) { return "ana", nil }

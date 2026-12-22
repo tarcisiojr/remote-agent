@@ -465,7 +465,7 @@ func TestQuemCria(t *testing.T) {
 	s.fresh(t)
 	for path, body := range map[string]string{
 		"/sandboxes": `{"blueprint":"linux-claude","teamId":"team-1"}`,
-		"/triggers":  `{"repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","teamId":"team-1"}`,
+		"/triggers":  `{"repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","teamId":"team-1","allowedUsers":["bruno"]}`,
 		"/schedules": strings.ReplaceAll(schedule, "{team}", "team-1"),
 		"/memories":  `{"title":"nova","summary":"s","content":"c","teamId":"team-1"}`,
 	} {

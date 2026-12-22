@@ -3,12 +3,12 @@
 package automation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +29,7 @@ type Store interface {
 	cp.PlatformKeyStore
 	cp.FlowStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
+	GetConnection(ctx context.Context, id string) (cp.Connection, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
@@ -82,6 +83,7 @@ type Service struct {
 	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
 	boardTurns sync.Map   // boardTurn por gatilho
 	queueTold  sync.Map   // donos já avisados de que a fila do quadro espera
+	warned     sync.Map   // por gatilho: a última parada avisada ao dono
 }
 
 // New cria o executor de tarefas.
@@ -92,25 +94,32 @@ func New(d Deps) *Service {
 	}
 }
 
-// authorize devolve a conta do dono do gatilho se author puder acioná-lo: o
-// próprio dono ou alguém que ele liberou. O agente age com a conta do dono, e
-// num repositório público qualquer pessoa abre uma issue já com label.
+// authorize devolve a conta do gatilho se author puder acioná-lo: o próprio dono
+// ou alguém que ele liberou (cp.Commanders). Num repositório público qualquer
+// pessoa abre uma issue já com label. O que a conta do time escreve devolve
+// ErrAgentNote: ela obedeceria a si mesma.
 func (a *Service) authorize(ctx context.Context, t cp.Trigger, author string) (cp.GitAccount, error) {
 	account, err := a.accounts.TriggerAccount(ctx, t)
 	if err != nil {
 		return cp.GitAccount{}, err
 	}
-	if !canCommand(t, account.Username, author) {
+	if account.Commanders.IsRobot(author) {
+		return cp.GitAccount{}, ErrAgentNote
+	}
+	if err := cp.CheckCommanders(t, account.Connection, account.Commanders); err != nil {
+		return cp.GitAccount{}, err
+	}
+	if !canCommand(account, author) {
 		a.log.Warn("evento de autor não autorizado ignorado", "autor", author, "gatilho", t.ID)
 		return cp.GitAccount{}, cp.ErrForbidden
 	}
 	return account, nil
 }
 
-// canCommand diz se a conta comanda o agente: é a do dono (username) ou uma
-// que ele liberou.
-func canCommand(t cp.Trigger, username, account string) bool {
-	return username != "" && account != "" && (strings.EqualFold(username, account) || containsFold(t.AllowedUsers, account))
+// canCommand diz se o usuário do servidor comanda o agente do gatilho que age
+// com a conta.
+func canCommand(account cp.GitAccount, username string) bool {
+	return account.Commanders.Allows(username)
 }
 
 // IssueInput é o que a automação precisa de uma issue.
@@ -120,7 +129,7 @@ type IssueInput struct {
 	Title       string
 	Description string
 	URL         string
-	Author      string // quem abriu a issue ou pôs a label
+	Author      string // quem abriu a issue, pôs a label ou moveu o cartão; vazio se não se sabe
 	Opener      string // quem escreveu a issue; vazio se o evento não diz
 	// Outsider indica que o texto não é, com certeza, de quem comanda o agente.
 	Outsider bool
@@ -150,7 +159,7 @@ func (a *Service) StartIssueTask(ctx context.Context, t cp.Trigger, in IssueInpu
 	if err != nil {
 		return cp.Task{}, err
 	}
-	in.Outsider = !canCommand(t, account.Username, in.Opener)
+	in.Outsider = !canCommand(account, in.Opener)
 	if old, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
 		return a.restart(ctx, owner, t, old, in)
 	}
@@ -171,12 +180,12 @@ func (a *Service) startIssue(ctx context.Context, owner cp.User, t cp.Trigger, i
 func (a *Service) createIssueTask(ctx context.Context, owner cp.User, t cp.Trigger, in IssueInput) (cp.Task, error) {
 	task := cp.Task{
 		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
-		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting,
+		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting, RequestedBy: in.Author,
 	}
 	if err := a.store.CreateTask(ctx, task); err != nil {
 		return cp.Task{}, err
 	}
-	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, in.Author))
+	a.svc.Audit(ctx, owner, "task.start", task.ID, fmt.Sprintf("%s#%d por %s", in.Project, in.IID, cmp.Or(in.Author, "alguém")))
 	return task, nil
 }
 

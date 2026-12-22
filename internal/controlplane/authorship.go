@@ -141,10 +141,7 @@ type SessionRequest struct {
 func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb Sandbox, req SessionRequest) (string, error) {
 	mark := req.Mark
 	mark.Agent = req.Launch.agent.Name
-	var trailers []string
-	if s.marksCommits(ctx, sb) {
-		trailers = mark.Trailers()
-	}
+	trailers := s.trailers(ctx, sb, mark)
 	name, err := sessions.CreateSession(ctx, sb.ID, req.Name, req.Launch, trailers)
 	if err != nil {
 		return "", err
@@ -158,21 +155,40 @@ func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb 
 	return name, nil
 }
 
-// marksCommits diz se os commits das sessões da sandbox levam as linhas do
-// agente: como a política pede e, com a conta do time, sempre.
-func (s *Service) marksCommits(ctx context.Context, sb Sandbox) bool {
+// trailers são as linhas dos commits de uma sessão da sandbox: como a política
+// pede e, com a conta do time, sempre.
+func (s *Service) trailers(ctx context.Context, sb Sandbox, mark authorship.Mark) []string {
+	if s.OfTeam(ctx, sb.ConnectionID) {
+		return s.TeamMark(ctx, mark, User{}).Trailers()
+	}
 	if s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
-		return true
+		return mark.Trailers()
 	}
-	if sb.ConnectionID == "" { // a do time fica gravada desde a criação
+	return nil
+}
+
+// OfTeam diz se a conta é de um time. Sem conseguir saber, vale a regra mais
+// restrita, que é a dela.
+func (s *Service) OfTeam(ctx context.Context, connectionID string) bool {
+	if connectionID == "" { // a do time fica gravada desde a criação
 		return false
 	}
-	c, err := s.store.GetConnection(ctx, sb.ConnectionID)
-	if errors.Is(err, ErrNotFound) {
-		return false
+	c, err := s.store.GetConnection(ctx, connectionID)
+	return err != nil && !errors.Is(err, ErrNotFound) || c.TeamID != ""
+}
+
+// TeamMark é a marca do que sai com a conta de um time, em que o autor no
+// servidor é o robô: a pedido de quem está na sessão (user) ou, no trabalho de
+// uma tarefa, de quem a acionou por último.
+func (s *Service) TeamMark(ctx context.Context, mark authorship.Mark, user User) authorship.Mark {
+	if mark.Mode != authorship.Autonomous {
+		return mark.ForTeamAccount(user.Name)
 	}
-	// Sem saber de quem é a conta, vale a regra mais restrita.
-	return err != nil || c.TeamID != ""
+	by, err := s.store.TaskRequester(ctx, mark.TaskID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		s.log.WarnContext(ctx, "sem o nome de quem acionou a tarefa", "tarefa", mark.TaskID, "erro", err)
+	}
+	return mark.ForTeamAccount(by)
 }
 
 // TaskMark é a autoria do agente numa tarefa: ele age sozinho, com a
@@ -271,10 +287,7 @@ func (s *Service) AuthorDetail(ctx context.Context, sandboxID, session string) s
 
 // defaultTrailers marca os commits das sessões que o agentd abre sozinho.
 func (s *Service) defaultTrailers(ctx context.Context, sb Sandbox) []string {
-	if !s.marksCommits(ctx, sb) {
-		return nil
-	}
-	return s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)).Trailers()
+	return s.trailers(ctx, sb, s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)))
 }
 
 // withModes diz o modo de cada sessão. O que veio da sandbox não vale: quem
@@ -303,7 +316,7 @@ func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID s
 
 // AuditPush registra o push que a sandbox pediu; o servidor git ainda pode recusá-lo.
 func (s *Service) AuditPush(ctx context.Context, access GitAccess, session, what string) {
-	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session)+teamAccountNote(access.Connection))
+	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session)+TeamAccountNote(access.Connection))
 }
 
 // AgentMergeRequest é o MR ou PR que o agente pede para abrir.
@@ -321,7 +334,7 @@ func (s *Service) OpenAgentMergeRequest(ctx context.Context, owner User, sb Sand
 	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session), func(c Connection) string {
 		if c.TeamID != "" { // no servidor, tudo aparece como o robô: o rodapé não é opcional
 			policy.MergeRequest.Value = true
-			mark = mark.ForTeamAccount(owner.Name)
+			mark = s.TeamMark(ctx, mark, owner)
 		}
 		return policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
 	})

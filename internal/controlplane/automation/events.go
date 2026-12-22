@@ -106,6 +106,9 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 		return cp.Task{}, ErrTooManyEvents
 	}
 	owner, err := a.owner(ctx, t)
+	if err == nil {
+		err = a.accounts.CheckTrigger(ctx, t)
+	}
 	if err != nil {
 		return cp.Task{}, err
 	}

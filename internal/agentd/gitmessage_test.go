@@ -124,13 +124,17 @@ func TestAmendDeOutraSessaoTrocaAMarca(t *testing.T) {
 		"por arquivo": {"commit", "--amend", "-F", "-"},
 	} {
 		g := newSandboxGit(t)
+		// A marca de uma tarefa com a conta do time diz também quem pediu.
+		if err := g.marks.Set("s1", append(slices.Clone(autonomous), "Requested-By: bia")); err != nil {
+			t.Fatal(err)
+		}
 		g.change("a")
 		g.agent("commit", "-m", person)
 		if err := g.marks.Set("s1", assisted); err != nil {
 			t.Fatal(err)
 		}
 		old := g.message("HEAD")
-		if !strings.Contains(old, "autonomous") {
+		if !strings.Contains(old, "Requested-By: bia") {
 			t.Fatal(old)
 		}
 		if name == "mensagem" {

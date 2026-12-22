@@ -112,8 +112,8 @@ func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {
 		_ = a.fail(ctx, task, "", err)
 		return
 	}
-	// Pode ter saído das listas na espera.
-	if err := a.accounts.CheckRepo(ctx, t.RepoUse()); cp.RepoDenied(err) {
+	// Pode ter saído das listas, ou perdido a conta, na espera.
+	if err := a.accounts.CheckTrigger(ctx, t); cp.AccountLost(err) {
 		_ = a.fail(ctx, task, "", err)
 		return
 	} else if err != nil { // não deu para saber: tenta de novo na próxima rodada

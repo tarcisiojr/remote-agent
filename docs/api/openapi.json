@@ -1617,6 +1617,9 @@
           },
           "schedule": {
             "type": "boolean"
+          },
+          "owner": {
+            "type": "string"
           }
         },
         "required": [
@@ -4471,6 +4474,9 @@
           },
           "blocked": {
             "type": "string"
+          },
+          "teamAccount": {
+            "type": "string"
           }
         },
         "required": [
@@ -5747,6 +5753,21 @@
           },
           "blocked": {
             "type": "string"
+          },
+          "teamAccount": {
+            "type": "string"
+          },
+          "commanders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ignoredUsers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -9088,9 +9109,18 @@
             }
           },
           {
-            "description": "`true` para um gatilho ou agendamento, que não usa as contas de um time",
+            "description": "`true` para um gatilho ou agendamento: num novo, a conta do time vem antes da pessoal",
             "in": "query",
             "name": "unattended",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` para um recurso que já existe: a conta do time não entra sozinha nele",
+            "in": "query",
+            "name": "existing",
             "required": false,
             "schema": {
               "type": "string"

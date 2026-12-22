@@ -336,6 +336,10 @@ type TaskStore interface {
 	CreateTask(ctx context.Context, t Task) error
 	// UpdateTask com uma sandbox a liga à tarefa, que vira a origem dela.
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
+	// SetTaskRequester guarda quem, no servidor de código, acionou a tarefa por último.
+	SetTaskRequester(ctx context.Context, id, username string) error
+	// TaskRequester é quem a acionou por último; vazio, ninguém pediu na hora.
+	TaskRequester(ctx context.Context, id string) (string, error)
 	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
 	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
 	// FindTaskByIssue acha a tarefa de uma issue (evita disparos repetidos).

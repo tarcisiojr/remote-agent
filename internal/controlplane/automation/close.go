@@ -57,6 +57,9 @@ func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) 
 	if err := a.countNote(ctx, task.ID); err != nil {
 		return err
 	}
+	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
+		return err
+	}
 	a.closeChange(ctx, task, false)
 	a.svc.Audit(ctx, owner, "task.rejected", task.ID, fmt.Sprintf("%s, MR %d fechado sem merge por %s", in.Project, in.MRIID, in.Author))
 	a.inBackground(func(ctx context.Context) {

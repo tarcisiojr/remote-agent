@@ -62,14 +62,18 @@ func TestContasDoTimePelaAPI(t *testing.T) {
 		"busca de quem cuida":    {admin, "GET", bot + "/repositories", "", 200, "outro/x", ""},
 		"página ruim":            {admin, "GET", bot + "/repositories?page=x", "", 400, "invalid_parameter", ""},
 		"permissões":             {admin, "GET", bot + "/permissions", "", 200, "", ""},
-		"uso":                    {admin, "GET", bot + "/usage", "", 200, `{"sandboxes":[],"triggers":[]}`, ""},
+		"uso":                    {admin, "GET", bot + "/usage", "", 200, `{"sandboxes":[],"triggers":[`, ""},
 		"impacto":                {admin, "POST", bot + "/repositories/impact", `{"all":false,"only":[]}`, 200, `"sandboxes":[]`, ""},
 		"renomear":               {admin, "PATCH", bot, `{"name":"Robô da Acme"}`, 200, `"name":"Robô da Acme"`, ""},
 		"corpo torto":            {admin, "PATCH", bot, `{`, 400, "invalid_request", ""},
 		"pela rota pessoal":      {admin, "PATCH", "/connections/" + created.ID, `{"name":"x"}`, 404, "not_found", ""},
 		"o repo usa o robô":      {member, "GET", "/connections/match?teamId=web&repoUrl=" + repo, "", 200, `"connectionId":"` + created.ID + `"`, ""},
 		"gatilho com o robô": {member, "POST", "/triggers", fmt.Sprintf(`{"repoUrl":%q,"blueprint":"linux-claude","teamId":"web","connectionId":%q}`, repo, created.ID),
-			422, "ainda não usam a conta de um time", ""},
+			412, "connection_without_commander", ""},
+		"gatilho com quem comande": {member, "POST", "/triggers", fmt.Sprintf(`{"repoUrl":%q,"blueprint":"linux-claude","teamId":"web","allowedUsers":["bruno"]}`, repo),
+			201, `"commanders":["bruno"]`, ""},
+		"agendamento com o robô": {member, "POST", "/schedules", fmt.Sprintf(`{"name":"x","repoUrl":%q,"blueprint":"linux-claude","teamId":"web","instructions":"i","cron":"0 9 * * *","timeZone":"UTC"}`, repo),
+			201, `"teamAccount":"`, ""},
 	} {
 		status, body := call(r.c, r.method, r.path, r.body)
 		if status != r.status || !strings.Contains(body, r.want) || r.never != "" && strings.Contains(body, r.never) {

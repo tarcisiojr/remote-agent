@@ -57,6 +57,8 @@ func ConnectionLimitError(c Connection, limit int) error {
 type GitAccount struct {
 	Connection
 	Token string
+	// Commanders é quem comanda o agente, na conta de um gatilho de repositório.
+	Commanders Commanders
 }
 
 // GitAccounts decide qual conta da pessoa um repositório usa. Sem conta, o erro
@@ -64,15 +66,21 @@ type GitAccount struct {
 type GitAccounts interface {
 	// Connection escolhe a conta sem ler o cofre.
 	Connection(ctx context.Context, use RepoUse) (Connection, error)
-	// CheckRepo e Refusals dizem se um recurso pode trabalhar no repositório dele.
+	// CheckRepo diz se um recurso pode trabalhar no repositório dele.
 	CheckRepo(ctx context.Context, use RepoUse) error
 	CheckShared(ctx context.Context, teamID, repoURL string) error
-	Refusals(ctx context.Context, uses []RepoUse) ([]string, error)
 	// TriggerConnection é a conta com que o gatilho age. O que ainda não tem
 	// uma fica com a escolhida aqui: a identidade dele não muda mais sozinha.
 	TriggerConnection(ctx context.Context, t Trigger) (Connection, error)
-	// TriggerAccount é a mesma conta, com o token.
+	// TriggerAccount é a mesma conta, com o token e com quem comanda o agente.
 	TriggerAccount(ctx context.Context, t Trigger) (GitAccount, error)
+	// CheckTrigger diz se o gatilho ainda pode trabalhar: ao contrário de
+	// CheckRepo, a conta que ele usava e sumiu também é uma recusa.
+	CheckTrigger(ctx context.Context, t Trigger) error
+	// Commanders é quem comanda o agente de um gatilho que age com a conta c.
+	Commanders(ctx context.Context, t Trigger, c Connection) (Commanders, error)
+	// TriggerStates é a situação de cada gatilho, para uma lista.
+	TriggerStates(ctx context.Context, list []Trigger) ([]TriggerState, error)
 }
 
 // Motivos de um repositório ficar sem conta.
@@ -86,6 +94,9 @@ const (
 	AccountAmbiguous = "connection_ambiguous"
 	// AccountTokenMissing indica que o cofre não tem o token desta conta.
 	AccountTokenMissing = "connection_token_missing"
+	// AccountUncommanded indica um gatilho com a conta de um time e ninguém que
+	// possa comandar o agente.
+	AccountUncommanded = "connection_without_commander"
 	// AccountRefused indica que as contas do servidor não estão liberadas para o
 	// repositório (RepoDeniedError).
 	AccountRefused = "repository_not_allowed"
@@ -237,9 +248,9 @@ func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, err
 	if err != nil {
 		return Connection{}, err
 	}
-	if c.TeamID != "" && use.Unattended {
-		return Connection{}, fmt.Errorf("%w: gatilhos, agendamentos e as sandboxes que eles abrem ainda não usam a conta de um time; escolha uma pessoal", ErrInvalidInput)
-	}
+	// Uma regra sobre com que conta o agente trabalha sozinho (use.Unattended)
+	// entra aqui, e em nenhum outro lugar: todo gatilho, agendamento, reserva e
+	// sandbox de tarefa passa por este ponto a cada uso.
 	switch reason {
 	case "":
 	case AccountRefused:
@@ -305,13 +316,17 @@ func (a *Accounts) TriggerConnection(ctx context.Context, t Trigger) (Connection
 	return c, nil
 }
 
-// TriggerAccount é a conta do gatilho, com o token.
+// TriggerAccount é a conta do gatilho, com o token e com quem comanda o agente.
 func (a *Accounts) TriggerAccount(ctx context.Context, t Trigger) (GitAccount, error) {
 	c, err := a.TriggerConnection(ctx, t)
 	if err != nil {
 		return GitAccount{}, err
 	}
-	return a.withToken(ctx, c)
+	account, err := a.withToken(ctx, c)
+	if err == nil {
+		account.Commanders, err = a.Commanders(ctx, t, c)
+	}
+	return account, err
 }
 
 // CheckTriggerServer recusa, num gatilho de repositório, a conta de outro tipo
@@ -356,7 +371,7 @@ func (a *Accounts) missing(reason, repoURL string) error {
 	case AccountGone:
 		return &AccountMissingError{"", reason, "a conta de código escolhida aqui foi apagada, é de um time de que o dono saiu ou não é de " + host + "; conecte ou escolha outra conta"}
 	case AccountAmbiguous:
-		return &AccountMissingError{"", reason, "você tem mais de uma conta de " + host + "; escolha qual usar neste repositório"}
+		return &AccountMissingError{"", reason, "há mais de uma conta de " + host + " para usar; escolha qual vale neste repositório"}
 	}
 	var names []string
 	for _, p := range a.scm {

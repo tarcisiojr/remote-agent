@@ -63,6 +63,7 @@ func (a *Service) PollBoards(ctx context.Context, now time.Time) error {
 					a.log.WarnContext(ctx, "não foi possível ler o quadro", "gatilho", t.ID, "erro", err)
 				}
 				a.setFlowError(ctx, t, text)
+				a.stopped(t, err)
 			} else {
 				a.readable(ctx, t)
 			}

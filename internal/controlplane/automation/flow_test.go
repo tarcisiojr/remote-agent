@@ -41,6 +41,7 @@ type flowEnv struct {
 	trigger cp.Trigger
 	secret  string
 	now     time.Time
+	project string
 }
 
 func flowOn(t *testing.T, a cptest.AutoEnv, repo string) *flowEnv {
@@ -51,7 +52,7 @@ func flowOn(t *testing.T, a cptest.AutoEnv, repo string) *flowEnv {
 		t.Fatal(err)
 	}
 	a.Commenter.KeepsClosed = tr.Provider == cp.ProviderGitHub
-	f := &flowEnv{AutoEnv: a, t: t, trigger: tr, secret: secret, now: time.Now()}
+	f := &flowEnv{AutoEnv: a, t: t, trigger: tr, secret: secret, now: time.Now(), project: "grupo/api"}
 	f.save(automation.FlowRequest{BoardID: "1", Stages: allStages})
 	return f
 }
@@ -105,7 +106,7 @@ func hookBody(iid int, from, to, by string) string {
 
 func (f *flowEnv) hook(iid int, from, to, by string) string {
 	f.t.Helper()
-	out, err := f.Auto.ReceiveRepo(context.Background(), cp.ProviderGitLab, f.trigger.ID, gitlabHeader(f.secret), []byte(hookBody(iid, from, to, by)))
+	out, err := f.Auto.ReceiveRepo(context.Background(), cp.ProviderGitLab, f.trigger.ID, gitlabHeader(f.secret), []byte(strings.ReplaceAll(hookBody(iid, from, to, by), "grupo/api", f.project)))
 	if err != nil {
 		f.t.Fatal(err)
 	}

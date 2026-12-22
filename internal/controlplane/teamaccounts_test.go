@@ -92,24 +92,41 @@ func TestQualContaVence(t *testing.T) {
 		use    cp.RepoUse
 		want   string
 	}{
-		"nova, sem pessoal: o robô":            {nil, cp.RepoUse{TeamID: "web", New: true}, "bot"},
-		"nova, com pessoal: a pessoal":         {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", New: true}, "minha"},
-		"pessoal recusada não cai para o robô": {personal(only("gitlab.com/outro"), "minha"), cp.RepoUse{TeamID: "web", New: true}, cp.RepoLevelConnection},
-		"pessoal ambígua não cai para o robô":  {personal(cp.AllRepos, "a", "b"), cp.RepoUse{TeamID: "web", New: true}, cp.AccountAmbiguous},
-		"o robô escolhido vence a pessoal":     {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", ConnectionID: "bot", New: true}, "bot"},
-		"já existia sem conta: nunca o robô":   {nil, cp.RepoUse{TeamID: "web"}, cp.AccountNone},
-		"já existia com o robô":                {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, "bot"},
-		"pessoal, sem time: nunca o robô":      {nil, cp.RepoUse{New: true}, cp.AccountNone},
-		"pessoal, com o robô escolhido":        {nil, cp.RepoUse{ConnectionID: "bot", New: true}, cp.AccountGone},
-		"o robô de outro time":                 {nil, cp.RepoUse{TeamID: "dados", ConnectionID: "bot", New: true}, cp.AccountGone},
-		"outro time, sem robô":                 {nil, cp.RepoUse{TeamID: "dados", New: true}, cp.AccountNone},
-		"gatilho com o robô":                   {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", Unattended: true}, "inválido"},
-		"gatilho sem conta":                    {nil, cp.RepoUse{TeamID: "web", Unattended: true}, cp.AccountNone},
-		"dois robôs iguais: a pessoa escolhe":  {func(t *testing.T, e cptest.Env) { addRobot(t, e, "bot-2", "web", only("gitlab.com/acme")) }, cp.RepoUse{TeamID: "web", New: true}, "bot"},
-		"fora da lista: segue sem conta":       {nil, cp.RepoUse{TeamID: "web", New: true, RepoURL: "https://gitlab.com/outro/x"}, cp.AccountNone},
-		"fora da lista, com o robô escolhido":  {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", RepoURL: "https://gitlab.com/outro/x"}, cp.RepoLevelTeamConnection},
-		"desligado: segue sem conta":           {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", New: true}, cp.AccountNone},
-		"desligado, com o robô já gravado":     {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, cp.RepoLevelTeamAccounts},
+		"nova, sem pessoal: o robô":             {nil, cp.RepoUse{TeamID: "web", New: true}, "bot"},
+		"nova, com pessoal: a pessoal":          {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", New: true}, "minha"},
+		"pessoal recusada não cai para o robô":  {personal(only("gitlab.com/outro"), "minha"), cp.RepoUse{TeamID: "web", New: true}, cp.RepoLevelConnection},
+		"pessoal ambígua não cai para o robô":   {personal(cp.AllRepos, "a", "b"), cp.RepoUse{TeamID: "web", New: true}, cp.AccountAmbiguous},
+		"o robô escolhido vence a pessoal":      {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", ConnectionID: "bot", New: true}, "bot"},
+		"já existia sem conta: nunca o robô":    {nil, cp.RepoUse{TeamID: "web"}, cp.AccountNone},
+		"já existia com o robô":                 {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, "bot"},
+		"pessoal, sem time: nunca o robô":       {nil, cp.RepoUse{New: true}, cp.AccountNone},
+		"pessoal, com o robô escolhido":         {nil, cp.RepoUse{ConnectionID: "bot", New: true}, cp.AccountGone},
+		"o robô de outro time":                  {nil, cp.RepoUse{TeamID: "dados", ConnectionID: "bot", New: true}, cp.AccountGone},
+		"outro time, sem robô":                  {nil, cp.RepoUse{TeamID: "dados", New: true}, cp.AccountNone},
+		"gatilho com o robô":                    {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", Unattended: true}, "bot"},
+		"gatilho que já existia sem conta":      {nil, cp.RepoUse{TeamID: "web", Unattended: true}, cp.AccountNone},
+		"gatilho antigo segue com a pessoal":    {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", Unattended: true}, "minha"},
+		"gatilho novo: o robô vem antes":        {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", New: true, Unattended: true}, "bot"},
+		"gatilho novo, com a pessoal escolhida": {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", ConnectionID: "minha", New: true, Unattended: true}, "minha"},
+		"gatilho novo, fora de um time":         {personal(cp.AllRepos, "minha"), cp.RepoUse{New: true, Unattended: true}, "minha"},
+		"gatilho novo, robô não liberado":       {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", New: true, Unattended: true, RepoURL: "https://gitlab.com/outro/x"}, "minha"},
+		"gatilho novo, dois robôs: pergunta": {func(t *testing.T, e cptest.Env) {
+			addPersonal(t, e, "minha", cp.AllRepos)
+			addRobot(t, e, "bot-2", "web", only("gitlab.com/acme"))
+			old, err := e.Store.GetConnection(context.Background(), "bot")
+			next := old
+			next.Default = false
+			must(t, err, e.Store.UpdateConnection(context.Background(), old, next))
+		}, cp.RepoUse{TeamID: "web", New: true, Unattended: true}, cp.AccountAmbiguous},
+		"gatilho novo, contas de time desligadas": {func(t *testing.T, e cptest.Env) {
+			addPersonal(t, e, "minha", cp.AllRepos)
+			setOrgPolicy(t, e, cp.TeamPolicy{})
+		}, cp.RepoUse{TeamID: "web", New: true, Unattended: true}, "minha"},
+		"dois robôs iguais: a pessoa escolhe": {func(t *testing.T, e cptest.Env) { addRobot(t, e, "bot-2", "web", only("gitlab.com/acme")) }, cp.RepoUse{TeamID: "web", New: true}, "bot"},
+		"fora da lista: segue sem conta":      {nil, cp.RepoUse{TeamID: "web", New: true, RepoURL: "https://gitlab.com/outro/x"}, cp.AccountNone},
+		"fora da lista, com o robô escolhido": {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", RepoURL: "https://gitlab.com/outro/x"}, cp.RepoLevelTeamConnection},
+		"desligado: segue sem conta":          {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", New: true}, cp.AccountNone},
+		"desligado, com o robô já gravado":    {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, cp.RepoLevelTeamAccounts},
 		"a lista do time também vale": {func(t *testing.T, e cptest.Env) {
 			must(t, cptest.SetTeamRepos(context.Background(), e.Store, "web", only("gitlab.com/outro")))
 		}, cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, cp.RepoLevelTeam},
@@ -362,23 +379,18 @@ func TestCommitsComAContaDoTimeSaemMarcados(t *testing.T) {
 	}
 }
 
-// A sandbox que uma tarefa abriu não troca para o robô, nem o usa se o tiver.
-func TestSandboxDeTarefaNaoUsaAContaDoTime(t *testing.T) {
+// A sandbox que uma tarefa abriu usa o robô, e o conteúdo passa a ser do time.
+func TestSandboxDeTarefaUsaAContaDoTime(t *testing.T) {
 	ctx := context.Background()
 	e, _, accounts := robotEnv(t)
 	addPersonal(t, e, "minha", cp.AllRepos)
 	sb := cp.Sandbox{ID: "sbx-tarefa", OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo, ConnectionID: "minha", State: cp.StateRunning, OriginTask: "tsk-1"}
 	must(t, e.Store.CreateSandbox(ctx, sb, cp.Quota{}))
-	if err := e.Svc.SetSandboxConnection(ctx, e.Ana, sb.ID, "bot"); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "ainda não usam a conta de um time") {
-		t.Errorf("trocar: %v", err)
+	must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, sb.ID, "bot"))
+	sb, _ = e.Store.GetSandbox(ctx, sb.ID)
+	if c, err := accounts.SandboxConnection(ctx, sb); err != nil || c.ID != "bot" || sb.AccountTeam != "web" {
+		t.Errorf("usar: %+v %v (%+v)", c, err, sb)
 	}
-	sb.ConnectionID = "bot"
-	if _, err := accounts.SandboxAccount(ctx, sb); !errors.Is(err, cp.ErrInvalidInput) {
-		t.Errorf("usar: %v", err)
-	}
-	mine := cp.Sandbox{ID: "sbx-minha", OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo, ConnectionID: "minha", State: cp.StateRunning}
-	must(t, e.Store.CreateSandbox(ctx, mine, cp.Quota{}))
-	must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, mine.ID, "bot"))
 }
 
 // O que o robô leu é do time: vira blueprint só dele e só serve a quem é dele

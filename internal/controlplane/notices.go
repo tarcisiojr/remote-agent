@@ -255,6 +255,16 @@ func (s *Service) NotifyTaskFailed(ownerID, title, reason, issueURL string) {
 	s.Notify(ownerID, text)
 }
 
+// NotifyTriggerStopped avisa o dono que o gatilho ou agendamento dele parou de
+// trabalhar, e por quê.
+func (s *Service) NotifyTriggerStopped(t Trigger, reason string) {
+	what := "Gatilho parado"
+	if t.IsSchedule() {
+		what = "Tarefa agendada parada"
+	}
+	s.Notify(t.OwnerID, "*"+what+"* · "+notify.Plain(cmp.Or(t.Name, RepoName(t.RepoURL)))+": "+notify.Plain(reason))
+}
+
 // notifyMoveLost conta ao dono o que ele tinha escolhido e a troca de sandbox não
 // levou.
 func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {

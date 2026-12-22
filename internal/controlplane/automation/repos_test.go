@@ -129,8 +129,8 @@ func TestGatilhoParadoPelaLista(t *testing.T) {
 			t.Errorf("%s: o dono vê %q", name, tr.LastEvent)
 		}
 	}
-	if got, err := a.Auto.Refusals(ctx, repo, tool); err != nil || got[0] == "" || got[0] != got[1] {
-		t.Errorf("motivos: %q %v", got, err)
+	if got, err := a.Auto.States(ctx, repo, tool); err != nil || got[0].Blocked == "" || got[0].Blocked != got[1].Blocked {
+		t.Errorf("motivos: %+v %v", got, err)
 	}
 	db.Fail("OrganizationRepos")
 	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, repo.ID, header, issue); !errors.Is(err, storetest.ErrInjected) {

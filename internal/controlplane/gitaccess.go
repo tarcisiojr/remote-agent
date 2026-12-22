@@ -88,7 +88,7 @@ func (s *Service) repoAccount(ctx context.Context, sb Sandbox) (scm.Provider, Gi
 }
 
 // SetSandboxConnection troca a conta que a sandbox usa no repositório. O
-// agente age com ela: só o dono a escolhe, entre as dele.
+// agente age com ela: só o dono a escolhe, entre as dele e as do time.
 func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, connectionID string) error {
 	sb, err := s.Get(ctx, user, ChooseSandboxAccount, id)
 	if err != nil {
@@ -157,7 +157,7 @@ func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	if err != nil {
 		return openedMR{}, &SCMError{p.ID, err}
 	}
-	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note+teamAccountNote(cred.Connection))
+	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note+TeamAccountNote(cred.Connection))
 	link := Link{
 		Kind: LinkChange, Source: p.ID, Ref: fmt.Sprintf("%s%d", p.Mark, mr.IID),
 		Title: shorten(req.Title, maxLinkTitle), URL: mr.WebURL, State: LinkOpen,
@@ -169,8 +169,8 @@ func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	return openedMR{mr, p, cred, project}, nil
 }
 
-// teamAccountNote diz, na auditoria, que a conta usada é de um time.
-func teamAccountNote(c Connection) string {
+// TeamAccountNote diz, na auditoria, que a conta usada é de um time.
+func TeamAccountNote(c Connection) string {
 	if c.TeamID == "" {
 		return ""
 	}

@@ -191,7 +191,8 @@ func (s *Store) SetTriggerConnection(_ context.Context, id, from, to string) err
 }
 
 // followConnection leva à conta do gatilho as reservas e as sandboxes das
-// tarefas que usavam from. A reserva sem conta fica: ver o pgstore.
+// tarefas que usavam from. A reserva sem conta, ou com conteúdo de um time, fica:
+// ver o pgstore.
 func (s *Store) followConnection(t cp.Trigger, from string) {
 	mine := map[string]bool{}
 	for _, k := range s.tasks {
@@ -199,9 +200,12 @@ func (s *Store) followConnection(t cp.Trigger, from string) {
 			mine[k.SandboxID] = true
 		}
 	}
+	team := s.connections[t.ConnectionID].TeamID
 	for id, sb := range s.sandboxes {
-		if sb.ConnectionID == from && (sb.Pool == t.ID && from != "" || mine[id]) && sb.OwnerID == t.OwnerID && sb.RepoURL == t.RepoURL {
+		warm := sb.Pool == t.ID && from != "" && team == "" && sb.AccountTeam == ""
+		if sb.ConnectionID == from && (warm || mine[id]) && sb.OwnerID == t.OwnerID && sb.RepoURL == t.RepoURL {
 			sb.ConnectionID = t.ConnectionID
+			sb.ReadWith(team)
 			s.sandboxes[id] = sb
 		}
 	}
