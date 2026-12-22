@@ -53,7 +53,7 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/shared-sessions", summary: "Lista as sessões que outras pessoas compartilharam com você", handler: s.handleSharedSessions, list: &sharedList, out: sharing.Received{}},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/terminal", summary: "Acompanha a sessão, só para ver", handler: s.handleWatchSession,
-			note:   "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba e com 4409 se a sandbox é antiga demais, com o motivo no texto.",
+			note:   "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba, 4404 quando a sessão acaba e 4409 se a sandbox é antiga demais, com o motivo no texto.",
 			status: http.StatusSwitchingProtocols,
 		},
 	)

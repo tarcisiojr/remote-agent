@@ -136,9 +136,12 @@ test("tirar a pessoa do time fecha a tela dela", async ({ admin, browser, newPer
     { teamId: team.id, seconds: 600 }
   )
 
-  const guest = await browserOf(browser, duda)
+  // Pelo link do aviso, ainda sem login: depois de entrar, é a sessão que abre.
+  const guest = await (await browser.newContext()).newPage()
   await guest.goto(`/#/compartilhada/${shares[0].id}`)
-  await guest.reload()
+  await guest.getByLabel("E-mail").fill(duda.email)
+  await guest.getByLabel("Senha", { exact: true }).fill(duda.password)
+  await guest.getByRole("button", { name: "Entrar", exact: true }).click()
   await new TerminalPage(guest).expectText("eco>")
   await admin.send("DELETE", `/api/v1/teams/${team.id}/members/${shares[0].userId}`)
   await expect(guest.getByText("Seu acesso acabou")).toBeVisible({ timeout: 5_000 })
