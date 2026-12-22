@@ -7,7 +7,7 @@ import { Api } from "../support/api.ts"
 import { BACKUP_IMAGE as IMAGE } from "../support/backup-image.ts"
 import { composeCommand, freePort, ROOT, secondPlatform, writeEnv } from "../support/compose.ts"
 import { docker } from "../support/docker.ts"
-import { platform, REPO_URL } from "../support/platform.ts"
+import { adminPassword, platform, REPO_URL } from "../support/platform.ts"
 import { receivedByScm } from "../support/scm.ts"
 import { expect, test } from "../support/test.ts"
 
@@ -85,7 +85,15 @@ test("sem a AGENT_KEY original, o make restore para antes de mexer em algo", asy
 
 test("tudo volta em outra plataforma, com a credencial usável", async ({ person }) => {
   const first = envFile(".env")
-  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
+  // As listas de repositórios fechadas não podem voltar abertas.
+  const rule = { all: false, only: ["git.example.com/acme"] }
+  const everything = { all: true, only: [] }
+  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana", repositories: rule })
+  const admin = await Api.login(platform.admin.email, adminPassword)
+  await admin.send("PUT", "/api/v1/organization/repositories", { ...rule, previous: everything })
+  const team = await admin.send<{ id: string }>("POST", "/api/v1/teams", { name: "Pagamentos" })
+  await admin.send("PUT", `/api/v1/teams/${team.id}/repositories`, { all: false, only: [], previous: everything })
+  await admin.close()
   await person.api.send("PUT", "/api/v1/secrets/CHAVE_DO_TIME", { value: SECRET })
   await person.api.send("PUT", "/api/v1/profiles/me/instructions", { text: "Escreva em português.", version: 0 })
   const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
@@ -146,6 +154,11 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   const ana = await Api.login(person.email, person.password, undefined, url)
   // As duas usam o mesmo Docker: o banco dizia suspensa, e o control plane viu que está ligada.
   expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL, state: "running" })
+  expect(await ana.send("GET", "/api/v1/connections")).toMatchObject({ results: [{ repositories: rule }] })
+  const root = await Api.login(platform.admin.email, adminPassword, undefined, url)
+  expect(await root.send("GET", "/api/v1/organization/repositories")).toEqual(rule)
+  expect(await root.send("GET", `/api/v1/teams/${team.id}/repositories`)).toEqual({ all: false, only: [] })
+  await root.close()
   expect(JSON.stringify(await ana.send("GET", "/api/v1/secrets"))).toContain("CHAVE_DO_TIME")
   expect(await ana.send("GET", "/api/v1/profiles/me")).toMatchObject({
     instructions: { version: 1, files: { "instructions.md": "Escreva em português." } },

@@ -15,7 +15,7 @@ import ssl
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = "/repos"
 REPOS = ("acme/api", "ana/site")
@@ -64,12 +64,15 @@ class Handler(BaseHTTPRequestHandler):
             return body
         return self.rfile.read(min(int(self.headers.get("Content-Length") or 0), MAX_BODY))
 
-    def api(self, method, path, body):
+    def api(self, method, path, query, body):
         token = self.headers.get("PRIVATE-TOKEN", "")
         if not token.startswith("token-"):
             return self.reply(401, {"message": "401 Unauthorized"})
         if method == "GET" and path == "/user":
             return self.reply(200, {"username": token.removeprefix("token-")})
+        if method == "GET" and path == "/projects":
+            term = parse_qs(query).get("search", [""])[0].lower()
+            return self.reply(200, [{"path_with_namespace": repo} for repo in REPOS if term in repo])
         if method in ("POST", "PUT"):
             with lock:
                 received.append({"method": method, "path": unquote(path), "body": json.loads(body or b"{}")})
@@ -122,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.command == "POST" and url.path.startswith("/hooks/"):
             self.hook(url.path.removeprefix("/hooks/"), body)
         elif url.path.startswith("/api/v4/"):
-            self.api(self.command, url.path.removeprefix("/api/v4"), body)
+            self.api(self.command, url.path.removeprefix("/api/v4"), url.query, body)
         elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS)):
             self.git(self.command, url, body)
         else:

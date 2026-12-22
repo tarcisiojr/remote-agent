@@ -17,7 +17,11 @@ function documentedScript(): string {
 
 test("o script da documentação cria a sandbox, abre o MR e apaga tudo com um token", async ({ app, admin, person }) => {
   await admin.send("PUT", "/api/v1/token-policy", { enabled: true, maxDays: 30, loginDays: 30 })
-  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
+  await person.api.send("POST", "/api/v1/connections", {
+    provider: "gitlab",
+    token: "token-ana",
+    repositories: { all: true, only: [] },
+  })
 
   await app.getByRole("button", { name: "Configurações" }).click()
   await app.getByRole("button", { name: "Tokens de API" }).click()

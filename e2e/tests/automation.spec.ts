@@ -25,7 +25,11 @@ const issue = {
 }
 
 test("a issue com a label abre uma tarefa com o repositório clonado", async ({ app, person }) => {
-  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
+  await person.api.send("POST", "/api/v1/connections", {
+    provider: "gitlab",
+    token: "token-ana",
+    repositories: { all: true, only: [] },
+  })
   const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {
     repoUrl: REPO_URL,
     label: "agent",

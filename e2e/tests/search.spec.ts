@@ -24,7 +24,11 @@ async function typeWhereFocusIs(page: Page, line: string) {
 }
 
 test("acha a sandbox por título e por repositório, e a suspensa continua suspensa", async ({ app, person }) => {
-  await person.api.send("POST", "/api/v1/connections", { provider: "gitlab", token: "token-ana" })
+  await person.api.send("POST", "/api/v1/connections", {
+    provider: "gitlab",
+    token: "token-ana",
+    repositories: { all: true, only: [] },
+  })
   const [login] = await Promise.all([
     person.createSandbox({ title: "Corrigir o login" }),
     person.createSandbox({ title: "Cobrança mensal", repoUrl: REPO_URL }),

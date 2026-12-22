@@ -42,7 +42,7 @@ test("cada repositório usa a conta certa, e apagar uma não passa para a outra"
     ]) {
       await app.getByRole("button", { name: "Nova sandbox" }).click()
       await app.getByLabel("Do que se trata").fill(title)
-      await app.getByLabel("Repositório").fill(repo)
+      await app.getByLabel("Repositório", { exact: true }).fill(repo)
       await expect(app.getByRole("combobox", { name: "Conta de código" })).toContainText(account)
       await app.getByRole("button", { name: "Criar sandbox" }).click()
       await expect(app.getByRole("button", { name: "Criar sandbox" })).toHaveCount(0)
