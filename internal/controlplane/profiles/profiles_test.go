@@ -6,13 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/profiles"
+	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/protocol"
 )
@@ -279,6 +283,24 @@ func TestInstrucoes(t *testing.T) {
 	}
 	if p, _ := e.Get(ctx, e.Ana, mine); p.Instructions != nil {
 		t.Error("vazias, são apagadas")
+	}
+}
+
+// lostRace finge que outra aba gravou entre a conferência e a gravação.
+type lostRace struct{ profiles.Store }
+
+func (lostRace) SaveProfileItem(context.Context, cp.ProfileItem, cp.ProfilePolicy) error {
+	return cp.ErrConflict
+}
+
+func TestInstrucoesEmDuasAbas(t *testing.T) {
+	e := setup(t, nil)
+	e.on(lostRace{e.Store}, nil)
+	if err := e.SaveInstructions(ctx, e.Ana, profiles.RefOf(e.Ana, "me"), "Texto", 0); !errors.Is(err, cp.ErrProfileStale) {
+		t.Errorf("%v", err)
+	}
+	if _, err := e.CreateSkill(ctx, e.Ana, profiles.RefOf(e.Ana, "me"), skill("deploy", "x")); err == nil || !strings.Contains(err.Error(), "uma skill chamada deploy") {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -561,6 +583,57 @@ func TestEntregaRecusada(t *testing.T) {
 	}
 	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, nil, nil, cptest.QuietLog())
 	service.Refresh(ctx, other.ID)
+}
+
+// O agente alcança a rota: trocar o motivo a cada chamada não enche a auditoria.
+func TestFalhasNaAuditoria(t *testing.T) {
+	e := setup(t, nil)
+	sb := e.sandbox(t, "")
+	b, err := e.ForSandbox(ctx, sb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			_ = e.Applied(ctx, sb.ID, protocol.ProfileResult{Error: fmt.Sprint("motivo ", i)})
+			_ = e.Applied(ctx, sb.ID, protocol.ProfileResult{Hash: b.Hash})
+		})
+	}
+	wg.Wait()
+	if err := e.Applied(ctx, sb.ID, protocol.ProfileResult{Error: "o de agora"}); err != nil {
+		t.Fatal(err)
+	}
+	failures := func() (n int) {
+		page, _ := e.Store.PageAudit(ctx, cp.PageQuery{Limit: 100})
+		for _, a := range page {
+			if a.Action == "sandbox.profile_failed" {
+				n++
+			}
+		}
+		return n
+	}
+	if v, _ := e.SandboxStatus(ctx, e.Ana, sb.ID); failures() != 1 || v.Error != "o de agora" {
+		t.Errorf("%d registros; no painel: %q", failures(), v.Error)
+	}
+	// Uma hora depois, uma falha nova volta a aparecer.
+	record, _ := e.Store.SandboxProfile(ctx, sb.ID)
+	record.FailureAuditedAt = record.FailureAuditedAt.Add(-time.Hour)
+	if err := errors.Join(e.Store.SetSandboxProfile(ctx, record), e.Applied(ctx, sb.ID, protocol.ProfileResult{Error: "outro"})); err != nil || failures() != 2 {
+		t.Errorf("%d registros, %v", failures(), err)
+	}
+}
+
+// O motivo vem da sandbox e pode citar uma skill pessoal: o registro só leva o status.
+func TestRegistroSemOTextoDaSandbox(t *testing.T) {
+	e := setup(t, nil)
+	var out bytes.Buffer
+	service := profiles.New(e.Store, e.Svc, e.Blueprints.Library, e.relay, nil, slog.New(slog.NewTextHandler(&out, nil)))
+	e.relay.err = &relayclient.StatusError{Status: 502, Message: "skill da-ana: sem espaço"}
+	service.Refresh(ctx, "sbx-1")
+	if got := out.String(); !strings.Contains(got, "status=502") || strings.Contains(got, "da-ana") {
+		t.Error(got)
+	}
 }
 
 // Uma falha do banco em qualquer passo chega a quem chamou.

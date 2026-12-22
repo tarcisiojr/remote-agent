@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -51,6 +52,9 @@ type Service struct {
 	secrets    cp.UserSecrets
 	log        *slog.Logger
 	now        func() time.Time
+	// deliveries guarda a leitura e a gravação do que cada sandbox buscou e
+	// aplicou. Há um control plane só.
+	deliveries sync.Mutex
 }
 
 // New cria o serviço. secrets pode ser nil: o conteúdo não é comparado com as
@@ -261,6 +265,8 @@ func (s *Service) put(ctx context.Context, user cp.User, item cp.ProfileItem, po
 	switch {
 	case errors.Is(err, cp.ErrProfileStale):
 		return cp.ProfileItem{}, err
+	case errors.Is(err, cp.ErrConflict) && item.Kind == cp.ProfileInstructions:
+		return cp.ProfileItem{}, cp.ErrProfileStale // outra aba as criou primeiro
 	case errors.Is(err, cp.ErrConflict):
 		return cp.ProfileItem{}, fmt.Errorf("%w: este perfil já tem uma skill chamada %s", cp.ErrConflict, item.Name)
 	case errors.Is(err, cp.ErrProfileFull):

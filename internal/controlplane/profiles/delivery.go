@@ -84,6 +84,8 @@ func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Pr
 	if err != nil {
 		return protocol.Profile{}, err
 	}
+	s.deliveries.Lock()
+	defer s.deliveries.Unlock()
 	record, err := s.store.SandboxProfile(ctx, sb.ID)
 	if err != nil && !errors.Is(err, cp.ErrNotFound) {
 		return protocol.Profile{}, err
@@ -93,6 +95,10 @@ func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Pr
 	return bundle, s.store.SetSandboxProfile(ctx, record)
 }
 
+// failureInterval é o mínimo entre duas falhas de uma sandbox na atividade. O
+// agente alcança a rota e escreve o motivo; o painel mostra sempre o último.
+const failureInterval = time.Hour
+
 // Applied registra o que a sandbox disse ter aplicado. Só vale o último pacote
 // que ela buscou: o resto não diz nada do que está em vigor nela.
 func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol.ProfileResult) error {
@@ -100,6 +106,8 @@ func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol
 	if err != nil {
 		return err
 	}
+	s.deliveries.Lock()
+	defer s.deliveries.Unlock()
 	record, err := s.store.SandboxProfile(ctx, sb.ID)
 	if err != nil && !errors.Is(err, cp.ErrNotFound) {
 		return err
@@ -115,12 +123,16 @@ func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol
 	if record.Error == "" && result.Hash != "" {
 		record.AppliedHash, record.AppliedLayers, record.AppliedAt = record.OfferedHash, record.OfferedLayers, s.now().UTC()
 	}
+	failed := record.Error != "" && record.Error != before.Error && s.now().Sub(before.FailureAuditedAt) >= failureInterval
+	if failed {
+		record.FailureAuditedAt = s.now().UTC()
+	}
 	if err := s.store.SetSandboxProfile(ctx, record); err != nil {
 		return err
 	}
 	// A partida que não muda nada não enche a atividade.
 	switch {
-	case record.Error != "" && record.Error != before.Error:
+	case failed:
 		s.sandboxes.Audit(ctx, owner, "sandbox.profile_failed", sb.ID, record.Error)
 	case record.Error == "" && record.AppliedHash != before.AppliedHash && (len(record.AppliedLayers) > 0 || len(before.AppliedLayers) > 0):
 		s.sandboxes.Audit(ctx, owner, "sandbox.profile", sb.ID, describe(record))
@@ -209,7 +221,15 @@ func (s *Service) refresh(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: o Relay não está configurado", cp.ErrConflict)
 	}
 	if err := s.applier.ApplyProfile(ctx, id); err != nil {
-		s.log.WarnContext(ctx, "perfil não aplicado na sandbox", "sandbox", id, "erro", err)
+		// O texto vem da sandbox e pode citar uma skill pessoal: só o status.
+		status := 0
+		if answer, ok := errors.AsType[interface {
+			error
+			StatusCode() int
+		}](err); ok {
+			status = answer.StatusCode()
+		}
+		s.log.WarnContext(ctx, "perfil não aplicado na sandbox", "sandbox", id, "status", status)
 		return fmt.Errorf("%w: a sandbox não aplicou o perfil; suspenda e retome, ou crie outra se ela for antiga", cp.ErrConflict)
 	}
 	return nil

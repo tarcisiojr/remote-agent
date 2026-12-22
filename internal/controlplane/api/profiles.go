@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
@@ -268,7 +269,17 @@ func (s *Server) handleApplyProfile(w http.ResponseWriter, r *http.Request) {
 
 // handleAgentProfile entrega à sandbox que o Relay autenticou o perfil dela.
 func (s *Server) handleAgentProfile(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.profiles.ForSandbox(r.Context(), r.Header.Get(protocol.SandboxHeader)))
+	p, err := s.profiles.ForSandbox(r.Context(), r.Header.Get(protocol.SandboxHeader))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	// Escapar <, > e & faria cada um ocupar 6 bytes, e um perfil no teto passaria
+	// de protocol.MaxProfileSize.
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(p)
 }
 
 // handleProfileApplied registra o que a sandbox disse ter aplicado.

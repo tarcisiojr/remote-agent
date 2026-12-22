@@ -52,5 +52,6 @@ CREATE TABLE sandbox_profiles (
     applied_hash   text NOT NULL,
     applied_layers jsonb NOT NULL,
     error          text NOT NULL,
-    applied_at     timestamptz
+    applied_at     timestamptz,
+    failure_audited_at timestamptz
 );

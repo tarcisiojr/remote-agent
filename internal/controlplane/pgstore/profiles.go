@@ -183,26 +183,27 @@ func (s *Store) DismissProfileItem(ctx context.Context, userID, id string, dismi
 // SandboxProfile devolve o que a sandbox buscou e aplicou.
 func (s *Store) SandboxProfile(ctx context.Context, sandboxID string) (cp.SandboxProfile, error) {
 	p := cp.SandboxProfile{SandboxID: sandboxID}
-	var at *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at
+	var applied, failure *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at
 		FROM sandbox_profiles WHERE sandbox_id = $1`, sandboxID).
-		Scan(&p.OfferedHash, &p.OfferedLayers, &p.AppliedHash, &p.AppliedLayers, &p.Error, &at)
-	if at != nil {
-		p.AppliedAt = *at
+		Scan(&p.OfferedHash, &p.OfferedLayers, &p.AppliedHash, &p.AppliedLayers, &p.Error, &applied, &failure)
+	if applied != nil {
+		p.AppliedAt = *applied
+	}
+	if failure != nil {
+		p.FailureAuditedAt = *failure
 	}
 	return p, mapErr(err)
 }
 
 // SetSandboxProfile grava o que a sandbox buscou e aplicou.
 func (s *Store) SetSandboxProfile(ctx context.Context, p cp.SandboxProfile) error {
-	var at *time.Time
-	if !p.AppliedAt.IsZero() {
-		at = &p.AppliedAt
-	}
-	return s.changeOne(ctx, `INSERT INTO sandbox_profiles (sandbox_id, offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at)
-		SELECT id, $2, $3, $4, $5, $6, $7 FROM sandboxes WHERE id = $1
-		ON CONFLICT (sandbox_id) DO UPDATE SET offered_hash = $2, offered_layers = $3, applied_hash = $4, applied_layers = $5, error = $6, applied_at = $7`,
-		p.SandboxID, p.OfferedHash, orEmpty(p.OfferedLayers), p.AppliedHash, orEmpty(p.AppliedLayers), p.Error, at)
+	return s.changeOne(ctx, `INSERT INTO sandbox_profiles
+		(sandbox_id, offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at)
+		SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM sandboxes WHERE id = $1
+		ON CONFLICT (sandbox_id) DO UPDATE SET offered_hash = $2, offered_layers = $3, applied_hash = $4, applied_layers = $5, error = $6,
+			applied_at = $7, failure_audited_at = $8`,
+		p.SandboxID, p.OfferedHash, orEmpty(p.OfferedLayers), p.AppliedHash, orEmpty(p.AppliedLayers), p.Error, orNull(p.AppliedAt), orNull(p.FailureAuditedAt))
 }
 
 func orEmpty(layers []cp.ProfileLayer) []cp.ProfileLayer {

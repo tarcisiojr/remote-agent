@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -136,5 +137,43 @@ func TestPerfilDaSandbox(t *testing.T) {
 	}
 	if status, _ := call(http.MethodGet, relayToken, "nao-existe", ""); status != http.StatusNotFound {
 		t.Errorf("sandbox que não existe: %d", status)
+	}
+}
+
+// No maior teto que a organização aceita, com o texto que o JSON mais aumenta,
+// o pacote ainda cabe no que o agentd lê.
+func TestPerfilNoTeto(t *testing.T) {
+	h := newHarness(t)
+	c, admin := h.login(t, ana), h.login(t, ops)
+	must := func(c *http.Client, method, path, body string) string {
+		t.Helper()
+		status, out := do(t, c, method, h.ts.URL+"/api/v1"+path, body, csrf)
+		if status >= 300 {
+			t.Fatalf("%s %s: %d %.300s", method, path, status, out)
+		}
+		var v struct{ ID string }
+		_ = json.Unmarshal([]byte(out), &v)
+		return v.ID
+	}
+	must(admin, http.MethodPut, "/profile-policy", `{"personalSkills":true,"commands":false,"maxFileKb":1024,"maxFiles":50,"maxSkills":30,"maxLevelKb":4096}`)
+	team := must(admin, http.MethodPost, "/teams", `{"name":"Pagamentos"}`)
+	must(admin, http.MethodPost, "/teams/"+team+"/members", `{"email":"`+ana.Email+`","role":"member"}`)
+	full := func(name string) string {
+		main, _ := json.Marshal("---\nname: " + name + "\ndescription: d\n---\n")
+		body := `{"files":{"SKILL.md":` + string(main)
+		for i, size := range []int{1 << 20, 1 << 20, 1 << 20, 1<<20 - 1024} {
+			body += fmt.Sprintf(`,"%d.md":"%s"`, i, strings.Repeat("<&>", size/3))
+		}
+		return body + "}}"
+	}
+	must(admin, http.MethodPost, "/profiles/organization/skills", full("da-org"))
+	must(admin, http.MethodPost, "/profiles/"+team+"/skills", full("do-time"))
+	must(c, http.MethodPost, "/profiles/me/skills", full("da-ana"))
+	sb := must(c, http.MethodPost, "/sandboxes", `{"blueprint":"linux-claude","teamId":"`+team+`"}`)
+	h.svc.Wait()
+	status, body := do(t, http.DefaultClient, http.MethodGet, h.ts.URL+protocol.PlatformProfilePath, "", map[string]string{"Authorization": "Bearer " + relayToken, protocol.SandboxHeader: sb})
+	var p protocol.Profile
+	if err := json.Unmarshal([]byte(body), &p); err != nil || status != 200 || len(p.Skills) != 3 || p.Check() != nil || len(body) > protocol.MaxProfileSize {
+		t.Errorf("%d, %d bytes, %d skills, %v", status, len(body), len(p.Skills), err)
 	}
 }

@@ -140,6 +140,8 @@ type SandboxProfile struct {
 	// Error é o que falhou na última tentativa.
 	Error     string
 	AppliedAt time.Time
+	// FailureAuditedAt é a última falha que entrou na auditoria.
+	FailureAuditedAt time.Time
 }
 
 // Recusas da gravação de um item.
