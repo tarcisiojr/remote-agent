@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"slices"
+	"strings"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -33,7 +34,7 @@ func (s *Store) SetAgentSettings(_ context.Context, a *cp.AgentSettings) error {
 	return nil
 }
 
-// CustomAgents devolve cópias dos agentes cadastrados.
+// CustomAgents devolve cópias dos agentes cadastrados, em ordem de id.
 func (s *Store) CustomAgents(context.Context) ([]cp.Agent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -41,6 +42,7 @@ func (s *Store) CustomAgents(context.Context) ([]cp.Agent, error) {
 	for _, a := range s.customAgents {
 		out = append(out, cloneAgent(a))
 	}
+	slices.SortFunc(out, func(a, b cp.Agent) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
 }
 
