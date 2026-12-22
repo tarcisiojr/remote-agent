@@ -14,6 +14,7 @@ import { SettingsGroupBlock } from "../settings-section"
 import { queryKeys } from "@/lib/query-keys"
 
 const TASK_STATE: Record<Task["state"], { label: string; variant: "default" | "secondary" | "destructive" }> = {
+  waiting: { label: "na fila", variant: "secondary" },
   starting: { label: "preparando", variant: "secondary" },
   running: { label: "trabalhando", variant: "default" },
   failed: { label: "falhou", variant: "destructive" },

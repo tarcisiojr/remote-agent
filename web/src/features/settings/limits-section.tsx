@@ -1,19 +1,30 @@
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { FieldGroup } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { api, type Limits } from "@/lib/api"
-import { DONE_KEEP_PRESETS, DONE_SUSPEND_PRESETS, durationOptions, IDLE_PRESETS } from "./limits"
+import { api, type Limits, type LimitsUsage } from "@/lib/api"
 import { CountField } from "./count-field"
+import { DurationField } from "./duration-field"
+import {
+  DONE_KEEP_PRESETS,
+  DONE_SUSPEND_PRESETS,
+  durationOptions,
+  IDLE_PRESETS,
+  KEEP_ON_PRESETS,
+  KEEP_SUSPENDED_PRESETS,
+  usageText,
+} from "./limits"
+import { LimitsEffectNote } from "./limits-effect"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
+import { SizeCatalog } from "./size-catalog"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import { cn } from "@/lib/utils"
 
 /** Quando a plataforma suspende e apaga sandboxes, e quanto cada pessoa e tarefa pode usar. */
 export function LimitsSection() {
@@ -22,7 +33,7 @@ export function LimitsSection() {
     <SettingsSection
       id="limits"
       title="Tempos e limites"
-      description="Quando suspender e apagar sandboxes, e quanto cada pessoa e tarefa pode usar. Vale para toda a plataforma, em até um minuto."
+      description="Quando suspender e apagar sandboxes, e quanto cada pessoa e tarefa pode usar. Vale para toda a plataforma, em até um minuto; cada time pode encurtar os tempos."
     >
       {query.isPending && <Skeleton className="h-64 w-full max-w-xl" />}
       {query.isError && (
@@ -34,7 +45,7 @@ export function LimitsSection() {
   )
 }
 
-function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) {
+function LimitsForm({ limits, defaults, usage }: { limits: Limits; defaults: Limits; usage: LimitsUsage }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState(limits)
   const set = (change: Partial<Limits>) => setDraft((d) => ({ ...d, ...change }))
@@ -43,19 +54,27 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
   const save = useMutation({
     mutationFn: (next: Limits | null) => (next ? api.setLimits(next) : api.resetLimits()),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.limits })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.limits }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.policy }),
+      ])
       toast.success("Tempos e limites salvos")
     },
     onError: toastError("Não foi possível salvar"),
   })
   return (
     <form
-      className="flex max-w-xl flex-col gap-8"
+      className={cn(
+        "flex max-w-xl flex-col gap-8",
+        // Quem navega por teclado não perde o campo atrás da barra de salvar.
+        changed && "[&_button]:scroll-mb-36 [&_input]:scroll-mb-36"
+      )}
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate(draft)
       }}
     >
+      <p className="text-sm text-pretty text-muted-foreground">{usageText(usage)}</p>
       <SettingsGroupBlock title="Sandboxes">
         <FieldGroup>
           <DurationField
@@ -66,7 +85,31 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
             onChange={(idleSuspend) => set({ idleSuspend })}
           >
             Conta a partir do último terminal aberto e da última atividade do agente. Suspender libera memória e guarda
-            os arquivos; ao retomar, a sessão volta com a mesma conversa.
+            os arquivos; ao retomar, a sessão volta com a mesma conversa. Um comando em andamento conta como atividade.
+          </DurationField>
+          <DurationField
+            id="limit-keep-on"
+            label="Manter ligada sem uso, no máximo"
+            options={durationOptions(KEEP_ON_PRESETS, limits.keepOnMax, defaults.keepOnMax, "Não permitir", "first")}
+            value={draft.keepOnMax}
+            onChange={(keepOnMax) => set({ keepOnMax })}
+          >
+            Por quanto tempo o dono pode pedir que a sandbox não seja suspensa, a cada pedido.
+          </DurationField>
+          <DurationField
+            id="limit-keep-suspended"
+            label="Apagar a suspensa após"
+            options={durationOptions(
+              KEEP_SUSPENDED_PRESETS,
+              limits.keepSuspended,
+              defaults.keepSuspended,
+              "Nunca apagar"
+            )}
+            value={draft.keepSuspended}
+            onChange={(keepSuspended) => set({ keepSuspended })}
+          >
+            Tempo suspensa sem ninguém retomar. O dono é avisado pelo menos 7 dias antes, inclusive nas que já passaram
+            do prazo hoje. A que tem trabalho não enviado ao repositório nunca é apagada por esta regra.
           </DurationField>
           <CountField
             id="limit-sandboxes"
@@ -77,8 +120,30 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
           >
             Conta também as suspensas e as abertas por automação. Quem já passou do limite não perde nenhuma.
           </CountField>
+          <CountField
+            id="limit-running"
+            label="Ligadas ao mesmo tempo, por pessoa"
+            max={50}
+            min={0}
+            value={draft.runningPerUser}
+            onChange={(runningPerUser) => set({ runningPerUser })}
+          >
+            Com 0, não há limite. Além dele, a pessoa escolhe qual suspender, e a automação espera a vez.
+          </CountField>
+          <CountField
+            id="limit-pinned"
+            label="Fixadas por pessoa"
+            max={50}
+            min={0}
+            value={draft.pinnedPerUser}
+            onChange={(pinnedPerUser) => set({ pinnedPerUser })}
+          >
+            A sandbox fixada pelo dono nunca é apagada pela limpeza. Com 0, ninguém fixa, e as já fixadas voltam à
+            regra.
+          </CountField>
         </FieldGroup>
       </SettingsGroupBlock>
+      <SizeCatalog sizes={draft.sizes} onChange={(sizes) => set({ sizes })} />
       <SettingsGroupBlock title="Tarefas concluídas">
         <FieldGroup>
           <DurationField
@@ -98,7 +163,8 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
             onChange={(doneKeep) => set({ doneKeep })}
           >
             Tempo suspensa sem ninguém retomar. Apaga os arquivos e a conversa; o que foi enviado ao repositório
-            continua lá.
+            continua lá. O dono é avisado 7 dias antes se sobrou trabalho sem enviar, ou se a tarefa foi concluída, ou
+            este prazo encurtado, depois de ela parar.
           </DurationField>
         </FieldGroup>
       </SettingsGroupBlock>
@@ -124,75 +190,45 @@ function LimitsForm({ limits, defaults }: { limits: Limits; defaults: Limits }) 
           </CountField>
         </FieldGroup>
       </SettingsGroupBlock>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!changed || save.isPending}>
-          {save.isPending && <Spinner data-icon="inline-start" />}
-          Salvar
-        </Button>
-        {changed ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="pointer-coarse:h-11"
-            onClick={() => setDraft(limits)}
-          >
-            Descartar mudanças
+      <div
+        className={cn(
+          "flex flex-col gap-3 bg-background",
+          // Com mudanças, o efeito e o botão acompanham a rolagem.
+          changed && "sticky bottom-0 z-10 -mx-1 border-t border-border px-1 py-3"
+        )}
+      >
+        {changed && <LimitsEffectNote draft={draft} />}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!changed || save.isPending}>
+            {save.isPending && <Spinner data-icon="inline-start" />}
+            Salvar
           </Button>
-        ) : (
-          !isDefault && (
+          {changed ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="pointer-coarse:h-11"
-              disabled={save.isPending}
-              onClick={() => save.mutate(null)}
+              onClick={() => setDraft(limits)}
             >
-              Voltar aos padrões
+              Descartar mudanças
             </Button>
-          )
-        )}
+          ) : (
+            !isDefault && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                disabled={save.isPending}
+                onClick={() => save.mutate(null)}
+              >
+                Voltar aos padrões
+              </Button>
+            )
+          )}
+        </div>
       </div>
     </form>
-  )
-}
-
-interface LimitFieldProps {
-  id: string
-  label: string
-  value: number
-  onChange: (value: number) => void
-  /** O que muda na prática. */
-  children: ReactNode
-}
-
-function DurationField({
-  id,
-  label,
-  value,
-  onChange,
-  options,
-  children,
-}: LimitFieldProps & { options: { value: string; label: string }[] }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select items={options} value={String(value)} onValueChange={(v) => v && onChange(Number(v))}>
-        <SelectTrigger id={id} className="w-full max-w-56 pointer-coarse:h-11">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {options.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-      <FieldDescription>{children}</FieldDescription>
-    </Field>
   )
 }

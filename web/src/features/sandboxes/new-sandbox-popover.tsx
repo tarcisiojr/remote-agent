@@ -16,8 +16,11 @@ import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 import { validateRepoUrl } from "@/lib/repo-url"
+import { BLUEPRINT_SIZE, sizeOptions } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
+import { runningLimit } from "@/lib/running-limit"
 import { toastError } from "@/lib/toast-error"
+import { RunningLimitNote } from "./running-limit"
 
 /**
  * Cria uma sandbox a partir de um blueprint. Inline num popover: tudo é
@@ -32,8 +35,18 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [branch, setBranch] = useState("")
   const [saveWip, setSaveWip] = useState(false)
   const [teamId, setTeamId] = useState("")
+  const [chosenSize, setSize] = useState(BLUEPRINT_SIZE)
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
+  const policy = useQuery({
+    queryKey: queryKeys.policyOf(teamId),
+    queryFn: () => api.getPolicy(teamId),
+    enabled: open,
+    staleTime: 60_000,
+  })
+  const sizes = policy.data?.sizes.value ?? []
+  // Trocar de time pode tirar da lista o que já estava escolhido.
+  const size = sizes.some((s) => s.name === chosenSize) ? chosenSize : BLUEPRINT_SIZE
   const repoError = validateRepoUrl(repoUrl.trim())
   const account = useAccountChoice(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
@@ -48,6 +61,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
         connectionId: account.picked,
         teamId: teamId || undefined,
+        size: size === BLUEPRINT_SIZE ? undefined : size,
       }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
@@ -58,16 +72,28 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       setRepoTouched(false)
       setBranch("")
       setSaveWip(false)
+      setSize(BLUEPRINT_SIZE)
       onCreated?.(sbx.id)
     },
-    onError: toastError("Não foi possível criar a sandbox"),
+    onError: (err: Error) => {
+      if (!runningLimit(err)) {
+        toastError("Não foi possível criar a sandbox")(err)
+      }
+    },
   })
+  const running = runningLimit(create.error)
 
   const items = blueprintItems(blueprints.data)
   const description = describeBlueprint(blueprint, blueprints.data)
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) create.reset()
+      }}
+    >
       <PopoverTrigger
         render={
           <Button size="sm" variant="outline" className="w-full justify-start pointer-coarse:h-11">
@@ -168,6 +194,15 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               value={teamId}
               onChange={setTeamId}
             />
+            {sizes.length > 0 && (
+              <Field>
+                <FieldLabel htmlFor="new-sandbox-size">Tamanho</FieldLabel>
+                <OptionSelect id="new-sandbox-size" options={sizeOptions(sizes)} value={size} onChange={setSize} />
+              </Field>
+            )}
+            {running && (
+              <RunningLimitNote sandboxes={running} pending={create.isPending} onFreed={() => create.mutate()} />
+            )}
             <Button
               type="submit"
               size="sm"

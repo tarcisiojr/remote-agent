@@ -19,6 +19,10 @@ export const queryKeys = {
   connectionUsage: (id: string) => ["connections", id, "usage"],
   connectionMatch: (repoUrl: string) => ["connections", "match", repoUrl],
   limits: ["limits"],
+  limitsPreview: (limits: unknown) => ["limits", "preview", limits],
+  /** Todas as políticas em vigor; a de cada time vem depois. */
+  policy: ["policy"],
+  policyOf: (teamId: string) => ["policy", teamId],
   organization: ["organization"],
   networkHosts: ["network", "hosts"],
   networkBlocks: ["network", "blocks"],

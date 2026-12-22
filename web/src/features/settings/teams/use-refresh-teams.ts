@@ -9,5 +9,6 @@ export function useRefreshTeams() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.teams }),
       queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.policy }),
     ])
 }

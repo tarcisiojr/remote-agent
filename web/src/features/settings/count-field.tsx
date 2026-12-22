@@ -17,6 +17,7 @@ export function CountField({
   label: string
   value: number
   onChange: (value: number) => void
+  /** Com 0, o zero tem sentido próprio, explicado no texto. */
   min?: number
   max: number
   children: ReactNode
@@ -32,7 +33,7 @@ export function CountField({
         min={min}
         max={max}
         className="max-w-28 tabular-nums pointer-coarse:h-11"
-        value={value || ""}
+        value={min === 0 ? String(value) : value || ""}
         onChange={(e) => onChange(Math.trunc(Number(e.target.value)))}
       />
       <FieldDescription>{children}</FieldDescription>

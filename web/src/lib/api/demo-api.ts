@@ -20,7 +20,7 @@ import {
   type AgentInput,
   type AgentPrompt,
   type AgentSettings,
-  type Limits,
+  type Lifecycle,
   type Schedule,
   type MyTeam,
   type Organization,
@@ -33,6 +33,16 @@ import {
   type WebhookDelivery,
   type WebhookPolicy,
 } from "./types"
+import {
+  DEMO_DEFAULT_LIMITS,
+  DEMO_LIMITS,
+  demoEffect,
+  demoIsOn,
+  type DemoKeeping,
+  demoLifecycle,
+  demoPolicy,
+  demoUsage,
+} from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
 import { hostOf, repoProvider, SCM } from "../scm"
 
@@ -46,7 +56,7 @@ interface DemoSession extends SessionInfo {
   step: number
 }
 
-interface DemoSandbox {
+interface DemoSandbox extends DemoKeeping {
   id: string
   title?: string
   blueprint: string
@@ -64,7 +74,7 @@ interface DemoSandbox {
 }
 
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
-const SANDBOX_CAN = verbs("sandbox", "account activity delete open preview rename resume suspend view")
+const SANDBOX_CAN = verbs("sandbox", "account activity delete keep open preview rename resume suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs("team", "edit members profile profile_edit share view webhooks")
@@ -132,7 +142,7 @@ function toPublic(s: DemoSession): SessionInfo {
   }
 }
 
-function toInfo(sbx: DemoSandbox): SandboxInfo {
+function toInfo(sbx: DemoSandbox, lifecycle: Lifecycle): SandboxInfo {
   const running = sbx.state === "running"
   return {
     id: sbx.id,
@@ -152,6 +162,9 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     can: sbx.owner ? ["sandbox:activity", "sandbox:delete", "sandbox:suspend", "sandbox:view"] : SANDBOX_CAN,
     sessions: running ? sbx.sessions.map(toPublic) : [],
     ports: running ? (sbx.ports ?? []) : [],
+    size: sbx.size,
+    pinned: sbx.pinned,
+    lifecycle,
   }
 }
 
@@ -240,6 +253,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             },
           },
         ],
+      },
+    ],
+    [
+      "sbx-antiga",
+      {
+        id: "sbx-antiga",
+        title: "Testar a fila nova",
+        blueprint: "linux-claude",
+        repoUrl: "https://gitlab.com/empresa/filas.git",
+        branch: "main",
+        state: "suspended",
+        size: "Grande",
+        suspendedAt: t0 - 26 * 86_400_000,
+        sessions: [],
       },
     ],
     [
@@ -367,15 +394,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
   let schedules: Schedule[] = []
-  const DEFAULT_LIMITS: Limits = {
-    idleSuspend: 4 * 3600,
-    doneSuspend: 5 * 60,
-    doneKeep: 7 * 24 * 3600,
-    sandboxesPerUser: 5,
-    notesPerHour: 30,
-    eventsPerHour: 10,
+  let limits = structuredClone(DEMO_LIMITS)
+  const policyOf = (s: DemoKeeping) => demoPolicy(limits, teams.get(s.teamId ?? "")?.team.policy.limits)
+  const info = (s: DemoSandbox) => toInfo(s, demoLifecycle(s, policyOf(s), now()))
+  /** Recusa ligar mais uma sandbox da pessoa além do limite. */
+  const takeSlot = () => {
+    const on = [...sandboxes.values()].filter((s) => !s.owner && demoIsOn(s))
+    if (limits.runningPerUser && on.length >= limits.runningPerUser) {
+      throw new ApiError(
+        409,
+        "running_limit",
+        `O limite é de ${limits.runningPerUser} sandboxes ligadas ao mesmo tempo.`,
+        on.map(({ id, title }) => ({ id, title }))
+      )
+    }
   }
-  let limits = { ...DEFAULT_LIMITS }
   type DemoAgent = Omit<Agent, "enabled" | "default">
   const DEFAULT_AGENTS: AgentSettings = { enabled: ["claude", "opencode"], default: "claude" }
   let agentSettings = structuredClone(DEFAULT_AGENTS)
@@ -695,7 +728,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       throw new ApiError(409, "invalid_state", `A sandbox está ${sbx.state}.`)
     }
     sbx.state = to
-    return toInfo(sbx)
+    return info(sbx)
   }
 
   return {
@@ -735,13 +768,23 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
     },
     async getLimits() {
-      return { limits: { ...limits }, defaults: { ...DEFAULT_LIMITS } }
+      const usage = demoUsage([...sandboxes.values()], policyOf, now())
+      return { limits: structuredClone(limits), defaults: structuredClone(DEMO_DEFAULT_LIMITS), usage }
+    },
+    async previewLimits(next) {
+      if (next.sizes.some((s) => !s.name.trim())) {
+        throw new ApiError(422, "validation_failed", "dê a cada tamanho um nome de até 40 caracteres")
+      }
+      return demoEffect([...sandboxes.values()], limits, next, now())
+    },
+    async getPolicy(teamId) {
+      return demoPolicy(limits, teamId ? findTeam(teamId).team.policy.limits : undefined)
     },
     async setLimits(next) {
-      limits = { ...next }
+      limits = structuredClone(next)
     },
     async resetLimits() {
-      limits = { ...DEFAULT_LIMITS }
+      limits = structuredClone(DEMO_DEFAULT_LIMITS)
     },
     async listAgents() {
       return agents.map((a) => ({
@@ -1140,13 +1183,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             advanceSession(s, t)
           }
         }
-        return toInfo(sbx)
+        return info(sbx)
       })
     },
     async createSandbox(req) {
       if (req.blueprint !== "auto" && !blueprints.some((b) => b.id === req.blueprint)) {
         throw new ApiError(400, "invalid_request", "Blueprint inexistente.")
       }
+      takeSlot()
       counter += 1
       const id = `sbx-demo${counter}`
       sandboxes.set(id, {
@@ -1160,13 +1204,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         state: "provisioning",
         sessions: [],
         teamId: req.teamId,
+        size: req.size,
       })
-      return toInfo(find(id))
+      return info(find(id))
     },
     async suspendSandbox(id) {
-      return transition(id, ["running"], "suspending")
+      const suspending = transition(id, ["running"], "suspending")
+      find(id).suspendedAt = now()
+      return suspending
     },
     async resumeSandbox(id) {
+      takeSlot()
       return transition(id, ["suspended", "failed"], "resuming")
     },
     async deleteSandbox(id) {
@@ -1393,6 +1441,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async renameSandbox(id, title) {
       find(id).title = title
+    },
+    async keepSandbox(id, { size, pinned, keepOnSeconds }) {
+      const sbx = find(id)
+      if (pinned && [...sandboxes.values()].filter((s) => s.pinned && s !== sbx).length >= limits.pinnedPerUser) {
+        throw new ApiError(409, "conflict", `Cada pessoa pode fixar até ${limits.pinnedPerUser} sandboxes.`)
+      }
+      if (size !== undefined) sbx.size = size || undefined
+      if (pinned !== undefined) sbx.pinned = pinned
+      if (keepOnSeconds !== undefined) sbx.keepOnUntil = keepOnSeconds ? now() + keepOnSeconds * 1000 : undefined
     },
     async getChanges(sandboxId) {
       find(sandboxId)

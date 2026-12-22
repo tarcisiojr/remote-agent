@@ -32,19 +32,23 @@ import {
 import { canChooseAccount, useConnections } from "@/features/connections/use-connections"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
+import { lifecycleText } from "@/lib/lifecycle"
 import { allows } from "@/lib/permissions"
 import { openPreview } from "@/lib/preview"
+import { runningLimit } from "@/lib/running-limit"
 import { availableActions } from "@/lib/sandbox-state"
 import { canOpenSessions, type SandboxView } from "../sessions/model"
 import { AccountDialog } from "./account-dialog"
+import { KeepingItems } from "./keeping-items"
 import { RenameDialog } from "./rename-dialog"
+import { RunningLimitDialog } from "./running-limit"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
 /**
  * O que a pessoa pode fazer numa sandbox: suspender, retomar, renomear, salvar
- * como blueprint, abrir as portas no navegador e apagar.
+ * como blueprint, decidir quanto ela dura, abrir as portas no navegador e apagar.
  */
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -60,6 +64,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
     allows(sandbox, "sandbox:account") && canChooseAccount(connections.data, sandbox.repoUrl, sandbox.connectionId)
   const copies = allows(sandbox, "sandbox:open") && (sandbox.state === "running" || sandbox.state === "suspended")
   const origin = useOrigin()(sandbox)
+  const next = lifecycleText(sandbox.lifecycle, new Date())
 
   const run = useMutation({
     mutationFn: async (action: "suspend" | "resume" | "delete") => {
@@ -72,7 +77,11 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
-    onError: toastError("Não foi possível concluir a ação"),
+    onError: (err: Error) => {
+      if (!runningLimit(err)) {
+        toastError("Não foi possível concluir a ação")(err)
+      }
+    },
   })
   const preview = useMutation({
     mutationFn: (port: number) => openPreview(() => api.openPreview(sandbox.id, port).then((r) => r.url)),
@@ -83,7 +92,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
     <>
       <DropdownMenu>
         <DropdownMenuTrigger render={trigger} />
-        <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuGroup>
             <DropdownMenuLabel className="font-mono">{sandbox.id}</DropdownMenuLabel>
             {sandbox.repoUrl && (
@@ -95,6 +104,11 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
             {origin && (
               <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground first-letter:uppercase">
                 {origin}
+              </DropdownMenuLabel>
+            )}
+            {next && (
+              <DropdownMenuLabel className="text-xs font-normal text-pretty text-muted-foreground">
+                {next.full}
               </DropdownMenuLabel>
             )}
           </DropdownMenuGroup>
@@ -141,6 +155,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
               <DropdownMenuItem disabled>Só o dono altera esta sandbox</DropdownMenuItem>
             )}
           </DropdownMenuGroup>
+          <KeepingItems sandbox={sandbox} />
           {allows(sandbox, "sandbox:preview") && canOpenSessions(sandbox) && (
             <>
               <DropdownMenuSeparator />
@@ -168,6 +183,14 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
         originTeam={sandbox.originTeam}
         open={saving}
         onOpenChange={setSaving}
+      />
+
+      <RunningLimitDialog
+        label={sandbox.label}
+        sandboxes={runningLimit(run.error)}
+        pending={run.isPending}
+        onFreed={() => run.mutate("resume")}
+        onClose={run.reset}
       />
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>

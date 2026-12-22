@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { account, OWNER_CAN, PERSONAL_ACCOUNT, policy, TEAM_WEB, renderWithQuery } from "@/test/render"
 import type { Me } from "@/lib/api"
 import type { SandboxView } from "../sessions/model"
 import { SandboxMenu } from "./sandbox-menu"
@@ -13,6 +13,8 @@ const { api, toast } = vi.hoisted(() => ({
     resumeSandbox: vi.fn(),
     deleteSandbox: vi.fn(),
     renameSandbox: vi.fn(),
+    keepSandbox: vi.fn(),
+    getPolicy: vi.fn(),
     saveBlueprint: vi.fn(),
     openPreview: vi.fn(),
     listBlueprints: vi.fn(),
@@ -52,6 +54,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockResolvedValue(undefined)
   api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API pronta" })
   for (const list of [api.listBlueprints, api.listTeams, api.listConnections]) list.mockResolvedValue([])
+  api.getPolicy.mockResolvedValue(policy())
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
 })
 
@@ -259,4 +262,97 @@ it("diz o que fazer quando a conta foi apagada e não há outra", async () => {
   await userEvent.click(await screen.findByRole("menuitem", { name: "Trocar conta de código" }))
   expect(await screen.findByText(/nenhuma outra é deste servidor/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
+})
+
+it("mantém ligada por um tempo, dentro do máximo da política", async () => {
+  await open(sandbox({ lifecycle: { suspendAt: new Date(Date.now() + 3_700_000).toISOString() } }))
+  expect(await screen.findByText("Será suspensa em 1 hora se continuar sem uso.")).toBeTruthy()
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Manter ligada" }))
+  expect(await screen.findByRole("menuitem", { name: "8 horas" })).toBeTruthy()
+  expect(screen.queryByRole("menuitem", { name: "1 dia" })).toBeNull()
+  await userEvent.click(screen.getByRole("menuitem", { name: "4 horas" }))
+  await waitFor(() => expect(api.keepSandbox).toHaveBeenCalledWith("sbx-abc", { keepOnSeconds: 4 * 3600 }))
+})
+
+it("desfaz o pedido de manter ligada", async () => {
+  await open(sandbox({ lifecycle: { awake: "kept", suspendAt: new Date().toISOString() } }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Manter ligada" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Voltar a suspender sem uso" }))
+  await waitFor(() => expect(api.keepSandbox).toHaveBeenCalledWith("sbx-abc", { keepOnSeconds: 0 }))
+})
+
+it("fixa, solta e diz por que não pôde", async () => {
+  api.keepSandbox.mockRejectedValue(new Error("limite de 3 fixadas"))
+  await open(sandbox({ state: "suspended" }))
+  expect(screen.queryByRole("menuitem", { name: "Manter ligada" })).toBeNull()
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Fixar para não ser apagada" }))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível mudar a sandbox", { description: "limite de 3 fixadas" })
+  )
+  expect(api.keepSandbox).toHaveBeenCalledWith("sbx-abc", { pinned: true })
+})
+
+it("solta uma fixada mesmo depois de a organização proibir fixar", async () => {
+  api.getPolicy.mockResolvedValue(policy({ pinnedPerUser: 0 }))
+  await open(sandbox({ state: "suspended", pinned: true }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Soltar" }))
+  await waitFor(() => expect(api.keepSandbox).toHaveBeenCalledWith("sbx-abc", { pinned: false }))
+})
+
+it("troca o tamanho e avisa quando ele vale", async () => {
+  await open(sandbox({ size: "Médio", teamId: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Tamanho" }))
+  const chosen = await screen.findByRole("menuitemradio", { name: "Médio · 2 CPUs · 4 GB" })
+  expect(chosen).toBeChecked()
+  await userEvent.click(screen.getByRole("menuitemradio", { name: "O do blueprint" }))
+  await waitFor(() => expect(api.keepSandbox).toHaveBeenCalledWith("sbx-abc", { size: "" }))
+  expect(api.getPolicy).toHaveBeenCalledWith("team-web")
+  await waitFor(() => expect(toast.success).toHaveBeenCalled())
+})
+
+it("não oferece o que a política ou o papel não permitem", async () => {
+  api.getPolicy.mockResolvedValue(policy({ keepOnMax: 0, pinnedPerUser: 0, sizes: [] }))
+  await open(sandbox())
+  await waitFor(() => expect(api.getPolicy).toHaveBeenCalled())
+  expect(screen.queryByRole("menuitem", { name: /Manter ligada|Fixar|Tamanho/ })).toBeNull()
+})
+
+it("nem consulta a política de quem só suspende e apaga", async () => {
+  await open(sandbox({ can: ["sandbox:view", "sandbox:suspend", "sandbox:delete"] }))
+  await screen.findByRole("menuitem", { name: "Suspender" })
+  expect(api.getPolicy).not.toHaveBeenCalled()
+})
+
+it("no limite de ligadas, suspende outra e retoma", async () => {
+  api.resumeSandbox.mockRejectedValueOnce(
+    Object.assign(new Error("limite"), {
+      code: "running_limit",
+      sandboxes: [{ id: "sbx-1", title: "Fila" }, { id: "sbx-2" }],
+    })
+  )
+  await open(sandbox({ state: "suspended" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  const dialog = await screen.findByRole("dialog", { name: "Limite de sandboxes ligadas" })
+  expect(within(dialog).getByText("sbx-2")).toBeTruthy()
+  expect(toast.error).not.toHaveBeenCalled()
+  await userEvent.click(within(dialog).getByRole("button", { name: "Suspender Fila e continuar" }))
+  await waitFor(() => expect(api.resumeSandbox).toHaveBeenCalledTimes(2))
+  expect(api.suspendSandbox).toHaveBeenCalledWith("sbx-1")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+it("desiste de retomar no limite, e avisa se não pôde suspender a outra", async () => {
+  api.resumeSandbox.mockRejectedValue(
+    Object.assign(new Error("limite"), { code: "running_limit", sandboxes: [{ id: "sbx-1", title: "Fila" }] })
+  )
+  api.suspendSandbox.mockRejectedValue(new Error("sem permissão"))
+  await open(sandbox({ state: "suspended" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Suspender Fila e continuar" }))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível suspender", { description: "sem permissão" })
+  )
+  expect(api.resumeSandbox).toHaveBeenCalledTimes(1)
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })

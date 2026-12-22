@@ -10,6 +10,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { SettingsGroupBlock } from "../settings-section"
+import { TeamLimits } from "./team-limits"
 import { useRefreshTeams } from "./use-refresh-teams"
 
 const MAINTAINERS = "Maintainers agem no que é dos colegas de time"
@@ -54,6 +55,11 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
         disabled={save.isPending}
         help="Desligado aqui, o que é do time não sai pelos webhooks dele nem pelos pessoais. Os da organização continuam."
         onChange={(on) => save.mutate({ policy: { ...team.policy, noWebhooks: !on } })}
+      />
+      <TeamLimits
+        limits={team.policy.limits}
+        disabled={save.isPending}
+        onChange={(limits) => save.mutate({ policy: { ...team.policy, limits } })}
       />
       <ConfirmDeleteButton
         label={`Apagar o time ${team.name}`}

@@ -70,6 +70,13 @@ describe("createHttpApi", () => {
     await expect(createHttpApi(fetcher).me()).rejects.toThrow("erro interno (pedido 8d56)")
   })
 
+  it("leva as sandboxes ligadas na recusa pelo limite", async () => {
+    const sandboxes = [{ id: "sbx-1", title: "Login" }]
+    const error = { code: "running_limit", message: "limite de 1", sandboxes }
+    const api = createHttpApi(vi.fn().mockResolvedValue(jsonResponse(409, { error })))
+    await expect(api.resumeSandbox("sbx-2")).rejects.toMatchObject({ code: "running_limit", sandboxes })
+  })
+
   it("cria sessão com e sem nome", async () => {
     const fetcher = vi.fn().mockImplementation(async () => jsonResponse(201, { name: "s1" }))
     const api = createHttpApi(fetcher)
@@ -384,6 +391,10 @@ it("chama as rotas de acesso e de login", async () => {
   await api.getLimits()
   await api.setLimits({} as never)
   await api.resetLimits()
+  await api.previewLimits({} as never)
+  await api.getPolicy()
+  await api.getPolicy("time/1")
+  await api.keepSandbox("sbx-1", { pinned: true })
   await api.listNetworkHosts()
   await api.allowNetworkHost("pypi.org")
   await api.removeNetworkHost(".exemplo.com")
@@ -410,6 +421,10 @@ it("chama as rotas de acesso e de login", async () => {
     "GET /api/v1/limits",
     "PUT /api/v1/limits",
     "DELETE /api/v1/limits",
+    "POST /api/v1/limits/preview",
+    "GET /api/v1/policy",
+    "GET /api/v1/policy?teamId=time%2F1",
+    "PATCH /api/v1/sandboxes/sbx-1",
     "GET /api/v1/network/hosts?_limit=200",
     "POST /api/v1/network/hosts",
     "DELETE /api/v1/network/hosts/.exemplo.com",

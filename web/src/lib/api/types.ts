@@ -54,6 +54,49 @@ export interface SandboxInfo extends Owned, Permitted {
   lastError?: string
   /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
   ports?: number[]
+  /** Tamanho do catálogo; ausente, o do blueprint. */
+  size?: string
+  /** O dono pediu para a limpeza não a apagar. */
+  pinned?: boolean
+  lifecycle?: Lifecycle
+}
+
+/** O próximo passo automático de uma sandbox; vazio, nenhum. */
+export interface Lifecycle {
+  suspendAt?: string
+  /** O que a segura ligada: terminal aberto, comando rodando, pedido do dono ou agentd sem contato. */
+  awake?: "terminal" | "busy" | "kept" | "unseen"
+  deleteAt?: string
+  /** O dono já foi avisado: a data não se adianta mais. */
+  deleteNoticed?: boolean
+  /** Por que a limpeza não a apaga: fixada, trabalho não enviado ou sem como saber. */
+  hold?: "pinned" | "unsent" | "unknown"
+  /** Valem os prazos das tarefas concluídas. */
+  done?: boolean
+  origin?: PolicyOrigin
+}
+
+/** De quem é um valor em vigor; "installation" se ninguém o ajustou. */
+export type PolicyOrigin = "installation" | "organization" | "team"
+
+/** Tamanho de sandbox do catálogo do administrador. */
+export interface SandboxSize {
+  name: string
+  cpus: number
+  memoryMb: number
+}
+
+interface Setting<T> {
+  value: T
+  origin: PolicyOrigin
+}
+
+/** O que vale para as sandboxes de um time, ou para as pessoais. */
+export interface Policy extends Record<LimitedTime, Setting<number>> {
+  sandboxesPerUser: Setting<number>
+  runningPerUser: Setting<number>
+  pinnedPerUser: Setting<number>
+  sizes: Setting<SandboxSize[]>
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -149,6 +192,17 @@ export interface TeamPolicy {
   maintainersEdit: boolean
   /** O que é do time não sai pelos webhooks dele nem pelos pessoais. */
   noWebhooks?: boolean
+  /** Só nos times. */
+  limits?: TeamLimits
+}
+
+/** Tempos que o time pode encurtar. */
+export type LimitedTime = "idleSuspend" | "doneSuspend" | "doneKeep" | "keepSuspended" | "keepOnMax"
+
+/** O que o time aperta; ausente, herda da organização. Zero não é herdar. */
+export interface TeamLimits extends Partial<Record<LimitedTime, number>> {
+  /** Nomes dos tamanhos que o time usa. */
+  sizes?: string[]
 }
 
 export interface Organization {
@@ -234,6 +288,17 @@ export interface CreateSandboxRequest {
   connectionId?: string
   /** Vazio ou ausente, só a pessoa vê. */
   teamId?: string
+  /** Tamanho do catálogo; ausente, o do blueprint. */
+  size?: string
+}
+
+/** O que o dono decide sobre a vida da sandbox. */
+export interface SandboxKeeping {
+  /** Vazio volta ao do blueprint; vale ao retomar. */
+  size?: string
+  pinned?: boolean
+  /** Mantém ligada por este tempo mesmo sem uso; 0 volta à regra. */
+  keepOnSeconds?: number
 }
 
 /** Conta da pessoa num servidor de código (o token nunca volta para a interface). */
@@ -504,8 +569,11 @@ export interface Task extends Permitted {
   issueUrl: string
   title: string
   branch: string
-  /** "done": o MR foi aceito. "stopped": a sandbox da tarefa foi apagada. */
-  state: "starting" | "running" | "failed" | "stopped" | "done"
+  /**
+   * "waiting": espera a pessoa ter vaga para ligar outra sandbox. "done": o MR
+   * foi aceito. "stopped": a sandbox da tarefa foi apagada.
+   */
+  state: "waiting" | "starting" | "running" | "failed" | "stopped" | "done"
   detail?: string
   createdAt: string
   updatedAt: string
@@ -518,9 +586,42 @@ export interface Limits {
   doneSuspend: number
   /** 0 nunca apaga. */
   doneKeep: number
+  /** Tempo suspensa até ser apagada; 0 nunca apaga. */
+  keepSuspended: number
+  /** Por quanto tempo o dono mantém uma ligada sem uso; 0 proíbe. */
+  keepOnMax: number
   sandboxesPerUser: number
+  /** Ligadas ao mesmo tempo; 0 não limita. */
+  runningPerUser: number
+  /** 0 proíbe fixar. */
+  pinnedPerUser: number
+  /** Vazio, cada blueprint diz o seu. */
+  sizes: SandboxSize[]
   notesPerHour: number
   eventsPerHour: number
+}
+
+/** O que há na instalação agora. */
+export interface LimitsUsage {
+  running: number
+  suspended: number
+  /** Suspensas com data para serem apagadas. */
+  scheduled: number
+  /** Suspensas que a limpeza não apaga, por terem trabalho não enviado ou não se saber. */
+  held: number
+}
+
+/** O que uma mudança nos limites faria com o que existe hoje. */
+export interface LimitsEffect {
+  suspended: number
+  deleted: number
+  /** Concluídas, com tudo enviado, que saem sem aviso no prazo que já valia. */
+  silent: number
+  held: number
+  /** Pessoas com mais sandboxes ligadas do que o novo limite. */
+  overRunning: number
+  /** Sandboxes que mudariam de recursos ao serem retomadas. */
+  resized: number
 }
 
 /** Client de agente que a plataforma sabe operar; o agente é escolhido na sessão. */
@@ -859,7 +960,11 @@ export interface PlatformApi {
   loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
   /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API. */
   changePassword(current: string, next: string, revokeTokens?: boolean): Promise<void>
-  getLimits(): Promise<{ limits: Limits; defaults: Limits }>
+  getLimits(): Promise<{ limits: Limits; defaults: Limits; usage: LimitsUsage }>
+  /** O efeito de salvar estes valores; não muda nada. */
+  previewLimits(limits: Limits): Promise<LimitsEffect>
+  /** O que vale para um time; sem ele, para o que é pessoal. */
+  getPolicy(teamId?: string): Promise<Policy>
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */
   resetLimits(): Promise<void>
@@ -1007,6 +1112,7 @@ export interface PlatformApi {
   listTasks(cursor?: string): Promise<Page<Task>>
   /** Vazio devolve a escolha do título ao agente. */
   renameSandbox(id: string, title: string): Promise<void>
+  keepSandbox(id: string, change: SandboxKeeping): Promise<void>
   /** Troca a conta de código que a sandbox usa; só o dono. */
   setSandboxConnection(id: string, connectionId: string): Promise<void>
   getWork(sandboxId: string): Promise<Work>
@@ -1033,9 +1139,12 @@ export interface PlatformApi {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  /** Em "running_limit", as sandboxes ligadas que ocupam as vagas. */
+  readonly sandboxes: { id: string; title?: string }[]
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, sandboxes: { id: string; title?: string }[] = []) {
     super(message)
+    this.sandboxes = sandboxes
     this.name = "ApiError"
     this.status = status
     this.code = code

@@ -1,4 +1,4 @@
-import type { SandboxInfo, SandboxState } from "@/lib/api"
+import type { Lifecycle, SandboxInfo, SandboxState } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
@@ -51,6 +51,12 @@ export interface SandboxView {
   can: string[]
   /** Portas abertas, que o dono abre no navegador. */
   ports: number[]
+  /** Tamanho escolhido; vazio, o do blueprint. */
+  size?: string
+  /** A limpeza não a apaga. */
+  pinned?: boolean
+  /** Quando e por que a plataforma vai suspendê-la ou apagá-la. */
+  lifecycle?: Lifecycle
 }
 
 /** Uma sandbox aceita sessões quando está rodando, o agentd conectou e a pessoa pode abri-la. */
@@ -94,6 +100,9 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       originTeam: sbx.originTeam,
       can: sbx.can,
       ports: sbx.ports ?? [],
+      size: sbx.size,
+      pinned: sbx.pinned,
+      lifecycle: sbx.lifecycle,
       // As de outra pessoa não abrem: ficam fora da visão geral, dos avisos e dos atalhos.
       sessions: (allows(sbx, "sandbox:open") ? (sbx.sessions ?? []) : [])
         .map((s) => {

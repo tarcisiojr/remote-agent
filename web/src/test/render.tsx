@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
 
 import { MeContext } from "@/features/auth/me-context"
-import type { Connection, Me, MyTeam } from "@/lib/api/types"
+import type { Connection, Limits, Me, MyTeam, Policy } from "@/lib/api/types"
 
 /** Quem usa a plataforma nos testes: uma pessoa comum, sem time. */
 export const ANA: Me = {
@@ -40,9 +40,19 @@ export const PERSONAL_ACCOUNT = account({
 
 /** Todas as ações de quem é dono, por tipo de recurso. */
 export const OWNER_CAN = {
-  sandbox: ["account", "activity", "delete", "open", "preview", "read", "rename", "resume", "suspend", "view"].map(
-    (a) => `sandbox:${a}`
-  ),
+  sandbox: [
+    "account",
+    "activity",
+    "delete",
+    "keep",
+    "open",
+    "preview",
+    "read",
+    "rename",
+    "resume",
+    "suspend",
+    "view",
+  ].map((a) => `sandbox:${a}`),
   trigger: ["account", "delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
   task: ["task:follow", "task:view"],
   memory: ["memory:delete", "memory:edit", "memory:view"],
@@ -64,6 +74,29 @@ export const ADMIN_CAN = [
   "themes:manage",
   "webhooks:manage",
 ]
+
+type PolicyLimits = Omit<Limits, "notesPerHour" | "eventsPerHour">
+
+/** A política em vigor, toda da organização. */
+export function policy(p: Partial<PolicyLimits> = {}): Policy {
+  const limits: PolicyLimits = {
+    idleSuspend: 4 * 3600,
+    doneSuspend: 300,
+    doneKeep: 7 * 86_400,
+    keepSuspended: 30 * 86_400,
+    keepOnMax: 8 * 3600,
+    sandboxesPerUser: 5,
+    runningPerUser: 0,
+    pinnedPerUser: 3,
+    sizes: [
+      { name: "Pequeno", cpus: 1, memoryMb: 2048 },
+      { name: "Médio", cpus: 2, memoryMb: 4096 },
+    ],
+    ...p,
+  }
+  const entries = Object.entries(limits).map(([key, value]) => [key, { value, origin: "organization" }])
+  return Object.fromEntries(entries) as Policy
+}
 
 /** Renderiza com um cache de consultas próprio, sem novas tentativas. */
 export function renderWithQuery(ui: ReactElement, me: Partial<Me> = {}) {

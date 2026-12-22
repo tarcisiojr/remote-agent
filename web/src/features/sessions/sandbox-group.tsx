@@ -1,5 +1,14 @@
 import { useEffect, useRef } from "react"
-import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon, UserRoundIcon, XIcon } from "lucide-react"
+import {
+  ChevronRightIcon,
+  GitCommitVerticalIcon,
+  MoreHorizontalIcon,
+  PinIcon,
+  PlusIcon,
+  TimerIcon,
+  UserRoundIcon,
+  XIcon,
+} from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -15,6 +24,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { AlertIcon } from "@/features/alerts/alert-icon"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
+import { lifecycleText } from "@/lib/lifecycle"
 import { allows } from "@/lib/permissions"
 import { sandboxStatusText } from "@/lib/sandbox-state"
 import { formatRelative } from "@/lib/session-status"
@@ -58,6 +68,8 @@ export function SandboxGroup({
   const owner = sandbox.ownerName || "outra pessoa"
   const status = sandboxStatusText(sandbox.state, sandbox.connected)
   const accepts = canOpenSessions(sandbox)
+  const next = lifecycleText(sandbox.lifecycle, now)
+  const NextIcon = sandbox.lifecycle?.hold ? GitCommitVerticalIcon : TimerIcon
   const ending = useEndingSessions()
   const headerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -95,6 +107,12 @@ export function SandboxGroup({
               {sandbox.sessions.length}
             </span>
           )}
+          {sandbox.pinned && (
+            <span className="shrink-0 text-muted-foreground" title="Fixada: a limpeza não a apaga">
+              <PinIcon aria-hidden className="size-3" />
+              <span className="sr-only">fixada</span>
+            </span>
+          )}
         </SidebarGroupLabel>
         <SandboxMenu
           sandbox={sandbox}
@@ -122,6 +140,12 @@ export function SandboxGroup({
               </SidebarGroupAction>
             }
           />
+        )}
+        {next?.short && (
+          <p title={next.full} className="flex items-center gap-1 pr-2 pb-1 pl-7.5 text-xs text-muted-foreground">
+            <NextIcon aria-hidden className="size-3 shrink-0" />
+            {next.short}
+          </p>
         )}
         {reason && (
           <div className="pr-2 pb-1 pl-7.5">

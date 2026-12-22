@@ -286,7 +286,7 @@ it("diz por que um aviso está sem o conteúdo", async () => {
   })
   renderWithQuery(<WebhooksSection />)
   await open()
-  for (const name of [/Uma tarefa terminou/, /Uma tarefa começou/, /Uma tarefa espera/]) await click(name)
+  for (const name of [/Uma tarefa terminou/, /Uma tarefa começou/, /Uma tarefa ficou à espera/]) await click(name)
   expect(screen.getByText(/só aparece para quem ainda tem acesso/)).toBeTruthy()
   expect(screen.getByText(/não chegou a sair/)).toBeTruthy()
   expect(screen.getByText("Ainda não saiu.")).toBeTruthy()

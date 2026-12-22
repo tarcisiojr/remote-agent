@@ -41,7 +41,7 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 export const CSRF_HEADER = { "X-Requested-With": "remote-agents" }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; requestId?: string }
+  error?: { code?: string; message?: string; requestId?: string; sandboxes?: { id: string; title?: string }[] }
 }
 
 /**
@@ -60,7 +60,12 @@ export async function request<T>(path: string, init?: RequestInit, fetcher: type
     const message = body.error?.message ?? `A plataforma respondeu ${res.status}.`
     // Em falha da plataforma, o número do pedido acha o motivo nos registros dela.
     const id = res.status === 500 ? body.error?.requestId : undefined
-    throw new ApiError(res.status, body.error?.code ?? "http_error", id ? `${message} (pedido ${id})` : message)
+    throw new ApiError(
+      res.status,
+      body.error?.code ?? "http_error",
+      id ? `${message} (pedido ${id})` : message,
+      body.error?.sandboxes
+    )
   }
   // 204 e 202 sem corpo não trazem JSON.
   const text = res.status === 204 ? "" : await res.text()
@@ -130,6 +135,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     allowNetworkHost: (host) => mutate("/v1/network/hosts", "POST", { host }, fetcher),
     removeNetworkHost: (host) => mutate(`/v1/network/hosts/${encodeURIComponent(host)}`, "DELETE", undefined, fetcher),
     listNetworkBlocks: () => listAll<NetworkBlock>("/v1/network/blocks", fetcher),
+    previewLimits: (limits) => mutate("/v1/limits/preview", "POST", limits, fetcher),
+    getPolicy: (teamId) =>
+      request(`/v1/policy${teamId ? `?${new URLSearchParams({ teamId })}` : ""}`, undefined, fetcher),
     setLimits: (limits) => mutate("/v1/limits", "PUT", limits, fetcher),
     resetLimits: () => mutate("/v1/limits", "DELETE", undefined, fetcher),
     async getAccess() {
@@ -300,6 +308,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     applySandboxProfile: (sandboxId) => mutate(`${sbx(sandboxId)}/profile`, "POST", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     renameSandbox: (id, title) => mutate(sbx(id), "PATCH", { title }, fetcher),
+    keepSandbox: (id, change) => mutate(sbx(id), "PATCH", change, fetcher),
     setSandboxConnection: (id, connectionId) => mutate(sbx(id), "PATCH", { connectionId }, fetcher),
     getWork: (sandboxId) => request(`${sbx(sandboxId)}?_expand=links,activity`, undefined, fetcher),
     getChanges: (sandboxId) => request(`${sbx(sandboxId)}/changes`, undefined, fetcher),

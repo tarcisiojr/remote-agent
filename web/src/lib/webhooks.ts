@@ -7,7 +7,7 @@ export const EVENT_GROUPS = [
     label: "Tarefas",
     events: [
       { type: "task.started", label: "Uma tarefa começou" },
-      { type: "task.waiting", label: "Uma tarefa espera a pessoa" },
+      { type: "task.waiting", label: "Uma tarefa ficou à espera" },
       { type: "task.completed", label: "Uma tarefa terminou" },
       { type: "task.failed", label: "Uma tarefa falhou" },
     ],
@@ -18,6 +18,7 @@ export const EVENT_GROUPS = [
       { type: "sandbox.created", label: "Uma sandbox foi criada" },
       { type: "sandbox.ready", label: "Uma sandbox ficou pronta" },
       { type: "sandbox.suspended", label: "Uma sandbox foi suspensa" },
+      { type: "sandbox.expiring", label: "Uma sandbox será apagada" },
       { type: "sandbox.deleted", label: "Uma sandbox foi apagada" },
       { type: "sandbox.failed", label: "Uma sandbox falhou" },
     ],

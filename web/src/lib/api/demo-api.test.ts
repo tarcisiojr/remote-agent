@@ -6,10 +6,10 @@ import { ApiError } from "./types"
 const fixedNow = () => Date.parse("2026-12-19T12:00:00Z")
 
 describe("createDemoApi", () => {
-  it("começa com duas sandboxes, a de uma colega e quatro sessões", async () => {
+  it("começa com duas sandboxes ligadas, uma suspensa, a de uma colega e quatro sessões", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     const list = await api.listSandboxes()
-    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web", "sbx-relatorio"])
+    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web", "sbx-antiga", "sbx-relatorio"])
     expect(list.flatMap((s) => s.sessions ?? []).length).toBe(4)
   })
 
