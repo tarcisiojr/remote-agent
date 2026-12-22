@@ -13,7 +13,7 @@ Os arquivos daqui não entram no git.
 
 ## O que acontece
 
-- As imagens dos serviços (`go.Dockerfile`), da sandbox (`sandbox.Dockerfile`) e da interface (`web.Dockerfile`) somam essas CAs às do sistema durante o build.
+- As imagens dos serviços (`go.Dockerfile`), da sandbox (`sandbox.Dockerfile`), do Docker das sandboxes (`dockerd.Dockerfile`) e da interface (`web.Dockerfile`) somam essas CAs às do sistema durante o build.
 - A imagem dos serviços leva o conjunto para a imagem final: o control plane confia nelas ao falar com o provedor de Git e com o OIDC.
 - A sandbox as recebe em `/etc/ssl/certs` e em `NODE_EXTRA_CA_CERTS`, então `curl`, `git`, Go, Python e os agentes em Node confiam nelas. Os blueprints e os agentes cadastrados partem da imagem da sandbox e herdam isso.
 

@@ -1,6 +1,6 @@
 # OpenCode numa imagem própria, montada só para leitura em /opt/agents/opencode
 # em cada sandbox nova: a versão muda sem reconstruir os blueprints.
-FROM debian:bookworm-slim AS install
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS install
 # CAs da empresa, se houver: a instalação do ca-certificates as soma às do sistema.
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \

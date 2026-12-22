@@ -1,10 +1,10 @@
 # Sandbox de desenvolvimento (blueprint base Linux): agentd + tmux + git. Os
 # agentes da plataforma vêm em imagens próprias (agent-*.Dockerfile).
-FROM docker:29-cli AS docker
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker
 
 # mise instala, sem root, as linguagens que cada repositório pedir: a imagem não
 # tenta adivinhar quais.
-FROM debian:bookworm-slim AS mise
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS mise
 ARG MISE_VERSION=v2026.12.14
 # A instalação do ca-certificates já soma as CAs desta pasta às do sistema.
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
@@ -16,14 +16,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && install -m 0755 "mise-${MISE_VERSION}-linux-${arch}" /usr/local/bin/mise
 
 # Tudo menos o agentd: muda pouco, e os testes e2e a aproveitam entre execuções.
-FROM debian:bookworm-slim AS base
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS base
 # Só o cliente: o dockerd, quando o blueprint pede, roda ao lado, na mesma microVM.
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 # CAs da empresa, se houver: a instalação do ca-certificates as soma às do sistema.
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
-RUN apt-get update \
+# O upgrade traz as correções que saíram depois da imagem base.
+RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends \
       tmux git curl ca-certificates less procps openssh-client locales \
       unzip zip xz-utils zstd bzip2 file patch jq ripgrep python3 python3-venv \
@@ -57,7 +58,7 @@ WORKDIR /home/dev
 # montadas em /opt/agents como as dos agentes cadastrados.
 RUN mkdir -p /home/dev/workspace /home/dev/.remote-agents /home/dev/.agent-home/claude /home/dev/.agent-login/claude
 
-FROM golang:1.27-bookworm AS build
+FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 # CAs da empresa, se houver (deploy/certs/README.md).
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
