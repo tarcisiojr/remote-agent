@@ -71,7 +71,14 @@ func (a *Service) KeepWarm(ctx context.Context) error {
 
 // keepPool deixa o gatilho com t.Warm reservas válidas.
 func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox) error {
-	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	owner, err := a.owner(ctx, t)
+	if errors.Is(err, cp.ErrForbidden) { // sem acesso, nada roda nem espera com a conta dela
+		var errs []error
+		for _, sb := range pool {
+			errs = append(errs, a.dropWarm(ctx, sb))
+		}
+		return errors.Join(errs...)
+	}
 	if err != nil {
 		return err
 	}

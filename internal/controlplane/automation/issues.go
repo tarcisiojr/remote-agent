@@ -134,6 +134,9 @@ func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Ta
 	if t, err = a.store.GetTrigger(ctx, task.TriggerID); err != nil {
 		return
 	}
+	if _, err = a.owner(ctx, t); err != nil {
+		return
+	}
 	var ok bool
 	if cred, username, ok, err = a.accounts.Account(ctx, t.Provider, task.OwnerID); err == nil && !ok {
 		err = fmt.Errorf("%w: a conta da pessoa não está mais conectada", cp.ErrConflict)

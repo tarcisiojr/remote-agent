@@ -298,7 +298,7 @@ func ReachOf(user User, action Action) Reach {
 
 // CheckUse confere se a pessoa pode criar um recurso, e pô-lo no time.
 func CheckUse(user User, teamID string) error {
-	if err := Authorize(user, UseAgents, OrgWide); err != nil {
+	if err := CheckOperator(user); err != nil {
 		return err
 	}
 	return CheckShare(user, teamID)

@@ -284,3 +284,18 @@ func TestTextoDeEstranhoNaoEOrdem(t *testing.T) {
 		t.Fatalf("comentário de visitante: %v", err)
 	}
 }
+
+// O agente que ficou ligado não escreve na issue com a conta de quem perdeu o
+// acesso.
+func TestIssueComAContaDeQuemPerdeuOAcesso(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	ctx := context.Background()
+	tr := cptest.StartedTask(t, a)
+	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	if err := a.Store.SetUserAccess(ctx, a.Ana.ID, cp.RoleDev, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "oi"); !errors.Is(err, cp.ErrForbidden) || len(a.Commenter.Comments) != 0 {
+		t.Errorf("%v %v", a.Commenter.Comments, err)
+	}
+}

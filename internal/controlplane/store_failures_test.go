@@ -106,7 +106,11 @@ func TestRetomarSandboxQueNuncaExistiu(t *testing.T) {
 	a.Prov.Fail["create"] = errors.New("sem recursos")
 	sb, _ := a.Svc.CreateSandbox(ctx, a.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
 	cptest.WaitState(t, a.Env, sb.ID, cp.StateFailed)
-	for _, method := range []string{"GetUser", "ListBlueprints", ""} {
+	db.Fail("GetUser")
+	if _, err := a.Svc.Resume(ctx, a.Ana, sb.ID); !errors.Is(err, storetest.ErrInjected) {
+		t.Fatalf("sem saber quem é a dona, não retoma: %v", err)
+	}
+	for _, method := range []string{"ListBlueprints", ""} {
 		db.Fail(method)
 		if _, err := a.Svc.Resume(ctx, a.Ana, sb.ID); err != nil {
 			t.Fatal(err)

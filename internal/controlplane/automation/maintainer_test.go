@@ -318,3 +318,36 @@ func TestEdicaoConfereOBlueprintDaDona(t *testing.T) {
 		t.Errorf("o maintainer não vê o blueprint, mas a dona sim: %v", err)
 	}
 }
+
+// Quem perdeu o acesso não mantém reservas ligadas à espera de tarefa.
+func TestReservaDeQuemPerdeuOAcesso(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	tr, _ := cptest.NewTrigger(t, a)
+	setWarm(t, a, tr.ID, 1)
+	for name, c := range map[string]struct {
+		role     cp.Role
+		disabled bool
+	}{"bloqueada": {cp.RoleDev, true}, "auditora": {cp.RoleAuditor, false}} {
+		if err := a.Store.SetUserAccess(ctx, a.Ana.ID, cp.RoleDev, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Auto.KeepWarm(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a.Svc.Wait()
+		if got := pooled(t, a, tr.ID); len(got) != 1 {
+			t.Fatalf("com acesso: %+v", got)
+		}
+		if err := a.Store.SetUserAccess(ctx, a.Ana.ID, c.role, c.disabled); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Auto.KeepWarm(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a.Svc.Wait()
+		if got := pooled(t, a, tr.ID); len(got) != 0 {
+			t.Errorf("%s: reservas: %+v", name, got)
+		}
+	}
+}

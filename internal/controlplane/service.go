@@ -511,14 +511,22 @@ func (s *Service) suspend(ctx context.Context, user User, id, action string) (Sa
 }
 
 // Resume religa a sandbox suspensa (ou tenta de novo uma que falhou).
+// Ela volta a trabalhar com a conta do dono, que precisa ainda ter acesso.
 func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, error) {
+	sb, err := s.Get(ctx, user, ResumeSandbox, id)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	if err == nil {
+		err = CheckOperator(owner)
+	}
+	if err != nil {
+		return Sandbox{}, err
+	}
 	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", func(ctx context.Context, sb Sandbox) error {
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.
-			owner, err := s.store.GetUser(ctx, sb.OwnerID)
-			if err != nil {
-				return err
-			}
 			bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 			if err != nil {
 				return err
