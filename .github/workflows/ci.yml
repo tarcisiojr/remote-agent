@@ -96,7 +96,9 @@ jobs:
           go-version-file: go.mod
       # Os testes do agentd abrem sessões de verdade no tmux.
       - run: command -v tmux || (sudo apt-get update -q && sudo apt-get install -qy tmux)
-      - run: make go-check TEST_DATABASE_URL='postgres://ra:ci@127.0.0.1:5432/remote_agents?sslmode=disable'
+      - run: make go-check TEST_DATABASE_URL='postgres://ra:ci@127.0.0.1:5432/remote_agents?sslmode=disable' 2>&1 | tee "$RUNNER_TEMP/testes.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Testes do Go" "$RUNNER_TEMP/testes.log"
 
   web:
     name: Web
@@ -115,7 +117,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm --dir web install --frozen-lockfile
-      - run: make web-check
+      - run: make web-check 2>&1 | tee "$RUNNER_TEMP/testes.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/testes.log" || sh scripts/ci-failures.sh "Testes da web" "$RUNNER_TEMP/testes.log"
 
   e2e:
     name: E2E
