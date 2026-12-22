@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
@@ -19,8 +20,11 @@ func TestTarefaRegistraPorQueFalhou(t *testing.T) {
 		prepare func(cptest.AutoEnv, *storetest.Faulty)
 		want    string
 	}{
-		"sandbox não criada":  {func(_ cptest.AutoEnv, db *storetest.Faulty) { db.Fail("CreateSandbox") }, "criando a sandbox"},
-		"banco cai na espera": {func(_ cptest.AutoEnv, db *storetest.Faulty) { db.Fail("UpdateSandbox") }, "não ficou pronta a tempo"},
+		"sandbox não criada": {func(_ cptest.AutoEnv, db *storetest.Faulty) { db.Fail("CreateSandbox") }, "criando a sandbox"},
+		"banco cai na espera": {func(a cptest.AutoEnv, db *storetest.Faulty) {
+			db.Fail("UpdateSandbox")
+			a.Auto.ReadyTimeout = 50 * time.Millisecond // a espera vai até o fim
+		}, "não ficou pronta a tempo"},
 	} {
 		a, db := cptest.SetupFaulty(t, nil)
 		tr, _ := cptest.NewTrigger(t, a)

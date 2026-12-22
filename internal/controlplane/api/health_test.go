@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -24,37 +25,39 @@ func probe(name string, required bool, fn func(context.Context) error) health.Ch
 }
 
 func TestProntidao(t *testing.T) {
-	up := func(context.Context) error { return nil }
-	down := func(context.Context) error { return errors.New("dial tcp 10.0.0.9: recusado") }
-	slow := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
-	quiet := slog.New(slog.DiscardHandler)
-	for name, tt := range map[string]struct {
-		db, vault func(context.Context) error
-		status    int
-		body      string
-	}{
-		"tudo no ar":  {up, up, 200, `{"status":"ok","checks":{"database":"ok","vault":"ok"}}`},
-		"banco fora":  {down, up, 503, `{"status":"unavailable","checks":{"database":"unavailable","vault":"ok"}}`},
-		"banco lento": {slow, up, 503, `{"status":"unavailable","checks":{"database":"unavailable","vault":"ok"}}`},
-		"cofre fora":  {up, down, 200, `{"status":"degraded","checks":{"database":"ok","vault":"unavailable"}}`},
-		"cofre lento": {up, slow, 200, `{"status":"degraded","checks":{"database":"ok","vault":"unavailable"}}`},
-	} {
-		checker := health.New(quiet, probe("database", true, tt.db), probe("vault", false, tt.vault))
-		checker.Timeout = 20 * time.Millisecond
-		srv := New(Config{}, testServices(cp.Config{AgentKey: testKey}, memstore.New(), nil, nil), nil, &fakeRelay{}, quiet, HealthRoutes{Checker: checker})
-		get := func(path string) (int, string) {
-			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-			return rec.Code, strings.TrimSpace(rec.Body.String())
+	synctest.Test(t, func(t *testing.T) {
+		up := func(context.Context) error { return nil }
+		down := func(context.Context) error { return errors.New("dial tcp 10.0.0.9: recusado") }
+		slow := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		quiet := slog.New(slog.DiscardHandler)
+		for name, tt := range map[string]struct {
+			db, vault func(context.Context) error
+			status    int
+			body      string
+		}{
+			"tudo no ar":  {up, up, 200, `{"status":"ok","checks":{"database":"ok","vault":"ok"}}`},
+			"banco fora":  {down, up, 503, `{"status":"unavailable","checks":{"database":"unavailable","vault":"ok"}}`},
+			"banco lento": {slow, up, 503, `{"status":"unavailable","checks":{"database":"unavailable","vault":"ok"}}`},
+			"cofre fora":  {up, down, 200, `{"status":"degraded","checks":{"database":"ok","vault":"unavailable"}}`},
+			"cofre lento": {up, slow, 200, `{"status":"degraded","checks":{"database":"ok","vault":"unavailable"}}`},
+		} {
+			checker := health.New(quiet, probe("database", true, tt.db), probe("vault", false, tt.vault))
+			checker.Timeout = 20 * time.Millisecond
+			srv := New(Config{}, testServices(cp.Config{AgentKey: testKey}, memstore.New(), nil, nil), nil, &fakeRelay{}, quiet, HealthRoutes{Checker: checker})
+			get := func(path string) (int, string) {
+				rec := httptest.NewRecorder()
+				srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				return rec.Code, strings.TrimSpace(rec.Body.String())
+			}
+			if status, body := get("/api/readyz"); status != tt.status || body != tt.body {
+				t.Errorf("%s: %d %s", name, status, body)
+			}
+			// O processo está vivo: reiniciá-lo não traria a dependência de volta.
+			if status, body := get("/api/healthz"); status != 200 || body != "ok" {
+				t.Errorf("%s, healthz: %d %s", name, status, body)
+			}
 		}
-		if status, body := get("/api/readyz"); status != tt.status || body != tt.body {
-			t.Errorf("%s: %d %s", name, status, body)
-		}
-		// O processo está vivo: reiniciá-lo não traria a dependência de volta.
-		if status, body := get("/api/healthz"); status != 200 || body != "ok" {
-			t.Errorf("%s, healthz: %d %s", name, status, body)
-		}
-	}
+	})
 }
 
 // Do pedido ao que ele causou em segundo plano, o número é o mesmo.

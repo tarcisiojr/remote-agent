@@ -406,7 +406,7 @@ func TestKubernetesFalhas(t *testing.T) {
 	}
 	k, fake = setupKube(t)
 	fake.noRoom = true
-	k.cfg.StartTimeout = 20 * time.Millisecond
+	k.cfg.StartTimeout = 500 * time.Millisecond // ao menos uma consulta precisa ser respondida
 	if _, err := k.Create(ctx, kubeSpec); err == nil || !strings.Contains(err.Error(), "não tem espaço para a sandbox (Insufficient memory)") {
 		t.Fatalf("sem espaço: %v", err)
 	}

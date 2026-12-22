@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
@@ -208,7 +207,6 @@ func TestTrocaQueNaoConsegueSeguirMarcaATarefa(t *testing.T) {
 		a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 		bigger(t, a)
 		tr, task := runningTask(t, a)
-		a.Auto.ReadyTimeout = 50 * time.Millisecond
 		c.prepare(a)
 		if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
 			t.Fatal(err)

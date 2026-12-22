@@ -335,7 +335,8 @@ func TestIsNormalClose(t *testing.T) {
 }
 
 func TestAgenteSemRespostaAoPingEhRemovido(t *testing.T) {
-	srv, err := NewServer(Config{AgentKey: testKey, PingInterval: 50 * time.Millisecond},
+	// A resposta ao ping tem metade disto: folga para uma máquina ocupada.
+	srv, err := NewServer(Config{AgentKey: testKey, PingInterval: time.Second},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

@@ -91,6 +91,8 @@ O control plane e o Relay rodam com **uma réplica** cada. O Relay guarda as con
 
 - `cptest` monta o control plane em memória, com provider, Relay e servidor de código simulados. Use-o nos testes do domínio.
 - Os testes do `pgstore` só rodam com `RA_TEST_DATABASE_URL`. O `make go-check` a define quando o ambiente local existe, e o CI sempre.
+- **Um teste não disputa corrida com o relógio.** A máquina ocupada demora: não fixe "agora" antes de preparar os dados, nem exija que algo termine em poucos milissegundos. Sem rede de verdade, use `testing/synctest`, em que o tempo só anda quando ninguém tem o que fazer; com ela, espere pelo resultado, com um limite folgado. O que continua em segundo plano precisa acabar antes do teste.
+- Um segredo falso procurado num texto não pode caber num id sorteado (`[a-z2-7]`): use maiúscula, hífen ou outro sinal.
 - O `make go-check` reprova se a cobertura do Go de produção ficar abaixo de `GO_COVERAGE_MIN` (95%). Contam as linhas que qualquer pacote de teste executa; os auxiliares (`cptest`, `storetest`, `authtest`) ficam fora, e `cmd/` também: ali só há leitura de configuração e montagem dos serviços, que o `make e2e` exercita. Regra que nascer em `cmd/`, como uma validação, ganha teste no próprio pacote. Sem o Postgres, ele só avisa.
 - O caminho completo, da interface ao terminal, é testado pelo `make e2e`: veja [Testes e2e](testes-e2e.md). Mudança visível a quem usa ganha um cenário.
 
