@@ -90,7 +90,13 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 
 - O token do agente **não tem permissão de merge** nem de push em branch protegido.
 - Todo trabalho do agente vira MR/PR draft; o merge exige aprovação humana.
-- Commits do agente identificados (autor/trailer próprio) para rastreabilidade.
+- **O que o agente fez é identificado** ([guia](../operations/autoria-no-git.md), [ADR 0019](../adr/0019-autoria-do-agente-no-git.md)), com o modo: assistido, na sessão que a pessoa abriu, ou autônomo, com o que o acionou e quem autorizou.
+  - **Garantido:** a sandbox, o dono, o repositório e a tarefa que abriu a sandbox. Estão em todo `git.push` da auditoria, com os branches e commits pedidos, e na auditoria de MRs e comentários.
+  - **Informado pela sandbox:** a sessão, o modo que vem dela e as linhas do commit. O agente é dono do ambiente e pode mudá-los.
+  - O registro do push é da tentativa: o servidor de código ainda pode recusá-la.
+  - O rodapé é escrito pelo servidor, que filtra do texto do agente o que o esconderia ou imitaria. É um filtro, não uma garantia.
+  - **Opções do push** (`git push -o`): com `merge_request.*`, o GitLab abriria um MR por fora da plataforma, até com merge automático. Numa sandbox de tarefa só passa `ci.skip`, comparada letra por letra, e qualquer outra faz o push ser recusado. Na da pessoa todas passam, e a auditoria guarda os nomes.
+  - Fechar, mover e mudar labels não têm texto: o modo vai só na auditoria.
 
 ### Entradas externas (T6)
 

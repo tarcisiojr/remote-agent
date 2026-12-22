@@ -22,6 +22,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | GitHub | 🟡 Tokens pessoais, com várias contas como no GitLab: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Repositórios liberados | ✅ A organização, o time e a conta de código dizem em quais repositórios os agentes trabalham, com busca nos formulários ([como usar](../operations/repositorios.md), ADR 0017). Testado com servidor simulado | Testar a busca com GitLab e GitHub reais; lista própria nas contas de time, quando existirem |
 | Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |
+| Identificação no git | ✅ Commits, MRs, PRs e comentários dizem qual agente os fez e se foi sozinho, com o que o acionou e quem autorizou; todo push vai para a auditoria com branches, commits e modo ([guia](../operations/autoria-no-git.md), ADR 0019). GitLab e GitHub testados com servidores simulados | Conferir com repositórios reais |
 | Webhooks de saída | ✅ Eventos de tarefas, sandboxes, sessões e pedidos de revisão enviados a um programa da pessoa ou do time, assinados, com novas tentativas e histórico | Ver o uso com integrações reais |
 | API | ✅ Tokens pessoais com escopos e validade, e especificação OpenAPI: [tokens](../development/api-tokens.md) | Ver o uso com scripts e CI reais |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
@@ -37,13 +38,12 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
-2. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-3. Políticas de segurança customizáveis por organização e por time.
-4. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-5. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-6. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-7. Painel de uso e, a partir dele, quotas e orçamento por time.
+1. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+2. Políticas de segurança customizáveis por organização e por time.
+3. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+4. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+5. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+6. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 

@@ -238,6 +238,12 @@ flowchart LR
 | `get_ticket` | Lê a issue que abriu a sandbox como está agora: texto, estado, labels e os 20 comentários mais recentes. Cada texto diz se o autor pode dar instruções ao agente (o dono do gatilho ou quem ele liberou); o resto é informação de terceiros | ✅ |
 | `list_preview_urls` | Lista os endereços fixos das portas abertas na sandbox, para o agente dizer à pessoa onde ver a aplicação. Só existe com o preview configurado; só o dono abre os endereços (ADR 0010) | ✅ |
 
+O que sai por `open_merge_request`, `comment_issue` e pelas perguntas na issue leva o rodapé que [identifica o agente](../operations/autoria-no-git.md). O servidor sabe a sessão pelo cabeçalho que o `agentd` põe na configuração do MCP; um client que não o repassa recebe a autoria da origem da sandbox. Esse cabeçalho é informação da sandbox; o que o servidor garante é a origem dela (a pessoa ou uma tarefa). O nome é o do catálogo, e nada disso depende do client.
+
+### Identificação nos commits
+
+Nas sessões do agente, o `git` do `PATH` é o `agentd`, que chama o git de verdade. Fora delas, como num `docker exec`, é o git da imagem. Em `git commit`, ele acrescenta as linhas da sessão com `--trailer`; nos outros comandos, só repassa. As linhas chegam do control plane na abertura da sessão e ficam guardadas no volume da sandbox, para sobreviver a uma suspensão. Não há hook: os do repositório rodam como sempre.
+
 ### Memória dos agentes
 
 Notas curtas sobre o que os agentes aprenderam. Nasce desligada; a pessoa liga em Configurações > Memória, onde lê, edita e exclui tudo.

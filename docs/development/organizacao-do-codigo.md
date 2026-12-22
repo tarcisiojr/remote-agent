@@ -35,6 +35,8 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | Pacote | Cuida de |
 |---|---|
 | `controlplane` | Tipos, erros, autorização (`authz.go`), escolha da conta de código (`connections.go`), máquina de estados, sandboxes, vínculos, limites e auditoria |
+| `authorship` | O texto que identifica o agente em commits, MRs e comentários. Só compõe: não conhece o domínio |
+| `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
 | `tokens` | Tokens de API e as regras deles |

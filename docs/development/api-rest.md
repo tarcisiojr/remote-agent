@@ -274,7 +274,7 @@ Endereços relativos a `/api/v1`.
 | `GET /connections/{id}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa que usam a conta com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos, limites e catálogo de tamanhos (administrador). `usage` conta as sandboxes ligadas, suspensas, com data para serem apagadas (`scheduled`) e guardadas por terem, ou poderem ter, trabalho não enviado (`held`) |
 | `POST /limits/preview` | O efeito dos valores enviados, sem salvar: quantas seriam suspensas (`suspended`), avisadas e apagadas em 7 dias (`deleted`), apagadas sem aviso por serem de tarefas concluídas, com tudo enviado, no prazo que já valia (`silent`), guardadas mesmo assim (`held`), que mudariam de recursos ao retomar (`resized`), e quantas pessoas já têm mais ligadas que o limite (`overRunning`) |
-| `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time |
+| `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time. `authorship` é a [identificação do agente no git](../operations/autoria-no-git.md) |
 | `PUT /limits` | Altera. O campo ausente fica como está; `sizes`, se vier, substitui o catálogo inteiro, e `[]` o esvazia |
 | `DELETE /limits` | Volta ao padrão |
 | `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |
@@ -284,14 +284,14 @@ Endereços relativos a `/api/v1`.
 | `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /organization` | Nome e regras (`policy`) da organização |
-| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar. Sem `noWebhooks` no pedido, fica o valor atual; sem `maintainersEdit`, ela é desligada |
+| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar. Sem `noWebhooks` no pedido, fica o valor atual; sem `maintainersEdit`, ela é desligada. `policy.authorship` é a [identificação do agente no git](../operations/autoria-no-git.md): `commit`, `mergeRequest`, `comment` e `sessionLink` (booleanos), `label` e `teamsChange`. Sem `authorship`, fica como está; quando vem, substitui a anterior inteira, e o campo ausente nela volta ao padrão |
 | `GET /organization/repositories` | Lista de repositórios da organização (administrador) |
 | `PUT /organization/repositories` | Troca a lista inteira (administrador); vale na hora |
 | `POST /organization/repositories/impact` | Quantas `sandboxes`, `triggers` e `schedules` perderiam o repositório com a lista enviada; não muda nada |
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |
-| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization`. `policy.limits` encurta tempos (`idleSuspend`, `doneSuspend`, `doneKeep`, `keepSuspended`, `keepOnMax`) e escolhe entre os tamanhos (`sizes`, os nomes): dentro dele, o campo ausente herda, e o que ampliaria não tem efeito. Sem `policy.limits`, os limites do time ficam como estão |
+| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization`. `policy.limits` encurta tempos (`idleSuspend`, `doneSuspend`, `doneKeep`, `keepSuspended`, `keepOnMax`) e escolhe entre os tamanhos (`sizes`, os nomes): dentro dele, o campo ausente herda, e o que ampliaria não tem efeito. Sem `policy.limits`, os limites do time ficam como estão. `policy.authorship` segue as mesmas regras da organização, com o campo ausente herdando dela, e só vale se ela ligou `teamsChange` |
 | `DELETE /teams/{id}` | Apaga (administrador); os recursos voltam a ser pessoais do dono |
 | `GET /teams/{id}/members` | Membros |
 | `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |

@@ -25,7 +25,7 @@ Um teste não é repetido quando falha: uma falha intermitente é um defeito, do
 
 | Peça | No lugar de | Onde |
 |---|---|---|
-| Agente `eco` | Claude Code e os outros | `e2e/platform/eco.sh`, cadastrado e instalado pela API como qualquer agente |
+| Agente `eco` | Claude Code e os outros | `e2e/platform/eco.sh`, cadastrado e instalado pela API como qualquer agente. Commita, envia e abre MR pelos mesmos caminhos de um de verdade |
 | `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e os repositórios git `acme/api` e `ana/site`. Cada `token-<usuário>` é uma conta |
 | Claude Code | o Claude Code de verdade | `e2e/platform/claude.sh`: só guarda a conversa e a mostra ao ser retomado. Vem desligado; o cenário que precisa dele o homologa |
 | `git.example.com/hooks/…` | O programa que recebe os [webhooks](webhooks.md) | o mesmo `scm.py`. A assinatura é conferida com o exemplo em Node, e a rede dos testes é liberada por `CP_WEBHOOK_ALLOWED_CIDRS`. Um segundo control plane, sem essa variável, recusa o mesmo destino |
