@@ -41,8 +41,13 @@ export async function receivedByHook(name: string): Promise<HookDelivery[]> {
   return (await ask<HookDelivery[]>(platform.run, "entregas")).filter((d) => d.name === name)
 }
 
-async function ask<T>(run: string, path: string): Promise<T> {
+/** Pede ao servidor simulado o que uma pessoa faria nele (platform/quadros.py). */
+export function askScm<T>(path: string, data: object): Promise<T> {
+  return ask(platform.run, path, ["--data-binary", JSON.stringify(data)])
+}
+
+async function ask<T>(run: string, path: string, options: string[] = []): Promise<T> {
   // Ele só existe na rede da plataforma: a pergunta sai de dentro do container.
-  const curl = ["curl", "-sfk", "--noproxy", "*", `https://127.0.0.1/${path}`]
+  const curl = ["curl", "-sfk", "--noproxy", "*", ...options, `https://127.0.0.1/${path}`]
   return JSON.parse(await docker("exec", `${run}-scm-1`, ...curl)) as T
 }

@@ -36,8 +36,8 @@ services:
       scm: { condition: service_healthy }
     env_file: !override ["${E2E_ENV}"]
     environment:
-      NO_PROXY: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com
-      no_proxy: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com
+      NO_PROXY: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com,github.example.com
+      no_proxy: controlplane,relay,egress,openbao,postgres,localhost,127.0.0.1,git.example.com,github.example.com
       CP_INSTANCE_ID: ${COMPOSE_PROJECT_NAME}
       CP_AUTH_MODE: local
       CP_ADMIN_EMAIL: ${ADMIN_EMAIL}
@@ -47,6 +47,7 @@ services:
       CP_AGENT_IMAGES: ""
       CP_PREVIEW_DOMAIN: preview.localhost:${WEB_PORT}
       CP_GITLAB_URL: https://git.example.com
+      CP_GITHUB_URL: https://github.example.com
       CP_MAX_SANDBOXES_PER_USER: "5"
       # A menor validade aceita: toda sandbox dos cenários renova o acesso várias vezes.
       CP_AGENT_TOKEN_TTL: 1m
@@ -72,14 +73,15 @@ services:
     ports: ["127.0.0.1:${WEB_PORT}:8080"]
     networks: [platform]
 
-  # Servidor de código simulado: a API do GitLab que os cenários usam e um
-  # repositório git. Usa a imagem da sandbox, que já tem git e Python.
+  # Servidor de código simulado: as APIs do GitLab e do GitHub que os cenários
+  # usam e os repositórios git. Usa a imagem da sandbox, que já tem git e Python.
   scm:
     image: ${SANDBOX_IMAGE}
     user: "0:0"
     entrypoint: [python3, /scm/server.py]
     volumes:
       - ../../e2e/platform/scm.py:/scm/server.py:ro
+      - ../../e2e/platform/quadros.py:/scm/quadros.py:ro
       - ${E2E_DIR}/scm.crt:/scm/tls.crt:ro
       - ${E2E_DIR}/scm.key:/scm/tls.key:ro
     healthcheck:
@@ -88,7 +90,7 @@ services:
       retries: 60
     networks:
       platform:
-        aliases: [git.example.com]
+        aliases: [git.example.com, github.example.com]
 
 networks:
   platform:

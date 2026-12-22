@@ -1,5 +1,6 @@
 """Servidor de código simulado: a parte da API do GitLab que os cenários usam e
-os repositórios git de REPOS, servidos por HTTPS.
+os repositórios git de REPOS, servidos por HTTPS. Em github.example.com, responde
+como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
@@ -17,8 +18,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import quadros
+
 ROOT = "/repos"
 REPOS = ("acme/api", "ana/site")
+# Só dos cenários do quadro, que mandam os próprios webhooks: um em subgrupo, no
+# GitLab, e um no GitHub.
+BOARD_REPOS = ("acme/apps/loja", "acme/portal")
 MAX_BODY = 32 << 20
 received = []
 reads = []
@@ -28,14 +34,14 @@ lock = threading.Lock()
 
 def create_repo(path):
     owner = path.split("/")[0]
-    work = f"/tmp/semente-{owner}"
+    work = "/tmp/semente-" + path.replace("/", "-")
     git = ["git", "-c", "user.name=Acme", "-c", "user.email=acme@example.com"]
     subprocess.run(["git", "init", "-q", "-b", "main", work], check=True)
     with open(f"{work}/LEIAME.md", "w") as f:
         f.write(f"repositório da {owner}\n")
     subprocess.run([*git, "-C", work, "add", "."], check=True)
     subprocess.run([*git, "-C", work, "commit", "-qm", "docs: leia-me"], check=True)
-    os.makedirs(f"{ROOT}/{owner}")
+    os.makedirs(os.path.dirname(f"{ROOT}/{path}"), exist_ok=True)
     subprocess.run(["git", "clone", "-q", "--bare", work, f"{ROOT}/{path}.git"], check=True)
     subprocess.run(["git", "-C", f"{ROOT}/{path}.git", "config", "uploadpack.allowFilter", "true"], check=True)
 
@@ -73,11 +79,27 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/projects":
             term = parse_qs(query).get("search", [""])[0].lower()
             return self.reply(200, [{"path_with_namespace": repo} for repo in REPOS if term in repo])
+        data = json.loads(body or b"{}")
+        with quadros.lock:
+            answer = quadros.gitlab(method, path, query, data, token.removeprefix("token-"))
+        if answer:
+            return self.reply(*answer)
         if method in ("POST", "PUT"):
             with lock:
-                received.append({"method": method, "path": unquote(path), "body": json.loads(body or b"{}")})
+                received.append({"method": method, "path": unquote(path), "body": data})
             return self.reply(201, {"iid": 1, "web_url": "https://git.example.com/acme/api/-/merge_requests/1"})
         return self.reply(404, {"message": "404 Not Found"})
+
+    def github(self, method, path, body):
+        account = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not account.startswith("token-"):
+            return self.reply(401, {"message": "Bad credentials"})
+        account, data = account.removeprefix("token-"), json.loads(body or b"{}")
+        with quadros.lock:
+            if path == "/api/graphql":
+                return self.reply(200, {"data": quadros.graphql(data["query"], data["variables"], account)})
+            status, answer = quadros.github(method, path.removeprefix("/api/v3"), data, account)
+        self.reply(status, answer, headers=[("X-OAuth-Scopes", "repo, project, workflow")])
 
     def git_account(self):
         """A conta do token que veio na senha; vazia se o pedido veio sem credencial."""
@@ -124,17 +146,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, deliveries)
         elif self.command == "POST" and url.path.startswith("/hooks/"):
             self.hook(url.path.removeprefix("/hooks/"), body)
+        elif self.command == "POST" and url.path.startswith("/quadros/"):
+            self.reply(200, quadros.act(url.path.removeprefix("/quadros/"), json.loads(body)))
+        elif url.path.startswith(("/api/v3/", "/api/graphql")):
+            self.github(self.command, url.path, body)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), url.query, body)
-        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS)):
+        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS)):
             self.git(self.command, url, body)
         else:
             self.reply(404, {"message": "404 Not Found"})
 
-    do_GET = do_POST = do_PUT = handle_any
+    do_GET = do_POST = do_PUT = do_PATCH = handle_any
 
 
-for repo in REPOS:
+for repo in REPOS + BOARD_REPOS:
     create_repo(repo)
 server = ThreadingHTTPServer(("", 443), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

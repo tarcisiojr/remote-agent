@@ -164,7 +164,7 @@ async function buildSandbox(base: string): Promise<string> {
 /** Certificado do servidor de código simulado, que só o control plane aceita. */
 async function writeCertificate() {
   const [crt, key] = ["scm.crt", "scm.key"].map((f) => join(platformDir, f))
-  const subject = ["-subj", "/CN=git.example.com", "-addext", "subjectAltName=DNS:git.example.com"]
+  const subject = ["-subj", "/CN=git.example.com", "-addext", "subjectAltName=DNS:git.example.com,DNS:github.example.com"]
   await run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", ...subject, "-keyout", key, "-out", crt])
   chmodSync(crt, 0o644)
 }

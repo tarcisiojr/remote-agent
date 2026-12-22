@@ -11,7 +11,13 @@
 #                   o cenário escrever em /tmp/obra
 #   enviar          faz um commit e um push num branch novo
 #   publicar BRANCH commita, envia o branch e abre o MR com a ferramenta da plataforma
+#   perguntar TEXTO pergunta à pessoa com a ferramenta da plataforma
+#   responder TEXTO comenta na issue com a ferramenta da plataforma
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
+#
+# Um comando escrito como [eco: comando] na tarefa ou num comentário também vale:
+# é como um cenário conduz o agente só pelo servidor de código.
+#
 # Como qualquer cliente MCP: o endereço e a chave estão na configuração, e o nome
 # da sessão, no ambiente. $1 é o pedido, e o resto, opções do curl.
 plataforma() {
@@ -26,10 +32,11 @@ publicar() {
   git push -q origin "$1" || return
   plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_merge_request","arguments":{"source_branch":"'"$1"'","target_branch":"main","title":"Corrige o total","description":"Aplica o desconto."}}}'
 }
-echo "eco pronto em $PWD"
-[ $# -eq 0 ] || printf 'tarefa: %s\n' "$*"
-while IFS= read -r -p 'eco> ' line; do
-  line=${line%"${line##*[![:space:]]}"}
+usar() { plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"'"$1"'","arguments":'"$2"'}}'; }
+# atender LINHA: roda o comando que a linha é ou traz.
+atender() {
+  local line=$1
+  [[ $line =~ \[eco:\ ([^]]*)\] ]] && line=${BASH_REMATCH[1]} && sleep 2 # como quem pensa
   case $line in
     "acessar "*)
       # O certificado do destino simulado não interessa: quem recusa é o proxy.
@@ -60,6 +67,16 @@ while IFS= read -r -p 'eco> ' line; do
         echo "procura: nada"
       fi
       ;;
+    "perguntar "*) usar ask_human '{"question":"'"${line#perguntar }"'"}' && printf '\nperguntado\n' ;;
+    "responder "*) usar comment_issue '{"text":"'"${line#responder }"'"}' && printf '\nrespondido\n' ;;
     *) echo "eco: $line" ;;
   esac
+}
+echo "eco pronto em $PWD"
+if [ $# -gt 0 ]; then
+  printf 'tarefa: %s\n' "$*"
+  [[ $* != *'[eco: '* ]] || atender "$*"
+fi
+while IFS= read -r -p 'eco> ' line; do
+  atender "${line%"${line##*[![:space:]]}"}"
 done
