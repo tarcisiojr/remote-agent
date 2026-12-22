@@ -8,6 +8,8 @@ O agente trabalha com a conta de git de quem é dono da sandbox: é ele o autor 
 | **Assistido** | O agente, numa sessão que a pessoa abriu | O agente e o modo |
 | **Autônomo** | O agente, numa sessão que um gatilho, um agendamento ou um evento abriu | O agente, o modo, o que o acionou e quem autorizou |
 
+Com a [conta do time](contas-de-time.md), o servidor mostra o robô, e não a pessoa. Por isso o MR ou PR sempre diz a pedido de quem foi, também o que ela abre pela tela, e os commits sempre levam as linhas do agente, mesmo com as opções abaixo desligadas.
+
 **Quem autorizou** é o dono do gatilho ou do agendamento no momento em que a tarefa rodou. **O modo é o de quem abriu a sessão** e não muda depois: se a pessoa entra na sessão de uma tarefa e continua o trabalho, ela segue como autônoma, porque não há sinal confiável de quem digitou cada coisa. Uma sessão aberta pelo próprio agente herda o modo da que a pediu. A sessão mostra o dela no painel que abre ao clicar no nome. Um trabalho em segundo plano (`claude --bg`) que a pessoa abre depois mostra o modo da origem da sandbox: ele já corria antes.
 
 ## O que aparece
@@ -89,7 +91,7 @@ O agente não evita esse registro nem o rodapé pelo caminho da plataforma, que 
 
 **Abrir MR pelo push.** O GitLab abre um MR, e pode até aceitá-lo sozinho, com `git push -o merge_request.create`. Esse MR não passa pela plataforma e sai sem rodapé:
 
-- numa sandbox de tarefa, a única opção de push aceita é `ci.skip`, sem valor. Com qualquer outra, o push é recusado, e a mensagem diz qual foi e aponta `open_merge_request`. Isso inclui `ci.variable` e `ci.input`, que mudam um pipeline cuja configuração pode não estar no branch do agente. Também é recusado o push que a plataforma não consegue ler até o fim (assinado, ou com mais branches do que cabe em 64 KB), porque poderia ter uma opção escondida;
+- numa sandbox de tarefa, ou que usa a conta do time, a única opção de push aceita é `ci.skip`, sem valor. Com qualquer outra, o push é recusado, e a mensagem diz qual foi e aponta `open_merge_request`. Isso inclui `ci.variable` e `ci.input`, que mudam um pipeline cuja configuração pode não estar no branch do agente. Também é recusado o push que a plataforma não consegue ler até o fim (assinado, ou com mais branches do que cabe em 64 KB), porque poderia ter uma opção escondida;
 - numa sandbox que a pessoa abriu, ele segue, e a auditoria mostra os nomes das opções, sem os valores.
 
 **Ficam sem marca no commit:**

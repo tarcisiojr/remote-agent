@@ -78,7 +78,7 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
   - Associação, política e listas são conferidas a cada uso da credencial: sair do time corta o próximo git e o próximo MR, com a sandbox ligada. O que já foi clonado fica.
   - A conta pessoal vence, e a do time nunca entra no lugar de uma pessoal recusada.
   - O membro não descobre o que o robô alcança fora da lista: a busca dele só pergunta ao servidor pelo que está nela.
-  - O MR e os commits dizem a pedido de quem foram feitos, sem opção de desligar, e cada push e MR vai para a auditoria com a conta e o time. O push que abre MR por opção do git é recusado.
+  - O MR diz a pedido de quem foi feito, e os commits levam as linhas do agente, sem opção de desligar. Cada push e MR vai para a auditoria com a conta e o time. O push que abre MR por opção do git é recusado.
   - **O que a lista não limita**: o que o token faz dentro do repositório. Dê ao robô o papel mínimo de escrita.
 - **Repositórios liberados** ([ADR 0017](../adr/0017-repositorios-permitidos.md), [como usar](../operations/repositorios.md)): a organização, o time e o dono da conta dizem, cada um, em quais repositórios os agentes trabalham, e valem as três listas juntas. O padrão é "todos"; "só estes" com a lista vazia recusa tudo.
   - Uma função só decide, e a credencial só sai do cofre depois dela: criar, mover e editar, cada clone, fetch e push pela plataforma, abrir MR, comentar, receber evento e executar agendamento passam por ali.

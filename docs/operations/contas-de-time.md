@@ -36,7 +36,7 @@ Ponha a sandbox no time, em **Quem vê**. A conta aparece em **Conta de código*
 
 Gatilhos, agendamentos e as sandboxes que eles abrem ainda usam só contas pessoais.
 
-O MR ou PR diz a pedido de quem foi feito, e os commits levam as linhas do agente. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
+O MR ou PR diz a pedido de quem foi feito, e os commits levam as [linhas do agente](autoria-no-git.md), nas sessões abertas com ela. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
 
 ## Trocar o token
 
