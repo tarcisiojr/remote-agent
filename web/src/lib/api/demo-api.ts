@@ -481,7 +481,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   }
-  let tokenPolicy: ApiTokenPolicy = { enabled: true, maxDays: 90 }
+  let tokenPolicy: ApiTokenPolicy = { enabled: true, maxDays: 90, loginDays: 30 }
   const demoToken = (t: Pick<ApiToken, "id" | "name" | "scopes" | "hint"> & Partial<ApiToken>): ApiToken => ({
     ownerId: "demo",
     owner: "Dev Demonstração",
@@ -489,6 +489,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     createdAt: new Date(t0 - 25 * 86_400_000).toISOString(),
     expiresAt: new Date(t0 + 60 * 86_400_000).toISOString(),
     expired: false,
+    needsLogin: false,
     ...t,
   })
   let apiTokens: ApiToken[] = [
@@ -524,6 +525,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       name: "Relatório semanal",
       scopes: ["schedules:write"],
       hint: "e2d8",
+      needsLogin: true,
     }),
   ]
   const findPerson = (id: string) => {
@@ -596,7 +598,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { local: access.local, sso: access.sso, providers: access.providers.filter((p) => p.enabled) }
     },
     async loginWithPassword() {},
-    async changePassword() {},
+    async changePassword(_current, _next, revokeTokens) {
+      if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
+    },
     async getLimits() {
       return { limits: { ...limits }, defaults: { ...DEFAULT_LIMITS } }
     },

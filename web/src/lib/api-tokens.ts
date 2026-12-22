@@ -17,7 +17,7 @@ const AGENTS: ScopeResource[] = [
   {
     id: "sandboxes",
     label: "Sandboxes",
-    hint: "Criar, suspender e apagar, abrir sessões, MRs e PRs.",
+    hint: "Criar, suspender e apagar, abrir sessões, MRs e PRs. Só ver não mostra o que está na tela das sessões.",
     writable: true,
   },
   { id: "tasks", label: "Tarefas", hint: "Acompanhar o que os gatilhos e agendamentos abriram.", writable: false },

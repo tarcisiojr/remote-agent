@@ -22,8 +22,12 @@ describe("tokens de API", () => {
   })
 
   it("só oferece validades que a organização aceita", () => {
-    expect(validityOptions({ enabled: true, maxDays: 45 }).map((o) => o.value)).toEqual(["7", "30", "45"])
-    expect(validityOptions({ enabled: true, maxDays: 1 })).toEqual([{ value: "1", label: "1 dia" }])
+    expect(validityOptions({ enabled: true, maxDays: 45, loginDays: 30 }).map((o) => o.value)).toEqual([
+      "7",
+      "30",
+      "45",
+    ])
+    expect(validityOptions({ enabled: true, maxDays: 1, loginDays: 30 })).toEqual([{ value: "1", label: "1 dia" }])
   })
 
   it("diz quando o token está perto de vencer", () => {

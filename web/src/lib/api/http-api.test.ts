@@ -348,7 +348,7 @@ it("chama as rotas dos tokens de API", async () => {
   await api.createApiToken({ name: "CI", scopes: ["tasks:read"], expiresInDays: 7 })
   await api.revokeApiToken("tok-1")
   await api.getApiTokenPolicy()
-  await api.setApiTokenPolicy({ enabled: true, maxDays: 30 })
+  await api.setApiTokenPolicy({ enabled: true, maxDays: 30, loginDays: 30 })
   expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
     "GET /api/v1/tokens?_limit=200",
     "GET /api/v1/access/tokens?_limit=200",
@@ -425,7 +425,7 @@ it("chama as rotas de acesso e de login", async () => {
     "PUT /api/v1/access/people/u1",
     "POST /api/v1/access/people/u1/password",
   ])
-  expect(fetcher.mock.calls[2][1].body).toBe('{"current":"a","new":"b"}')
+  expect(fetcher.mock.calls[2][1].body).toBe('{"current":"a","new":"b","revokeTokens":false}')
 })
 
 it("cuida da organização, dos times e dos membros", async () => {

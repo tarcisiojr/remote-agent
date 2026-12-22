@@ -32,12 +32,13 @@ const token = (t: Partial<ApiToken> = {}): ApiToken => ({
   createdAt: "2026-12-01T00:00:00Z",
   expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   expired: false,
+  needsLogin: false,
   ...t,
 })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.getApiTokenPolicy.mockResolvedValue({ enabled: true, maxDays: 90 })
+  api.getApiTokenPolicy.mockResolvedValue({ enabled: true, maxDays: 90, loginDays: 30 })
   api.listApiTokens.mockResolvedValue([])
   api.listAllApiTokens.mockResolvedValue([])
   api.setApiTokenPolicy.mockResolvedValue(undefined)
@@ -99,8 +100,21 @@ it("marca os vencidos e os que vão vencer, e revoga depois de confirmar", async
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Token CI revogado"))
 })
 
+it("diz qual token está parado até a pessoa entrar de novo", async () => {
+  api.listApiTokens.mockResolvedValue([
+    token({ needsLogin: true }),
+    token({ id: "tok-2", name: "Velho", expired: true, needsLogin: true }),
+  ])
+  api.listAllApiTokens.mockResolvedValue([token({ needsLogin: true })])
+  const { unmount } = renderWithQuery(<ApiTokensSection />)
+  expect(await screen.findAllByText("parado até você entrar")).toHaveLength(1) // o vencido não volta com o login
+  unmount()
+  renderWithQuery(<ApiTokensBlock />)
+  expect(await screen.findByText("parado até a pessoa entrar")).toBeTruthy()
+})
+
 it("com os tokens desligados, avisa e não oferece criar", async () => {
-  api.getApiTokenPolicy.mockResolvedValue({ enabled: false, maxDays: 90 })
+  api.getApiTokenPolicy.mockResolvedValue({ enabled: false, maxDays: 90, loginDays: 30 })
   api.listApiTokens.mockResolvedValue([token()])
   const { unmount } = renderWithQuery(<ApiTokensSection />)
   expect(await screen.findByText("A organização desligou os tokens de API")).toBeTruthy()
@@ -120,18 +134,25 @@ it("avisa quando não consegue ler, e tenta de novo", async () => {
 })
 
 it("deixa o administrador ligar, encurtar a validade e revogar o de outra pessoa", async () => {
-  api.getApiTokenPolicy.mockResolvedValue({ enabled: false, maxDays: 90 })
+  api.getApiTokenPolicy.mockResolvedValue({ enabled: false, maxDays: 90, loginDays: 30 })
   api.listAllApiTokens.mockResolvedValue([token({ owner: "Bia", ownerEmail: "bia@example.com" })])
   renderWithQuery(<ApiTokensBlock />)
   await userEvent.click(await screen.findByRole("switch", { name: "Deixar criar e usar tokens" }))
-  await waitFor(() => expect(api.setApiTokenPolicy).toHaveBeenCalledWith({ enabled: true, maxDays: 90 }))
+  await waitFor(() => expect(api.setApiTokenPolicy).toHaveBeenCalledWith({ enabled: true, maxDays: 90, loginDays: 30 }))
   const days = screen.getByLabelText("Validade máxima, em dias")
   await userEvent.clear(days)
   await userEvent.type(days, "400")
   expect((screen.getByRole("button", { name: "Salvar" }) as HTMLButtonElement).disabled).toBe(true)
   await userEvent.clear(days)
   await userEvent.type(days, "30{Enter}")
-  await waitFor(() => expect(api.setApiTokenPolicy).toHaveBeenCalledWith({ enabled: false, maxDays: 30 }))
+  await waitFor(() =>
+    expect(api.setApiTokenPolicy).toHaveBeenCalledWith({ enabled: false, maxDays: 30, loginDays: 30 })
+  )
+  const login = screen.getByLabelText("Exigir login a cada quantos dias")
+  await userEvent.clear(login)
+  expect((screen.getAllByRole("button", { name: "Salvar" }).at(-1) as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.type(login, "0{Enter}")
+  await waitFor(() => expect(api.setApiTokenPolicy).toHaveBeenCalledWith({ enabled: false, maxDays: 90, loginDays: 0 }))
   expect(screen.getByText(/bia@example.com/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "Revogar CI, de Bia" })).toBeTruthy()
 })

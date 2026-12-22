@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CircleXIcon, ClockAlertIcon } from "lucide-react"
+import { CircleXIcon, ClockAlertIcon, LogInIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -55,6 +55,12 @@ function TokenRow({ token, showOwner, revoking, onRevoke }: TokenRowProps) {
             <Badge variant="destructive">
               <CircleXIcon />
               vencido
+            </Badge>
+          )}
+          {token.needsLogin && expiry.state !== "expired" && (
+            <Badge variant="outline">
+              <LogInIcon />
+              parado até {showOwner ? "a pessoa" : "você"} entrar
             </Badge>
           )}
           {expiry.state === "soon" && (

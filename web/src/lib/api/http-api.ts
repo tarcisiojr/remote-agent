@@ -111,7 +111,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     getLoginOptions: () => request("/auth/options", undefined, fetcher),
     loginWithPassword: (email, password, newPassword) =>
       mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
-    changePassword: (current, next) => mutate("/v1/me/password", "PUT", { current, new: next }, fetcher),
+    changePassword: (current, next, revokeTokens = false) =>
+      mutate("/v1/me/password", "PUT", { current, new: next, revokeTokens }, fetcher),
     getLimits: () => request("/v1/limits", undefined, fetcher),
     listAgents: async () => (await request<{ items: Agent[] }>("/v1/agents", undefined, fetcher)).items,
     setAgents: (settings) => mutate("/v1/agents", "PUT", settings, fetcher),

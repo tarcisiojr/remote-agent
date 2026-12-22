@@ -637,6 +637,8 @@ export interface ApiToken {
   expiresAt: string
   lastUsedAt?: string
   expired: boolean
+  /** Parado até o dono entrar de novo na plataforma. */
+  needsLogin: boolean
 }
 
 export interface CreatedApiToken extends ApiToken {
@@ -653,6 +655,8 @@ export interface ApiTokenRequest {
 export interface ApiTokenPolicy {
   enabled: boolean
   maxDays: number
+  /** De quantos em quantos dias quem entra por um provedor precisa entrar; 0 não exige. */
+  loginDays: number
 }
 
 /** Pedido de merge request (ou pull request, no GitHub) a partir de uma sandbox. */
@@ -686,8 +690,8 @@ export interface PlatformApi {
   getLoginOptions(): Promise<LoginOptions>
   /** Entra com senha; `newPassword` é exigida no primeiro acesso. */
   loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
-  /** Troca a própria senha e encerra as outras sessões abertas. */
-  changePassword(current: string, next: string): Promise<void>
+  /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API. */
+  changePassword(current: string, next: string, revokeTokens?: boolean): Promise<void>
   getLimits(): Promise<{ limits: Limits; defaults: Limits }>
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */

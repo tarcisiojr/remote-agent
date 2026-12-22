@@ -171,7 +171,7 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Gerar nova senha para ${person.name}`}
             title={`Gerar nova senha para ${person.name}?`}
-            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. A nova aparece uma vez, para você enviar."
+            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. Os tokens de API dela são apagados: os scripts que os usam param. A nova senha aparece uma vez, para você enviar."
             confirmLabel="Gerar senha"
             icon={<KeyRoundIcon />}
             className=""
@@ -183,7 +183,7 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Bloquear ${person.name}`}
             title={`Bloquear ${person.name}?`}
-            description="A pessoa sai na hora e não entra mais. Os gatilhos dela param de acionar agentes; as sandboxes ficam guardadas."
+            description="A pessoa sai na hora e não entra mais, e a API recusa os tokens dela. Os gatilhos dela param de acionar agentes; as sandboxes ficam guardadas."
             confirmLabel="Bloquear"
             icon={<BanIcon />}
             className=""

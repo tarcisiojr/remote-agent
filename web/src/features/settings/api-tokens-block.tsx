@@ -34,8 +34,7 @@ export function ApiTokensBlock() {
       {!failed && !(policy.data && all.data) && <Skeleton className="h-24 w-full" />}
       {!failed && policy.data && all.data && (
         <div className="flex flex-col gap-5">
-          {/* A chave recomeça o campo quando a validade guardada muda. */}
-          <PolicyFields key={policy.data.maxDays} policy={policy.data} />
+          <PolicyFields policy={policy.data} />
           {all.data.length > 0 ? (
             <ApiTokenList tokens={all.data} showOwner />
           ) : (
@@ -49,13 +48,11 @@ export function ApiTokensBlock() {
 
 function PolicyFields({ policy }: { policy: ApiTokenPolicy }) {
   const queryClient = useQueryClient()
-  const [days, setDays] = useState(policy.maxDays)
   const save = useMutation({
     mutationFn: (to: Partial<ApiTokenPolicy>) => api.setApiTokenPolicy({ ...policy, ...to }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens }),
     onError: toastError("Não foi possível mudar as regras dos tokens"),
   })
-  const valid = days >= 1 && days <= MAX_DAYS
   return (
     <>
       <Field orientation="horizontal" className="max-w-[65ch]">
@@ -73,44 +70,83 @@ function PolicyFields({ policy }: { policy: ApiTokenPolicy }) {
           onCheckedChange={(enabled) => save.mutate({ enabled })}
         />
       </Field>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (valid) save.mutate({ maxDays: days })
-        }}
-      >
-        <Field className="max-w-[65ch]">
-          <FieldLabel htmlFor="tokens-max-days">Validade máxima, em dias</FieldLabel>
-          <div className="flex items-center gap-2">
-            <Input
-              id="tokens-max-days"
-              type="number"
-              inputMode="numeric"
-              required
-              min={1}
-              max={MAX_DAYS}
-              className="max-w-28 tabular-nums pointer-coarse:h-11"
-              value={days || ""}
-              onChange={(e) => setDays(Math.trunc(Number(e.target.value)))}
-            />
-            {days !== policy.maxDays && (
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                className="pointer-coarse:h-11"
-                disabled={!valid || save.isPending}
-              >
-                {save.isPending && <Spinner data-icon="inline-start" />}
-                Salvar
-              </Button>
-            )}
-          </div>
-          <FieldDescription>
-            De 1 a {MAX_DAYS}, contada da criação. Encurtar vale também para os tokens que já existem.
-          </FieldDescription>
-        </Field>
-      </form>
+      {/* A chave recomeça o campo quando o valor guardado muda. */}
+      <DaysField
+        key={`max-${policy.maxDays}`}
+        id="tokens-max-days"
+        label="Validade máxima, em dias"
+        description={`De 1 a ${MAX_DAYS}, contada da criação. Encurtar vale também para os tokens que já existem.`}
+        value={policy.maxDays}
+        min={1}
+        saving={save.isPending}
+        onSave={(maxDays) => save.mutate({ maxDays })}
+      />
+      <DaysField
+        key={`login-${policy.loginDays}`}
+        id="tokens-login-days"
+        label="Exigir login a cada quantos dias"
+        description="Para quem entra por SSO ou outro provedor: sem entrar nesse prazo, os tokens param até a pessoa voltar. Zero desliga. A plataforma não fica sabendo quando alguém sai da empresa; para cortar na hora, bloqueie a pessoa em Pessoas."
+        value={policy.loginDays}
+        min={0}
+        saving={save.isPending}
+        onSave={(loginDays) => save.mutate({ loginDays })}
+      />
     </>
+  )
+}
+
+interface DaysFieldProps {
+  id: string
+  label: string
+  description: string
+  value: number
+  min: number
+  saving: boolean
+  onSave: (days: number) => void
+}
+
+/** Um prazo em dias, com o botão de salvar só quando ele muda. */
+function DaysField({ id, label, description, value, min, saving, onSave }: DaysFieldProps) {
+  const [text, setText] = useState(String(value))
+  const days = Number(text)
+  const valid = text !== "" && Number.isInteger(days) && days >= min && days <= MAX_DAYS
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) onSave(days)
+      }}
+    >
+      <Field className="max-w-[65ch]">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <div className="flex items-center gap-2">
+          <Input
+            id={id}
+            type="number"
+            inputMode="numeric"
+            required
+            min={min}
+            max={MAX_DAYS}
+            aria-describedby={`${id}-about`}
+            className="max-w-28 tabular-nums pointer-coarse:h-11"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {text !== String(value) && (
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              disabled={!valid || saving}
+            >
+              {saving && <Spinner data-icon="inline-start" />}
+              Salvar
+            </Button>
+          )}
+        </div>
+        <FieldDescription id={`${id}-about`}>{description}</FieldDescription>
+      </Field>
+    </form>
   )
 }
