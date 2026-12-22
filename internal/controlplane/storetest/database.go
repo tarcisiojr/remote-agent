@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -18,6 +19,10 @@ func NewDatabase(t *testing.T) string {
 	base := os.Getenv("RA_TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("RA_TEST_DATABASE_URL não definida")
+	}
+	// Sem a porta, o pgx usaria a 5432: o banco do ambiente local de quem roda.
+	if u, err := url.Parse(base); err != nil || u.Port() == "" {
+		t.Fatal("RA_TEST_DATABASE_URL precisa ser um endereço postgres:// com a porta")
 	}
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, base)
