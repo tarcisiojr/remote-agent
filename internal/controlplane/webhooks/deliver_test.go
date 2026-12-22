@@ -141,6 +141,8 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 				e.check("título: "+body, !ok || strings.Contains(body, "Título secreto") == c.title)
 			}
 			for _, d := range e.history(w.ID) {
+				// Presa na fila, a entrega também não chega: não prova que foi recusada.
+				e.check("ainda na fila: "+string(d.Type), d.Status != cp.DeliveryPending)
 				if d.Status == cp.DeliveryDiscarded && d.Body != "" {
 					t.Errorf("a entrega descartada guardou o corpo: %+v", d)
 				}
@@ -517,6 +519,7 @@ func TestOutroProcessoAssume(t *testing.T) {
 	w := e.hook(e.ana, cp.WebhookPersonal)
 	e.sandbox("sbx-1", e.ana, "")
 	limits := cp.DeliveryLimits{Total: 10, PerHost: 10, PerOwner: 10}
+	e.sync()
 	dead, err := e.db.ClaimDeliveries(ctx, e.now(), lease, limits)
 	e.check("o primeiro pegou", err == nil && len(dead) == 1)
 	e.round()

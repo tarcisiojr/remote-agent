@@ -95,6 +95,10 @@ func (h hooks) claim(now time.Time, limits cp.DeliveryLimits) []cp.ClaimedDelive
 	return list
 }
 
+// due é uma hora em que tudo o que já está na fila venceu. O banco marca cada
+// entrega com a hora de verdade: chame depois de enfileirar, nunca antes.
+func due() time.Time { return time.Now().Add(time.Second).UTC().Truncate(time.Millisecond) }
+
 func testWebhooks(t *testing.T, s cp.Store) {
 	off, err := s.WebhookPolicy(ctx)
 	if err != nil || off.Enabled || off.Hosts == nil || len(off.Hosts) != 0 {
@@ -283,11 +287,11 @@ func testDeliveries(t *testing.T, s cp.Store) {
 	h := newHooks(t, s)
 	h.add("whk-lento", h.ana, cp.WebhookPersonal, "lento.example.com")
 	h.add("whk-bom", h.bia, cp.WebhookPersonal, "bom.example.com")
-	now := time.Now().Add(time.Second).UTC().Truncate(time.Millisecond)
 	for i := range 6 {
 		h.sandbox(fmt.Sprintf("sbx-l%d", i), h.ana, "")
 	}
 	h.sandbox("sbx-b", h.bia, "")
+	now := due()
 
 	first := h.claim(now, cp.DeliveryLimits{Total: 10, PerHost: 2, PerOwner: 10})
 	hosts := map[string]int{}
@@ -372,7 +376,6 @@ func testDeliveries(t *testing.T, s cp.Store) {
 func testTurns(t *testing.T, s cp.Store) {
 	h := newHooks(t, s)
 	limits := cp.DeliveryLimits{Total: 32, PerHost: 4, PerOwner: 8}
-	now := time.Now().Add(time.Second)
 	people := []cp.User{}
 	for i := range 5 {
 		u, err := s.UpsertUser(ctx, cp.User{Subject: fmt.Sprint("kc|t", i), Email: fmt.Sprintf("t%d@x.com", i), Name: fmt.Sprint("T", i), Role: cp.RoleDev})
@@ -389,6 +392,7 @@ func testTurns(t *testing.T, s cp.Store) {
 		}
 	}
 	h.sandbox("sbx-t4", people[4], "")
+	now := due()
 	last := func(list []cp.ClaimedDelivery) (own, shared int) {
 		for _, c := range list {
 			if c.OwnerID == people[4].ID && c.Webhook.Host == "junto.example.com" {
@@ -442,7 +446,7 @@ func testClaimRace(t *testing.T, s cp.Store) {
 	for i := range total {
 		h.sandbox(fmt.Sprintf("sbx-c%d", i), h.ana, "")
 	}
-	now := time.Now().Add(time.Second)
+	now := due()
 	var mu sync.Mutex
 	seen := map[string]int{}
 	var wg sync.WaitGroup

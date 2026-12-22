@@ -58,13 +58,21 @@ func start(t *testing.T, env []string, command string, args ...string) receiver 
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	for range 400 {
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	// Com a máquina ocupada, um interpretador leva muitos segundos para subir. O
+	// que falha termina antes, e aí não há o que esperar.
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); {
 		if conn, err := net.Dial("tcp", addr); err == nil {
 			conn.Close()
 			return receiver{"http://" + addr, out}
 		}
-		time.Sleep(25 * time.Millisecond)
+		select {
+		case <-done:
+			t.Fatalf("%s terminou sem subir: %s", command, out)
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 	t.Fatalf("%s não subiu: %s", command, out)
 	return receiver{}
@@ -76,7 +84,6 @@ func (e *env) forward(r receiver) *captured {
 	target, _ := url.Parse(r.url)
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	last := &captured{}
-	e.sync()
 	e.gotMu.Lock()
 	defer e.gotMu.Unlock()
 	e.answer = func(w http.ResponseWriter, req *http.Request) {

@@ -213,12 +213,21 @@ func (e *env) user(u cp.User) cp.User {
 	return u
 }
 
-// sync acerta o relógio dos testes, um pouco à frente do banco: o que se grava
-// agora já venceu.
+// sync adianta o relógio dos testes se o de verdade o alcançou: é com o de
+// verdade que o banco marca os eventos, e o que já se gravou precisa ter vencido,
+// por mais que a preparação demore. Ele nunca volta.
 func (e *env) sync() {
 	e.clockMu.Lock()
 	defer e.clockMu.Unlock()
-	e.clock = time.Now().Add(2 * time.Second).UTC().Truncate(time.Second)
+	if now := time.Now(); !e.clock.After(now) {
+		e.clock = now.Add(2 * time.Second).UTC().Truncate(time.Second)
+	}
+}
+
+// Deliver é uma passada da rotina com o relógio em dia.
+func (e *env) Deliver(ctx context.Context) error {
+	e.sync()
+	return e.Service.Deliver(ctx)
 }
 
 func (e *env) pass(d time.Duration) {
