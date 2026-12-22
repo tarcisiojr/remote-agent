@@ -30,6 +30,10 @@ interface RepoRuleFormProps<T> {
   rule: RepoRule
   /** O que "todos" quer dizer neste nível. */
   allLabel: string
+  /** Não oferece "todos", a não ser que já seja a lista em vigor. */
+  onlyList?: boolean
+  /** O que dizer antes de salvar. */
+  notice?: ReactNode
   /** A pessoa abriu isto para escolher: a busca já recebe o foco. */
   autoFocus?: boolean
   /** Contas em que procurar. */
@@ -57,6 +61,8 @@ export function RepoRuleForm<T>(props: RepoRuleFormProps<T>) {
 function RuleForm<T>({
   rule,
   allLabel,
+  onlyList = false,
+  notice,
   autoFocus = false,
   accounts,
   host,
@@ -137,19 +143,23 @@ function RuleForm<T>({
         submit()
       }}
     >
-      <Field>
-        <FieldLabel htmlFor={`${id}-kind`}>Repositórios em que os agentes trabalham</FieldLabel>
-        <OptionSelect
-          id={`${id}-kind`}
-          options={[
-            { value: "all", label: allLabel },
-            { value: "only", label: "Só estes" },
-          ]}
-          value={draft.all ? "all" : "only"}
-          onChange={(v) => setDraft(v === "all" ? ALL_REPOS : rule.all ? NO_REPOS : rule)}
-        />
-        {!draft.all && <FieldDescription>{host ? ACCOUNT_LIMIT : LEVEL_LIMIT}</FieldDescription>}
-      </Field>
+      {onlyList && !rule.all ? (
+        <p className="text-sm text-muted-foreground">{ACCOUNT_LIMIT}</p>
+      ) : (
+        <Field>
+          <FieldLabel htmlFor={`${id}-kind`}>Repositórios em que os agentes trabalham</FieldLabel>
+          <OptionSelect
+            id={`${id}-kind`}
+            options={[
+              { value: "all", label: allLabel },
+              { value: "only", label: "Só estes" },
+            ]}
+            value={draft.all ? "all" : "only"}
+            onChange={(v) => setDraft(v === "all" ? ALL_REPOS : rule.all ? NO_REPOS : rule)}
+          />
+          {!draft.all && <FieldDescription>{host ? ACCOUNT_LIMIT : LEVEL_LIMIT}</FieldDescription>}
+        </Field>
+      )}
       {!draft.all && (
         <EntryList
           id={`${id}-entry`}
@@ -177,6 +187,7 @@ function RuleForm<T>({
             renderImpact(lost.data)
           ))}
       </div>
+      {(changed || typed !== "") && notice}
       {(changed || typed !== "" || onCancel) && (
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready}>

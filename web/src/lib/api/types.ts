@@ -206,6 +206,12 @@ export interface TeamPolicy {
   maintainersEdit: boolean
   /** O que é do time não sai pelos webhooks dele nem pelos pessoais. */
   noWebhooks?: boolean
+  /** Só na organização: os times podem ter contas de código. Ausente, não podem. */
+  teamAccounts?: boolean
+  /** Só na organização: a lista de uma conta de time pode ser "todos". */
+  teamAccountsAnyRepo?: boolean
+  /** Só nos times: recusa as contas de time que a organização permite. */
+  noTeamAccounts?: boolean
   /** Só nos times. */
   limits?: TeamLimits
   /** Ausente ao salvar, fica como está. */
@@ -334,9 +340,11 @@ export interface SandboxKeeping {
   keepOnSeconds?: number
 }
 
-/** Conta da pessoa num servidor de código (o token nunca volta para a interface). */
+/** Conta num servidor de código, da pessoa ou de um time (o token nunca volta para a interface). */
 export interface Connection {
   id: string
+  /** O time dono da conta; ausente, ela é da pessoa. */
+  teamId?: string
   provider: ScmProvider
   name: string
   baseUrl: string
@@ -349,6 +357,17 @@ export interface Connection {
   repositories: RepoRule
   createdAt: string
   updatedAt: string
+}
+
+/** Conta de um time. `createdBy` é o nome de quem a cadastrou, só para quem cuida das contas. */
+export interface TeamAccount extends Connection {
+  createdBy?: string
+}
+
+export interface TeamAccounts {
+  /** O que a organização e o time permitem agora. */
+  rules: { enabled: boolean; anyRepo: boolean }
+  items: TeamAccount[]
 }
 
 /**
@@ -413,6 +432,8 @@ export interface ConnectionRequest {
   scopes?: string[]
   default?: boolean
   repositories: RepoRule
+  /** Põe no time uma conta que alguém já usa como pessoal. */
+  confirm?: boolean
 }
 
 /** `confirm` aceita que a conta passe a ser de outro usuário ou servidor. */
@@ -423,7 +444,8 @@ export type ConnectionPatch = Partial<Omit<ConnectionRequest, "provider" | "repo
 
 /** O que usa uma conta, para a pessoa ver antes de apagá-la. */
 export interface ConnectionUsage {
-  sandboxes: { id: string; title: string; repoUrl: string }[]
+  /** `owner` é de quem ela é, na conta de um time. */
+  sandboxes: { id: string; title: string; repoUrl: string; owner?: string }[]
   triggers: { id: string; name: string; repoUrl: string; schedule: boolean }[]
 }
 
@@ -434,7 +456,7 @@ export interface ConnectionMatch {
   reason: "" | "not_connected" | "connection_ambiguous" | "repository_not_allowed"
   /** Quem não deixa trabalhar no repositório e quem pode mudar isso; vazio, pode. */
   blocked: string
-  /** As contas da pessoa no servidor do repositório. */
+  /** As contas da pessoa no servidor do repositório e as do time liberadas para ele. */
   candidates: Connection[]
 }
 
@@ -1152,17 +1174,23 @@ export interface PlatformApi {
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
   listConnections(): Promise<Connection[]>
   listConnectionServers(): Promise<ConnectionServer[]>
-  createConnection(req: ConnectionRequest): Promise<Connection>
-  updateConnection(id: string, patch: ConnectionPatch): Promise<Connection>
-  deleteConnection(id: string): Promise<void>
+  /** Contas de um time. Nas operações seguintes, `teamId` diz que a conta é dele. */
+  listTeamAccounts(teamId: string): Promise<TeamAccounts>
+  createConnection(req: ConnectionRequest, teamId?: string): Promise<Connection>
+  updateConnection(id: string, patch: ConnectionPatch, teamId?: string): Promise<Connection>
+  deleteConnection(id: string, teamId?: string): Promise<void>
   /** Confere ao vivo o que o token da conta permite. */
-  getConnectionPermissions(id: string): Promise<TokenReport>
-  getConnectionUsage(id: string): Promise<ConnectionUsage>
+  getConnectionPermissions(id: string, teamId?: string): Promise<TokenReport>
+  getConnectionUsage(id: string, teamId?: string): Promise<ConnectionUsage>
   /** O que usa a conta e perderia o repositório com esta lista. */
-  getConnectionImpact(id: string, rule: RepoRule): Promise<ConnectionUsage>
+  getConnectionImpact(id: string, rule: RepoRule, teamId?: string): Promise<ConnectionUsage>
   /** Procura no servidor, com o token da conta; só o dono. */
-  searchRepositories(connectionId: string, search: RepoSearch): Promise<RepoResults>
-  matchConnection(repoUrl: string, use?: { teamId?: string; connectionId?: string }): Promise<ConnectionMatch>
+  searchRepositories(connectionId: string, search: RepoSearch, accountTeamId?: string): Promise<RepoResults>
+  /** `unattended` é um gatilho ou agendamento, que não usa as contas de um time. */
+  matchConnection(
+    repoUrl: string,
+    use?: { teamId?: string; connectionId?: string; unattended?: boolean }
+  ): Promise<ConnectionMatch>
   getNotifications(): Promise<NotificationSettings>
   /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */
   connectGoogleChat(url: string): Promise<void>

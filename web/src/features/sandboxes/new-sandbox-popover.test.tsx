@@ -14,6 +14,7 @@ const { api, toast } = vi.hoisted(() => ({
     getPolicy: vi.fn(),
     matchConnection: vi.fn(),
     listConnections: vi.fn(),
+    listTeamAccounts: vi.fn(),
     searchRepositories: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
@@ -187,7 +188,7 @@ it("sugere os repositórios das contas e preenche a URL do escolhido", async () 
   const repo = screen.getByLabelText("Repositório")
   await user.type(repo, "acme")
   expect(await screen.findByRole("option", { name: "gitlab.com/acme/api" })).toBeInTheDocument()
-  expect(api.searchRepositories).toHaveBeenCalledWith("con-trabalho", { term: "acme", page: 1, teamId: "" })
+  expect(api.searchRepositories).toHaveBeenCalledWith("con-trabalho", { term: "acme", page: 1, teamId: "" }, undefined)
   // O nome vem do servidor: aparece como texto, e o que a lista não libera não dá para escolher.
   expect(screen.getByRole("option", { name: /<b>x<\/b>Não liberado/ })).toHaveAttribute("aria-disabled", "true")
   expect(screen.getByText(/Não deu para procurar em Pessoal: o token não lista projetos/)).toBeInTheDocument()
@@ -230,4 +231,32 @@ it("não cria num repositório que uma lista não libera, e diz quem muda", asyn
   await user.type(screen.getByLabelText("Repositório"), "https://gitlab.com/g/p")
   expect(await screen.findByText(`${blocked}.`)).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Criar sandbox" })).toBeDisabled()
+})
+
+it("diz com que nome o agente trabalha quando a conta é a do time", async () => {
+  const robot = {
+    ...account({ id: "con-robo", name: "Robô da Web", username: "acme-bot" }),
+    teamId: TEAM_WEB.id,
+    repositories: { all: false, only: ["gitlab.com/acme/site"] },
+  }
+  api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [robot] })
+  api.matchConnection.mockResolvedValue({ connectionId: "con-robo", reason: "", blocked: "", candidates: [robot] })
+  const { user } = await open({ teams: [TEAM_WEB] })
+  await user.type(screen.getByLabelText("Repositório"), "https://gitlab.com/acme/site")
+  expect(await screen.findByText(/O agente trabalha como @acme-bot/)).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Conta de código" }))
+  expect(await screen.findByText("Do time")).toBeInTheDocument()
+  expect(api.matchConnection.mock.lastCall?.[1]).not.toHaveProperty("unattended")
+})
+
+it("a quem não tem conta, diz que o time tem uma para o repositório", async () => {
+  const robot = { ...account(), teamId: TEAM_WEB.id, repositories: { all: false, only: ["gitlab.com/acme"] } }
+  api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [robot] })
+  const { user } = await open({ teams: [TEAM_WEB] })
+  const repo = screen.getByLabelText("Repositório")
+  await user.type(repo, "https://gitlab.com/acme/site")
+  expect(await screen.findByText(/Para usar a do time Web, escolha-o em “Quem vê”/)).toBeInTheDocument()
+  await user.clear(repo)
+  await user.type(repo, "https://gitlab.com/outro/site")
+  expect(await screen.findByText(/só dá para clonar repositório público/)).toBeInTheDocument()
 })

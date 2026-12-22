@@ -68,6 +68,17 @@ export function TeamSettings({
         help="Desligado aqui, o que é do time não sai pelos webhooks dele nem pelos pessoais. Os da organização continuam."
         onChange={(on) => save.mutate({ policy: { ...team.policy, noWebhooks: !on } })}
       />
+      <PolicySwitch
+        label="O time usa contas de código próprias"
+        checked={!!organization.policy.teamAccounts && !team.policy.noTeamAccounts}
+        disabled={!organization.policy.teamAccounts || save.isPending}
+        help={
+          organization.policy.teamAccounts
+            ? "Desligado aqui, as sandboxes que usam uma conta do time param de falar com o repositório até ele ligar de novo. Nada é apagado."
+            : "Desligado para toda a organização, e o time só pode restringir."
+        }
+        onChange={(on) => save.mutate({ policy: { ...team.policy, noTeamAccounts: !on } })}
+      />
       <TeamLimits
         limits={team.policy.limits}
         disabled={save.isPending}
@@ -85,7 +96,7 @@ export function TeamSettings({
         <ConfirmDeleteButton
           label={`Apagar o time ${team.name}`}
           title={`Apagar o time ${team.name}?`}
-          description="Nada do que é dele se perde: sandboxes, automações, blueprints e notas voltam a ser só dos donos."
+          description="Sandboxes, automações, blueprints e notas voltam a ser só dos donos. As contas de código do time são apagadas, com os tokens, e as sandboxes que as usavam pedem outra."
           confirmLabel="Apagar time"
           text="Apagar o time"
           className=""
@@ -125,6 +136,28 @@ export function OrganizationBlock({ organization }: { organization: Organization
         }
         onChange={(maintainersEdit) => save.mutate({ policy: { ...organization.policy, maintainersEdit } })}
       />
+      <PolicySwitch
+        label="Os times podem ter contas de código"
+        checked={!!organization.policy.teamAccounts}
+        disabled={save.isPending}
+        help={
+          "Ligado, quem cuida de um time cadastra uma conta de robô que os membros usam sem ver o token, até em " +
+          "repositórios que eles não alcançam com a conta deles. Quem cadastra diz em quais. Cada time pode desligar."
+        }
+        onChange={(teamAccounts) => save.mutate({ policy: { ...organization.policy, teamAccounts } })}
+      />
+      {organization.policy.teamAccounts && (
+        <PolicySwitch
+          label="Uma conta de time pode alcançar todos os repositórios"
+          checked={!!organization.policy.teamAccountsAnyRepo}
+          disabled={save.isPending}
+          help={
+            "Desligado, cada conta de time tem uma lista de repositórios ou grupos, e as que estão em “todos” param até " +
+            "alguém escolher."
+          }
+          onChange={(teamAccountsAnyRepo) => save.mutate({ policy: { ...organization.policy, teamAccountsAnyRepo } })}
+        />
+      )}
       <OrganizationRepos />
       <OrganizationAuthorship
         authorship={organization.policy.authorship}

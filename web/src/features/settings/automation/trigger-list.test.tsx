@@ -279,6 +279,8 @@ it("não troca para a conta que a lista não libera, e diz antes", async () => {
   expect(api.matchConnection).toHaveBeenLastCalledWith(trigger.repoUrl, {
     teamId: "team-web",
     connectionId: "con-pessoal",
+    // As contas do time não valem para gatilhos.
+    unattended: true,
   })
 })
 
@@ -287,7 +289,7 @@ it("avisa que a conta do gatilho foi apagada, sem escolher outra sozinho", async
   const user = userEvent.setup()
   const view = renderWithQuery(<Triggers />)
   await user.click(await screen.findByRole("button", { name: /^Conta de código apagada/ }))
-  expect(await screen.findByText(/A conta que era usada foi apagada/)).toBeInTheDocument()
+  expect(await screen.findByText(/A conta que era usada não está mais disponível/)).toBeInTheDocument()
   expect(screen.getByRole("combobox", { name: "Conta de código" })).toHaveTextContent("Escolha a conta")
   expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
   view.unmount()

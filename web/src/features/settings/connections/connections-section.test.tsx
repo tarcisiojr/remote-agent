@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/lib/api/types"
-import { account, PERSONAL_ACCOUNT, renderWithQuery } from "@/test/render"
+import { account, PERSONAL_ACCOUNT, renderWithQuery, TEAM_WEB } from "@/test/render"
 import { rowAction } from "@/test/row-menu"
 import { ConnectionsSection } from "./connections-section"
 
 const { api, toast } = vi.hoisted(() => ({
   api: {
     listConnections: vi.fn(),
+    listTeamAccounts: vi.fn(),
     listConnectionServers: vi.fn(),
     createConnection: vi.fn(),
     updateConnection: vi.fn(),
@@ -69,22 +70,25 @@ it("sem contas, pede só o necessário e conecta", async () => {
   expect(form.getByText(/Fine-grained tokens/)).toBeInTheDocument()
   await userEvent.type(form.getByLabelText("Token de acesso pessoal"), " github_pat_x {Enter}")
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Conectado como @ana-pessoal"))
-  expect(api.createConnection).toHaveBeenCalledWith({
-    provider: "github",
-    token: "github_pat_x",
-    baseUrl: undefined,
-    name: undefined,
-    scopes: [],
-    default: false,
-    repositories: { all: true, only: [] },
-  })
+  expect(api.createConnection).toHaveBeenCalledWith(
+    {
+      provider: "github",
+      token: "github_pat_x",
+      baseUrl: undefined,
+      name: undefined,
+      scopes: [],
+      default: false,
+      repositories: { all: true, only: [] },
+    },
+    undefined
+  )
 })
 
 it("com uma conta só, mostra o que o token permite e nada sobre padrão", async () => {
   api.listConnections.mockResolvedValue([account({ provider: "github", baseUrl: "https://github.com" })])
   show()
   expect(await screen.findByText("Mover cartões no GitHub Projects")).toBeInTheDocument()
-  expect(api.getConnectionPermissions).toHaveBeenCalledWith("con-trabalho")
+  expect(api.getConnectionPermissions).toHaveBeenCalledWith("con-trabalho", undefined)
   expect(screen.getByText(/Token fine-grained, 1 permissão falta/)).toBeInTheDocument()
   expect(screen.getByText("novidade")).toBeInTheDocument()
   const issues = screen.getByText("Falta leitura e escrita em dono/api.").closest("li")!
@@ -109,7 +113,7 @@ it("lista as contas e confere as permissões da que a pessoa abrir", async () =>
   expect(toggle).toHaveAttribute("aria-expanded", "false")
   await userEvent.click(toggle)
   expect(await screen.findByText("Clonar e enviar branches")).toBeInTheDocument()
-  expect(api.getConnectionPermissions).toHaveBeenCalledWith("con-pessoal")
+  expect(api.getConnectionPermissions).toHaveBeenCalledWith("con-pessoal", undefined)
   await userEvent.click(toggle)
   expect(screen.queryByText("Clonar e enviar branches")).toBeNull()
 })
@@ -129,7 +133,8 @@ it("conecta outra conta com nome, grupos e padrão", async () => {
   await userEvent.click(form.getByRole("button", { name: "Conectar" }))
   await waitFor(() => expect(screen.queryByRole("form")).toBeNull())
   expect(api.createConnection).toHaveBeenLastCalledWith(
-    expect.objectContaining({ name: "Cliente", scopes: ["acme", "acme/web"], default: true })
+    expect.objectContaining({ name: "Cliente", scopes: ["acme", "acme/web"], default: true }),
+    undefined
   )
   await userEvent.click(screen.getByRole("button", { name: "Conectar outra conta" }))
   expect(screen.getByRole("combobox", { name: "Servidor" })).toHaveFocus()
@@ -148,7 +153,11 @@ it("edita sem mandar o que não mudou", async () => {
   await userEvent.click(form.getByRole("checkbox", { name: "Usar como padrão neste servidor" }))
   await userEvent.click(form.getByRole("button", { name: "Salvar" }))
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Conta alterada"))
-  expect(api.updateConnection).toHaveBeenCalledWith("con-pessoal", { name: "Minha", scopes: [], default: true })
+  expect(api.updateConnection).toHaveBeenCalledWith(
+    "con-pessoal",
+    { name: "Minha", scopes: [], default: true },
+    undefined
+  )
   expect(await screen.findByRole("button", { name: "Editar Pessoal" })).toHaveFocus()
 })
 
@@ -188,7 +197,8 @@ it("pede confirmação antes de a conta virar outra", async () => {
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Conta alterada"))
   expect(api.updateConnection).toHaveBeenLastCalledWith(
     "con-trabalho",
-    expect.objectContaining({ token: "glpat-bia", confirm: true })
+    expect.objectContaining({ token: "glpat-bia", confirm: true }),
+    undefined
   )
 })
 
@@ -216,7 +226,7 @@ it("mostra o que usa a conta antes de apagar", async () => {
   expect(api.deleteConnection).not.toHaveBeenCalled()
   dialog = await open()
   await userEvent.click(dialog.getByRole("button", { name: "Apagar conta" }))
-  await waitFor(() => expect(api.deleteConnection).toHaveBeenCalledWith("con-trabalho"))
+  await waitFor(() => expect(api.deleteConnection).toHaveBeenCalledWith("con-trabalho", undefined))
 })
 
 it("diz quando nada usa a conta e quando não consegue saber", async () => {
@@ -258,7 +268,7 @@ it("conta nova com lista nasce fechada e já abre a escolha", async () => {
   await userEvent.type(form.getByLabelText("Token de acesso pessoal"), "glpat-x{Enter}")
   const entry = await screen.findByLabelText(ENTRY)
   expect(entry).toHaveFocus()
-  expect(api.createConnection).toHaveBeenCalledWith(expect.objectContaining({ repositories: only() }))
+  expect(api.createConnection).toHaveBeenCalledWith(expect.objectContaining({ repositories: only() }), undefined)
   expect(screen.getByText("Nenhum repositório liberado")).toBeInTheDocument()
   expect(screen.getByText(/Repositórios públicos do mesmo servidor ainda podem ser lidos/)).toBeInTheDocument()
 
@@ -276,9 +286,13 @@ it("conta nova com lista nasce fechada e já abre a escolha", async () => {
   expect(await screen.findByText("Nada do que usa esta conta perde o repositório.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Repositórios alterados"))
-  expect(api.updateConnection).toHaveBeenCalledWith("con-nova", {
-    repositories: { ...only("gitlab.com/acme"), previous: only() },
-  })
+  expect(api.updateConnection).toHaveBeenCalledWith(
+    "con-nova",
+    {
+      repositories: { ...only("gitlab.com/acme"), previous: only() },
+    },
+    undefined
+  )
   await waitFor(() => expect(screen.queryByLabelText(ENTRY)).toBeNull())
 })
 
@@ -321,7 +335,7 @@ it("mostra o que perde o repositório antes de salvar", async () => {
   expect(screen.getByText("Lista vazia: nenhum repositório é liberado.")).toBeInTheDocument()
   await userEvent.click(await screen.findByRole("button", { name: "Corrigir o login" }))
   expect(links.onShowSandbox).toHaveBeenCalledWith("sbx-1")
-  expect(api.getConnectionImpact).toHaveBeenLastCalledWith("con-trabalho", only())
+  expect(api.getConnectionImpact).toHaveBeenLastCalledWith("con-trabalho", only(), undefined)
   // Reabrir não tira nada de ninguém: não há o que mostrar.
   await userEvent.click(screen.getByLabelText(KIND))
   await userEvent.click(await screen.findByRole("option", { name: "Todos os que o token alcança" }))
@@ -329,9 +343,13 @@ it("mostra o que perde o repositório antes de salvar", async () => {
   api.updateConnection.mockRejectedValueOnce(new Error("sem rede"))
   await userEvent.click(save())
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
-  expect(api.updateConnection).toHaveBeenCalledWith("con-trabalho", {
-    repositories: { all: true, only: [], previous: two },
-  })
+  expect(api.updateConnection).toHaveBeenCalledWith(
+    "con-trabalho",
+    {
+      repositories: { all: true, only: [], previous: two },
+    },
+    undefined
+  )
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
   expect(screen.queryByLabelText(KIND)).toBeNull()
 })
@@ -349,7 +367,8 @@ it("servidor novo começa com a lista vazia e pede a escolha", async () => {
   await waitFor(() =>
     expect(api.updateConnection).toHaveBeenCalledWith(
       "con-trabalho",
-      expect.objectContaining({ repositories: { ...only(), previous: only("gitlab.com/acme") } })
+      expect.objectContaining({ repositories: { ...only(), previous: only("gitlab.com/acme") } }),
+      undefined
     )
   )
   expect(await screen.findByLabelText(ENTRY)).toBeInTheDocument()
@@ -366,15 +385,18 @@ it("duplica uma conta sem o token e com os mesmos repositórios", async () => {
   await userEvent.type(form.getByLabelText("Token de acesso pessoal"), "glpat-x")
   await userEvent.click(form.getByRole("button", { name: "Conectar" }))
   await waitFor(() =>
-    expect(api.createConnection).toHaveBeenCalledWith({
-      provider: "gitlab",
-      token: "glpat-x",
-      baseUrl: "https://gitlab.com",
-      name: "Trabalho (cópia)",
-      scopes: [],
-      default: false,
-      repositories: only("gitlab.com/acme"),
-    })
+    expect(api.createConnection).toHaveBeenCalledWith(
+      {
+        provider: "gitlab",
+        token: "glpat-x",
+        baseUrl: "https://gitlab.com",
+        name: "Trabalho (cópia)",
+        scopes: [],
+        default: false,
+        repositories: only("gitlab.com/acme"),
+      },
+      undefined
+    )
   )
   expect(await screen.findByRole("button", { name: "Mais ações de Trabalho" })).toHaveFocus()
 })
@@ -388,7 +410,18 @@ it("em outro servidor, a cópia começa sem repositório liberado", async () => 
   await userEvent.type(screen.getByLabelText("Token de acesso pessoal"), "glpat-x{Enter}")
   await waitFor(() =>
     expect(api.createConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ baseUrl: "https://git.example.com", repositories: { all: false, only: [] } })
+      expect.objectContaining({ baseUrl: "https://git.example.com", repositories: { all: false, only: [] } }),
+      undefined
     )
   )
+})
+
+it("avisa quem não tem conta de que já pode usar a do time", async () => {
+  api.listConnections.mockResolvedValue([])
+  api.listTeamAccounts.mockResolvedValue({
+    rules: { enabled: true, anyRepo: false },
+    items: [{ ...account(), teamId: TEAM_WEB.id }],
+  })
+  renderWithQuery(<ConnectionsSection {...links} />, { teams: [TEAM_WEB] })
+  expect(await screen.findByText(/Você já pode trabalhar nas sandboxes do time Web/)).toBeInTheDocument()
 })

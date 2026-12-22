@@ -29,7 +29,7 @@ export function UsageDetails({
         {sandboxes.length > 0 && (
           <UsageList title="Sandboxes">
             {sandboxes.map((s) => (
-              <UsageItem key={s.id} repoUrl={s.repoUrl} onClick={() => onShowSandbox(s.id)}>
+              <UsageItem key={s.id} repoUrl={s.repoUrl} owner={s.owner} onClick={() => onShowSandbox(s.id)}>
                 {sandboxLabel(s)}
               </UsageItem>
             ))}
@@ -58,12 +58,23 @@ function UsageList({ title, children }: { title: string; children: ReactNode }) 
   )
 }
 
-function UsageItem({ repoUrl, onClick, children }: { repoUrl: string; onClick: () => void; children: ReactNode }) {
+function UsageItem({
+  repoUrl,
+  owner,
+  onClick,
+  children,
+}: {
+  repoUrl: string
+  owner?: string
+  onClick: () => void
+  children: ReactNode
+}) {
   return (
     <li className="flex min-w-0 flex-wrap items-baseline gap-x-2">
       <Button variant="link" size="sm" className="h-7 max-w-full px-0 pointer-coarse:h-11" onClick={onClick}>
         <span className="truncate">{children}</span>
       </Button>
+      {owner && <span className="text-xs text-muted-foreground">de {owner}</span>}
       <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
         {repoUrl.replace(/^https:\/\//, "")}
       </span>

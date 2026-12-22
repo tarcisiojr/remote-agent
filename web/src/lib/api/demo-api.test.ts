@@ -471,3 +471,23 @@ it("cria, testa, reenvia e apaga webhooks na demonstração", async () => {
   expect(await api.getWebhookPolicy()).toEqual({ enabled: false, hosts: ["ci.example.com"] })
   expect((await api.listWebhooks()).every((w) => w.blocked === "policy")).toBe(true)
 })
+
+it("a conta do time só entra sozinha para quem não tem nenhuma, e nunca num gatilho", async () => {
+  const api = createDemoApi()
+  const repo = "https://gitlab.com/acme/pagamentos"
+  const teamId = "team-pagamentos"
+  expect(await api.listConnections()).toEqual([])
+  expect(await api.matchConnection(repo, { teamId })).toMatchObject({ connectionId: "con-robo" })
+  expect(await api.matchConnection(repo)).toMatchObject({ connectionId: "", candidates: [] })
+  expect(await api.matchConnection(repo, { teamId, unattended: true })).toMatchObject({ connectionId: "" })
+
+  const mine = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
+  const match = await api.matchConnection(repo, { teamId })
+  expect(match.connectionId).toBe(mine.id)
+  expect(match.candidates.map((c) => c.id)).toEqual([mine.id, "con-robo"])
+
+  const { name } = await api.getOrganization()
+  await api.setOrganization({ name, policy: { maintainersEdit: false } })
+  expect((await api.listTeamAccounts(teamId)).rules).toEqual({ enabled: false, anyRepo: false })
+  expect((await api.matchConnection(repo, { teamId })).candidates).toHaveLength(1)
+})

@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { TeamReach } from "@/features/connections/team-reach"
 import { connectionsAt } from "@/features/connections/use-connections"
 import { api } from "@/lib/api"
 import { ApiError, type Connection } from "@/lib/api/types"
@@ -64,8 +65,22 @@ interface NewConnectionFormProps {
   onDone: () => void
 }
 
+/** O time em que a conta é cadastrada. */
+interface ForTeam {
+  id: string
+  people: number
+  /** A lista pode ser "todos". */
+  anyRepo: boolean
+}
+
 /** Conecta uma conta. Nome e alcance só aparecem quando já há outra para distinguir. */
-export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: NewConnectionFormProps) {
+export function NewConnectionForm({
+  accounts,
+  copy,
+  team,
+  onChooseRepos,
+  onDone,
+}: NewConnectionFormProps & { team?: ForTeam }) {
   const queryClient = useQueryClient()
   const servers = useQuery({ queryKey: queryKeys.connectionServers, queryFn: () => api.listConnectionServers() })
   const [provider, setProvider] = useState<ScmProvider>(copy?.draft.provider ?? "gitlab")
@@ -75,7 +90,11 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
   const [scopes, setScopes] = useState("")
   const [preferred, setPreferred] = useState(false)
   const listed = copy?.draft.repositories
-  const [reposChoice, setRepos] = useState(!listed || listed.all ? "all" : listed.only.length > 0 ? "same" : "only")
+  const [reposChoice, setRepos] = useState(
+    team ? "only" : !listed || listed.all ? "all" : listed.only.length > 0 ? "same" : "only"
+  )
+  // O que a plataforma respondeu quando a conta é a pessoal de alguém.
+  const [personal, setPersonal] = useState("")
   const suggested = servers.data?.find((s) => s.provider === provider)?.baseUrl ?? ""
   const another = accounts.length > 0
   const shared = connectionsAt(accounts, baseUrl.trim() || suggested).length > 0
@@ -85,17 +104,21 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
   const repos = reposChoice === "same" && !canRepeat ? "only" : reposChoice
 
   const connect = useMutation({
-    mutationFn: () =>
-      api.createConnection({
-        provider,
-        token: token.trim(),
-        baseUrl: baseUrl.trim() || undefined,
-        name: name.trim() || undefined,
-        scopes: parseScopes(scopes),
-        default: shared && preferred,
-        // Fechada até a pessoa escolher: a busca precisa do token já guardado.
-        repositories: repos === "all" ? ALL_REPOS : repos === "same" && listed ? listed : NO_REPOS,
-      }),
+    mutationFn: (confirm: boolean) =>
+      api.createConnection(
+        {
+          provider,
+          token: token.trim(),
+          baseUrl: baseUrl.trim() || undefined,
+          name: name.trim() || undefined,
+          scopes: parseScopes(scopes),
+          default: shared && preferred,
+          // Fechada até a pessoa escolher: a busca precisa do token já guardado.
+          repositories: repos === "all" ? ALL_REPOS : repos === "same" && listed ? listed : NO_REPOS,
+          ...(confirm && { confirm }),
+        },
+        team?.id
+      ),
     onSuccess: async (c) => {
       setToken("")
       await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
@@ -103,11 +126,18 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
       if (repos === "only") onChooseRepos(c.id)
       onDone()
     },
-    onError: toastError("Não foi possível conectar"),
+    onError: (err) => {
+      if (err instanceof ApiError && err.code === "personal_account") {
+        setPersonal(err.message)
+        return
+      }
+      toastError("Não foi possível conectar")(err)
+    },
   })
   const nameField = (
     <NameField
       id="connection-name"
+      ofTeam={!!team}
       value={name}
       onChange={setName}
       help="Como ela aparece nas escolhas. Em branco, usuário em servidor."
@@ -116,10 +146,10 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
   return (
     <form
       className="max-w-md"
-      aria-label={copy ? `Duplicar ${copy.from}` : "Conectar conta"}
+      aria-label={copy ? `Duplicar ${copy.from}` : team ? "Cadastrar conta do time" : "Conectar conta"}
       onSubmit={(e) => {
         e.preventDefault()
-        if (token.trim() && !connect.isPending) connect.mutate()
+        if (token.trim() && !connect.isPending) connect.mutate(false)
       }}
     >
       <FieldGroup>
@@ -132,7 +162,7 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
             value={provider}
             onChange={(v) => setProvider(v as ScmProvider)}
             // Aberto por um botão que sai da tela: o foco segue para cá.
-            autoFocus={another && !copy}
+            autoFocus={(another || !!team) && !copy}
           />
         </Field>
         <AddressField
@@ -144,28 +174,30 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
         />
         <TokenField
           id="connection-token"
-          label="Token de acesso pessoal"
+          label={team ? "Token de acesso da conta do time" : "Token de acesso pessoal"}
           provider={provider}
           value={token}
           onChange={setToken}
           help={TOKENS[provider].help}
         />
-        <Field>
-          <FieldLabel htmlFor="connection-repos">Repositórios em que os agentes trabalham</FieldLabel>
-          <OptionSelect
-            id="connection-repos"
-            options={[
-              { value: "all", label: ALL_LABEL },
-              ...(canRepeat ? [{ value: "same", label: `Os mesmos de ${copy.from}` }] : []),
-              { value: "only", label: "Só os que eu escolher" },
-            ]}
-            value={repos}
-            onChange={setRepos}
-          />
-          {repos === "only" && (
-            <FieldDescription>Você escolhe assim que conectar. Até lá, nenhum é liberado.</FieldDescription>
-          )}
-        </Field>
+        {(!team || team.anyRepo) && (
+          <Field>
+            <FieldLabel htmlFor="connection-repos">Repositórios em que os agentes trabalham</FieldLabel>
+            <OptionSelect
+              id="connection-repos"
+              options={[
+                { value: "all", label: ALL_LABEL },
+                ...(canRepeat ? [{ value: "same", label: `Os mesmos de ${copy.from}` }] : []),
+                { value: "only", label: "Só os que eu escolher" },
+              ]}
+              value={repos}
+              onChange={setRepos}
+            />
+            {repos === "only" && (
+              <FieldDescription>Você escolhe assim que conectar. Até lá, nenhum é liberado.</FieldDescription>
+            )}
+          </Field>
+        )}
         {another && (
           <>
             {!copy && nameField}
@@ -173,13 +205,33 @@ export function NewConnectionForm({ accounts, copy, onChooseRepos, onDone }: New
           </>
         )}
         {shared && <DefaultField id="connection-default" checked={preferred} onChange={setPreferred} />}
+        {team && (
+          <div className="flex flex-col gap-2">
+            <TeamReach people={team.people} />
+            <p className="max-w-[65ch] text-sm text-muted-foreground">
+              Use um usuário só do time, com o papel mínimo de escrita. Você escolhe os repositórios assim que salvar.
+            </p>
+          </div>
+        )}
         <FormActions
-          label="Conectar"
+          label={team ? "Cadastrar conta" : "Conectar"}
           disabled={!token.trim() || connect.isPending}
           pending={connect.isPending}
-          onCancel={another ? onDone : undefined}
+          onCancel={another || team ? onDone : undefined}
         />
       </FieldGroup>
+      <ConfirmIdentity
+        title="Usar a conta de uma pessoa no time?"
+        message={personal}
+        action="Cadastrar assim mesmo"
+        onCancel={() => setPersonal("")}
+        onConfirm={() => {
+          setPersonal("")
+          connect.mutate(true)
+        }}
+      >
+        Tudo o que o time publicar sai com o nome dela no servidor. Prefira um usuário criado só para isso.
+      </ConfirmIdentity>
     </form>
   )
 }
@@ -206,15 +258,19 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
 
   const save = useMutation({
     mutationFn: (confirm: boolean) =>
-      api.updateConnection(c.id, {
-        name: name.trim(),
-        scopes: parseScopes(scopes),
-        ...(moved && { baseUrl: baseUrl.trim() }),
-        ...(token.trim() && { token: token.trim() }),
-        ...(preferred && { default: true }),
-        ...(emptied && { repositories: { ...NO_REPOS, previous: c.repositories } }),
-        ...(confirm && { confirm }),
-      }),
+      api.updateConnection(
+        c.id,
+        {
+          name: name.trim(),
+          scopes: parseScopes(scopes),
+          ...(moved && { baseUrl: baseUrl.trim() }),
+          ...(token.trim() && { token: token.trim() }),
+          ...(preferred && { default: true }),
+          ...(emptied && { repositories: { ...NO_REPOS, previous: c.repositories } }),
+          ...(confirm && { confirm }),
+        },
+        c.teamId
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
       toast.success("Conta alterada")
@@ -222,7 +278,7 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
       onDone()
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.code === "identity_change") {
+      if (err instanceof ApiError && (err.code === "identity_change" || err.code === "personal_account")) {
         setIdentity(err.message)
         return
       }
@@ -240,7 +296,7 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
       }}
     >
       <FieldGroup>
-        <NameField id={id("name")} value={name} onChange={setName} autoFocus />
+        <NameField ofTeam={!!c.teamId} id={id("name")} value={name} onChange={setName} autoFocus />
         <AddressField
           id={id("url")}
           value={baseUrl}
@@ -270,29 +326,55 @@ export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onD
         {shared && !c.default && <DefaultField id={id("default")} checked={preferred} onChange={setPreferred} />}
         <FormActions label="Salvar" disabled={!ready || save.isPending} pending={save.isPending} onCancel={onDone} />
       </FieldGroup>
-      <AlertDialog open={identity !== ""} onOpenChange={(open) => !open && setIdentity("")}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Esta conta passa a ser outra?</AlertDialogTitle>
-            <AlertDialogDescription>
-              <span className="first-letter:uppercase">{identity.replace(/\.$/, "")}</span>. As sandboxes e os gatilhos
-              que a usam passam a agir com a identidade nova. Para manter os dois, cancele e conecte outra conta.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setIdentity("")
-                save.mutate(true)
-              }}
-            >
-              Trocar a identidade
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmIdentity
+        title="Esta conta passa a ser outra?"
+        message={identity}
+        action="Trocar a identidade"
+        onCancel={() => setIdentity("")}
+        onConfirm={() => {
+          setIdentity("")
+          save.mutate(true)
+        }}
+      >
+        {c.teamId ? "As sandboxes do time que a usam" : "As sandboxes e os gatilhos que a usam"} passam a agir com a
+        identidade nova. Para manter os dois, cancele e conecte outra conta.
+      </ConfirmIdentity>
     </form>
+  )
+}
+
+/** Pede a confirmação de com o nome de quem os agentes passam a agir. */
+function ConfirmIdentity({
+  title,
+  message,
+  action,
+  onCancel,
+  onConfirm,
+  children,
+}: {
+  title: string
+  /** O que a plataforma respondeu; vazio, nada a confirmar. */
+  message: string
+  action: string
+  onCancel: () => void
+  onConfirm: () => void
+  children: ReactNode
+}) {
+  return (
+    <AlertDialog open={message !== ""} onOpenChange={(open) => !open && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>
+            <span className="first-letter:uppercase">{message.replace(/\.$/, "")}</span>. {children}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{action}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -303,14 +385,21 @@ interface TextFieldProps {
   help?: ReactNode
 }
 
-function NameField({ id, value, onChange, help, autoFocus }: TextFieldProps & { autoFocus?: boolean }) {
+function NameField({
+  id,
+  value,
+  onChange,
+  help,
+  ofTeam,
+  autoFocus,
+}: TextFieldProps & { ofTeam: boolean; autoFocus?: boolean }) {
   return (
     <Field>
       <FieldLabel htmlFor={id}>Nome</FieldLabel>
       <Input
         id={id}
         maxLength={80}
-        placeholder="Trabalho"
+        placeholder={ofTeam ? "Robô do time" : "Trabalho"}
         autoComplete="off"
         autoFocus={autoFocus}
         value={value}

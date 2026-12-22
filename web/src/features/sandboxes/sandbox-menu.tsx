@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { canChooseAccount, useConnections } from "@/features/connections/use-connections"
+import { canChooseAccount, useSandboxAccounts } from "@/features/connections/use-connections"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
 import { lifecycleText } from "@/lib/lifecycle"
@@ -43,9 +43,9 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const [choosingAccount, setChoosingAccount] = useState(false)
   const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
   const renames = allows(sandbox, "sandbox:rename")
-  const connections = useConnections()
-  const choosesAccount =
-    allows(sandbox, "sandbox:account") && canChooseAccount(connections.data, sandbox.repoUrl, sandbox.connectionId)
+  const mayChooseAccount = allows(sandbox, "sandbox:account")
+  const accounts = useSandboxAccounts(sandbox.teamId, mayChooseAccount)
+  const choosesAccount = mayChooseAccount && canChooseAccount(accounts, sandbox.repoUrl, sandbox.connectionId)
   const copies = allows(sandbox, "sandbox:open") && (sandbox.state === "running" || sandbox.state === "suspended")
   const origin = useOrigin()(sandbox)
   const next = lifecycleText(sandbox.lifecycle, new Date())

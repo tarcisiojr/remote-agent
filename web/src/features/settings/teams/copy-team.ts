@@ -2,8 +2,14 @@ import { api, type Team, type TeamPolicy, type TeamProfilePolicy } from "@/lib/a
 import { ALL_REPOS } from "@/lib/repo-rule"
 
 /** As regras que a cópia de um time leva. Pessoas, administradores e o que é do time ficam. */
-export function teamPolicyCopy({ maintainersEdit, noWebhooks, limits, authorship }: TeamPolicy): TeamPolicy {
-  return { maintainersEdit, noWebhooks, limits, authorship }
+export function teamPolicyCopy({
+  maintainersEdit,
+  noWebhooks,
+  noTeamAccounts,
+  limits,
+  authorship,
+}: TeamPolicy): TeamPolicy {
+  return { maintainersEdit, noWebhooks, noTeamAccounts, limits, authorship }
 }
 
 const profilePolicyCopy = ({ personalSkills, commands }: TeamProfilePolicy): TeamProfilePolicy => ({

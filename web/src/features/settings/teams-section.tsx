@@ -19,12 +19,14 @@ import { useDuplicate } from "./duplicate/use-duplicate"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 import { copyTeam } from "./teams/copy-team"
+import type { UsageLinks } from "./connections/usage-details"
+import { TeamAccounts } from "./teams/team-accounts"
 import { TeamMembers } from "./teams/team-members"
 import { OrganizationBlock, TeamSettings } from "./teams/team-policy"
 import { useRefreshTeams } from "./teams/use-refresh-teams"
 
 /** Times da organização: o administrador cuida de todos; os demais veem os seus. */
-export function TeamsSection() {
+export function TeamsSection(links: UsageLinks) {
   const me = useMe()
   const [creating, setCreating] = useState(false)
   const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
@@ -36,7 +38,7 @@ export function TeamsSection() {
     <SettingsSection
       id="teams"
       title="Times"
-      description="Quem está num time vê as sandboxes, automações, blueprints e notas postas nele. O terminal continua só do dono, e a conta usada é sempre a dele."
+      description="Quem está num time vê as sandboxes, automações, blueprints e notas postas nele. O terminal continua só do dono, e o agente trabalha com a conta de código dele ou com a do time."
     >
       {failed && (
         <LoadError
@@ -87,6 +89,7 @@ export function TeamsSection() {
                     key={t.id}
                     team={t}
                     organization={organization.data}
+                    links={links}
                     onDuplicate={
                       creates
                         ? (from) => {
@@ -161,10 +164,12 @@ function NewTeamForm({ copy, onClose }: { copy?: { team: Team; name: string }; o
 function TeamRow({
   team,
   organization,
+  links,
   onDuplicate,
 }: {
   team: Team
   organization: Organization
+  links: UsageLinks
   onDuplicate?: (from: HTMLElement) => void
 }) {
   const role = useMe().teams.find((t) => t.id === team.id)?.role
@@ -185,6 +190,7 @@ function TeamRow({
         <CollapsibleContent>
           <div className="flex flex-col gap-5 pt-1 pb-5 pl-6">
             <TeamMembers team={team} />
+            {allows(team, "team:accounts") && <TeamAccounts team={team} links={links} />}
             {allows(team, "team:edit") && (
               <TeamSettings key={team.name} team={team} organization={organization} onDuplicate={onDuplicate} />
             )}

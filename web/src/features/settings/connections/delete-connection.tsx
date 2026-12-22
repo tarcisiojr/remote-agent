@@ -1,4 +1,6 @@
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Trash2Icon } from "lucide-react"
 
 import {
   AlertDialog,
@@ -10,12 +12,33 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, type Connection } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { LoadError } from "../load-error"
 import { UsageDetails, type UsageLinks } from "./usage-details"
+
+/** Apagar, na linha que não tem outras ações para juntar num menu. */
+export function DeleteConnectionButton({ connection: c, links }: { connection: Connection; links: UsageLinks }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="pointer-coarse:size-11"
+        aria-label={`Apagar ${c.name}`}
+        title="Apagar"
+        onClick={() => setOpen(true)}
+      >
+        <Trash2Icon />
+      </Button>
+      <DeleteConnectionDialog connection={c} links={links} open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
 
 /** Apaga a conta depois de mostrar o que deixa de funcionar com ela. */
 export function DeleteConnectionDialog({
@@ -31,7 +54,7 @@ export function DeleteConnectionDialog({
 }) {
   const queryClient = useQueryClient()
   const remove = useMutation({
-    mutationFn: () => api.deleteConnection(c.id),
+    mutationFn: () => api.deleteConnection(c.id, c.teamId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
     onError: toastError("Não foi possível apagar a conta"),
   })
@@ -46,10 +69,12 @@ export function DeleteConnectionDialog({
           <AlertDialogTitle>Apagar {c.name}?</AlertDialogTitle>
           <AlertDialogDescription>
             O token sai do cofre. Ele continua válido no servidor até você revogá-lo lá.
+            {c.teamId && " O que o time já publicou com ela continua no servidor, em nome dela."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ConnectionUsage
           id={c.id}
+          teamId={c.teamId}
           onShowSandbox={(id) => follow(() => links.onShowSandbox(id))()}
           onOpenAutomation={follow(links.onOpenAutomation)}
         />
@@ -64,10 +89,15 @@ export function DeleteConnectionDialog({
   )
 }
 
-function ConnectionUsage({ id, onShowSandbox, onOpenAutomation }: { id: string } & UsageLinks) {
+function ConnectionUsage({
+  id,
+  teamId,
+  onShowSandbox,
+  onOpenAutomation,
+}: { id: string; teamId?: string } & UsageLinks) {
   const usage = useQuery({
     queryKey: queryKeys.connectionUsage(id),
-    queryFn: () => api.getConnectionUsage(id),
+    queryFn: () => api.getConnectionUsage(id, teamId),
     // O uso muda sem passar por aqui: cada abertura confere de novo.
     staleTime: 0,
   })
@@ -80,8 +110,12 @@ function ConnectionUsage({ id, onShowSandbox, onOpenAutomation }: { id: string }
   return (
     <UsageDetails
       usage={usage.data}
-      title="Param de falar com o repositório até você escolher outra conta em cada um:"
-      empty="Nenhuma sandbox ou gatilho usa esta conta."
+      title={
+        teamId
+          ? "Param de falar com o repositório até o dono escolher outra conta em cada uma:"
+          : "Param de falar com o repositório até você escolher outra conta em cada um:"
+      }
+      empty={teamId ? "Nenhuma sandbox do time usa esta conta." : "Nenhuma sandbox ou gatilho usa esta conta."}
       onShowSandbox={onShowSandbox}
       onOpenAutomation={onOpenAutomation}
     />

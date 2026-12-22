@@ -7,7 +7,7 @@ import type { Connection } from "@/lib/api/types"
 import { covers, isAddress } from "@/lib/repo-rule"
 import { hostOf } from "@/lib/scm"
 import { cn } from "@/lib/utils"
-import { useConnections } from "./use-connections"
+import { useSandboxAccounts } from "./use-connections"
 import { useRepoSearch, type RepoSearchState } from "./use-repo-search"
 
 /** O que dá para escolher na lista de sugestões. */
@@ -179,19 +179,22 @@ function SearchStatus({ search, empty }: { search: RepoSearchState; empty: boole
   )
 }
 
-/** URL do repositório de um recurso, com as sugestões das contas da pessoa. */
+/** URL do repositório de um recurso, com as sugestões das contas que ele pode usar. */
 export function RepoUrlInput({
   value,
   onChange,
   teamId,
+  unattended = false,
   className,
   ...input
 }: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & {
   value: string
   onChange: (url: string) => void
   teamId?: string
+  /** De um gatilho ou agendamento: só as contas da pessoa procuram. */
+  unattended?: boolean
 }) {
-  const accounts = useConnections().data ?? []
+  const accounts = useSandboxAccounts(teamId, !unattended)
   return (
     <RepoSearch
       {...input}

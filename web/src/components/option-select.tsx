@@ -1,8 +1,18 @@
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 interface Option {
   value: string
   label: string
+  /** Título sob o qual a opção aparece. */
+  group?: string
 }
 
 /** Escolha entre opções simples, na largura do campo. */
@@ -32,13 +42,18 @@ export function OptionSelect({
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        <SelectGroup>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
+        {[...new Set(options.map((o) => o.group))].map((group) => (
+          <SelectGroup key={group ?? ""}>
+            {group && <SelectLabel>{group}</SelectLabel>}
+            {options
+              .filter((o) => o.group === group)
+              .map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+          </SelectGroup>
+        ))}
       </SelectContent>
     </Select>
   )

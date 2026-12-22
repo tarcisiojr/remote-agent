@@ -30,6 +30,8 @@ import {
   type Organization,
   type Task,
   type Team,
+  type TeamAccount,
+  type TeamAccounts,
   type TeamMember,
   type TokenReport,
   type Trigger,
@@ -98,7 +100,10 @@ const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind
 const SANDBOX_CAN = verbs("sandbox", "account activity delete keep open preview rename resume suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
-const TEAM_CAN = verbs("team", "edit members profile profile_edit share view webhooks")
+const TEAM_CAN = verbs(
+  "team",
+  "accounts accounts_manage accounts_use edit members profile profile_edit share view webhooks"
+)
 const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
 const SCRIPTS: Record<string, string[]> = {
@@ -326,7 +331,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   ])
-  let organization: Organization = { name: "Acme", policy: { maintainersEdit: false } }
+  let organization: Organization = { name: "Acme", policy: { maintainersEdit: false, teamAccounts: true } }
   const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
     [
       "team-pagamentos",
@@ -357,7 +362,22 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return me ? [{ id: team.id, name: team.name, role: me.role, can: TEAM_CAN }] : []
     })
 
-  let connections: Connection[] = []
+  let connections: TeamAccount[] = [
+    {
+      id: "con-robo",
+      teamId: "team-pagamentos",
+      createdBy: "Bia Campos",
+      provider: "gitlab",
+      name: "Robô de Pagamentos",
+      baseUrl: "https://gitlab.com",
+      username: "acme-pagamentos-bot",
+      scopes: [],
+      default: true,
+      repositories: { all: false, only: ["gitlab.com/acme/pagamentos"] },
+      createdAt: new Date(now() - 9 * 86_400_000).toISOString(),
+      updatedAt: new Date(now() - 9 * 86_400_000).toISOString(),
+    },
+  ]
   let organizationRepos = ALL_REPOS
   const teamRepos = new Map<string, RepoRule>()
   const teamRule = (id: string) => teamRepos.get(id) ?? ALL_REPOS
@@ -373,8 +393,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     if (teamId && !allowsRepo(teamRule(teamId), repoUrl)) {
       return `o time não deixa os agentes trabalharem em ${name}; quem administra a plataforma pode liberá-lo`
     }
-    const c = connections.find((c) => c.id === (connectionId || matchConnection(repoUrl).connectionId))
-    if (c ? !allowsRepo(c.repositories, repoUrl) : matchConnection(repoUrl).reason === "repository_not_allowed") {
+    const match = matchConnection(repoUrl, teamId)
+    const c = connections.find((c) => c.id === (connectionId || match.connectionId))
+    if (c ? !allowsRepo(c.repositories, repoUrl) : match.reason === "repository_not_allowed") {
       return `a conta de código não está liberada para ${name}; quem é dono dela pode liberá-lo em Configurações, em Contas de código`
     }
     return ""
@@ -404,15 +425,27 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
   }
   let googleChat = false
-  const connectionsAt = (repoUrl: string) => connections.filter((c) => hostOf(c.baseUrl) === hostOf(repoUrl))
+  /** As da pessoa ou, com `teamId`, as do time. */
+  const connectionsAt = (repoUrl: string, teamId?: string) =>
+    connections.filter((c) => c.teamId === (teamId || undefined) && hostOf(c.baseUrl) === hostOf(repoUrl))
+  const teamAccountRules = (teamId: string): TeamAccounts["rules"] => {
+    const enabled = !!organization.policy.teamAccounts && !findTeam(teamId).team.policy.noTeamAccounts
+    return { enabled, anyRepo: enabled && !!organization.policy.teamAccountsAnyRepo }
+  }
   const findConnection = (id: string) => {
     const c = connections.find((c) => c.id === id)
     if (!c) throw new ApiError(404, "not_found", "Conta não encontrada.")
     return c
   }
   /** Versão curta da escolha do servidor: o alcance e, sem ele, a padrão ou a única. */
-  const matchConnection = (repoUrl: string): ConnectionMatch => {
-    const candidates = connectionsAt(repoUrl)
+  const matchConnection = (repoUrl: string, teamId = "", unattended = false): ConnectionMatch => {
+    const mine = connectionsAt(repoUrl)
+    const robots =
+      teamId && !unattended && teamAccountRules(teamId).enabled
+        ? connectionsAt(repoUrl, teamId).filter((c) => allowsRepo(c.repositories, repoUrl))
+        : []
+    // A conta da pessoa vence: a do time só entra sozinha para quem não tem nenhuma.
+    const candidates = mine.length > 0 ? mine : robots
     const path = `${new URL(repoUrl).pathname.slice(1).toLowerCase()}/`
     const free = candidates.filter((c) => allowsRepo(c.repositories, repoUrl))
     const chosen =
@@ -428,12 +461,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
             ? "repository_not_allowed"
             : "not_connected",
       blocked: "",
-      candidates,
+      candidates: [...mine, ...robots],
     }
   }
-  const bindConnection = (id: string | undefined, repoUrl: string | undefined) => {
+  const bindConnection = (id: string | undefined, repoUrl: string | undefined, teamId = "") => {
     if (!repoUrl) return undefined
-    const match = matchConnection(repoUrl)
+    const match = matchConnection(repoUrl, teamId)
     if (!id && match.reason === "connection_ambiguous") {
       throw new ApiError(409, "connection_ambiguous", "Mais de uma conta serve a este repositório: escolha uma.")
     }
@@ -1106,6 +1139,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async deleteTeam(id) {
       findTeam(id)
       teams.delete(id)
+      connections = connections.filter((c) => c.teamId !== id)
       for (const s of sandboxes.values()) {
         if (s.teamId === id) s.teamId = undefined
       }
@@ -1320,7 +1354,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repoUrl: req.repoUrl ?? "",
         branch: req.branch ?? "",
         saveWip: req.saveWip,
-        connectionId: bindConnection(req.connectionId, req.repoUrl),
+        connectionId: bindConnection(req.connectionId, req.repoUrl, req.teamId),
         state: "provisioning",
         sessions: [],
         teamId: req.teamId,
@@ -1364,7 +1398,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       sbx.sessions = sbx.sessions.filter((s) => s.name !== name)
     },
     async listConnections() {
-      return structuredClone(connections)
+      return structuredClone(connections.filter((c) => !c.teamId))
+    },
+    async listTeamAccounts(teamId) {
+      return structuredClone({
+        rules: teamAccountRules(teamId),
+        items: connections.filter((c) => c.teamId === teamId),
+      })
     },
     async listConnectionServers() {
       return (["gitlab", "github"] as const).map((provider) => ({
@@ -1373,15 +1413,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         baseUrl: `https://${provider}.com`,
       }))
     },
-    async createConnection({ provider, token, name, baseUrl, scopes = [], default: preferred = false, repositories }) {
+    async createConnection(
+      { provider, token, name, baseUrl, scopes = [], default: preferred = false, repositories },
+      teamId
+    ) {
       checkToken(provider, token)
       counter += 1
       const address = baseUrl || `https://${provider}.com`
-      const others = connectionsAt(address)
-      const username = others.length > 0 ? `dev-demonstracao-${others.length + 1}` : "dev-demonstracao"
+      const others = connectionsAt(address, teamId)
+      const base = teamId ? "acme-bot" : "dev-demonstracao"
+      const username = others.length > 0 ? `${base}-${others.length + 1}` : base
       const at = new Date(now()).toISOString()
-      const created: Connection = {
+      const created: TeamAccount = {
         id: `con-demo${counter}`,
+        ...(teamId && { teamId, createdBy: "Dev Demonstração" }),
         provider,
         name: name || `${username} em ${hostOf(address)}`,
         baseUrl: address,
@@ -1403,7 +1448,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (change.baseUrl && hostOf(change.baseUrl) !== hostOf(c.baseUrl) && !confirm) {
         throw new ApiError(409, "identity_change", `A conta passaria a ser @${c.username} em ${change.baseUrl}.`)
       }
-      if (change.default) connectionsAt(c.baseUrl).forEach((other) => (other.default = false))
+      if (change.default) connectionsAt(c.baseUrl, c.teamId).forEach((other) => (other.default = false))
       Object.assign(c, change, { repositories: rule, updatedAt: new Date(now()).toISOString() })
       return { ...c }
     },
@@ -1415,13 +1460,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return findConnection(id).provider === "gitlab" ? demoGitLabToken : demoGitHubToken
     },
     async getConnectionUsage(id) {
-      findConnection(id)
-      const uses = (r: { connectionId?: string; repoUrl: string }) =>
-        r.repoUrl !== "" && (r.connectionId || matchConnection(r.repoUrl).connectionId) === id
+      const { teamId } = findConnection(id)
+      const uses = (r: { connectionId?: string; repoUrl: string; teamId?: string }) =>
+        r.repoUrl !== "" && (r.connectionId || matchConnection(r.repoUrl, r.teamId).connectionId) === id
       return {
         sandboxes: [...sandboxes.values()]
-          .filter((s) => !s.owner && uses(s))
-          .map((s) => ({ id: s.id, title: s.title ?? "", repoUrl: s.repoUrl })),
+          .filter((s) => (teamId ? s.teamId === teamId : !s.owner) && uses(s))
+          .map((s) => ({
+            id: s.id,
+            title: s.title ?? "",
+            repoUrl: s.repoUrl,
+            ...(teamId && { owner: s.owner?.name ?? "Dev Demonstração" }),
+          })),
         triggers: [
           ...triggers.filter(uses).map((t) => ({ id: t.id, name: t.name, repoUrl: t.repoUrl, schedule: false })),
           ...schedules.filter(uses).map((s) => ({ id: s.id, name: s.name, repoUrl: s.repoUrl, schedule: true })),
@@ -1446,8 +1496,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         nextPage: from + DEMO_REPO_PAGE < found.length ? page + 1 : null,
       }
     },
-    async matchConnection(repoUrl, { teamId, connectionId } = {}) {
-      return structuredClone({ ...matchConnection(repoUrl), blocked: blockedBy(repoUrl, teamId, connectionId) })
+    async matchConnection(repoUrl, { teamId, connectionId, unattended } = {}) {
+      return structuredClone({
+        ...matchConnection(repoUrl, teamId, unattended),
+        blocked: blockedBy(repoUrl, teamId, connectionId),
+      })
     },
     async setSandboxConnection(id, connectionId) {
       find(id).connectionId = findConnection(connectionId).id

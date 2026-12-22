@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { RepoUrlInput } from "@/features/connections/repo-search"
-import { useAccountChoice } from "@/features/connections/use-connections"
+import { useAccountChoice, useMyTeamAccounts } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
@@ -50,6 +50,8 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const size = sizes.some((s) => s.name === chosenSize) ? chosenSize : BLUEPRINT_SIZE
   const repoError = validateRepoUrl(repoUrl.trim())
   const account = useAccountChoice(repoUrl.trim(), "", teamId)
+  // A do time só vale na sandbox posta nele, e esse campo vem depois do repositório.
+  const ofTeams = useMyTeamAccounts(open && account.missing && teamId === "", repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
 
   const create = useMutation({
@@ -158,8 +160,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               ) : (
                 <FieldDescription>
                   {account.missing
-                    ? "Nenhuma conta de código conectada neste servidor: só dá para clonar repositório público."
-                    : "Opcional. É clonado em ~/workspace com a sua conta de código."}
+                    ? ofTeams.length > 0 && teamId === ""
+                      ? `Você não tem conta de código neste servidor. Para usar a do time ${ofTeams.join(" ou ")}, escolha-o em “Quem vê”.`
+                      : "Nenhuma conta de código conectada neste servidor: só dá para clonar repositório público."
+                    : account.candidates.some((c) => c.teamId)
+                      ? "Opcional. É clonado em ~/workspace com a conta de código abaixo."
+                      : "Opcional. É clonado em ~/workspace com a sua conta de código."}
                 </FieldDescription>
               )}
             </Field>

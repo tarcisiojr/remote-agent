@@ -1,4 +1,5 @@
 import { RepoRuleForm } from "@/features/connections/repo-rule-form"
+import { TeamReach } from "@/features/connections/team-reach"
 import { api, type Connection } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { hostOf } from "@/lib/scm"
@@ -10,20 +11,26 @@ export const ALL_LABEL = "Todos os que o token alcança"
 export function ConnectionRepos({
   connection: c,
   links,
+  people,
+  anyRepo,
   onClose,
 }: {
   connection: Connection
   links: UsageLinks
+  people: number
+  anyRepo: boolean
   onClose: () => void
 }) {
   return (
     <RepoRuleForm
       rule={c.repositories}
       allLabel={ALL_LABEL}
+      onlyList={!anyRepo}
+      notice={c.teamId && <TeamReach people={people} />}
       autoFocus={!c.repositories.all && c.repositories.only.length === 0}
       accounts={[c]}
       host={hostOf(c.baseUrl) ?? undefined}
-      impact={(rule) => api.getConnectionImpact(c.id, rule)}
+      impact={(rule) => api.getConnectionImpact(c.id, rule, c.teamId)}
       renderImpact={(usage) => (
         <UsageDetails
           usage={usage}
@@ -33,7 +40,7 @@ export function ConnectionRepos({
         />
       )}
       queryKey={queryKeys.connections}
-      save={(repositories) => api.updateConnection(c.id, { repositories })}
+      save={(repositories) => api.updateConnection(c.id, { repositories }, c.teamId)}
       onCancel={onClose}
     />
   )

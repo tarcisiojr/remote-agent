@@ -64,7 +64,9 @@ export function NewTriggerForm({
   const [mention, setMention] = useState(from?.mention || DEFAULT_MENTION)
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
-  const account = useAccountChoice(repoUrl.trim(), from?.repoUrl === repoUrl.trim() ? from.connectionId : "", teamId)
+  const account = useAccountChoice(repoUrl.trim(), from?.repoUrl === repoUrl.trim() ? from.connectionId : "", teamId, {
+    unattended: true,
+  })
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
@@ -134,6 +136,7 @@ export function NewTriggerForm({
         <Field data-invalid={shownRepoError ? true : undefined}>
           <FieldLabel htmlFor="trigger-repo">{tool ? "Repositório (opcional)" : "Repositório"}</FieldLabel>
           <RepoUrlInput
+            unattended
             id="trigger-repo"
             placeholder="https://github.com/grupo/projeto"
             value={repoUrl}

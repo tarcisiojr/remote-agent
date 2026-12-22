@@ -33,10 +33,10 @@ const STATE = {
 } satisfies Record<TokenPermission["state"], unknown>
 
 /** Confere ao vivo o que o token da conta permite e diz o que falta. */
-export function TokenPermissions({ connection: { id, provider } }: { connection: Connection }) {
+export function TokenPermissions({ connection: { id, teamId, provider } }: { connection: Connection }) {
   const report = useQuery({
     queryKey: queryKeys.connectionPermissions(id),
-    queryFn: () => api.getConnectionPermissions(id),
+    queryFn: () => api.getConnectionPermissions(id, teamId),
     staleTime: 5 * 60_000,
   })
   const missing = report.data?.permissions.filter((p) => p.state === "missing").length ?? 0

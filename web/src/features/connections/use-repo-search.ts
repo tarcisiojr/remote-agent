@@ -48,7 +48,7 @@ export function useRepoSearch(
     queryFn: async ({ pageParam }) => {
       const asked = accounts.filter((c) => c.id in pageParam)
       const answers = await Promise.allSettled(
-        asked.map((c) => api.searchRepositories(c.id, { term, page: pageParam[c.id], teamId }))
+        asked.map((c) => api.searchRepositories(c.id, { term, page: pageParam[c.id], teamId }, c.teamId))
       )
       const page = { found: [] as RepoFound[], failures: [] as RepoSearchState["failures"], next: {} as Pages }
       answers.forEach((answer, i) => {

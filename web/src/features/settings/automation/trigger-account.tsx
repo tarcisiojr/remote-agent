@@ -56,7 +56,7 @@ export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
 
 function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId, trigger.teamId)
+  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId, trigger.teamId, { unattended: true })
   const save = useMutation({
     mutationFn: (connectionId: string) => api.updateTrigger(trigger.id, { connectionId }),
     onSuccess: async () => {

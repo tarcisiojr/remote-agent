@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -21,6 +21,7 @@ const { api, toast } = vi.hoisted(() => ({
     getOrganization: vi.fn(),
     listTeams: vi.fn(),
     listConnections: vi.fn(),
+    listTeamAccounts: vi.fn(),
     matchConnection: vi.fn(),
     setSandboxConnection: vi.fn(),
   },
@@ -387,4 +388,21 @@ it("sem o ambiente, retomar pelo menu também confirma, e apagar não promete en
   await userEvent.click(await screen.findByRole("button", { name: "Ações" }))
   await userEvent.click(await screen.findByRole("menuitem", { name: "Apagar sandbox" }))
   expect(within(await screen.findByRole("alertdialog")).getByText(/serão perdidos/)).toBeTruthy()
+})
+
+it("oferece a conta do time a quem tem uma só, se ela alcança o repositório", async () => {
+  const robot = (only: string[]) => ({
+    rules: { enabled: true, anyRepo: false },
+    items: [{ ...account({ id: "con-robo", name: "Robô" }), teamId: "team-web", repositories: { all: false, only } }],
+  })
+  api.listConnections.mockResolvedValue([account()])
+  api.listTeamAccounts.mockResolvedValue(robot(["gitlab.com/outro"]))
+  await open(sandbox({ ...onGitLab, teamId: "team-web" }))
+  await waitFor(() => expect(api.listTeamAccounts).toHaveBeenCalledWith("team-web"))
+  expect(screen.queryByRole("menuitem", { name: "Trocar conta de código" })).toBeNull()
+  cleanup()
+
+  api.listTeamAccounts.mockResolvedValue(robot(["gitlab.com/g"]))
+  await open(sandbox({ ...onGitLab, teamId: "team-web" }))
+  expect(await screen.findByRole("menuitem", { name: "Trocar conta de código" })).toBeInTheDocument()
 })

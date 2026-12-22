@@ -65,8 +65,8 @@ function AccountForm({ sandbox, onDone }: { sandbox: AccountDialogProps["sandbox
       <RepoBlocked reason={choice.blocked} />
       {choice.missing && (
         <p className="text-sm text-muted-foreground">
-          A conta desta sandbox foi apagada, e nenhuma outra é deste servidor. Conecte uma em Configurações, Contas de
-          código.
+          A conta desta sandbox não está mais disponível, e nenhuma outra é deste servidor. Conecte uma em
+          Configurações, Contas de código.
         </p>
       )}
       <DialogFooter>

@@ -270,7 +270,8 @@ function ScheduleForm({
   const account = useAccountChoice(
     lends ? repoUrl : "",
     source?.repoUrl === repoUrl ? source.connectionId : "",
-    draft.teamId
+    draft.teamId,
+    { unattended: true }
   )
   // O que já existe e está parado ainda dá para pausar e editar; mudar para um repositório não liberado, não.
   const kept = schedule?.repoUrl === repoUrl && (schedule.teamId ?? "") === draft.teamId && !account.picked
@@ -387,6 +388,7 @@ function ScheduleForm({
           <Field data-invalid={repoError ? true : undefined}>
             <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
             <RepoUrlInput
+              unattended
               id="schedule-repo"
               placeholder="https://github.com/grupo/projeto"
               value={draft.repoUrl}

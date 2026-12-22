@@ -30,6 +30,7 @@ const { api, toast } = vi.hoisted(() => ({
     listConnections: vi.fn(),
     getTeamProfilePolicy: vi.fn(),
     setTeamProfilePolicy: vi.fn(),
+    listTeamAccounts: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -45,6 +46,7 @@ const web = (p: Partial<Team> = {}): Team => ({
   can: ALL,
   ...p,
 })
+const links = { onShowSandbox: vi.fn(), onOpenAutomation: vi.fn() }
 const admin = { role: "admin" as const, can: ADMIN_CAN }
 const SWITCH = "Maintainers agem no que é dos colegas de time"
 
@@ -73,7 +75,7 @@ async function confirm(button: string, action: string) {
 
 it("cria o primeiro time", async () => {
   api.listTeams.mockResolvedValue([])
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   expect(await screen.findByText(/Nenhum time ainda/)).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Novo time" }))
   expect(screen.getByRole("button", { name: "Criar time" })).toBeDisabled()
@@ -83,7 +85,7 @@ it("cria o primeiro time", async () => {
 })
 
 it("cuida dos membros", async () => {
-  renderWithQuery(<TeamsSection />, { ...admin, teams: [{ ...TEAM_WEB, role: "maintainer", can: ALL }] })
+  renderWithQuery(<TeamsSection {...links} />, { ...admin, teams: [{ ...TEAM_WEB, role: "maintainer", can: ALL }] })
   await openTeam()
   await userEvent.click(await screen.findByRole("combobox", { name: "Papel de Bia no time" }))
   await userEvent.click(await screen.findByRole("option", { name: "Maintainer" }))
@@ -104,7 +106,7 @@ it("cuida dos membros", async () => {
 
 it("mostra o time a um membro sem deixar mudar nada", async () => {
   api.listTeams.mockResolvedValue([web({ can: ["team:share", "team:view"] })])
-  renderWithQuery(<TeamsSection />, { teams: [TEAM_WEB] })
+  renderWithQuery(<TeamsSection {...links} />, { teams: [TEAM_WEB] })
   expect(await screen.findByText("você é membro · 2 pessoas")).toBeTruthy()
   await openTeam()
   const members = await screen.findByRole("list", { name: "Membros de Web" })
@@ -115,7 +117,7 @@ it("mostra o time a um membro sem deixar mudar nada", async () => {
 })
 
 it("renomeia, restringe e apaga um time", async () => {
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
   const name = await screen.findByLabelText("Nome do time")
   await userEvent.clear(name)
@@ -140,9 +142,10 @@ it("renomeia, restringe e apaga um time", async () => {
 
 it("o time não religa o que a organização desligou", async () => {
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
-  expect(await screen.findByText(/Desligado para toda a organização/)).toBeTruthy()
+  // As contas de time também nascem desligadas na organização.
+  expect(await screen.findAllByText(/Desligado para toda a organização/)).toHaveLength(2)
   const [team, organization] = screen.getAllByRole("switch", { name: SWITCH })
   expect(team).toHaveAttribute("aria-disabled", "true")
   expect(team).not.toBeChecked()
@@ -154,7 +157,7 @@ it("o time não religa o que a organização desligou", async () => {
 
 it("diz o que falhou", async () => {
   api.addTeamMember.mockRejectedValue(new Error("ninguém com esse e-mail"))
-  const view = renderWithQuery(<TeamsSection />, admin)
+  const view = renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
   await userEvent.type(await screen.findByLabelText("E-mail"), "x@example.com{Enter}")
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
@@ -162,7 +165,7 @@ it("diz o que falhou", async () => {
   view.unmount()
 
   api.listTeams.mockRejectedValue(new Error("fora do ar"))
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   expect(await screen.findByText(/os times/)).toBeTruthy()
 })
 
@@ -182,7 +185,7 @@ function saves(set: Mock, get: Mock) {
 it("restringe a organização depois de contar o que para", async () => {
   api.getOrganizationReposImpact.mockResolvedValue({ sandboxes: 2, triggers: 1, schedules: 1 })
   saves(api.setOrganizationRepos, api.getOrganizationRepos)
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   // Quem não restringe nada vê só o campo.
   const kind = await screen.findByLabelText(KIND)
   expect(kind).toHaveTextContent("Todos")
@@ -212,7 +215,7 @@ it("restringe a organização depois de contar o que para", async () => {
 it("salvar leva o que foi digitado e não adicionado", async () => {
   api.getOrganizationReposImpact.mockResolvedValue({ sandboxes: 2, triggers: 0, schedules: 0 })
   saves(api.setOrganizationRepos, api.getOrganizationRepos)
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   await userEvent.click(await screen.findByLabelText(KIND))
   await userEvent.click(await screen.findByRole("option", { name: "Só estes" }))
   const entry = await screen.findByLabelText(ENTRY)
@@ -240,7 +243,7 @@ it("com a lista em vigor, o texto digitado também pode ser salvo ou descartado"
   api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
   api.getTeamRepos.mockResolvedValue(only("gitlab.com/acme"))
   saves(api.setTeamRepos, api.getTeamRepos)
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   const entry = await screen.findByLabelText(ENTRY)
   await userEvent.type(entry, "gitlab.com/outro")
@@ -264,7 +267,7 @@ it("com a lista em vigor, o texto digitado também pode ser salvo ou descartado"
 it("voltar à aba não perde o rascunho", async () => {
   api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
   api.getTeamRepos.mockImplementation(async () => only("gitlab.com/acme"))
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   await userEvent.type(await screen.findByLabelText(ENTRY), "gitlab.com/outro{Enter}")
   await userEvent.type(screen.getByLabelText(ENTRY), "gitlab.com/mais")
@@ -283,7 +286,7 @@ it("se outra pessoa mudou a lista, avisa e mostra a que vale", async () => {
   api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
   api.getTeamRepos.mockResolvedValueOnce(only("gitlab.com/acme")).mockResolvedValue(only())
   api.setTeamRepos.mockRejectedValue(new ApiError(409, "conflict", "a lista de repositórios mudou"))
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   await userEvent.type(await screen.findByLabelText(ENTRY), "gitlab.com/outro{Enter}")
   await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
@@ -295,7 +298,7 @@ it("se outra pessoa mudou a lista, avisa e mostra a que vale", async () => {
 it("restringe um time e desiste sem salvar", async () => {
   api.getTeamRepos.mockResolvedValue(only("gitlab.com/acme"))
   api.getTeamReposImpact.mockResolvedValue({ sandboxes: 1, triggers: 0, schedules: 0 })
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   await userEvent.click(await screen.findByRole("button", { name: "Tirar gitlab.com/acme da lista" }))
   expect(await screen.findByText("1 sandbox perde o acesso ao repositório. Nada é apagado.")).toBeInTheDocument()
@@ -308,19 +311,25 @@ it("restringe um time e desiste sem salvar", async () => {
 
 it("não mostra lista que não conseguiu ler", async () => {
   api.getTeamRepos.mockRejectedValue(new Error("fora do ar"))
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   expect(await screen.findByText(/os repositórios: fora do ar/)).toBeInTheDocument()
   expect(screen.queryByLabelText(KIND)).toBeNull()
 })
 
 it("duplica um time com as regras dele e sem as pessoas", async () => {
-  const policy = { maintainersEdit: false, noWebhooks: true, limits: { idleSuspend: 600 }, authorship: { commit: false } }
+  const policy = {
+    maintainersEdit: false,
+    noWebhooks: true,
+    noTeamAccounts: true,
+    limits: { idleSuspend: 600 },
+    authorship: { commit: false },
+  }
   api.listTeams.mockResolvedValue([web({ policy })])
   api.getTeamRepos.mockResolvedValue({ all: false, only: ["gitlab.com/acme"] })
   api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: false, commands: false })
   api.createTeam.mockResolvedValue(web({ id: "team-2", name: "Web (cópia)" }))
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
   await userEvent.click(screen.getByRole("button", { name: "Duplicar o time Web" }))
   expect(screen.getByLabelText("Nome do time", { selector: "#team-name" })).toHaveFocus()
@@ -342,7 +351,7 @@ it("diz quando a cópia do time parou no meio, e não cria nada se não leu as r
   api.getTeamProfilePolicy.mockRejectedValueOnce(new Error("fora do ar"))
   api.createTeam.mockResolvedValue(web({ id: "team-2", name: "Web (cópia)" }))
   api.updateTeam.mockRejectedValue(new Error("caiu"))
-  renderWithQuery(<TeamsSection />, admin)
+  renderWithQuery(<TeamsSection {...links} />, admin)
   await openTeam()
   await userEvent.click(screen.getByRole("button", { name: "Duplicar o time Web" }))
   await userEvent.click(screen.getByRole("button", { name: "Criar time" }))
@@ -358,8 +367,48 @@ it("diz quando a cópia do time parou no meio, e não cria nada se não leu as r
 })
 
 it("quem não cria times não vê a ação", async () => {
-  renderWithQuery(<TeamsSection />)
+  renderWithQuery(<TeamsSection {...links} />)
   await openTeam()
   expect(await screen.findByRole("button", { name: "Apagar o time Web" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /Duplicar/ })).toBeNull()
+})
+
+it("a organização liga as contas de time, e só então oferece todos os repositórios", async () => {
+  const ANY = "Uma conta de time pode alcançar todos os repositórios"
+  const policy = { maintainersEdit: true }
+  api.setOrganization.mockImplementation(async (o) => {
+    api.getOrganization.mockResolvedValue(o)
+    return o
+  })
+  renderWithQuery(<TeamsSection {...links} />, admin)
+  const allow = await screen.findByRole("switch", { name: "Os times podem ter contas de código" })
+  expect(allow).not.toBeChecked()
+  expect(screen.queryByRole("switch", { name: ANY })).toBeNull()
+  await userEvent.click(allow)
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenCalledWith({ name: "Acme", policy: { ...policy, teamAccounts: true } })
+  )
+  await userEvent.click(await screen.findByRole("switch", { name: ANY }))
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenLastCalledWith({
+      name: "Acme",
+      policy: { ...policy, teamAccounts: true, teamAccountsAnyRepo: true },
+    })
+  )
+})
+
+it("o time recusa as contas próprias que a organização permite", async () => {
+  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: true, teamAccounts: true } })
+  api.updateTeam.mockResolvedValue(web())
+  renderWithQuery(<TeamsSection {...links} />, admin)
+  await openTeam()
+  const uses = await screen.findByRole("switch", { name: "O time usa contas de código próprias" })
+  expect(uses).toBeChecked()
+  await userEvent.click(uses)
+  await waitFor(() =>
+    expect(api.updateTeam).toHaveBeenCalledWith(
+      "team-web",
+      expect.objectContaining({ policy: { maintainersEdit: true, noTeamAccounts: true } })
+    )
+  )
 })

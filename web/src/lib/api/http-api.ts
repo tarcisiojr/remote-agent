@@ -109,7 +109,8 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
-const connection = (id: string) => `/v1/connections/${encodeURIComponent(id)}`
+const connections = (teamId?: string) => (teamId ? `${team(teamId)}/connections` : "/v1/connections")
+const connection = (id: string, teamId?: string) => `${connections(teamId)}/${encodeURIComponent(id)}`
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
@@ -241,20 +242,26 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listConnections: () => listAll<Connection>("/v1/connections", fetcher),
     listConnectionServers: async () =>
       (await request<{ items: ConnectionServer[] }>("/v1/connections/servers", undefined, fetcher)).items,
-    createConnection: (req) => mutate("/v1/connections", "POST", req, fetcher),
-    updateConnection: (id, patch) => mutate(connection(id), "PATCH", patch, fetcher),
-    deleteConnection: (id) => mutate(connection(id), "DELETE", undefined, fetcher),
-    getConnectionPermissions: (id) => request(`${connection(id)}/permissions`, undefined, fetcher),
-    getConnectionUsage: (id) => request(`${connection(id)}/usage`, undefined, fetcher),
-    getConnectionImpact: (id, rule) => mutate(`${connection(id)}/repositories/impact`, "POST", rule, fetcher),
-    searchRepositories: (id, { term, page, teamId = "" }) =>
+    listTeamAccounts: (teamId) => request(connections(teamId), undefined, fetcher),
+    createConnection: (req, teamId) => mutate(connections(teamId), "POST", req, fetcher),
+    updateConnection: (id, patch, teamId) => mutate(connection(id, teamId), "PATCH", patch, fetcher),
+    deleteConnection: (id, teamId) => mutate(connection(id, teamId), "DELETE", undefined, fetcher),
+    getConnectionPermissions: (id, teamId) => request(`${connection(id, teamId)}/permissions`, undefined, fetcher),
+    getConnectionUsage: (id, teamId) => request(`${connection(id, teamId)}/usage`, undefined, fetcher),
+    getConnectionImpact: (id, rule, teamId) =>
+      mutate(`${connection(id, teamId)}/repositories/impact`, "POST", rule, fetcher),
+    searchRepositories: (id, { term, page, teamId = "" }, accountTeamId) =>
       request(
-        `${connection(id)}/repositories?${new URLSearchParams({ search: term, page: String(page), teamId })}`,
+        `${connection(id, accountTeamId)}/repositories?${new URLSearchParams({ search: term, page: String(page), teamId })}`,
         undefined,
         fetcher
       ),
-    matchConnection: (repoUrl, { teamId = "", connectionId = "" } = {}) =>
-      request(`/v1/connections/match?${new URLSearchParams({ repoUrl, teamId, connectionId })}`, undefined, fetcher),
+    matchConnection: (repoUrl, { teamId = "", connectionId = "", unattended = false } = {}) =>
+      request(
+        `/v1/connections/match?${new URLSearchParams({ repoUrl, teamId, connectionId, ...(unattended && { unattended: "true" }) })}`,
+        undefined,
+        fetcher
+      ),
     getNotifications: () => request("/v1/notifications", undefined, fetcher),
     connectGoogleChat: (url) => mutate("/v1/notifications/google-chat", "PUT", { url }, fetcher),
     disconnectGoogleChat: () => mutate("/v1/notifications/google-chat", "DELETE", undefined, fetcher),

@@ -71,7 +71,9 @@ export function SettingsPage({
         {current === "profiles" && <ProfilesSection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}
-        {current === "teams" && <TeamsSection />}
+        {current === "teams" && (
+          <TeamsSection onShowSandbox={onShowSandbox} onOpenAutomation={() => onSectionChange("automation")} />
+        )}
         {current === "agents" && <AgentsSection />}
         {current === "limits" && <LimitsSection />}
         {current === "network" && <NetworkSection />}
