@@ -120,6 +120,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		if agentContinues {
 			spec.Env[MovedContinueEnv] = "true"
 		}
+		s.reserveResources(ctx, moved.ID, spec.CPUs, spec.MemoryMB)
 		ref, err = s.create(ctx, spec)
 	}
 	s.measure(StateProvisioning, start, err)

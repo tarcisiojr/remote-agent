@@ -350,6 +350,7 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 	if err := s.identify(ctx, spec, discard); err != nil {
 		return outcome{}, failed(err)
 	}
+	s.reserveResources(ctx, sb.ID, spec.CPUs, spec.MemoryMB)
 	ref, err := s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Recreate(ctx, spec) })
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência
 		return outcome{}, s.withReplaced(ctx, sb, noWorkspace)

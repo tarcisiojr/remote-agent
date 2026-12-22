@@ -97,6 +97,7 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 |---|---|
 | `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
 | `lost_containers` | Confere se o container das sandboxes sem conexão ainda existe. Falha sem marcar nenhuma se todas sumiram com os volumes: [confira a qual Docker ou cluster a plataforma está ligada](backup.md#recuperar-uma-sandbox-removida-por-fora) |
+| `usage` | Registra, a cada minuto, que a plataforma está no ar e apaga o uso com mais de 400 dias. Falhando, [o painel de uso](uso.md) pode perder o fim de quem cair junto com a plataforma |
 | `alerts` | Avisa a pessoa, e os webhooks, de que uma sessão precisa dela |
 | `webhooks` | Tira da fila as entregas dos webhooks e apaga o histórico velho |
 | `schedules`, `done_tasks` | Começa as tarefas agendadas e encerra as concluídas; medem a leitura do banco que abre cada rodada |

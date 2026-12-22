@@ -21,6 +21,7 @@ const (
 	RoutineAlerts      = "alerts"
 	RoutineReclaim     = "reclaim"
 	RoutineLost        = "lost_containers"
+	RoutineUsage       = "usage"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

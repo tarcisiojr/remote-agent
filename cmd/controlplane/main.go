@@ -223,7 +223,8 @@ func run(log *slog.Logger) error {
 	shares := sharing.New(store, svc, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
-	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
+	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.
+	if err := errors.Join(svc.StartUsage(ctx), blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
@@ -231,6 +232,7 @@ func run(log *slog.Logger) error {
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
+	go svc.WatchUsage(ctx, time.Minute)
 
 	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
 	if err != nil {

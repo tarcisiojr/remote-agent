@@ -34,6 +34,8 @@ type absence struct {
 	version time.Time // UpdatedAt: se muda, a contagem recomeça
 	since   time.Time
 	last    finding // da conferência anterior
+	// outage diz que ela já estava assim quando a plataforma subiu.
+	outage bool
 }
 
 // LostCheck procura as sandboxes que constam como rodando e cujo container foi
@@ -139,6 +141,9 @@ func (c *LostCheck) Round(ctx context.Context) error {
 		if due {
 			found, err := c.ask(ctx, sb)
 			confirmed := err == nil && found == seen.last
+			if err == nil {
+				seen.outage = found != foundUp && (seen.outage || !c.started)
+			}
 			unknown = unknown && err != nil
 			switch {
 			case err != nil:
@@ -153,7 +158,7 @@ func (c *LostCheck) Round(ctx context.Context) error {
 				isMissing = false
 				present = append(present, sb)
 				if found == foundStopped && confirmed {
-					if err = c.s.stoppedOutside(ctx, sb); err == nil {
+					if err = c.s.stoppedOutside(ctx, sb, seen.outage); err == nil {
 						continue
 					}
 				}
@@ -219,7 +224,7 @@ func (c *LostCheck) lose(ctx context.Context, gone []Sandbox, present []Sandbox,
 		loss, err := c.findLoss(ctx, sb)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sb.ID, err))
-			next[sb.ID] = absence{version: sb.UpdatedAt, since: next[sb.ID].since}
+			next[sb.ID] = absence{version: sb.UpdatedAt, since: next[sb.ID].since, outage: next[sb.ID].outage}
 			continue
 		}
 		losses[sb.ID] = loss
@@ -244,7 +249,7 @@ func (c *LostCheck) lose(ctx context.Context, gone []Sandbox, present []Sandbox,
 		if !ok {
 			continue
 		}
-		if err := c.s.lose(ctx, sb, loss); err != nil {
+		if err := c.s.lose(ctx, sb, loss, next[sb.ID].outage); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sb.ID, err))
 			continue
 		}
@@ -288,13 +293,17 @@ func (c *LostCheck) ask(ctx context.Context, sb Sandbox) (finding, error) {
 	return foundUp, nil
 }
 
-// lose marca como perdida a sandbox que não existe mais.
-func (s *Service) lose(ctx context.Context, sb Sandbox, loss Loss) error {
+// lose marca como perdida a sandbox que não existe mais. outage diz que ela sumiu
+// enquanto a plataforma estava fora do ar.
+func (s *Service) lose(ctx context.Context, sb Sandbox, loss Loss, outage bool) error {
 	next, err := Transition(sb.State, EventLost)
 	if err != nil {
 		return err
 	}
 	changed, err := s.ifUnchanged(ctx, sb, func() error {
+		if err := s.endAtLastBeat(ctx, sb, outage); err != nil {
+			return err
+		}
 		return s.store.UpdateSandbox(ctx, sb.ID, sb.State, next, "", s.withReplaced(ctx, sb, &LossError{Loss: loss}).Error())
 	})
 	if changed {
@@ -306,8 +315,11 @@ func (s *Service) lose(ctx context.Context, sb Sandbox, loss Loss) error {
 // stoppedOutside passa a suspensa a sandbox desligada por fora. Passa por
 // suspending, como quem suspende: ninguém perguntou pelo trabalho não enviado, e
 // é lá que ele fica como "não se sabe".
-func (s *Service) stoppedOutside(ctx context.Context, sb Sandbox) error {
+func (s *Service) stoppedOutside(ctx context.Context, sb Sandbox, outage bool) error {
 	changed, err := s.ifUnchanged(ctx, sb, func() error {
+		if err := s.endAtLastBeat(ctx, sb, outage); err != nil {
+			return err
+		}
 		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, StateSuspending, "", ""); err != nil {
 			return err
 		}

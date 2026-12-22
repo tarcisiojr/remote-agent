@@ -147,6 +147,7 @@ type ServiceStore interface {
 	AgentStore
 	AuditStore
 	AccountStore
+	UsageStore
 	GetUser(ctx context.Context, id string) (User, error)
 	Organization(ctx context.Context) (Organization, error)
 	GetConnection(ctx context.Context, id string) (Connection, error)
@@ -190,6 +191,8 @@ type Service struct {
 	now        func() time.Time
 	staleMu    sync.Mutex
 	staleAt    map[string]time.Time // por sandbox
+	// lastBeat é a última batida do uso antes de a plataforma subir; ver StartUsage.
+	lastBeat time.Time
 }
 
 // NewService cria o orquestrador. secrets pode ser nil (nada é injetado).
@@ -318,6 +321,7 @@ func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Bluep
 	}
 	var ref string
 	if err == nil {
+		s.reserveResources(ctx, sb.ID, spec.CPUs, spec.MemoryMB)
 		ref, err = s.create(ctx, spec)
 	}
 	s.measure(StateProvisioning, start, err)
@@ -696,6 +700,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			if err != nil {
 				return outcome{}, err
 			}
+			s.reserveResources(ctx, sb.ID, spec.CPUs, spec.MemoryMB)
 			ref, err := s.create(ctx, spec)
 			return outcome{ref: ref}, err
 		}
@@ -709,6 +714,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 				res.Docker = *sb.Docker // religar não o põe nem o tira
 			}
 			size = provider.Size{MemoryMB: res.MemoryMB, CPUs: res.CPUs, Docker: res.Docker}
+			s.reserveResources(ctx, sb.ID, res.CPUs, res.MemoryMB)
 		}
 		lost, err := s.lostAccess(ctx, sb)
 		if err != nil {
