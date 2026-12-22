@@ -31,6 +31,8 @@ interface AppSidebarProps {
   selectedKey: string | null
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
+  /** A sessão foi encerrada pela lista. */
+  onEnded: (session: SessionView) => void
   onOpenSettings: () => void
   settingsActive: boolean
   /** Sandbox a mostrar na lista, com o foco nela; `onRevealed` avisa que foi feito. */
@@ -76,6 +78,7 @@ export function AppSidebar(props: AppSidebarProps) {
         selectedKey={selectedKey}
         onSelect={onSelect}
         onCreated={onCreated}
+        onEnded={props.onEnded}
         reveal={reveal}
         onRevealed={onRevealed}
       />

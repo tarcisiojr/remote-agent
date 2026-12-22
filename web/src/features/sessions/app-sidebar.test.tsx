@@ -94,6 +94,7 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
       selectedKey="sbx-1/fix"
       onSelect={onSelect}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       onOpenSettings={onOpenSettings}
       settingsActive={false}
     />
@@ -105,7 +106,7 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
   expect(screen.getByText("saída nova")).toBeTruthy()
   expect(await screen.findByLabelText("2 blueprints aguardam sua aprovação")).toBeTruthy()
 
-  await userEvent.click(screen.getByRole("button", { name: /fix/ }))
+  await userEvent.click(screen.getByRole("button", { name: /^ativa\s?fix/ }))
   expect(onSelect).toHaveBeenCalledWith(fix)
   await userEvent.click(screen.getByRole("button", { name: /Configurações/ }))
   expect(onOpenSettings).toHaveBeenCalled()
@@ -123,6 +124,7 @@ it("cria uma sessão pelo +", async () => {
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={onCreated}
+      onEnded={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -153,6 +155,7 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -177,6 +180,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -191,6 +195,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -217,6 +222,7 @@ it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
           selectedKey={null}
           onSelect={vi.fn()}
           onCreated={vi.fn()}
+          onEnded={vi.fn()}
           onOpenSettings={vi.fn()}
           settingsActive={false}
           reveal="sbx-1"
@@ -240,6 +246,7 @@ it("o auditor não cria sandbox, e a de outra pessoa não abre", async () => {
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />,

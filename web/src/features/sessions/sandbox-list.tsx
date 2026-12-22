@@ -11,6 +11,7 @@ import {
 import { useMe } from "@/features/auth/auth-gate"
 import { allows } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
+import { EndSessionDialog } from "./end-session-dialog"
 import type { SandboxView, SessionView } from "./model"
 import { SandboxGroup } from "./sandbox-group"
 import {
@@ -31,6 +32,7 @@ interface ListProps {
   selectedKey: string | null
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
+  onEnded: (session: SessionView) => void
   /** Sandbox a mostrar, com o foco nela. */
   reveal: string | null
   onRevealed?: () => void
@@ -47,11 +49,13 @@ const ROW = "[data-search-row]"
 
 /** Busca, filtros e a lista de sandboxes da barra lateral. */
 export function SandboxList(props: ListProps) {
-  const { sandboxes, loading, reveal, onSelect } = props
+  const { sandboxes, loading, reveal, onSelect, onEnded } = props
   const me = useMe()
   const [criteria, setCriteria] = useState(NO_CRITERIA)
   // A digitação não espera a lista: com muitas sandboxes, ela atualiza em seguida.
   const applied = useDeferredValue(criteria)
+  // Aqui, e não na linha, para a confirmação não sumir se a busca esconder a sessão.
+  const [asked, setAsked] = useState<SessionView | null>(null)
   const regionRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const originRef = useRef<HTMLElement | null>(null)
@@ -152,8 +156,9 @@ export function SandboxList(props: ListProps) {
             {allows(me, "agents:use") ? "Nenhuma sandbox ainda. Crie a primeira acima." : "Nenhuma sandbox para ver."}
           </p>
         )}
-        <Results {...props} criteria={applied} onClear={clear} />
+        <Results {...props} criteria={applied} onClear={clear} onEnd={setAsked} />
       </SidebarContent>
+      <EndSessionDialog session={asked} onClose={() => setAsked(null)} onEnded={onEnded} />
     </div>
   )
 }
@@ -166,9 +171,10 @@ const Results = memo(function Results({
   selectedKey,
   onSelect,
   onCreated,
+  onEnd,
   reveal,
   onRevealed,
-}: ListProps & { criteria: Criteria; onClear: () => void }) {
+}: Omit<ListProps, "onEnded"> & { criteria: Criteria; onClear: () => void; onEnd: (session: SessionView) => void }) {
   // Grupos recolhidos, fora e dentro da busca. Cada busca começa com todos
   // abertos, para mostrar o que achou, e não mexe nos de fora.
   const [collapsed, setCollapsed] = useState(NONE)
@@ -211,6 +217,7 @@ const Results = memo(function Results({
             selectedKey={selectedKey}
             onSelect={onSelect}
             onCreated={onCreated}
+            onEnd={onEnd}
             open={!(filtering ? collapsedInSearch : collapsed).has(id)}
             onOpenChange={(open) => (filtering ? setCollapsedInSearch : setCollapsed)(toggled(id, !open))}
             revealed={reveal === id}

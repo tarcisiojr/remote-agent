@@ -1,5 +1,5 @@
 import { useImperativeHandle, useRef } from "react"
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -68,6 +68,17 @@ async function openTerminal() {
   return terminal
 }
 
+/** A linha da sessão na lateral, que não é a única com o nome dela na tela. */
+const row = (name: string) =>
+  document.querySelector<HTMLElement>(`[data-session-key="sbx-1/${name}"] [data-search-row]`)
+const listed = (...names: string[]) => [
+  { ...sandboxes[0], sessions: sandboxes[0].sessions!.filter((s) => names.includes(s.name)) },
+]
+async function confirmEnd(name: string) {
+  const dialog = await screen.findByRole("alertdialog", { name: `Encerrar ${name}?` })
+  await userEvent.click(within(dialog).getByRole("button", { name: "Encerrar sessão" }))
+}
+
 async function openPalette() {
   goTo()
   await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus())
@@ -127,4 +138,64 @@ it("mostra na lateral a sandbox sem sessão escolhida na paleta", async () => {
   await openPalette()
   await userEvent.keyboard("cobranca{Enter}")
   await waitFor(() => expect(screen.getByRole("button", { name: /^Cobrança/ })).toHaveFocus())
+})
+
+it("encerrar pela lateral uma sessão fora de foco não mexe na que está aberta", async () => {
+  api.killSession = vi.fn().mockResolvedValue(undefined)
+  const terminal = await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: "Encerrar tarefa" }))
+  api.listSandboxes = vi.fn().mockResolvedValue(listed("fix"))
+  await confirmEnd("tarefa")
+  await waitFor(() => expect(row("tarefa")).toBeNull())
+  // Em segundo plano, o agente também é encerrado: o pedido é o mesmo.
+  expect(api.killSession).toHaveBeenCalledWith("sbx-1", "tarefa")
+  expect(terminal).toBeInTheDocument()
+  await waitFor(() => expect(row("fix")).toHaveFocus())
+})
+
+it.each(["Encerrar fix", "Encerrar sessão"])("%s, com ela em foco, volta à visão geral", async (button) => {
+  api.killSession = vi.fn().mockResolvedValue(undefined)
+  const terminal = await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: button }))
+  api.listSandboxes = vi.fn().mockResolvedValue(listed("tarefa"))
+  await confirmEnd("fix")
+  await waitFor(() => expect(terminal).not.toBeInTheDocument())
+  expect(screen.getByRole("heading", { name: "Visão geral" })).toBeTruthy()
+  expect(window.location.hash).not.toContain("fix")
+  await waitFor(() => expect(row("tarefa")).toHaveFocus())
+})
+
+it("quem abriu outra sessão enquanto a primeira encerrava continua nela", async () => {
+  let finish = () => {}
+  api.killSession = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+  api.createSession = vi.fn().mockResolvedValue({ name: "tarefa" })
+  await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: "Encerrar fix" }))
+  await confirmEnd("fix")
+  // A barra do terminal também mostra o pedido feito pela lateral.
+  expect(await screen.findByRole("button", { name: "Encerrando a sessão" })).toHaveAttribute("aria-disabled", "true")
+  await userEvent.click(row("tarefa")!)
+  const other = await screen.findByRole("textbox", { name: "terminal tarefa" })
+  await waitFor(() => expect(other).toHaveFocus())
+  api.listSandboxes = vi.fn().mockResolvedValue(listed("tarefa"))
+  finish()
+  await waitFor(() => expect(row("fix")).toBeNull())
+  expect(other).toHaveFocus()
+})
+
+it("com a barra recolhida, encerrar não leva o foco para fora da tela", async () => {
+  api.killSession = vi.fn().mockResolvedValue(undefined)
+  const terminal = await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: "Mostrar ou esconder a barra lateral" }))
+  await userEvent.click(screen.getByRole("button", { name: "Encerrar sessão" }))
+  api.listSandboxes = vi.fn().mockResolvedValue(listed("tarefa"))
+  await confirmEnd("fix")
+  await waitFor(() => expect(terminal).not.toBeInTheDocument())
+  expect(row("tarefa")).not.toHaveFocus()
+})
+
+it("não oferece encerrar enquanto a sandbox está sem conexão", async () => {
+  api.listSandboxes = vi.fn().mockResolvedValue([{ ...sandboxes[0], connected: false }])
+  await openTerminal()
+  expect(screen.queryByRole("button", { name: /^Encerrar/ })).toBeNull()
 })

@@ -151,7 +151,8 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 ### Session Row (lateral)
 - **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador verde-petróleo quando há saída não vista.
 - **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.
-- **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel verde-petróleo).
+- **Estados:** padrão, hover (Prateleira Selecionada), selecionado (Prateleira Selecionada + texto em peso 500), foco (anel verde-petróleo), encerrando (esmaecida, com indicador de progresso).
+- **Encerrar:** um × irmão da linha, no lugar do horário ao passar o mouse, focar ou selecionar; no toque, sempre visível, com alvo de 44px. Alarme só com o mouse ou o foco nele.
 
 ### Busca (lateral e paleta "Ir para")
 - **Campo:** no topo da lateral, com uma só linha de filtros de 24px (44px no toque) logo abaixo: "Espera você", com a contagem, e o menu dos demais, que mostra os ligados. Filtro ligado usa Prateleira Selecionada e peso 500, sem acento.

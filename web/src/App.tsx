@@ -14,14 +14,20 @@ import { GoToPalette } from "@/features/sessions/go-to-palette"
 import { useSessionViews } from "@/features/sessions/hooks"
 import { useSessionLink } from "@/features/sessions/use-session-link"
 import { useOpenBackground } from "@/features/sessions/use-open-background"
-import { alertedSessions, navigationOrder, neighborSession, type SessionView } from "@/features/sessions/model"
+import {
+  alertedSessions,
+  canOpenSessions,
+  navigationOrder,
+  neighborSession,
+  type SessionView,
+} from "@/features/sessions/model"
 import { Overview } from "@/features/sessions/overview"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
+import { EndSessionButton } from "@/features/terminal/end-session-button"
 import type { FocusHandle } from "@/features/terminal/focus-view"
 import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
-import { SessionMenu } from "@/features/terminal/session-menu"
 import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { useProposals } from "@/features/settings/use-proposals"
@@ -60,7 +66,7 @@ export function App() {
   const selectedKey = selection ? sessionKey(selection.sandboxId, selection.name) : null
   const order = navigationOrder(sandboxes)
   const selected = order.find((s) => s.key === selectedKey) ?? null
-  const selectedRepo = selected ? sandboxRepo(sandboxes, selected.sandboxId) : undefined
+  const selectedSandbox = selected && sandboxes.find((s) => s.id === selected.sandboxId)
   const focused = mode === "focus" && selection !== null
 
   // Enquanto a sessão está em foco, a saída dela conta como vista.
@@ -116,9 +122,16 @@ export function App() {
     setMode("settings")
   }
 
-  const backToOverview = useCallback(() => {
-    setSelection(null)
-    setMode("overview")
+  // Quando o pedido termina, a sessão em foco pode já ser outra.
+  const latestKey = useRef(selectedKey)
+  useEffect(() => {
+    latestKey.current = selectedKey
+  })
+  const sessionEnded = useCallback((s: SessionView) => {
+    if (s.key === latestKey.current) {
+      setSelection(null)
+      setMode((current) => (current === "focus" ? "overview" : current))
+    }
   }, [])
 
   const goToSession = async (s: SessionView) => {
@@ -185,6 +198,7 @@ export function App() {
         selectedKey={focused ? selectedKey : null}
         onSelect={(s) => void open(s)}
         onCreated={(sandboxId, name) => void open({ sandboxId, name })}
+        onEnded={sessionEnded}
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
         reveal={reveal}
@@ -211,8 +225,13 @@ export function App() {
               <>
                 <AttachButton onAttach={() => focusRef.current?.attach()} />
                 <ChangesSheet sandboxId={selected.sandboxId} now={now} />
-                {selectedRepo && <MergeRequestPopover sandboxId={selected.sandboxId} repoUrl={selectedRepo} />}
-                <SessionMenu sandboxId={selected.sandboxId} name={selected.name} onClosed={backToOverview} />
+                {/* O MR ou PR só faz sentido com repositório. */}
+                {selectedSandbox?.repoUrl && (
+                  <MergeRequestPopover sandboxId={selected.sandboxId} repoUrl={selectedSandbox.repoUrl} />
+                )}
+                {selectedSandbox && canOpenSessions(selectedSandbox) && (
+                  <EndSessionButton session={selected} onEnded={sessionEnded} />
+                )}
               </>
             )}
             <AlertsPopover
@@ -288,11 +307,6 @@ export function App() {
       </SidebarInset>
     </SidebarProvider>
   )
-}
-
-/** Repositório da sandbox, se houver (o MR ou PR só faz sentido com repositório). */
-function sandboxRepo(sandboxes: { id: string; repoUrl?: string }[], id: string): string | undefined {
-  return sandboxes.find((s) => s.id === id)?.repoUrl || undefined
 }
 
 /** Identificação da sessão em foco, no cabeçalho único. */

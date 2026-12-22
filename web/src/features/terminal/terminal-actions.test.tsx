@@ -1,12 +1,13 @@
 import { createRef } from "react"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { renderWithQuery } from "@/test/render"
+import { makeSession } from "@/test/session"
 import { AuthStrip } from "./auth-strip"
+import { EndSessionButton } from "./end-session-button"
 import { MergeRequestPopover } from "./merge-request-popover"
-import { SessionMenu } from "./session-menu"
 import type { TerminalHandle } from "./terminal-view"
 import { TouchControls } from "./touch-controls"
 
@@ -34,24 +35,56 @@ it("copia e abre o link de login pedido pelo agente", async () => {
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
 })
 
-it("encerra a sessão depois de confirmar", async () => {
+it("encerra a sessão depois de confirmar, e o erro permite tentar de novo", async () => {
   api.killSession.mockRejectedValueOnce(new Error("falhou")).mockResolvedValue(undefined)
-  const onClosed = vi.fn()
-  renderWithQuery(<SessionMenu sandboxId="sbx-1" name="fix" onClosed={onClosed} />)
-  const kill = async () => {
-    await userEvent.click(screen.getByRole("button", { name: "Mais ações da sessão" }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Encerrar sessão" }))
-    await userEvent.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar sessão" })
-    )
+  const onEnded = vi.fn()
+  const session = makeSession({ label: "Corrigir o login", status: "idle" })
+  renderWithQuery(<EndSessionButton session={session} onEnded={onEnded} />)
+  const trigger = screen.getByRole("button", { name: "Encerrar sessão" })
+  const ask = async () => {
+    await userEvent.click(trigger)
+    return within(await screen.findByRole("alertdialog", { name: "Encerrar Corrigir o login?" }))
   }
-  await kill()
-  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  let dialog = await ask()
+  expect(dialog.getByText(/em Login, inclusive o agente.*arquivos do workspace continuam/)).toBeTruthy()
+  expect(dialog.queryByText(/parece estar trabalhando/)).toBeNull()
+  await userEvent.click(dialog.getByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(trigger).toHaveFocus())
+  expect(api.killSession).not.toHaveBeenCalled()
+
+  dialog = await ask()
+  await userEvent.click(dialog.getByRole("button", { name: "Encerrar sessão" }))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível encerrar Corrigir o login", { description: "falhou" })
+  )
+  expect(onEnded).not.toHaveBeenCalled()
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
-  await kill()
-  await waitFor(() => expect(onClosed).toHaveBeenCalled())
-  expect(api.killSession).toHaveBeenCalledWith("sbx-1", "fix")
-  expect(toast.success).toHaveBeenCalledWith("Sessão fix encerrada")
+
+  dialog = await ask()
+  await userEvent.click(dialog.getByRole("button", { name: "Encerrar sessão" }))
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith(session))
+  expect(api.killSession).toHaveBeenLastCalledWith("sbx-1", "fix")
+  expect(toast.success).toHaveBeenCalledWith("Sessão Corrigir o login encerrada")
+})
+
+it("avisa quando o agente está trabalhando, e o clique duplo encerra uma vez só", async () => {
+  let finish = () => {}
+  api.killSession.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+  const onEnded = vi.fn()
+  renderWithQuery(<EndSessionButton session={makeSession()} onEnded={onEnded} />)
+  await userEvent.click(screen.getByRole("button", { name: "Encerrar sessão" }))
+  const dialog = within(await screen.findByRole("alertdialog"))
+  expect(dialog.getByText(/parece estar trabalhando agora/)).toBeTruthy()
+  const confirm = dialog.getByRole("button", { name: "Encerrar sessão" })
+  fireEvent.click(confirm)
+  fireEvent.click(confirm)
+  const busy = await screen.findByRole("button", { name: "Encerrando a sessão" })
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  await userEvent.click(busy)
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  finish()
+  await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1))
+  expect(api.killSession).toHaveBeenCalledTimes(1)
 })
 
 it("abre um PR como draft com o link no aviso", async () => {

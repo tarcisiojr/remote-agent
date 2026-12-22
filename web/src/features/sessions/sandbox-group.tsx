@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon, UserRoundIcon } from "lucide-react"
+import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon, UserRoundIcon, XIcon } from "lucide-react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
@@ -8,15 +8,18 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import { Spinner } from "@/components/ui/spinner"
 import { AlertIcon } from "@/features/alerts/alert-icon"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { allows } from "@/lib/permissions"
 import { sandboxStatusText } from "@/lib/sandbox-state"
 import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
+import { useEndingSessions } from "./ending"
 import { Highlight, ReasonText } from "./highlight"
 import { canOpenSessions, type SessionView } from "./model"
 import { NewSessionPopover } from "./new-session-popover"
@@ -31,6 +34,7 @@ export function SandboxGroup({
   selectedKey,
   onSelect,
   onCreated,
+  onEnd,
   open,
   onOpenChange,
   revealed,
@@ -42,6 +46,8 @@ export function SandboxGroup({
   selectedKey: string | null
   onSelect: (session: SessionView) => void
   onCreated: (sandboxId: string, name: string) => void
+  /** Pede para encerrar a sessão; quem recebe confirma com a pessoa. */
+  onEnd: (session: SessionView) => void
   open: boolean
   onOpenChange: (open: boolean) => void
   revealed: boolean
@@ -52,6 +58,7 @@ export function SandboxGroup({
   const owner = sandbox.ownerName || "outra pessoa"
   const status = sandboxStatusText(sandbox.state, sandbox.connected)
   const accepts = canOpenSessions(sandbox)
+  const ending = useEndingSessions()
   const headerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (revealed) {
@@ -144,6 +151,8 @@ export function SandboxGroup({
                   now={now}
                   selected={s.key === selectedKey}
                   onSelect={onSelect}
+                  ending={ending.includes(s.key)}
+                  onEnd={accepts ? onEnd : undefined}
                 />
               ))}
             </SidebarMenu>
@@ -161,6 +170,8 @@ function SessionRow({
   now,
   selected,
   onSelect,
+  ending,
+  onEnd,
 }: {
   session: SessionView
   reason?: Reason
@@ -168,14 +179,22 @@ function SessionRow({
   now: Date
   selected: boolean
   onSelect: (session: SessionView) => void
+  ending: boolean
+  /** Ausente quando a sandbox não aceita o pedido. */
+  onEnd?: (session: SessionView) => void
 }) {
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem data-session-key={s.key}>
       <SidebarMenuButton
         data-search-row
         isActive={selected}
-        onClick={() => onSelect(s)}
-        className={cn("pointer-coarse:h-11", reason && "h-auto flex-wrap gap-y-0 pointer-coarse:h-auto")}
+        aria-disabled={ending}
+        onClick={() => !ending && onSelect(s)}
+        className={cn(
+          // A ação cabe no lugar do horário; só no toque, em que ela não some, precisa de espaço próprio.
+          "group-hover/menu-item:bg-sidebar-accent group-has-data-[sidebar=menu-action]/menu-item:pr-2 pointer-coarse:h-11 pointer-coarse:group-has-data-[sidebar=menu-action]/menu-item:pr-12",
+          reason && "h-auto flex-wrap gap-y-0 pointer-coarse:h-auto pointer-coarse:min-h-11"
+        )}
       >
         {s.alert ? <AlertIcon kind={s.alert.kind} /> : <StatusIcon status={s.status} />}
         <span
@@ -186,7 +205,15 @@ function SessionRow({
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           {s.unseen && !s.alert && <UnseenMark />}
-          {formatRelative(s.alert?.at ?? s.lastActivity, now)}
+          <span
+            className={cn(
+              onEnd &&
+                "transition-opacity duration-150 group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 pointer-coarse:opacity-100!",
+              onEnd && (selected || ending) && "opacity-0"
+            )}
+          >
+            {formatRelative(s.alert?.at ?? s.lastActivity, now)}
+          </span>
         </span>
         {reason && (
           <span className="w-full min-w-0 pl-5.5">
@@ -194,6 +221,21 @@ function SessionRow({
           </span>
         )}
       </SidebarMenuButton>
+      {onEnd && (
+        <SidebarMenuAction
+          aria-label={`${ending ? "Encerrando" : "Encerrar"} ${s.label}`}
+          title={ending ? "Encerrando" : "Encerrar sessão"}
+          // Não usa `disabled`, que tiraria o foco do teclado daqui.
+          aria-disabled={ending}
+          onClick={() => !ending && onEnd(s)}
+          className={cn(
+            "opacity-0 transition-opacity duration-150 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive pointer-coarse:top-0! pointer-coarse:right-0 pointer-coarse:w-11 pointer-coarse:text-muted-foreground pointer-coarse:opacity-100 pointer-coarse:after:hidden",
+            (selected || ending) && "opacity-100"
+          )}
+        >
+          {ending ? <Spinner aria-hidden /> : <XIcon />}
+        </SidebarMenuAction>
+      )}
     </SidebarMenuItem>
   )
 }

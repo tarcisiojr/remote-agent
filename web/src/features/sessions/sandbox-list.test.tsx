@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
@@ -9,6 +9,13 @@ import { makeSession } from "@/test/session"
 import type { SandboxView } from "./model"
 import { SandboxList } from "./sandbox-list"
 import { NO_CRITERIA } from "./search"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: { killSession: vi.fn(), listConnections: vi.fn().mockResolvedValue([]) },
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
+vi.mock("sonner", () => ({ toast }))
 
 // Segura o valor adiado, como quando a lista ainda não alcançou a digitação.
 const deferred = vi.hoisted(() => ({ held: undefined as unknown }))
@@ -64,6 +71,7 @@ const ui = (props: Partial<Parameters<typeof SandboxList>[0]> = {}) => (
       selectedKey={null}
       onSelect={vi.fn()}
       onCreated={vi.fn()}
+      onEnded={vi.fn()}
       reveal={null}
       {...props}
     />
@@ -101,7 +109,7 @@ it("anda pela lista com as setas e devolve o foco com Esc", async () => {
   await userEvent.keyboard("log{ArrowDown}")
   expect(group(/Login/)).toHaveFocus()
   await userEvent.keyboard("{ArrowDown}")
-  expect(screen.getByRole("button", { name: /fix/ })).toHaveFocus()
+  expect(screen.getByRole("button", { name: /^ativa\s?fix/ })).toHaveFocus()
   await userEvent.keyboard("{ArrowDown}{ArrowDown}")
   expect(screen.getByRole("button", { name: /^fez uma pergunta/ })).toHaveFocus()
   await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}")
@@ -140,7 +148,7 @@ it("filtra por situação sem mudar o total de quem espera", async () => {
   expect(waiting).toHaveTextContent("Espera você 1")
   await userEvent.click(waiting)
   expect(status()).toHaveTextContent("1 sessão em 1 sandbox")
-  expect(screen.queryByRole("button", { name: /fix/ })).toBeNull()
+  expect(screen.queryByRole("button", { name: /^ativa\s?fix/ })).toBeNull()
   await userEvent.click(waiting)
   expect(group(/Cobrança/)).toBeTruthy()
 })
@@ -253,4 +261,79 @@ it("vazia, só convida a criar quem pode criar", () => {
   view.unmount()
   renderWithQuery(ui({ sandboxes: [] }), { can: ["audit:read"] })
   expect(screen.getByText("Nenhuma sandbox para ver.")).toBeTruthy()
+})
+
+const endButton = (name: string) => screen.queryByRole("button", { name: `Encerrar ${name}` })
+
+it("encerra pelo teclado, mostra que está encerrando e o erro mantém a linha", async () => {
+  let fail: (err: Error) => void = () => {}
+  api.killSession.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+  const onEnded = vi.fn()
+  const onSelect = vi.fn()
+  renderWithQuery(ui({ onEnded, onSelect }))
+  const row = screen.getByRole("button", { name: /^ativa\s?fix/ })
+  // Irmãos: um botão dentro do outro não seria alcançado pelo teclado.
+  expect(row).not.toContainElement(endButton("fix"))
+  row.focus()
+  await userEvent.tab()
+  expect(endButton("fix")).toHaveFocus()
+  await userEvent.keyboard("{Enter}")
+  const dialog = await screen.findByRole("alertdialog", { name: "Encerrar fix?" })
+  await userEvent.click(within(dialog).getByRole("button", { name: "Encerrar sessão" }))
+
+  const busy = await screen.findByRole("button", { name: "Encerrando fix" })
+  await waitFor(() => expect(busy).toHaveFocus())
+  await userEvent.keyboard("{Enter}")
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  fireEvent.click(row)
+  expect(onSelect).not.toHaveBeenCalled()
+  expect(endButton("q")).toBeTruthy()
+
+  fail(new Error("sem conexão"))
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível encerrar fix", { description: "sem conexão" })
+  )
+  await waitFor(() => expect(endButton("fix")).toHaveFocus())
+  expect(onEnded).not.toHaveBeenCalled()
+})
+
+it("encerrar a única sessão leva o foco à sandbox", async () => {
+  api.killSession.mockResolvedValueOnce(undefined)
+  const onEnded = vi.fn()
+  renderWithQuery(ui({ sandboxes: [sandbox({ sessions: [fix] })], onEnded }))
+  await userEvent.click(endButton("fix")!)
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar sessão" }))
+  await waitFor(() => expect(onEnded).toHaveBeenCalledWith(fix))
+  await waitFor(() => expect(group(/Login/)).toHaveFocus())
+})
+
+it("a confirmação de um resultado da busca fica aberta se ele sair da lista", async () => {
+  api.killSession.mockResolvedValueOnce(undefined)
+  const view = (session: typeof fix) => ui({ sandboxes: [sandbox({ sessions: [session] })] })
+  function Page() {
+    const [preview, setPreview] = useState(["Editing token.ts"])
+    return (
+      <>
+        <button onClick={() => setPreview(["pronto"])}>nova saída</button>
+        {view({ ...fix, preview })}
+      </>
+    )
+  }
+  renderWithQuery(<Page />)
+  await userEvent.type(field(), "token")
+  await userEvent.click(endButton("fix")!)
+  const dialog = await screen.findByRole("alertdialog")
+  fireEvent.click(screen.getByText("nova saída"))
+  await waitFor(() => expect(endButton("fix")).toBeNull())
+  await userEvent.click(within(dialog).getByRole("button", { name: "Encerrar sessão" }))
+  expect(api.killSession).toHaveBeenLastCalledWith("sbx-1", "fix")
+})
+
+it.each([
+  ["quem não pode abrir a sandbox", { can: ["sandbox:view"] }],
+  ["uma sandbox sem conexão", { connected: false }],
+])("não oferece encerrar para %s", (_, change) => {
+  renderWithQuery(ui({ sandboxes: [sandbox({ sessions: [fix], ...change })] }))
+  expect(screen.getByRole("button", { name: /^ativa\s?fix/ })).toBeTruthy()
+  expect(endButton("fix")).toBeNull()
 })

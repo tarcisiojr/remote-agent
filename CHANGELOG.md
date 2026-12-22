@@ -9,7 +9,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 ### Adicionado
 
 - **Sandboxes** sob demanda no Docker e no Kubernetes: criar, suspender, retomar e apagar, com o workspace preservado, suspensão por ociosidade e limite por pessoa.
-- **Sessões** do agente no navegador: terminal completo, anexos, status com prévia, busca e paleta "Ir para", linha do tempo do agente e diff dos arquivos. As conversas voltam depois de suspender a sandbox.
+- **Sessões** do agente no navegador: terminal completo, anexos, status com prévia, busca e paleta "Ir para", linha do tempo do agente e diff dos arquivos. As conversas voltam depois de suspender a sandbox. Dá para encerrar uma sessão pela barra lateral, sem abri-la, ou pelo botão **Encerrar** do terminal.
 - **Agentes**: Claude Code e OpenCode em imagens próprias, e cadastro de outros pelo administrador. Eles têm memória entre tarefas e ferramentas da plataforma para relatar progresso, perguntar e pedir segredos.
 - **Blueprints** em `devcontainer.json` e Dockerfile, salvos a partir de uma sandbox ou propostos pelo agente, com imagens construídas também no Kubernetes.
 - **GitLab e GitHub**: clone, push e abertura de MR ou PR em rascunho com a conta da pessoa, sem o token entrar na sandbox. Cada pessoa conecta quantas contas usar, e a plataforma escolhe a do repositório; as que já estavam conectadas são importadas sozinhas. **Faça um backup antes de atualizar** uma instalação que já tem contas: a importação apaga o token do formato antigo, e uma versão anterior não lê o novo ([contas de código](docs/operations/versoes.md#contas-de-código)).
