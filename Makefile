@@ -13,6 +13,9 @@ TEST_DATABASE_URL := $(if $(PG_PASSWORD),postgres://ra:$(PG_PASSWORD)@127.0.0.1:
 WEB_PORT ?= $(or $(shell grep '^WEB_PORT=' deploy/compose/.env 2>/dev/null | cut -d= -f2),5173)
 export WEB_PORT
 
+# Cobertura mínima do código Go de produção, em %. Só sobe.
+GO_COVERAGE_MIN := 95
+
 .PHONY: help
 help: ## Lista os alvos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -58,7 +61,10 @@ go-check: ## Formatação, vet e testes do Go (com race detector)
 	test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
 	go vet ./...
 	@# Com o Postgres local de pé (make up), os testes do pgstore rodam contra ele.
-	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -cover ./...
+	mkdir -p coverage
+	RA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -covermode=atomic -coverpkg=./internal/... -coverprofile=coverage/go.out ./...
+	@# Sem o Postgres, o pgstore fica sem teste: a cobertura só avisa.
+	sh scripts/go-coverage.sh coverage/go.out $(GO_COVERAGE_MIN) $(if $(TEST_DATABASE_URL),,avisa)
 
 .PHONY: kube-check
 kube-check: ## Instala o chart num cluster kind descartável e testa tudo
