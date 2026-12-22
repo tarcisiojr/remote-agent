@@ -2,6 +2,7 @@
 package pgstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -9,7 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,37 +55,124 @@ func (s *Store) Close() { s.pool.Close() }
 // Ping verifica se o banco responde.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
+// migrate leva o banco à versão deste código. Antes de aplicar o que falta, ela
+// recusa um banco que o código não conhece; a transação deixa tudo como estava.
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-			name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-			return err
-		}
-		names, err := fs.Glob(migrations, "migrations/*.sql")
+		known, err := embeddedSums()
 		if err != nil {
 			return err
 		}
-		sort.Strings(names)
-		for _, name := range names {
-			if err := applyMigration(ctx, tx, name); err != nil {
-				return fmt.Errorf("migração %s: %w", name, err)
+		applied, err := appliedSums(ctx, tx)
+		if err != nil {
+			return fmt.Errorf("lendo as migrações do banco: %w", err)
+		}
+		if err := checkApplied(applied, known); err != nil {
+			return err
+		}
+		for _, name := range slices.Sorted(maps.Keys(known)) {
+			sum, done := applied[name]
+			if !done {
+				if err := applyMigration(ctx, tx, name); err != nil {
+					return fmt.Errorf("migração %s: %w", name, err)
+				}
+			}
+			if sum == "" { // recém-aplicada, ou de antes de a soma existir
+				if _, err := tx.Exec(ctx, "UPDATE schema_migrations SET sha256 = $2 WHERE name = $1", name, known[name]); err != nil {
+					return fmt.Errorf("soma da migração %s: %w", name, err)
+				}
 			}
 		}
 		return nil
 	})
 }
 
-func applyMigration(ctx context.Context, tx pgx.Tx, name string) error {
-	var applied bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)", name).Scan(&applied); err != nil {
-		return err
+// embeddedSums devolve a soma de cada migração deste código.
+func embeddedSums() (map[string]string, error) {
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return nil, err
 	}
-	if applied {
+	sums := make(map[string]string, len(names))
+	for _, name := range names {
+		sql, err := migrations.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		sums[name] = migrationSum(sql)
+	}
+	return sums, nil
+}
+
+// migrationSum ignora o fim de linha: o Git pode trocá-lo num checkout do Windows.
+func migrationSum(sql []byte) string {
+	sum := sha256.Sum256(bytes.ReplaceAll(sql, []byte("\r\n"), []byte("\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// appliedSums devolve a soma de cada migração do banco, vazia nas que foram
+// aplicadas antes de a coluna existir. Cria a tabela e a coluna se faltarem.
+func appliedSums(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now(), sha256 text)`); err != nil {
+		return nil, err
+	}
+	var hasSum bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_attribute
+		WHERE attrelid = 'schema_migrations'::regclass AND attname = 'sha256' AND NOT attisdropped)`).Scan(&hasSum); err != nil {
+		return nil, err
+	}
+	// Mesmo com IF NOT EXISTS, o ALTER TABLE esperaria um pg_dump em andamento:
+	// só roda quando a coluna falta.
+	if !hasSum {
+		if _, err := tx.Exec(ctx, "ALTER TABLE schema_migrations ADD COLUMN sha256 text"); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.Query(ctx, "SELECT name, coalesce(sha256, '') FROM schema_migrations")
+	if err != nil {
+		return nil, err
+	}
+	sums := map[string]string{}
+	var name, sum string
+	_, err = pgx.ForEachRow(rows, []any{&name, &sum}, func() error {
+		sums[name] = sum
 		return nil
+	})
+	return sums, err
+}
+
+// checkApplied recusa um banco com migração que este código não tem, ou que tem
+// com outro conteúdo.
+func checkApplied(applied, known map[string]string) error {
+	var unknown, changed []string
+	for _, name := range slices.Sorted(maps.Keys(applied)) {
+		sum, ok := known[name]
+		switch {
+		case !ok:
+			unknown = append(unknown, name)
+		case applied[name] != "" && applied[name] != sum:
+			changed = append(changed, name)
+		}
 	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("o banco foi migrado por outra versão da plataforma, provavelmente mais nova: "+
+			"a última migração dele é %s, a desta versão é %s, e esta não conhece %s. O banco não foi alterado. "+
+			"Use a versão que o migrou, ou restaure o backup de antes da atualização: veja docs/operations/versoes.md",
+			slices.Max(slices.Collect(maps.Keys(applied))), slices.Max(slices.Collect(maps.Keys(known))), strings.Join(unknown, ", "))
+	}
+	if len(changed) > 0 {
+		return fmt.Errorf("o conteúdo de %s mudou depois de aplicado neste banco, que pode não ter o que este código espera. "+
+			"O banco não foi alterado. Use uma versão publicada da plataforma, sem mudanças nas migrações: veja docs/operations/versoes.md",
+			strings.Join(changed, ", "))
+	}
+	return nil
+}
+
+func applyMigration(ctx context.Context, tx pgx.Tx, name string) error {
 	sql, err := migrations.ReadFile(name)
 	if err != nil {
 		return err
