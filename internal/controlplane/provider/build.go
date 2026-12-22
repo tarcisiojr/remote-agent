@@ -142,7 +142,9 @@ const (
 // rótulo, e o valor dele poupa as de outro control plane no mesmo Docker.
 //
 // O Docker responde 404 quando outro build apaga uma imagem no meio da
-// varredura: a imagem do agente está pronta, e basta varrer de novo.
+// varredura: a imagem do agente está pronta, e basta varrer de novo. Ele só faz
+// uma varredura por vez e responde 409 às outras, como com dois agentes instalados
+// juntos: se ela não acabar logo, a próxima instalação apaga o que ficou.
 func (d *Docker) pruneInstallStages(ctx context.Context) error {
 	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + "=" + d.installStage() + `"]}`
 	for attempt := 1; ; attempt++ {
@@ -150,7 +152,11 @@ func (d *Docker) pruneInstallStages(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
-		if !errors.Is(err, ErrNotFound) || attempt == pruneAttempts {
+		busy := errors.Is(err, errConflict)
+		if busy && attempt == pruneAttempts {
+			return nil
+		}
+		if !busy && !errors.Is(err, ErrNotFound) || attempt == pruneAttempts {
 			return fmt.Errorf("apagando a etapa intermediária: %w", err)
 		}
 		select {

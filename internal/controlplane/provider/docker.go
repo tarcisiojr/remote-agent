@@ -61,6 +61,9 @@ func NewDockerHTTP(base string, client *http.Client) *Docker {
 
 var _ Provider = (*Docker)(nil)
 
+// errConflict é o 409 do Docker fora de uma remoção: outra operação igual já roda.
+var errConflict = errors.New("409")
+
 type dockerError struct {
 	Message string `json:"message"`
 }
@@ -98,6 +101,9 @@ func (d *Docker) do(ctx context.Context, method, path string, body, out any) err
 	case resp.StatusCode >= 300:
 		var de dockerError
 		_ = json.NewDecoder(resp.Body).Decode(&de)
+		if resp.StatusCode == http.StatusConflict {
+			return fmt.Errorf("docker %s %s: %w %s", method, path, errConflict, de.Message)
+		}
 		return fmt.Errorf("docker %s %s: %d %s", method, path, resp.StatusCode, de.Message)
 	}
 	if out != nil {

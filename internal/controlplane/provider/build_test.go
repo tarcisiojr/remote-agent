@@ -117,22 +117,31 @@ func TestApagaImagemSemUso(t *testing.T) {
 	}
 }
 
-// Outro build no mesmo Docker pode apagar uma imagem no meio da varredura.
-func TestLimpezaDaEtapaTentaDeNovoSeOutroBuildApagarUmaImagem(t *testing.T) {
-	for misses, ok := range map[int]bool{1: true, pruneAttempts: false} {
+// Outro build no mesmo Docker pode apagar uma imagem no meio da varredura (404) ou
+// estar varrendo (409); com a imagem pronta, só o primeiro caso ainda é uma falha.
+func TestLimpezaDaEtapaComOutroBuildAoMesmoTempo(t *testing.T) {
+	for _, c := range []struct {
+		status, misses int
+		ok             bool
+	}{
+		{http.StatusNotFound, 1, true},
+		{http.StatusNotFound, pruneAttempts, false},
+		{http.StatusConflict, 1, true},
+		{http.StatusConflict, pruneAttempts, true},
+	} {
 		prunes := 0
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/images/prune" {
-				if prunes++; prunes <= misses {
-					w.WriteHeader(http.StatusNotFound)
+				if prunes++; prunes <= c.misses {
+					w.WriteHeader(c.status)
 				}
 			}
 		}))
 		t.Cleanup(ts.Close)
 		err := NewDockerHTTP(ts.URL, ts.Client()).BuildImage(context.Background(),
 			BuildRequest{Tag: "agente:1", Dockerfile: "FROM base", Volume: true}, io.Discard)
-		if (err == nil) != ok || prunes != min(misses+1, pruneAttempts) {
-			t.Errorf("%d respostas 404: %v depois de %d tentativas", misses, err, prunes)
+		if (err == nil) != c.ok || prunes != min(c.misses+1, pruneAttempts) {
+			t.Errorf("%d respostas %d: %v depois de %d tentativas", c.misses, c.status, err, prunes)
 		}
 	}
 }
