@@ -43,7 +43,8 @@ Um robô compartilhado também amplia acesso. Ele pode ler e escrever onde a pes
 - A lista diz em quais repositórios a plataforma usa o token, não o que ele faz lá dentro. Um robô com papel de administrador publica em branch que seria protegida para o membro: use um usuário próprio, com o papel mínimo de escrita.
 - O que já foi clonado fica na sandbox da pessoa depois que ela sai do time, e um push que já começou termina.
 - O blueprint salvo com a conta de um time apagado, ou com as de dois times, não serve a mais ninguém.
-- O commit diz quem pediu quando a sessão abriu. Se outra pessoa comenta depois, só o MR e os comentários seguintes trazem o nome dela.
+- O commit diz quem pediu quando a sessão abriu. Se outra pessoa comenta depois, só o MR e os comentários seguintes trazem o nome dela. Pelo mesmo motivo, trocar a conta de um gatilho pela do time não muda as sessões abertas: os commits delas seguem sem `Requested-By`. As linhas entram na sandbox ao criar a sessão, e reabri-la na entrega seguinte interromperia o agente no meio do trabalho.
+- Um token de API não altera o que age com a conta do time: por ele, mudar o repositório ou as instruções seria usá-la. Quem automatiza a edição precisa de uma conta pessoal no gatilho.
 - Se a conta de um agendamento foi apagada, a plataforma não sabe mais se era pessoal ou do time, e pede outra nos dois casos.
 - Um robô de outro time na lista de liberados não é reconhecido: dizer que ele é um robô revelaria a conta desse time.
 - A pessoa controla o git da sandbox e pode trocar o autor de um commit. A prova de quem pediu é a auditoria. Um push sem MR não mostra no servidor quem pediu, além do autor do commit.

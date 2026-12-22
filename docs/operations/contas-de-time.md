@@ -36,7 +36,7 @@ Ponha a sandbox no time, em **Quem vê**. A conta aparece em **Conta de código*
 
 O MR ou PR diz a pedido de quem foi feito, e os commits levam as [linhas do agente](autoria-no-git.md), nas sessões abertas com ela. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
 
-> **Um [token de API](../development/api-tokens.md) não alcança as contas do time.** A sandbox, o gatilho ou o agendamento criado por ele usa a sua conta pessoal. Sem uma no servidor, só um repositório público funciona.
+> **Um [token de API](../development/api-tokens.md) não alcança as contas do time.** A sandbox, o gatilho ou o agendamento criado por ele usa a sua conta pessoal. Sem uma no servidor, só um repositório público funciona. O gatilho ou o agendamento que já age com a conta do time também não pode ser alterado por um token, só apagado; o agendamento, ele ainda pausa e executa como está.
 
 ## Gatilhos e agendamentos
 
@@ -58,11 +58,14 @@ O MR, os comentários e os commits dizem [a pedido de quem foi e quem autorizou]
 - o dono sai do time;
 - a conta do time é apagada, ou as contas de time são desligadas;
 - o repositório sai da lista da conta, do time ou da organização;
+- a pessoa dona dele é bloqueada ou vira auditora;
 - num gatilho, o dono perde a última conta pessoal e não liberou ninguém.
 
 A tarefa não abre, a que está rodando perde o acesso ao repositório, e as sandboxes de reserva são descartadas. O motivo aparece em **Automação**, e o dono recebe um aviso, no máximo um por dia para cada motivo. Trocar a conta de um gatilho entre a pessoal e a do time também descarta as reservas.
 
-Para mudar um agendamento de time, ou tirá-lo do time, escolha outra conta: a do time não vai com ele.
+> **Trocar a conta com uma tarefa em andamento:** o push, o MR e os comentários seguintes já saem com a nova. A linha `Requested-By` dos commits é decidida quando a sessão abre, e a que já está aberta segue sem ela. Se isso importa, espere a tarefa terminar antes de trocar.
+
+Para mudar um agendamento de time, ou tirá-lo do time, escolha outra conta: a do time não vai com ele. Quem saiu do time e voltou põe o agendamento de novo nele e pode escolher a mesma conta.
 
 ## Blueprints
 
@@ -101,7 +104,7 @@ Num grupo grande, a busca pode não mostrar todos os liberados, e também não a
 
 ## Na auditoria
 
-Procure `team.connection_create`, `team.connection_update` e `team.connection_delete`, com a lista por extenso, e `organization.update` e `team.update` para as opções. Cada push e MR feito com uma conta de time leva a conta e o time.
+Procure `team.connection_create`, `team.connection_update` e `team.connection_delete`, com a lista por extenso, e `organization.update` e `team.update` para as opções. Cada push e MR feito com uma conta de time leva a conta e o time, assim como criar ou alterar um agendamento e trocar a conta de uma sandbox.
 
 ## Quando algo é recusado
 
@@ -110,6 +113,7 @@ Procure `team.connection_create`, `team.connection_update` e `team.connection_de
 | as contas de time estão desligadas | Quem administra a plataforma |
 | a conta do time não está liberada para o repositório | Um maintainer, no botão **Repositórios** |
 | é preciso conectar ou escolher outra conta | O dono da sandbox, do gatilho ou do agendamento. A conta foi apagada, ou ele saiu do time |
+| o acesso de quem é dono está bloqueado, ou o papel não deixa usar agentes | Quem administra a plataforma. Ou apague o gatilho e crie outro, com outra pessoa |
 | ninguém pode comandar o agente | O dono do gatilho: conecta a conta pessoal dele ou libera alguém |
 
 A decisão e os limites estão na [ADR 0022](../adr/0022-contas-de-codigo-do-time.md).
