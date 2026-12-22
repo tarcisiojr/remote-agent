@@ -52,6 +52,28 @@ describe("o que vale", () => {
     expect(effectiveRules(org).git.protected.origin).toBe("organization")
   })
 
+  it("nas imagens, o time só impede mais", () => {
+    expect(effectiveRules().blueprints).toEqual({
+      blockFrom: { value: "critical", origin: "installation" },
+      unfixed: { value: false, origin: "installation" },
+      unverified: { value: false, origin: "installation" },
+    })
+    const org = { blueprints: { blockFrom: "high" as const, unverified: true } }
+    const looser = { blueprints: { blockFrom: "never" as const, unfixed: true, unverified: false } }
+    expect(effectiveRules(org, looser).blueprints).toEqual({
+      blockFrom: { value: "high", origin: "organization" },
+      unfixed: { value: true, origin: "team" },
+      unverified: { value: true, origin: "organization" },
+    })
+    expect(effectiveRules(org, { blueprints: { blockFrom: "medium" } }).blueprints.blockFrom).toEqual({
+      value: "medium",
+      origin: "team",
+    })
+    expect(looserThanFactory(effectiveRules({ blueprints: { blockFrom: "never" } }))).toEqual([
+      expect.stringContaining("falha crítica"),
+    ])
+  })
+
   it("aponta cada regra mais aberta do que numa instalação nova", () => {
     const open = {
       maintainersEdit: true,

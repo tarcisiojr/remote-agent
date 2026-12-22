@@ -13,6 +13,8 @@ import { formatDuration } from "@/lib/duration"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
 import { looserThanFactory } from "@/lib/security"
+import { ExceptionsBlock } from "../images/exceptions-block"
+import { ImageStatus } from "../images/image-status"
 import { LoadError } from "../load-error"
 import type { SettingsSectionId } from "../sections"
 import { SettingsGroupBlock, SettingsSection } from "../settings-section"
@@ -98,6 +100,8 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
                 editable={team ? allows(team, "team:edit") : manages}
                 counts={manages}
               />
+              <ExceptionsBlock />
+              {manages && scope === ORGANIZATION && <ImageStatus />}
               <OtherRules policy={policy} onOpen={manages ? onOpen : undefined} />
             </>
           )}

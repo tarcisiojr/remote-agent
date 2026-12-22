@@ -8,11 +8,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-interface Option {
+export interface Option {
   value: string
   label: string
   /** Título sob o qual a opção aparece. */
   group?: string
+  /** Por que não dá para escolhê-la; ela aparece desabilitada. */
+  unavailable?: string
 }
 
 /** Escolha entre opções simples, na largura do campo. */
@@ -56,8 +58,8 @@ export function OptionSelect({
             {options
               .filter((o) => o.group === group)
               .map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
+                <SelectItem key={o.value} value={o.value} disabled={!!o.unavailable}>
+                  {o.unavailable ? `${o.label} (${o.unavailable})` : o.label}
                 </SelectItem>
               ))}
           </SelectGroup>

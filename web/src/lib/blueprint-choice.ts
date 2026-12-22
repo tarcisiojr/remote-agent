@@ -1,3 +1,4 @@
+import type { Option } from "@/components/option-select"
 import type { Blueprint } from "@/lib/api"
 import { repoName } from "@/lib/repo-rule"
 
@@ -5,8 +6,19 @@ import { repoName } from "@/lib/repo-rule"
 export const AUTO_BLUEPRINT = "auto"
 
 /** Opções do seletor, com a escolha automática primeiro. */
-export function blueprintItems(list: Blueprint[] = []) {
-  return [{ value: AUTO_BLUEPRINT, label: "Automático" }, ...list.map((b) => ({ value: b.id, label: b.name }))]
+export function blueprintItems(list: Blueprint[] = []): Option[] {
+  return [
+    { value: AUTO_BLUEPRINT, label: "Automático" },
+    ...list.map((b) => ({ value: b.id, label: b.name, unavailable: b.blocked && "impedido" })),
+  ]
+}
+
+/** Quais não abrem sandboxes; vazio, se todos abrem. */
+export function blockedBlueprints(list: Blueprint[] = []): string {
+  const names = list.filter((b) => b.blocked).map((b) => b.name)
+  return names.length === 0
+    ? ""
+    : `Com a imagem impedida: ${names.join(", ")}. O motivo está em Configurações > Blueprints.`
 }
 
 /** Explica a escolha abaixo do seletor. */

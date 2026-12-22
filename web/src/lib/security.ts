@@ -1,4 +1,4 @@
-import type { Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
+import type { BlockFrom, Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
 import { effectiveAuthorship } from "./authorship"
 import { effectiveSharing } from "./sharing"
 import { DAY } from "./duration"
@@ -8,13 +8,20 @@ export const LEVELS: readonly Level[] = ["off", "tasks", "all"]
 const rank = (level: Level) => LEVELS.indexOf(level)
 export const isStricter = (a: Level, b: Level) => rank(a) > rank(b)
 
+/** Da que mais deixa passar à que menos deixa. */
+export const BLOCK_FROM: readonly BlockFrom[] = ["never", "critical", "high", "medium"]
+export const blocksMore = (a: BlockFrom, b: BlockFrom) => BLOCK_FROM.indexOf(a) > BLOCK_FROM.indexOf(b)
+
 /** O que vale numa instalação nova, antes de alguém escolher. */
 export const FACTORY = {
   protectDefault: "all",
   pushOptions: "tasks",
   docker: true,
   preview: true,
-} as const satisfies Record<string, Level | boolean>
+  blockFrom: "critical",
+  unfixed: false,
+  unverified: false,
+} as const satisfies Record<string, Level | BlockFrom | boolean>
 
 export type Rules = Omit<
   Policy,
@@ -41,6 +48,9 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
   const onlyOff = (from: Setting<boolean>, off?: boolean) => (from.value && off ? byTeam(false) : from)
   const stricter = (from: Setting<Level>, level?: Level) =>
     level && isStricter(level, from.value) ? byTeam(level) : from
+  const onlyOn = (from: Setting<boolean>, on?: boolean) => (!from.value && on ? byTeam(true) : from)
+  const blockFrom = chosen<BlockFrom>(FACTORY.blockFrom, org.blueprints?.blockFrom)
+  const teamBlocks = team.blueprints?.blockFrom
   const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
   const listed = org.git?.protected ?? []
   const origin: PolicyOrigin = extra.length > 0 ? "team" : listed.length > 0 ? "organization" : "installation"
@@ -64,11 +74,17 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
     boardMovers: onlyOff(flag(!!org.boardMovers, false), team.noBoardMovers),
     sharing: effectiveSharing(org.sharing, team.sharing),
+    blueprints: {
+      blockFrom: teamBlocks && blocksMore(teamBlocks, blockFrom.value) ? byTeam(teamBlocks) : blockFrom,
+      unfixed: onlyOn(chosen<boolean>(FACTORY.unfixed, org.blueprints?.unfixed), team.blueprints?.unfixed),
+      unverified: onlyOn(chosen<boolean>(FACTORY.unverified, org.blueprints?.unverified), team.blueprints?.unverified),
+    },
   }
 }
 
 /** O que está mais aberto do que numa instalação nova. */
-export function looserThanFactory({ git, sharing, teamAccounts, maintainersEdit, boardMovers }: Rules): string[] {
+export function looserThanFactory(rules: Rules): string[] {
+  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -79,6 +95,8 @@ export function looserThanFactory({ git, sharing, teamAccounts, maintainersEdit,
       "Nas tarefas, o agente pode abrir um MR por fora da plataforma, sem dizer que foi ele.",
     maintainersEdit.value && "Os maintainers fazem agentes agirem com a conta dos colegas.",
     teamAccounts.anyRepo.value && "Uma conta de time pode alcançar todos os repositórios.",
+    blueprints.blockFrom.value === "never" &&
+      "Uma imagem com falha crítica, já corrigida por quem fez o pacote, só gera um aviso.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",

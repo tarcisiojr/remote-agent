@@ -11,9 +11,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { api, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
+import { api, type BlockFrom, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
-import { FACTORY, isStricter, LEVELS } from "@/lib/security"
+import { BLOCK_FROM, blocksMore, FACTORY, isStricter, LEVELS } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "../teams/use-refresh-teams"
@@ -45,6 +45,32 @@ const LEVEL_RISK: Record<"protectDefault" | "pushOptions", Record<"off" | "tasks
 const SANDBOX_RISK = {
   docker: "As sandboxes novas poderão rodar containers, isolados na microVM de cada uma.",
   preview: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
+}
+
+const BLOCK_NAMES: Record<BlockFrom, string> = {
+  never: "Só avisar",
+  critical: "Críticas",
+  high: "Altas ou críticas",
+  medium: "Médias ou mais graves",
+}
+const blockName = (from: BlockFrom) => BLOCK_NAMES[from]
+const blockRisk = (to: BlockFrom) =>
+  to === "never"
+    ? "Versões com falhas conhecidas, até as críticas, valerão com um aviso. O que as pessoas abrirem delas roda com a conta e os segredos de cada uma."
+    : `Só as falhas da faixa “${blockName(to).toLowerCase()}” impedirão uma versão. As mais leves viram aviso.`
+const IMAGE_RULES = {
+  unfixed: {
+    label: "Contar falhas sem correção",
+    help: "São as que ninguém corrigiu ainda. Uma versão impedida por elas só vale com uma exceção.",
+    names: (on: boolean) => (on ? "Contam" : "Não contam"),
+    risk: "As falhas que ninguém corrigiu ainda deixam de impedir e viram aviso.",
+  },
+  unverified: {
+    label: "Imagens não verificadas",
+    help: "Sem a base de falhas, ou com a de mais de 7 dias, nada é verificado. Com Impedir, nenhuma versão nova passa a valer até a base voltar.",
+    names: (on: boolean) => (on ? "Impedir" : "Só avisar"),
+    risk: "Imagens que não foi possível verificar valerão com um aviso, sem que se saiba que falhas têm.",
+  },
 }
 
 /** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */
@@ -101,7 +127,7 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {} } = chosen
+  const { git = {}, sandbox = {}, blueprints = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -136,6 +162,46 @@ export function EditableRules({
       disabled,
       onChoose: (value: boolean | undefined) =>
         change({ sandbox: { ...sandbox, [key]: value } }, value === undefined ? SANDBOX_RISK[key] : undefined),
+    }
+  }
+  const blockFrom = () => {
+    const above = team ? base.blueprints.blockFrom.value : FACTORY.blockFrom
+    return {
+      names: blockName,
+      setting: policy.blueprints.blockFrom,
+      above,
+      aboveIs,
+      options: editable ? BLOCK_FROM.filter((b) => !team || blocksMore(b, above)) : undefined,
+      chosen: blueprints.blockFrom,
+      disabled,
+      onChoose: (value: BlockFrom | undefined) => {
+        const next = value ?? above
+        change(
+          { blueprints: { ...blueprints, blockFrom: value } },
+          blocksMore(policy.blueprints.blockFrom.value, next) ? blockRisk(next) : undefined
+        )
+      },
+    }
+  }
+  const image = (key: "unfixed" | "unverified") => {
+    const { label, help, names, risk } = IMAGE_RULES[key]
+    const above = team ? base.blueprints[key].value : FACTORY[key]
+    return {
+      label,
+      help,
+      names,
+      setting: policy.blueprints[key],
+      above,
+      aboveIs,
+      // Ligada em cima, o time não tem o que escolher.
+      options: editable && !above ? [true] : undefined,
+      chosen: blueprints[key],
+      disabled,
+      onChoose: (value: boolean | undefined) =>
+        change(
+          { blueprints: { ...blueprints, [key]: value } },
+          value === undefined && policy.blueprints[key].value ? risk : undefined
+        ),
     }
   }
   const dockerOn = policy.sandbox.docker.value
@@ -193,6 +259,17 @@ export function EditableRules({
             help="O dono abre no navegador as portas da sandbox. Proibido, as abas abertas param em até 30 segundos."
             {...allowed("preview")}
           />
+        </RuleList>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Imagens dos blueprints">
+        <RuleList>
+          <ChoiceRule
+            label="Impedir versões com falhas"
+            help="Vale para falhas com correção que a versão acrescentou. As da imagem da plataforma só avisam. A versão impedida não passa a valer, e a anterior continua. Uma falha publicada depois impede só uma semana mais tarde."
+            {...blockFrom()}
+          />
+          <ChoiceRule {...image("unfixed")} />
+          <ChoiceRule {...image("unverified")} />
         </RuleList>
       </SettingsGroupBlock>
       <AlertDialog open={!!risk} onOpenChange={(open) => !open && setRisk(undefined)}>

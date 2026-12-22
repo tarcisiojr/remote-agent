@@ -247,6 +247,33 @@ describe("edição de blueprints", () => {
   })
 })
 
+describe("segurança das imagens", () => {
+  it("lê as falhas, verifica, aceita, encerra e troca a chave", async () => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url, init) => {
+      if (init?.method === "DELETE") return new Response(null, { status: 204 })
+      return jsonResponse(200, /findings|exceptions\?/.test(url) ? list([{ id: "x" }]) : {})
+    })
+    const api = createHttpApi(fetcher as unknown as typeof fetch)
+    await expect(api.listImageFindings("a/b", 2)).resolves.toEqual([{ id: "x" }])
+    await api.scanBlueprint("a", 2)
+    await expect(api.listImageExceptions()).resolves.toEqual([{ id: "x" }])
+    await api.createImageException({ scope: "blueprint", targetId: "a", kind: "unverified", reason: "motivo", days: 3 })
+    await api.revokeImageException("exc-1")
+    await api.getImageSecurity()
+    await api.rotateSigningKey(true)
+    expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+      "GET /api/v1/blueprints/a%2Fb/versions/2/findings?_limit=200",
+      "POST /api/v1/blueprints/a/versions/2/scan",
+      "GET /api/v1/image-exceptions?_limit=200",
+      "POST /api/v1/image-exceptions",
+      "DELETE /api/v1/image-exceptions/exc-1",
+      "GET /api/v1/image-security",
+      "POST /api/v1/image-security/signing-key/rotate",
+    ])
+    expect(fetcher.mock.calls[6][1]?.body).toBe('{"leaked":true}')
+  })
+})
+
 describe("propostas do agente", () => {
   it("lista, aprova e recusa", async () => {
     const fetcher = vi

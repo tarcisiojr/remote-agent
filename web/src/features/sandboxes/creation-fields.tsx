@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { OptionSelect } from "@/components/option-select"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { api } from "@/lib/api"
-import { blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
+import { blockedBlueprints, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
 import { BLUEPRINT_SIZE, sizeOptions } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -20,6 +20,7 @@ export function BlueprintField({
 }) {
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
   const description = describeBlueprint(value, blueprints.data)
+  const blocked = blockedBlueprints(blueprints.data)
   return (
     <Field>
       <FieldLabel htmlFor={id}>Blueprint</FieldLabel>
@@ -34,6 +35,7 @@ export function BlueprintField({
         <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>
       )}
       {description && <FieldDescription>{description}</FieldDescription>}
+      {blocked && <FieldDescription>{blocked}</FieldDescription>}
     </Field>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, OctagonXIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -14,19 +14,33 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { api, type BlueprintDetail, type BlueprintVersion } from "@/lib/api"
+import { api, type BlueprintDetail, type BlueprintVersion, type ImageCheck } from "@/lib/api"
 import { dockerfileTemplate, toggleBuild } from "@/lib/blueprint-files"
+import { CheckLine } from "./images/check-line"
+import { ImageFindings } from "./images/image-findings"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock } from "./settings-section"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
 const BUILD_REFRESH_MS = 2000
+/** A verificação espera a vez, e nada depende dela. */
+const SCAN_REFRESH_MS = 15_000
+
+const running = (v?: BlueprintVersion) => v?.status === "building" || v?.status === "scanning"
+
+function refreshEvery({ versions, imageCheck }: BlueprintDetail): number | false {
+  if (running(versions[0])) return BUILD_REFRESH_MS
+  return [imageCheck, ...versions.map((v) => v.imageCheck)].some((c) => c?.status === "pending")
+    ? SCAN_REFRESH_MS
+    : false
+}
 
 /** Edição de um blueprint pelos arquivos que o definem, com versões. */
 export function BlueprintEditor({
@@ -41,7 +55,7 @@ export function BlueprintEditor({
   const detail = useQuery({
     queryKey: queryKeys.blueprint(id),
     queryFn: () => api.getBlueprint(id),
-    refetchInterval: (q) => (q.state.data?.versions[0]?.status === "building" ? BUILD_REFRESH_MS : false),
+    refetchInterval: (q) => (q.state.data ? refreshEvery(q.state.data) : false),
   })
   return (
     <section className="flex max-w-4xl flex-col gap-6 px-6 py-5 lg:px-8">
@@ -80,7 +94,9 @@ function EditorForm({
   const [devcontainer, setDevcontainer] = useState(saved.devcontainer)
   const [dockerfile, setDockerfile] = useState(saved.dockerfile)
   const dirty = devcontainer !== saved.devcontainer || dockerfile !== saved.dockerfile
-  const building = detail.versions[0]?.status === "building"
+  const building = running(detail.versions[0])
+  /** A versão com as falhas abertas; 0 é o original. */
+  const [inspecting, setInspecting] = useState<number>()
   const outdated = detail.latestVersion !== saved.version
 
   const load = (next: { devcontainer: string; dockerfile: string }, version: number) => {
@@ -175,7 +191,27 @@ function EditorForm({
             : "Só quem criou este blueprint ou administra a plataforma pode editá-lo."}
         </p>
       )}
-      <LatestBuild version={detail.versions[0]} />
+      <LatestBuild
+        version={detail.versions[0]}
+        current={detail.version}
+        onInspect={inspecting === detail.versions[0]?.version ? undefined : setInspecting}
+      />
+      {detail.imageCheck?.blockedReason && (
+        <BlockedAlert
+          title="A imagem em vigor foi impedida: ela não abre sandboxes novas, e as abertas continuam."
+          reason={detail.imageCheck.blockedReason}
+          onInspect={inspecting === (detail.version ?? 0) ? undefined : () => setInspecting(detail.version ?? 0)}
+        />
+      )}
+      {!detail.version && detail.imageCheck && (
+        <CheckRow
+          detail={detail}
+          version={0}
+          check={detail.imageCheck}
+          open={inspecting === 0}
+          onOpen={setInspecting}
+        />
+      )}
 
       <Field>
         <div className="flex min-h-8 items-center justify-between gap-3">
@@ -294,6 +330,15 @@ function EditorForm({
                     Trazer para o editor
                   </Button>
                 )}
+                {v.imageCheck && (
+                  <CheckRow
+                    detail={detail}
+                    version={v.version}
+                    check={v.imageCheck}
+                    open={inspecting === v.version}
+                    onOpen={setInspecting}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -303,21 +348,109 @@ function EditorForm({
   )
 }
 
+/** O resultado da verificação de uma versão, com as falhas abaixo ao abrir. */
+function CheckRow({
+  detail,
+  version,
+  check,
+  open,
+  onOpen,
+}: {
+  detail: BlueprintDetail
+  version: number
+  check: ImageCheck
+  open: boolean
+  onOpen: (version: number | undefined) => void
+}) {
+  const id = useId()
+  return (
+    <div className="flex w-full flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-x-3">
+        <CheckLine check={check} />
+        <Button
+          variant="link"
+          size="sm"
+          className="px-0 pointer-coarse:h-11"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={`${open ? "Fechar" : "Ver"} a verificação ${version ? `da versão ${version}` : "da imagem em vigor"}`}
+          onClick={() => onOpen(open ? undefined : version)}
+        >
+          {open ? "Fechar" : "Ver falhas"}
+        </Button>
+      </div>
+      {open && (
+        <ImageFindings
+          id={id}
+          blueprintId={detail.id}
+          version={version}
+          check={check}
+          canScan={detail.editable && version > 0 && !!check.digest}
+        />
+      )}
+    </div>
+  )
+}
+
 function versionStatus(v: BlueprintVersion, current: number | undefined): string {
   if (v.status === "building") {
     return "construindo"
   }
+  if (v.status === "scanning") {
+    return "verificando"
+  }
   if (v.status === "failed") {
     return "falhou"
+  }
+  if (v.status === "blocked") {
+    return "impedida"
   }
   return v.version === current ? "em vigor" : ""
 }
 
-/** Andamento ou falha da última imagem; nada quando ela está pronta. */
-function LatestBuild({ version }: { version?: BlueprintVersion }) {
+/** Uma imagem que as regras não deixam usar, com o que fazer. */
+function BlockedAlert({ title, reason, onInspect }: { title: string; reason?: string; onInspect?: () => void }) {
+  return (
+    <Alert variant="destructive" className="max-w-3xl">
+      <OctagonXIcon aria-hidden />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        {reason}
+        {onInspect && (
+          <Button variant="outline" size="sm" className="text-foreground pointer-coarse:h-11" onClick={onInspect}>
+            Ver falhas
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+/** Andamento, falha ou impedimento da última imagem; nada quando ela está pronta. */
+function LatestBuild({
+  version,
+  current,
+  onInspect,
+}: {
+  version?: BlueprintVersion
+  /** A que está em vigor; ausente, vale o original. */
+  current?: number
+  /** Abre as falhas; ausente, se já estão abertas. */
+  onInspect?: (version: number) => void
+}) {
   if (!version || version.status === "ready") {
     return null
   }
+  if (version.status === "blocked") {
+    return (
+      <BlockedAlert
+        title={`A versão ${version.version} foi impedida. ${current ? `A versão ${current} continua valendo.` : "O original continua valendo."}`}
+        reason={version.imageCheck?.blockedReason}
+        onInspect={onInspect && (() => onInspect(version.version))}
+      />
+    )
+  }
+  const scanning = version.status === "scanning"
   const failed = version.status === "failed"
   return (
     <div className="flex flex-col gap-2">
@@ -326,7 +459,7 @@ function LatestBuild({ version }: { version?: BlueprintVersion }) {
         <span className={failed ? "text-destructive" : undefined}>
           {failed
             ? `A imagem da versão ${version.version} não foi construída. A anterior continua valendo.`
-            : `Construindo a imagem da versão ${version.version}…`}
+            : `${scanning ? "Verificando" : "Construindo"} a imagem da versão ${version.version}…`}
         </span>
       </p>
       {version.log && (

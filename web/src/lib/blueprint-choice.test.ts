@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 
 import type { Blueprint } from "@/lib/api"
-import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint, mayKeepBranch } from "./blueprint-choice"
+import { AUTO_BLUEPRINT, blockedBlueprints, blueprintItems, describeBlueprint, mayKeepBranch } from "./blueprint-choice"
 
 const linux: Blueprint = {
   id: "linux",
@@ -34,4 +34,12 @@ it("um blueprint salvo pode manter o branch dele", () => {
   expect(mayKeepBranch("salvo", url, saved("git.example.com/acme/outro"))).toBe(true)
   expect(mayKeepBranch("linux", url, saved())).toBe(false)
   expect(mayKeepBranch("auto", url)).toBe(true)
+})
+
+it("não oferece o que está com a imagem impedida, e diz quais são", () => {
+  const api = { ...linux, id: "api", name: "API", blocked: "A imagem foi impedida." }
+  expect(blueprintItems([linux, api]).map((i) => i.unavailable)).toEqual([undefined, undefined, "impedido"])
+  expect(blockedBlueprints([linux, api])).toContain("Com a imagem impedida: API.")
+  expect(blockedBlueprints([linux])).toBe("")
+  expect(blockedBlueprints()).toBe("")
 })

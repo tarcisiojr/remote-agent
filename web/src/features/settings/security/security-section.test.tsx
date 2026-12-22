@@ -15,6 +15,9 @@ const { api, toast } = vi.hoisted(() => ({
     countDockerSandboxes: vi.fn(),
     setOrganization: vi.fn(),
     updateTeam: vi.fn(),
+    listImageExceptions: vi.fn(),
+    listBlueprints: vi.fn(),
+    getImageSecurity: vi.fn(),
   },
   toast: { error: vi.fn() },
 }))
@@ -45,6 +48,9 @@ beforeEach(() => {
     ...effectiveRules(organization.policy, id ? team.policy : undefined),
   }))
   api.countDockerSandboxes.mockResolvedValue(0)
+  api.listImageExceptions.mockResolvedValue([])
+  api.listBlueprints.mockResolvedValue([])
+  api.getImageSecurity.mockRejectedValue(new Error("fora do ar"))
   api.setOrganization.mockImplementation(async (o: Organization) => (organization = { ...o, revision: "o2" }))
   api.updateTeam.mockImplementation(async (_: string, t: Partial<Team>) => (team = { ...team, ...t, revision: "t2" }))
 })
@@ -230,4 +236,40 @@ it("diz quando não conseguiu ler as regras, e tenta de novo", async () => {
   expect(await screen.findByText(/Não foi possível carregar as regras: fora do ar/)).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
   expect(await screen.findByLabelText(BRANCH)).toBeTruthy()
+})
+
+it("impedir imagens fecha na hora, e afrouxar pede confirmação com o risco", async () => {
+  open(admin)
+  await choose("Impedir versões com falhas", "Médias ou mais graves")
+  await waitFor(() => expect(organization.policy.blueprints).toEqual({ blockFrom: "medium" }))
+  await waitFor(() => expect(screen.getByLabelText("Impedir versões com falhas")).toBeEnabled())
+  await choose("Impedir versões com falhas", "Só avisar")
+  expect(await screen.findByText(/até as críticas, valerão com um aviso/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  await choose("Impedir versões com falhas", "Padrão (críticas)")
+  expect(await screen.findByText(/Só as falhas da faixa “críticas”/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  await waitFor(() => expect(organization.policy.blueprints).toEqual({ blockFrom: undefined }))
+
+  await waitFor(() => expect(screen.getByLabelText("Imagens não verificadas")).toBeEnabled())
+  await choose("Imagens não verificadas", "Impedir")
+  await waitFor(() => expect(organization.policy.blueprints).toEqual({ unverified: true }))
+  await waitFor(() => expect(screen.getByLabelText("Imagens não verificadas")).toBeEnabled())
+  await choose("Imagens não verificadas", "Padrão (só avisar)")
+  expect(await screen.findByText(/sem que se saiba que falhas têm/)).toBeTruthy()
+})
+
+it("nas imagens, o time só vê o que impede mais", async () => {
+  organization.policy.blueprints = { blockFrom: "high", unfixed: true }
+  open(admin)
+  await choose("Regras de", "Web")
+  await userEvent.click(await screen.findByLabelText("Impedir versões com falhas"))
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Da organização (altas ou críticas)",
+    "Médias ou mais graves",
+  ])
+  await userEvent.click(screen.getByRole("option", { name: "Médias ou mais graves" }))
+  await waitFor(() => expect(team.policy.blueprints).toEqual({ blockFrom: "medium" }))
+  // Ligada pela organização, não há o que escolher.
+  expect(screen.queryByLabelText("Contar falhas sem correção")).toBeNull()
 })

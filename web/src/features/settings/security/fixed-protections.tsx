@@ -18,6 +18,10 @@ const FIXED: [what: string, why: string][] = [
   ],
   ["Docker só dentro da microVM", "Num container comum, ele daria acesso à máquina."],
   ["O agente não entrega um blueprint a outras pessoas sem aprovação", "Ele roda scripts com a conta de quem o usa."],
+  [
+    "A sandbox usa exatamente a imagem que foi construída",
+    "Trocar a imagem no registro ou no banco faz a sandbox nova ser recusada.",
+  ],
   ["Mudanças de segurança vão para a auditoria", "Uma regra que apagasse o próprio rastro não serviria."],
 ]
 

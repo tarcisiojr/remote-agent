@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { OctagonXIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -169,6 +170,12 @@ function BlueprintList({
             {note && <span className="truncate text-xs text-muted-foreground">{note(b)}</span>}
             {b.repo && <span className="truncate font-mono text-xs text-muted-foreground">{b.repo}</span>}
             {b.description && <span className="text-xs text-muted-foreground">{b.description}</span>}
+            {b.blocked && (
+              <span className="flex gap-1.5 text-xs text-destructive">
+                <OctagonXIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+                {b.blocked}
+              </span>
+            )}
           </div>
           {b.sessionInit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{b.sessionInit}</span>}
           <Button

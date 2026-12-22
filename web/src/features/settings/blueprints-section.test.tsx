@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import type { Blueprint, BlueprintDetail } from "@/lib/api"
+import type { Blueprint, BlueprintDetail, BlueprintVersion, ImageCheck } from "@/lib/api"
 import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { rowAction } from "@/test/row-menu"
 import { BlueprintsSection } from "./blueprints-section"
@@ -17,6 +17,7 @@ const { api, toast } = vi.hoisted(() => ({
     duplicateBlueprint: vi.fn(),
     restoreBlueprint: vi.fn(),
     listProposals: vi.fn(),
+    listImageFindings: vi.fn(),
     approveProposal: vi.fn(),
     rejectProposal: vi.fn(),
   },
@@ -329,4 +330,67 @@ it("não diz que um agente preparou o blueprint que perdeu o time", async () => 
   await rowAction("blueprint Sem time", "Apagar")
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
   await waitFor(() => expect(api.deleteBlueprint).toHaveBeenCalledWith("bp-s"))
+})
+
+const none = { critical: 0, high: 0, medium: 0, low: 0, fixable: 0 }
+const checked = (p: Partial<ImageCheck> = {}): ImageCheck => ({
+  status: "scanned",
+  own: none,
+  base: none,
+  excepted: none,
+  blocking: 0,
+  digest: "sha256:abc",
+  ...p,
+})
+const withLatest = (p: Partial<BlueprintVersion>, d: Partial<BlueprintDetail> = {}) => {
+  const [latest, old] = detail().versions
+  return detail({
+    versions: [
+      { ...latest, ...p },
+      { ...old, status: "ready", imageCheck: checked() },
+    ],
+    ...d,
+  })
+}
+
+it("diz que a versão foi impedida, qual segue valendo, e abre as falhas dela", async () => {
+  const blocked = checked({ own: { ...none, critical: 1 }, blocking: 1, blockedReason: "1 falha com correção." })
+  api.listImageFindings.mockResolvedValue([])
+  api.getBlueprint.mockResolvedValue(withLatest({ status: "blocked", imageCheck: blocked }, { version: 1 }))
+  renderWithQuery(<BlueprintsSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Abrir blueprint API" }))
+  const alert = within(await screen.findByRole("alert"))
+  expect(alert.getByText("A versão 2 foi impedida. A versão 1 continua valendo.")).toBeTruthy()
+  expect(screen.getByText("impedida")).toBeTruthy()
+  expect(screen.getByText("Nenhuma falha a impedir.")).toBeTruthy()
+  await userEvent.click(alert.getByRole("button", { name: "Ver falhas" }))
+  expect(await screen.findByRole("heading", { name: "Verificação da versão 2" })).toHaveFocus()
+  expect(api.listImageFindings).toHaveBeenCalledWith("bp-api", 2)
+  await userEvent.click(screen.getByRole("button", { name: "Fechar a verificação da versão 2" }))
+  expect(screen.getByRole("button", { name: "Ver a verificação da versão 2" })).toHaveFocus()
+})
+
+it("espera a verificação para salvar de novo", async () => {
+  api.getBlueprint.mockResolvedValue(withLatest({ status: "scanning" }, { version: 1 }))
+  renderWithQuery(<BlueprintsSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Abrir blueprint API" }))
+  expect(await screen.findByText(/Verificando a imagem da versão 2/)).toBeTruthy()
+  expect(screen.getByText("verificando")).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("devcontainer.json"), " ")
+  expect(screen.getByRole("button", { name: "Salvar versão" })).toBeDisabled()
+})
+
+it("mostra a verificação do original, impedido depois de estar em uso", async () => {
+  const imageCheck = checked({ platform: true, status: "unverified", reason: "sem a base", blockedReason: "Espere." })
+  api.listImageFindings.mockResolvedValue([])
+  api.listBlueprints.mockResolvedValue([bp({ blocked: "A imagem deste blueprint foi impedida." })])
+  api.getBlueprint.mockResolvedValue(detail({ version: undefined, versions: [], imageCheck }))
+  renderWithQuery(<BlueprintsSection />)
+  expect(await screen.findByText("A imagem deste blueprint foi impedida.")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Abrir blueprint Linux + Claude" }))
+  expect(await screen.findByText(/A imagem em vigor foi impedida/)).toBeTruthy()
+  await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Ver falhas" }))
+  expect(await screen.findByRole("heading", { name: "Verificação da imagem em vigor" })).toBeTruthy()
+  // A imagem da plataforma não é deste blueprint: não há o que verificar nem aceitar aqui.
+  expect(screen.queryByRole("button", { name: "Verificar de novo" })).toBeNull()
 })

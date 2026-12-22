@@ -9,6 +9,7 @@ import {
   type Connection,
   type ConnectionMatch,
   type BlueprintVersion,
+  type ImageException,
   type Memory,
   type NetworkBlock,
   type NetworkHost,
@@ -55,9 +56,11 @@ import {
   demoPolicy,
   demoUsage,
 } from "./demo-lifecycle"
+import { demoCheck, demoFindings } from "./demo-images"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
 import { demoBudgets } from "./demo-budgets"
+import { effectiveRules } from "../security"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
@@ -654,7 +657,29 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       can: verbs("blueprint", "delete edit view"),
     },
   ]
-  const versions = new Map<string, BlueprintVersion[]>()
+  const demoVersion = (version: number, lodash: string, daysAgo: number): BlueprintVersion => ({
+    version,
+    devcontainer: JSON.stringify({ name: "API pronta", build: { dockerfile: "Dockerfile" } }, null, 2) + "\n",
+    dockerfile: `FROM remote-agents/sandbox:demo\nRUN npm install -g lodash@${lodash}\nUSER dev\n`,
+    status: "ready",
+    author: "Demonstração",
+    createdAt: new Date(t0 - daysAgo * 86_400_000).toISOString(),
+  })
+  const versions = new Map<string, BlueprintVersion[]>([
+    ["snap-demoapi", [demoVersion(2, "4.17.4", 1), demoVersion(1, "4.17.21", 9)]],
+  ])
+  let exceptions: ImageException[] = []
+  let signingKey = "SHA256:q0fV3nT7bXw1kZr9mYc5uJh2sLd8eAg4iPo6tRxQvNE"
+  const findingsOf = (id: string, dockerfile: string) => {
+    const team = teams.get(blueprints.find((b) => b.id === id)?.teamId ?? "")?.team.policy
+    return demoFindings(id, dockerfile, effectiveRules(organization.policy, team).blueprints, exceptions, now())
+  }
+  /** As versões com o que as regras de agora dizem de cada uma. */
+  const judged = (id: string): BlueprintVersion[] =>
+    (versions.get(id) ?? []).map((v) => {
+      const imageCheck = demoCheck(findingsOf(id, v.dockerfile), v.dockerfile === "", now())
+      return { ...v, imageCheck, status: imageCheck.blockedReason ? "blocked" : "ready" }
+    })
   const findBlueprint = (id: string) => {
     const b = blueprints.find((x) => x.id === id)
     if (!b) {
@@ -1048,6 +1073,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "agents:use",
           "audit:read",
           "budgets:manage",
+          "images:exceptions",
+          "images:signing_key",
           "limits:manage",
           "network:manage",
           "organization:manage",
@@ -1435,10 +1462,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getBlueprint(id) {
       const b = findBlueprint(id)
-      const list = versions.get(id) ?? []
+      const list = judged(id)
+      const current = list.find((v) => v.status === "ready")
       return {
         ...b,
-        version: list[0]?.version,
+        version: current?.version,
+        imageCheck: current?.imageCheck ?? demoCheck(findingsOf(id, ""), true, now()),
         latestVersion: list[0]?.version ?? 0,
         devcontainer: list[0]?.devcontainer ?? JSON.stringify({ name: b.name }, null, 2) + "\n",
         dockerfile: list[0]?.dockerfile ?? "",
@@ -1463,7 +1492,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         createdAt: new Date(now()).toISOString(),
       }
       versions.set(id, [version, ...list])
-      return { version, warnings: [] }
+      return { version: judged(id)[0], warnings: [] }
     },
     async duplicateBlueprint(id) {
       const b = findBlueprint(id)
@@ -1481,6 +1510,40 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async restoreBlueprint(id) {
       findBlueprint(id)
       versions.delete(id)
+    },
+    async listImageFindings(id, version) {
+      const found = versions.get(id)?.find((v) => v.version === version)
+      return findingsOf(id, found?.dockerfile ?? "")
+    },
+    async scanBlueprint() {
+      throw new ApiError(409, "conflict", "A imagem acabou de ser verificada. Tente de novo em alguns minutos.")
+    },
+    async listImageExceptions() {
+      return structuredClone(exceptions)
+    },
+    async createImageException({ days, ...req }) {
+      counter += 1
+      const exception: ImageException = {
+        ...req,
+        id: `exc-demo${counter}`,
+        author: "Dev Demonstração",
+        createdAt: new Date(now()).toISOString(),
+        expiresAt: new Date(now() + days * 86_400_000).toISOString(),
+      }
+      exceptions = [exception, ...exceptions]
+      return exception
+    },
+    async revokeImageException(id) {
+      const revoked = { revokedBy: "Dev Demonstração", revokedAt: new Date(now()).toISOString() }
+      exceptions = exceptions.map((e) => (e.id === id ? { ...e, ...revoked } : e))
+    },
+    async getImageSecurity() {
+      const base = demoCheck(findingsOf("", ""), true, now())
+      return { signingKey, scanner: true, dbAt: base.dbAt, dbTriedAt: base.scannedAt, base }
+    },
+    async rotateSigningKey(leaked) {
+      signingKey = `SHA256:${btoa(`demo-${now()}`).padEnd(43, "A").slice(0, 43)}`
+      return { key: signingKey, refused: leaked ? [...versions.values()].flat().length : 0 }
     },
     async listProposals() {
       return [...proposals]

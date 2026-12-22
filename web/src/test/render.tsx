@@ -71,6 +71,8 @@ export const ADMIN_CAN = [
   "agents:use",
   "audit:read",
   "budgets:manage",
+  "images:exceptions",
+  "images:signing_key",
   "limits:manage",
   "network:manage",
   "organization:manage",

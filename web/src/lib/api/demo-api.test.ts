@@ -612,3 +612,41 @@ it("passa um trabalho adiante e aceita o que recebeu, com o resumo", async () =>
   await api.setOrganization({ name: "Acme", policy: { maintainersEdit: false, sharing: { handoff: false } } })
   expect((await api.getHandoff("sbx-api")).blocked).toBe("A organização não deixa passar o trabalho adiante.")
 })
+
+describe("segurança das imagens na demonstração", () => {
+  it("impede a versão com falha crítica, até a exceção", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    const open = () => api.getBlueprint("snap-demoapi")
+    expect(await open()).toMatchObject({
+      version: 1,
+      versions: [{ version: 2, status: "blocked" }, { status: "ready" }],
+    })
+    const [flaw] = await api.listImageFindings("snap-demoapi", 2)
+    expect(flaw).toMatchObject({ package: "lodash", severity: "CRITICAL", group: "own", blocking: true })
+
+    const accepted = await api.createImageException({
+      scope: "blueprint",
+      targetId: "snap-demoapi",
+      kind: "vulnerability",
+      vulnId: flaw.id,
+      package: flaw.package,
+      reason: "Só roda no build.",
+      days: 30,
+    })
+    expect(await open()).toMatchObject({ version: 2 })
+    expect((await api.listImageFindings("snap-demoapi", 2))[0].group).toBe("excepted")
+    await api.revokeImageException(accepted.id)
+    expect(await open()).toMatchObject({ version: 1 })
+    expect((await api.listImageExceptions())[0].revokedAt).toBeTruthy()
+  })
+
+  it("mostra a chave e a troca, e pede para esperar a próxima verificação", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    const { signingKey } = await api.getImageSecurity()
+    const { key, refused } = await api.rotateSigningKey(true)
+    expect(key).not.toBe(signingKey)
+    expect(refused).toBe(2)
+    expect((await api.rotateSigningKey(false)).refused).toBe(0)
+    await expect(api.scanBlueprint("snap-demoapi", 2)).rejects.toMatchObject({ status: 409 })
+  })
+})

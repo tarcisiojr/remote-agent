@@ -130,6 +130,108 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   /** Um gatilho pode obedecer a quem só move cartões no quadro. */
   boardMovers: Setting<boolean>
   sharing: SharingPolicy
+  blueprints: BlueprintRulesPolicy
+}
+
+/** A partir de qual gravidade uma falha impede a imagem; em "never", só avisa. */
+export type BlockFrom = "never" | "critical" | "high" | "medium"
+
+/** O que impede uma imagem de blueprint ou de agente; o que falta herda. O time só aperta. */
+export interface BlueprintRules {
+  blockFrom?: BlockFrom
+  /** Conta também as falhas que ninguém corrigiu ainda. */
+  unfixed?: boolean
+  /** Impede a imagem que não se conseguiu verificar. */
+  unverified?: boolean
+}
+
+export interface BlueprintRulesPolicy {
+  blockFrom: Setting<BlockFrom>
+  unfixed: Setting<boolean>
+  unverified: Setting<boolean>
+}
+
+export interface SeverityCounts {
+  critical: number
+  high: number
+  medium: number
+  low: number
+  /** As que têm correção. */
+  fixable: number
+}
+
+/** O que se sabe de uma imagem, com as regras do time dela. */
+export interface ImageCheck {
+  digest?: string
+  signedAt?: string
+  /** Por que a assinatura não vale. */
+  signatureError?: string
+  /** Assinada ao atualizar a plataforma, e não ao construir. */
+  adopted?: boolean
+  /** É a imagem da própria plataforma, que não é impedida. */
+  platform?: boolean
+  status: "pending" | "scanned" | "unverified"
+  /** Por que não foi verificada. */
+  reason?: string
+  dbAt?: string
+  scannedAt?: string
+  own: SeverityCounts
+  /** As que já vêm da imagem da plataforma. */
+  base: SeverityCounts
+  excepted: SeverityCounts
+  /** Quantas impedem agora. */
+  blocking: number
+  blockedReason?: string
+  /** Quando uma falha nova passa a impedir. */
+  blocksAt?: string
+}
+
+export interface ImageFinding {
+  key: string
+  id: string
+  package: string
+  version: string
+  /** A versão que corrige; ausente, ninguém corrigiu ainda. */
+  fixed?: string
+  severity: string
+  group: "own" | "base" | "excepted"
+  blocking: boolean
+  blocksAt?: string
+}
+
+/** Deixa usar uma imagem apesar de uma falha, até uma data. */
+export interface ImageException {
+  id: string
+  scope: "organization" | "blueprint" | "agent"
+  targetId?: string
+  kind: "vulnerability" | "unverified"
+  vulnId?: string
+  package?: string
+  reason: string
+  author: string
+  createdAt: string
+  expiresAt: string
+  revokedBy?: string
+  revokedAt?: string
+}
+
+export type ImageExceptionRequest = Pick<
+  ImageException,
+  "scope" | "targetId" | "kind" | "vulnId" | "package" | "reason"
+> & {
+  days: number
+}
+
+/** A situação da verificação e da assinatura das imagens. */
+export interface ImageSecurity {
+  /** Impressão digital da chave; ausente sem cofre. */
+  signingKey?: string
+  scanner: boolean
+  dbAt?: string
+  dbOld?: boolean
+  dbTriedAt?: string
+  dbError?: string
+  base: ImageCheck
 }
 
 /** Para quais sandboxes uma regra vale: nenhuma, as das tarefas ou todas. */
@@ -171,6 +273,8 @@ export interface Blueprint extends Permitted {
   repo?: string
   /** Versão editada em vigor; ausente se nunca foi editado. */
   version?: number
+  /** Por que as regras impedem abrir sandboxes dele; só vem na lista. */
+  blocked?: string
 }
 
 /** Edição de um blueprint. Vale a mais recente que estiver pronta. */
@@ -178,7 +282,9 @@ export interface BlueprintVersion {
   version: number
   devcontainer: string
   dockerfile: string
-  status: "building" | "ready" | "failed"
+  status: "building" | "scanning" | "ready" | "blocked" | "failed"
+  /** Ausente enquanto não há imagem. */
+  imageCheck?: ImageCheck
   /** Saída da construção; só vem na versão mais recente. */
   log?: string
   author: string
@@ -196,6 +302,8 @@ export interface BlueprintDetail extends Blueprint {
   /** A instalação constrói imagens a partir de Dockerfile. */
   canBuild: boolean
   baseImage: string
+  /** O que se sabe da imagem em vigor. */
+  imageCheck?: ImageCheck
 }
 
 /** Pedido de edição; `baseVersion` é a versão aberta no editor. */
@@ -270,6 +378,8 @@ export interface TeamPolicy {
   git?: GitRules
   /** Ausente ao salvar, fica como está. */
   sandbox?: SandboxRules
+  /** Ausente ao salvar, fica como está. */
+  blueprints?: BlueprintRules
 }
 
 /** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
@@ -1544,6 +1654,17 @@ export interface PlatformApi {
   duplicateBlueprint(id: string): Promise<Blueprint>
   /** Apaga as versões editadas e volta ao original. */
   restoreBlueprint(id: string): Promise<void>
+  /** As falhas da imagem de uma versão, das mais graves para as menos. */
+  listImageFindings(blueprintId: string, version: number): Promise<ImageFinding[]>
+  /** Pede para verificar de novo a imagem de uma versão. */
+  scanBlueprint(id: string, version: number): Promise<void>
+  /** Com as vencidas e as revogadas. */
+  listImageExceptions(): Promise<ImageException[]>
+  createImageException(req: ImageExceptionRequest): Promise<ImageException>
+  revokeImageException(id: string): Promise<void>
+  getImageSecurity(): Promise<ImageSecurity>
+  /** Com `leaked`, a chave anterior deixa de valer na hora. */
+  rotateSigningKey(leaked: boolean): Promise<{ key: string; refused: number }>
   /** Propostas dos agentes nas sandboxes do usuário. */
   listProposals(): Promise<BlueprintProposal[]>
   /** Cria o blueprint proposto com o workspace atual da sandbox. */

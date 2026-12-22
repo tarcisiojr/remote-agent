@@ -6,6 +6,8 @@ import {
   type AuditEntry,
   type Blueprint,
   type BlueprintProposal,
+  type ImageException,
+  type ImageFinding,
   type Connection,
   type ConnectionServer,
   type LoginProvider,
@@ -267,6 +269,16 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     duplicateBlueprint: (id) =>
       mutate(`/v1/blueprints/${encodeURIComponent(id)}/duplicate`, "POST", undefined, fetcher),
     restoreBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions`, "DELETE", undefined, fetcher),
+    listImageFindings: (id, version) =>
+      listAll<ImageFinding>(`/v1/blueprints/${encodeURIComponent(id)}/versions/${version}/findings`, fetcher),
+    scanBlueprint: (id, version) =>
+      mutate(`/v1/blueprints/${encodeURIComponent(id)}/versions/${version}/scan`, "POST", undefined, fetcher),
+    listImageExceptions: () => listAll<ImageException>("/v1/image-exceptions", fetcher),
+    createImageException: (req) => mutate("/v1/image-exceptions", "POST", req, fetcher),
+    revokeImageException: (id) =>
+      mutate(`/v1/image-exceptions/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getImageSecurity: () => request("/v1/image-security", undefined, fetcher),
+    rotateSigningKey: (leaked) => mutate("/v1/image-security/signing-key/rotate", "POST", { leaked }, fetcher),
     listProposals() {
       return listAll<BlueprintProposal>("/v1/blueprint-proposals", fetcher)
     },
