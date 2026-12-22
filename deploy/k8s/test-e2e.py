@@ -60,7 +60,7 @@ wait("sessão do agente aberta", lambda: any(x["name"] == "teste" for x in sandb
 script = """
 pid=$(pgrep -x claude | head -1)
 export $(tr '\\0' '\\n' < /proc/$pid/environ | grep ^NODE_EXTRA_CA_CERTS=)
-timeout 60 claude -p --mcp-config=$HOME/.remote-agents/mcp.json --output-format stream-json --verbose oi < /dev/null
+timeout 60 /opt/agents/claude/bin/claude -p --mcp-config=$HOME/.remote-agents/mcp.json --output-format stream-json --verbose oi < /dev/null
 """
 pods = subprocess.run(["kubectl", "-n", "ra-exec", "get", "pods", "-o", "name"], capture_output=True, text=True, check=True).stdout.split()
 pod = next(p for p in pods if sid in p)
