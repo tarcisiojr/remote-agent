@@ -714,7 +714,7 @@ func TestSituacaoDaAssinatura(t *testing.T) {
 	}
 	e.restart(true)
 	e.vault.down = true
-	if check := e.detail(t, bp).Check; !strings.Contains(check.SignatureError, "cofre") {
+	if check := e.detail(t, bp).Check; check.SignatureError != "" || !strings.Contains(check.SignatureNote, "cofre") {
 		t.Fatalf("cofre fora: %+v", check)
 	}
 	if _, err := e.Images.Security(t.Context(), e.Admin); err == nil {
@@ -722,7 +722,7 @@ func TestSituacaoDaAssinatura(t *testing.T) {
 	}
 	e.vault.down = false
 	e.restart(false)
-	if check := e.detail(t, bp).Check; !strings.Contains(check.SignatureError, "não tem cofre") {
+	if check := e.detail(t, bp).Check; check.SignatureError != "" || !strings.Contains(check.SignatureNote, "não tem cofre") {
 		t.Fatalf("sem cofre: %+v", check)
 	}
 }

@@ -276,15 +276,15 @@ func (s *Service) Views(ctx context.Context, uses []cp.ImageUse) ([]cp.ImageView
 // showSignature põe na vista a situação da assinatura.
 func (s *Service) showSignature(ctx context.Context, use cp.ImageUse, v *cp.ImageView) {
 	if s.keys == nil {
-		v.SignatureError = "esta instalação não tem cofre, e não assina as imagens"
+		v.SignatureNote = "esta instalação não tem cofre, e não assina as imagens"
 		return
 	}
 	ring, err := s.keys.get(ctx)
 	switch {
 	case err != nil:
-		v.SignatureError = "não foi possível ler a chave no cofre"
+		v.SignatureNote = "não foi possível ler a chave no cofre"
 	case use.Proof.Signature == nil && use.Proof.Adoptable && !ring.adopted:
-		v.SignatureError = "ela ainda vai ser assinada"
+		v.SignatureNote = "ela ainda vai ser assinada"
 	default:
 		if v.SignatureError = s.mismatch(ring, use); v.SignatureError == "" {
 			v.SignedAt, v.Adopted = &use.Proof.Signature.SignedAt, use.Proof.Signature.Adopted

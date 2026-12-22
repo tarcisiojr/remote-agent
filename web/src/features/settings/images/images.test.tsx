@@ -170,6 +170,11 @@ it("a imagem sem resultado é aceita só neste blueprint", async () => {
   )
 })
 
+it("sem cofre, diz que não há assinatura, sem tratar a imagem como recusada", async () => {
+  openFindings({}, check({ signedAt: undefined, signatureNote: "esta instalação não tem cofre" }))
+  expect(await screen.findByText(/Sem assinatura conferida: esta instalação não tem cofre\./)).toBeTruthy()
+})
+
 it("verifica de novo, e diz quando não dá", async () => {
   api.listImageFindings.mockResolvedValue([])
   openFindings()

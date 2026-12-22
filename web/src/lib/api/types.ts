@@ -166,6 +166,8 @@ export interface ImageCheck {
   signedAt?: string
   /** Por que a assinatura não vale. */
   signatureError?: string
+  /** Por que não há assinatura a conferir; a imagem não é recusada por isso. */
+  signatureNote?: string
   /** Assinada ao atualizar a plataforma, e não ao construir. */
   adopted?: boolean
   /** É a imagem da própria plataforma, que não é impedida. */

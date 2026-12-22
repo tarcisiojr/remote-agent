@@ -119,6 +119,7 @@ export function ImageFindings({
       {check.digest && (
         <p className="text-xs text-muted-foreground">
           Conteúdo <span className="font-mono break-all">{check.digest}</span>
+          {check.signatureNote && `. Sem assinatura conferida: ${check.signatureNote}.`}
           {check.signedAt &&
             `, assinado por esta instalação em ${day(check.signedAt)}${check.adopted ? ", ao atualizar a plataforma" : ""}`}
         </p>

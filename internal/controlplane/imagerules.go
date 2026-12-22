@@ -279,6 +279,8 @@ type ImageView struct {
 	// SignatureError diz por quê.
 	SignedAt       *time.Time `json:"signedAt,omitempty"`
 	SignatureError string     `json:"signatureError,omitempty"`
+	// SignatureNote é por que não há assinatura a conferir; a imagem não é recusada por isso.
+	SignatureNote string `json:"signatureNote,omitempty"`
 	// Adopted diz que ela foi assinada ao atualizar a plataforma, e não ao construir.
 	Adopted bool `json:"adopted,omitempty"`
 	// Platform marca a imagem da própria plataforma, que não é impedida.

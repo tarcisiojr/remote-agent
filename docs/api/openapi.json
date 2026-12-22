@@ -2508,6 +2508,9 @@
           "signatureError": {
             "type": "string"
           },
+          "signatureNote": {
+            "type": "string"
+          },
           "adopted": {
             "type": "boolean"
           },
