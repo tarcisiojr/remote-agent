@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -46,6 +47,9 @@ func (v *Vault) url(kind, path string) string {
 	return fmt.Sprintf("%s/v1/%s/%s/%s/%s", v.base, v.mount, kind, v.prefix, path)
 }
 
+// do faz um pedido ao cofre. O 404 só quer dizer "não existe" numa leitura e
+// com a lista de erros vazia; com o motor KV fora do lugar, ou outro programa
+// no endereço, ele também vem, e tratá-lo como vazio perderia segredos.
 func (v *Vault) do(ctx context.Context, method, url string, body any, out any) (int, error) {
 	var buf bytes.Buffer
 	if body != nil {
@@ -64,8 +68,11 @@ func (v *Vault) do(ctx context.Context, method, url string, body any, out any) (
 		return 0, fmt.Errorf("cofre de segredos indisponível: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound && method == http.MethodGet && nothingThere(resp.Body) {
 		return resp.StatusCode, nil
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return resp.StatusCode, fmt.Errorf("cofre de segredos respondeu 404: confira o endereço e se o motor KV v2 está em %s/", v.mount)
 	}
 	if resp.StatusCode >= 300 {
 		return resp.StatusCode, fmt.Errorf("cofre de segredos respondeu %d", resp.StatusCode)
@@ -74,6 +81,20 @@ func (v *Vault) do(ctx context.Context, method, url string, body any, out any) (
 		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
 	}
 	return resp.StatusCode, nil
+}
+
+// nothingThere diz se o corpo de um 404 é o do cofre para um caminho vazio.
+func nothingThere(body io.Reader) bool {
+	var reply map[string]json.RawMessage
+	if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&reply) != nil {
+		return false
+	}
+	var errs []string
+	raw, listed := reply["errors"]
+	if listed {
+		return json.Unmarshal(raw, &errs) == nil && len(errs) == 0
+	}
+	return reply["data"] != nil // uma versão apagada responde só com os metadados
 }
 
 // Renew estende a validade do token; sem isso ele expira e o cofre fica inacessível.

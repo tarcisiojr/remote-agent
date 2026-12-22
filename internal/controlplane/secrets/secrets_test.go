@@ -34,6 +34,7 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d, ok := f.data[path]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"errors":[]}`))
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": d}})
@@ -157,6 +158,43 @@ func TestStoreDeSegredos(t *testing.T) {
 				t.Fatalf("apagado: %q", hook)
 			}
 		})
+	}
+}
+
+// Só o 404 que o cofre dá a um caminho vazio quer dizer "não existe". O do motor
+// KV fora do lugar, ou de outro programa no endereço, é uma falha: tratado como
+// vazio, daria por perdidos segredos que existem.
+func TestVaultDistingueOs404(t *testing.T) {
+	var body string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer ts.Close()
+	v, ctx := NewVault(ts.URL, "tok"), context.Background()
+	for name, c := range map[string]struct {
+		body  string
+		empty bool
+	}{
+		"caminho vazio":     {`{"errors":[]}`, true},
+		"versão apagada":    {`{"data":{"data":null,"metadata":{"version":2}}}`, true},
+		"motor não montado": {`{"errors":["no handler for route \"secret/data/x\". route entry not found."]}`, false},
+		"erros ilegíveis":   {`{"errors":"x"}`, false},
+		"outro JSON":        {`{"message":"not found"}`, false},
+		"página de um site": {`<html>404</html>`, false},
+		"sem corpo":         {``, false},
+	} {
+		body = c.body
+		if data, err := v.Read(ctx, "x"); (err == nil) != c.empty || len(data) != 0 {
+			t.Errorf("%s: %v %v", name, data, err)
+		}
+		// Quem grava, apaga, renova ou pergunta a validade nunca recebe "não existe".
+		if v.Write(ctx, "x", nil) == nil || v.Delete(ctx, "x") == nil || v.Renew(ctx) == nil {
+			t.Errorf("%s: o pedido que não chegou foi dado por feito", name)
+		}
+		if _, _, err := v.TokenTTL(ctx); err == nil {
+			t.Errorf("%s: validade sem resposta", name)
+		}
 	}
 }
 
