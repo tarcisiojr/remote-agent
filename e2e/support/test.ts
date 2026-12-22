@@ -12,7 +12,7 @@ export interface Person {
   password: string
   api: Api
   /** Cria uma sandbox pela API e espera ela conectar. */
-  createSandbox(request: { title: string; repoUrl?: string; blueprint?: string }): Promise<Sandbox>
+  createSandbox(request: { title: string; repoUrl?: string; blueprint?: string; teamId?: string }): Promise<Sandbox>
 }
 
 interface Fixtures {
@@ -58,7 +58,7 @@ export const test = base.extend<Fixtures, { admin: Api }>({
   },
 })
 
-async function createSandbox(api: Api, request: { title: string; repoUrl?: string; blueprint?: string }): Promise<Sandbox> {
+async function createSandbox(api: Api, request: { title: string; repoUrl?: string; blueprint?: string; teamId?: string }): Promise<Sandbox> {
   const { id } = await api.send<Sandbox>("POST", "/api/v1/sandboxes", { blueprint: "linux-claude", ...request })
   await expect
     .poll(
