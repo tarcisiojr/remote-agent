@@ -41,6 +41,7 @@ const ACTIVITY: Record<string, string> = {
   "sandbox.claim": "Tarefa começou numa sandbox de reserva",
   "sandbox.suspend": "Sandbox suspensa",
   "sandbox.suspend_idle": "Sandbox suspensa por inatividade",
+  "sandbox.suspend_access": "Sandbox suspensa por uma credencial reutilizada",
   "sandbox.suspend_done": "Sandbox suspensa com a tarefa concluída",
   "sandbox.resume": "Sandbox retomada",
   "sandbox.profile": "Perfil aplicado",

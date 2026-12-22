@@ -157,7 +157,7 @@ export function SandboxGroup({
           <SidebarGroupContent>
             <SidebarMenu>
               {sandbox.loss && <LossNotice sandbox={sandbox} header={headerRef} />}
-              {sandbox.state === "running" && sandbox.lastError && (
+              {(sandbox.state === "running" || sandbox.state === "suspended") && sandbox.lastError && (
                 <p className="px-2 py-1 text-xs text-pretty break-words text-muted-foreground">{sandbox.lastError}</p>
               )}
               {sandbox.state === "failed" && !sandbox.loss && sandbox.lastError && (

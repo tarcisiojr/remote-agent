@@ -205,7 +205,7 @@ export interface TeamPolicy {
 }
 
 /** Tempos que o time pode encurtar. */
-export type LimitedTime = "idleSuspend" | "doneSuspend" | "doneKeep" | "keepSuspended" | "keepOnMax"
+export type LimitedTime = "idleSuspend" | "doneSuspend" | "doneKeep" | "keepSuspended" | "keepOnMax" | "agentTokenTTL"
 
 /** O que o time aperta; ausente, herda da organização. Zero não é herdar. */
 export interface TeamLimits extends Partial<Record<LimitedTime, number>> {
@@ -664,6 +664,8 @@ export interface Limits {
   sizes: SandboxSize[]
   notesPerHour: number
   eventsPerHour: number
+  /** Por quanto tempo vale o token de uma sandbox, que ela renova sozinha. */
+  agentTokenTTL: number
 }
 
 /** O que há na instalação agora. */

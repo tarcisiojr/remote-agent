@@ -10,6 +10,7 @@ import { api, type Limits, type LimitsUsage } from "@/lib/api"
 import { CountField } from "./count-field"
 import { DurationField } from "./duration-field"
 import {
+  ACCESS_PRESETS,
   DONE_KEEP_PRESETS,
   DONE_SUSPEND_PRESETS,
   durationOptions,
@@ -188,6 +189,20 @@ function LimitsForm({ limits, defaults, usage }: { limits: Limits; defaults: Lim
           >
             Vale para Grafana, Datadog e outras. Evita que uma enxurrada de alertas abra uma sandbox para cada um.
           </CountField>
+        </FieldGroup>
+      </SettingsGroupBlock>
+      <SettingsGroupBlock title="Segurança">
+        <FieldGroup>
+          <DurationField
+            id="limit-access"
+            label="Validade do acesso da sandbox à plataforma"
+            options={durationOptions(ACCESS_PRESETS, limits.agentTokenTTL, defaults.agentTokenTTL)}
+            value={draft.agentTokenTTL}
+            onChange={(agentTokenTTL) => set({ agentTokenTTL })}
+          >
+            A sandbox renova o acesso sozinha, sem interromper as sessões. Um tempo menor reduz por quanto tempo um
+            token copiado serviria a outra pessoa. A mudança vale a partir da próxima renovação.
+          </DurationField>
         </FieldGroup>
       </SettingsGroupBlock>
       <div

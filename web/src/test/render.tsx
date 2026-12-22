@@ -89,6 +89,7 @@ export function policy(p: Partial<PolicyLimits> = {}): Policy {
     sandboxesPerUser: 5,
     runningPerUser: 0,
     pinnedPerUser: 3,
+    agentTokenTTL: 3600,
     sizes: [
       { name: "Pequeno", cpus: 1, memoryMb: 2048 },
       { name: "Médio", cpus: 2, memoryMb: 4096 },

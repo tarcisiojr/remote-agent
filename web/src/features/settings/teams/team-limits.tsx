@@ -10,6 +10,7 @@ import { formatDuration } from "@/lib/duration"
 import { sizeLabel } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
 import {
+  ACCESS_PRESETS,
   DONE_KEEP_PRESETS,
   DONE_SUSPEND_PRESETS,
   IDLE_PRESETS,
@@ -26,6 +27,7 @@ const TIMES: { key: LimitedTime; label: string; presets: number[]; zero: string 
   { key: "keepSuspended", label: "Apagar a suspensa após", presets: KEEP_SUSPENDED_PRESETS, zero: "nunca" },
   { key: "doneSuspend", label: "Suspender a de tarefa concluída após", presets: DONE_SUSPEND_PRESETS, zero: "nunca" },
   { key: "doneKeep", label: "Apagar a de tarefa concluída após", presets: DONE_KEEP_PRESETS, zero: "nunca" },
+  { key: "agentTokenTTL", label: "Validade do acesso à plataforma", presets: ACCESS_PRESETS, zero: "nunca" },
 ]
 
 /** Se um tempo do time aperta o da organização. O zero proíbe em keepOnMax, e nos outros é "nunca". */

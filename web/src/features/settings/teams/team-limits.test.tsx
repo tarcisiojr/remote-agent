@@ -50,6 +50,18 @@ it("onde a organização nunca apaga, o time escolhe qualquer prazo", async () =
   ])
 })
 
+it("o time só encurta a validade do acesso", async () => {
+  const onChange = open()
+  expect(await optionsOf("Validade do acesso à plataforma")).toEqual([
+    "Da organização (1 hora)",
+    "5 minutos",
+    "15 minutos",
+    "30 minutos",
+  ])
+  await userEvent.click(screen.getByRole("option", { name: "15 minutos" }))
+  expect(onChange).toHaveBeenCalledWith({ agentTokenTTL: 900 })
+})
+
 it("distingue proibir de herdar", async () => {
   const onChange = open({ keepOnMax: 0 })
   const field = await screen.findByRole("combobox", { name: "Manter ligada sem uso, no máximo" })

@@ -377,3 +377,12 @@ it("conta o que houve com a sandbox sem ambiente, e o que se perdeu com a recria
   expect(screen.getAllByText("Removido por fora.")).toHaveLength(1)
   expect(screen.getByText("O ambiente foi recriado.")).toBeTruthy()
 })
+
+it("diz na suspensa por que o acesso dela foi cortado", async () => {
+  const cut = { ...billing, ownerId: "ana", lastError: "Uma credencial antiga desta sandbox foi usada de novo." }
+  renderWithQuery(ui({ sandboxes: [cut] }))
+  if (!screen.queryByText(cut.lastError)) {
+    await userEvent.click(screen.getByRole("button", { name: /Cobrança/, expanded: false }))
+  }
+  expect(await screen.findByText(cut.lastError)).toBeTruthy()
+})

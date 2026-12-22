@@ -25,6 +25,7 @@ const defaults: Limits = {
   sizes: [],
   notesPerHour: 30,
   eventsPerHour: 10,
+  agentTokenTTL: 3600,
 }
 
 const usage = { running: 4, suspended: 9, scheduled: 0, held: 0 }
@@ -50,6 +51,17 @@ it("salva os tempos e limites alterados", async () => {
   await userEvent.click(save)
   await waitFor(() => expect(api.setLimits).toHaveBeenCalledWith({ ...defaults, sandboxesPerUser: 12, idleSuspend: 0 }))
   expect(toast.success).toHaveBeenCalledWith("Tempos e limites salvos")
+})
+
+it("muda a validade do acesso das sandboxes", async () => {
+  renderWithQuery(<LimitsSection />)
+  await userEvent.click(await screen.findByRole("combobox", { name: "Validade do acesso da sandbox à plataforma" }))
+  expect(screen.getByRole("option", { name: "1 hora (padrão)" })).toBeTruthy()
+  await userEvent.click(screen.getByRole("option", { name: "15 minutos" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.setLimits).toHaveBeenCalledWith({ ...defaults, sandboxesPerUser: 8, agentTokenTTL: 900 })
+  )
 })
 
 it("descarta mudanças e volta aos padrões", async () => {
