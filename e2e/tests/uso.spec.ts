@@ -14,7 +14,9 @@ async function openUsage(page: Page, person: Person) {
   await page.context().addCookies((await person.api.http.storageState()).cookies)
   await page.goto("/")
   const settings = page.getByRole("button", { name: "Configurações" })
-  if (!(await settings.isVisible())) await page.locator('[data-slot="sidebar-trigger"]').click()
+  const sidebar = page.locator('[data-slot="sidebar-trigger"]')
+  await expect(sidebar).toBeVisible() // antes de a página montar, a barra aberta pareceria fechada
+  if (!(await settings.isVisible())) await sidebar.click()
   await settings.click()
   const nav = page.getByRole("navigation", { name: "Seções das configurações" })
   const select = page.getByRole("combobox", { name: "Seção das configurações" })

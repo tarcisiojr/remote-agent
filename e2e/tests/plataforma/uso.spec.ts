@@ -68,7 +68,7 @@ test("o uso de um time fica com quem cuida dele, e continua contando depois que 
     ])
     expect(download.suggestedFilename()).toMatch(/^uso_[\d-]+_[\d-]+\.csv$/)
     const csv = await readFile(await download.path(), "utf8")
-    expect(csv).toContain(`\n'${name},`)
+    expect(csv).toContain(`\n"'${name}",`)
     for (const person of [ana, bia]) expect(csv).not.toContain(person.email)
     const { results } = await admin.send<{ results: { action: string; actor: string }[] }>("GET", "/api/v1/audit")
     expect(results.some((e) => e.action === "usage.export" && e.actor.includes(boss.name))).toBe(true)
