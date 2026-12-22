@@ -20,6 +20,7 @@ const (
 	RoutineAgentImages = "agent_images"
 	RoutineAlerts      = "alerts"
 	RoutineReclaim     = "reclaim"
+	RoutineLost        = "lost_containers"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:
@@ -42,11 +43,15 @@ const (
 	DecisionDelete      = "delete_forgotten"
 	DecisionDeleteDone  = "delete_done"
 	DecisionWait        = "task_wait" // a tarefa espera uma vaga
+	DecisionLost        = "container_lost"
+	DecisionStopped     = "container_stopped"   // desligado por fora: vira suspensa
+	DecisionRecovered   = "container_recovered" // refeito ao retomar
 )
 
 // Decisions são todas, na ordem em que uma sandbox passa por elas.
 var Decisions = []string{
 	DecisionSuspendIdle, DecisionSuspendDone, DecisionNotice, DecisionHold, DecisionDelete, DecisionDeleteDone, DecisionWait,
+	DecisionLost, DecisionStopped, DecisionRecovered,
 }
 
 type noMeter struct{}

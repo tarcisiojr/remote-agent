@@ -204,9 +204,11 @@ type Sandbox struct {
 	OriginTeam  string       `json:"originTeam,omitempty"`
 	State       SandboxState `json:"state"`
 	ProviderRef string       `json:"-"`
-	LastError   string       `json:"lastError,omitempty"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	UpdatedAt   time.Time    `json:"updatedAt"`
+	// LastError é por que ela falhou. Rodando, é o que se perdeu ao
+	// recriá-la. Ao retomar, continua o de antes até ela ligar.
+	LastError string    `json:"lastError,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// Size é o tamanho escolhido no catálogo; vazio, o do blueprint. Vale ao
 	// criar e ao retomar.
 	Size string `json:"size,omitempty"`

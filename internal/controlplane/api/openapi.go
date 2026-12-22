@@ -236,6 +236,7 @@ var known = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[webhooks.Block]():    enum(webhooks.BlockPolicy, webhooks.BlockHost, webhooks.BlockAccess, webhooks.BlockTeam),
 	reflect.TypeFor[cp.DeliveryStatus](): enum(cp.DeliveryPending, cp.DeliveryDelivered, cp.DeliveryFailed, cp.DeliveryDiscarded),
 	reflect.TypeFor[cp.DeliveryError]():  enum(cp.ErrorAddress, cp.ErrorNoAnswer, cp.ErrorTLS, cp.ErrorRejected, cp.ErrorPlatform),
+	reflect.TypeFor[cp.Loss]():           enum(cp.LossContainer, cp.LossHome, cp.LossWorkspace),
 	reflect.TypeFor[cp.SandboxState]():   enum(cp.StateProvisioning, cp.StateRunning, cp.StateSuspending, cp.StateSuspended, cp.StateResuming, cp.StateDeleting, cp.StateFailed),
 }
 

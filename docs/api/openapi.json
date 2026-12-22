@@ -3575,6 +3575,14 @@
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
           },
+          "loss": {
+            "type": "string",
+            "enum": [
+              "container",
+              "home",
+              "workspace"
+            ]
+          },
           "links": {
             "type": "array",
             "items": {
@@ -3776,6 +3784,14 @@
           },
           "lifecycle": {
             "$ref": "#/components/schemas/Lifecycle"
+          },
+          "loss": {
+            "type": "string",
+            "enum": [
+              "container",
+              "home",
+              "workspace"
+            ]
           }
         },
         "required": [

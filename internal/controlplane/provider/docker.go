@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -133,8 +134,7 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 	if spec.Docker {
 		return "", ErrDockerUnavailable // o kernel é o do host: não há como isolar
 	}
-	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
-	if err := d.createVolume(ctx, spec.WorkspaceVolume, labels); err != nil {
+	if err := d.createVolume(ctx, spec.WorkspaceVolume, sandboxLabels(spec)); err != nil {
 		return "", err
 	}
 	if spec.TemplateVolume != "" {
@@ -142,6 +142,53 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 			return "", fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}
+	return d.run(ctx, spec)
+}
+
+// Recreate refaz só o container, sobre o workspace que já existe.
+func (d *Docker) Recreate(ctx context.Context, spec Spec) (string, error) {
+	if spec.Docker {
+		return "", ErrDockerUnavailable
+	}
+	if err := requireVolume(ctx, d, spec.WorkspaceVolume); err != nil {
+		return "", err
+	}
+	ref, err := d.Find(ctx, spec.SandboxID)
+	switch {
+	case err == nil:
+		return ref, d.Start(ctx, ref, spec.size())
+	case !errors.Is(err, ErrNotFound):
+		return "", err
+	}
+	return d.run(ctx, spec)
+}
+
+// Find acha o container pelo nome e confere se é desta instalação e desta sandbox.
+func (d *Docker) Find(ctx context.Context, sandboxID string) (string, error) {
+	var found struct {
+		ID     string `json:"Id"`
+		Config struct{ Labels map[string]string }
+	}
+	name := containerName(sandboxID)
+	if err := d.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, &found); err != nil {
+		return "", err
+	}
+	labels := found.Config.Labels
+	if labels[labelPrefix+"sandbox"] != sandboxID || labels[labelPrefix+"instance"] != d.Instance {
+		return "", fmt.Errorf("%w: %s", ErrNameTaken, name)
+	}
+	return found.ID, nil
+}
+
+func containerName(sandboxID string) string { return "ra-" + sandboxID }
+
+func sandboxLabels(spec Spec) map[string]string {
+	return map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
+}
+
+// run cria a home e o login, se faltarem, e o container, e o inicia.
+func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
+	labels := sandboxLabels(spec)
 	if err := d.createVolume(ctx, spec.HomeVolume, labels); err != nil {
 		return "", err
 	}
@@ -177,20 +224,103 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 			"Init":          true,
 		},
 	}
+	id, err := d.createOver(ctx, spec.WorkspaceVolume, "?name="+url.QueryEscape(containerName(spec.SandboxID)), body)
+	if err != nil {
+		return "", err
+	}
+	return id, d.start(ctx, id)
+}
+
+// volume é o que identifica um volume: o nome volta a ser usado se ele é removido.
+type volume struct {
+	CreatedAt string
+	Labels    map[string]string
+}
+
+func (d *Docker) inspectVolume(ctx context.Context, name string) (volume, error) {
+	var v volume
+	err := d.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(name), nil, &v)
+	if errors.Is(err, ErrNotFound) {
+		return v, fmt.Errorf("%w: %s", ErrVolumeMissing, name)
+	}
+	return v, err
+}
+
+func (d *Docker) createContainer(ctx context.Context, query string, body any) (string, error) {
 	var created struct {
 		ID string `json:"Id"`
 	}
-	path := "/containers/create?name=" + url.QueryEscape("ra-"+spec.SandboxID)
-	if err := d.do(ctx, http.MethodPost, path, body, &created); err != nil {
+	err := d.do(ctx, http.MethodPost, "/containers/create"+query, body, &created)
+	return created.ID, err
+}
+
+// createOver cria o container que monta o volume source, sem iniciá-lo. O Docker
+// cria em silêncio, vazio, o volume que falta. Por isso ele é conferido antes e
+// depois: com o container criado, está em uso e não pode mais ser removido. Se
+// não é o mesmo, desfaz o container e devolve ErrVolumeMissing, ou ErrVolumeDoubt
+// se não há como afirmar que o volume nasceu agora.
+func (d *Docker) createOver(ctx context.Context, source, query string, body any) (string, error) {
+	before, err := d.inspectVolume(ctx, source)
+	if err != nil {
 		return "", err
 	}
-	if err := d.Start(ctx, created.ID, Size{}); err != nil {
-		return created.ID, err
+	id, err := d.createContainer(ctx, query, body)
+	if err != nil {
+		return "", err
 	}
-	return created.ID, nil
+	after, err := d.inspectVolume(ctx, source)
+	same := after.CreatedAt == before.CreatedAt && maps.Equal(after.Labels, before.Labels)
+	if err == nil && same {
+		return id, nil
+	}
+	if err == nil {
+		err = fmt.Errorf("%w: %s", ErrVolumeDoubt, source)
+	}
+	undo := context.WithoutCancel(ctx)
+	if dropErr := d.Delete(undo, id); dropErr != nil {
+		return "", errors.Join(err, dropErr)
+	}
+	// O que nasce de um container não tem rótulos. Só é certo que nasceu agora se o
+	// anterior tinha; na dúvida, o volume fica.
+	if errors.Is(err, ErrVolumeDoubt) && len(before.Labels) > 0 && len(after.Labels) == 0 {
+		if err := d.DeleteVolume(undo, source); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %s", ErrVolumeMissing, source)
+	}
+	return "", err
+}
+
+// checkNeverStarted confere o container que nunca ligou: a plataforma pode ter
+// parado depois de criá-lo e antes de conferir o workspace, que teria nascido
+// vazio com ele. O que a plataforma cria tem o rótulo da sandbox.
+func (d *Docker) checkNeverStarted(ctx context.Context, ref string) error {
+	var info struct {
+		State      struct{ Status string }
+		Config     struct{ Labels map[string]string }
+		HostConfig struct{ Binds []string }
+	}
+	if err := d.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(ref)+"/json", nil, &info); err != nil {
+		return err
+	}
+	if info.State.Status != "created" || len(info.HostConfig.Binds) == 0 {
+		return nil
+	}
+	name, _, _ := strings.Cut(info.HostConfig.Binds[0], ":") // o workspace, em run
+	v, err := d.inspectVolume(ctx, name)
+	if err != nil {
+		return err
+	}
+	if sandbox := info.Config.Labels[labelPrefix+"sandbox"]; v.Labels[labelPrefix+"sandbox"] != sandbox {
+		return fmt.Errorf("%w (volume %s; se for o certo, apague o container %s, que nunca ligou, e retome)", ErrVolumeDoubt, name, containerName(sandbox))
+	}
+	return nil
 }
 
 func (d *Docker) Start(ctx context.Context, ref string, size Size) error {
+	if err := d.checkNeverStarted(ctx, ref); err != nil {
+		return err
+	}
 	if size != (Size{}) {
 		memory := int64(size.MemoryMB) << 20
 		// Sem mudar a memória com swap junto, o Docker recusa um tamanho maior que o
@@ -200,6 +330,11 @@ func (d *Docker) Start(ctx context.Context, ref string, size Size) error {
 			return fmt.Errorf("mudando os recursos da sandbox: %w", err)
 		}
 	}
+	return d.start(ctx, ref)
+}
+
+// start liga o container cujo volume já foi conferido.
+func (d *Docker) start(ctx context.Context, ref string) error {
 	return d.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(ref)+"/start", nil, nil)
 }
 
@@ -214,6 +349,17 @@ func (d *Docker) Delete(ctx context.Context, ref string) error {
 
 func (d *Docker) DeleteVolume(ctx context.Context, name string) error {
 	return d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
+}
+
+// VolumeExists informa se o volume existe.
+func (d *Docker) VolumeExists(ctx context.Context, name string) (bool, error) {
+	return exists(d.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(name), nil, nil))
+}
+
+// Stopped: o Docker conta como rodando o container que ele está reiniciando.
+func (d *Docker) Stopped(ctx context.Context, ref string) (bool, error) {
+	running, err := d.Running(ctx, ref)
+	return err == nil && !running, err
 }
 
 func (d *Docker) Running(ctx context.Context, ref string) (bool, error) {
@@ -250,10 +396,13 @@ func (d *Docker) InstantCopy() bool { return false }
 
 // CopyVolume copia from → to preservando donos e permissões.
 func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
+	if err := requireVolume(ctx, d, from); err != nil {
+		return err
+	}
 	if err := d.createVolume(ctx, to, nil); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, copyBinds(from, to), copyScript)
+	code, err := d.runHelper(ctx, image, from, to, copyScript)
 	if err != nil {
 		return err
 	}
@@ -266,10 +415,13 @@ func (d *Docker) CopyVolume(ctx context.Context, image, from, to string) error {
 // SnapshotVolume verifica credenciais e copia from → to. Em caso de falha, o
 // volume de destino é removido.
 func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) error {
+	if err := requireVolume(ctx, d, from); err != nil {
+		return err
+	}
 	if err := d.createVolume(ctx, to, map[string]string{labelPrefix + "template": "true"}); err != nil {
 		return err
 	}
-	code, err := d.runHelper(ctx, image, copyBinds(from, to), scanScript+copyScript)
+	code, err := d.runHelper(ctx, image, from, to, scanScript+copyScript)
 	switch {
 	case err != nil:
 	case code == credentialsExit:
@@ -283,12 +435,18 @@ func (d *Docker) SnapshotVolume(ctx context.Context, image, from, to string) err
 	return err
 }
 
-// copyBinds monta a origem em /from (somente leitura) e o destino em /to.
-func copyBinds(from, to string) []string { return []string{from + ":/from:ro", to + ":/to"} }
-
-// runHelper roda um script num container temporário, sem rede, com os volumes
-// informados, e devolve o código de saída.
-func (d *Docker) runHelper(ctx context.Context, image string, binds []string, script string) (int, error) {
+// runHelper roda um script num container temporário, sem rede, com a origem em
+// /from (somente leitura) e o destino em /to, se houver, e devolve o código de
+// saída.
+func (d *Docker) runHelper(ctx context.Context, image, from, to, script string) (int, error) {
+	var binds []string
+	create := d.createContainer
+	if from != "" {
+		binds = []string{from + ":/from:ro", to + ":/to"}
+		create = func(ctx context.Context, query string, body any) (string, error) {
+			return d.createOver(ctx, from, query, body)
+		}
+	}
 	body := map[string]any{
 		"Image":      image,
 		"User":       "0:0",
@@ -300,19 +458,17 @@ func (d *Docker) runHelper(ctx context.Context, image string, binds []string, sc
 			"NetworkMode": "none",
 		},
 	}
-	var created struct {
-		ID string `json:"Id"`
-	}
-	if err := d.do(ctx, http.MethodPost, "/containers/create", body, &created); err != nil {
+	id, err := create(ctx, "", body)
+	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = d.Delete(context.WithoutCancel(ctx), created.ID) }()
-	if err := d.Start(ctx, created.ID, Size{}); err != nil {
+	defer func() { _ = d.Delete(context.WithoutCancel(ctx), id) }()
+	if err := d.start(ctx, id); err != nil {
 		return 0, err
 	}
 	var wait struct {
 		StatusCode int `json:"StatusCode"`
 	}
-	err := d.do(ctx, http.MethodPost, "/containers/"+created.ID+"/wait", nil, &wait)
+	err = d.do(ctx, http.MethodPost, "/containers/"+id+"/wait", nil, &wait)
 	return wait.StatusCode, err
 }

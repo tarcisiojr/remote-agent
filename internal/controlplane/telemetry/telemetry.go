@@ -86,7 +86,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, cp.RoutineLost, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -95,7 +95,7 @@ func New(reg *metrics.Registry) *Telemetry {
 		vault: reg.Counter("vault_requests_total", "Chamadas ao cofre de segredos.",
 			metrics.Label{Name: "operation", Values: []string{"read", "write", "delete", "renew"}}, metrics.Label{Name: "result", Values: []string{resultOK, resultError}}),
 		providers: reg.Counter("provider_requests_total", "Chamadas a quem roda as sandboxes (Docker ou Kubernetes).",
-			metrics.Label{Name: "operation", Values: []string{"create", "start", "stop", "delete", "delete_volume", "running", "copy_volume", "snapshot_volume", "build_image", "remove_image"}},
+			metrics.Label{Name: "operation", Values: []string{"create", "recreate", "find", "start", "stop", "delete", "delete_volume", "volume_exists", "running", "stopped", "copy_volume", "snapshot_volume", "build_image", "remove_image"}},
 			metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),

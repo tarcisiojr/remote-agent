@@ -75,7 +75,7 @@ func (p *prov) done(operation string, err error) error {
 		return nil
 	}
 	result := resultError
-	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, context.Canceled} {
+	for _, expected := range []error{provider.ErrNotFound, provider.ErrInUse, provider.ErrDockerUnavailable, provider.ErrCredentialsFound, provider.ErrVolumeMissing, provider.ErrVolumeDoubt, provider.ErrRemoving, provider.ErrNameTaken, context.Canceled} {
 		if errors.Is(err, expected) {
 			result = resultRefused
 		}
@@ -87,6 +87,16 @@ func (p *prov) done(operation string, err error) error {
 func (p *prov) Create(ctx context.Context, spec provider.Spec) (string, error) {
 	ref, err := p.inner.Create(ctx, spec)
 	return ref, p.done("create", err)
+}
+
+func (p *prov) Recreate(ctx context.Context, spec provider.Spec) (string, error) {
+	ref, err := p.inner.Recreate(ctx, spec)
+	return ref, p.done("recreate", err)
+}
+
+func (p *prov) Find(ctx context.Context, sandboxID string) (string, error) {
+	ref, err := p.inner.Find(ctx, sandboxID)
+	return ref, p.done("find", err)
 }
 
 func (p *prov) Start(ctx context.Context, ref string, size provider.Size) error {
@@ -103,6 +113,16 @@ func (p *prov) Delete(ctx context.Context, ref string) error {
 
 func (p *prov) DeleteVolume(ctx context.Context, name string) error {
 	return p.done("delete_volume", p.inner.DeleteVolume(ctx, name))
+}
+
+func (p *prov) VolumeExists(ctx context.Context, name string) (bool, error) {
+	found, err := p.inner.VolumeExists(ctx, name)
+	return found, p.done("volume_exists", err)
+}
+
+func (p *prov) Stopped(ctx context.Context, ref string) (bool, error) {
+	stopped, err := p.inner.Stopped(ctx, ref)
+	return stopped, p.done("stopped", err)
 }
 
 func (p *prov) Running(ctx context.Context, ref string) (bool, error) {

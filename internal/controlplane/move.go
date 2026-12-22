@@ -94,6 +94,13 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
 	start := time.Now()
 	err := s.stopForMove(ctx, old)
+	if err == nil {
+		// A cópia recusaria o volume que falta; aqui se diz qual foi a perda.
+		var loss Loss
+		if loss, err = s.findLoss(ctx, old); loss == LossWorkspace || loss == LossHome {
+			err = &LossError{Loss: loss}
+		}
+	}
 	var spec provider.Spec
 	if err == nil {
 		spec, err = s.buildSpec(ctx, user, moved, bp)
@@ -149,7 +156,7 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 		return err
 	}
 	start := time.Now()
-	err := s.prov.Stop(ctx, old.ProviderRef)
+	err := s.explainStop(ctx, old, s.prov.Stop(ctx, old.ProviderRef))
 	s.measure(StateSuspending, start, err)
 	s.finish(ctx, old.ID, StateSuspending, "", err)
 	if err != nil {

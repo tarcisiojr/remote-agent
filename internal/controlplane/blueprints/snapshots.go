@@ -93,6 +93,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 		return cp.Blueprint{}, fmt.Errorf("%w: o workspace tem credenciais (chaves, .netrc, .env ou .npmrc com tokens); "+
 			"remova-as e use as variáveis de ambiente das Configurações", cp.ErrInvalidInput)
 	}
+	if errors.Is(err, provider.ErrVolumeMissing) {
+		return cp.Blueprint{}, fmt.Errorf("%w: o workspace desta sandbox não existe mais, e não há o que salvar", cp.ErrConflict)
+	}
 	if err != nil {
 		return cp.Blueprint{}, fmt.Errorf("copiando o workspace: %w", err)
 	}

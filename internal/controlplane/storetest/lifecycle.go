@@ -86,6 +86,11 @@ func testLifecycle(t *testing.T, s cp.Store) {
 	if sb := get("sbx-l1"); sb.State != cp.StateResuming || sb.SuspendedAt != nil || sb.Work != "" || sb.AgreedKeep != 0 || sb.Retention != (cp.Retention{}) {
 		t.Errorf("retomada: %+v", sb)
 	}
+	must(s.UpdateSandbox(ctx, "sbx-l1", cp.StateResuming, cp.StateFailed, "", "o que se perdeu"))
+	must(s.ResumeSandbox(ctx, "sbx-l1", cp.StateFailed, 0))
+	if sb := get("sbx-l1"); sb.LastError != "o que se perdeu" {
+		t.Errorf("a perda vale até a retomada dar certo: %q", sb.LastError)
+	}
 	conflict("retomar duas vezes", s.ResumeSandbox(ctx, "sbx-l1", cp.StateSuspended, 0))
 	conflict("apagar a retomada", s.ExpireSandbox(ctx, "sbx-l1", first))
 	must(s.UpdateSandbox(ctx, "sbx-l1", cp.StateResuming, cp.StateRunning, "", ""))

@@ -187,6 +187,7 @@ func run(log *slog.Logger) error {
 
 	go svc.WatchIdle(ctx, time.Minute)
 	go svc.WatchReclaim(ctx, time.Minute)
+	go svc.WatchLost(ctx, 30*time.Second)
 
 	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
 	if err != nil {

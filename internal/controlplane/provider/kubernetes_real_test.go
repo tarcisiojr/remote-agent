@@ -154,6 +154,19 @@ func TestKubernetesReal(t *testing.T) {
 		t.Fatalf("o workspace não sobreviveu: %s", out)
 	}
 
+	if out, err := kubectl("-n", "ra-exec", "delete", "statefulset", ref, "--wait=true"); err != nil {
+		t.Fatalf("removendo por fora: %v: %s", err, out)
+	}
+	if _, err := k.Stopped(ctx, ref); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("removida por fora: %v", err)
+	}
+	check("pod removido", k.waitGone(ctx, ref+"-0"))
+	_, err = k.Recreate(ctx, spec("sbx-k1"))
+	check("recuperar", err)
+	if out := mustSh(ref, "cat ~/workspace/marcador ~/.agent-home/teste"); out != "pronto\nso-da-1" {
+		t.Fatalf("o que estava nos volumes: %q", out)
+	}
+
 	fromTemplate := spec("sbx-k2")
 	fromTemplate.TemplateVolume = "ra-tpl-k"
 	ref2, err := k.Create(ctx, fromTemplate)

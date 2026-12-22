@@ -26,10 +26,46 @@ type fakeDocker struct {
 	exitCode  int
 	nextID    int
 	missingID string
+	// named são os containers achados pelo nome; lost, os volumes que não existem.
+	named map[string]map[string]any
+	lost  map[string]bool
+	// born são os volumes que nasceram durante o teste. Os outros já existiam, sem
+	// rótulos, como os que uma cópia restaurou.
+	born map[string]map[string]any
+	// containers são os criados, por ID; names, o ID de cada nome.
+	containers map[string]map[string]any
+	names      map[string]string
+	// beforeCreate roda antes de cada container ser criado.
+	beforeCreate func()
+}
+
+// had diz que o volume já existia, com os rótulos que a plataforma põe.
+func (f *fakeDocker) had(name, sandbox string) {
+	f.born[name] = map[string]any{"CreatedAt": "antes", "Labels": map[string]string{"remote-agents.sandbox": sandbox}}
+}
+
+// bear cria o volume que falta; o que existe fica como está.
+func (f *fakeDocker) bear(name string, labels any) {
+	if f.lost[name] {
+		delete(f.lost, name)
+		f.born[name] = map[string]any{"CreatedAt": "agora", "Labels": labels}
+	}
+}
+
+// mount faz como o Docker: o volume citado em Binds que não existe é criado,
+// vazio e sem rótulos, sem aviso.
+func (f *fakeDocker) mount(container map[string]any) {
+	host, _ := container["HostConfig"].(map[string]any)
+	binds, _ := host["Binds"].([]any)
+	for _, bind := range binds {
+		name, _, _ := strings.Cut(bind.(string), ":")
+		f.bear(name, nil)
+	}
 }
 
 func newFakeDocker() *fakeDocker {
-	return &fakeDocker{bodies: map[string]map[string]any{}, running: map[string]bool{}}
+	return &fakeDocker{bodies: map[string]map[string]any{}, running: map[string]bool{}, named: map[string]map[string]any{}, lost: map[string]bool{}, born: map[string]map[string]any{},
+		containers: map[string]map[string]any{}, names: map[string]string{}}
 }
 
 func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +90,19 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"message":"no such container"}`))
 	case call == "POST /volumes/create":
+		f.bear(f.bodies[call]["Name"].(string), f.bodies[call]["Labels"])
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{}`))
 	case call == "POST /containers/create":
+		if f.beforeCreate != nil {
+			f.beforeCreate()
+		}
+		f.mount(f.bodies[call])
 		f.nextID++
+		id := "c" + string(rune('0'+f.nextID))
+		f.containers[id], f.names[r.URL.Query().Get("name")] = f.bodies[call], id
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "c" + string(rune('0'+f.nextID))})
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": id})
 	case strings.HasSuffix(r.URL.Path, "/start"):
 		id := strings.Split(r.URL.Path, "/")[2]
 		if f.running[id] {
@@ -75,10 +118,43 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case strings.HasSuffix(r.URL.Path, "/wait"):
 		_ = json.NewEncoder(w).Encode(map[string]int{"StatusCode": f.exitCode})
+	case strings.HasPrefix(call, "GET /volumes/") && !f.lost[strings.TrimPrefix(r.URL.Path, "/volumes/")]:
+		v := f.born[strings.TrimPrefix(r.URL.Path, "/volumes/")]
+		if v == nil {
+			v = map[string]any{"CreatedAt": "antes"}
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	case strings.HasPrefix(call, "GET /volumes/"):
+		w.WriteHeader(http.StatusNotFound)
+	case strings.HasPrefix(call, "GET /containers/ra-"):
+		name := strings.Split(r.URL.Path, "/")[2]
+		found := f.named[name]
+		if c := f.containers[f.names[name]]; found == nil && c != nil {
+			found = map[string]any{"Id": f.names[name], "Config": map[string]any{"Labels": c["Labels"]}}
+		}
+		if found == nil {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		_ = json.NewEncoder(w).Encode(found)
 	case strings.HasSuffix(r.URL.Path, "/json"):
 		id := strings.Split(r.URL.Path, "/")[2]
-		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]bool{"Running": f.running[id]}})
+		running, started := f.running[id]
+		info := map[string]any{"State": map[string]any{"Running": running, "Status": "exited"}}
+		if c := f.containers[id]; c != nil {
+			info["Config"], info["HostConfig"] = map[string]any{"Labels": c["Labels"]}, c["HostConfig"]
+			if !started {
+				info["State"] = map[string]any{"Running": false, "Status": "created"}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(info)
 	case r.Method == http.MethodDelete:
+		if name, ok := strings.CutPrefix(r.URL.Path, "/volumes/"); ok {
+			f.lost[name] = true
+			delete(f.born, name)
+		}
+		if id, ok := strings.CutPrefix(r.URL.Path, "/containers/"); ok {
+			delete(f.containers, id)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case call == "POST /images/prune" && strings.Contains(r.URL.Query().Get("filters"), "remote-agents.install-stage"):
 		_, _ = w.Write([]byte(`{"ImagesDeleted":[]}`))

@@ -86,6 +86,7 @@ type SandboxStore interface {
 	CreateSandbox(ctx context.Context, s Sandbox, quota Quota) error
 	// ResumeSandbox passa a sandbox de from para StateResuming, como
 	// UpdateSandbox, se o dono tiver menos que running ligadas; 0 não limita.
+	// LastError fica como está: ele diz o que se perdeu, se algo se perdeu.
 	ResumeSandbox(ctx context.Context, id string, from SandboxState, running int) error
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
 	ListSandboxes(ctx context.Context, reach Reach) ([]Sandbox, error)

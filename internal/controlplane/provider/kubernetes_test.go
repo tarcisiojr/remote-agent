@@ -31,6 +31,8 @@ type fakeKube struct {
 	waiting string
 	patched any // último corpo de PATCH
 	resized any // último strategic merge: os recursos
+	// leaving mantém os pods em encerramento.
+	leaving bool
 }
 
 func (f *fakeKube) reply(w http.ResponseWriter, status int, v any) {
@@ -136,6 +138,9 @@ func (f *fakeKube) sync() {
 				status["state"] = map[string]any{"waiting": map[string]any{"reason": f.waiting, "message": "detalhe"}}
 			}
 			f.objects["pods/"+set+"-0"] = map[string]any{"status": map[string]any{"containerStatuses": []any{status}}}
+			if f.leaving {
+				f.objects["pods/"+set+"-0"]["metadata"] = map[string]any{"deletionTimestamp": "2026-01-02T03:04:05Z"}
+			}
 			if f.noRoom {
 				f.objects["pods/"+set+"-0"] = map[string]any{"status": map[string]any{"conditions": []any{
 					map[string]any{"type": "PodScheduled", "reason": "Unschedulable", "message": "Insufficient memory"}}}}

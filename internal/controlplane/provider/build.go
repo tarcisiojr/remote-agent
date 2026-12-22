@@ -121,7 +121,7 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 	if req.Volume {
 		return d.pruneInstallStages(ctx)
 	}
-	code, err := d.runHelper(ctx, req.Tag, nil, checkScript)
+	code, err := d.runHelper(ctx, req.Tag, "", "", checkScript)
 	if err != nil {
 		return fmt.Errorf("conferindo a imagem: %w", err)
 	}

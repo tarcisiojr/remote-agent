@@ -93,6 +93,9 @@ type SandboxView struct {
 	ConnectionID string `json:"connectionId,omitempty"`
 	// Lifecycle diz quando e por que a plataforma vai suspendê-la ou apagá-la.
 	Lifecycle Lifecycle `json:"lifecycle"`
+	// Loss é o que se perdeu com o container, se ele foi removido por fora: com
+	// "container" e "home", retomar a recupera; com "workspace", só resta apagá-la.
+	Loss Loss `json:"loss,omitempty"`
 }
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
@@ -289,7 +292,11 @@ func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Bluep
 
 // finish aplica o resultado de uma operação assíncrona na máquina de estados.
 func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref string, opErr error) {
-	ev, msg := EventSucceeded, ""
+	s.settle(ctx, id, from, outcome{ref: ref}, opErr)
+}
+
+func (s *Service) settle(ctx context.Context, id string, from SandboxState, done outcome, opErr error) {
+	ev, msg := EventSucceeded, done.note
 	if opErr != nil {
 		ev, msg = EventFailed, opErr.Error()
 		s.log.ErrorContext(ctx, "operação de sandbox falhou", "sandbox", id, "estado", from, "erro", opErr)
@@ -299,7 +306,7 @@ func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref 
 		s.log.ErrorContext(ctx, "transição inesperada", "sandbox", id, "erro", err)
 		return
 	}
-	if err := s.store.UpdateSandbox(ctx, id, from, next, ref, msg); err != nil {
+	if err := s.store.UpdateSandbox(ctx, id, from, next, done.ref, msg); err != nil {
 		s.log.ErrorContext(ctx, "falha ao atualizar sandbox", "sandbox", id, "erro", err)
 	}
 }
@@ -354,7 +361,7 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 	names := s.OwnerNames(ctx)
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
-		v := SandboxView{Sandbox: sb, OwnerName: names(sb.OwnerID), Can: Allowed(user, "sandbox:", sb.Resource()), Sessions: []protocol.SessionInfo{}, Ports: []int{}}
+		v := SandboxView{Sandbox: sb, OwnerName: names(sb.OwnerID), Loss: LossOf(sb), Can: Allowed(user, "sandbox:", sb.Resource()), Sessions: []protocol.SessionInfo{}, Ports: []int{}}
 		if Can(user, ChooseSandboxAccount, sb.Resource()) {
 			v.ConnectionID = sb.ConnectionID
 		}
@@ -558,7 +565,7 @@ func (s *Service) StartingSandbox(ctx context.Context, sandboxID string) (Sandbo
 
 // changeState aplica o evento e roda a operação do provider em segundo plano.
 // enter grava o estado novo; nil é UpdateSandbox.
-func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, enter func(sb Sandbox) error, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
+func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, enter func(sb Sandbox) error, op func(ctx context.Context, sb Sandbox) (outcome, error)) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, can, id)
 	if err != nil {
 		return Sandbox{}, err
@@ -577,9 +584,9 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	current := sb // cópia: a goroutine não compartilha a variável devolvida
 	s.async(ctx, func(ctx context.Context) {
 		start := time.Now()
-		err := op(ctx, current)
+		done, err := op(ctx, current)
 		s.measure(next, start, err)
-		s.finish(ctx, id, next, "", err)
+		s.settle(ctx, id, next, done, err)
 	})
 	sb.State = next
 	return sb, nil
@@ -592,14 +599,15 @@ func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, e
 }
 
 func (s *Service) suspend(ctx context.Context, user User, id, action string, enter func(sb Sandbox) error) (Sandbox, error) {
-	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, enter, func(ctx context.Context, sb Sandbox) error {
+	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, enter, func(ctx context.Context, sb Sandbox) (outcome, error) {
 		s.saveWork(ctx, sb)
-		return s.prov.Stop(ctx, sb.ProviderRef)
+		return outcome{}, s.explainStop(ctx, sb, s.prov.Stop(ctx, sb.ProviderRef))
 	})
 }
 
 // Resume religa a sandbox suspensa (ou tenta de novo uma que falhou).
-// Ela volta a trabalhar com a conta do dono, que precisa ainda ter acesso.
+// Ela volta a trabalhar com a conta do dono, que precisa ainda ter acesso. Se o
+// container foi removido por fora, é refeito sobre os volumes que ficaram.
 func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, ResumeSandbox, id)
 	if err != nil {
@@ -623,32 +631,29 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 		s.yieldReserves(ctx, sb)
 		return nil
 	}
-	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) error {
+	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) (outcome, error) {
 		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.
 			if err != nil {
-				return err
+				return outcome{}, err
 			}
 			spec, err := s.buildSpec(ctx, owner, sb, bp)
 			if err != nil {
-				return err
+				return outcome{}, err
 			}
 			ref, err := s.prov.Create(ctx, spec)
-			if err == nil {
-				return s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, ref, "")
-			}
-			return err
+			return outcome{ref: ref}, err
 		}
 		var size provider.Size
 		if err == nil { // com o blueprint apagado, ela volta como estava
 			res, err := s.resourcesFor(ctx, sb, bp)
 			if err != nil {
-				return err
+				return outcome{}, err
 			}
 			size = provider.Size{MemoryMB: res.MemoryMB, CPUs: res.CPUs, Docker: res.Docker}
 		}
-		return s.prov.Start(ctx, sb.ProviderRef, size)
+		return s.turnOn(ctx, user, owner, sb, size)
 	})
 }
 
@@ -693,12 +698,24 @@ func (s *Service) erase(ctx context.Context, sb Sandbox) {
 }
 
 func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
+	refs := []string{}
 	if sb.ProviderRef != "" {
+		refs = append(refs, sb.ProviderRef)
+	}
+	// Se a plataforma parou no meio da criação, a referência não foi guardada, e o
+	// container prende os volumes.
+	switch ref, err := s.prov.Find(ctx, sb.ID); {
+	case err == nil && ref != sb.ProviderRef:
+		refs = append(refs, ref)
+	case err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrNameTaken):
+		return err
+	}
+	for _, ref := range refs {
 		// Parada ordenada primeiro: o agentd usa o SIGTERM para salvar o WIP.
-		if err := s.prov.Stop(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
+		if err := s.prov.Stop(ctx, ref); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			s.log.WarnContext(ctx, "parada ordenada falhou; removendo mesmo assim", "sandbox", sb.ID, "erro", err)
 		}
-		if err := s.prov.Delete(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
+		if err := s.prov.Delete(ctx, ref); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			return err
 		}
 	}
@@ -731,14 +748,26 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		if sb.ProviderRef != "" {
 			running, _ = s.prov.Running(ctx, sb.ProviderRef)
 		}
+		ref := ""
+		if !running && sb.State != StateSuspending {
+			// A que foi criada pode não ter tido a referência guardada.
+			if found, err := s.prov.Find(ctx, sb.ID); err == nil {
+				ref = found
+				running, _ = s.prov.Running(ctx, ref)
+			}
+		}
 		state, msg := StateFailed, "operação interrompida; tente retomar"
+		loss := markedLoss(sb)
+		if loss != "" {
+			msg = (&LossError{Loss: loss, Cause: errors.New(msg), Remaking: remaking(sb)}).Error()
+		}
 		switch {
 		case running:
-			state, msg = StateRunning, ""
+			state, msg = StateRunning, startedNote(sb)
 		case sb.State == StateSuspending && sb.ProviderRef != "":
 			state, msg = StateSuspended, ""
 		}
-		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, "", msg); err != nil {
+		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, ref, msg); err != nil {
 			return err
 		}
 		s.log.InfoContext(ctx, "sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)

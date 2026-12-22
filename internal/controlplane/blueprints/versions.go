@@ -415,6 +415,9 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {
 			cp.DropVolume(ctx, s.prov, s.log, b.TemplateVolume)
+			if errors.Is(err, provider.ErrVolumeMissing) {
+				return cp.Blueprint{}, fmt.Errorf("%w: o workspace deste blueprint não existe mais", cp.ErrConflict)
+			}
 			return cp.Blueprint{}, fmt.Errorf("copiando o workspace do blueprint: %w", err)
 		}
 	}

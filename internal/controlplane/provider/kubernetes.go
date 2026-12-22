@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -114,7 +115,10 @@ func NewKubernetesInCluster(cfg KubernetesConfig) (*Kubernetes, error) {
 	return NewKubernetes(cfg, &http.Client{Transport: tr, Timeout: 30 * time.Second}), nil
 }
 
-var errAlreadyExists = errors.New("já existe")
+var (
+	errAlreadyExists = errors.New("já existe")
+	errNoAddress     = errors.New("o nome não tem endereço")
+)
 
 type object = map[string]any
 
@@ -228,21 +232,30 @@ func (k *Kubernetes) createClaim(ctx context.Context, name, size, mode string, l
 		"metadata": object{"name": name, "labels": labels}, "spec": spec,
 	}, nil)
 	if errors.Is(err, errAlreadyExists) {
-		return nil
+		// O que está sendo removido ainda ocupa o nome, e sumiria debaixo da sandbox.
+		if _, _, err = k.claim(ctx, name); errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: %s", ErrRemoving, name)
+		}
 	}
 	return err
 }
 
 // claim lê o tamanho de um volume, porque a cópia precisa caber no destino, e se
-// ele aceita a cópia instantânea.
+// ele aceita a cópia instantânea. ErrRemoving é o que só espera quem o usa parar.
 func (k *Kubernetes) claim(ctx context.Context, name string) (size string, snapshots bool, err error) {
 	var claim struct {
-		Metadata struct{ Labels map[string]string }
-		Spec     struct {
+		Metadata struct {
+			Labels            map[string]string
+			DeletionTimestamp string
+		}
+		Spec struct {
 			Resources struct{ Requests struct{ Storage string } }
 		}
 	}
 	err = k.do(ctx, http.MethodGet, k.core("persistentvolumeclaims", name), nil, &claim)
+	if err == nil && claim.Metadata.DeletionTimestamp != "" {
+		err = fmt.Errorf("%w: %s", ErrRemoving, name)
+	}
 	snapshots = k.cfg.SnapshotClass != "" && claim.Metadata.Labels[snapshotLabel] == k.cfg.SnapshotClass
 	return claim.Spec.Resources.Requests.Storage, snapshots, err
 }
@@ -292,7 +305,7 @@ func (k *Kubernetes) hostAliases(ctx context.Context) ([]object, error) {
 	for _, host := range k.cfg.Hosts {
 		addrs, err := k.lookup(ctx, "ip4", host)
 		if err != nil || len(addrs) == 0 {
-			return nil, fmt.Errorf("resolvendo %s para a sandbox: %w", host, errors.Join(err, ErrNotFound))
+			return nil, fmt.Errorf("resolvendo %s para a sandbox: %w", host, cmp.Or(err, errNoAddress))
 		}
 		aliases = append(aliases, object{"ip": addrs[0].Unmap().String(), "hostnames": []string{host}})
 	}
@@ -310,7 +323,7 @@ func (k *Kubernetes) memoryRequest(limitMB int) string {
 }
 
 func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, aliases []object) object {
-	cpu, memory, request := k.share(Size{MemoryMB: spec.MemoryMB, CPUs: spec.CPUs, Docker: spec.Docker})
+	cpu, memory, request := k.share(spec.size())
 	pod := k.podSpec(object{
 		"name": "agentd", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
 		"envFrom": []object{{"secretRef": object{"name": ref}}},
@@ -425,8 +438,7 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ref := "ra-" + spec.SandboxID
-	labels := map[string]string{labelPrefix + "sandbox": spec.SandboxID, labelPrefix + "owner": spec.OwnerID}
+	labels := sandboxLabels(spec)
 	size := k.cfg.WorkspaceSize
 	if spec.DiskGB > 0 {
 		size = diskSize(spec)
@@ -438,15 +450,72 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 	} else if err := k.ensureClaim(ctx, spec.WorkspaceVolume, size, "ReadWriteOnce", labels); err != nil {
 		return "", err
 	}
-	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
-	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, "ReadWriteOnce", labels); err != nil {
+	return k.run(ctx, spec, aliases)
+}
+
+// Recreate refaz o StatefulSet e o Secret sobre o workspace que já existe. O
+// Secret pode ter ficado, com os valores de antes: ele é trocado.
+func (k *Kubernetes) Recreate(ctx context.Context, spec Spec) (string, error) {
+	if spec.Docker && (k.cfg.DockerImage == "" || k.cfg.RuntimeClass == "") {
+		return "", ErrDockerUnavailable
+	}
+	if err := requireVolume(ctx, k, spec.WorkspaceVolume); err != nil {
 		return "", err
 	}
-	if err := k.ensureClaim(ctx, spec.LoginVolume, loginSize, k.cfg.LoginAccessMode, owner); err != nil {
+	ref, err := k.Find(ctx, spec.SandboxID)
+	switch {
+	case err == nil: // só os volumes dela sumiram
+		if err := k.ensureHomes(ctx, spec); err != nil {
+			return ref, err
+		}
+		return ref, k.Start(ctx, ref, spec.size())
+	case !errors.Is(err, ErrNotFound):
+		return "", err
+	}
+	aliases, err := k.hostAliases(ctx)
+	if err != nil {
+		return "", err
+	}
+	secret := k.core("secrets", containerName(spec.SandboxID))
+	if err := k.do(ctx, http.MethodDelete, secret, nil, nil); err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	return k.run(ctx, spec, aliases)
+}
+
+// Find confere se o StatefulSet com o nome da sandbox é dela. O namespace já
+// separa as instalações.
+func (k *Kubernetes) Find(ctx context.Context, sandboxID string) (string, error) {
+	ref := containerName(sandboxID)
+	var set struct {
+		Metadata struct{ Labels map[string]string }
+	}
+	if err := k.do(ctx, http.MethodGet, k.statefulSet(ref), nil, &set); err != nil {
+		return "", err
+	}
+	if set.Metadata.Labels[labelPrefix+"sandbox"] != sandboxID {
+		return "", fmt.Errorf("%w: %s", ErrNameTaken, ref)
+	}
+	return ref, nil
+}
+
+// ensureHomes cria a home e o login, se faltarem.
+func (k *Kubernetes) ensureHomes(ctx context.Context, spec Spec) error {
+	if err := k.ensureClaim(ctx, spec.HomeVolume, k.cfg.HomeSize, "ReadWriteOnce", sandboxLabels(spec)); err != nil {
+		return err
+	}
+	owner := map[string]string{labelPrefix + "owner": spec.OwnerID}
+	return k.ensureClaim(ctx, spec.LoginVolume, loginSize, k.cfg.LoginAccessMode, owner)
+}
+
+// run cria a home e o login, se faltarem, e sobe a sandbox.
+func (k *Kubernetes) run(ctx context.Context, spec Spec, aliases []object) (string, error) {
+	ref, labels := containerName(spec.SandboxID), sandboxLabels(spec)
+	if err := k.ensureHomes(ctx, spec); err != nil {
 		return "", err
 	}
 	// As variáveis têm credenciais: ficam num Secret, não na definição do pod.
-	err = k.do(ctx, http.MethodPost, k.core("secrets", ""), object{
+	err := k.do(ctx, http.MethodPost, k.core("secrets", ""), object{
 		"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
 		"metadata": object{"name": ref, "labels": labels}, "stringData": spec.Env,
 	}, nil)
@@ -461,7 +530,8 @@ func (k *Kubernetes) Create(ctx context.Context, spec Spec) (string, error) {
 }
 
 type podStatus struct {
-	Status struct {
+	Metadata struct{ DeletionTimestamp string }
+	Status   struct {
 		Phase             string
 		Conditions        []struct{ Type, Reason, Message string }
 		ContainerStatuses []struct {
@@ -489,6 +559,9 @@ func (k *Kubernetes) waitReady(ctx context.Context, ref string) error {
 			return false, err
 		}
 		noRoom = ""
+		if pod.Metadata.DeletionTimestamp != "" {
+			return false, nil // é o anterior, que ainda está saindo
+		}
 		for _, c := range pod.Status.Conditions {
 			if c.Type == "PodScheduled" && c.Reason == "Unschedulable" {
 				noRoom = c.Message
@@ -591,6 +664,22 @@ func (k *Kubernetes) DeleteVolume(ctx context.Context, name string) error {
 	return k.do(ctx, http.MethodDelete, k.core("persistentvolumeclaims", name), nil, nil)
 }
 
+// VolumeExists informa se o PVC existe.
+func (k *Kubernetes) VolumeExists(ctx context.Context, name string) (bool, error) {
+	_, _, err := k.claim(ctx, name)
+	return exists(err)
+}
+
+// Stopped olha o que foi pedido, e não os pods: o cluster repõe um que sumiu, e
+// isso pode demorar.
+func (k *Kubernetes) Stopped(ctx context.Context, ref string) (bool, error) {
+	var set struct{ Spec struct{ Replicas *int } }
+	if err := k.do(ctx, http.MethodGet, k.statefulSet(ref), nil, &set); err != nil {
+		return false, err
+	}
+	return set.Spec.Replicas != nil && *set.Spec.Replicas == 0, nil
+}
+
 func (k *Kubernetes) Running(ctx context.Context, ref string) (bool, error) {
 	var set struct{ Status struct{ ReadyReplicas int } }
 	if err := k.do(ctx, http.MethodGet, k.statefulSet(ref), nil, &set); err != nil {
@@ -626,6 +715,9 @@ func (k *Kubernetes) SnapshotVolume(ctx context.Context, image, from, to string)
 // falhar, copia os arquivos.
 func (k *Kubernetes) copyVolume(ctx context.Context, image, from, to, size string, labels map[string]string, check string) error {
 	fromSize, snapshots, err := k.claim(ctx, from)
+	if errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("%w: %s", ErrVolumeMissing, from)
+	}
 	if err != nil {
 		return err
 	}
@@ -701,6 +793,9 @@ func (k *Kubernetes) dropClaim(ctx context.Context, name string) error {
 		_, _, err := k.claim(ctx, name)
 		if errors.Is(err, ErrNotFound) {
 			return true, nil
+		}
+		if errors.Is(err, ErrRemoving) {
+			err = nil
 		}
 		return false, err
 	})

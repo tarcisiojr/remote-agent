@@ -179,3 +179,30 @@ func TestFalhaAoConferirNaoApagaABase(t *testing.T) {
 		t.Fatalf("com a recusa conhecida, sai: %+v %v", bases(t, e), err)
 	}
 }
+
+// A base que sumiu por fora não vira um workspace vazio: a criação falha, a base
+// é esquecida, e a tentativa seguinte clona.
+func TestBaseQueSumiuNaoEntregaUmVazio(t *testing.T) {
+	ctx := context.Background()
+	e := setupBases(t)
+	cptest.RunningSandboxOn(t, e, e.Ana, autoRepo)
+	e.Svc.Wait()
+	all := bases(t, e)
+	if len(all) != 1 {
+		t.Fatalf("bases: %+v", all)
+	}
+	e.Prov.Remove(all[0].Volume)
+	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: cp.AutoBlueprint, RepoURL: autoRepo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, e, sb.ID, cp.StateFailed)
+	e.Svc.Wait()
+	if left := bases(t, e); len(left) != 0 {
+		t.Fatalf("a base deveria ser esquecida: %+v", left)
+	}
+	if _, err := e.Svc.Resume(ctx, e.Ana, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	cptest.WaitState(t, e, sb.ID, cp.StateRunning)
+}

@@ -24,6 +24,7 @@ const (
 	EventSuspend   Event = "suspend"
 	EventResume    Event = "resume"
 	EventDelete    Event = "delete"
+	EventLost      Event = "lost" // o container foi removido por fora
 )
 
 // transitions define a máquina de estados:
@@ -31,9 +32,10 @@ const (
 //	provisioning ─ok→ running ─suspend→ suspending ─ok→ suspended ─resume→ resuming ─ok→ running
 //	running | suspended | failed ─delete→ deleting
 //	provisioning | suspending | resuming ─falha→ failed
+//	running ─lost→ failed
 var transitions = map[SandboxState]map[Event]SandboxState{
 	StateProvisioning: {EventSucceeded: StateRunning, EventFailed: StateFailed},
-	StateRunning:      {EventSuspend: StateSuspending, EventDelete: StateDeleting},
+	StateRunning:      {EventSuspend: StateSuspending, EventDelete: StateDeleting, EventLost: StateFailed},
 	StateSuspending:   {EventSucceeded: StateSuspended, EventFailed: StateFailed},
 	StateSuspended:    {EventResume: StateResuming, EventDelete: StateDeleting},
 	StateResuming:     {EventSucceeded: StateRunning, EventFailed: StateFailed},

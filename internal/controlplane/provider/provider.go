@@ -5,12 +5,28 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"remote-agents/internal/protocol"
 )
 
 // ErrNotFound indica container ou volume inexistente.
 var ErrNotFound = errors.New("recurso não encontrado no provider")
+
+// ErrVolumeMissing recusa usar um volume que deveria existir e não existe mais:
+// criar outro, vazio, faria o trabalho perdido passar por guardado.
+var ErrVolumeMissing = errors.New("o volume não existe mais")
+
+// ErrVolumeDoubt recusa um volume que pode ter nascido vazio no lugar do
+// original. Ele não é apagado: quem administra a plataforma precisa conferi-lo.
+// A interface reconhece este caso pelo começo da mensagem (volumeInDoubt).
+var ErrVolumeDoubt = errors.New("não dá para saber se o volume é o original; quem administra a plataforma precisa conferir o que há nele antes, porque a próxima tentativa pode usá-lo como está, mesmo vazio")
+
+// ErrRemoving indica um volume que ainda existe, mas já está sendo removido.
+var ErrRemoving = errors.New("o volume está sendo removido; tente de novo em instantes")
+
+// ErrNameTaken indica que o nome da sandbox está com um recurso que não é dela.
+var ErrNameTaken = errors.New("já existe no provider um recurso com o nome desta sandbox que não é dela")
 
 // ErrInUse indica um recurso do qual um container ainda depende.
 var ErrInUse = errors.New("recurso em uso no provider")
@@ -80,6 +96,15 @@ type Size struct {
 type Provider interface {
 	// Create cria e inicia a sandbox e devolve a referência do provider.
 	Create(ctx context.Context, spec Spec) (string, error)
+	// Recreate refaz a sandbox que não existe mais no provider sobre os volumes que
+	// ficaram, e a inicia. Ao contrário de Create, nunca copia nada para o workspace
+	// (TemplateVolume é ignorado) nem o cria: sem ele, devolve ErrVolumeMissing
+	// e não o deixa vazio no lugar. Se ela já foi refeita, usa a que existe; se o nome está com
+	// um recurso alheio, devolve ErrNameTaken.
+	Recreate(ctx context.Context, spec Spec) (string, error)
+	// Find acha a sandbox pelo nome, para quando a referência dela não chegou a ser
+	// guardada. ErrNotFound se não há nenhuma, e ErrNameTaken se é de outro.
+	Find(ctx context.Context, sandboxID string) (string, error)
 	// Start religa a sandbox. size muda os recursos dela antes de ligar; o valor
 	// zero os deixa como estão.
 	Start(ctx context.Context, ref string, size Size) error
@@ -87,13 +112,41 @@ type Provider interface {
 	// Delete remove o container (os volumes ficam; ver DeleteVolume).
 	Delete(ctx context.Context, ref string) error
 	DeleteVolume(ctx context.Context, name string) error
+	// VolumeExists só diz false quando o provider respondeu que o volume não existe.
+	// O que está sendo removido devolve ErrRemoving.
+	VolumeExists(ctx context.Context, name string) (bool, error)
 	Running(ctx context.Context, ref string) (bool, error)
+	// Stopped diz se a sandbox está desligada. A que está subindo, ou se
+	// recuperando de uma queda, não está. ErrNotFound é a que não existe mais.
+	Stopped(ctx context.Context, ref string) (bool, error)
 	// InstantCopy informa se CopyVolume e SnapshotVolume são instantâneas e não
 	// duplicam os dados no disco.
 	InstantCopy() bool
-	// CopyVolume copia o conteúdo de um volume para outro.
+	// CopyVolume copia o conteúdo de um volume para outro. Como SnapshotVolume,
+	// devolve ErrVolumeMissing se a origem não existe.
 	CopyVolume(ctx context.Context, image, from, to string) error
 	// SnapshotVolume copia um workspace para um volume de blueprint, recusando
 	// com ErrCredentialsFound se houver arquivos de credencial conhecidos.
 	SnapshotVolume(ctx context.Context, image, from, to string) error
+}
+
+// size são os recursos que a Spec pede.
+func (s Spec) size() Size { return Size{MemoryMB: s.MemoryMB, CPUs: s.CPUs, Docker: s.Docker} }
+
+// exists interpreta a leitura de um recurso: só ErrNotFound quer dizer que ele
+// não existe.
+func exists(err error) (bool, error) {
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// requireVolume recusa o volume que não existe.
+func requireVolume(ctx context.Context, p Provider, name string) error {
+	found, err := p.VolumeExists(ctx, name)
+	if err == nil && !found {
+		return fmt.Errorf("%w: %s", ErrVolumeMissing, name)
+	}
+	return err
 }

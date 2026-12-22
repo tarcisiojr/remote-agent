@@ -1,6 +1,7 @@
 package cptest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,14 +22,18 @@ type Provider struct {
 	mu      sync.Mutex
 	Specs   []provider.Spec
 	Calls   []string
-	Fail    map[string]error // pela primeira palavra da chamada
-	Up      map[string]bool  // containers rodando
-	Size    provider.Size    // os recursos do último Start
-	Instant bool             // copia volumes sem gastar disco
+	Fail    map[string]error  // pela primeira palavra da chamada
+	Up      map[string]bool   // containers rodando
+	Size    provider.Size     // os recursos do último Start
+	Instant bool              // copia volumes sem gastar disco
+	Gone    map[string]bool   // containers e volumes removidos por fora
+	Named   map[string]string // o container de cada sandbox
 }
 
 // NewProvider cria um provider em que tudo funciona.
-func NewProvider() *Provider { return &Provider{Fail: map[string]error{}, Up: map[string]bool{}} }
+func NewProvider() *Provider {
+	return &Provider{Fail: map[string]error{}, Up: map[string]bool{}, Gone: map[string]bool{}, Named: map[string]string{}}
+}
 
 // Record anota a chamada e devolve a falha programada para ela.
 func (f *Provider) Record(call string) error {
@@ -55,16 +60,91 @@ func (f *Provider) Create(_ context.Context, s provider.Spec) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if f.missing(s.TemplateVolume) != nil {
+			return "", provider.ErrVolumeMissing
+		}
 	}
 	ref := "ref-" + s.SandboxID
 	f.setUp(ref, true)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.Specs = append(f.Specs, s)
+	f.Specs, f.Named[s.SandboxID] = append(f.Specs, s), ref
 	return ref, nil
 }
 
+// Remove apaga por fora da plataforma um container ou um volume.
+func (f *Provider) Remove(names ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, name := range names {
+		f.Gone[name], f.Up[name] = true, false
+	}
+}
+
+// missing é o erro de usar o que foi removido.
+func (f *Provider) missing(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Gone[name] {
+		return provider.ErrNotFound
+	}
+	return nil
+}
+
+// Recreate cobra o workspace, como os de verdade, e dá uma referência nova.
+func (f *Provider) Recreate(_ context.Context, s provider.Spec) (string, error) {
+	if err := f.Record("recreate " + s.SandboxID); err != nil {
+		return "", err
+	}
+	if f.missing(s.WorkspaceVolume) != nil {
+		return "", provider.ErrVolumeMissing
+	}
+	ref := "ref2-" + s.SandboxID
+	f.setUp(ref, true)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.Gone, s.HomeVolume)
+	delete(f.Gone, ref)
+	f.Specs, f.Named[s.SandboxID] = append(f.Specs, s), ref
+	return ref, nil
+}
+
+// Find devolve o container de Named que ainda existe.
+func (f *Provider) Find(_ context.Context, sandboxID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ref := f.Named[sandboxID]
+	if ref == "" || f.Gone[ref] {
+		return "", cmp.Or(f.Fail["find"], provider.ErrNotFound)
+	}
+	return ref, f.Fail["find"]
+}
+
+// VolumeExists diz que sim, a menos que o volume tenha sido removido.
+func (f *Provider) VolumeExists(_ context.Context, name string) (bool, error) {
+	if err := f.Record("volume " + name); err != nil {
+		return false, err
+	}
+	return f.missing(name) == nil, nil
+}
+
+// Stopped diz se o container está parado.
+func (f *Provider) Stopped(_ context.Context, ref string) (bool, error) {
+	if err := f.Record("stopped " + ref); err != nil {
+		return false, err
+	}
+	if err := f.missing(ref); err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.Up[ref], nil
+}
+
 func (f *Provider) Start(_ context.Context, ref string, size provider.Size) error {
+	if err := f.missing(ref); err != nil {
+		return err
+	}
 	f.setUp(ref, true)
 	f.mu.Lock()
 	f.Size = size
@@ -73,11 +153,20 @@ func (f *Provider) Start(_ context.Context, ref string, size provider.Size) erro
 }
 
 func (f *Provider) Stop(_ context.Context, ref string) error {
+	if err := f.missing(ref); err != nil {
+		return err
+	}
 	f.setUp(ref, false)
 	return f.Record("stop " + ref)
 }
 
-func (f *Provider) Delete(_ context.Context, ref string) error { return f.Record("delete " + ref) }
+func (f *Provider) Delete(_ context.Context, ref string) error {
+	if err := f.Record("delete " + ref); err != nil {
+		return err
+	}
+	f.Remove(ref)
+	return nil
+}
 
 func (f *Provider) DeleteVolume(_ context.Context, name string) error {
 	return f.Record("delvol " + name)
@@ -93,10 +182,16 @@ func (f *Provider) Running(_ context.Context, ref string) (bool, error) {
 func (f *Provider) InstantCopy() bool { return f.Instant }
 
 func (f *Provider) CopyVolume(_ context.Context, _, from, to string) error {
+	if f.missing(from) != nil {
+		return provider.ErrVolumeMissing
+	}
 	return f.Record("copy " + from + " " + to)
 }
 
 func (f *Provider) SnapshotVolume(_ context.Context, _, from, to string) error {
+	if f.missing(from) != nil {
+		return provider.ErrVolumeMissing
+	}
 	return f.Record("snapshot " + from + " " + to)
 }
 

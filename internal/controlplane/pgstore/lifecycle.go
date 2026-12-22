@@ -35,7 +35,11 @@ func (s *Store) ResumeSandbox(ctx context.Context, id string, from cp.SandboxSta
 				return err
 			}
 		}
-		return s.changeState(ctx, tx, id, from, cp.StateResuming, "", "")
+		var lastError string
+		if err := tx.QueryRow(ctx, "SELECT last_error FROM sandboxes WHERE id = $1 FOR UPDATE", id).Scan(&lastError); err != nil {
+			return mapErr(err)
+		}
+		return s.changeState(ctx, tx, id, from, cp.StateResuming, "", lastError)
 	})
 }
 

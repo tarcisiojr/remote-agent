@@ -37,7 +37,7 @@ func (s *Store) ResumeSandbox(_ context.Context, id string, from cp.SandboxState
 			return err
 		}
 	}
-	return s.changeState(id, from, cp.StateResuming, "", "")
+	return s.changeState(id, from, cp.StateResuming, "", s.sandboxes[id].LastError)
 }
 
 func (s *Store) changeState(id string, from, to cp.SandboxState, providerRef, lastError string) error {
