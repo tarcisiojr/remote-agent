@@ -126,8 +126,10 @@ func (r *running) run(timeout time.Duration) error {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		defer func() { <-r.busy }()
-		done <- r.Probe(ctx)
+		err := r.Probe(ctx)
+		// Libera antes de responder: quem confere em seguida não a acha presa.
+		<-r.busy
+		done <- err
 	}()
 	select {
 	case err := <-done:
