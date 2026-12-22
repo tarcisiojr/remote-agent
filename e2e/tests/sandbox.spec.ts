@@ -16,6 +16,41 @@ test("cria a sandbox, conversa no terminal e a sessão sobrevive a recarregar", 
   await reopened.expectText("eco: ainda aqui")
 })
 
+test("encerra pela lateral uma sessão fora de foco, e a outra segue viva", async ({ app, person }) => {
+  const { id } = await person.createSandbox({ title: "Duas frentes" })
+  await expectConnected(app, "Duas frentes")
+  await openSession(app, "Duas frentes", "sobra")
+  const terminal = await openSession(app, "Duas frentes", "fica")
+  // O "eco>" da primeira ainda pode estar na tela enquanto a segunda abre.
+  await expect(app).toHaveURL(new RegExp(`#/sandbox/${id}/fica$`))
+  await terminal.type("antes")
+  await terminal.expectText("eco: antes")
+
+  const row = app.locator(`[data-session-key="${id}/sobra"]`)
+  await row.hover()
+  await row.getByRole("button", { name: "Encerrar sobra" }).click()
+  const dialog = app.getByRole("alertdialog", { name: "Encerrar sobra?" })
+  await expect(dialog).toContainText("Duas frentes")
+  await dialog.getByRole("button", { name: "Encerrar sessão" }).click()
+  await expect(row).toHaveCount(0)
+  await expect(sandboxHeading(app, "Duas frentes")).toHaveText(/1$/)
+  const names = async () => (await person.api.sandbox(id)).sessions?.map((s) => s.name)
+  await expect.poll(names).toEqual(["fica"])
+
+  await expect(app).toHaveURL(new RegExp(`#/sandbox/${id}/fica$`))
+  await terminal.type("depois")
+  await terminal.expectText("eco: depois")
+
+  // A que está em foco sai pela barra do terminal e leva à visão geral.
+  await app.getByRole("button", { name: "Encerrar sessão" }).click()
+  await app
+    .getByRole("alertdialog", { name: "Encerrar fica?" })
+    .getByRole("button", { name: "Encerrar sessão" })
+    .click()
+  await expect(app.getByRole("heading", { name: "Visão geral" })).toBeVisible()
+  await expect.poll(names).toEqual([])
+})
+
 test("suspende, retoma e o workspace continua", async ({ app }) => {
   await createSandbox(app, "Pausa")
   const terminal = await openSession(app, "Pausa", "antes")
