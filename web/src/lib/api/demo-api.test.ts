@@ -380,3 +380,27 @@ it("cria, limita e revoga tokens de API na demonstração", async () => {
   await api.setApiTokenPolicy({ enabled: false, maxDays: 10, loginDays: 30 })
   await expect(api.getApiTokenPolicy()).resolves.toEqual({ enabled: false, maxDays: 10, loginDays: 30 })
 })
+
+it("cria, testa, reenvia e apaga webhooks na demonstração", async () => {
+  const api = createDemoApi()
+  const req = { name: "CI", url: "https://ci.example.com/x", scope: "personal" as const, events: ["task.failed"] }
+  const created = await api.createWebhook(req)
+  expect(created).toMatchObject({ host: "ci.example.com", state: "active" })
+  expect(created.secret).toMatch(/^whsec_/)
+  await api.pingWebhook(created.id)
+  const [ping] = (await api.listWebhookDeliveries(created.id)).items
+  expect(ping).toMatchObject({ type: "ping", status: "delivered" })
+  await api.resendWebhookDelivery(created.id, ping.id)
+  expect((await api.listWebhookDeliveries(created.id)).items.map((d) => d.eventId)).toEqual([
+    ping.eventId,
+    ping.eventId,
+  ])
+  await expect(api.resendWebhookDelivery(created.id, "nao")).rejects.toMatchObject({ code: "not_found" })
+  expect((await api.rotateWebhookSecret(created.id)).secret).not.toBe(created.secret)
+  expect(await api.updateWebhook("whk-painel", { state: "active" })).not.toHaveProperty("failingSince")
+  await api.deleteWebhook(created.id)
+  await expect(api.updateWebhook(created.id, {})).rejects.toMatchObject({ code: "not_found" })
+  await api.setWebhookPolicy({ enabled: false, hosts: ["ci.example.com"] })
+  expect(await api.getWebhookPolicy()).toEqual({ enabled: false, hosts: ["ci.example.com"] })
+  expect((await api.listWebhooks()).every((w) => w.blocked === "policy")).toBe(true)
+})

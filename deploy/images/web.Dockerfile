@@ -9,6 +9,8 @@ RUN npm install -g pnpm@12.30.1
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web ./
+# A interface mostra estes exemplos, que importa de ../examples.
+COPY examples/webhooks /examples/webhooks
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6

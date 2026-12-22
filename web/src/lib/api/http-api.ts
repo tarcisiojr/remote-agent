@@ -23,6 +23,8 @@ import {
   type Schedule,
   type Trigger,
   type UploadResult,
+  type Webhook,
+  type WebhookDelivery,
 } from "./types"
 
 /** Prefixo das chamadas ao control plane; o servidor de desenvolvimento faz o proxy. */
@@ -100,6 +102,7 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 }
 
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
+const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
 const connection = (id: string) => `/v1/connections/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
@@ -150,6 +153,17 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     revokeApiToken: (id) => mutate(`/v1/tokens/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getApiTokenPolicy: () => request("/v1/token-policy", undefined, fetcher),
     setApiTokenPolicy: (policy) => mutate("/v1/token-policy", "PUT", policy, fetcher),
+    listWebhooks: () => listAll<Webhook>("/v1/webhooks", fetcher),
+    createWebhook: (req) => mutate("/v1/webhooks", "POST", req, fetcher),
+    updateWebhook: (id, patch) => mutate(webhook(id), "PATCH", patch, fetcher),
+    deleteWebhook: (id) => mutate(webhook(id), "DELETE", undefined, fetcher),
+    rotateWebhookSecret: (id) => mutate(`${webhook(id)}/secret`, "POST", undefined, fetcher),
+    pingWebhook: (id) => mutate(`${webhook(id)}/ping`, "POST", undefined, fetcher),
+    listWebhookDeliveries: (id, cursor) => listPage<WebhookDelivery>(`${webhook(id)}/deliveries`, cursor, fetcher),
+    resendWebhookDelivery: (id, deliveryId) =>
+      mutate(`${webhook(id)}/deliveries/${encodeURIComponent(deliveryId)}/resend`, "POST", undefined, fetcher),
+    getWebhookPolicy: () => request("/v1/webhook-policy", undefined, fetcher),
+    setWebhookPolicy: (policy) => mutate("/v1/webhook-policy", "PUT", policy, fetcher),
     getOrganization: () => request("/v1/organization", undefined, fetcher),
     setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
     listTeams: () => listAll<Team>("/v1/teams", fetcher),

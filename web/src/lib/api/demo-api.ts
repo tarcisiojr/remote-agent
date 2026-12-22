@@ -29,6 +29,9 @@ import {
   type TeamMember,
   type TokenReport,
   type Trigger,
+  type Webhook,
+  type WebhookDelivery,
+  type WebhookPolicy,
 } from "./types"
 import { hostOf, repoProvider, SCM } from "../scm"
 
@@ -63,7 +66,8 @@ const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind
 const SANDBOX_CAN = verbs("sandbox", "account activity delete open preview rename resume suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
-const TEAM_CAN = verbs("team", "edit members share view")
+const TEAM_CAN = verbs("team", "edit members share view webhooks")
+const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
 const SCRIPTS: Record<string, string[]> = {
   "fix-auth": [
@@ -528,6 +532,131 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       needsLogin: true,
     }),
   ]
+  let webhookPolicy: WebhookPolicy = { enabled: true, hosts: [] }
+  const demoWebhook = (w: Pick<Webhook, "id" | "name" | "host" | "events"> & Partial<Webhook>): Webhook => ({
+    scope: "personal",
+    ownerId: "demo",
+    owner: "Dev Demonstração",
+    url: `https://${w.host}/webhook`,
+    state: "active",
+    createdAt: new Date(t0 - 12 * 86_400_000).toISOString(),
+    can: WEBHOOK_CAN,
+    ...w,
+  })
+  let webhooks: Webhook[] = [
+    demoWebhook({
+      id: "whk-chat",
+      name: "Aviso no chat da equipe",
+      host: "chat.example.com",
+      events: ["task.waiting", "task.failed", "session.waiting"],
+      lastDeliveredAt: new Date(t0 - 240_000).toISOString(),
+    }),
+    demoWebhook({
+      id: "whk-ci",
+      name: "Pipeline de homologação",
+      scope: "team",
+      teamId: "team-pagamentos",
+      host: "ci.example.com",
+      events: ["change.opened"],
+      failingSince: new Date(t0 - 5 * 3_600_000).toISOString(),
+      lastDeliveredAt: new Date(t0 - 30 * 3_600_000).toISOString(),
+    }),
+    demoWebhook({
+      id: "whk-painel",
+      name: "Painel antigo",
+      scope: "organization",
+      host: "painel.example.com",
+      events: ["task.started", "task.completed", "task.failed"],
+      state: "failed",
+      failingSince: new Date(t0 - 4 * 86_400_000).toISOString(),
+    }),
+    demoWebhook({
+      id: "whk-bia",
+      ownerId: "bia",
+      owner: "Bia Campos",
+      name: "Relatório da Bia",
+      host: "relatorio.example.org",
+      url: undefined,
+      events: ["sandbox.created", "sandbox.deleted"],
+      can: verbs("webhook", "delete view"),
+    }),
+  ]
+  const demoDelivery = (
+    d: Pick<WebhookDelivery, "id" | "type" | "status"> & Partial<WebhookDelivery>,
+    ago: number
+  ): WebhookDelivery => {
+    const createdAt = new Date(t0 - ago).toISOString()
+    const data = {
+      sandbox: { id: "sbx-api", state: "running", repository: "https://gitlab.com/empresa/api" },
+      owner: { id: "demo", name: "Dev Demonstração" },
+    }
+    return {
+      eventId: `evt-${d.id}`,
+      manual: d.type === "ping",
+      attempts: 1,
+      lastAttemptAt: createdAt,
+      createdAt,
+      body: JSON.stringify({ id: `evt-${d.id}`, type: d.type, version: 1, timestamp: createdAt, data }),
+      ...d,
+    }
+  }
+  const deliveries: Record<string, WebhookDelivery[]> = {
+    "whk-chat": [
+      demoDelivery(
+        { id: "whd-4", type: "session.waiting", status: "delivered", statusCode: 204, durationMs: 182 },
+        240_000
+      ),
+      demoDelivery(
+        { id: "whd-3", type: "task.failed", status: "delivered", statusCode: 200, durationMs: 940, attempts: 3 },
+        5_400_000
+      ),
+      demoDelivery(
+        { id: "whd-2", type: "task.waiting", status: "discarded", attempts: 0, body: undefined },
+        90_000_000
+      ),
+      demoDelivery({ id: "whd-1", type: "ping", status: "delivered", statusCode: 204, durationMs: 121 }, 172_800_000),
+    ],
+    "whk-ci": [
+      demoDelivery(
+        {
+          id: "whd-6",
+          type: "change.opened",
+          status: "pending",
+          attempts: 6,
+          error: "tls",
+          durationMs: 88,
+          nextAttemptAt: new Date(t0 + 2_400_000).toISOString(),
+        },
+        18_000_000
+      ),
+      demoDelivery(
+        { id: "whd-5", type: "ping", status: "failed", error: "rejected", statusCode: 502, durationMs: 311 },
+        21_600_000
+      ),
+    ],
+    "whk-painel": [
+      demoDelivery(
+        { id: "whd-7", type: "task.completed", status: "failed", error: "no_answer", durationMs: 10_000, attempts: 14 },
+        345_600_000
+      ),
+    ],
+  }
+  const demoSecret = () => {
+    counter += 1
+    return `whsec_${btoa(`demonstracao-${String(counter).padStart(17, "0")}`)}`
+  }
+  const findWebhook = (id: string) => {
+    const hook = webhooks.find((w) => w.id === id)
+    if (!hook) throw new ApiError(404, "not_found", "Webhook não encontrado.")
+    return hook
+  }
+  /** Na demonstração tudo o que se envia chega. */
+  const demoSend = (id: string, type: string, sent: Partial<WebhookDelivery> = {}) => {
+    counter += 1
+    const delivery = { id: `whd-demo${counter}`, type, status: "delivered" as const, statusCode: 204, durationMs: 140 }
+    deliveries[id] = [demoDelivery({ ...delivery, ...sent, manual: true }, t0 - now()), ...(deliveries[id] ?? [])]
+    findWebhook(id).lastDeliveredAt = new Date(now()).toISOString()
+  }
   const findPerson = (id: string) => {
     const person = access.people.find((p) => p.id === id)
     if (!person) {
@@ -587,6 +716,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "organization:manage",
           "teams:create",
           "themes:manage",
+          "webhooks:manage",
         ],
         teams: myTeams(),
       }
@@ -737,6 +867,46 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async setApiTokenPolicy(policy) {
       tokenPolicy = { ...policy }
+    },
+    async listWebhooks() {
+      return structuredClone(webhooks).map((w) => ({ ...w, ...(!webhookPolicy.enabled && { blocked: "policy" }) }))
+    },
+    async createWebhook(req) {
+      counter += 1
+      const host = new URL(req.url).hostname
+      const hook = demoWebhook({ ...req, id: `whk-demo${counter}`, host, createdAt: new Date(now()).toISOString() })
+      webhooks = [hook, ...webhooks]
+      return { ...hook, secret: demoSecret() }
+    },
+    async updateWebhook(id, patch) {
+      const hook = Object.assign(findWebhook(id), patch)
+      hook.host = new URL(hook.url!).hostname
+      if (patch.state === "active") delete hook.failingSince
+      return structuredClone(hook)
+    },
+    async deleteWebhook(id) {
+      webhooks = webhooks.filter((w) => w.id !== id)
+    },
+    async rotateWebhookSecret(id) {
+      findWebhook(id)
+      return { secret: demoSecret() }
+    },
+    async pingWebhook(id) {
+      demoSend(id, "ping")
+    },
+    async listWebhookDeliveries(id) {
+      return { items: structuredClone(deliveries[id] ?? []), nextCursor: null }
+    },
+    async resendWebhookDelivery(id, deliveryId) {
+      const sent = deliveries[id]?.find((d) => d.id === deliveryId)
+      if (!sent) throw new ApiError(404, "not_found", "Entrega não encontrada.")
+      demoSend(id, sent.type, { eventId: sent.eventId, body: sent.body })
+    },
+    async getWebhookPolicy() {
+      return structuredClone(webhookPolicy)
+    },
+    async setWebhookPolicy(policy) {
+      webhookPolicy = structuredClone(policy)
     },
     async setPersonAccess(id, change) {
       Object.assign(findPerson(id), change)

@@ -3,7 +3,8 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 
-async function copy(text: string, what: string) {
+/** Copia um texto e avisa o que foi copiado. */
+export async function copyText(text: string, what: string) {
   try {
     await navigator.clipboard.writeText(text)
     toast.success("Copiado", { description: what })
@@ -23,7 +24,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
         size="icon-sm"
         className="pointer-coarse:size-11"
         aria-label={`Copiar ${label}`}
-        onClick={() => void copy(value, label)}
+        onClick={() => void copyText(value, label)}
       >
         <CopyIcon />
       </Button>

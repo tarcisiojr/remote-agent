@@ -27,6 +27,7 @@ import { SecretsSection } from "./secrets-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { TeamsSection } from "./teams-section"
 import { ThemesSection } from "./themes-section"
+import { WebhooksSection } from "./webhooks/webhooks-section"
 
 interface SettingsPageProps {
   section: SettingsSectionId
@@ -64,6 +65,7 @@ export function SettingsPage({
         {current === "automation" && (
           <AutomationSection onOpenSession={onOpenSession} onOpenConnections={() => onSectionChange("connections")} />
         )}
+        {current === "webhooks" && <WebhooksSection />}
         {current === "memory" && <MemorySection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}

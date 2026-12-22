@@ -659,6 +659,76 @@ export interface ApiTokenPolicy {
   loginDays: number
 }
 
+/** De quem são os eventos que um webhook recebe. */
+export type WebhookScope = "personal" | "team" | "organization"
+
+/** Um webhook de saída, como a pessoa o vê. */
+export interface Webhook {
+  id: string
+  name: string
+  scope: WebhookScope
+  ownerId: string
+  owner: string
+  teamId?: string
+  /** Só vem para quem o edita: pode trazer uma credencial. */
+  url?: string
+  host: string
+  events: string[]
+  /** `failed`: a plataforma o desligou por falhas; `gone`: o destino pediu para parar. */
+  state: "active" | "paused" | "failed" | "gone"
+  /** Desde quando nenhuma entrega dá certo. */
+  failingSince?: string
+  lastDeliveredAt?: string
+  createdAt: string
+  /** Por que um webhook ligado não recebe nada. */
+  blocked?: "policy" | "host" | "access"
+  can: string[]
+}
+
+export interface CreatedWebhook extends Webhook {
+  secret: string
+}
+
+export interface WebhookRequest {
+  name: string
+  url: string
+  scope: WebhookScope
+  teamId?: string
+  events: string[]
+}
+
+export interface WebhookPatch {
+  name?: string
+  url?: string
+  events?: string[]
+  state?: "active" | "paused"
+}
+
+/** Uma entrega do histórico, com o corpo enviado. */
+export interface WebhookDelivery {
+  id: string
+  eventId: string
+  type: string
+  status: "pending" | "delivered" | "failed" | "discarded"
+  /** Um teste ou um reenvio, pedido na tela. */
+  manual: boolean
+  attempts: number
+  lastAttemptAt?: string
+  statusCode?: number
+  durationMs?: number
+  error?: "address" | "no_answer" | "tls" | "rejected" | "platform"
+  nextAttemptAt?: string
+  body?: string
+  createdAt: string
+}
+
+/** Regras da organização para os webhooks. */
+export interface WebhookPolicy {
+  enabled: boolean
+  /** Destinos aceitos; vazia, qualquer um da internet. `.example.com` inclui os subdomínios. */
+  hosts: string[]
+}
+
 /** Pedido de merge request (ou pull request, no GitHub) a partir de uma sandbox. */
 export interface MergeRequestRequest {
   sourceBranch: string
@@ -727,6 +797,18 @@ export interface PlatformApi {
   revokeApiToken(id: string): Promise<void>
   getApiTokenPolicy(): Promise<ApiTokenPolicy>
   setApiTokenPolicy(policy: ApiTokenPolicy): Promise<void>
+  /** Os webhooks que a pessoa alcança: os dela e os que ela administra. */
+  listWebhooks(): Promise<Webhook[]>
+  createWebhook(req: WebhookRequest): Promise<CreatedWebhook>
+  updateWebhook(id: string, patch: WebhookPatch): Promise<Webhook>
+  deleteWebhook(id: string): Promise<void>
+  /** Troca o segredo; o antigo ainda assina por 24 horas. */
+  rotateWebhookSecret(id: string): Promise<{ secret: string }>
+  pingWebhook(id: string): Promise<void>
+  listWebhookDeliveries(id: string, cursor?: string): Promise<Page<WebhookDelivery>>
+  resendWebhookDelivery(id: string, deliveryId: string): Promise<void>
+  getWebhookPolicy(): Promise<WebhookPolicy>
+  setWebhookPolicy(policy: WebhookPolicy): Promise<void>
   getOrganization(): Promise<Organization>
   setOrganization(organization: Organization): Promise<Organization>
   /** Os times da pessoa; para o administrador, todos. */

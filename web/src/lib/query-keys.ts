@@ -38,6 +38,11 @@ export const queryKeys = {
   themes: ["themes"],
   triggers: ["triggers"],
   triggerWebhook: (id: string) => ["trigger-webhook", id],
+  /** Alcança as regras, a lista e os históricos. */
+  webhooks: ["webhooks"],
+  webhookList: ["webhooks", "list"],
+  webhookPolicy: ["webhooks", "policy"],
+  webhookDeliveries: (id: string) => ["webhooks", "deliveries", id],
   work: (sandboxId: string) => ["work", sandboxId],
   changes: (sandboxId: string) => ["changes", sandboxId],
   /** Fica sob changes: atualizar as mudanças atualiza os diffs. */

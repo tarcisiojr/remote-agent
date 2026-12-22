@@ -456,3 +456,30 @@ it("cuida da organização, dos times e dos membros", async () => {
     "DELETE /api/v1/teams/t1/members/u1",
   ])
 })
+
+it("chama as rotas dos webhooks", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, list([])))
+  const api = createHttpApi(fetcher)
+  await api.listWebhooks()
+  await api.createWebhook({ name: "CI", url: "https://ci.example.com", scope: "personal", events: ["task.failed"] })
+  await api.updateWebhook("whk-1", { state: "paused" })
+  await api.rotateWebhookSecret("whk-1")
+  await api.pingWebhook("whk-1")
+  await api.listWebhookDeliveries("whk-1", "abc")
+  await api.resendWebhookDelivery("whk-1", "whd-1")
+  await api.deleteWebhook("whk-1")
+  await api.getWebhookPolicy()
+  await api.setWebhookPolicy({ enabled: true, hosts: [] })
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
+    "GET /api/v1/webhooks?_limit=200",
+    "POST /api/v1/webhooks",
+    "PATCH /api/v1/webhooks/whk-1",
+    "POST /api/v1/webhooks/whk-1/secret",
+    "POST /api/v1/webhooks/whk-1/ping",
+    "GET /api/v1/webhooks/whk-1/deliveries?_cursor=abc",
+    "POST /api/v1/webhooks/whk-1/deliveries/whd-1/resend",
+    "DELETE /api/v1/webhooks/whk-1",
+    "GET /api/v1/webhook-policy",
+    "PUT /api/v1/webhook-policy",
+  ])
+})

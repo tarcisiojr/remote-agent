@@ -20,6 +20,8 @@ export default defineConfig({
   server: {
     port,
     strictPort: true,
+    // A tela de webhooks mostra os exemplos do repositório, que ficam fora daqui.
+    fs: { allow: [".", "../examples/webhooks"] },
     // O relatório de cobertura não faz parte da interface: sem isto, rodar os
     // testes recarregaria a página aberta.
     watch: { ignored: ["**/coverage/**"] },

@@ -1,0 +1,146 @@
+import type { Me, Webhook, WebhookDelivery, WebhookScope } from "./api"
+import { allows } from "./permissions"
+
+/** Os eventos em linguagem comum, por assunto. */
+export const EVENT_GROUPS = [
+  {
+    label: "Tarefas",
+    events: [
+      { type: "task.started", label: "Uma tarefa começou" },
+      { type: "task.waiting", label: "Uma tarefa espera a pessoa" },
+      { type: "task.completed", label: "Uma tarefa terminou" },
+      { type: "task.failed", label: "Uma tarefa falhou" },
+    ],
+  },
+  {
+    label: "Sandboxes",
+    events: [
+      { type: "sandbox.created", label: "Uma sandbox foi criada" },
+      { type: "sandbox.ready", label: "Uma sandbox ficou pronta" },
+      { type: "sandbox.suspended", label: "Uma sandbox foi suspensa" },
+      { type: "sandbox.deleted", label: "Uma sandbox foi apagada" },
+      { type: "sandbox.failed", label: "Uma sandbox falhou" },
+    ],
+  },
+  {
+    label: "Sessões e código",
+    events: [
+      { type: "session.waiting", label: "Um agente espera a pessoa" },
+      { type: "change.opened", label: "Um MR ou PR foi aberto" },
+    ],
+  },
+]
+const EVENTS = EVENT_GROUPS.flatMap((g) => g.events)
+
+/** O evento em palavras; um que a interface não conhece aparece pelo nome. */
+export function eventLabel(type: string): string {
+  if (type === "ping") return "Teste"
+  return EVENTS.find((e) => e.type === type)?.label ?? type
+}
+
+export function eventCount(events: string[]): string {
+  if (events.length === EVENTS.length) return "todos os eventos"
+  return events.length === 1 ? eventLabel(events[0]) : `${events.length} eventos`
+}
+
+export interface ScopeOption {
+  value: string
+  label: string
+  scope: WebhookScope
+  teamId?: string
+}
+
+/** De quem a pessoa pode receber eventos. */
+export function scopeOptions(me: Pick<Me, "can" | "teams">): ScopeOption[] {
+  return [
+    { value: "personal", label: "Meus recursos", scope: "personal" },
+    ...me.teams
+      .filter((t) => allows(t, "team:webhooks"))
+      .map((t) => ({ value: `team:${t.id}`, label: `Time ${t.name}`, scope: "team" as const, teamId: t.id })),
+    ...(allows(me, "webhooks:manage")
+      ? [{ value: "organization", label: "Toda a organização", scope: "organization" as const }]
+      : []),
+  ]
+}
+
+/** De quem são os eventos. O administrador vê webhooks de times de que não participa, sem o nome. */
+export function scopeLabel(hook: Pick<Webhook, "scope" | "teamId">, me: Pick<Me, "teams">): string {
+  if (hook.scope === "personal") return "recursos do dono"
+  if (hook.scope === "organization") return "toda a organização"
+  if (!hook.teamId) return "time apagado"
+  const team = me.teams.find((t) => t.id === hook.teamId)
+  return team ? `time ${team.name}` : "um time"
+}
+
+export type WebhookHealth = "ok" | "new" | "failing" | "stopped" | "paused" | "blocked"
+
+const BLOCKED: Record<NonNullable<Webhook["blocked"]>, { text: string; help: string }> = {
+  policy: { text: "parado pela organização", help: "A organização desligou os webhooks. Nada é enviado nem guardado." },
+  host: { text: "destino não aceito", help: "A organização não aceita mais este destino. Troque o endereço." },
+  access: { text: "sem acesso", help: "Quem criou este webhook perdeu o acesso ao que ele acompanha." },
+}
+
+/** Como o webhook está: o estado, em poucas palavras, e o que fazer. */
+export function webhookHealth(hook: Webhook): { health: WebhookHealth; text: string; help?: string } {
+  if (hook.state === "failed") {
+    return {
+      health: "stopped",
+      text: "desligado por falhas",
+      help: "O destino falhou por dias seguidos. Corrija-o e ligue de novo; os eventos desse intervalo não são enviados.",
+    }
+  }
+  if (hook.state === "gone") {
+    return { health: "stopped", text: "recusado pelo destino", help: "O destino respondeu 410: não quer mais eventos." }
+  }
+  if (hook.state === "paused") return { health: "paused", text: "pausado", help: "Nada é enviado nem guardado." }
+  if (hook.blocked) return { health: "blocked", ...BLOCKED[hook.blocked] }
+  if (hook.failingSince) {
+    return {
+      health: "failing",
+      text: "falhando",
+      help: "As últimas entregas falharam. A plataforma tenta de novo por 24 horas; veja o motivo no histórico.",
+    }
+  }
+  return hook.lastDeliveredAt ? { health: "ok", text: "entregando" } : { health: "new", text: "nada enviado ainda" }
+}
+
+const ERRORS: Record<NonNullable<WebhookDelivery["error"]>, string> = {
+  address: "O endereço não existe ou não é permitido",
+  no_answer: "O destino não respondeu a tempo",
+  tls: "O certificado do destino não é válido",
+  rejected: "O destino recusou",
+  platform: "Falha da plataforma, que tenta de novo",
+}
+
+/** O que houve na última tentativa. */
+export function deliveryOutcome(d: WebhookDelivery): string {
+  const reason = d.error && ERRORS[d.error]
+  return [
+    d.statusCode ? `${reason ?? "Resposta"} (${d.statusCode})` : reason,
+    d.durationMs !== undefined && `${d.durationMs} ms`,
+    d.attempts > 1 && `${d.attempts} tentativas`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+/** O corpo enviado, legível; o que não for JSON aparece como está. */
+export function prettyBody(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2)
+  } catch {
+    return body
+  }
+}
+
+/** A lista de destinos digitada, um por linha ou separados por vírgula. */
+export function parseHosts(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter(Boolean)
+    ),
+  ]
+}

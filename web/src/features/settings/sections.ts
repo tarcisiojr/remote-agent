@@ -9,6 +9,7 @@ export type SettingsSectionId =
   | "tokens"
   | "blueprints"
   | "automation"
+  | "webhooks"
   | "memory"
   | "access"
   | "teams"
@@ -38,6 +39,7 @@ const AGENTS: SettingsGroup = {
   items: [
     { id: "blueprints", label: "Blueprints" },
     { id: "automation", label: "Automação" },
+    { id: "webhooks", label: "Webhooks" },
     { id: "memory", label: "Memória" },
   ],
 }

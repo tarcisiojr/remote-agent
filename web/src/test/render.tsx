@@ -53,6 +53,7 @@ export const ADMIN_CAN = [
   "organization:manage",
   "teams:create",
   "themes:manage",
+  "webhooks:manage",
 ]
 
 /** Renderiza com um cache de consultas próprio, sem novas tentativas. */
