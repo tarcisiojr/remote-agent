@@ -20,7 +20,7 @@ O campo ausente herda: no time, da organização; na organização, o padrão de
 
 ## Onde mudar
 
-Em **Configurações → Segurança**, escolha a organização ou um time em **Regras de**. Cada regra mostra o valor e de quem ele é: da plataforma, da organização ou do time. Os membros veem as regras dos times deles, sem mudá-las.
+Em **Configurações → Segurança**, escolha a organização ou um time em **Regras de**. Cada regra mostra o valor e de quem ele é: da plataforma, da organização ou do time. Todos veem as regras da organização, e os membros, as dos times deles, sem mudá-las.
 
 - O que fecha mais vale na hora. O que abre pede confirmação, com o risco escrito.
 - No topo, a organização vê o que está mais aberto do que numa instalação nova.
@@ -64,9 +64,11 @@ Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não
 
 ## Docker e preview
 
-**Docker desligado:** não se cria sandbox de um blueprint com Docker, nem se troca uma sandbox para ele, e as de reserva com Docker são apagadas. As que já existem continuam com o delas, inclusive ao retomar; para encerrar o uso, apague-as.
+**Docker desligado:** não se cria sandbox de um blueprint com Docker, nem se troca uma sandbox para ele, e as de reserva com Docker são apagadas. As que já existem continuam com o delas, inclusive ao retomar ou refazer o ambiente; para encerrar o uso, apague-as. A tela diz a quem administra quantas são.
 
-**Preview desligado:** nenhum link novo abre, e as abas abertas param em até 30 segundos. O agente deixa de receber a instrução de oferecer o endereço nas próximas sandboxes e, se o pedir, lê o motivo da recusa.
+A plataforma guarda se cada sandbox nasceu com Docker. Se o blueprint ganha Docker depois, a que nasceu sem ele continua sem. Quando o ambiente dela precisa ser refeito, porque o container se perdeu ou o acesso foi cortado, a plataforma recusa e diz o motivo: tire o Docker do blueprint ou libere a regra. As sandboxes de antes desta versão não têm essa informação e seguem o blueprint.
+
+**Preview desligado:** nenhum link novo abre, e as abas abertas param em até 30 segundos, inclusive as conexões que já estavam abertas, como um WebSocket. O agente deixa de receber a instrução de oferecer o endereço nas próximas sandboxes e, se o pedir, lê o motivo da recusa.
 
 Nos dois casos, ligar no time não reabre o que a organização desligou.
 
