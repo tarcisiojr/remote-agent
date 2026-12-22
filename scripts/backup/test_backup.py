@@ -272,6 +272,7 @@ class IdaEVolta(Caso):
 
 
 ANA = "00000000-0000-0000-0000-000000000001"
+BIA = "00000000-0000-0000-0000-000000000002"
 VELHO = "now() - interval '30 days'"
 
 
@@ -280,7 +281,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'")
+        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'; DELETE FROM users WHERE subject = 'bia'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -296,8 +297,9 @@ class EstadoAntigo(Caso):
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
+            INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
             INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at)
-              SELECT 'shr-1', 'ligada', 's', '{ANA}', id, 'watch', {VELHO}, now() + interval '1 day' FROM users WHERE id <> '{ANA}' LIMIT 1;
+              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day');
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
