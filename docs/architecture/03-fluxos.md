@@ -122,4 +122,5 @@ Regras:
 
 - **Suspensão** libera CPU e memória, mas mantém os PVCs. A retomada recria a sandbox e reanexa os volumes.
 - **Antes de suspender ou encerrar**, o `agentd` pode enviar o trabalho não commitado a um branch `agent/wip/<sandbox>`. Fica desligado por padrão, porque publicaria arquivos inacabados em repositórios públicos; a pessoa ativa ao criar a sandbox.
-- Timeouts de ociosidade e de expiração são configuráveis por blueprint e por time.
+- Os prazos para suspender e apagar são da organização, e cada time pode encurtá-los ([ADR 0014](../adr/0014-economia-de-recursos.md)). Um agente num comando silencioso não está ocioso.
+- **Antes de apagar uma suspensa esquecida**, a plataforma avisa o dono com a data, 7 dias antes ou mais. Com trabalho não enviado, ou sem saber se há, ela não apaga.

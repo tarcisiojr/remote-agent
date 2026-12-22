@@ -35,6 +35,8 @@ O `postStartCommand` roda no workspace, sem root, antes de as sessões abrirem, 
 
 `hostRequirements` é o **limite** da sandbox, não o mínimo: até 16 processadores, de 512 MB a 16 GB de memória e de 5 a 100 GB de disco (`storage`). Sem ele, valem 2 processadores e 2 GB de memória, ou o dobro com Docker, e o disco padrão da instalação. No Kubernetes, o agente e o Docker da sandbox ficam com metade de cada recurso. O disco só é limitado no Kubernetes, com uma StorageClass que respeite o tamanho do volume; no Docker local, `storage` não tem efeito.
 
+O administrador pode oferecer um catálogo de tamanhos em **Configurações → Tempos e limites**. Nele, `customizations.remote-agents.size` diz com qual o blueprint começa, e a pessoa pode escolher outro ao criar ou retomar. O tamanho troca os processadores e a memória; o disco continua o do blueprint. Um nome que não está no catálogo não impede de criar: valem os recursos do blueprint, até os do maior tamanho permitido.
+
 ### Quando a sandbox não basta
 
 O agente sabe o que tem: o contexto da sessão traz memória, processadores, disco e Docker da sandbox, e `get_environment` e `list_blueprints` informam os recursos de cada blueprint. Três mecanismos evitam que ele passe horas tentando num ambiente pequeno:

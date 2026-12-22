@@ -147,7 +147,7 @@ Sandboxes usam a imagem que existia quando foram criadas. Depois de mudar o `age
 Defina em `deploy/compose/.env` e rode `make up`:
 
 - `CP_MAX_SANDBOXES_PER_USER` (padrão 5).
-- `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`) é só o valor inicial: o administrador muda este e outros tempos em **Configurações → Tempos e limites**. Suspende sandboxes sem terminal aberto e sem atividade do agente. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Vale a conversa atual, mesmo depois de um `/clear` ou `/resume` dentro do agente.
+- `CP_IDLE_TIMEOUT` (padrão `0`, desligado; ex.: `4h`) é só o valor inicial: o administrador muda este e outros tempos em **Configurações → Tempos e limites**. Suspende sandboxes sem terminal aberto e sem atividade do agente; um comando rodando conta como atividade, mesmo sem escrever nada. Ao retomar, as sessões abertas com o agente do blueprint voltam com a mesma conversa; comandos que estavam rodando são interrompidos. Vale a conversa atual, mesmo depois de um `/clear` ou `/resume` dentro do agente.
 - `CP_WEBHOOK_ALLOWED_CIDRS` (vazio) libera redes internas para os [webhooks de saída](webhooks.md#destinos-internos). Para testar um receptor na sua máquina, use a rede em que o control plane o alcança.
 
 ### Contas de código

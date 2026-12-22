@@ -9,7 +9,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender | Validar com o piloto |
 | Preview das portas | ✅ O dono abre no navegador as portas que o agente sobe na sandbox, pelo menu da sandbox (ADR 0010). Testado no ambiente local | Domínio de preview próprio, com DNS e certificado coringa; só então funciona no celular |
 | Recursos da sandbox | ✅ O agente sabe a memória, os processadores, o disco e se há Docker, compara com o `devcontainer.json` do repositório e, se faltar, troca sozinho por uma sandbox maior (`move_to_blueprint`), levando o workspace e a conversa. Testado na VM | Testar a troca pedida numa tarefa autônoma |
-| Suspensão por ociosidade | ✅ Tempo ajustável pelo administrador, com os demais limites (desligada no ambiente local) | Definir o tempo com o piloto |
+| Economia de recursos | ✅ Suspensão por ociosidade que não interrompe um comando silencioso, exclusão das suspensas esquecidas com aviso, limite de ligadas ao mesmo tempo, catálogo de tamanhos e prazos por time ([ADR 0014](../adr/0014-economia-de-recursos.md)). Tudo ajustável pelo administrador; a exclusão e os limites novos vêm desligados | Definir os tempos com o piloto; custo e orçamento |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
 | Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; lançar a primeira versão (o workflow já constrói, assina e publica imagens e chart: [versões](../operations/versoes.md)); mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Verificação e assinatura da imagem; atualização automática, teste antes de publicar e limpeza do registry |
@@ -28,7 +28,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
-| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |
+| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint ou por tamanho do catálogo; limite de ligadas ao mesmo tempo por pessoa | Orçamento por time; disco no Docker local |
 
 ## Próximas entregas
 
@@ -36,17 +36,16 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Economia de recursos: hibernação, limpeza das sandboxes esquecidas e tamanhos por política.
-2. Escolher quais repositórios a plataforma pode usar, por organização, time e conta.
-3. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
-4. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
-5. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-6. Token do `agentd` de vida curta, com renovação e revogação.
-7. Políticas de segurança customizáveis por organização e por time.
-8. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-9. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-10. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-11. Painel de uso e, a partir dele, quotas e orçamento por time.
+1. Escolher quais repositórios a plataforma pode usar, por organização, time e conta.
+2. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
+3. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
+4. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+5. Token do `agentd` de vida curta, com renovação e revogação.
+6. Políticas de segurança customizáveis por organização e por time.
+7. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+8. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+9. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+10. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
