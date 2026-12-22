@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -138,22 +139,57 @@ func TestTerminalRealComPTY(t *testing.T) {
 	readUntil(t, ctx, browser, "ola-remote-agents")
 }
 
+// O processo só termina depois de a saída chegar ao navegador. Com um "echo"
+// sozinho, o teste dependia de o agentd ler em até 600 ms: passado esse tempo do
+// fim do processo, o macOS descarta o que ninguém leu (o Linux guarda; ver
+// TestPTYGuardaASaidaDoProcessoQueJaTerminou).
 func TestProcessoQueTerminaFechaOTerminal(t *testing.T) {
 	srv, ts := startRelay(t)
-	startAgentCommand(t, srv, ts, "echo", "tchau")
+	startAgentCommand(t, srv, ts, "sh", "-c", "echo tchau; read -r _")
 	ctx := testCtx(t)
 	browser := openTerminal(t, ctx, ts)
 
 	readUntil(t, ctx, browser, "tchau")
+	if err := browser.Write(ctx, websocket.MessageBinary, []byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	readUntilClosed(t, ctx, browser)
+}
+
+// A última saída chega antes do aviso de fim, mesmo que o navegador só comece a
+// ler depois de o processo ter terminado e de o agentd ter visto o fim dele.
+func TestUltimaSaidaChegaAntesDoFim(t *testing.T) {
+	srv, ts := startRelay(t)
+	want := strings.Repeat("linha\r\n", readBufferSize/4) + "erro: a última linha"
+	term := &endedTerminal{output: strings.NewReader(want), ended: make(chan struct{})}
+	startAgent(t, srv, ts, term)
+	ctx := testCtx(t)
+	browser := openTerminal(t, ctx, ts)
+
+	select {
+	case <-term.ended:
+	case <-ctx.Done():
+		t.Fatal("o agentd não leu a saída até o fim")
+	}
+	if got := readUntilClosed(t, ctx, browser); got != want {
+		t.Fatalf("chegaram %d de %d bytes, terminando em %q", len(got), len(want), got[max(0, len(got)-30):])
+	}
+}
+
+// readUntilClosed devolve a saída até o terminal fechar, o que deve ser normal.
+func readUntilClosed(t *testing.T, ctx context.Context, c *websocket.Conn) string {
+	t.Helper()
+	var out strings.Builder
 	for {
-		_, _, err := browser.Read(ctx)
+		_, data, err := c.Read(ctx)
 		if err == nil {
+			out.Write(data)
 			continue
 		}
 		if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 			t.Fatalf("esperava fechamento normal, recebeu %v", err)
 		}
-		return
+		return out.String()
 	}
 }
 
@@ -302,6 +338,27 @@ func (f *fakeTerminal) resizeCount() int {
 	return len(f.sizes)
 }
 
+// endedTerminal é o terminal de um processo que já terminou e deixou saída por
+// ler. É o próprio Spawner e só serve para um terminal.
+type endedTerminal struct {
+	output *strings.Reader
+	ended  chan struct{} // fechado quando o agentd lê o fim
+}
+
+func (e *endedTerminal) Spawn([]string, uint16, uint16) (Terminal, error) { return e, nil }
+
+func (e *endedTerminal) Read(p []byte) (int, error) {
+	n, err := e.output.Read(p)
+	if err != nil {
+		close(e.ended)
+	}
+	return n, err
+}
+
+func (e *endedTerminal) Write(p []byte) (int, error) { return len(p), nil }
+func (e *endedTerminal) Resize(uint16, uint16) error { return nil }
+func (e *endedTerminal) Close() error                { return nil }
+
 func TestNewRecusaConfigInvalida(t *testing.T) {
 	if _, err := New(Config{}, newFakeSessions(), newFakeSpawner(), discardLog); err == nil {
 		t.Fatal("esperava erro com configuração vazia")
@@ -331,6 +388,25 @@ func TestPTYRedimensionaEFecha(t *testing.T) {
 	case <-pt.exited:
 	default:
 		t.Fatal("o processo deveria ter terminado após Close")
+	}
+}
+
+// O agentd pode demorar a ler (CPU ocupada) um comando que morre logo. Na
+// sandbox, que é Linux, a mensagem dele continua lá.
+func TestPTYGuardaASaidaDoProcessoQueJaTerminou(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("só o Linux guarda a saída de um processo que terminou; o agentd roda nele")
+	}
+	term, err := PTYSpawner{}.Spawn([]string{"echo", "tchau"}, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	<-term.(*ptyTerminal).exited
+	time.Sleep(time.Second) // mais que os 600 ms em que o macOS a descarta
+	// O Linux encerra a leitura com EIO, não com EOF.
+	if out, err := io.ReadAll(term); string(out) != "tchau\r\n" {
+		t.Fatalf("saída = %q (%v)", out, err)
 	}
 }
 
