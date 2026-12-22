@@ -53,7 +53,10 @@ test("a cópia de um agente roda a própria instalação, ao lado do original", 
       const enabled = page.getByRole("switch", { name: `Homologar ${agent}`, exact: true })
       await expect(enabled).not.toBeChecked()
       await expect(enabled).toBeEnabled({ timeout: 120_000 })
+      const saving = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/api/v1/agents"))
       await enabled.click()
+      const saved = await saving
+      expect(saved.ok(), await saved.text().catch(() => "")).toBe(true)
       await expect(enabled).toBeChecked()
     }
   })
