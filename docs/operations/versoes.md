@@ -149,6 +149,15 @@ A versão que traz as [listas de repositórios](repositorios.md) não muda nenhu
 
 A versão que traz as [políticas de segurança](politicas-de-seguranca.md) não muda nada para quem já usa: a proteção do branch padrão vem desligada numa instalação que já tem pessoas, e **Configurações → Segurança** avisa. Antes de ligá-la, confira se o token de cada conta de código [lê o projeto](politicas-de-seguranca.md#o-que-o-token-precisa).
 
+### Segurança das imagens
+
+A verificação das imagens de blueprints e agentes chega ligada, mas só avisa: numa instalação que já tem pessoas, nada é impedido até a organização escolher em **Configurações → Segurança**. As imagens que já existem são assinadas na primeira partida, uma única vez.
+
+- Deixe 8 GB livres para a base de falhas, ou desligue o verificador.
+- Só ligue `sandboxes.requireDigest` quando não houver mais sandboxes criadas antes da atualização: elas deixariam de retomar.
+
+O [guia](seguranca-blueprints.md) explica as regras, a base sem internet e a troca da chave.
+
 ### Sugestões em sessões compartilhadas
 
 Os convites que já existem continuam só para ver. A regra **Deixar sugerir** vem ligada, e quem convida escolhe o nível: para que ninguém possa, desligue-a em **Configurações → Times**. Nas sandboxes que já existem, o dono só copia o texto; aceitar com um clique vale nas criadas a partir desta versão.
