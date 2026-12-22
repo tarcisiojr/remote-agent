@@ -51,6 +51,7 @@ export interface SandboxView {
   teamId?: string
   /** De que time veio o workspace, se foi de um. */
   originTeam?: string
+  accountTeam?: string
   /** O que a pessoa pode fazer nela. */
   can: string[]
   /** Portas abertas, que o dono abre no navegador. */
@@ -103,6 +104,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       ownerName: sbx.ownerName,
       teamId: sbx.teamId,
       originTeam: sbx.originTeam,
+      accountTeam: sbx.accountTeam,
       can: sbx.can,
       ports: sbx.ports ?? [],
       size: sbx.size,

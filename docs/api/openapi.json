@@ -3647,6 +3647,9 @@
           "originTeam": {
             "type": "string"
           },
+          "accountTeam": {
+            "type": "string"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -3728,6 +3731,9 @@
             "type": "boolean"
           },
           "originTeam": {
+            "type": "string"
+          },
+          "accountTeam": {
             "type": "string"
           },
           "state": {
@@ -3938,6 +3944,9 @@
             "type": "boolean"
           },
           "originTeam": {
+            "type": "string"
+          },
+          "accountTeam": {
             "type": "string"
           },
           "state": {

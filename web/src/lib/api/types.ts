@@ -55,6 +55,8 @@ export interface SandboxInfo extends Owned, Permitted {
   blueprint?: string
   /** Time a que o conteúdo do workspace pertence; "*" se veio de mais de um. */
   originTeam?: string
+  /** Time com cuja conta de código o conteúdo foi lido: só quem é dele o copia. */
+  accountTeam?: string
   repoUrl?: string
   branch?: string
   /** Ao parar, envia o trabalho não commitado a um branch do repositório. */

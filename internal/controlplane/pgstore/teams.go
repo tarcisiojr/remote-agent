@@ -95,7 +95,8 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, userID string) error {
 		if tag.RowsAffected() == 0 {
 			return cp.ErrNotFound
 		}
-		_, err = tx.Exec(ctx, "UPDATE blueprints SET team_id = NULL WHERE team_id = $1 AND created_by = $2", teamID, userID)
+		// O que foi lido com a conta do time continua dele.
+		_, err = tx.Exec(ctx, "UPDATE blueprints SET team_id = NULL WHERE team_id = $1 AND created_by = $2 AND account_team <> $1", teamID, userID)
 		return err
 	})
 }

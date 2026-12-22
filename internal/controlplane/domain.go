@@ -100,6 +100,9 @@ type Blueprint struct {
 	// OriginTeam é o time de onde veio o workspace: uma cópia não fica mais
 	// aberta do que a origem, nem depois que ela ou o time acabam.
 	OriginTeam string `json:"-"`
+	// AccountTeam é o time cuja conta de código leu o workspace: ver
+	// Sandbox.AccountTeam. Só quem é dele agora usa o blueprint (UsableBy).
+	AccountTeam string `json:"-"`
 	// Version é a versão editada em vigor; 0 se nunca foi editado.
 	Version   int       `json:"version,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -119,6 +122,12 @@ func JoinOrigins(a, b string) string {
 		return ManyTeams
 	}
 	return cmp.Or(a, b)
+}
+
+// ReadWith anota que o conteúdo da sandbox passa a ser também do time cuja conta
+// ela usa; vazio, a conta é da pessoa, e o que já era do time continua sendo.
+func (sb *Sandbox) ReadWith(teamID string) {
+	sb.OriginTeam, sb.AccountTeam = JoinOrigins(sb.OriginTeam, teamID), JoinOrigins(sb.AccountTeam, teamID)
 }
 
 // Fontes de blueprint.
@@ -202,6 +211,9 @@ type Sandbox struct {
 	// OriginTeam é o time a que o conteúdo do workspace pertence, se veio do
 	// blueprint de um: ver JoinOrigins. Acompanha a sandbox até o fim.
 	OriginTeam string `json:"originTeam,omitempty"`
+	// AccountTeam é o time com cuja conta de código o workspace foi ou pode ter
+	// sido lido. Não some quando a sandbox troca de conta: o conteúdo continua lá.
+	AccountTeam string `json:"accountTeam,omitempty"`
 	// OriginTask é a tarefa que abriu a sandbox; vazio, foi a pessoa. Fica quando
 	// a tarefa ou o gatilho dela são apagados.
 	OriginTask  string       `json:"-"`

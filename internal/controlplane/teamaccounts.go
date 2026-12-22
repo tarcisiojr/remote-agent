@@ -120,11 +120,11 @@ func (a *Accounts) Candidates(ctx context.Context, use RepoUse) (chosen Connecti
 
 // TeamRefusals diz, para cada repositório, quem não deixa trabalhar nele com a
 // conta do time; vazio, pode. Não depende de quem pergunta.
-func (a *Accounts) TeamRefusals(ctx context.Context, c Connection, urls []string) ([]string, error) {
+func (a *Accounts) TeamRefusals(ctx context.Context, c Connection, uses []RepoUse) ([]string, error) {
 	once := a.once()
-	out := make([]string, len(urls))
-	for i, url := range urls {
-		err := once.checkRules(ctx, RepoUse{TeamID: c.TeamID, RepoURL: url}, &c)
+	out := make([]string, len(uses))
+	for i, use := range uses {
+		err := once.checkRules(ctx, RepoUse{TeamID: c.TeamID, RepoURL: use.RepoURL}, &c)
 		if err != nil && !RepoDenied(err) {
 			return nil, err
 		}

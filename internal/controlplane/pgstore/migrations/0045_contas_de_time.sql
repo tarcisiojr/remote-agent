@@ -14,3 +14,8 @@ CREATE UNIQUE INDEX git_connections_time_padrao ON git_connections (team_id, bas
 -- A conta de time com que a cópia do repositório foi lida; vazio, foi a da
 -- pessoa. Uma não serve à outra: quem sai do time perde o que só ele alcançava.
 ALTER TABLE repo_bases ADD COLUMN team_connection_id text NOT NULL DEFAULT '';
+
+-- O time com cuja conta o conteúdo foi lido. Só cresce: trocar a conta não limpa o
+-- que já está no volume. O que existia antes só foi lido com contas pessoais.
+ALTER TABLE sandboxes ADD COLUMN account_team text NOT NULL DEFAULT '';
+ALTER TABLE blueprints ADD COLUMN account_team text NOT NULL DEFAULT '';

@@ -97,6 +97,9 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 	if connectionID == "" || sb.RepoURL == "" {
 		return fmt.Errorf("%w: escolha uma conta para uma sandbox com repositório", ErrInvalidInput)
 	}
+	if sb.State == StateProvisioning {
+		return fmt.Errorf("%w: a sandbox ainda está sendo criada com a conta atual; troque quando ela ligar", ErrConflict)
+	}
 	use := sb.RepoUse()
 	use.ConnectionID = connectionID
 	c, err := s.accounts.Connection(ctx, use)

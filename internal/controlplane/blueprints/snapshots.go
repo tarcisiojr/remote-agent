@@ -70,7 +70,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err := req.keepInTeam(user, sb); err != nil {
 		return cp.Blueprint{}, err
 	}
-	if err := s.checkRepo(ctx, sb, req.TeamID); err != nil {
+	if err := s.checkCopy(ctx, user, sb, req.TeamID); err != nil {
 		return cp.Blueprint{}, err
 	}
 	bp := base
@@ -82,6 +82,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	}
 	bp.Source, bp.CreatedBy = cp.BlueprintSnapshot, user.ID
 	bp.TeamID, bp.OriginTeam, bp.Repo = req.TeamID, cmp.Or(sb.OriginTeam, req.TeamID), req.privateRepo
+	bp.AccountTeam = sb.AccountTeam
 	bp.Private = bp.OriginTeam != "" || bp.Repo != ""
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {
@@ -99,7 +100,15 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err != nil {
 		return cp.Blueprint{}, fmt.Errorf("copiando o workspace: %w", err)
 	}
-	if err := s.store.CreateBlueprint(ctx, bp); err != nil {
+	// A conta pode ter sido trocada pela de um time durante a cópia.
+	now, err := s.sandboxes.Get(ctx, user, cp.OpenSandbox, sandboxID)
+	if err == nil && now.AccountTeam != sb.AccountTeam {
+		err = fmt.Errorf("%w: a conta de código da sandbox mudou durante a cópia; tente de novo", cp.ErrConflict)
+	}
+	if err == nil {
+		err = s.store.CreateBlueprint(ctx, bp)
+	}
+	if err != nil {
 		cp.DropVolume(ctx, s.prov, s.log, bp.TemplateVolume)
 		return cp.Blueprint{}, err
 	}
@@ -107,9 +116,13 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	return bp, nil
 }
 
-// checkRepo confere se o repositório do workspace ainda está liberado, para a
-// sandbox e para o time que vai receber a cópia.
-func (s *Service) checkRepo(ctx context.Context, sb cp.Sandbox, teamID string) error {
+// checkCopy confere se o workspace ainda pode virar blueprint: a pessoa é do time
+// cuja conta o leu, e o repositório está liberado para a sandbox e para o time que
+// vai receber a cópia.
+func (s *Service) checkCopy(ctx context.Context, user cp.User, sb cp.Sandbox, teamID string) error {
+	if cp.CheckShare(user, sb.AccountTeam) != nil {
+		return fmt.Errorf("%w: o conteúdo desta sandbox foi lido com a conta de código de um time de que você não faz parte, e não pode virar blueprint", cp.ErrInvalidInput)
+	}
 	use := sb.RepoUse()
 	err := s.sandboxes.Accounts().CheckRepo(ctx, use)
 	if err == nil && teamID != "" && teamID != sb.TeamID {
@@ -131,7 +144,7 @@ func (r *SaveRequest) keepInTeam(user cp.User, sb cp.Sandbox) error {
 			r.TeamID = sb.TeamID
 		}
 	case r.TeamID != "" && r.TeamID != sb.OriginTeam:
-		return fmt.Errorf("%w: o workspace veio do blueprint de um time, e a cópia só pode ficar nele", cp.ErrInvalidInput)
+		return fmt.Errorf("%w: o conteúdo desta sandbox é de um time, e a cópia só pode ficar nele", cp.ErrInvalidInput)
 	case r.TeamID == "":
 		r.TeamID = copyTeam(user, sb.OriginTeam)
 	}

@@ -28,12 +28,15 @@ import { queryKeys } from "@/lib/query-keys"
 export function SaveBlueprintDialog({
   sandboxId,
   originTeam,
+  accountTeam,
   open,
   onOpenChange,
 }: {
   sandboxId: string
   /** De que time veio o workspace: a cópia fica nele ou, fora dele, só com a pessoa. */
   originTeam?: string
+  /** Time cuja conta de código leu o workspace: fora dele, não há cópia. */
+  accountTeam?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -43,6 +46,7 @@ export function SaveBlueprintDialog({
   const queryClient = useQueryClient()
   const me = useMe()
   const origin = me.teams.find((t) => t.id === originTeam)
+  const locked = !!accountTeam && !me.teams.some((t) => t.id === accountTeam)
   const audience = originTeam
     ? origin
       ? "o time de origem"
@@ -89,14 +93,15 @@ export function SaveBlueprintDialog({
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (name.trim() && !save.isPending) save.mutate()
+            if (name.trim() && !locked && !save.isPending) save.mutate()
           }}
         >
           <DialogHeader>
             <DialogTitle>Salvar como blueprint</DialogTitle>
             <DialogDescription>
-              Copia o workspace de <span className="font-mono">{sandboxId}</span> como está agora. O blueprint fica
-              disponível para {audience}; seu login e suas variáveis não entram na cópia.
+              Copia o workspace de <span className="font-mono">{sandboxId}</span> como está agora.
+              {!locked && ` O blueprint fica disponível para ${audience}.`} Seu login e suas variáveis não entram na
+              cópia.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -121,10 +126,17 @@ export function SaveBlueprintDialog({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
-            {originTeam ? (
+            {locked ? (
+              <FieldError>
+                O conteúdo desta sandbox foi lido com a conta de código de um time de que você não faz parte, ou de mais
+                de um. Ele não pode virar blueprint.
+              </FieldError>
+            ) : originTeam ? (
               <FieldDescription>
                 {origin
-                  ? `O workspace veio de um blueprint do time ${origin.name}, e a cópia fica nele.`
+                  ? accountTeam
+                    ? `O conteúdo foi lido com a conta de código do time ${origin.name}: a cópia fica nele, e só quem é do time a usa.`
+                    : `O workspace veio de um blueprint do time ${origin.name}, e a cópia fica nele.`
                   : "O workspace veio de um time de que você não faz parte, ou de mais de um. A cópia fica só com você."}
               </FieldDescription>
             ) : (
@@ -141,7 +153,7 @@ export function SaveBlueprintDialog({
           </FieldGroup>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancelar</DialogClose>
-            <Button type="submit" disabled={!name.trim() || save.isPending}>
+            <Button type="submit" disabled={!name.trim() || locked || save.isPending}>
               {save.isPending && <Spinner data-icon="inline-start" />}
               {save.isPending ? "Copiando…" : "Salvar blueprint"}
             </Button>

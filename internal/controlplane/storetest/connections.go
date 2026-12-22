@@ -154,6 +154,9 @@ func testConnections(t *testing.T, s cp.Store) {
 func testTeamConnections(t *testing.T, s cp.Store) {
 	const lab, hub = "https://gitlab.com", "https://github.com"
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "ana", Email: "ana@x.com", Name: "Ana"})
+	if err := errors.Join(s.CreateTeam(ctx, cp.Team{ID: "leitura", Name: "Leitura", Policy: cp.Unrestricted}), s.AddMember(ctx, "leitura", ana.ID, cp.TeamMember)); err != nil {
+		t.Fatal(err)
+	}
 	robot := func(id, team, base string) cp.Connection {
 		c := account(id, "", base)
 		c.TeamID, c.CreatedBy, c.Username = team, ana.ID, "Acme-Bot"
@@ -242,6 +245,41 @@ func testTeamConnections(t *testing.T, s cp.Store) {
 	}
 	if list, err := s.ListRepoBases(ctx); err != nil || len(list) != 1 || list[0].TeamConnectionID != "d" {
 		t.Errorf("cópia do repositório: %+v %v", list, err)
+	}
+
+	// O que a conta de um time leu continua dele, com que conta a sandbox estiver.
+	err = errors.Join(
+		s.CreateConnection(ctx, cp.Connection{ID: "leitor", TeamID: "leitura", Provider: cp.ProviderGitLab, Name: "Leitor", BaseURL: lab, Username: "bot", Repositories: cp.AllRepos}, 0),
+		s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-lida", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}),
+		s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-duas", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateRunning, OriginTeam: "x", AccountTeam: "x"}, cp.Quota{}),
+		s.SetSandboxConnection(ctx, "sbx-lida", "", "leitor"),
+		s.SetSandboxConnection(ctx, "sbx-lida", "leitor", "pessoal-qualquer"),
+		s.SetSandboxConnection(ctx, "sbx-duas", "", "leitor"),
+		s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp-lido", CreatedBy: ana.ID, TeamID: "leitura", OriginTeam: "leitura", AccountTeam: "leitura", Private: true, Source: cp.BlueprintSnapshot}),
+		s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp-dela", CreatedBy: ana.ID, TeamID: "leitura", OriginTeam: "leitura", Private: true, Source: cp.BlueprintSnapshot}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"sbx-lida": "leitura", "sbx-duas": cp.ManyTeams} {
+		if sb, err := s.GetSandbox(ctx, id); err != nil || sb.AccountTeam != want || sb.OriginTeam != want {
+			t.Errorf("%s: %+v %v", id, sb, err)
+		}
+	}
+	// Quem sai leva o blueprint que é dela, e deixa o que a conta do time leu.
+	if err := s.RemoveMember(ctx, "leitura", ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.ListBlueprints(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams := map[string]string{}
+	for _, b := range saved {
+		teams[b.ID] = b.TeamID + "/" + b.AccountTeam
+	}
+	if teams["bp-lido"] != "leitura/leitura" || teams["bp-dela"] != "/" {
+		t.Errorf("blueprints de quem saiu: %v", teams)
 	}
 }
 

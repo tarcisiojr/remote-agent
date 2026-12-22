@@ -73,20 +73,17 @@ func notThere(id string) error {
 	return fmt.Errorf("%w: blueprint %q não existe", cp.ErrInvalidInput, id)
 }
 
-// visible diz se a pessoa vê e usa o blueprint. O que um agente criou sozinho é
-// só do dono: ele pode ter seguido conteúdo de terceiros, como uma issue.
-func visible(b cp.Blueprint, user cp.User) bool { return cp.Can(user, cp.ViewBlueprint, b.Resource()) }
-
-// ForUser devolve os blueprints que a pessoa pode usar.
+// ForUser devolve os blueprints que a pessoa pode usar. O que um agente criou
+// sozinho é só do dono: ele pode ter seguido conteúdo de terceiros, como uma issue.
 func (l *Library) ForUser(ctx context.Context, user cp.User) ([]cp.Blueprint, error) {
 	all, err := l.All(ctx)
-	return slices.DeleteFunc(all, func(b cp.Blueprint) bool { return !visible(b, user) }), err
+	return slices.DeleteFunc(all, func(b cp.Blueprint) bool { return !b.UsableBy(user) }), err
 }
 
 // UserBlueprint devolve um blueprint que a pessoa pode usar.
 func (l *Library) UserBlueprint(ctx context.Context, user cp.User, id string) (cp.Blueprint, error) {
 	b, err := l.ByID(ctx, id)
-	if err == nil && !visible(b, user) {
+	if err == nil && !b.UsableBy(user) {
 		return cp.Blueprint{}, notThere(id)
 	}
 	return b, err

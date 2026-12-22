@@ -9,7 +9,9 @@ import (
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/storetest"
 )
 
@@ -239,7 +241,7 @@ func TestFalhaAoLerOTimeNaoLiberaORobo(t *testing.T) {
 		t.Errorf("candidatas: %v", err)
 	}
 	db.Fail("OrganizationRepos")
-	if _, err := accounts.TeamRefusals(ctx, cp.Connection{TeamID: "web"}, []string{teamRepo}); !errors.Is(err, storetest.ErrInjected) {
+	if _, err := accounts.TeamRefusals(ctx, cp.Connection{TeamID: "web"}, []cp.RepoUse{{RepoURL: teamRepo}}); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("recusas: %v", err)
 	}
 	db.Fail()
@@ -389,5 +391,235 @@ func TestOTimeSoRestringeAsContas(t *testing.T) {
 	}
 	if got := (cp.TeamPolicy{}).Restrict(org); got.TeamAccounts || got.TeamAccountsAnyRepo {
 		t.Errorf("o time não liga: %+v", got)
+	}
+}
+
+// O que o robô leu é do time: vira blueprint só dele e só serve a quem é dele
+// agora, por qualquer caminho e mesmo depois que a sandbox troca de conta.
+func TestOQueORoboLeuNaoSaiDoTimePorBlueprint(t *testing.T) {
+	ctx := context.Background()
+	for how, prepare := range map[string]func(t *testing.T, e cptest.Env) string{
+		"nasceu com o robô": func(t *testing.T, e cptest.Env) string { return newInTeam(t, e, "") },
+		"trocou para a pessoal": func(t *testing.T, e cptest.Env) string {
+			id := newInTeam(t, e, "")
+			addPersonal(t, e, "minha", cp.AllRepos)
+			must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, id, "minha"))
+			return id
+		},
+		"passou pelo robô": func(t *testing.T, e cptest.Env) string {
+			addPersonal(t, e, "minha", cp.AllRepos)
+			id := newInTeam(t, e, "minha")
+			must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, id, "bot"), e.Svc.SetSandboxConnection(ctx, e.Ana, id, "minha"))
+			return id
+		},
+		"trocou de blueprint": func(t *testing.T, e cptest.Env) string {
+			withBigger(t, e)
+			moved, err := e.Svc.MoveSandbox(ctx, e.Ana, newInTeam(t, e, ""), "maior", true, nil)
+			must(t, err)
+			e.Svc.Wait()
+			return moved.ID
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			e, _, _ := robotEnv(t)
+			id := prepare(t, e)
+			if _, err := e.Blueprints.Save(ctx, e.Ana, id, blueprints.SaveRequest{Name: "Outro", TeamID: "dados"}); !errors.Is(err, cp.ErrInvalidInput) {
+				t.Errorf("em outro time: %v", err)
+			}
+			saved, err := e.Blueprints.Save(ctx, e.Ana, id, blueprints.SaveRequest{Name: "Salvo"})
+			must(t, err)
+			if saved.TeamID != "web" || saved.AccountTeam != "web" || !saved.Private {
+				t.Errorf("sem escolher o time, fica nele: %+v", saved)
+			}
+			twin, err := e.Blueprints.Duplicate(ctx, e.Ana, saved.ID)
+			must(t, err)
+			if twin.TeamID != "web" || twin.AccountTeam != "web" {
+				t.Errorf("a cópia da cópia: %+v", twin)
+			}
+			byAgent, err := e.Blueprints.AgentCreate(ctx, id, blueprints.SaveRequest{Name: "Do agente"})
+			must(t, err)
+			next, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: saved.ID})
+			must(t, err)
+			if next.AccountTeam != "web" {
+				t.Errorf("a sandbox nova leva a marca: %+v", next)
+			}
+			e.Svc.Wait()
+
+			must(t, e.Store.RemoveMember(ctx, "web", e.Ana.ID))
+			e.Ana, _ = e.Store.GetUser(ctx, e.Ana.ID)
+			for _, b := range []cp.Blueprint{saved, twin, byAgent} {
+				if _, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: b.ID}); !errors.Is(err, cp.ErrInvalidInput) {
+					t.Errorf("%s, fora do time: %v", b.Name, err)
+				}
+				if _, err := e.Blueprints.Duplicate(ctx, e.Ana, b.ID); !errors.Is(err, cp.ErrNotFound) {
+					t.Errorf("duplicar %s, fora do time: %v", b.Name, err)
+				}
+			}
+			// O que o agente escolheu para o repositório deixa de valer no automático.
+			auto, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: cp.AutoBlueprint, RepoURL: teamRepo})
+			must(t, err)
+			if auto.Blueprint == byAgent.ID || auto.AccountTeam != "" {
+				t.Errorf("automático: %+v", auto)
+			}
+			e.Svc.Wait()
+			for _, sandbox := range []string{id, next.ID} {
+				if _, err := e.Blueprints.Save(ctx, e.Ana, sandbox, blueprints.SaveRequest{Name: "Levado"}); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "conta de código de um time") {
+					t.Errorf("salvar fora do time: %v", err)
+				}
+				if _, err := e.Blueprints.AgentCreate(ctx, sandbox, blueprints.SaveRequest{Name: "Levado"}); err == nil {
+					t.Error("o agente levou o conteúdo para fora do time")
+				}
+			}
+			// O time continua com os dele, e quem volta também.
+			if _, err := e.Blueprints.UserBlueprint(ctx, e.Bia, saved.ID); err != nil {
+				t.Errorf("o time perdeu o blueprint: %v", err)
+			}
+			must(t, e.Store.AddMember(ctx, "web", e.Ana.ID, cp.TeamMember))
+			e.Ana, _ = e.Store.GetUser(ctx, e.Ana.ID)
+			reader := e.Ana
+			reader.Token = &cp.TokenUse{ID: "tok", Scopes: []cp.Scope{cp.BlueprintsRead}}
+			if _, err := e.Blueprints.UserBlueprint(ctx, reader, byAgent.ID); err != nil {
+				t.Errorf("de volta ao time, com token de leitura: %v", err)
+			}
+		})
+	}
+}
+
+func newInTeam(t *testing.T, e cptest.Env, account string) string {
+	t.Helper()
+	sb, err := e.Svc.CreateSandbox(context.Background(), e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: "web", ConnectionID: account})
+	must(t, err)
+	cptest.WaitState(t, e, sb.ID, cp.StateRunning)
+	return sb.ID
+}
+
+// Se a conta muda enquanto o workspace é copiado, a cópia não vale: ela sairia
+// sem a marca do time.
+func TestTrocaDeContaDuranteACopia(t *testing.T) {
+	ctx := context.Background()
+	env := func(t *testing.T) (cptest.Env, *hookProvider) {
+		t.Helper()
+		e, db, _ := robotEnv(t)
+		e.Prov.Instant = true
+		prov := &hookProvider{Provider: e.Prov}
+		secrets := cptest.Secrets{GitLab: &cptest.Credential{BaseURL: "https://gitlab.com", Token: "tok"}}
+		e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, db, prov, cptest.LiveAll{Store: e.Store}, secrets)
+		addPersonal(t, e, "minha", cp.AllRepos)
+		return e, prov
+	}
+	create := func(t *testing.T, e cptest.Env) cp.Sandbox {
+		t.Helper()
+		sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: "web", ConnectionID: "minha"})
+		must(t, err)
+		return sb
+	}
+	swap := func(e cptest.Env) func() {
+		return func() {
+			all, _ := e.Store.ListSandboxes(ctx, cp.Everything)
+			for _, sb := range all {
+				_ = e.Store.SetSandboxConnection(ctx, sb.ID, "minha", "bot")
+			}
+		}
+	}
+
+	t.Run("durante a criação", func(t *testing.T) {
+		e, prov := env(t)
+		var refused error
+		prov.create = func() {
+			all, _ := e.Store.ListSandboxes(ctx, cp.Everything)
+			refused = e.Svc.SetSandboxConnection(ctx, e.Ana, all[0].ID, "bot")
+			swap(e)() // mesmo que passasse
+		}
+		copied := false
+		prov.snapshot = func() { copied = true }
+		create(t, e)
+		e.Svc.Wait()
+		if copied {
+			t.Error("não deveria nem começar a copiar")
+		}
+		if !errors.Is(refused, cp.ErrConflict) {
+			t.Errorf("a troca deveria esperar: %v", refused)
+		}
+		if got := bases(t, e); len(got) != 0 {
+			t.Errorf("guardou como pessoal o que o robô leu: %+v", got)
+		}
+	})
+	t.Run("durante a cópia do clone", func(t *testing.T) {
+		e, prov := env(t)
+		prov.snapshot = swap(e)
+		create(t, e)
+		e.Svc.Wait()
+		if got := bases(t, e); len(got) != 0 {
+			t.Errorf("guardou como pessoal o que o robô leu: %+v", got)
+		}
+	})
+	t.Run("ao salvar o blueprint", func(t *testing.T) {
+		e, prov := env(t)
+		sb := create(t, e)
+		e.Svc.Wait()
+		prov.snapshot = swap(e)
+		if _, err := e.Blueprints.Save(ctx, e.Ana, sb.ID, blueprints.SaveRequest{Name: "x"}); !errors.Is(err, cp.ErrConflict) {
+			t.Errorf("%v", err)
+		}
+		if got, _ := e.Store.ListBlueprints(ctx); len(got) != 0 {
+			t.Errorf("salvou sem a marca: %+v", got)
+		}
+	})
+	t.Run("ao trocar de blueprint", func(t *testing.T) {
+		e, prov := env(t)
+		withBigger(t, e)
+		sb := create(t, e)
+		e.Svc.Wait()
+		prov.stop = swap(e)
+		var moved error
+		_, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", true, func(_ context.Context, _ cp.Sandbox, err error) { moved = err })
+		must(t, err)
+		e.Svc.Wait()
+		if !errors.Is(moved, cp.ErrConflict) {
+			t.Errorf("%v", moved)
+		}
+	})
+}
+
+// hookProvider faz algo acontecer no meio de uma operação.
+type hookProvider struct {
+	provider.Provider
+	create, snapshot, stop func()
+}
+
+func run(f func()) {
+	if f != nil {
+		f()
+	}
+}
+
+func (p *hookProvider) Create(ctx context.Context, spec provider.Spec) (string, error) {
+	run(p.create)
+	return p.Provider.Create(ctx, spec)
+}
+
+func (p *hookProvider) SnapshotVolume(ctx context.Context, image, from, to string) error {
+	run(p.snapshot)
+	return p.Provider.SnapshotVolume(ctx, image, from, to)
+}
+
+func (p *hookProvider) Stop(ctx context.Context, ref string) error {
+	run(p.stop)
+	return p.Provider.Stop(ctx, ref)
+}
+
+// A que falhou antes de existir nasceria agora com a cópia do time.
+func TestRetomarNaoCriaDoBlueprintDoTimeForaDele(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := robotEnv(t)
+	bp, err := e.Blueprints.Save(ctx, e.Ana, newInTeam(t, e, ""), blueprints.SaveRequest{Name: "Salvo"})
+	must(t, err)
+	sb := cp.Sandbox{ID: "sbx-falhou", OwnerID: e.Ana.ID, Blueprint: bp.ID, State: cp.StateFailed}
+	must(t, e.Store.CreateSandbox(ctx, sb, cp.Quota{}), e.Store.RemoveMember(ctx, "web", e.Ana.ID))
+	created := len(e.Prov.Specs)
+	_, _ = e.Svc.Resume(ctx, e.Ana, sb.ID)
+	e.Svc.Wait()
+	if got, _ := e.Store.GetSandbox(ctx, sb.ID); len(e.Prov.Specs) != created || got.State != cp.StateFailed || !strings.Contains(got.LastError, "não está mais disponível") {
+		t.Errorf("%+v", got)
 	}
 }

@@ -220,6 +220,21 @@ it("a cópia de um blueprint do time fica no time", async () => {
   )
 })
 
+it("o que foi lido com a conta de um time só vira blueprint dele, e de quem ainda é dele", async () => {
+  await open(sandbox({ originTeam: "team-web", accountTeam: "team-web" }), { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
+  expect(await screen.findByText(/conta de código do time Web: a cópia fica nele/)).toBeTruthy()
+  expect(screen.queryByRole("combobox", { name: "Quem vê" })).toBeNull()
+  cleanup()
+
+  await open(sandbox({ originTeam: "team-web", accountTeam: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
+  expect(await screen.findByText(/Ele não pode virar blueprint/)).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("Nome"), "API{Enter}")
+  expect(screen.getByRole("button", { name: "Salvar blueprint" })).toBeDisabled()
+  expect(api.saveBlueprint).not.toHaveBeenCalled()
+})
+
 const onGitLab = { repoUrl: "https://gitlab.com/g/p", connectionId: "con-trabalho" }
 
 it("só oferece trocar a conta ao dono que tem mais de uma no servidor", async () => {
@@ -405,4 +420,9 @@ it("oferece a conta do time a quem tem uma só, se ela alcança o repositório",
   api.listTeamAccounts.mockResolvedValue(robot(["gitlab.com/g"]))
   await open(sandbox({ ...onGitLab, teamId: "team-web" }))
   expect(await screen.findByRole("menuitem", { name: "Trocar conta de código" })).toBeInTheDocument()
+  cleanup()
+
+  await open(sandbox({ ...onGitLab, teamId: "team-web", state: "provisioning" }))
+  await screen.findAllByRole("menuitem")
+  expect(screen.queryByRole("menuitem", { name: "Trocar conta de código" })).toBeNull()
 })

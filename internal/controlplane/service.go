@@ -281,7 +281,8 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	quota := limits.quota(0)
 	quota.Reserve = req.Pool != ""
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, State: StateProvisioning}
+	sb.ReadWith(conn.TeamID)
 	if err := s.store.CreateSandbox(ctx, sb, quota); err != nil {
 		return Sandbox{}, s.nameRunning(ctx, user, user.ID, err)
 	}
@@ -674,6 +675,9 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			// Falhou antes de existir: provisiona do zero.
 			if err != nil {
 				return outcome{}, err
+			}
+			if !bp.UsableBy(owner) {
+				return outcome{}, fmt.Errorf("%w: o blueprint desta sandbox não está mais disponível para quem é dono dela", ErrInvalidInput)
 			}
 			spec, err := s.buildSpec(ctx, owner, sb, bp)
 			if err != nil {

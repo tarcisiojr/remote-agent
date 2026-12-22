@@ -45,7 +45,11 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const renames = allows(sandbox, "sandbox:rename")
   const mayChooseAccount = allows(sandbox, "sandbox:account")
   const accounts = useSandboxAccounts(sandbox.teamId, mayChooseAccount)
-  const choosesAccount = mayChooseAccount && canChooseAccount(accounts, sandbox.repoUrl, sandbox.connectionId)
+  // Enquanto ela é criada, o clone ainda está saindo com a conta atual.
+  const choosesAccount =
+    mayChooseAccount &&
+    sandbox.state !== "provisioning" &&
+    canChooseAccount(accounts, sandbox.repoUrl, sandbox.connectionId)
   const copies = allows(sandbox, "sandbox:open") && (sandbox.state === "running" || sandbox.state === "suspended")
   const origin = useOrigin()(sandbox)
   const next = lifecycleText(sandbox.lifecycle, new Date())
@@ -148,6 +152,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       <SaveBlueprintDialog
         sandboxId={sandbox.id}
         originTeam={sandbox.originTeam}
+        accountTeam={sandbox.accountTeam}
         open={saving}
         onOpenChange={setSaving}
       />

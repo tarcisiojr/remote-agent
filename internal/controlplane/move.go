@@ -59,7 +59,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 		return Sandbox{}, err
 	}
 	moved := Sandbox{
-		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
+		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), AccountTeam: JoinOrigins(old.AccountTeam, bp.AccountTeam), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
 		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), State: StateProvisioning,
 	}
 	if policy.keptUntil(old).After(s.now()) {
@@ -94,6 +94,9 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
 	start := time.Now()
 	err := s.stopForMove(ctx, old)
+	if err == nil {
+		err = s.sameReader(ctx, old)
+	}
 	if err == nil {
 		// A cópia recusaria o volume que falta; aqui se diz qual foi a perda.
 		var loss Loss

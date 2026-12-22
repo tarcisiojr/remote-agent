@@ -50,7 +50,7 @@ func (s *Service) AgentUse(ctx context.Context, sandboxID, id string) (cp.Bluepr
 func (s *Service) AgentCreate(ctx context.Context, sandboxID string, req SaveRequest) (cp.Blueprint, error) {
 	sb, owner, repo, err := s.agentRepo(ctx, sandboxID)
 	if err == nil {
-		err = s.checkRepo(ctx, sb, "") // antes de apagar as cópias antigas
+		err = s.checkCopy(ctx, owner, sb, "") // antes de apagar as cópias antigas
 	}
 	if err != nil {
 		return cp.Blueprint{}, err

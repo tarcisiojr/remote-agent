@@ -163,11 +163,21 @@ func (s *Store) FinishImport(ctx context.Context, userID string) error {
 
 func (s *Store) SetSandboxConnection(ctx context.Context, id, from, to string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE sandboxes SET connection_id = $3 WHERE id = $1 AND connection_id = $2", id, from, to)
+		sb, err := scanSandbox(tx.QueryRow(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE id = $1 FOR UPDATE", id))
 		if err != nil {
 			return err
 		}
-		return s.changedFrom(ctx, tx, tag.RowsAffected(), "sandboxes", id)
+		if sb.ConnectionID != from {
+			return cp.ErrConflict
+		}
+		var team string
+		err = tx.QueryRow(ctx, "SELECT coalesce((SELECT team_id FROM git_connections WHERE id = $1), '')", to).Scan(&team)
+		if err != nil {
+			return err
+		}
+		sb.ReadWith(team)
+		_, err = tx.Exec(ctx, "UPDATE sandboxes SET connection_id = $2, origin_team = $3, account_team = $4 WHERE id = $1", id, to, sb.OriginTeam, sb.AccountTeam)
+		return err
 	})
 }
 

@@ -102,16 +102,37 @@ func (s *Service) memberRepositories(ctx context.Context, p scm.Provider, c cp.C
 		return RepoResults{}, &RejectedError{p, errors.New("o servidor de código não respondeu à busca")}
 	}
 	paths := []string{}
+	add := func(path string) {
+		same := func(p string) bool { return strings.EqualFold(p, path) }
+		if !slices.ContainsFunc(paths, same) && strings.Contains(strings.ToLower(path), strings.ToLower(q.Term)) {
+			paths = append(paths, path)
+		}
+	}
+	reached := []string{}
 	for _, page := range pages {
-		for _, path := range page.Paths {
-			if !slices.Contains(paths, path) && strings.Contains(strings.ToLower(path), strings.ToLower(q.Term)) {
-				paths = append(paths, path)
-			}
+		reached = append(reached, page.Paths...)
+	}
+	for _, path := range reached {
+		add(path)
+	}
+	// O servidor responde só uma página, e uma lista longa nem é toda perguntada:
+	// as entradas entram direto, menos a que se sabe que é um grupo.
+	for _, entry := range c.Repositories.Only {
+		path := entryPath(entry)
+		inside := func(p string) bool { return strings.HasPrefix(strings.ToLower(p), strings.ToLower(path)+"/") }
+		if strings.Contains(path, "/") && !slices.ContainsFunc(reached, inside) {
+			add(path)
 		}
 	}
 	out, err := s.found(ctx, c, c.TeamID, paths)
 	out.Items = slices.DeleteFunc(out.Items, func(r RepoFound) bool { return !r.Allowed })
 	return out, err
+}
+
+// entryPath é a entrada da lista sem o servidor.
+func entryPath(entry string) string {
+	_, path, _ := strings.Cut(entry, "/")
+	return path
 }
 
 // memberQueries são os caminhos da lista; numa lista longa, só os grupos do
@@ -122,7 +143,7 @@ func memberQueries(r cp.RepoRule) []string {
 	}
 	whole, groups := []string{}, []string{}
 	for _, entry := range r.Only {
-		_, path, _ := strings.Cut(strings.TrimPrefix(entry, "https://"), "/")
+		path := entryPath(entry)
 		group, _, _ := strings.Cut(path, "/")
 		whole = append(whole, path)
 		if !slices.Contains(groups, group) {
@@ -136,9 +157,12 @@ func memberQueries(r cp.RepoRule) []string {
 }
 
 // effective é a conta do time com a lista que vale agora: "todos" só se a
-// organização permite.
+// organização permite. Desligada, a conta não serve nem para procurar.
 func (s *Service) effective(ctx context.Context, c cp.Connection) (cp.Connection, error) {
 	rules, err := s.rules(ctx)
+	if err == nil && !rules.Enabled {
+		err = cp.ErrTeamAccountsOff
+	}
 	c.Repositories = rules.List(c.Repositories)
 	return c, err
 }

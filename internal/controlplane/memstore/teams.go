@@ -54,7 +54,7 @@ func (s *Store) leaveTeam(teamID, userID string) {
 		}
 	}
 	for id, r := range s.blueprints {
-		if left(r.TeamID, r.CreatedBy) {
+		if left(r.TeamID, r.CreatedBy) && (userID == "" || r.AccountTeam != teamID) {
 			r.TeamID = ""
 			s.blueprints[id] = r
 		}

@@ -92,6 +92,7 @@ interface DemoSandbox extends DemoKeeping {
   ports?: number[]
   teamId?: string
   originTeam?: string
+  accountTeam?: string
   /** Só nas de outra pessoa. */
   owner?: { id: string; name: string }
 }
@@ -188,6 +189,7 @@ function toInfo(sbx: DemoSandbox, lifecycle: Lifecycle): SandboxInfo {
     ownerName: sbx.owner?.name ?? "Dev Demonstração",
     teamId: sbx.teamId,
     originTeam: sbx.originTeam,
+    accountTeam: sbx.accountTeam,
     can: sbx.owner ? ["sandbox:activity", "sandbox:delete", "sandbox:suspend", "sandbox:view"] : SANDBOX_CAN,
     sessions: running ? sbx.sessions.map(toPublic) : [],
     ports: running ? (sbx.ports ?? []) : [],
@@ -1347,6 +1349,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       takeSlot()
       counter += 1
       const id = `sbx-demo${counter}`
+      const connectionId = bindConnection(req.connectionId, req.repoUrl, req.teamId)
+      const accountTeam = connectionId ? findConnection(connectionId).teamId : undefined
       sandboxes.set(id, {
         id,
         title: req.title,
@@ -1354,7 +1358,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repoUrl: req.repoUrl ?? "",
         branch: req.branch ?? "",
         saveWip: req.saveWip,
-        connectionId: bindConnection(req.connectionId, req.repoUrl, req.teamId),
+        connectionId,
+        originTeam: accountTeam,
+        accountTeam,
         state: "provisioning",
         sessions: [],
         teamId: req.teamId,
@@ -1503,7 +1509,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       })
     },
     async setSandboxConnection(id, connectionId) {
-      find(id).connectionId = findConnection(connectionId).id
+      const sbx = find(id)
+      const { id: chosen, teamId } = findConnection(connectionId)
+      sbx.connectionId = chosen
+      // O que o time leu continua dele, mesmo que a conta mude de novo.
+      if (teamId) sbx.originTeam = sbx.accountTeam = teamId
     },
     async getNotifications() {
       return { googleChat }

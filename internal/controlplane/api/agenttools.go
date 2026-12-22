@@ -21,7 +21,7 @@ const agentInstructions = `Ferramentas da plataforma Remote Agents, onde esta sa
 
 Use-as quando a pessoa quiser preparar, reaproveitar ou entender o ambiente. Para abrir outra sessão, use open_session em vez do tmux.
 
-O git desta sandbox já funciona com a conta da pessoa, só para o repositório dela; não há token aqui. Para abrir um merge request ou pull request, use git push e depois open_merge_request, em vez de glab ou gh.
+O git desta sandbox já funciona com a conta de código escolhida nela, da pessoa ou do time, só para o repositório da sandbox; não há token aqui. Para abrir um merge request ou pull request, use git push e depois open_merge_request, em vez de glab ou gh.
 
 Assim que entender o trabalho, dê um título curto à sandbox com set_title: a pessoa tem várias abertas e reconhece cada uma por ele. Troque só se o assunto mudar.
 

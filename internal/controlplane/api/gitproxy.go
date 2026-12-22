@@ -110,7 +110,7 @@ func (s *Server) gitProxy() http.Handler {
 					p.Out.SetBasicAuth(access.Username, access.Token)
 				}
 			},
-			ModifyResponse: func(resp *http.Response) error { return explainUnauthorized(resp, call.own) },
+			ModifyResponse: func(resp *http.Response) error { return explainUnauthorized(resp, call.own, access.Connection) },
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				s.log.WarnContext(r.Context(), "git da sandbox falhou", "sandbox", access.SandboxID, "servidor", call.target.Host, "erro", err)
 				gitRefuse(w, http.StatusBadGateway, "o servidor git não respondeu")
@@ -122,14 +122,17 @@ func (s *Server) gitProxy() http.Handler {
 
 // explainUnauthorized troca o 401 do servidor: para o git, ele significaria que
 // o token da sandbox está errado.
-func explainUnauthorized(resp *http.Response, own bool) error {
+func explainUnauthorized(resp *http.Response, own bool, c cp.Connection) error {
 	resp.Header.Del("Set-Cookie")
 	if resp.StatusCode != http.StatusUnauthorized {
 		return nil
 	}
 	_ = resp.Body.Close()
 	message := "repositório privado ou inexistente; esta sandbox só tem acesso ao repositório dela\n"
-	if own {
+	switch {
+	case own && c.TeamID != "":
+		message = "a conta de código do time não tem acesso a este repositório, ou o token dela venceu; avise quem cuida do time\n"
+	case own:
 		message = "a conta conectada não tem acesso a este repositório; confira o token em Configurações\n"
 	}
 	resp.StatusCode, resp.Status = http.StatusForbidden, ""

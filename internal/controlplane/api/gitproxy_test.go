@@ -455,3 +455,16 @@ func TestAgenteAbreMergeRequest(t *testing.T) {
 		t.Fatalf("auditoria: %+v", audit)
 	}
 }
+
+// O membro não tem como conferir o token do robô: a mensagem diz quem tem.
+func TestTokenDoTimeRecusadoDizQuemResolve(t *testing.T) {
+	for team, want := range map[string]string{"": "confira o token em Configurações", "web": "avise quem cuida do time"} {
+		resp := &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody}
+		if err := explainUnauthorized(resp, true, cp.Connection{TeamID: team}); err != nil {
+			t.Fatal(err)
+		}
+		if body, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), want) {
+			t.Errorf("%q: %d %s", team, resp.StatusCode, body)
+		}
+	}
+}

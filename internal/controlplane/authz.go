@@ -278,6 +278,16 @@ func (b Blueprint) Resource() Resource {
 	return r
 }
 
+// UsableBy diz se a pessoa vê o blueprint e cria sandboxes com ele. O que foi lido
+// com a conta de um time é só de quem é dele agora, mesmo para quem o criou.
+func (b Blueprint) UsableBy(user User) bool {
+	if !Can(user, ViewBlueprint, b.Resource()) {
+		return false
+	}
+	user.Token = nil // ser do time não depende do escopo do token
+	return CheckShare(user, b.AccountTeam) == nil
+}
+
 // relations diz o que liga a pessoa ao recurso.
 func relations(user User, res Resource) []Relation {
 	owns := user.ID != "" && res.OwnerID == user.ID

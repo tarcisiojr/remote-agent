@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -87,6 +88,16 @@ func (s *Service) teamAccountOf(ctx context.Context, sb Sandbox) (string, error)
 	return c.ID, nil
 }
 
+// sameReader confere se a conta que lê o repositório ainda é a que se viu em sb: o
+// que é copiado do workspace leva a marca do time dela.
+func (s *Service) sameReader(ctx context.Context, sb Sandbox) error {
+	now, err := s.store.GetSandbox(ctx, sb.ID)
+	if err == nil && (now.ConnectionID != sb.ConnectionID || now.AccountTeam != sb.AccountTeam) {
+		err = fmt.Errorf("%w: a conta de código da sandbox mudou enquanto o workspace era copiado; tente de novo", ErrConflict)
+	}
+	return err
+}
+
 // saveRepoBase guarda o workspace da sandbox recém-criada. O agentd só se
 // conecta depois de clonar e preparar, então é isso que se espera. Se uma sessão
 // começar no meio, a próxima sandbox desfaz o que veio a mais.
@@ -98,6 +109,9 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 	if err != nil {
 		return
 	}
+	if s.sameReader(ctx, sb) != nil {
+		return
+	}
 	now := s.now().UTC()
 	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now, TeamConnectionID: teamAccount}
 	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
@@ -106,7 +120,11 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 		return
 	}
 	if err == nil {
-		if err = s.store.SaveRepoBase(ctx, base); err != nil {
+		// De novo: a conta pode ter mudado durante a cópia.
+		if err = s.sameReader(ctx, sb); err == nil {
+			err = s.store.SaveRepoBase(ctx, base)
+		}
+		if err != nil {
 			DropVolume(ctx, s.prov, s.log, base.Volume)
 		}
 	}

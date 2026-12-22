@@ -128,7 +128,7 @@ export function RepoSearch({
                 </Autocomplete.Item>
               )}
             </Autocomplete.List>
-            <SearchStatus search={search} empty={items.length === 0} />
+            <SearchStatus search={search} empty={items.length === 0} partial={accounts.some((c) => c.teamId)} />
           </Autocomplete.Popup>
         </Autocomplete.Positioner>
       </Autocomplete.Portal>
@@ -154,12 +154,19 @@ export function RepoPath({ path }: { path: string }) {
   )
 }
 
-function SearchStatus({ search, empty }: { search: RepoSearchState; empty: boolean }) {
+/** `partial`: a conta de um time mostra só parte do que alcança, e não avisa do resto. */
+function SearchStatus({ search, empty, partial }: { search: RepoSearchState; empty: boolean; partial: boolean }) {
   const { pending, failures, hasMore } = search
   const none = empty && failures.length === 0 && !pending
+  const hint = partial && !empty && !pending
   return (
     <Autocomplete.Status
-      className={cn("text-xs text-muted-foreground", (pending || none || failures.length > 0) && "p-1.5")}
+      className={cn(
+        "text-xs text-muted-foreground",
+        (pending || none || hint || failures.length > 0) && "p-1.5",
+        // Numa lista comprida, a dica não pode ficar no fim da rolagem.
+        hint && "sticky -bottom-1 bg-popover"
+      )}
     >
       {pending && (
         <span className="flex items-center gap-2">
@@ -169,6 +176,7 @@ function SearchStatus({ search, empty }: { search: RepoSearchState; empty: boole
       )}
       {none &&
         (hasMore ? "Nada nesta parte da lista." : "Nenhum repositório encontrado. Você pode digitar o endereço.")}
+      {hint && "Não está na lista? Cole o endereço do repositório."}
       {!pending &&
         failures.map((f, i) => (
           <span key={i} className="block break-words">

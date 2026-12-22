@@ -111,7 +111,7 @@ func (s *Service) found(ctx context.Context, c cp.Connection, teamID string, pat
 		out.Items = append(out.Items, RepoFound{Name: cp.RepoName(url), URL: url})
 		uses = append(uses, cp.RepoUse{OwnerID: c.OwnerID, TeamID: teamID, ConnectionID: c.ID, RepoURL: url})
 	}
-	refusals, err := s.searchRefusals(ctx, c, uses)
+	refusals, err := s.refusals(ctx, c, uses)
 	if err != nil {
 		return RepoResults{}, err
 	}
@@ -121,15 +121,12 @@ func (s *Service) found(ctx context.Context, c cp.Connection, teamID string, pat
 	return out, nil
 }
 
-func (s *Service) searchRefusals(ctx context.Context, c cp.Connection, uses []cp.RepoUse) ([]string, error) {
+// refusals diz, para cada uso da conta, quem não o deixa; vazio, pode.
+func (s *Service) refusals(ctx context.Context, c cp.Connection, uses []cp.RepoUse) ([]string, error) {
 	if c.TeamID == "" {
 		return s.accounts.Refusals(ctx, uses)
 	}
-	urls := make([]string, len(uses))
-	for i, use := range uses {
-		urls[i] = use.RepoURL
-	}
-	return s.accounts.TeamRefusals(ctx, c, urls)
+	return s.accounts.TeamRefusals(ctx, c, uses)
 }
 
 // Impact diz o que usa a conta e perderia o repositório se a lista dela passasse

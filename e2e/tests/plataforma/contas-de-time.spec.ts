@@ -23,6 +23,10 @@ async function openTeam(page: Page, team: string) {
   await page.getByRole("button", { name: new RegExp(`^${team}`) }).click()
 }
 
+async function blueprintsOf(person: Person) {
+  return person.api.fetch("GET", "/api/v1/blueprints").then((r) => r.text())
+}
+
 /** Um time com quem cuida dele e um membro. */
 async function newTeam(admin: Api, maintainer: Person, member: Person) {
   const name = `Pagamentos ${randomBytes(4).toString("hex")}`
@@ -117,6 +121,18 @@ test("o membro trabalha com o robô do time sem ver o token, e perde o acesso ao
     expect(sent?.body.description).toContain("a pedido de Ana")
   })
 
+  const blueprint = `API de ${robot}`
+  await test.step("o blueprint com o que o robô leu só pode ficar no time", async () => {
+    await sandboxAction(page, TITLE, "Salvar como blueprint")
+    const dialog = page.getByRole("dialog")
+    await expect(dialog.getByText(`conta de código do time ${team.name}`)).toBeVisible()
+    await expect(dialog.getByRole("combobox", { name: "Quem vê" })).toHaveCount(0)
+    await dialog.getByLabel("Nome").fill(blueprint)
+    await dialog.getByRole("button", { name: "Salvar blueprint" }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(await blueprintsOf(ana)).toContain(blueprint)
+  })
+
   await test.step("o token não aparece na API, na auditoria nem nos registros", async () => {
     const seen = await Promise.all([
       ana.api.fetch("GET", `/api/v1/teams/${team.id}/connections`).then((r) => r.text()),
@@ -139,6 +155,18 @@ test("o membro trabalha com o robô do time sem ver o token, e perde o acesso ao
     await expect(maintainers.getByText(ana.email)).toHaveCount(0)
     await terminal.type("buscar")
     await terminal.expectText("conecte ou escolha outra conta")
+    // O que o robô leu fica com o time, mesmo o que ela salvou.
+    expect(await blueprintsOf(ana)).not.toContain(blueprint)
+    expect(await blueprintsOf(bia)).toContain(blueprint)
+    await sandboxAction(page, TITLE, "Salvar como blueprint")
+    // A página aberta ainda não sabe que ela saiu: quem recusa é o servidor.
+    const dialog = page.getByRole("dialog")
+    await dialog.getByLabel("Nome").fill("Levado")
+    await dialog.getByRole("button", { name: "Salvar blueprint" }).click()
+    await expect(dialog.getByRole("alert")).toContainText("não faz parte dele")
+    await page.reload()
+    await sandboxAction(page, TITLE, "Salvar como blueprint")
+    await expect(page.getByText("Ele não pode virar blueprint")).toBeVisible()
   })
   await maintainers.context().close()
 })

@@ -288,9 +288,24 @@ func TestBuscaDoMembroNumaListaLonga(t *testing.T) {
 	for i := range 30 {
 		entries = append(entries, fmt.Sprintf("acme/r%d", i), fmt.Sprintf("dados/r%d", i))
 	}
+	entries = append(entries, "acme/grupo", "sozinho")
 	c := e.robot(t, only(entries...))
-	if _, err := e.web.Repositories(context.Background(), e.Ana, c.ID, connections.RepoSearch{Page: 1}); err != nil || len(e.code.queries) != 2 {
-		t.Errorf("deveria perguntar pelos dois grupos: %v %v", e.code.queries, err)
+	e.code.found = scm.RepoPage{Paths: []string{"acme/R1", "acme/grupo/site"}, Next: 2}
+	all, err := e.web.Repositories(context.Background(), e.Ana, c.ID, connections.RepoSearch{Page: 1})
+	if err != nil || len(e.code.queries) != 3 {
+		t.Errorf("deveria perguntar pelos grupos: %v %v", e.code.queries, err)
+	}
+	// A página do servidor não trouxe quase nada: o resto vem da própria lista, sem
+	// repetir e sem oferecer um grupo como se fosse um repositório.
+	names := map[string]bool{}
+	for _, r := range all.Items {
+		names[r.Name] = true
+	}
+	if len(all.Items) != 61 || !names["gitlab.com/dados/r29"] || !names["gitlab.com/acme/grupo/site"] || names["gitlab.com/acme/grupo"] || names["gitlab.com/sozinho"] {
+		t.Errorf("a lista inteira: %d %v", len(all.Items), names)
+	}
+	if got, err := e.web.Repositories(context.Background(), e.Ana, c.ID, connections.RepoSearch{Term: "dados/r29", Page: 1}); err != nil || len(got.Items) != 1 || got.Items[0].URL != lab+"/dados/r29" {
+		t.Errorf("pelo termo: %+v %v", got, err)
 	}
 	// Com "todos" permitido, uma pergunta sem o termo; retirada a permissão, nada.
 	e.policy(t, cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true})
@@ -304,6 +319,14 @@ func TestBuscaDoMembroNumaListaLonga(t *testing.T) {
 	got, err := e.web.Repositories(context.Background(), e.Ana, open.ID, connections.RepoSearch{Term: "api", Page: 1})
 	if err != nil || len(got.Items) != 1 || !slices.Equal(e.code.queries, []scm.RepoQuery{{Page: 1}}) {
 		t.Errorf("%+v %v %v", got, e.code.queries, err)
+	}
+	// Desligadas, o token do robô não é usado nem para procurar.
+	e.policy(t, cp.TeamPolicy{})
+	e.code.queries = nil
+	for _, who := range []cp.User{e.Ana, e.Bia} {
+		if _, err := e.web.Repositories(context.Background(), who, c.ID, connections.RepoSearch{Page: 1}); !errors.Is(err, cp.ErrTeamAccountsOff) || len(e.code.queries) != 0 {
+			t.Errorf("desligadas: %v %v", err, e.code.queries)
+		}
 	}
 	e.policy(t, cp.TeamPolicy{TeamAccounts: true})
 	if got, err := e.web.Repositories(context.Background(), e.Ana, open.ID, connections.RepoSearch{Page: 1}); err != nil || len(got.Items) != 0 {

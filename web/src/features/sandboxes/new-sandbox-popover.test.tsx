@@ -260,3 +260,18 @@ it("a quem não tem conta, diz que o time tem uma para o repositório", async ()
   await user.type(repo, "https://gitlab.com/outro/site")
   expect(await screen.findByText(/só dá para clonar repositório público/)).toBeInTheDocument()
 })
+
+it("na busca com a conta do time, diz que dá para colar o endereço", async () => {
+  const robot = { ...account(), teamId: TEAM_WEB.id, repositories: { all: false, only: ["gitlab.com/acme"] } }
+  api.listConnections.mockResolvedValue([])
+  api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [robot] })
+  api.searchRepositories.mockResolvedValue({
+    items: [{ name: "gitlab.com/acme/site", url: "https://gitlab.com/acme/site", allowed: true }],
+    nextPage: null,
+  })
+  const { user } = await open({ teams: [TEAM_WEB] })
+  await user.click(screen.getByRole("combobox", { name: "Quem vê" }))
+  await user.click(await screen.findByRole("option", { name: "Time Web" }))
+  await user.type(screen.getByLabelText("Repositório"), "site")
+  expect(await screen.findByText(/Não está na lista\? Cole o endereço/)).toBeInTheDocument()
+})

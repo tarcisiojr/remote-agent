@@ -169,6 +169,7 @@ func (s *Store) SetSandboxConnection(_ context.Context, id, from, to string) err
 		return cp.ErrConflict
 	}
 	sb.ConnectionID = to
+	sb.ReadWith(s.connections[to].TeamID)
 	s.sandboxes[id] = sb
 	return nil
 }

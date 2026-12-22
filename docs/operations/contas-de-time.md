@@ -38,6 +38,17 @@ Gatilhos, agendamentos e as sandboxes que eles abrem ainda usam só contas pesso
 
 O MR ou PR diz a pedido de quem foi feito, e os commits levam as [linhas do agente](autoria-no-git.md), nas sessões abertas com ela. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
 
+## Blueprints
+
+O que a conta do time leu é do time. Se a sandbox usa ou já usou uma, mesmo que depois tenha trocado para a pessoal:
+
+- o blueprint salvo fica nesse time, e a tela não oferece outra opção;
+- só quem é do time agora cria sandboxes com ele ou o duplica. Quem sai perde o uso, até dos que criou, e o time continua com eles;
+- o que o agente cria sozinho continua só do dono da sandbox, e também para de servir se ele sair;
+- quem já saiu não salva blueprint de uma sandbox assim.
+
+A conta de uma sandbox não pode ser trocada enquanto ela está sendo criada.
+
 ## Trocar o token
 
 Edite a conta e informe o novo. Se for do mesmo usuário, nada muda para quem a usa. Se for de outro usuário ou servidor, a tela pede confirmação, porque o trabalho do time passa a sair com outro nome.
@@ -59,6 +70,8 @@ A tela mostra antes as sandboxes que usam a conta e de quem são. Elas param de 
 ## O que o membro vê
 
 O nome da conta, o usuário, o servidor e os repositórios liberados. Não vê quem a cadastrou nem os repositórios que o token alcança fora da lista: eles não aparecem na busca nem numa mensagem.
+
+Num grupo grande, a busca pode não mostrar todos os liberados, e também não avisa. Colar o endereço do repositório sempre funciona.
 
 ## Na auditoria
 

@@ -402,7 +402,8 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 }
 
 // Permissions confere ao vivo o que o token permite, nos repositórios dos
-// gatilhos da pessoa que usam a conta e ainda podem trabalhar neles.
+// gatilhos da pessoa, ou das sandboxes do time, que usam a conta e ainda podem
+// trabalhar neles.
 func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm.TokenReport, error) {
 	c, err := s.get(ctx, user, cp.ViewConnection, id)
 	if err != nil {
@@ -416,51 +417,27 @@ func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
-	if c.TeamID != "" {
-		repos, err := s.sandboxRepos(ctx, c, usage)
-		if err != nil {
-			return scm.TokenReport{}, err
+	uses := []cp.RepoUse{}
+	for _, t := range usage.Triggers {
+		if t.provider == c.Provider {
+			uses = append(uses, cp.RepoUse{OwnerID: c.OwnerID, TeamID: t.teamID, ConnectionID: c.ID, RepoURL: t.RepoURL})
 		}
-		return s.report(ctx, p, c, token, repos)
 	}
-	uses := make([]cp.RepoUse, len(usage.Triggers))
-	for i, t := range usage.Triggers {
-		uses[i] = cp.RepoUse{OwnerID: c.OwnerID, TeamID: t.teamID, ConnectionID: c.ID, RepoURL: t.RepoURL}
+	if c.TeamID != "" {
+		for _, sb := range usage.Sandboxes {
+			uses = append(uses, cp.RepoUse{RepoURL: sb.RepoURL})
+		}
 	}
-	refusals, err := s.accounts.Refusals(ctx, uses)
+	refusals, err := s.refusals(ctx, c, uses)
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
 	repos := []string{}
-	for i, t := range usage.Triggers {
-		if path := scm.RepoPath(t.RepoURL); refusals[i] == "" && t.provider == c.Provider && !slices.Contains(repos, path) {
+	for i, use := range uses {
+		if path := scm.RepoPath(use.RepoURL); refusals[i] == "" && !slices.Contains(repos, path) {
 			repos = append(repos, path)
 		}
 	}
-	return s.report(ctx, p, c, token, repos)
-}
-
-// sandboxRepos são os repositórios das sandboxes que usam a conta do time e
-// ainda podem trabalhar neles.
-func (s *Service) sandboxRepos(ctx context.Context, c cp.Connection, usage Usage) ([]string, error) {
-	urls := make([]string, len(usage.Sandboxes))
-	for i, sb := range usage.Sandboxes {
-		urls[i] = sb.RepoURL
-	}
-	refusals, err := s.accounts.TeamRefusals(ctx, c, urls)
-	if err != nil {
-		return nil, err
-	}
-	repos := []string{}
-	for i, url := range urls {
-		if path := scm.RepoPath(url); refusals[i] == "" && !slices.Contains(repos, path) {
-			repos = append(repos, path)
-		}
-	}
-	return repos, nil
-}
-
-func (s *Service) report(ctx context.Context, p scm.Provider, c cp.Connection, token string, repos []string) (scm.TokenReport, error) {
 	report, err := p.Client.Permissions(ctx, c.BaseURL, token, repos)
 	if err != nil {
 		return scm.TokenReport{}, &RejectedError{p, err}
