@@ -51,8 +51,9 @@ Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
 - A tabela gera a [especificação OpenAPI](../api/openapi.json). Mudou uma rota ou
   um tipo que ela usa, rode `make openapi`. Os testes da API falham se uma resposta
   sair diferente do que a especificação diz.
-- Rota nova com um id entra na tabela de `api/authz_test.go`, que diz quem passa.
-  O teste falha se ela ficar de fora.
+- Toda rota entra em uma das tabelas de `api/authz_test.go`, que dizem quem passa,
+  receba ela um id ou não. `TestTodaRotaTemAcessoDefinido` percorre as rotas do
+  servidor e falha se uma ficar de fora.
 
 ## Listas
 
@@ -225,6 +226,12 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
+| `GET /sandboxes/{id}/sessions/{name}/shares` | Com quem a sessão está compartilhada, só para o dono: `{policy, shares}`. `policy` traz o que a organização e o time deixam (`watch`, `outsideTeam`, `maxSeconds`), com a origem; cada convite, `watching` se a pessoa está vendo agora |
+| `POST /sandboxes/{id}/sessions/{name}/shares` | Convida para acompanhar, com `email` ou `teamId` e o prazo em `seconds`. Convidar de novo troca o prazo. E-mail desconhecido e pessoa que a política não deixa recebem a mesma resposta (422) |
+| `DELETE /sandboxes/{id}/sessions/{name}/shares` | Para de compartilhar a sessão com todos e derruba quem está vendo |
+| `DELETE /sandboxes/{id}/shares/{shareId}` | Encerra um convite e derruba quem estava vendo por ele |
+| `GET /shared-sessions` | As sessões que outras pessoas compartilharam com quem pede: título, dono e prazo. O id é o do convite, não o da sandbox |
+| `GET /shared-sessions/{id}/terminal` | Acompanha a sessão (WebSocket, só para ver): frames binários com a tela e, em texto, `{type: "size", cols, rows}`. O que o navegador enviar é descartado. Fecha com 4403 quando o acesso acaba, 4404 quando a sessão acaba e 1013 quando vale tentar de novo, com o motivo no texto |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010) |

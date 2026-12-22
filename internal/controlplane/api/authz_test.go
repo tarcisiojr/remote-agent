@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -19,8 +16,9 @@ import (
 )
 
 // team são as pessoas do cenário: a dona dos recursos, os colegas de time e
-// quem está fora dele. A convidada também está fora: só acompanha uma sessão da
-// sandbox, e por isso nenhuma rota de hoje a deixa passar.
+// quem está fora dele. A convidada também está fora: a organização deixa convidar
+// quem não é do time, e ela só acompanha uma sessão da sandbox. Nenhuma rota da
+// sandbox a deixa passar.
 type team struct {
 	h       faultyHarness
 	clients map[string]*http.Client
@@ -34,7 +32,7 @@ var everyone = []string{"dona", "membro", "maintainer", "de fora", "convidada", 
 func newTeam(t *testing.T, edit bool) *team {
 	t.Helper()
 	s := &team{h: newFaultyHarness(t), clients: map[string]*http.Client{}, users: map[string]cp.User{}}
-	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit, TeamAccounts: true}}
+	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit, TeamAccounts: true, Sharing: cp.Sharing{OutsideTeam: new(true)}}}
 	if err := s.h.store.SetOrganization(context.Background(), org); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +89,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
+		"/shared-sessions/": id("shr"), "{shareId}": id("shr"),
 	}
 }
 
@@ -128,6 +127,11 @@ var routeAccess = map[string]struct {
 	"DELETE /sandboxes/{id}/sessions/{name}":             {"", []string{"dona"}},
 	"GET /sandboxes/{id}/sessions/{name}/terminal":       {"", []string{"dona"}},
 	"POST /sandboxes/{id}/uploads":                       {"", []string{"dona"}},
+	"GET /sandboxes/{id}/sessions/{name}/shares":         {"", []string{"dona"}},
+	"POST /sandboxes/{id}/sessions/{name}/shares":        {`{"email":"membro@x.com","seconds":3600}`, []string{"dona"}},
+	"DELETE /sandboxes/{id}/sessions/{name}/shares":      {"", []string{"dona"}},
+	"DELETE /sandboxes/{id}/shares/{shareId}":            {"", []string{"dona"}},
+	"GET /shared-sessions/{id}/terminal":                 {"", []string{"convidada"}},
 	"GET /triggers/{id}/webhook":                         {"", []string{"dona"}},
 	"PATCH /triggers/{id}":                               {`{"instructions":"x"}`, []string{"dona"}},
 	"DELETE /triggers/{id}":                              {"", []string{"dona", "maintainer", "admin"}},
@@ -227,28 +231,117 @@ var otherRoutes = map[string]string{
 	"GET /sandboxes/{id}/previews/{port}": "responde páginas; ver TestEnderecoFixoPassaPelaPlataforma",
 }
 
-// Toda rota com id está numa das tabelas acima: uma nova sem linha aqui falha.
-func TestTodaRotaComIDTemAcessoDefinido(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
-	route := regexp.MustCompile(`"((?:GET|POST|PUT|PATCH|DELETE) /api/v1/[^"]*\{[^"]+)"`)
-	found := 0
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		src, _ := os.ReadFile(f)
-		for _, m := range route.FindAllStringSubmatch(string(src), -1) {
-			found++
-			name := strings.Replace(m[1], "/api/v1", "", 1)
-			_, ofPerson := routeAccess[name]
-			_, other := otherRoutes[name]
-			if !ofPerson && !other && !slices.Contains(adminRoutes, name) {
-				t.Errorf("%s não diz quem passa", name)
-			}
-		}
+// organizationRoutes não recebem id e são só de quem cuida da organização: 403
+// para os demais.
+var organizationRoutes = map[string]struct {
+	body string
+	who  []string
+}{
+	"GET /audit":                             {"", []string{"admin", "auditor"}},
+	"PUT /organization":                      {`{"name":"x"}`, []string{"admin"}},
+	"GET /organization/repositories":         {"", []string{"admin"}},
+	"PUT /organization/repositories":         {sameRepos, []string{"admin"}},
+	"POST /organization/repositories/impact": {allRepos, []string{"admin"}},
+	"POST /teams":                            {`{"name":"x"}`, []string{"admin"}},
+	"PUT /profile-policy":                    {"{}", []string{"admin"}},
+	"GET /limits":                            {"", []string{"admin"}},
+	"PUT /limits":                            {"{}", []string{"admin"}},
+	"DELETE /limits":                         {"", []string{"admin"}},
+	"POST /limits/preview":                   {"{}", []string{"admin"}},
+	"PUT /agents":                            {"{}", []string{"admin"}},
+	"DELETE /agents":                         {"", []string{"admin"}},
+	"POST /agents/custom":                    {"{}", []string{"admin"}},
+	"PUT /token-policy":                      {"{}", []string{"admin"}},
+	"GET /access/tokens":                     {"", []string{"admin"}},
+	"PUT /webhook-policy":                    {"{}", []string{"admin"}},
+	"GET /themes":                            {"", []string{"admin"}},
+	"POST /themes":                           {"{}", []string{"admin"}},
+	"PUT /themes/active":                     {"{}", []string{"admin"}},
+	"GET /access":                            {"", []string{"admin"}},
+	"PATCH /access":                          {"{}", []string{"admin"}},
+	"GET /access/providers":                  {"", []string{"admin"}},
+	"POST /access/providers":                 {"{}", []string{"admin"}},
+	"GET /access/people":                     {"", []string{"admin"}},
+	"POST /access/people":                    {"{}", []string{"admin"}},
+	"GET /network/hosts":                     {"", []string{"admin"}},
+	"POST /network/hosts":                    {"{}", []string{"admin"}},
+	"GET /network/blocks":                    {"", []string{"admin"}},
+}
+
+// openRoutes atendem qualquer pessoa logada, e por que isso não mostra nem muda o
+// que é de outra.
+var openRoutes = map[string]string{
+	"GET /me":                           "a própria pessoa",
+	"PUT /me/password":                  "a própria pessoa",
+	"GET /sandboxes":                    "só as que a pessoa alcança; ver TestListasPorPessoa",
+	"GET /triggers":                     "só os que a pessoa alcança; ver TestListasPorPessoa",
+	"GET /schedules":                    "só os que a pessoa alcança; ver TestListasPorPessoa",
+	"GET /memories":                     "só as que a pessoa alcança; ver TestListasPorPessoa",
+	"GET /teams":                        "só os que a pessoa alcança; ver TestListasPorPessoa",
+	"GET /tasks":                        "só as que a pessoa alcança; ver TestTarefaDizQuemAAcompanha",
+	"GET /shared-sessions":              "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
+	"GET /blueprints":                   "os da instalação e os que a pessoa alcança",
+	"GET /blueprint-proposals":          "só as das sandboxes da pessoa",
+	"POST /sandboxes":                   "cria para a própria pessoa; ver TestQuemCria",
+	"POST /triggers":                    "cria para a própria pessoa; ver TestQuemCria",
+	"POST /schedules":                   "cria para a própria pessoa; ver TestQuemCria",
+	"POST /memories":                    "cria para a própria pessoa; ver TestQuemCria",
+	"GET /memory-settings":              "a escolha da própria pessoa",
+	"PUT /memory-settings":              "a escolha da própria pessoa",
+	"GET /profile-preview":              "o perfil da própria pessoa",
+	"GET /secrets":                      "só os nomes das variáveis da pessoa",
+	"GET /connections":                  "só as contas da pessoa",
+	"POST /connections":                 "conecta uma conta à própria pessoa",
+	"GET /connections/match":            "procura só entre as contas da pessoa",
+	"GET /connections/servers":          "os servidores de código da instalação",
+	"GET /tokens":                       "só os da pessoa",
+	"POST /tokens":                      "cria para a própria pessoa",
+	"GET /webhooks":                     "só os que a pessoa alcança",
+	"POST /webhooks":                    "cria para a própria pessoa",
+	"GET /notifications":                "o canal da própria pessoa",
+	"PUT /notifications/google-chat":    "o canal da própria pessoa",
+	"DELETE /notifications/google-chat": "o canal da própria pessoa",
+	"GET /policy":                       "as regras que valem para todos",
+	"GET /profile-policy":               "as regras que valem para todos",
+	"GET /token-policy":                 "as regras que valem para todos",
+	"GET /webhook-policy":               "as regras que valem para todos",
+	"GET /organization":                 "o nome e as regras que valem para todos",
+	"GET /agents":                       "os agentes homologados",
+	"GET /openapi.json":                 "a especificação da API",
+}
+
+// Toda rota do servidor está em uma das tabelas acima, e só em uma. Uma rota nova
+// sem linha aqui falha: quem a escreve diz quem passa. O que um token de API
+// alcança tem a tabela dele, em TestRotasEEscopos.
+func TestTodaRotaTemAcessoDefinido(t *testing.T) {
+	known := map[string]int{}
+	for name := range routeAccess {
+		known[name]++
 	}
-	if want := len(routeAccess) + len(otherRoutes) + len(adminRoutes); found != want {
-		t.Errorf("%d rotas com id no código, %d nas tabelas", found, want)
+	for name := range otherRoutes {
+		known[name]++
+	}
+	for _, name := range adminRoutes {
+		known[name]++
+	}
+	for name := range organizationRoutes {
+		known[name]++
+	}
+	for name := range openRoutes {
+		known[name]++
+	}
+	for _, rt := range everyRoute(t) {
+		name := strings.Replace(rt.pattern, "/api/v1", "", 1)
+		if n := known[name]; n != 1 {
+			t.Errorf("%s está em %d tabelas de quem passa; precisa estar em uma", name, n)
+		}
+		if _, open := openRoutes[name]; open && (rt.action != "" || strings.Contains(name, "{")) {
+			t.Errorf("%s exige uma ação ou recebe um id: não é aberta a todos", name)
+		}
+		delete(known, name)
+	}
+	for name := range known {
+		t.Errorf("%s está nas tabelas e não no servidor", name)
 	}
 }
 
@@ -273,7 +366,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
@@ -294,8 +387,36 @@ func checkRoutes(t *testing.T, edit bool) {
 			}
 		}
 	}
+	for name, rule := range organizationRoutes {
+		_, path, _ := strings.Cut(name, " ")
+		for _, who := range everyone {
+			if slices.Contains(rule.who, who) && !strings.HasPrefix(name, "GET ") {
+				continue // mudaria a organização no meio do teste
+			}
+			want := http.StatusForbidden
+			if slices.Contains(rule.who, who) {
+				want = http.StatusOK
+			}
+			if status, body := call(name, path, rule.body, who); status != want {
+				t.Errorf("%s, %s: %d %s", name, who, status, body)
+			}
+		}
+	}
 	s.h.auto.Wait()
 	s.h.svc.Wait()
+}
+
+// O convite aparece para quem o recebeu, e só para ele: nem para o time, nem para
+// quem administra. A sandbox continua fora da lista de quem foi convidado.
+func TestConviteSoApareceParaQuemORecebeu(t *testing.T) {
+	s := newTeam(t, false)
+	s.fresh(t)
+	for _, who := range everyone {
+		_, body := do(t, s.clients[who], http.MethodGet, s.h.ts.URL+"/api/v1/shared-sessions", "", nil)
+		if strings.Contains(body, "shr-1") != (who == "convidada") {
+			t.Errorf("%s: %s", who, body)
+		}
+	}
 }
 
 // As listas trazem o que cada pessoa alcança, com o que ela pode fazer.

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
@@ -22,6 +24,7 @@ import (
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
@@ -58,6 +61,8 @@ type Config struct {
 type Relay interface {
 	http.Handler
 	cp.SessionCommands
+	// Watch abre a tela de uma sessão para quem só pode ver.
+	Watch(ctx context.Context, sandboxID, session string) (*websocket.Conn, error)
 }
 
 // Services são os serviços do domínio que a API expõe.
@@ -71,6 +76,7 @@ type Services struct {
 	Teams      *teams.Service
 	Tokens     *tokens.Service
 	Webhooks   *webhooks.Service
+	Sharing    *sharing.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -85,6 +91,7 @@ type Server struct {
 	teams      *teams.Service
 	tokens     *tokens.Service
 	webhooks   *webhooks.Service
+	sharing    *sharing.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
 	relay      Relay
@@ -104,7 +111,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, sharing: services.Sharing, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -118,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	s.table = nil
 	s.spec = sync.OnceValues(func() ([]byte, error) { return openAPI(s.table) })
 	s.sandboxRoutes(mux)
+	s.shareRoutes(mux)
 	s.blueprintRoutes(mux)
 	s.memoryRoutes(mux)
 	s.profileRoutes(mux)
@@ -606,6 +614,31 @@ func (s *Server) relayed(action string) http.HandlerFunc {
 		s.relay.ServeHTTP(w, r)
 	}
 }
+
+// handleKillSession encerra a sessão e, com ela, os convites para acompanhá-la.
+func (s *Server) handleKillSession(w http.ResponseWriter, r *http.Request) {
+	status := &statusRecorder{ResponseWriter: w}
+	s.relayed("session.kill")(status, r)
+	if status.code != http.StatusNoContent {
+		return
+	}
+	if err := s.sharing.EndSession(r.Context(), r.PathValue("id"), r.PathValue("name")); err != nil {
+		s.log.WarnContext(r.Context(), "os convites da sessão encerrada não foram apagados", "sandbox", r.PathValue("id"), "erro", err)
+	}
+}
+
+// statusRecorder guarda o status que o Relay respondeu.
+type statusRecorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.code = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // ErrNoRelay é devolvido quando o Relay não está configurado.
 var ErrNoRelay = errors.New("relay não configurado")

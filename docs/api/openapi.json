@@ -4372,6 +4372,20 @@
           "origin"
         ]
       },
+      "SharesBody": {
+        "type": "object",
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharingShare"
+            }
+          }
+        },
+        "required": [
+          "shares"
+        ]
+      },
       "Sharing": {
         "type": "object",
         "properties": {
@@ -4394,6 +4408,145 @@
             ]
           }
         }
+      },
+      "SharingInput": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "outsideTeam": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SharingOverview": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/SharingPolicy"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharingShare"
+            }
+          }
+        },
+        "required": [
+          "policy",
+          "shares"
+        ]
+      },
+      "SharingPolicy": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "outsideTeam": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "maxSeconds": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "watch",
+          "outsideTeam",
+          "maxSeconds"
+        ]
+      },
+      "SharingReceived": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sandboxTitle": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sandboxTitle",
+          "session",
+          "ownerName",
+          "expiresAt"
+        ]
+      },
+      "SharingRequestInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SharingShare": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "watching": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "name",
+          "email",
+          "expiresAt",
+          "watching"
+        ]
       },
       "Size": {
         "type": "object",
@@ -4863,6 +5016,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharingInput"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -12522,6 +12685,167 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/sessions/{name}/shares": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdSessionsByNameShares",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Para de compartilhar a sessão com todos",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "description": "Só para quem é dono da sandbox. Traz também o que a política deixa oferecer.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdSessionsByNameShares",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra com quem a sessão está compartilhada",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita. Convidar de novo troca o prazo.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdSessionsByNameShares",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SharingRequestInput"
+                  },
+                  {
+                    "required": [
+                      "seconds"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Convida uma pessoa ou um time para acompanhar a sessão",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/sessions/{name}/terminal": {
       "get": {
         "description": "WebSocket: a origem do navegador é conferida.\n\nSó pelo navegador: não aceita token de API.",
@@ -12561,6 +12885,50 @@
           }
         ],
         "summary": "Conecta ao terminal da sessão",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/shares/{shareId}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdSharesByShareId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shareId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Encerra um convite e derruba quem estava vendo por ele",
         "tags": [
           "sandboxes"
         ]
@@ -13375,6 +13743,237 @@
         "summary": "Guarda uma variável",
         "tags": [
           "secrets"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getSharedSessions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: expiresAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "expiresAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "expiresAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "expiresAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "expiresAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "expiresAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "expiresAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "ownerName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "ownerName__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "ownerName__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "sandboxTitle",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "sandboxTitle__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "sandboxTitle__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/SharingReceived"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as sessões que outras pessoas compartilharam com você",
+        "tags": [
+          "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions/{id}/terminal": {
+      "get": {
+        "description": "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba, com o motivo no texto.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSharedSessionsByIdTerminal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching Protocols"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Acompanha a sessão, só para ver",
+        "tags": [
+          "shared-sessions"
         ]
       }
     },

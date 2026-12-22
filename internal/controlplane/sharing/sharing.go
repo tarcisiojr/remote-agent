@@ -31,10 +31,17 @@ type Store interface {
 	ListMembers(ctx context.Context, teamID string) ([]cp.Member, error)
 }
 
+// Platform é o que o serviço das sandboxes faz por este.
+type Platform interface {
+	cp.Auditor
+	// NotifyShare avisa quem recebeu um convite.
+	NotifyShare(guestID string, owner cp.User, sb cp.Sandbox, shareID string)
+}
+
 // Service cria e encerra os convites, e sabe quem está vendo cada sessão.
 type Service struct {
 	store Store
-	audit cp.Auditor
+	audit Platform
 	live  cp.LiveSource
 	log   *slog.Logger
 	now   func() time.Time
@@ -43,7 +50,7 @@ type Service struct {
 }
 
 // New cria o serviço. live diz quais sessões existem.
-func New(store Store, audit cp.Auditor, live cp.LiveSource, log *slog.Logger) *Service {
+func New(store Store, audit Platform, live cp.LiveSource, log *slog.Logger) *Service {
 	return &Service{store: store, audit: audit, live: live, log: log, now: time.Now}
 }
 
@@ -116,6 +123,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until,
 		}
 	}
+	asked := slices.Clone(shares)
 	shares, err = s.store.PutSessionShares(ctx, shares, maxShares)
 	if errors.Is(err, cp.ErrConflict) {
 		return nil, fmt.Errorf("%w: uma sessão pode ser compartilhada com até %d pessoas", cp.ErrConflict, maxShares)
@@ -128,6 +136,9 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 		out[i] = s.view(o, guests[i].User, o.ExpiresAt)
 		s.audit.Audit(ctx, user, "session.share", sb.ID, fmt.Sprintf("sessão=%s com=%s até=%s", session, guests[i].Email, until.Format(time.RFC3339)))
 		s.watching.extend(o.ID, until, s.now())
+		if o.ID == asked[i].ID { // convite novo: só mudar o prazo não avisa de novo
+			s.audit.NotifyShare(o.UserID, owner, sb, o.ID)
+		}
 	}
 	return out, nil
 }
@@ -240,15 +251,23 @@ func (s *Service) view(o cp.SessionShare, u cp.User, until time.Time) Share {
 	return Share{ID: o.ID, UserID: u.ID, Name: u.Name, Email: u.Email, TeamID: o.TeamID, ExpiresAt: until, Watching: s.watching.has(o.ID)}
 }
 
-// List são os convites em vigor de uma sessão, para o dono.
-func (s *Service) List(ctx context.Context, user cp.User, sandboxID, session string) ([]Share, error) {
+// Overview é o que o dono vê de uma sessão: o que pode oferecer e a quem já
+// ofereceu.
+type Overview struct {
+	Policy cp.SharingPolicy `json:"policy"`
+	Shares []Share          `json:"shares"`
+}
+
+// Overview são a política e os convites em vigor de uma sessão, para o dono.
+func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session string) (Overview, error) {
 	look := s.look()
-	if _, _, err := s.owned(ctx, look, user, sandboxID); err != nil {
-		return nil, err
+	_, policy, err := s.owned(ctx, look, user, sandboxID)
+	if err != nil {
+		return Overview{}, err
 	}
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{SandboxID: sandboxID, Session: session})
 	if err != nil {
-		return nil, err
+		return Overview{}, err
 	}
 	out := []Share{}
 	for _, o := range shares {
@@ -257,11 +276,11 @@ func (s *Service) List(ctx context.Context, user cp.User, sandboxID, session str
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return Overview{}, err
 		}
 		out = append(out, s.view(o, access.guest, access.until))
 	}
-	return out, nil
+	return Overview{policy, out}, nil
 }
 
 // Received são os convites que a pessoa pode usar agora.

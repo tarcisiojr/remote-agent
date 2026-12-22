@@ -162,6 +162,8 @@ func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb 
 	if err != nil {
 		return "", err
 	}
+	// Quem acompanhava outra com este nome não foi convidado para esta.
+	s.endSessions(ctx, sb.ID, name)
 	// A sessão já está aberta: sem o registro, SessionMark deduz a autoria.
 	if err := s.store.PutSessionMark(ctx, SessionMark{SandboxID: sb.ID, Session: name, Mark: mark}); err != nil {
 		s.log.WarnContext(ctx, "não foi possível guardar a autoria da sessão", "sandbox", sb.ID, "sessao", name, "erro", err)

@@ -77,6 +77,7 @@ import (
 	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
@@ -219,11 +220,14 @@ func run(log *slog.Logger) error {
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	svc.UseAgentAccess(relay)
+	shares := sharing.New(store, svc, relay, log)
+	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
+	go shares.Run(ctx)
 	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
@@ -244,7 +248,11 @@ func run(log *slog.Logger) error {
 	}
 	logins := access.New(svc, store, userSecrets)
 	sessions := access.NewSessions(store, svc, log)
-	logins.CutOff, sessions.CutOff = svc.CutOffPerson, svc.CutOffPerson
+	cutOff := func(ctx context.Context, userID string) {
+		shares.Recheck(ctx) // antes, para quem acompanhava saber o motivo certo
+		svc.CutOffPerson(ctx, userID)
+	}
+	logins.CutOff, sessions.CutOff = cutOff, cutOff
 	if authn == nil {
 		logins.LocalRequired = true
 		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
@@ -253,6 +261,8 @@ func run(log *slog.Logger) error {
 	}
 	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
 	importAccounts(ctx, accounts, log)
+	people := teams.New(store, svc, accounts)
+	people.AccessChanged = shares.Recheck
 	profiles := profiles.New(store, svc, library, relay, userSecrets, log)
 	automation := automation.New(automation.Deps{
 		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
@@ -276,7 +286,7 @@ func run(log *slog.Logger) error {
 			Keys:     cfg.AgentKeys,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: teams.New(store, svc, accounts), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},

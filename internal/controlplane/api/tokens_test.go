@@ -75,6 +75,8 @@ var tokenRoutes = map[string][]cp.Scope{
 var browserRoutes = []string{
 	// O que dá acesso à tela, aos arquivos e às portas da sandbox.
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",
+	"GET /sandboxes/{id}/sessions/{name}/shares", "POST /sandboxes/{id}/sessions/{name}/shares", "DELETE /sandboxes/{id}/sessions/{name}/shares",
+	"DELETE /sandboxes/{id}/shares/{shareId}", "GET /shared-sessions", "GET /shared-sessions/{id}/terminal",
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",

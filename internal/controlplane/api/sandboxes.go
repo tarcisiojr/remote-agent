@@ -55,7 +55,7 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 			pattern: "POST /api/v1/sandboxes/{id}/sessions", summary: "Abre uma sessão com um agente", handler: s.handleCreateSession, scopes: write,
 			body: newSession{}, status: http.StatusCreated, out: createdSession{},
 		},
-		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}", summary: "Encerra uma sessão", handler: s.relayed("session.kill"), scopes: write},
+		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}", summary: "Encerra uma sessão", handler: s.handleKillSession, scopes: write},
 		route{
 			pattern: "GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", summary: "Conecta ao terminal da sessão", handler: s.relayed(""),
 			note: "WebSocket: a origem do navegador é conferida.", status: http.StatusSwitchingProtocols,

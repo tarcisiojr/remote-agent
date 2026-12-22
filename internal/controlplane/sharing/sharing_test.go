@@ -111,6 +111,11 @@ func (c *scene) alive(w *Watch) {
 	}
 }
 
+func (c *scene) list(user cp.User, sandboxID, session string) ([]Share, error) {
+	o, err := c.s.Overview(ctx, user, sandboxID, session)
+	return o.Shares, err
+}
+
 func (c *scene) audited() string {
 	c.Helper()
 	list, err := c.Store.PageAudit(ctx, cp.PageQuery{Limit: 100, Asc: true})
@@ -135,7 +140,7 @@ func TestConvidarAcompanharEParar(t *testing.T) {
 		t.Fatalf("recebidos: %+v %v", got, err)
 	}
 	w := c.open(c.Bia, share.ID)
-	list, err := c.s.List(ctx, c.Ana, sbx, "main")
+	list, err := c.list(c.Ana, sbx, "main")
 	if err != nil || len(list) != 1 || !list[0].Watching {
 		t.Errorf("quem está vendo: %+v %v", list, err)
 	}
@@ -169,7 +174,7 @@ func TestQuemNaoPodeCompartilhar(t *testing.T) {
 	req := Request{Email: "duda@x.com", Seconds: 3600}
 	for name, user := range map[string]cp.User{"convidada": c.Bia, "administrador e maintainer": c.Admin, "de fora": c.duda} {
 		_, invite := c.s.Share(ctx, user, sbx, "main", req)
-		_, list := c.s.List(ctx, user, sbx, "main")
+		_, list := c.list(user, sbx, "main")
 		for what, err := range map[string]error{"convidar": invite, "listar": list, "parar": c.s.Stop(ctx, user, sbx, cp.ShareFilter{})} {
 			if !errors.Is(err, cp.ErrNotFound) {
 				t.Errorf("%s, %s: %v", name, what, err)
@@ -340,7 +345,7 @@ func TestPrazoFechaSozinho(t *testing.T) {
 	c.pass(time.Hour - 50*time.Millisecond)
 	c.ended(c.open(c.Bia, share.ID), Expired)
 	c.pass(time.Second)
-	if list, err := c.s.List(ctx, c.Ana, sbx, "main"); err != nil || len(list) != 0 {
+	if list, err := c.list(c.Ana, sbx, "main"); err != nil || len(list) != 0 {
 		t.Errorf("vencido na lista: %+v %v", list, err)
 	}
 	if list, err := c.s.Received(ctx, c.Bia); err != nil || len(list) != 0 {

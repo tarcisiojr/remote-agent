@@ -180,3 +180,15 @@ func TestVigiaDosAlertasParaComOContexto(t *testing.T) {
 		t.Fatal("a vigia não parou")
 	}
 }
+
+func TestAvisoDeConvite(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	to := &chat{}
+	e.Svc.UseNotifier(to, "https://app.example.com/")
+	e.Svc.NotifyShare(e.Bia.ID, e.Ana, cp.Sandbox{ID: "sbx-1", Title: "*Loja* <https://outro.example.com|clique>"}, "shr-1")
+	e.Svc.Wait()
+	got := to.all()
+	if len(got) != 1 || !strings.HasPrefix(got[0], e.Bia.ID) || !strings.Contains(got[0], "https://app.example.com/#/compartilhada/shr-1") || strings.Contains(got[0], "<https://outro") {
+		t.Errorf("aviso: %q", got)
+	}
+}

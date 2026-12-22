@@ -261,6 +261,14 @@ func (s *Service) unconfirmed(open []*Watch) {
 	}
 }
 
+// Recheck é o Refresh de quem acabou de mudar um acesso. Uma falha não desfaz a
+// mudança: Run confere de novo em seguida.
+func (s *Service) Recheck(ctx context.Context) {
+	if err := s.Refresh(context.WithoutCancel(ctx)); err != nil {
+		s.log.WarnContext(ctx, "não foi possível conferir quem acompanha as sessões", "erro", err)
+	}
+}
+
 // Run confere os convites até ctx acabar.
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(checkEvery)
@@ -270,9 +278,7 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if err := s.Refresh(ctx); err != nil {
-				s.log.WarnContext(ctx, "não foi possível conferir quem acompanha as sessões", "erro", err)
-			}
+			s.Recheck(ctx)
 		}
 	}
 }

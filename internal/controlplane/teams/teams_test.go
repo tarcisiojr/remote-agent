@@ -236,3 +236,55 @@ func TestQuemMudaAsContasDeTime(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// Compartilhar sessões é uma regra como as outras: ausente fica como está, vazia
+// volta a herdar, e a mudança chega a quem precisa saber.
+func TestRegraDeCompartilhar(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
+	told := 0
+	s.AccessChanged = func(context.Context) { told++ }
+	web, err := s.Create(ctx, e.Admin, "Web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(change teams.PolicyChange) cp.Sharing {
+		t.Helper()
+		got, err := s.Update(ctx, e.Admin, web.ID, "Web", change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Policy.Sharing
+	}
+	off := cp.Sharing{Watch: new(false), MaxSeconds: new(int64(3600))}
+	if got := set(teams.PolicyChange{Sharing: &off}); !reflect.DeepEqual(got, off) {
+		t.Errorf("mudar: %+v", got)
+	}
+	if got := set(teams.PolicyChange{}); !reflect.DeepEqual(got, off) {
+		t.Errorf("quem não conhece a regra a mudou: %+v", got)
+	}
+	if got := set(teams.PolicyChange{Sharing: &cp.Sharing{}}); !reflect.DeepEqual(got, cp.Sharing{}) {
+		t.Errorf("voltar a herdar: %+v", got)
+	}
+	for _, seconds := range []int64{0, cp.MaxShareSeconds + 1} {
+		if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Sharing: &cp.Sharing{MaxSeconds: &seconds}}); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("prazo de %d s: %v", seconds, err)
+		}
+	}
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Sharing: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add(ctx, e.Admin, web.ID, "ana@x.com", cp.TeamMember); err != nil {
+		t.Fatal(err)
+	}
+	before := told
+	if err := errors.Join(s.Remove(ctx, e.Admin, web.ID, e.Ana.ID), s.Delete(ctx, e.Admin, web.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if before != 4 || told != 6 {
+		t.Errorf("avisos: %d antes de tirar a pessoa, %d no fim", before, told)
+	}
+	if got := audited(t, e); !strings.Contains(got, `sharing={"watch":false,"maxSeconds":3600}`) {
+		t.Errorf("auditoria: %s", got)
+	}
+}

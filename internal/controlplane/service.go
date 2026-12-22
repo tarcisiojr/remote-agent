@@ -164,6 +164,8 @@ type BlueprintSource interface {
 
 // Service orquestra o ciclo de vida das sandboxes.
 type Service struct {
+	// sessionsEnded encerra os convites de sessões que acabaram; ver UseSharing.
+	sessionsEnded func(ctx context.Context, sandboxID, session string) error
 	Background
 	cfg        Config
 	store      ServiceStore
@@ -638,6 +640,7 @@ func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, e
 // suspend para a sandbox; note é o que a pessoa precisa saber dela.
 func (s *Service) suspend(ctx context.Context, user User, id, action, note string, enter func(sb Sandbox) error) (Sandbox, error) {
 	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, enter, func(ctx context.Context, sb Sandbox) (outcome, error) {
+		s.endSessions(ctx, sb.ID, "") // antes de parar, que demora
 		s.saveWork(ctx, sb)
 		return outcome{note: note}, s.stop(ctx, sb)
 	})
@@ -733,6 +736,7 @@ func (s *Service) remove(ctx context.Context, user User, id string, enter func(s
 func (s *Service) erase(ctx context.Context, sb Sandbox) {
 	s.async(ctx, func(ctx context.Context) {
 		start := time.Now()
+		s.endSessions(ctx, sb.ID, "")
 		err := s.destroy(ctx, sb)
 		s.measure(StateDeleting, start, err)
 		if err != nil {

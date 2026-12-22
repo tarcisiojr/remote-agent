@@ -65,6 +65,10 @@ var (
 		sort:    []string{"name", "email"},
 		key:     "userId",
 	}
+	sharedList = listSpec{
+		filters: map[string]fieldKind{"ownerName": textField, "sandboxTitle": textField, "expiresAt": timeField},
+		sort:    []string{"expiresAt"},
+	}
 	tokenList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "ownerId": textField, "owner": textField, "ownerEmail": textField, "expired": boolField,

@@ -426,6 +426,7 @@ const (
 // dela. Se ele não responder, os tokens ainda vencem no prazo deles, e os
 // serviços continuam conferindo o estado da sandbox.
 func (s *Service) cutOff(ctx context.Context, sandboxID string) {
+	s.endSessions(ctx, sandboxID, "")
 	if s.access == nil {
 		return
 	}

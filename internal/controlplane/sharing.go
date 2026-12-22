@@ -155,6 +155,23 @@ func ShareTeam(sb Sandbox, owner, guest User, want string, outside bool) (string
 	return "", outside
 }
 
+// UseSharing diz a quem encerra os convites que as sessões acabaram; session vazia
+// são todas as da sandbox. Chame antes de começar a atender.
+func (s *Service) UseSharing(ended func(ctx context.Context, sandboxID, session string) error) {
+	s.sessionsEnded = ended
+}
+
+// endSessions encerra os convites das sessões. Uma falha não impede o que as
+// encerrou: a conferência seguinte dos convites tenta de novo.
+func (s *Service) endSessions(ctx context.Context, sandboxID, session string) {
+	if s.sessionsEnded == nil {
+		return
+	}
+	if err := s.sessionsEnded(ctx, sandboxID, session); err != nil {
+		s.log.WarnContext(ctx, "os convites das sessões encerradas não foram apagados", "sandbox", sandboxID, "sessao", session, "erro", err)
+	}
+}
+
 // Until é até quando o convite vale: o prazo dele ou, se for antes, o máximo da
 // política de agora.
 func (s SessionShare) Until(p SharingPolicy) time.Time {

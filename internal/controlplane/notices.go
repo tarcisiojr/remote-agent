@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -221,6 +222,18 @@ func (s *Service) WatchAlerts(ctx context.Context, interval time.Duration) {
 			s.routineDone(ctx, RoutineAlerts, "verificação dos alertas falhou", s.NotifyAlerts(ctx))
 		}
 	}
+}
+
+// NotifyShare avisa quem recebeu um convite para acompanhar uma sessão.
+func (s *Service) NotifyShare(guestID string, owner User, sb Sandbox, shareID string) {
+	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* convidou você para acompanhar uma sessão: " + notify.Plain(cmp.Or(sb.Title, sb.ID))
+	s.notices.mu.Lock()
+	base := s.notices.publicURL
+	s.notices.mu.Unlock()
+	if strings.HasPrefix(base, "http") {
+		text += "\n" + notify.Link(strings.TrimRight(base, "/")+"/#/compartilhada/"+url.PathEscape(shareID), "Acompanhar")
+	}
+	s.Notify(guestID, text)
 }
 
 // NotifyChange avisa o dono que o agente abriu um MR ou PR para revisão.

@@ -196,6 +196,7 @@ var answered sync.Map
 var unanswered = []string{
 	"DELETE /api/v1/sandboxes/{id}/sessions/{name}",       // quem responde é o Relay
 	"GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", // WebSocket
+	"GET /api/v1/shared-sessions/{id}/terminal",           // WebSocket
 	"POST /api/v1/sandboxes/{id}/uploads",                 // quem responde é o Relay
 }
 

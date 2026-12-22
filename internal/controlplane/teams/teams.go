@@ -44,6 +44,15 @@ type Service struct {
 	store    Store
 	audit    Sandboxes
 	accounts Accounts
+	// AccessChanged avisa que alguém saiu de um time ou que uma regra mudou, para
+	// o que dependia disso acabar na hora; nil não avisa ninguém.
+	AccessChanged func(ctx context.Context)
+}
+
+func (s *Service) accessChanged(ctx context.Context) {
+	if s.AccessChanged != nil {
+		s.AccessChanged(ctx)
+	}
 }
 
 // New cria o serviço.
@@ -75,6 +84,9 @@ func describe(name string, p cp.TeamPolicy) string {
 			text += ", " + flag.name + "=true"
 		}
 	}
+	if a, _ := json.Marshal(p.Sharing); string(a) != "{}" {
+		text += ", sharing=" + string(a)
+	}
 	return text
 }
 
@@ -94,6 +106,8 @@ type PolicyChange struct {
 	TeamAccounts        *bool `json:"teamAccounts,omitempty"`
 	TeamAccountsAnyRepo *bool `json:"teamAccountsAnyRepo,omitempty"`
 	NoTeamAccounts      *bool `json:"noTeamAccounts,omitempty"`
+	// Sharing ausente fica como está; vazio, volta a herdar tudo.
+	Sharing *cp.Sharing `json:"sharing,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -117,6 +131,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Authorship = *c.Authorship
+	}
+	if c.Sharing != nil {
+		if err := c.Sharing.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Sharing = *c.Sharing
 	}
 	return p, nil
 }
@@ -150,6 +170,7 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err
 	}
+	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "organization.update", "", describe(o.Name, o.Policy))
 	return o, nil
 }
@@ -215,6 +236,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 		return cp.Team{}, nameTaken(err)
 	}
 	s.audit.FollowPolicies(ctx)
+	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, t.Policy))
 	return t, nil
 }
@@ -229,6 +251,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		return err
 	}
 	s.audit.FollowPolicies(ctx)
+	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.delete", id, t.Name)
 	return nil
 }
@@ -330,6 +353,7 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
 		return err
 	}
+	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.member_remove", teamID, m.Email)
 	return nil
 }

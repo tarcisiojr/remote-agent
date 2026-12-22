@@ -82,7 +82,8 @@ const (
 const (
 	// FeatureSessionAgent: a sessão roda a instalação e o login de SessionAgent.
 	FeatureSessionAgent = "session-agent"
-	// FeatureWatch: atende TypeWatchTerminal.
+	// FeatureWatch: atende TypeWatchTerminal. Uma sandbox criada antes nunca o
+	// declara: retomá-la não troca a imagem.
 	FeatureWatch = "watch"
 )
 

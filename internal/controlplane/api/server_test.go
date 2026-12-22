@@ -1,8 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
@@ -26,6 +30,7 @@ import (
 	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
@@ -61,6 +66,9 @@ type fakeRelay struct {
 	mu      sync.Mutex
 	paths   []string
 	created []string
+	answer  int // o status do que é repassado; zero é um que só o teste usa
+	// watch abre a tela para quem acompanha; nil é o Relay fora do ar.
+	watch func(ctx context.Context, sandboxID, session string) (*websocket.Conn, error)
 }
 
 func (f *fakeRelay) CreateSession(_ context.Context, sbx, name string, launch cp.AgentLaunch, _ []string) (string, error) {
@@ -73,16 +81,27 @@ func (f *fakeRelay) CreateSession(_ context.Context, sbx, name string, launch cp
 	return name, nil
 }
 
+func (f *fakeRelay) Watch(ctx context.Context, sandboxID, session string) (*websocket.Conn, error) {
+	f.mu.Lock()
+	watch := f.watch
+	f.mu.Unlock()
+	if watch == nil {
+		return nil, errors.New("relay fora do ar")
+	}
+	return watch(ctx, sandboxID, session)
+}
+
 func (f *fakeRelay) SendInput(context.Context, string, string, string) error { return nil }
 
 func (f *fakeRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.paths = append(f.paths, r.Method+" "+r.URL.Path)
 	f.mu.Unlock()
-	w.WriteHeader(http.StatusTeapot)
+	w.WriteHeader(cmp.Or(f.answer, http.StatusTeapot))
 }
 
 type harness struct {
+	sharing    *sharing.Service
 	logins     *LoginRoutes
 	ts         *httptest.Server
 	svc        *cp.Service
@@ -101,9 +120,14 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserS
 	library := blueprints.NewLibrary(db, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	svc := cp.NewService(cfg, db, nopProvider{}, live, users, library, log)
 	sender, _ := webhooks.NewSender("", "")
+	shares := sharing.New(db, svc, live, log)
+	svc.UseSharing(shares.EndSession)
+	groups := teams.New(db, svc, cptest.NoAccounts{})
+	groups.AccessChanged = shares.Recheck
 	return Services{
+		Sharing:   shares,
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, users, log),
-		Memories: memory.New(db, svc, users), Profiles: profiles.New(db, svc, library, nopApplier{}, users, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc, cptest.NoAccounts{}), Tokens: tokens.New(db, svc, log),
+		Memories: memory.New(db, svc, users), Profiles: profiles.New(db, svc, library, nopApplier{}, users, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: groups, Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
 }
@@ -133,7 +157,9 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return harness{logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
+	cutOff := func(ctx context.Context, id string) { services.Sharing.Recheck(ctx); svc.CutOffPerson(ctx, id) }
+	logins.Logins.CutOff, services.Sessions.CutOff = cutOff, cutOff
+	return harness{sharing: services.Sharing, logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 }
 
 // client faz login (modo dev) e devolve um http.Client com o cookie de sessão.
