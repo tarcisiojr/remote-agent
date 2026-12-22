@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto"
 import type { Page } from "@playwright/test"
 
-import type { Api } from "../../support/api.ts"
+import { Api } from "../../support/api.ts"
 import { logsOf } from "../../support/docker.ts"
 import { platform, REPO_URL } from "../../support/platform.ts"
-import { readsFromScm, receivedByScm } from "../../support/scm.ts"
+import { commitMessage, readsFromScm, receivedByScm } from "../../support/scm.ts"
 import { expect, test, type Person } from "../../support/test.ts"
-import { expectConnected, openSession, sandboxAction, signIn } from "../../support/ui.ts"
+import { expectConnected, openSession, sandboxAction, signIn, TerminalPage } from "../../support/ui.ts"
 
 const TITLE = "API da acme"
 
@@ -224,4 +224,152 @@ test("apagar a conta do time mostra quem a usa, e a pessoal não entra sozinha",
     await terminal.type("buscar")
     await expect.poll(accounts).toEqual(new Set([robot, personal]))
   })
+})
+
+interface Trigger {
+  id: string
+  webhookUrl: string
+  secret: string
+  teamAccount?: string
+  lastEvent: string
+  blocked: string
+}
+
+test("o gatilho do time age com o robô, a pedido de uma pessoa, e para quando ela sai", async ({
+  page,
+  newPerson,
+  admin,
+}) => {
+  test.setTimeout(300_000)
+  const [bia, ana] = [await newPerson("Bia"), await newPerson("Ana")]
+  const id = randomBytes(4).toString("hex")
+  const [robot, personal] = [`robo-${id}`, `ana-${id}`]
+  const team = await newTeam(admin, bia, ana)
+  await setTeamAccounts(admin, true)
+  await bia.api.send("POST", `/api/v1/teams/${team.id}/connections`, {
+    provider: "gitlab",
+    token: `token-${robot}`,
+    name: "Robô",
+    repositories: { all: false, only: ["git.example.com/acme/api"] },
+  })
+  await signIn(page, ana)
+  await openSection(page, "Automação")
+
+  await test.step("sem conta pessoal, ninguém comandaria o agente", async () => {
+    await page.getByRole("button", { name: "Novo gatilho" }).click()
+    const form = page.getByRole("form", { name: "Novo gatilho" })
+    await form.getByLabel("Repositório").fill(REPO_URL)
+    await form.getByRole("combobox", { name: "Quem vê" }).click()
+    await page.getByRole("option", { name: `Time ${team.name}` }).click()
+    await expect(form.getByText(`O agente trabalha como @${robot}`)).toBeVisible()
+    await expect(form.getByText("Ninguém comandaria o agente")).toBeVisible()
+    await expect(form.getByRole("button", { name: "Criar gatilho" })).toBeDisabled()
+  })
+
+  await test.step("com ela conectada, o robô age e ela comanda", async () => {
+    await ana.api.send("POST", "/api/v1/connections", {
+      provider: "gitlab",
+      token: `token-${personal}`,
+      name: "Pessoal",
+      repositories: { all: true, only: [] },
+    })
+    await page.reload()
+    await openSection(page, "Automação")
+    await page.getByRole("button", { name: "Novo gatilho" }).click()
+    const form = page.getByRole("form", { name: "Novo gatilho" })
+    await form.getByLabel("Repositório").fill(REPO_URL)
+    await form.getByRole("combobox", { name: "Quem vê" }).click()
+    await page.getByRole("option", { name: `Time ${team.name}` }).click()
+    await expect(form.getByText(`O agente trabalha como @${robot}`)).toBeVisible()
+    await expect(form.getByText(`Comandam o agente: @${personal}.`)).toBeVisible()
+    await form.getByRole("combobox", { name: "Blueprint" }).click()
+    await page.getByRole("option", { name: "Linux + Claude Code" }).click()
+    await form.getByRole("button", { name: "Criar gatilho" }).click()
+    await expect(form).toHaveCount(0)
+  })
+
+  const current = async () => {
+    const { results } = await ana.api.send<{ results: Trigger[] }>("GET", "/api/v1/triggers")
+    return results[0]
+  }
+  const { id: triggerId, webhookUrl, teamAccount } = await current()
+  expect(teamAccount).toBe(robot)
+  const { secret } = await ana.api.send<Trigger>("GET", `/api/v1/triggers/${triggerId}/webhook`)
+  const outside = await Api.anonymous()
+  const send = async (data: object) => {
+    const response = await outside.http.post(webhookUrl, { headers: { "X-Gitlab-Token": secret }, data })
+    expect(response.ok(), await response.text()).toBe(true)
+  }
+  const project = { path_with_namespace: "acme/api" }
+  const title = `Corrigir o total ${id}`
+  const issue = (iid: number, username: string) => ({
+    object_kind: "issue",
+    project,
+    user: { username },
+    object_attributes: { iid, title, description: "O total ignora o desconto.", action: "open" },
+    labels: [{ title: "agent" }],
+  })
+  const note = (username: string, text: string) => ({
+    object_kind: "note",
+    project,
+    user: { username },
+    object_attributes: { note: text, noteable_type: "Issue", action: "create" },
+    issue: { iid: 71, title },
+  })
+  const tasks = async () => {
+    const { results } = await ana.api.send<{ results: { title: string }[] }>("GET", "/api/v1/tasks")
+    return results.filter((t) => t.title === title).length
+  }
+
+  await test.step("a issue da pessoa abre a tarefa, e o MR do robô diz a pedido de quem", async () => {
+    await send(issue(71, personal))
+    await page.reload()
+    await openSection(page, "Automação")
+    await page.getByRole("row", { name: new RegExp(title) }).getByRole("button", { name: "Acompanhar" }).click({
+      timeout: 60_000,
+    })
+    const terminal = new TerminalPage(page)
+    await terminal.expectText("O total ignora o desconto.")
+    await send(note(personal, "confira também o frete"))
+    await terminal.expectText("confira também o frete")
+
+    const branch = `agent/robo-${id}`
+    await terminal.type(`publicar ${branch}`)
+    await terminal.expectText("publicado")
+    expect(await commitMessage("acme/api", branch)).toMatch(/\nAuthorized-By: Ana.*\nRequested-By: ana-/)
+    const mr = (await receivedByScm()).find(
+      (r) => r.path.endsWith("/merge_requests") && r.body.source_branch === branch
+    )
+    // No Markdown, o hífen do usuário sai escapado.
+    const requester = personal.replace("-", "\\-")
+    expect(mr?.body.description).toContain(`acionado por uma issue, a pedido de ${requester}, autorizado por Ana`)
+    const accounts = (await readsFromScm()).filter((r) => r.account.endsWith(id)).map((r) => r.account)
+    expect(new Set(accounts)).toEqual(new Set([robot]))
+  })
+
+  await test.step("o que o robô escreve não aciona nada", async () => {
+    const before = await current()
+    await send(note(robot, "recado do próprio robô"))
+    await send(issue(72, robot))
+    expect((await current()).lastEvent).toBe(before.lastEvent)
+    expect(await tasks()).toBe(1)
+    await expect(page.getByText("recado do próprio robô")).toHaveCount(0)
+  })
+
+  await test.step("fora do time, o gatilho para, sem passar para a conta dela", async () => {
+    const { results } = await bia.api.send<{ results: { userId: string; email: string }[] }>(
+      "GET",
+      `/api/v1/teams/${team.id}/members`
+    )
+    const { userId } = results.find((m) => m.email === ana.email)!
+    await bia.api.send("DELETE", `/api/v1/teams/${team.id}/members/${userId}`)
+    await send(issue(73, personal))
+    expect((await current()).lastEvent).toContain("não tratado: ")
+    expect(await tasks()).toBe(1)
+    await page.reload()
+    await openSection(page, "Automação")
+    await expect(page.getByText(/^Parado: /)).toBeVisible()
+    await expect(page.getByRole("button", { name: /^Conta de código apagada/ })).toBeVisible()
+  })
+  await outside.close()
 })
