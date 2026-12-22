@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +51,58 @@ func TestInstanciaDoDocker(t *testing.T) {
 		t.Setenv("CP_INSTANCE_ID", id)
 		if _, err := computeProvider(); err == nil || !strings.Contains(err.Error(), "CP_INSTANCE_ID") {
 			t.Errorf("%q deveria ser recusado: %v", id, err)
+		}
+	}
+}
+
+func TestVerificador(t *testing.T) {
+	const image = "registry.example.com/trivy:1@sha256:"
+	digest := strings.Repeat("a", 64)
+	scan, err := scanConfig("")
+	if err != nil || scan.Image != "" || scan.Volume != "ra-vulndb" {
+		t.Fatalf("sem nada configurado, não verifica: %+v %v", scan, err)
+	}
+	for _, bad := range []string{"trivy", "trivy:latest", image, image + digest[:63], image + digest + "0"} {
+		t.Setenv("CP_SCAN_IMAGE", bad)
+		if _, err := scanConfig(""); err == nil {
+			t.Errorf("%q deveria ser recusada: não fixa o conteúdo", bad)
+		}
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{"a.crt": "ca-a\n", "b.crt": "ca-b", "README.md": "não é CA"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CP_SCAN_IMAGE", image+digest)
+	t.Setenv("CP_SCAN_CA_DIR", dir)
+	scan, err = scanConfig("outra")
+	if err != nil || scan.Volume != "ra-vulndb-outra" || scan.CA != "ca-a\nca-b\n" || !strings.Contains(scan.DBRepository, "trivy-db") || !strings.Contains(scan.JavaDBRepository, "java") {
+		t.Fatalf("%+v %v", scan, err)
+	}
+	t.Setenv("CP_SCAN_DB_REPOSITORY", "off")
+	if scan, _ = scanConfig(""); scan.DBRepository != "" || scan.JavaDBRepository != "" {
+		t.Fatalf("desligado, nada é baixado: %+v", scan)
+	}
+}
+
+// O verificador é o mesmo que confere as versões publicadas, que o Dependabot atualiza.
+func TestVerificadorIgualEmTodaParte(t *testing.T) {
+	tools, err := os.ReadFile("../../scripts/release/tools.Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := regexp.MustCompile(`(?m)^FROM (\S+) AS trivy$`).FindSubmatch(tools)
+	if image == nil {
+		t.Fatal("tools.Dockerfile não tem o trivy")
+	}
+	for _, file := range []string{"../../deploy/compose/docker-compose.yml", "../../deploy/helm/remote-agents/values.yaml"} {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(text), string(image[1])) {
+			t.Errorf("%s não usa %s", file, image[1])
 		}
 	}
 }

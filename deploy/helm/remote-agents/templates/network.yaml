@@ -55,6 +55,14 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
       ports: [{ protocol: TCP, port: 3128 }]
+    {{- if include "ra.scan" . }}
+    # A segunda porta alcança o ghcr.io, que também aceita envio: só para quem baixa
+    # a base de falhas, que não vê imagem nenhuma.
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
+          podSelector: { matchExpressions: [{ key: remote-agents.scan-db, operator: Exists }] }
+      ports: [{ protocol: TCP, port: 3129 }]
+    {{- end }}
   egress:
     - to: [{ podSelector: { matchLabels: { app: controlplane } } }] # lista de Configurações > Rede
       ports: [{ protocol: TCP, port: 8090 }]

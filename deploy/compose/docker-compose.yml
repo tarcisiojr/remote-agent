@@ -7,6 +7,7 @@
 #   platform   control plane, banco, Relay, IdP, cofre
 #   sandboxes  INTERNA (sem rota para fora): sandboxes, Relay e o proxy de egress.
 #              Tudo que uma sandbox acessa na internet passa pelo egress, com allowlist.
+#   scan       INTERNA: só quem baixa a base de falhas das imagens e o egress.
 #
 # GOPROXY, se estiver definido no ambiente, vale também nos builds.
 name: remote-agents
@@ -127,10 +128,14 @@ services:
         security.debian.org,registry.yarnpkg.com,services.gradle.org,plugins.gradle.org,releases.astral.sh,dl.deno.land,pub.dev
       # O administrador libera ou desliga destinos em Configurações > Rede.
       EGRESS_POLICY_URL: http://controlplane:8090
+      # A base de falhas das imagens. Este nome só existe na rede scan: as sandboxes
+      # não chegam aqui, porque o ghcr.io também aceita envio.
+      EGRESS_SCAN_ADDR: egress-scan:3129
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
     networks:
       platform: { aliases: [egress-metrics] }
       sandboxes:
+      scan: { aliases: [egress-scan] }
 
   controlplane:
     build:
@@ -178,6 +183,14 @@ services:
       # Webhooks de saída: redes internas liberadas e proxy (docs/development/webhooks.md).
       CP_WEBHOOK_ALLOWED_CIDRS: ${CP_WEBHOOK_ALLOWED_CIDRS:-}
       CP_WEBHOOK_PROXY: ${CP_WEBHOOK_PROXY:-}
+      # Verificação das imagens (docs/operations/seguranca-blueprints.md). A base de
+      # falhas ocupa uns 3,5 GB, e o dobro durante a troca; CP_SCAN_IMAGE vazia desliga.
+      CP_SCAN_IMAGE: ${CP_SCAN_IMAGE-ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}
+      CP_SCAN_DB_REPOSITORY: ${CP_SCAN_DB_REPOSITORY:-}
+      CP_SCAN_JAVA_DB_REPOSITORY: ${CP_SCAN_JAVA_DB_REPOSITORY:-}
+      CP_SCAN_NETWORK: remote-agents-scan
+      CP_SCAN_PROXY: http://egress-scan:3129
+      CP_SCAN_CA_DIR: /etc/remote-agents/certs
     # Só no ambiente local: o provider Docker precisa do socket, que exige root.
     # Em produção o provider é o Kubernetes e o control plane roda sem privilégios.
     user: "0:0"
@@ -185,6 +198,7 @@ services:
       # Só no ambiente local: o provider Docker cria as sandboxes por este socket.
       - /var/run/docker.sock:/var/run/docker.sock
       - ../blueprints:/etc/remote-agents/blueprints:ro
+      - ../certs:/etc/remote-agents/certs:ro
     ports:
       - "127.0.0.1:8090:8090"
     networks:
@@ -218,4 +232,7 @@ networks:
     name: remote-agents-platform
   sandboxes:
     name: remote-agents-sandboxes
+    internal: true
+  scan:
+    name: remote-agents-scan
     internal: true

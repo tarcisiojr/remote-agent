@@ -16,6 +16,11 @@ securityContext:
 resources: {{- toYaml .Values.resources | nindent 2 }}
 {{- end }}
 
+{{- /* Vazio desliga a verificação das imagens, que lê do registry do cluster. */ -}}
+{{- define "ra.scan" -}}
+{{ if and .Values.registry.enabled .Values.images.scanner }}true{{ end }}
+{{- end }}
+
 {{- define "ra.secretEnv" -}}
 - name: {{ .name }}
   valueFrom: { secretKeyRef: { name: {{ .secret }}, key: {{ .key | default .name }}{{ if .optional }}, optional: true{{ end }} } }

@@ -17,6 +17,11 @@ spec:
             - { name: EGRESS_ALLOW, value: {{ join "," (ternary (concat .Values.egress.allow .Values.sandboxes.docker.allow) .Values.egress.allow .Values.sandboxes.docker.enabled) | quote }} }
             # O administrador libera ou desliga destinos em Configurações > Rede.
             - { name: EGRESS_POLICY_URL, value: "http://controlplane.{{ .Release.Namespace }}.svc:8090" }
+            {{- if include "ra.scan" . }}
+            # Só para quem baixa a base de falhas das imagens (network.yaml).
+            - { name: EGRESS_SCAN_ADDR, value: ":3129" }
+            - { name: EGRESS_SCAN_ALLOW, value: {{ join "," .Values.scan.allow | quote }} }
+            {{- end }}
             {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
           livenessProbe: { httpGet: { path: /healthz, port: 3128 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
           readinessProbe: { httpGet: { path: /healthz, port: 3128 } }
@@ -26,4 +31,8 @@ kind: Service
 metadata: { name: egress }
 spec:
   selector: { app: egress }
-  ports: [{ port: 3128 }]
+  ports:
+    - { name: proxy, port: 3128 }
+    {{- if include "ra.scan" . }}
+    - { name: scan, port: 3129 }
+    {{- end }}

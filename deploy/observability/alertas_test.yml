@@ -50,12 +50,15 @@ tests:
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="ok"}', values: "0+1x200" }
       - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="error"}', values: "0+9x200" }
       - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "10x200" }
+      # O relógio do promtool começa em zero: a base é de oito dias antes.
+      - { series: 'remote_agents_image_scan_db_timestamp_seconds{component="controlplane"}', values: "-691200x200" }
+      - { series: 'remote_agents_image_signature_refused_total{component="controlplane"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
     promql_expr_test:
-      # Todas as catorze, uma vez cada.
+      # Todas as dezesseis, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
-        exp_samples: [{ value: 14 }]
+        exp_samples: [{ value: 16 }]
       - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{component="relay"}', value: 1 }]

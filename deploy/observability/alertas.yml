@@ -101,6 +101,22 @@ groups:
         annotations:
           summary: "Quem roda as sandboxes falha em {{ $labels.operation }}"
           description: "Confira o Docker ou a API do Kubernetes: permissões, espaço em disco, cotas do namespace e imagens que não baixam."
+      - alert: RemoteAgentsBaseDeFalhasAntiga
+        expr: >-
+          time() - remote_agents_image_scan_db_timestamp_seconds > 604800
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "A base de falhas das imagens tem {{ $value | humanizeDuration }}"
+          description: "Com mais de 7 dias, as imagens passam a constar como não verificadas. Procure \"base de falhas\" nos registros do control plane e confira a saída para o ghcr.io e o espaço em disco."
+      - alert: RemoteAgentsAssinaturaRecusada
+        expr: >-
+          increase(remote_agents_image_signature_refused_total[15m]) > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "Uma imagem foi recusada porque a assinatura não confere"
+          description: "A auditoria (image.signature_failed) diz qual. Depois de restaurar só o banco ou de trocar uma chave que vazou, é esperado: construa a versão de novo. Fora disso, alguém pode ter mudado o banco ou o registry."
       - alert: RemoteAgentsServidorDeCodigoFalha
         expr: >-
           sum by (provider) (rate(remote_agents_scm_requests_total{result="error"}[15m])) / sum by (provider) (rate(remote_agents_scm_requests_total[15m])) > 0.5 and sum by (provider) (increase(remote_agents_scm_requests_total{result="error"}[15m])) > 10

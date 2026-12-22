@@ -76,6 +76,12 @@ spec:
         - podSelector: { matchLabels: { app: controlplane } } # apaga imagens sem uso
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
           podSelector: { matchExpressions: [{ key: remote-agents.build, operator: Exists }] }
+        {{- if include "ra.scan" . }}
+        {{- range list "scan" "scan-db" }}
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Values.sandboxes.namespace }} } }
+          podSelector: { matchExpressions: [{ key: remote-agents.{{ . }}, operator: Exists }] }
+        {{- end }}
+        {{- end }}
         {{- range .Values.registry.nodeCIDRs }}
         - ipBlock: { cidr: {{ . }} }
         {{- end }}

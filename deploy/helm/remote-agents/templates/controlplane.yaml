@@ -99,6 +99,15 @@ spec:
             - { name: CP_KUBE_REGISTRY, value: "{{ .Values.registry.clusterIP }}:{{ .Values.registry.port }}" }
             - { name: CP_KUBE_REGISTRY_IP, value: {{ .Values.registry.clusterIP | quote }} }
             {{- end }}
+            {{- if include "ra.scan" . }}
+            - { name: CP_SCAN_IMAGE, value: {{ .Values.images.scanner | quote }} }
+            - { name: CP_SCAN_DB_REPOSITORY, value: {{ .Values.scan.dbRepository | quote }} }
+            - { name: CP_SCAN_JAVA_DB_REPOSITORY, value: {{ .Values.scan.javaDBRepository | quote }} }
+            - { name: CP_SCAN_PROXY, value: "http://egress.{{ .Release.Namespace }}.svc:3129" }
+            {{- if .Values.scan.caConfigMap }}
+            - { name: CP_SCAN_CA_DIR, value: /scan-ca }
+            {{- end }}
+            {{- end }}
             - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
           # A porta só abre depois das migrações e do provedor de login.
           startupProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 5, failureThreshold: {{ mul $startup 12 }} }
@@ -109,11 +118,17 @@ spec:
           volumeMounts:
             - { name: catalog, mountPath: /etc/remote-agents, readOnly: true }
             - { name: relay-ca, mountPath: /relay-ca, readOnly: true }
+            {{- if and (include "ra.scan" .) .Values.scan.caConfigMap }}
+            - { name: scan-ca, mountPath: /scan-ca, readOnly: true }
+            {{- end }}
       volumes:
         - { name: catalog, configMap: { name: controlplane-catalog } }
         # Só a CA: a chave do Relay não é montada aqui.
         - name: relay-ca
           secret: { secretName: {{ .Values.relay.tlsSecret }}, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- if and (include "ra.scan" .) .Values.scan.caConfigMap }}
+        - { name: scan-ca, configMap: { name: {{ .Values.scan.caConfigMap }} } }
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

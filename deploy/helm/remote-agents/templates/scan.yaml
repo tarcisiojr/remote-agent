@@ -1,0 +1,91 @@
+{{- if include "ra.scan" . }}
+# A base de falhas. Só o pod que a baixa escreve nela.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ra-vulndb
+  namespace: {{ .Values.sandboxes.namespace }}
+spec:
+  accessModes: [{{ .Values.scan.accessMode }}]
+  {{- with .Values.scan.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.scan.size }} } }
+---
+# Quem verifica lê a imagem do registry e não alcança mais nada: ela pode ser hostil.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scan-egress
+  namespace: {{ .Values.sandboxes.namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: remote-agents.scan, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} } }
+          podSelector: { matchLabels: { app: registry } }
+      ports: [{ protocol: TCP, port: {{ .Values.registry.port }} }]
+---
+# Quem baixa a base sai pela porta própria do proxy, ou a lê do registry do cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scan-db-egress
+  namespace: {{ .Values.sandboxes.namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: remote-agents.scan-db, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    {{- range $app, $port := dict "egress" 3129 "registry" (int .Values.registry.port) }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Release.Namespace }} } }
+          podSelector: { matchLabels: { app: {{ $app }} } }
+      ports: [{ protocol: TCP, port: {{ $port }} }]
+    {{- end }}
+{{- end }}
+{{- if .Values.sandboxes.requireDigest }}
+{{- if not .Values.registry.enabled }}
+{{- fail "sandboxes.requireDigest exige registry.enabled: sem ele não há imagem construída a conferir" }}
+{{- end }}
+{{- $built := printf "%s:%v/remote-agents/" .Values.registry.clusterIP .Values.registry.port }}
+{{- range $id, $image := .Values.images.agents }}
+{{- if and (hasPrefix $built $image) (not (regexMatch "@sha256:[0-9a-f]{64}$" $image)) }}
+{{- fail (printf "sandboxes.requireDigest exige images.agents.%s por digest: %s seria recusada pelo cluster" $id $image) }}
+{{- end }}
+{{- end }}
+---
+# O registry do cluster não tem senha: quem chegasse a ele trocaria a imagem de uma
+# etiqueta. Por digest, a troca não vale.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: {{ .Values.sandboxes.namespace }}-digest }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image)
+        + object.spec.?volumes.orValue([]).filter(v, has(v.image)).map(v, v.image.?reference.orValue(''))
+  validations:
+    - expression: >-
+        variables.images.all(i, !(i.startsWith({{ printf "%sblueprint-" $built | squote }}) || i.startsWith({{ printf "%sagent-" $built | squote }}))
+        || i.matches('@sha256:[0-9a-f]{64}$'))
+      message: "as imagens de blueprints e de agentes só são aceitas por digest"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: {{ .Values.sandboxes.namespace }}-digest }
+spec:
+  policyName: {{ .Values.sandboxes.namespace }}-digest
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxes.namespace }} } }
+{{- end }}

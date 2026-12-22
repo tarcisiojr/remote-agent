@@ -30,6 +30,14 @@
 //	ociosas) e CP_LOST_AFTER (2m; há quanto tempo sem conexão uma sandbox é
 //	procurada no Docker ou no Kubernetes, em conferências a cada quarto disso)
 //
+// Verificação das imagens (ver docs/operations/seguranca-blueprints.md):
+//
+//	CP_SCAN_IMAGE (o verificador, por digest; vazio desliga), CP_SCAN_VOLUME (onde
+//	fica a base de falhas), CP_SCAN_DB_REPOSITORY e CP_SCAN_JAVA_DB_REPOSITORY (de
+//	onde ela é baixada; a primeira em off não baixa nada), CP_SCAN_NETWORK e
+//	CP_SCAN_PROXY (a saída de quem a baixa) e CP_SCAN_CA_DIR (pasta com as CAs a mais
+//	em que ele confia, em arquivos .crt)
+//
 // Webhooks de saída (ver docs/development/webhooks.md), os dois opcionais:
 //
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
@@ -50,6 +58,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -399,8 +408,14 @@ func computeProvider() (provider.Provider, error) {
 		if docker.Instance != "" && !instancePattern.MatchString(docker.Instance) {
 			return nil, fmt.Errorf("CP_INSTANCE_ID aceita letras minúsculas, números e hífens (até 63), veio %q", docker.Instance)
 		}
-		return docker, nil
+		var err error
+		docker.Scan, err = scanConfig(docker.Instance)
+		return docker, err
 	case "kubernetes":
+		scan, err := scanConfig("")
+		if err != nil {
+			return nil, err
+		}
 		hosts := []string{}
 		for _, raw := range []string{os.Getenv("CP_AGENT_RELAY_URL"), os.Getenv("CP_EGRESS_PROXY")} {
 			if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
@@ -422,10 +437,51 @@ func computeProvider() (provider.Provider, error) {
 			Registry:        os.Getenv("CP_KUBE_REGISTRY"),
 			RegistryIP:      os.Getenv("CP_KUBE_REGISTRY_IP"),
 			ImagePullSecret: os.Getenv("CP_KUBE_IMAGE_PULL_SECRET"),
+			Scan:            scan,
 		})
 	default:
 		return nil, fmt.Errorf("CP_PROVIDER precisa ser \"docker\" ou \"kubernetes\", veio %q", name)
 	}
+}
+
+// digestPattern é o fim de uma imagem fixada pelo conteúdo.
+var digestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+
+// scanConfig diz como as imagens são verificadas. Cada instância tem a própria base:
+// quem a baixa escreve no volume.
+func scanConfig(instance string) (provider.ScanConfig, error) {
+	volume := "ra-vulndb"
+	if instance != "" {
+		volume += "-" + instance
+	}
+	scan := provider.ScanConfig{
+		Image:            os.Getenv("CP_SCAN_IMAGE"),
+		Volume:           env("CP_SCAN_VOLUME", volume),
+		DBRepository:     env("CP_SCAN_DB_REPOSITORY", "ghcr.io/aquasecurity/trivy-db:2"),
+		JavaDBRepository: env("CP_SCAN_JAVA_DB_REPOSITORY", "ghcr.io/aquasecurity/trivy-java-db:1"),
+		Network:          os.Getenv("CP_SCAN_NETWORK"),
+		Proxy:            os.Getenv("CP_SCAN_PROXY"),
+	}
+	if scan.Image != "" && !digestPattern.MatchString(scan.Image) {
+		return scan, fmt.Errorf("CP_SCAN_IMAGE precisa terminar em @sha256: e o digest, veio %q", scan.Image)
+	}
+	if scan.DBRepository == "off" {
+		scan.DBRepository, scan.JavaDBRepository = "", ""
+	}
+	if dir := os.Getenv("CP_SCAN_CA_DIR"); dir != "" {
+		files, err := filepath.Glob(filepath.Join(dir, "*.crt"))
+		if err != nil {
+			return scan, fmt.Errorf("CP_SCAN_CA_DIR: %w", err)
+		}
+		for _, file := range files {
+			pem, err := os.ReadFile(file)
+			if err != nil {
+				return scan, fmt.Errorf("CP_SCAN_CA_DIR: %w", err)
+			}
+			scan.CA += strings.TrimSpace(string(pem)) + "\n"
+		}
+	}
+	return scan, nil
 }
 
 // signingKeys é onde fica a chave que assina as imagens. Sem cofre ela sumiria a
