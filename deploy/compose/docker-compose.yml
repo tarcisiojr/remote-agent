@@ -172,6 +172,8 @@ services:
       # inicial, para imagens com um agentd que não renova (0 o desliga).
       CP_AGENT_TOKEN_TTL: ${CP_AGENT_TOKEN_TTL:-1h}
       CP_AGENT_BOOT_TOKEN_TTL: ${CP_AGENT_BOOT_TOKEN_TTL:-720h}
+      # Renovações seguidas com a mesma credencial até avisar o dono da sandbox.
+      CP_AGENT_REPEAT_LIMIT: ${CP_AGENT_REPEAT_LIMIT:-3}
       AGENT_KEY_PREVIOUS: ${AGENT_KEY_PREVIOUS:-}
       # Webhooks de saída: redes internas liberadas e proxy (docs/development/webhooks.md).
       CP_WEBHOOK_ALLOWED_CIDRS: ${CP_WEBHOOK_ALLOWED_CIDRS:-}

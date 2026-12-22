@@ -43,6 +43,7 @@ spec:
             {{- include "ra.secretEnv" (dict "name" "AGENT_KEY_PREVIOUS" "optional" true "secret" $secret) | nindent 12 }}
             - { name: CP_AGENT_TOKEN_TTL, value: {{ .Values.sandboxes.accessTTL | quote }} }
             - { name: CP_AGENT_BOOT_TOKEN_TTL, value: {{ .Values.sandboxes.bootAccessTTL | quote }} }
+            - { name: CP_AGENT_REPEAT_LIMIT, value: {{ .Values.sandboxes.accessRepeatLimit | quote }} }
             {{- with .Values.openbaoURL }}
             {{- include "ra.secretEnv" (dict "name" "OPENBAO_TOKEN" "secret" $secret) | nindent 12 }}
             - { name: CP_OPENBAO_URL, value: {{ . | quote }} }

@@ -79,6 +79,9 @@ sandboxes:
   # Validade do token inicial, usado só por imagens com um agentd que não sabe
   # renovar. "0" o desliga: faça isso quando todas as imagens forem atuais.
   bootAccessTTL: 720h
+  # Renovações seguidas com a mesma credencial, de 1 a 100, até avisar que a sandbox
+  # não guarda a nova: nesse estado, uma cópia dela não seria percebida.
+  accessRepeatLimit: 3
   # Isolamento por VM (ex.: kata). Vazio = container comum, inadequado em produção.
   runtimeClass: ""
   storageClass: ""
