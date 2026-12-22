@@ -1,0 +1,169 @@
+package controlplane
+
+import (
+	"encoding/json"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+)
+
+// Este arquivo diz, para a auditoria, o que uma troca de regras mudou e o que ela
+// deixou mais aberto.
+
+// RuleChange é a mudança de uma regra. O nome é o do campo na API: "git.protected".
+type RuleChange struct {
+	Rule, From, To string
+	// Loosened diz que a regra ficou mais aberta do que era.
+	Loosened bool
+}
+
+func (c RuleChange) String() string {
+	text := c.Rule + " de " + c.From + " para " + c.To
+	if c.Loosened {
+		text += " (afrouxou)"
+	}
+	return text
+}
+
+// unset é a regra sem escolha: vale a de cima.
+const unset = "herdado"
+
+// OrganizationChanges compara duas políticas da organização.
+func OrganizationChanges(from, to TeamPolicy) []RuleChange { return ruleChanges(from, to, false) }
+
+// TeamChanges compara duas políticas de um time. Sem escolha, o time deixa tudo o
+// que a organização deixa.
+func TeamChanges(from, to TeamPolicy) []RuleChange { return ruleChanges(from, to, true) }
+
+func ruleChanges(from, to TeamPolicy, team bool) []RuleChange {
+	before, after := ruleValues(from), ruleValues(to)
+	names := maps.Clone(before)
+	maps.Copy(names, after)
+	var out []RuleChange
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		old, now := or(before[name]), or(after[name])
+		if old == now {
+			continue
+		}
+		loosens := ruleLoosens[name]
+		out = append(out, RuleChange{Rule: name, From: old, To: now, Loosened: loosens != nil && loosens(from, to, team)})
+	}
+	return out
+}
+
+func or(value string) string {
+	if value == "" {
+		return unset
+	}
+	return value
+}
+
+// ruleValues são as regras escolhidas, pelo nome do campo na API.
+func ruleValues(p TeamPolicy) map[string]string {
+	data, _ := json.Marshal(p) // só números, textos e listas: não falha
+	var tree map[string]json.RawMessage
+	_ = json.Unmarshal(data, &tree)
+	out := map[string]string{}
+	flatten("", tree, out)
+	return out
+}
+
+func flatten(prefix string, tree map[string]json.RawMessage, out map[string]string) {
+	for name, value := range tree {
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(value, &inner) == nil {
+			flatten(prefix+name+".", inner, out)
+			continue
+		}
+		out[prefix+name] = strings.Trim(string(value), `"`)
+	}
+}
+
+// loosens diz se a troca deixou a regra mais aberta. team diz que a política é de
+// um time, em que não escolher é o mais aberto.
+type loosens func(from, to TeamPolicy, team bool) bool
+
+// ruleLoosens tem uma entrada para cada campo de TeamPolicy; nil é o que não é
+// barreira. Um campo sem entrada falha nos testes.
+var ruleLoosens = map[string]loosens{
+	"maintainersEdit": switchesOn(func(p TeamPolicy) bool { return p.MaintainersEdit }),
+	"noWebhooks":      switchesOn(func(p TeamPolicy) bool { return !p.NoWebhooks }),
+	// O time recusa as contas de código; quem as permite é a organização.
+	"teamAccounts":        switchesOn(func(p TeamPolicy) bool { return p.TeamAccounts }),
+	"teamAccountsAnyRepo": switchesOn(func(p TeamPolicy) bool { return p.TeamAccountsAnyRepo }),
+	"noTeamAccounts":      switchesOn(func(p TeamPolicy) bool { return !p.NoTeamAccounts }),
+	"sharing.watch":       switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Watch.Value }),
+	"sharing.outsideTeam": func(from, to TeamPolicy, team bool) bool {
+		allows := func(p TeamPolicy) bool {
+			return p.Sharing.OutsideTeam == nil && team || p.Sharing.OutsideTeam != nil && *p.Sharing.OutsideTeam
+		}
+		return allows(to) && !allows(from)
+	},
+	"sharing.maxSeconds": func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && p.Sharing.MaxSeconds == nil {
+				return math.MaxInt64
+			}
+			return EffectiveSharing(p.Sharing).MaxSeconds.Value
+		}
+		return size(to) > size(from)
+	},
+	"limits.idleSuspend":   lasts(func(l TeamLimits) *int64 { return l.IdleSuspend }, true),
+	"limits.doneSuspend":   lasts(func(l TeamLimits) *int64 { return l.DoneSuspend }, true),
+	"limits.doneKeep":      lasts(func(l TeamLimits) *int64 { return l.DoneKeep }, true),
+	"limits.keepSuspended": lasts(func(l TeamLimits) *int64 { return l.KeepSuspended }, true),
+	"limits.keepOnMax":     lasts(func(l TeamLimits) *int64 { return l.KeepOnMax }, false),
+	"limits.agentTokenTTL": lasts(func(l TeamLimits) *int64 { return l.AgentTokenTTL }, false),
+	"limits.sizes": func(from, to TeamPolicy, _ bool) bool {
+		was, now := from.Limits.Sizes, to.Limits.Sizes // vazio são todos
+		return len(was) > 0 && (len(now) == 0 || !contains(was, now))
+	},
+	// A autoria identifica, não barra.
+	"authorship.commit": nil, "authorship.mergeRequest": nil, "authorship.comment": nil,
+	"authorship.sessionLink": nil, "authorship.label": nil, "authorship.teamsChange": nil,
+	"git.protectDefault": lowers(func(p GitPolicy) Level { return p.ProtectDefault.Value }, func(g GitRules) *Level { return g.ProtectDefault }),
+	"git.pushOptions":    lowers(func(p GitPolicy) Level { return p.PushOptions.Value }, func(g GitRules) *Level { return g.PushOptions }),
+	"git.protected": func(from, to TeamPolicy, _ bool) bool {
+		return !contains(to.Git.Protected, from.Git.Protected)
+	},
+	"sandbox.docker":  switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Docker.Value }),
+	"sandbox.preview": switchesOn(func(p TeamPolicy) bool { return EffectiveSandbox(p.Sandbox, nil).Preview.Value }),
+}
+
+func contains(all, some []string) bool {
+	return !slices.ContainsFunc(some, func(s string) bool { return !slices.Contains(all, s) })
+}
+
+// switchesOn é a regra que abre ao passar a deixar.
+func switchesOn(allows func(TeamPolicy) bool) loosens {
+	return func(from, to TeamPolicy, _ bool) bool { return allows(to) && !allows(from) }
+}
+
+// lasts é o prazo que abre ao crescer. zeroIsNever diz que zero é o maior deles, e
+// não uma proibição.
+func lasts(value func(TeamLimits) *int64, zeroIsNever bool) loosens {
+	size := func(p TeamPolicy) int64 {
+		v := value(p.Limits)
+		if v == nil || zeroIsNever && *v == 0 {
+			return math.MaxInt64
+		}
+		return *v
+	}
+	return func(from, to TeamPolicy, _ bool) bool { return size(to) > size(from) }
+}
+
+// lowers é o nível que abre ao baixar. Sem escolha, o da organização é o padrão de
+// fábrica, e o do time, o mais aberto.
+func lowers(effective func(GitPolicy) Level, chosen func(GitRules) *Level) loosens {
+	rank := func(p TeamPolicy, team bool) int {
+		if team {
+			if l := chosen(p.Git); l != nil {
+				return l.rank()
+			}
+			return LevelOff.rank()
+		}
+		return effective(EffectiveGit(p.Git, nil)).rank()
+	}
+	return func(from, to TeamPolicy, team bool) bool { return rank(to, team) < rank(from, team) }
+}

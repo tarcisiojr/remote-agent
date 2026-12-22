@@ -528,14 +528,14 @@ func TestTokensComOBancoForaDoAr(t *testing.T) {
 func TestOrganizacaoPelaAPI(t *testing.T) {
 	h := newHarness(t)
 	path := h.ts.URL + "/api/v1/organization"
-	const acme = `{"name":"Acme","policy":{"maintainersEdit":true}}`
-	if status, body := do(t, h.login(t, ana), http.MethodPut, path, acme, csrf); status != http.StatusForbidden {
+	const acme = `{"name":"Acme","policy":{"maintainersEdit":true}`
+	if status, body := do(t, h.login(t, ana), http.MethodPut, path, acme+"}", csrf); status != http.StatusForbidden {
 		t.Errorf("mudar sem administrar: %d %s", status, body)
 	}
-	if status, body := do(t, h.login(t, ops), http.MethodPut, path, acme, csrf); status != http.StatusOK || body != acme+"\n" {
+	if status, body := do(t, h.login(t, ops), http.MethodPut, path, acme+"}", csrf); status != http.StatusOK || !strings.HasPrefix(body, acme+`,"revision":"`) {
 		t.Errorf("mudar: %d %s", status, body)
 	}
-	if status, body := do(t, h.login(t, ana), http.MethodGet, path, "", nil); status != http.StatusOK || body != acme+"\n" {
+	if status, body := do(t, h.login(t, ana), http.MethodGet, path, "", nil); status != http.StatusOK || !strings.HasPrefix(body, acme+`,"revision":"`) {
 		t.Errorf("ler: %d %s", status, body)
 	}
 }

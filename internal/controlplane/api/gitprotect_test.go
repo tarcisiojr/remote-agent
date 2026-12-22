@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -239,8 +240,8 @@ func TestBranchProtegidoNaDuvida(t *testing.T) {
 		t.Errorf("com a API fora: %q", why)
 	}
 	for name, access := range map[string]cp.GitAccess{
-		"servidor que a instalação não conhece": {Provider: "outro", RepoURL: server.URL + "/grupo/api.git", BaseURL: server.URL},
-		"repositório de outro servidor":         {Provider: scm.GitLab, RepoURL: "https://git.example.com/a/b", BaseURL: server.URL},
+		"servidor que a instalação não conhece": {Connection: cp.Connection{Provider: "outro"}, RepoURL: server.URL + "/grupo/api.git", BaseURL: server.URL},
+		"repositório de outro servidor":         {Connection: cp.Connection{Provider: scm.GitLab}, RepoURL: "https://git.example.com/a/b", BaseURL: server.URL},
 	} {
 		if why := h2.svc.RefusePush(ctx, access, pushOf(t, command(head, zero, "refs/heads/x")), nil).Why; !strings.Contains(why, "não conseguiu confirmar") {
 			t.Errorf("%s: %q", name, why)
@@ -292,11 +293,48 @@ func TestRegrasDePushPelaAPI(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(got, want) {
 		t.Errorf("política do time: %d %s", status, got)
 	}
-	if audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1}); !strings.Contains(audit[0].Detail, `git={"protectDefault":"all"`) {
+	if audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1}); audit[0].Detail != `Web: git.protectDefault de herdado para all; git.protected de herdado para ["release/*"]` {
 		t.Errorf("auditoria: %+v", audit)
 	}
 	put(admin, "teams/web", `{"name":"Web","policy":{"git":{}}}`, http.StatusOK) // vazio volta a herdar
+	if audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1}); !strings.HasSuffix(audit[0].Detail, `git.protectDefault de all para herdado (afrouxou); git.protected de ["release/*"] para herdado (afrouxou)`) {
+		t.Errorf("auditoria do que afrouxou: %+v", audit)
+	}
 	if _, got := do(t, admin, http.MethodGet, h.ts.URL+"/api/v1/policy?teamId=web", "", nil); !strings.Contains(got, `"protectDefault":{"value":"tasks","origin":"organization"}`) {
 		t.Errorf("de volta à organização: %s", got)
+	}
+}
+
+// Dois administradores com a mesma tela aberta: o segundo é avisado, e o que o
+// primeiro fechou continua fechado.
+func TestRegrasMudadasPorOutraPessoa(t *testing.T) {
+	h := newFullHarness(t)
+	admin := h.login(t, ops)
+	if err := h.store.CreateTeam(context.Background(), cp.Team{ID: "web", Name: "Web"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"organization", "teams/web"} {
+		var saw struct{ Name, Revision string }
+		_, body := do(t, admin, http.MethodGet, h.ts.URL+"/api/v1/"+path, "", nil)
+		if err := json.Unmarshal([]byte(body), &saw); err != nil || saw.Revision == "" {
+			t.Fatalf("%s: %s", path, body)
+		}
+		put := func(revision, policy string) (int, string) {
+			return do(t, admin, http.MethodPut, h.ts.URL+"/api/v1/"+path, fmt.Sprintf(`{"name":%q,"policy":%s,"revision":%q}`, saw.Name, policy, revision), csrf)
+		}
+		status, body := put(saw.Revision, `{"sandbox":{"docker":false}}`)
+		var now struct{ Revision string }
+		if err := json.Unmarshal([]byte(body), &now); err != nil || status != http.StatusOK || now.Revision == saw.Revision {
+			t.Fatalf("%s, a primeira: %d %s", path, status, body)
+		}
+		if status, body := put(saw.Revision, `{"sandbox":{}}`); status != http.StatusConflict || !strings.Contains(body, "mudaram desde que você as abriu") {
+			t.Errorf("%s, a segunda: %d %s", path, status, body)
+		}
+		if _, body := do(t, admin, http.MethodGet, h.ts.URL+"/api/v1/"+path, "", nil); !strings.Contains(body, `"sandbox":{"docker":false}`) {
+			t.Errorf("%s reabriu: %s", path, body)
+		}
+		if status, body := put(now.Revision, `{"sandbox":{}}`); status != http.StatusOK {
+			t.Errorf("%s, com o que viu agora: %d %s", path, status, body)
+		}
 	}
 }

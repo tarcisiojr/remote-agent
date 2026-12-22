@@ -33,7 +33,10 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link, err := s.previewLink(r.Context(), user, sb, req.Port)
+	var off *cp.PreviewOffError
 	switch {
+	case errors.As(err, &off):
+		writeError(w, http.StatusForbidden, "preview_not_allowed", err.Error())
 	case errors.Is(err, preview.ErrDisabled):
 		writeError(w, http.StatusNotFound, "preview_disabled", err.Error())
 	case err != nil:
@@ -63,6 +66,11 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link, err := s.previewLink(r.Context(), user, sb, port)
+	var off *cp.PreviewOffError
+	if errors.As(err, &off) {
+		preview.Page(w, http.StatusForbidden, "Aqui, "+err.Error()+".")
+		return
+	}
 	if err != nil {
 		preview.Page(w, http.StatusNotFound, "Sandbox ou porta não encontrada.")
 		return
@@ -73,6 +81,9 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 
 // previewLink gera o link de um minuto e registra a abertura na auditoria.
 func (s *Server) previewLink(ctx context.Context, user cp.User, sb cp.Sandbox, port int) (string, error) {
+	if err := s.svc.AllowPreview(ctx, sb); err != nil {
+		return "", err
+	}
 	link, err := s.cfg.Preview.Link(user.ID, sb.ID, port)
 	if err == nil {
 		s.svc.Audit(ctx, user, "sandbox.preview", sb.ID, "porta "+strconv.Itoa(port))
@@ -106,7 +117,10 @@ func (s *Server) addPreviewTool(srv *mcp.Server, sandboxID string) {
 			"Use depois de subir a aplicação, para dizer a ela onde ver o resultado.",
 		Annotations: &mcp.ToolAnnotations{Title: "Endereços de preview", ReadOnlyHint: readOnly},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, previewOutput, error) {
-		_, owner, err := s.svc.AgentSandbox(ctx, sandboxID)
+		sb, owner, err := s.svc.AgentSandbox(ctx, sandboxID)
+		if err == nil {
+			err = s.svc.AllowPreview(ctx, sb)
+		}
 		if err != nil {
 			return nil, previewOutput{}, s.agentError(ctx, sandboxID, err)
 		}

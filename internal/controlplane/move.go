@@ -58,6 +58,9 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
+		return Sandbox{}, err
+	}
 	moved := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), AccountTeam: JoinOrigins(old.AccountTeam, bp.AccountTeam), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
 		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), State: StateProvisioning,
@@ -106,7 +109,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 	}
 	var spec provider.Spec
 	if err == nil {
-		spec, err = s.buildSpec(ctx, user, moved, bp)
+		spec, err = s.newSpec(ctx, user, moved, bp)
 	}
 	if err == nil {
 		err = s.prov.CopyVolume(ctx, s.cfg.SandboxImage, HomeVolume(old.ID), HomeVolume(moved.ID))

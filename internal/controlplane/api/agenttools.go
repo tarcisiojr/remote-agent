@@ -439,7 +439,8 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID, session string)
 func (s *Server) agentError(ctx context.Context, sandboxID string, err error) error {
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
-	if cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+	var off *cp.PreviewOffError
+	if errors.As(err, &off) || cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
 		return err
 	}
 	s.log.ErrorContext(ctx, "ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)

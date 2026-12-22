@@ -58,7 +58,7 @@ func (s *Service) RefusePush(ctx context.Context, access GitAccess, push gitpush
 		if main, err = s.defaultBranch(ctx, access); err != nil {
 			s.log.WarnContext(ctx, "push recusado: branch padrão desconhecido", "sandbox", access.SandboxID, "erro", err)
 			return PushRefusal{
-				Why:  "a plataforma não conseguiu confirmar no servidor de código qual é o branch padrão, que é protegido; tente de novo e, se continuar, confira o token em Configurações",
+				Why:  "a plataforma não conseguiu confirmar no servidor de código qual é o branch padrão, que é protegido; tente de novo e, se continuar, confira em Configurações se o token da conta permite a leitura do projeto",
 				Note: ": branch padrão desconhecido",
 			}
 		}

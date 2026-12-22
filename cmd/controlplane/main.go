@@ -285,7 +285,7 @@ func run(log *slog.Logger) error {
 			Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
 			Keys:     cfg.AgentKeys,
 			Platform: publicURL,
-		}, relay, previewCheck(svc)),
+		}, relay, svc.CheckPreview),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: people, Sharing: shares, Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
@@ -510,21 +510,6 @@ func split(raw string) []string {
 		}
 	}
 	return out
-}
-
-// previewCheck confere, a cada pedido de preview, que a sandbox ainda é da
-// pessoa e está ligada.
-func previewCheck(svc *cp.Service) preview.Check {
-	return func(ctx context.Context, userID, sandboxID string) error {
-		sb, err := svc.GetAs(ctx, userID, cp.PreviewSandbox, sandboxID)
-		if err != nil {
-			return err
-		}
-		if sb.State != cp.StateRunning {
-			return fmt.Errorf("a sandbox está %s", sb.State)
-		}
-		return nil
-	}
 }
 
 // networkService soma à allowlist os destinos dos agentes homologados.

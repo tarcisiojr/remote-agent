@@ -18,8 +18,11 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		return cp.Sandbox{}, false // a reserva fica para quando a tarefa tiver vaga
 	}
 	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
+	if err == nil {
+		err = a.svc.CheckTeamBlueprint(ctx, t.TeamID, chosen)
+	}
 	if err != nil {
-		return cp.Sandbox{}, false
+		return cp.Sandbox{}, false // a criação diz o motivo
 	}
 	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title))
 	var full *cp.RunningLimitError
@@ -100,6 +103,11 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	if cp.RepoDenied(err) || errors.As(err, &missing) && !cp.NoAccount(err) {
 		t.Warm = 0 // fora das listas, ou sem saber com que conta clonar, nenhuma reserva serve
 	} else if err != nil && !cp.NoAccount(err) {
+		return err
+	}
+	if err := a.svc.CheckTeamBlueprint(ctx, t.TeamID, blueprint); errors.Is(err, cp.ErrInvalidInput) {
+		t.Warm = 0 // as regras não deixam mais criar sandboxes assim
+	} else if err != nil {
 		return err
 	}
 	var errs []error

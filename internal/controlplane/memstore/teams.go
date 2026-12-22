@@ -3,6 +3,9 @@ package memstore
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -66,13 +69,25 @@ func (s *Store) leaveTeam(teamID, userID string) {
 func (s *Store) Organization(context.Context) (cp.Organization, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.org, nil
+	o := s.org
+	o.Revision = revision(o.Name, o.Policy)
+	return o, nil
+}
+
+// revision resume o nome e as regras, como o banco.
+func revision(name string, p cp.TeamPolicy) string {
+	data, _ := json.Marshal(p)
+	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(name+"\n"), data...)))
 }
 
 // SetOrganization troca o nome e as regras.
 func (s *Store) SetOrganization(_ context.Context, o cp.Organization) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if o.Revision != "" && o.Revision != revision(s.org.Name, s.org.Policy) {
+		return cp.ErrPolicyChanged
+	}
+	o.Revision = ""
 	s.org = o
 	return nil
 }
@@ -109,6 +124,9 @@ func (s *Store) UpdateTeam(_ context.Context, t cp.Team) error {
 	if s.teamNameTaken(t) {
 		return cp.ErrConflict
 	}
+	if t.Revision != "" && t.Revision != revision(old.Name, old.Policy) {
+		return cp.ErrPolicyChanged
+	}
 	old.Name, old.Policy = t.Name, t.Policy
 	s.teams[t.ID] = old
 	return nil
@@ -122,7 +140,7 @@ func (s *Store) GetTeam(_ context.Context, id string) (cp.Team, error) {
 	if !ok {
 		return cp.Team{}, cp.ErrNotFound
 	}
-	t.Members = len(s.members[id])
+	t.Members, t.Revision = len(s.members[id]), revision(t.Name, t.Policy)
 	return t, nil
 }
 
@@ -132,7 +150,7 @@ func (s *Store) ListTeams(context.Context) ([]cp.Team, error) {
 	defer s.mu.Unlock()
 	out := []cp.Team{}
 	for id, t := range s.teams {
-		t.Members = len(s.members[id])
+		t.Members, t.Revision = len(s.members[id]), revision(t.Name, t.Policy)
 		out = append(out, t)
 	}
 	slices.SortFunc(out, func(a, b cp.Team) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })

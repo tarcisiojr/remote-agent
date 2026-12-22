@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -52,7 +53,13 @@ type TeamPolicy struct {
 	NoTeamAccounts      bool `json:"noTeamAccounts,omitempty"`
 	// Git é onde uma sandbox publica código (ver EffectiveGit).
 	Git GitRules `json:"git,omitzero"`
+	// Sandbox é o que uma sandbox pode ter (ver EffectiveSandbox).
+	Sandbox SandboxRules `json:"sandbox,omitzero"`
 }
+
+// ErrPolicyChanged recusa uma mudança feita sobre um nome ou regras que não são
+// mais os que se viu: gravá-la desfaria a de outra pessoa.
+var ErrPolicyChanged = fmt.Errorf("%w: as regras mudaram desde que você as abriu; confira como estão e mude de novo", ErrConflict)
 
 // Unrestricted é a escolha de um time que só segue a organização.
 var Unrestricted = TeamPolicy{MaintainersEdit: true}
@@ -75,6 +82,9 @@ func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
 type Organization struct {
 	Name   string     `json:"name"`
 	Policy TeamPolicy `json:"policy"`
+	// Revision muda com o nome e as regras. Quem grava com ela só troca o que viu;
+	// vazia, troca o que houver.
+	Revision string `json:"revision"`
 }
 
 // DefaultOrganization é a organização antes de alguém a configurar.
@@ -85,9 +95,11 @@ type Team struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Policy é a escolha do time; vale junto com a da organização (Restrict).
-	Policy    TeamPolicy `json:"policy"`
-	Members   int        `json:"members"`
-	CreatedAt time.Time  `json:"createdAt"`
+	Policy TeamPolicy `json:"policy"`
+	// Revision é como a da organização.
+	Revision  string    `json:"revision"`
+	Members   int       `json:"members"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Member é uma pessoa num time.

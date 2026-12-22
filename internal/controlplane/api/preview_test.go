@@ -159,3 +159,46 @@ func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 		t.Fatalf("desligada: %s", out)
 	}
 }
+
+// Desligado pela regra do time, ninguém abre, nem por um endereço já guardado, e o
+// agente fica sabendo por quê.
+func TestPreviewDesligadoPelaRegra(t *testing.T) {
+	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}, Platform: "http://plataforma"}, noPorts{},
+		func(context.Context, string, string) error { return nil })
+	var id string
+	h := newHarnessLive(t, Config{PublicURL: "/entrar", Preview: proxy}, openPorts{&id, []int{5173}})
+	anaC := h.login(t, ana)
+	sb := newSandbox(t, h, anaC)
+	id = sb.ID
+	ctx := context.Background()
+	org, _ := h.store.Organization(ctx)
+	org.Policy.Sandbox.Preview = new(false)
+	if err := h.store.SetOrganization(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	const why = "a organização não deixa abrir no navegador"
+	path := h.ts.URL + "/api/v1/sandboxes/" + sb.ID + "/previews"
+	if status, body := do(t, anaC, http.MethodPost, path, `{"port":5173}`, csrf); status != http.StatusForbidden || !strings.Contains(body, "preview_not_allowed") || !strings.Contains(body, why) {
+		t.Errorf("link: %d %s", status, body)
+	}
+	if status, body := do(t, anaC, http.MethodGet, path+"/5173", "", nil); status != http.StatusForbidden || !strings.Contains(body, why) {
+		t.Errorf("endereço fixo: %d %s", status, body)
+	}
+	if out, failed := callTool(t, connectTools(t, h.ts.URL, sb.ID), "list_preview_urls", map[string]any{}); !failed || !strings.Contains(out, why) {
+		t.Errorf("ferramenta: %v %s", failed, out)
+	}
+	if err := h.svc.CheckPreview(ctx, sb.OwnerID, sb.ID); err == nil || !strings.Contains(err.Error(), why) {
+		t.Errorf("a cada pedido: %v", err)
+	}
+	org, _ = h.store.Organization(ctx)
+	org.Policy.Sandbox = cp.SandboxRules{}
+	if err := h.store.SetOrganization(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.CheckPreview(ctx, sb.OwnerID, sb.ID); err != nil {
+		t.Errorf("religado: %v", err)
+	}
+	if err := h.svc.CheckPreview(ctx, "outra", sb.ID); err == nil {
+		t.Error("só o dono abre")
+	}
+}

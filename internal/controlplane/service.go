@@ -281,6 +281,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.CheckSize(req.Size); err != nil {
 		return Sandbox{}, err
 	}
+	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
+		return Sandbox{}, err
+	}
 	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto})
 	if err != nil {
 		return Sandbox{}, err
@@ -303,7 +306,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
 	start := time.Now()
-	spec, err := s.buildSpec(ctx, user, sb, bp)
+	spec, err := s.newSpec(ctx, user, sb, bp)
 	var base RepoBase
 	known, fresh := false, false
 	if err == nil && s.wantsRepoBase(sb, bp) {
@@ -687,7 +690,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			if !bp.UsableBy(owner) {
 				return outcome{}, fmt.Errorf("%w: o blueprint desta sandbox não está mais disponível para quem é dono dela", ErrInvalidInput)
 			}
-			spec, err := s.buildSpec(ctx, owner, sb, bp)
+			spec, err := s.newSpec(ctx, owner, sb, bp)
 			if err != nil {
 				return outcome{}, err
 			}

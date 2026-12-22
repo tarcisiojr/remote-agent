@@ -818,7 +818,7 @@ func TestAValidadeEADaPoliticaDoTime(t *testing.T) {
 		team *int64
 		want int64
 	}{{nil, 1800}, {&short, 300}, {&long, 1800}} {
-		team.Policy.Limits.AgentTokenTTL = tt.team
+		team.Policy.Limits.AgentTokenTTL, team.Revision = tt.team, ""
 		if err := a.Store.UpdateTeam(ctx, team); err != nil {
 			t.Fatal(err)
 		}

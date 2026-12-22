@@ -35,7 +35,7 @@ type Sandboxes interface {
 	Get(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Sandbox, error)
 	StartingSandbox(ctx context.Context, id string) (cp.Sandbox, cp.User, error)
 	PolicyFor(ctx context.Context, teamID string) (cp.Policy, error)
-	AgentContext(bp cp.Blueprint, res cp.Resources) string
+	AgentContext(bp cp.Blueprint, res cp.Resources, allowed cp.SandboxPolicy) string
 	OrgContext() string
 }
 

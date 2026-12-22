@@ -254,3 +254,39 @@ func TestReservaPegaDuranteAConsultaNaoCede(t *testing.T) {
 		})
 	}
 }
+
+// Proibido o Docker, as reservas com ele são apagadas, e a tarefa não começa numa
+// que ainda esteja lá.
+func TestReservaComDockerQueARegraProibe(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	ctx := context.Background()
+	if err := a.Store.CreateBlueprint(ctx, cp.Blueprint{ID: "stack", Name: "Stack", SessionInit: "claude", Docker: true, Source: cp.BlueprintSnapshot}); err != nil {
+		t.Fatal(err)
+	}
+	tr, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/grupo/api.git", Blueprint: "stack"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := pooled(t, a, tr.ID); len(got) != 1 {
+		t.Fatalf("a reserva antes da regra: %+v", got)
+	}
+	if err := a.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sandbox: cp.SandboxRules{Docker: new(false)}}}); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ = a.Store.GetTrigger(ctx, tr.ID)
+	_, _ = a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 7, Title: "x", Author: "ana"})
+	a.Auto.Wait()
+	if got := pooled(t, a, tr.ID); len(got) != 1 {
+		t.Errorf("a tarefa pegou a reserva: %+v", got)
+	}
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := pooled(t, a, tr.ID); len(got) != 0 {
+		t.Errorf("a reserva ficou: %+v", got)
+	}
+}

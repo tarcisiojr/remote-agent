@@ -58,13 +58,13 @@ func TestVidaDeUmTime(t *testing.T) {
 	if err := s.Remove(ctx, e.Ana, web.ID, e.Bia.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", teams.PolicyChange{}); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", teams.PolicyChange{}, ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("maintainer mudando as regras do time: %v", err)
 	}
-	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{NoWebhooks: new(true)}); err != nil || got.Name != "Web" || !reflect.DeepEqual(got.Policy, cp.TeamPolicy{NoWebhooks: true}) {
+	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{NoWebhooks: new(true)}, ""); err != nil || got.Name != "Web" || !reflect.DeepEqual(got.Policy, cp.TeamPolicy{NoWebhooks: true}) {
 		t.Fatalf("alterar: %+v %v", got, err)
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}); err != nil {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete(ctx, e.Admin, web.ID); err != nil {
@@ -76,8 +76,8 @@ func TestVidaDeUmTime(t *testing.T) {
 		"Ana team.member_add (bia@x.com, member)",
 		"Ana team.member_role (bia@x.com, maintainer)",
 		"Ana team.member_remove (bia@x.com)",
-		"Ops team.update (Web, maintainersEdit=false, noWebhooks=true)",
-		"Ops organization.update (Acme, maintainersEdit=false, noWebhooks=false)",
+		"Ops team.update (Web: nome de Time Web para Web; maintainersEdit de true para false; noWebhooks de herdado para true)",
+		"Ops organization.update (Acme: nome de Organização para Acme)",
 		"Ops team.delete (Web)",
 	}, "\n")
 	if got := audited(t, e); got != want {
@@ -103,8 +103,8 @@ func TestRegraAusenteNaoReabre(t *testing.T) {
 		{teams.PolicyChange{}, cp.TeamPolicy{NoWebhooks: true}},
 		{teams.PolicyChange{NoWebhooks: new(false)}, cp.TeamPolicy{}},
 	} {
-		team, err := s.Update(ctx, e.Admin, web.ID, "Web", c.change)
-		org, err2 := s.SetOrganization(ctx, e.Admin, "Acme", c.change)
+		team, err := s.Update(ctx, e.Admin, web.ID, "Web", c.change, "")
+		org, err2 := s.SetOrganization(ctx, e.Admin, "Acme", c.change, "")
 		if err != nil || err2 != nil || !reflect.DeepEqual(team.Policy, c.want) || !reflect.DeepEqual(org.Policy, c.want) {
 			t.Errorf("%+v: time %+v, organização %+v, %v %v", c.change, team.Policy, org.Policy, err, err2)
 		}
@@ -146,12 +146,12 @@ func TestRecusasDosTimes(t *testing.T) {
 	fail := func(_ any, err error) error { return err }
 	for name, c := range map[string]struct{ err, want error }{
 		"dev cria time":               {fail(s.Create(ctx, e.Ana, "x")), cp.ErrForbidden},
-		"dev muda a organização":      {fail(s.SetOrganization(ctx, e.Ana, "x", teams.PolicyChange{})), cp.ErrForbidden},
+		"dev muda a organização":      {fail(s.SetOrganization(ctx, e.Ana, "x", teams.PolicyChange{}, "")), cp.ErrForbidden},
 		"time sem nome":               {fail(s.Create(ctx, e.Admin, " ")), cp.ErrInvalidInput},
 		"nome comprido":               {fail(s.Create(ctx, e.Admin, strings.Repeat("a", 61))), cp.ErrInvalidInput},
-		"organização sem nome":        {fail(s.SetOrganization(ctx, e.Admin, "", teams.PolicyChange{})), cp.ErrInvalidInput},
-		"limites na organização":      {fail(s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Limits: &cp.TeamLimits{}})), cp.ErrInvalidInput},
-		"renomear para vazio":         {fail(s.Update(ctx, e.Admin, "web", "", teams.PolicyChange{})), cp.ErrInvalidInput},
+		"organização sem nome":        {fail(s.SetOrganization(ctx, e.Admin, "", teams.PolicyChange{}, "")), cp.ErrInvalidInput},
+		"limites na organização":      {fail(s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Limits: &cp.TeamLimits{}}, "")), cp.ErrInvalidInput},
+		"renomear para vazio":         {fail(s.Update(ctx, e.Admin, "web", "", teams.PolicyChange{}, "")), cp.ErrInvalidInput},
 		"membro convida":              {fail(s.Add(ctx, e.Ana, "web", "bia@x.com", cp.TeamMember)), cp.ErrNotFound},
 		"membro se promove":           {fail(s.SetRole(ctx, e.Ana, "web", e.Ana.ID, cp.TeamMaintainer)), cp.ErrNotFound},
 		"membro tira outro":           {s.Remove(ctx, e.Ana, "web", leo.ID), cp.ErrNotFound},
@@ -186,15 +186,15 @@ func TestLimitesDoTimeSoMudamSeVierem(t *testing.T) {
 	}
 	hour := int64(3600)
 	for _, limits := range []*cp.TeamLimits{{IdleSuspend: &hour}, nil} {
-		if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: limits}); err != nil || got.Policy.Limits.IdleSuspend == nil {
+		if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: limits}, ""); err != nil || got.Policy.Limits.IdleSuspend == nil {
 			t.Fatalf("limites do time: %+v %v", got, err)
 		}
 	}
 	short := int64(1)
-	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: &cp.TeamLimits{IdleSuspend: &short}}); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: &cp.TeamLimits{IdleSuspend: &short}}, ""); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("limite inválido: %v", err)
 	}
-	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: &cp.TeamLimits{}}); err != nil || got.Policy.Limits.IdleSuspend != nil {
+	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Limits: &cp.TeamLimits{}}, ""); err != nil || got.Policy.Limits.IdleSuspend != nil {
 		t.Fatalf("vazio volta a herdar: %+v %v", got, err)
 	}
 }
@@ -206,30 +206,30 @@ func TestQuemMudaAsContasDeTime(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	svc := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	on, off := true, false
-	o, err := svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccounts: &on, TeamAccountsAnyRepo: &on})
+	o, err := svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccounts: &on, TeamAccountsAnyRepo: &on}, "")
 	if err != nil || !o.Policy.TeamAccounts || !o.Policy.TeamAccountsAnyRepo {
 		t.Fatalf("ligar: %+v %v", o, err)
 	}
-	if got := audited(t, e); !strings.Contains(got, "teamAccounts=true, teamAccountsAnyRepo=true") {
+	if got := audited(t, e); !strings.Contains(got, "teamAccounts de herdado para true (afrouxou); teamAccountsAnyRepo de herdado para true (afrouxou)") {
 		t.Errorf("auditoria: %s", got)
 	}
-	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}); err != nil || !o.Policy.TeamAccounts {
+	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}, ""); err != nil || !o.Policy.TeamAccounts {
 		t.Errorf("ausente, fica como está: %+v %v", o, err)
 	}
-	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccountsAnyRepo: &off}); err != nil || o.Policy.TeamAccountsAnyRepo {
+	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccountsAnyRepo: &off}, ""); err != nil || o.Policy.TeamAccountsAnyRepo {
 		t.Errorf("desligar: %+v %v", o, err)
 	}
 	team, err := svc.Create(ctx, e.Admin, "Web")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if team, err = svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{NoTeamAccounts: &on}); err != nil || !team.Policy.NoTeamAccounts {
+	if team, err = svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{NoTeamAccounts: &on}, ""); err != nil || !team.Policy.NoTeamAccounts {
 		t.Errorf("recusar no time: %+v %v", team, err)
 	}
 	for name, err := range map[string]error{
-		"o time não liga":          second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccounts: &on})),
-		"nem libera todos":         second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccountsAnyRepo: &on})),
-		"a organização não recusa": second(svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{NoTeamAccounts: &on})),
+		"o time não liga":          second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccounts: &on}, "")),
+		"nem libera todos":         second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccountsAnyRepo: &on}, "")),
+		"a organização não recusa": second(svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{NoTeamAccounts: &on}, "")),
 	} {
 		if !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
@@ -252,7 +252,7 @@ func TestRegraDeCompartilhar(t *testing.T) {
 	}
 	set := func(change teams.PolicyChange) cp.Sharing {
 		t.Helper()
-		got, err := s.Update(ctx, e.Admin, web.ID, "Web", change)
+		got, err := s.Update(ctx, e.Admin, web.ID, "Web", change, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,11 +269,11 @@ func TestRegraDeCompartilhar(t *testing.T) {
 		t.Errorf("voltar a herdar: %+v", got)
 	}
 	for _, seconds := range []int64{0, cp.MaxShareSeconds + 1} {
-		if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Sharing: &cp.Sharing{MaxSeconds: &seconds}}); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{Sharing: &cp.Sharing{MaxSeconds: &seconds}}, ""); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("prazo de %d s: %v", seconds, err)
 		}
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Sharing: &off}); err != nil {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{Sharing: &off}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Add(ctx, e.Admin, web.ID, "ana@x.com", cp.TeamMember); err != nil {

@@ -39,7 +39,7 @@ func (s *Server) handleSetOrganization(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.teams.SetOrganization(r.Context(), UserFrom(r), req.Name, req.Policy))
+	respond(w, http.StatusOK)(s.teams.SetOrganization(r.Context(), UserFrom(r), req.Name, req.Policy, req.Revision))
 }
 
 type (
@@ -49,6 +49,8 @@ type (
 	teamBody struct {
 		Name   string             `json:"name"`
 		Policy teams.PolicyChange `json:"policy"`
+		// Revision é a que a pessoa viu: se as regras mudaram desde então, 409.
+		Revision string `json:"revision,omitempty"`
 	}
 	newMember struct {
 		Email string      `json:"email"`
@@ -105,7 +107,7 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := s.teams.Update(r.Context(), UserFrom(r), r.PathValue("id"), req.Name, req.Policy)
+	t, err := s.teams.Update(r.Context(), UserFrom(r), r.PathValue("id"), req.Name, req.Policy, req.Revision)
 	respond(w, http.StatusOK)(viewTeam(UserFrom(r), t), err)
 }
 

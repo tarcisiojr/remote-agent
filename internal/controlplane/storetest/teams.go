@@ -24,8 +24,15 @@ func testTeams(t *testing.T, s cp.Store) {
 		}
 	}
 	org, err := s.Organization(ctx)
-	check("organização de fábrica", err == nil && reflect.DeepEqual(org, cp.DefaultOrganization))
+	check("organização de fábrica", err == nil && org.Revision != "" && reflect.DeepEqual(cp.Organization{Name: org.Name, Policy: org.Policy}, cp.DefaultOrganization))
+	first := org.Revision
 	org = cp.Organization{Name: "Acme"}
+	must(s.SetOrganization(ctx, org))
+
+	// Quem viu as regras de antes não troca as de agora; quem viu as de agora, sim.
+	check("a organização mudou desde então", errors.Is(s.SetOrganization(ctx, cp.Organization{Name: "Velha", Revision: first}), cp.ErrPolicyChanged))
+	org, err = s.Organization(ctx)
+	check("a recusa não muda nada", err == nil && org.Name == "Acme" && org.Revision != first)
 	must(s.SetOrganization(ctx, org))
 
 	// Os repositórios: abertos de fábrica, e à parte do nome e das regras.
@@ -46,6 +53,12 @@ func testTeams(t *testing.T, s cp.Store) {
 	check("nome repetido", errors.Is(s.CreateTeam(ctx, cp.Team{ID: "team-c", Name: "WEB"}), cp.ErrConflict))
 	check("renomear para um que existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "web"}), cp.ErrConflict))
 	check("time que não existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "nao", Name: "x"}), cp.ErrNotFound) && errors.Is(s.DeleteTeam(ctx, "nao"), cp.ErrNotFound))
+	before, err := s.GetTeam(ctx, "team-a")
+	must(err)
+	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados", Policy: cp.TeamPolicy{NoWebhooks: true}, Revision: before.Revision}))
+	check("o time mudou desde então", errors.Is(s.UpdateTeam(ctx, before), cp.ErrPolicyChanged))
+	before.ID = "nao"
+	check("com revisão, um time que não existe", errors.Is(s.UpdateTeam(ctx, before), cp.ErrNotFound))
 	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados", Policy: cp.TeamPolicy{}}))
 
 	rule, err = s.TeamRepos(ctx, "team-a")

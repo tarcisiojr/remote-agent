@@ -34,6 +34,15 @@ func ValidEnvName(name string) bool {
 	return envNamePattern.MatchString(name) && !reservedEnv(name)
 }
 
+// newSpec é buildSpec para um ambiente que ainda não existe: as regras podem ter
+// mudado entre o pedido e a criação. O que já existe é refeito como era.
+func (s *Service) newSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
+	if err := s.checkBlueprint(ctx, sb.TeamID, bp); err != nil {
+		return provider.Spec{}, err
+	}
+	return s.buildSpec(ctx, user, sb, bp)
+}
+
 // buildSpec descreve a sandbox ao provider, sem a credencial dela, que create e
 // remake acrescentam.
 func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
@@ -49,12 +58,13 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
-	res, err := s.resourcesFor(ctx, sb, bp)
+	policy, err := s.PolicyFor(ctx, sb.TeamID)
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	res := policy.Resources(bp, sb.Size)
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentState(agents), {"AGENTD_AGENTS": s.sandboxAgents(agents)}, s.agentEnv(user, sb, bp, res), s.authorshipEnv(ctx, sb), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), {"AGENTD_AGENTS": s.sandboxAgents(agents)}, s.agentEnv(user, sb, bp, res, policy.Sandbox), s.authorshipEnv(ctx, sb), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
@@ -104,7 +114,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 }
 
 // agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.
-func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources) map[string]string {
+func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources, allowed SandboxPolicy) map[string]string {
 	saveWIP := ""
 	if sb.SaveWIP {
 		saveWIP = "true"
@@ -117,7 +127,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources) m
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      s.AgentContext(bp, res),
+		"AGENTD_CONTEXT":      s.AgentContext(bp, res, allowed),
 		"AGENTD_CONTEXT_ORG":  strings.TrimSpace(s.cfg.OrgContext),
 		"AGENTD_RESOURCES":    res.JSON(),
 		"AGENTD_SETUP":        bp.Setup,
@@ -141,14 +151,14 @@ func (s *Service) authorshipEnv(ctx context.Context, sb Sandbox) map[string]stri
 	return env
 }
 
-// AgentContext são as instruções de toda sandbox do blueprint com os recursos res,
-// sem os perfis.
-func (s *Service) AgentContext(bp Blueprint, res Resources) string {
+// AgentContext são as instruções de toda sandbox do blueprint com os recursos res
+// e o que o time deixa, sem os perfis.
+func (s *Service) AgentContext(bp Blueprint, res Resources, allowed SandboxPolicy) string {
 	docker := ""
 	if bp.Docker {
 		docker = dockerContext
 	}
-	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp.Name, res), s.previewContext())
+	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp.Name, res), s.previewContext(allowed))
 }
 
 // OrgContext são as instruções da instalação, que vêm antes de todas.
@@ -264,8 +274,8 @@ A pessoa abre no navegador, pela plataforma, as portas que você sobe nesta sand
 - a aplicação recebe "Host: localhost:<porta>", como no notebook;
 - uma chamada do navegador para outra porta por endereço absoluto (ex.: http://localhost:8090/api) não funciona no preview: use caminhos relativos e o proxy do servidor de desenvolvimento (ex.: server.proxy do Vite).`
 
-func (s *Service) previewContext() string {
-	if !s.cfg.Preview {
+func (s *Service) previewContext(allowed SandboxPolicy) string {
+	if !s.cfg.Preview || !allowed.Preview.Value {
 		return ""
 	}
 	return PreviewContext

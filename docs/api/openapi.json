@@ -1120,6 +1120,24 @@
         },
         "additionalProperties": false
       },
+      "BranchList": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
+      },
       "ChangeEventData": {
         "type": "object",
         "properties": {
@@ -2154,6 +2172,72 @@
           "anyMover"
         ]
       },
+      "GitPolicy": {
+        "type": "object",
+        "properties": {
+          "protectDefault": {
+            "$ref": "#/components/schemas/LevelSetting"
+          },
+          "protected": {
+            "$ref": "#/components/schemas/BranchList"
+          },
+          "pushOptions": {
+            "$ref": "#/components/schemas/LevelSetting"
+          }
+        },
+        "required": [
+          "protectDefault",
+          "protected",
+          "pushOptions"
+        ]
+      },
+      "GitRules": {
+        "type": "object",
+        "properties": {
+          "protectDefault": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "protected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pushOptions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "GitRulesInput": {
+        "type": "object",
+        "properties": {
+          "protectDefault": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "protected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pushOptions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "HostBodyInput": {
         "type": "object",
         "properties": {
@@ -2192,6 +2276,21 @@
           }
         },
         "additionalProperties": false
+      },
+      "LevelSetting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
       },
       "Lifecycle": {
         "type": "object",
@@ -2934,11 +3033,15 @@
           },
           "policy": {
             "$ref": "#/components/schemas/TeamPolicy"
+          },
+          "revision": {
+            "type": "string"
           }
         },
         "required": [
           "name",
-          "policy"
+          "policy",
+          "revision"
         ]
       },
       "PageInfo": {
@@ -3119,6 +3222,12 @@
           },
           "authorship": {
             "$ref": "#/components/schemas/AuthorshipPolicy"
+          },
+          "git": {
+            "$ref": "#/components/schemas/GitPolicy"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/SandboxPolicy"
           }
         },
         "required": [
@@ -3132,7 +3241,9 @@
           "runningPerUser",
           "pinnedPerUser",
           "sizes",
-          "authorship"
+          "authorship",
+          "git",
+          "sandbox"
         ]
       },
       "PolicyBodyInput": {
@@ -4058,6 +4169,56 @@
         },
         "additionalProperties": false
       },
+      "SandboxPolicy": {
+        "type": "object",
+        "properties": {
+          "docker": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/Toggle"
+          }
+        },
+        "required": [
+          "docker",
+          "preview"
+        ]
+      },
+      "SandboxRules": {
+        "type": "object",
+        "properties": {
+          "docker": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "SandboxRulesInput": {
+        "type": "object",
+        "properties": {
+          "docker": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "SandboxView": {
         "type": "object",
         "properties": {
@@ -4942,6 +5103,9 @@
           },
           "policy": {
             "$ref": "#/components/schemas/TeamsPolicyChangeInput"
+          },
+          "revision": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -5073,6 +5237,12 @@
           },
           "noTeamAccounts": {
             "type": "boolean"
+          },
+          "git": {
+            "$ref": "#/components/schemas/GitRules"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/SandboxRules"
           }
         },
         "required": [
@@ -5118,6 +5288,9 @@
           "policy": {
             "$ref": "#/components/schemas/TeamPolicy"
           },
+          "revision": {
+            "type": "string"
+          },
           "members": {
             "type": "integer"
           },
@@ -5136,6 +5309,7 @@
           "id",
           "name",
           "policy",
+          "revision",
           "members",
           "createdAt",
           "can"
@@ -5207,6 +5381,26 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SharingInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "git": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxRulesInput"
               },
               {
                 "type": "null"

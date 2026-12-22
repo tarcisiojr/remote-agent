@@ -174,7 +174,7 @@ func TestPoliticaDeAutoriaPelaAPI(t *testing.T) {
 		}
 	}
 	entries, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 50})
-	if got := fmt.Sprintf("%+v", entries); !strings.Contains(got, `authorship={"comment":false,"teamsChange":true}`) {
+	if got := fmt.Sprintf("%+v", entries); !strings.Contains(got, "authorship.teamsChange de herdado para true") {
 		t.Errorf("auditoria: %s", got)
 	}
 }

@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,16 +15,37 @@ const withinReach = "($1 OR owner_id::text = $2 OR team_id = ANY($3::text[]))"
 
 func reachArgs(r cp.Reach) []any { return []any{r.All, r.OwnerID, r.TeamIDs} }
 
+// revision resume o nome e as regras de uma organização ou time.
+const revision = "md5(name || chr(10) || policy::text)"
+
+// changeSeen troca uma linha pela revisão que se viu. exists procura a linha: sem
+// ela, é ErrNotFound; com ela, mudou desde então.
+func (s *Store) changeSeen(ctx context.Context, seen, exists, update string, args ...any) error {
+	err := s.changeOne(ctx, update, args...)
+	if !errors.Is(err, cp.ErrNotFound) || seen == "" {
+		return err
+	}
+	var found bool
+	if err := s.pool.QueryRow(ctx, "SELECT EXISTS ("+exists+")", args[:1]...).Scan(&found); err != nil {
+		return mapErr(err)
+	}
+	if found {
+		return cp.ErrPolicyChanged
+	}
+	return err
+}
+
 // Organization devolve a organização da instalação.
 func (s *Store) Organization(ctx context.Context) (cp.Organization, error) {
 	var o cp.Organization
-	err := s.pool.QueryRow(ctx, "SELECT name, policy FROM organization").Scan(&o.Name, &o.Policy)
+	err := s.pool.QueryRow(ctx, "SELECT name, policy, "+revision+" FROM organization").Scan(&o.Name, &o.Policy, &o.Revision)
 	return o, mapErr(err)
 }
 
 // SetOrganization troca o nome e as regras.
 func (s *Store) SetOrganization(ctx context.Context, o cp.Organization) error {
-	return s.changeOne(ctx, "UPDATE organization SET name = $1, policy = $2", o.Name, o.Policy)
+	return s.changeSeen(ctx, o.Revision, "SELECT 1 FROM organization WHERE $1::text IS NOT NULL",
+		"UPDATE organization SET name = $1, policy = $2 WHERE $3 IN ('', "+revision+")", o.Name, o.Policy, o.Revision)
 }
 
 // CreateTeam cria um time.
@@ -34,14 +56,15 @@ func (s *Store) CreateTeam(ctx context.Context, t cp.Team) error {
 
 // UpdateTeam troca o nome e as regras do time.
 func (s *Store) UpdateTeam(ctx context.Context, t cp.Team) error {
-	return s.changeOne(ctx, "UPDATE teams SET name = $2, policy = $3 WHERE id = $1", t.ID, t.Name, t.Policy)
+	return s.changeSeen(ctx, t.Revision, "SELECT 1 FROM teams WHERE id = $1",
+		"UPDATE teams SET name = $2, policy = $3 WHERE id = $1 AND $4 IN ('', "+revision+")", t.ID, t.Name, t.Policy, t.Revision)
 }
 
-const teamCols = "id, name, policy, (SELECT count(*) FROM team_members m WHERE m.team_id = teams.id), created_at"
+const teamCols = "id, name, policy, " + revision + ", (SELECT count(*) FROM team_members m WHERE m.team_id = teams.id), created_at"
 
 func scanTeam(row pgx.Row) (cp.Team, error) {
 	var t cp.Team
-	err := row.Scan(&t.ID, &t.Name, &t.Policy, &t.Members, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Name, &t.Policy, &t.Revision, &t.Members, &t.CreatedAt)
 	return t, mapErr(err)
 }
 

@@ -60,10 +60,10 @@ func TestListasDaOrganizacaoEDoTime(t *testing.T) {
 		}
 	}
 	// Mudar o nome ou as regras do time e da organização não mexe nas listas.
-	if _, err := s.Update(ctx, e.Admin, "web", "Web", teams.PolicyChange{MaintainersEdit: true}); err != nil {
+	if _, err := s.Update(ctx, e.Admin, "web", "Web", teams.PolicyChange{MaintainersEdit: true}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}); err != nil {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	org, err := s.OrganizationRepos(ctx, e.Admin)

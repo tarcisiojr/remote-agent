@@ -70,7 +70,7 @@ func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint s
 	if err != nil {
 		return Preview{}, err
 	}
-	text := protocol.InsertProfile(s.sandboxes.AgentContext(bp, policy.Resources(bp, "")), s.sandboxes.OrgContext(), c.Text())
+	text := protocol.InsertProfile(s.sandboxes.AgentContext(bp, policy.Resources(bp, ""), policy.Sandbox), s.sandboxes.OrgContext(), c.Text())
 	for i := range c.Skills {
 		c.Skills[i].Files = nil
 	}

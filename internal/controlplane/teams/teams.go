@@ -3,7 +3,6 @@ package teams
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -78,35 +77,20 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-func describe(name string, p cp.TeamPolicy) string {
-	text := fmt.Sprintf("%s, maintainersEdit=%t, noWebhooks=%t", name, p.MaintainersEdit, p.NoWebhooks)
-	if p.BoardMovers {
-		text += ", boardMovers=true"
+// describe diz, para a auditoria, o que mudou: de quanto para quanto, e o que
+// ficou mais aberto.
+func describe(oldName, name string, changes []cp.RuleChange) string {
+	var parts []string
+	if name != oldName {
+		parts = append(parts, "nome de "+oldName+" para "+name)
 	}
-	if p.NoBoardMovers {
-		text += ", noBoardMovers=true"
+	for _, c := range changes {
+		parts = append(parts, c.String())
 	}
-	if limits, _ := json.Marshal(p.Limits); string(limits) != "{}" { // só números e nomes: não falha
-		text += ", limits=" + string(limits)
+	if len(parts) == 0 {
+		parts = append(parts, "sem mudanças")
 	}
-	if a, _ := json.Marshal(p.Authorship); string(a) != "{}" {
-		text += ", authorship=" + string(a)
-	}
-	for _, flag := range []struct {
-		name string
-		on   bool
-	}{{"teamAccounts", p.TeamAccounts}, {"teamAccountsAnyRepo", p.TeamAccountsAnyRepo}, {"noTeamAccounts", p.NoTeamAccounts}} {
-		if flag.on {
-			text += ", " + flag.name + "=true"
-		}
-	}
-	if a, _ := json.Marshal(p.Sharing); string(a) != "{}" {
-		text += ", sharing=" + string(a)
-	}
-	if g, _ := json.Marshal(p.Git); string(g) != "{}" {
-		text += ", git=" + string(g)
-	}
-	return text
+	return name + ": " + strings.Join(parts, "; ")
 }
 
 // PolicyChange é a troca das regras do time ou da organização.
@@ -133,6 +117,8 @@ type PolicyChange struct {
 	Sharing *cp.Sharing `json:"sharing,omitempty"`
 	// Git ausente fica como está; vazio, volta a herdar tudo.
 	Git *cp.GitRules `json:"git,omitempty"`
+	// Sandbox ausente fica como está; vazio, volta a herdar tudo.
+	Sandbox *cp.SandboxRules `json:"sandbox,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -170,6 +156,9 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 		}
 		p.Git = *c.Git
 	}
+	if c.Sandbox != nil {
+		p.Sandbox = *c.Sandbox
+	}
 	return p, nil
 }
 
@@ -178,8 +167,17 @@ func (s *Service) Organization(ctx context.Context) (cp.Organization, error) {
 	return s.store.Organization(ctx)
 }
 
-// SetOrganization troca o nome e as regras da organização.
-func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string, policy PolicyChange) (cp.Organization, error) {
+// seen confere se quem muda viu as regras de agora; sem dizer o que viu, passa.
+func seen(revision, now string) error {
+	if revision != "" && revision != now {
+		return cp.ErrPolicyChanged
+	}
+	return nil
+}
+
+// SetOrganization troca o nome e as regras da organização. revision é a que a
+// pessoa viu, ou vazia.
+func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string, policy PolicyChange, revision string) (cp.Organization, error) {
 	if err := cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
 		return cp.Organization{}, err
 	}
@@ -187,6 +185,10 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if err != nil {
 		return cp.Organization{}, err
 	}
+	if err := seen(revision, o.Revision); err != nil {
+		return cp.Organization{}, err
+	}
+	old := o
 	if o.Name, err = cleanName(name); err != nil {
 		return cp.Organization{}, err
 	}
@@ -206,8 +208,8 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 		return cp.Organization{}, err
 	}
 	s.accessChanged(ctx)
-	s.audit.Audit(ctx, user, "organization.update", "", describe(o.Name, o.Policy))
-	return o, nil
+	s.audit.Audit(ctx, user, "organization.update", "", describe(old.Name, o.Name, cp.OrganizationChanges(old.Policy, o.Policy)))
+	return s.store.Organization(ctx)
 }
 
 // List devolve os times que a pessoa vê: os dela ou, se ela administra, todos.
@@ -246,18 +248,22 @@ func (s *Service) Create(ctx context.Context, user cp.User, name string) (cp.Tea
 }
 
 func nameTaken(err error) error {
-	if errors.Is(err, cp.ErrConflict) {
+	if errors.Is(err, cp.ErrConflict) && !errors.Is(err, cp.ErrPolicyChanged) {
 		return fmt.Errorf("%w: já existe um time com este nome", cp.ErrConflict)
 	}
 	return err
 }
 
-// Update troca o nome e as regras do time.
-func (s *Service) Update(ctx context.Context, user cp.User, id, name string, policy PolicyChange) (cp.Team, error) {
+// Update troca o nome e as regras do time. revision é a que a pessoa viu, ou vazia.
+func (s *Service) Update(ctx context.Context, user cp.User, id, name string, policy PolicyChange, revision string) (cp.Team, error) {
 	t, err := s.Get(ctx, user, cp.EditTeam, id)
 	if err != nil {
 		return cp.Team{}, err
 	}
+	if err := seen(revision, t.Revision); err != nil {
+		return cp.Team{}, err
+	}
+	old := t
 	if t.Name, err = cleanName(name); err != nil {
 		return cp.Team{}, err
 	}
@@ -275,8 +281,8 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	}
 	s.audit.FollowPolicies(ctx)
 	s.accessChanged(ctx)
-	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, t.Policy))
-	return t, nil
+	s.audit.Audit(ctx, user, "team.update", id, describe(old.Name, t.Name, cp.TeamChanges(old.Policy, t.Policy)))
+	return s.store.GetTeam(ctx, id)
 }
 
 // Delete apaga o time e as contas de código dele. Os recursos dele voltam a ser pessoais de cada dono.
