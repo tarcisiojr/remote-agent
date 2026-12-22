@@ -191,9 +191,18 @@ func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signed
 	return w, nil
 }
 
-// usable acha o convite e confere que a pessoa pode usá-lo. Para qualquer outra,
-// ele não existe.
+// usable acha o convite e confere que a pessoa pode usá-lo agora, com a sessão aberta.
 func (s *Service) usable(ctx context.Context, user cp.User, shareID string) (access, error) {
+	got, err := s.invited(ctx, user, shareID)
+	if err == nil && !got.confirmed {
+		return access{}, Unavailable
+	}
+	return got, err
+}
+
+// invited acha o convite e confere que ele é da pessoa e ainda vale. Para qualquer
+// outra, ele não existe.
+func (s *Service) invited(ctx context.Context, user cp.User, shareID string) (access, error) {
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{ID: shareID, UserID: user.ID})
 	if err != nil {
 		return access{}, err
@@ -208,9 +217,6 @@ func (s *Service) usable(ctx context.Context, user cp.User, shareID string) (acc
 	if _, refused := errors.AsType[Reason](err); refused {
 		return access{}, cp.ErrNotFound
 	}
-	if err == nil && !got.confirmed {
-		return access{}, Unavailable
-	}
 	return got, err
 }
 
@@ -223,7 +229,11 @@ func (s *Service) Refresh(ctx context.Context) error {
 		s.unconfirmed(open)
 		return err
 	}
-	look, valid, failed := s.look(), map[string]time.Time{}, error(nil)
+	look, valid, failed := s.look(), map[string]time.Time{}, s.sweepSuggestions(ctx)
+	suggestions, err := s.store.Suggestions(ctx, cp.SuggestionFilter{})
+	if err != nil {
+		failed = err
+	}
 	unknown := map[string]bool{}
 	for _, o := range shares {
 		got, err := s.check(ctx, look, o)
@@ -239,6 +249,9 @@ func (s *Service) Refresh(ctx context.Context) error {
 			failed, unknown[o.ID] = err, true
 		default:
 			valid[o.ID] = got.until
+			if err := s.dropSuggestions(ctx, got, suggestions); err != nil {
+				failed = err
+			}
 		}
 	}
 	for _, w := range open {

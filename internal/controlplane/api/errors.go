@@ -10,6 +10,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/sharing"
 	"remote-agents/internal/controlplane/themes"
 )
 
@@ -78,6 +79,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var rejected *cp.SCMError
 	var token *connections.RejectedError
 	var full *cp.RunningLimitError
+	var suggestion *sharing.Refusal
 	switch {
 	case errors.As(err, &full):
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
@@ -103,6 +105,15 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 	case errors.Is(err, themes.ErrInvalid):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_theme", err.Error())
+	case errors.As(err, &suggestion):
+		status := http.StatusConflict
+		switch suggestion.Code {
+		case sharing.SuggestNotAllowed:
+			status = http.StatusForbidden
+		case sharing.TooManySuggestions:
+			status = http.StatusTooManyRequests
+		}
+		writeError(w, status, suggestion.Code, suggestion.Message)
 	case errors.As(err, &refused):
 		writeErrorDetails(w, refused)
 	case errors.Is(err, cp.ErrNotFound):

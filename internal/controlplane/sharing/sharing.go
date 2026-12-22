@@ -1,5 +1,6 @@
 // Package sharing cuida dos convites para acompanhar a sessão de outra pessoa:
-// quem convida, quem entra, quem está vendo e o que encerra o acesso.
+// quem convida, quem entra, quem está vendo, o que se sugere e o que encerra o
+// acesso.
 package sharing
 
 import (
@@ -23,6 +24,7 @@ const maxShares = 100
 // Store é o que o serviço guarda e consulta.
 type Store interface {
 	cp.ShareStore
+	cp.SuggestionStore
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
@@ -36,25 +38,30 @@ type Platform interface {
 	cp.Auditor
 	// NotifyShare avisa quem recebeu um convite.
 	NotifyShare(guestID string, owner cp.User, sb cp.Sandbox, shareID string)
+	// NotifySuggestion avisa o dono de que há uma sugestão, sem o texto dela.
+	NotifySuggestion(guest cp.User, sb cp.Sandbox, session string)
 }
 
 // Service cria e encerra os convites, e sabe quem está vendo cada sessão.
 type Service struct {
-	store Store
-	audit Platform
-	live  cp.LiveSource
-	log   *slog.Logger
-	now   func() time.Time
+	store  Store
+	audit  Platform
+	live   cp.LiveSource
+	typist cp.Typist
+	log    *slog.Logger
+	now    func() time.Time
 	// patience é quanto se espera o banco no que precisa terminar mesmo que quem
 	// pediu tenha ido embora.
 	patience time.Duration
 	// watching são as conexões abertas; ver watch.go.
 	watching watchers
+	// notices são os avisos de sugestão ao dono; ver suggest.go.
+	notices notices
 }
 
-// New cria o serviço. live diz quais sessões existem.
-func New(store Store, audit Platform, live cp.LiveSource, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, live: live, log: log, now: time.Now, patience: 10 * time.Second}
+// New cria o serviço. live diz quais sessões existem, e typist digita nelas.
+func New(store Store, audit Platform, live cp.LiveSource, typist cp.Typist, log *slog.Logger) *Service {
+	return &Service{store: store, audit: audit, live: live, typist: typist, log: log, now: time.Now, patience: 10 * time.Second}
 }
 
 // settle é o contexto do que não para no meio: não acaba com o de quem pediu,
@@ -68,16 +75,20 @@ type Request struct {
 	Email   string `json:"email,omitempty"`
 	TeamID  string `json:"teamId,omitempty"`
 	Seconds int64  `json:"seconds"`
+	// Level é o que a pessoa pode fazer; vazio é só ver.
+	Level cp.ShareLevel `json:"level,omitempty"`
 }
 
 // Share é o convite como o dono o vê.
 type Share struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"userId"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	TeamID    string    `json:"teamId,omitempty"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	ID     string `json:"id"`
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+	TeamID string `json:"teamId,omitempty"`
+	// Level é o que ela pode fazer.
+	Level     cp.ShareLevel `json:"level"`
+	ExpiresAt time.Time     `json:"expiresAt"`
 	// Watching diz se a pessoa está vendo a sessão agora.
 	Watching bool `json:"watching"`
 }
@@ -89,6 +100,8 @@ type Received struct {
 	Session      string    `json:"session"`
 	OwnerName    string    `json:"ownerName"`
 	ExpiresAt    time.Time `json:"expiresAt"`
+	// CanSuggest diz se quem recebeu pode escrever sugestões.
+	CanSuggest bool `json:"canSuggest"`
 }
 
 // notInvitable é a mesma resposta para o e-mail que ninguém usa e para o de quem
@@ -106,6 +119,10 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	switch {
 	case (req.Email == "") == (req.TeamID == ""):
 		return nil, fmt.Errorf("%w: escolha uma pessoa ou um time", cp.ErrInvalidInput)
+	case !slices.Contains([]cp.ShareLevel{"", cp.ShareWatch, cp.ShareSuggest}, req.Level):
+		return nil, fmt.Errorf("%w: a pessoa pode só ver (watch) ou também sugerir (suggest)", cp.ErrInvalidInput)
+	case req.Level == cp.ShareSuggest && !policy.Suggest.Value:
+		return nil, &Refusal{SuggestNotAllowed, "a organização ou o time não deixa sugerir em sessões compartilhadas"}
 	case req.Seconds < cp.MinShareSeconds || req.Seconds > policy.MaxSeconds.Value:
 		return nil, fmt.Errorf("%w: o prazo vai de 5 minutos a %s", cp.ErrInvalidInput, time.Duration(policy.MaxSeconds.Value)*time.Second)
 	}
@@ -129,7 +146,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	for i, g := range guests {
 		shares[i] = cp.SessionShare{
 			ID: ids.New("shr"), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
-			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born, ByName: req.TeamID == "",
+			Level: cmp.Or(req.Level, cp.ShareWatch), CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born, ByName: req.TeamID == "",
 		}
 	}
 	asked := slices.Clone(shares)
@@ -140,10 +157,17 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	if err != nil {
 		return nil, err
 	}
+	open, err := s.store.Suggestions(ctx, cp.SuggestionFilter{SandboxID: sb.ID, Session: session})
+	if err != nil { // Refresh as retira em seguida
+		s.log.WarnContext(ctx, "as sugestões de um convite que mudou não foram conferidas", "sandbox", sb.ID, "erro", err)
+	}
 	out := make([]Share, len(shares))
 	for i, o := range shares {
 		out[i] = s.view(o, guests[i].User, o.ExpiresAt)
-		s.audit.Audit(ctx, user, "session.share", sb.ID, fmt.Sprintf("sessão=%s com=%s até=%s", session, guests[i].Email, until.Format(time.RFC3339)))
+		s.audit.Audit(ctx, user, "session.share", sb.ID, fmt.Sprintf("sessão=%s com=%s até=%s nível=%s", session, guests[i].Email, until.Format(time.RFC3339), o.Level))
+		if err := s.dropSuggestions(ctx, access{share: o, guest: guests[i].User, suggests: o.Level == cp.ShareSuggest}, open); err != nil {
+			s.log.WarnContext(ctx, "as sugestões de quem não sugere mais não foram retiradas", "sandbox", sb.ID, "erro", err)
+		}
 		s.watching.extend(o.ID, until, s.now())
 		if o.ID == asked[i].ID { // convite novo: só mudar o prazo não avisa de novo
 			s.audit.NotifyShare(o.UserID, owner, sb, o.ID)
@@ -263,7 +287,7 @@ func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, o
 }
 
 func (s *Service) view(o cp.SessionShare, u cp.User, until time.Time) Share {
-	return Share{ID: o.ID, UserID: u.ID, Name: u.Name, Email: u.Email, TeamID: o.TeamID, ExpiresAt: until, Watching: s.watching.has(o.ID)}
+	return Share{ID: o.ID, UserID: u.ID, Name: u.Name, Email: u.Email, TeamID: o.TeamID, Level: o.Level, ExpiresAt: until, Watching: s.watching.has(o.ID)}
 }
 
 // Overview é o que o dono vê de uma sessão: o que pode oferecer e a quem já
@@ -271,6 +295,8 @@ func (s *Service) view(o cp.SessionShare, u cp.User, until time.Time) Share {
 type Overview struct {
 	Policy cp.SharingPolicy `json:"policy"`
 	Shares []Share          `json:"shares"`
+	// Suggestions são as que esperam resposta, da mais antiga para a mais nova.
+	Suggestions []Suggestion `json:"suggestions"`
 }
 
 // Overview são a política e os convites em vigor de uma sessão, para o dono.
@@ -284,7 +310,7 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 	if err != nil {
 		return Overview{}, err
 	}
-	out := []Share{}
+	out, valid := []Share{}, []access{}
 	for _, o := range shares {
 		access, err := s.check(ctx, look, o)
 		if _, refused := errors.AsType[Reason](err); refused {
@@ -293,9 +319,10 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 		if err != nil {
 			return Overview{}, err
 		}
-		out = append(out, s.view(o, access.guest, access.until))
+		out, valid = append(out, s.view(o, access.guest, access.until)), append(valid, access)
 	}
-	return Overview{policy, out}, nil
+	suggestions, err := s.pending(ctx, sandboxID, session, allowedNames(valid))
+	return Overview{policy, out, suggestions}, err
 }
 
 // Received são os convites que a pessoa pode usar agora.
@@ -401,10 +428,12 @@ type access struct {
 	// confirmed diz se a sandbox mostrou que a sessão do convite está aberta. Sem
 	// contato com ela, o convite fica, mas não abre a tela.
 	confirmed bool
+	// suggests diz se o convite e a política deixam sugerir.
+	suggests bool
 }
 
 func (a access) received() Received {
-	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until}
+	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until, CanSuggest: a.suggests}
 }
 
 // check diz se o convite ainda vale. Um erro do tipo Reason é a recusa; outro,
@@ -436,7 +465,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID, o.ByName):
 		return access{}, Lost
 	}
-	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until}
+	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource())}
 	live, err := look.live(ctx, sb.ID)
 	if err != nil {
 		s.log.WarnContext(ctx, "não foi possível confirmar uma sessão compartilhada", "sandbox", sb.ID, "erro", err)

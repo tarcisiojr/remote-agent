@@ -236,6 +236,16 @@ func (s *Service) NotifyShare(guestID string, owner User, sb Sandbox, shareID st
 	s.Notify(guestID, text)
 }
 
+// NotifySuggestion avisa o dono de que há uma sugestão numa sessão dele. O texto não
+// vai: ele é para ler onde se decide.
+func (s *Service) NotifySuggestion(guest User, sb Sandbox, session string) {
+	text := "*" + notify.Plain(cmp.Or(guest.Name, guest.Email)) + "* sugeriu algo para o agente em " + notify.Plain(cmp.Or(sb.Title, sb.ID)) + ". Nada chega a ele sem você aceitar."
+	if link := s.SessionURL(sb.ID, session); link != "" {
+		text += "\n" + notify.Link(link, "Abrir a sessão")
+	}
+	s.Notify(sb.OwnerID, text)
+}
+
 // NotifyChange avisa o dono que o agente abriu um MR ou PR para revisão.
 func (s *Service) NotifyChange(sb Sandbox, title, link string) {
 	text := "*" + notify.Plain(cmp.Or(sb.Title, sb.ID)) + "* abriu para revisão: " + notify.Plain(title)

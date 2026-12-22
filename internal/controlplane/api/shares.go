@@ -44,11 +44,11 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{
 			pattern: "GET /api/v1/sandboxes/{id}/sessions/{name}/shares", summary: "Mostra com quem a sessão está compartilhada", handler: s.handleShares,
-			note: "Só para quem é dono da sandbox. Traz também o que a política deixa oferecer.", out: sharing.Overview{},
+			note: "Só para quem é dono da sandbox. Traz também o que a política deixa oferecer e as sugestões que esperam resposta.", out: sharing.Overview{},
 		},
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/sessions/{name}/shares", summary: "Convida uma pessoa ou um time para acompanhar a sessão", handler: s.handleShare,
-			note: "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo.",
+			note: "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível.",
 			body: sharing.Request{}, needs: []string{"seconds"}, status: http.StatusCreated, out: sharesBody{},
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}/shares", summary: "Para de compartilhar a sessão com todos", handler: s.handleStopSharing},
@@ -60,6 +60,7 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 			status: http.StatusSwitchingProtocols,
 		},
 	)
+	s.suggestionRoutes(mux)
 }
 
 // sharesBody são os convites feitos por um pedido: ao time, um por pessoa.

@@ -120,7 +120,8 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserS
 	library := blueprints.NewLibrary(db, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
 	svc := cp.NewService(cfg, db, nopProvider{}, live, users, library, log)
 	sender, _ := webhooks.NewSender("", "")
-	shares := sharing.New(db, svc, live, log)
+	typist, _ := live.(cp.Typist) // só os testes das sugestões digitam
+	shares := sharing.New(db, svc, live, typist, log)
 	svc.UseSharing(shares.EndSession)
 	groups := teams.New(db, svc, cptest.NoAccounts{})
 	groups.AccessChanged, groups.Leaving = shares.Recheck, shares.Leaving

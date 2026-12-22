@@ -21,11 +21,15 @@ import (
 
 const localUI = "http://localhost:5173"
 
-// liveSession é o Relay com a sessão s1 da sandbox aberta.
-type liveSession struct{ born atomic.Int64 }
+// liveSession é o Relay com a sessão s1 da sandbox aberta. O número de sugestões que
+// ela diz ter não vale: quem conta é o control plane.
+type liveSession struct {
+	born  atomic.Int64
+	typed typed
+}
 
 func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
-	return []cp.LiveSandbox{{ID: "sbx-1", Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0)}}}}, nil
+	return []cp.LiveSandbox{{ID: "sbx-1", Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
 }
 
 // sharedScene é a sandbox da Ana, no time web com a Bia, e a tela dela.

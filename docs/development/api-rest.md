@@ -173,6 +173,9 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 403 | `repository_not_allowed` | A lista da organização, do time ou da conta não libera o repositório; `message` diz qual delas e quem pode mudar |
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
 | 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite, ou mudou desde que se leu |
+| 403, 429 | `suggest_not_allowed`, `too_many_suggestions` | O convite é só para ver; ou há 3 sugestões suas esperando, 10 na sessão ou 20 na última hora |
+| 409 | `agent_busy`, `agent_waiting`, `agent_unknown`, `draft` | A sugestão não foi digitada e continua esperando: o agente trabalha, pede uma resposta, não se sabe o que ele faz, ou o dono digitou algo na linha |
+| 409 | `suggestion_changed`, `suggestion_answered`, `suggestion_expired`, `suggestion_repeated`, `session_unconfirmed` | A sugestão não é a que se leu, já foi respondida, venceu ou é igual a uma que espera; ou a sandbox não responde |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
 | 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
@@ -228,12 +231,17 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
-| `GET /sandboxes/{id}/sessions/{name}/shares` | Com quem a sessão está compartilhada, só para o dono: `{policy, shares}`. `policy` traz o que a organização e o time deixam (`watch`, `outsideTeam`, `maxSeconds`), com a origem; cada convite, `watching` se a pessoa está vendo agora |
-| `POST /sandboxes/{id}/sessions/{name}/shares` | Convida para acompanhar, com `email` ou `teamId` e o prazo em `seconds`. Convidar de novo troca o prazo. E-mail desconhecido e pessoa que a política não deixa recebem a mesma resposta (422) |
+| `GET /sandboxes/{id}/sessions/{name}/shares` | Com quem a sessão está compartilhada, só para o dono: `{policy, shares, suggestions}`. `policy` traz o que a organização e o time deixam (`watch`, `suggest`, `outsideTeam`, `maxSeconds`), com a origem; cada convite, o `level` e `watching` se a pessoa está vendo agora; `suggestions`, as que esperam resposta |
+| `POST /sandboxes/{id}/sessions/{name}/shares` | Convida para acompanhar, com `email` ou `teamId` e o prazo em `seconds`. `level` é `watch` (só ver, o padrão) ou `suggest` (também sugerir; 403 `suggest_not_allowed` se a regra não deixa). Convidar de novo troca o prazo e o nível. E-mail desconhecido e pessoa que a política não deixa recebem a mesma resposta (422) |
 | `DELETE /sandboxes/{id}/sessions/{name}/shares` | Para de compartilhar a sessão com todos e derruba quem está vendo |
 | `DELETE /sandboxes/{id}/shares/{shareId}` | Encerra um convite e derruba quem estava vendo por ele |
-| `GET /shared-sessions` | As sessões que outras pessoas compartilharam com quem pede: título, dono e prazo. O id é o do convite, não o da sandbox |
+| `GET /shared-sessions` | As sessões que outras pessoas compartilharam com quem pede: título, dono, prazo e `canSuggest`. O id é o do convite, não o da sandbox |
 | `GET /shared-sessions/{id}/terminal` | Acompanha a sessão (WebSocket, só para ver): frames binários com a tela e, em texto, `{type: "size", cols, rows}`. O que o navegador enviar é descartado. Fecha com 4403 quando o acesso acaba, 4404 quando a sessão acaba, 4409 se a sandbox é antiga demais para isso, 4429 se já há gente ou janela demais e 1013 quando vale tentar de novo, com o motivo no texto |
+| `POST /shared-sessions/{id}/suggestions` | Sugere um `text` ao dono, com um convite `suggest`. Devolve a sugestão como o agente a receberia: uma linha só, com o nome na frente. Até 2.000 caracteres. 422 se o texto tem algo que não aparece para quem lê ou parece ter uma credencial |
+| `GET /shared-sessions/{id}/suggestions` | As suas sugestões nesta sessão, com `state` (`pending`, `accepted`, `refused`, `expired`, `withdrawn`); as respondidas ficam por 24 horas |
+| `DELETE /shared-sessions/{id}/suggestions/{suggestionId}` | Retira uma que ainda espera |
+| `POST /sandboxes/{id}/suggestions/{suggestionId}/accept` | O dono aceita e o texto vai ao agente, se ele estiver parado. Leva o `digest` do texto lido; `lineEmpty: true` confirma que a linha do terminal está vazia, e `copied: true` só registra que a pessoa vai colar. `delivery` diz o que houve: `sent`, `unsent` (na linha, sem o Enter), `unknown` ou `copied` |
+| `POST /sandboxes/{id}/suggestions/{suggestionId}/refuse` | O dono recusa |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010). Responde 403 (`preview_not_allowed`) se a [política](../operations/politicas-de-seguranca.md) o desliga |

@@ -220,7 +220,7 @@ func run(log *slog.Logger) error {
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
 	svc.UseAgentAccess(relay)
-	shares := sharing.New(store, svc, relay, log)
+	shares := sharing.New(store, svc, relay, relay, log)
 	svc.UseSharing(shares.EndSession)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	// O uso primeiro: ele precisa ver as sandboxes como a queda as deixou.

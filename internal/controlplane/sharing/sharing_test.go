@@ -3,6 +3,7 @@ package sharing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -35,13 +36,37 @@ func (c *connected) List(context.Context) ([]cp.LiveSandbox, error) { return c.l
 type scene struct {
 	*testing.T
 	cptest.Env
-	db   *storetest.Faulty
-	live *connected
-	s    *Service
-	duda cp.User
+	db     *storetest.Faulty
+	live   *connected
+	typist typist
+	s      *Service
+	duda   cp.User
 	// clock é a hora do serviço.
 	mu    sync.Mutex
 	clock time.Time
+}
+
+// typist é a sandbox que digita; answer nil entrega.
+type typist struct {
+	mu     sync.Mutex
+	typed  []string
+	answer func() (cp.SuggestionDelivery, error)
+}
+
+func (p *typist) SuggestInput(_ context.Context, sandboxID, session string, at time.Time, text string, lineEmpty bool) (cp.SuggestionDelivery, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.typed = append(p.typed, fmt.Sprintf("%s/%s %d %v %s", sandboxID, session, at.Unix(), lineEmpty, text))
+	if p.answer != nil {
+		return p.answer()
+	}
+	return cp.DeliverySent, nil
+}
+
+func (p *typist) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.typed)
 }
 
 func newScene(t *testing.T) *scene {
@@ -51,7 +76,7 @@ func newScene(t *testing.T) *scene {
 	c.Team(t, "web", map[*cp.User]cp.TeamRole{&c.Ana: cp.TeamMember, &c.Bia: cp.TeamMember, &c.Admin: cp.TeamMaintainer})
 	c.must(c.Store.CreateSandbox(ctx, cp.Sandbox{ID: sbx, OwnerID: c.Ana.ID, TeamID: "web", Title: "Loja", Blueprint: "linux-claude", State: cp.StateRunning}, cp.Quota{}))
 	c.db = storetest.NewFaulty(c.Store)
-	c.s = New(c.db, c.Svc, c.live, cptest.QuietLog())
+	c.s = New(c.db, c.Svc, c.live, &c.typist, cptest.QuietLog())
 	c.s.now = func() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.clock }
 	return c
 }

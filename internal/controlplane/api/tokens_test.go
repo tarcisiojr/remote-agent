@@ -83,6 +83,8 @@ var browserRoutes = []string{
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",
 	"GET /sandboxes/{id}/sessions/{name}/shares", "POST /sandboxes/{id}/sessions/{name}/shares", "DELETE /sandboxes/{id}/sessions/{name}/shares",
 	"DELETE /sandboxes/{id}/shares/{shareId}", "GET /shared-sessions", "GET /shared-sessions/{id}/terminal",
+	"POST /shared-sessions/{id}/suggestions", "GET /shared-sessions/{id}/suggestions", "DELETE /shared-sessions/{id}/suggestions/{suggestionId}",
+	"POST /sandboxes/{id}/suggestions/{suggestionId}/accept", "POST /sandboxes/{id}/suggestions/{suggestionId}/refuse",
 	"POST /sandboxes/{id}/previews", "GET /sandboxes/{id}/previews/{port}",
 	// Credenciais: segredos, contas de código, senha, tokens e o webhook.
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",

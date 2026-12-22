@@ -176,6 +176,9 @@ type SessionInfo struct {
 	// Input diz se o agente espera uma instrução (Input*); vazio, não se sabe. É só
 	// para a tela: quem digita confere de novo, na hora.
 	Input string `json:"input,omitempty"`
+	// Suggestions é quantas sugestões esperam o dono. Só o control plane preenche,
+	// como Mode.
+	Suggestions int `json:"suggestions,omitempty"`
 }
 
 // O que o agente faz com um texto digitado agora (SessionInfo.Input).

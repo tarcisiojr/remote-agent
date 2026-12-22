@@ -158,6 +158,7 @@ type ServiceStore interface {
 	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	EmitEvents(ctx context.Context, facts ...Fact) error
+	PendingSuggestions(ctx context.Context, sandboxIDs []string, now time.Time) (map[[2]string]int, error)
 }
 
 // BlueprintSource diz como nasce uma sandbox.
@@ -408,7 +409,7 @@ func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, 
 }
 
 func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []SandboxView {
-	live, next, modes := s.liveByID(ctx), s.lifecycles(ctx), s.withModes(ctx, sbs)
+	live, next, annotated := s.liveByID(ctx), s.lifecycles(ctx), s.annotated(ctx, sbs)
 	names := s.OwnerNames(ctx)
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
@@ -424,7 +425,7 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 				v.Ports = l.Ports
 			}
 			if l.Sessions != nil {
-				v.Sessions = modes(sb.ID, l.Sessions)
+				v.Sessions = annotated(sb.ID, l.Sessions)
 			}
 			switch {
 			case !Can(user, ReadWorkspace, sb.Resource()):

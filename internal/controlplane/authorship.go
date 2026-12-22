@@ -290,9 +290,9 @@ func (s *Service) defaultTrailers(ctx context.Context, sb Sandbox) []string {
 	return s.trailers(ctx, sb, s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)))
 }
 
-// withModes diz o modo de cada sessão. O que veio da sandbox não vale: quem
-// decide é o control plane.
-func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
+// annotated põe em cada sessão o que só o control plane sabe: o modo e quantas
+// sugestões esperam o dono. O que veio da sandbox não vale.
+func (s *Service) annotated(ctx context.Context, sbs []Sandbox) func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
 	ids := make([]string, len(sbs))
 	for i, sb := range sbs {
 		ids[i] = sb.ID
@@ -305,10 +305,15 @@ func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID s
 	for _, m := range marks {
 		modes[[2]string{m.SandboxID, m.Session}] = string(m.Mode)
 	}
+	suggestions, err := s.store.PendingSuggestions(ctx, ids, s.now())
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível contar as sugestões das sessões", "erro", err)
+	}
 	return func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
 		out := slices.Clone(sessions)
 		for i := range out {
-			out[i].Mode = modes[[2]string{sandboxID, out[i].Name}]
+			key := [2]string{sandboxID, out[i].Name}
+			out[i].Mode, out[i].Suggestions = modes[key], suggestions[key]
 		}
 		return out
 	}

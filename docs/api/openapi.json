@@ -4703,6 +4703,12 @@
           },
           "mode": {
             "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "integer"
           }
         },
         "required": [
@@ -4771,6 +4777,21 @@
           }
         }
       },
+      "SharingAcceptanceInput": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "lineEmpty": {
+            "type": "boolean"
+          },
+          "copied": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "SharingInput": {
         "type": "object",
         "properties": {
@@ -4812,11 +4833,18 @@
             "items": {
               "$ref": "#/components/schemas/SharingShare"
             }
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharingSuggestion"
+            }
           }
         },
         "required": [
           "policy",
-          "shares"
+          "shares",
+          "suggestions"
         ]
       },
       "SharingPolicy": {
@@ -4860,6 +4888,9 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "canSuggest": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4867,7 +4898,8 @@
           "sandboxTitle",
           "session",
           "ownerName",
-          "expiresAt"
+          "expiresAt",
+          "canSuggest"
         ]
       },
       "SharingRequestInput": {
@@ -4881,6 +4913,9 @@
           },
           "seconds": {
             "type": "integer"
+          },
+          "level": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -4903,6 +4938,9 @@
           "teamId": {
             "type": "string"
           },
+          "level": {
+            "type": "string"
+          },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
@@ -4916,8 +4954,56 @@
           "userId",
           "name",
           "email",
+          "level",
           "expiresAt",
           "watching"
+        ]
+      },
+      "SharingSuggestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "text",
+          "digest",
+          "state",
+          "createdAt",
+          "expiresAt"
         ]
       },
       "Size": {
@@ -5023,6 +5109,29 @@
         "required": [
           "field",
           "order"
+        ]
+      },
+      "SuggestBodyInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuggestionsBody": {
+        "type": "object",
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharingSuggestion"
+            }
+          }
+        },
+        "required": [
+          "suggestions"
         ]
       },
       "TaskEventData": {
@@ -13507,7 +13616,7 @@
         ]
       },
       "get": {
-        "description": "Só para quem é dono da sandbox. Traz também o que a política deixa oferecer.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Só para quem é dono da sandbox. Traz também o que a política deixa oferecer e as sugestões que esperam resposta.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getSandboxesByIdSessionsByNameShares",
         "parameters": [
           {
@@ -13556,7 +13665,7 @@
         ]
       },
       "post": {
-        "description": "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Informe `email` ou `teamId`. Quem recebe vê a tela ao vivo e não digita; com `level` igual a `suggest`, também escreve sugestões, que só chegam ao agente se o dono aceitar. Sem `level`, só vê. O convite ao time não alcança quem administra a plataforma, que só entra convidado pelo e-mail. Convidar de novo troca o prazo e o nível.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSandboxesByIdSessionsByNameShares",
         "parameters": [
           {
@@ -13707,6 +13816,120 @@
           }
         ],
         "summary": "Encerra um convite e derruba quem estava vendo por ele",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/suggestions/{suggestionId}/accept": {
+      "post": {
+        "description": "Só para quem é dono da sandbox. `digest` é o do texto que a pessoa leu. O texto só é digitado com o agente parado, à espera de uma instrução; senão, 409 com `agent_busy`, `agent_waiting`, `agent_unknown` ou `draft`, e a sugestão continua esperando. Com `copied`, só registra que a pessoa levou o texto. `delivery` diz o que houve: `sent`, `unsent` (na linha, sem o Enter), `unknown` ou `copied`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdSuggestionsBySuggestionIdAccept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "suggestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SharingAcceptanceInput"
+                  },
+                  {
+                    "required": [
+                      "digest"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingSuggestion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aceita uma sugestão e a envia ao agente",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/suggestions/{suggestionId}/refuse": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdSuggestionsBySuggestionIdRefuse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "suggestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Recusa uma sugestão",
         "tags": [
           "sandboxes"
         ]
@@ -14714,6 +14937,153 @@
           }
         ],
         "summary": "Lista as sessões que outras pessoas compartilharam com você",
+        "tags": [
+          "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions/{id}/suggestions": {
+      "get": {
+        "description": "As respondidas ficam por 24 horas. As de outras pessoas não aparecem.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSharedSessionsByIdSuggestions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra as suas sugestões na sessão e as respostas",
+        "tags": [
+          "shared-sessions"
+        ]
+      },
+      "post": {
+        "description": "Precisa de um convite com `suggest`. O texto vira uma linha só, com o nome de quem sugere na frente, e nada chega ao agente sem o dono aceitar. Vence em 30 minutos. Recusa com 422 o que não aparece para quem lê.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSharedSessionsByIdSuggestions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SuggestBodyInput"
+                  },
+                  {
+                    "required": [
+                      "text"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingSuggestion"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Sugere um texto ao dono da sessão",
+        "tags": [
+          "shared-sessions"
+        ]
+      }
+    },
+    "/api/v1/shared-sessions/{id}/suggestions/{suggestionId}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSharedSessionsByIdSuggestionsBySuggestionId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "suggestionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Retira uma sugestão que ainda espera",
         "tags": [
           "shared-sessions"
         ]
