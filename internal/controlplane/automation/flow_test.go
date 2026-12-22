@@ -13,6 +13,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
@@ -1078,4 +1079,31 @@ func TestContaForaDoArNaoDeixaConfigurar(t *testing.T) {
 	if card, _ := f.Store.FlowCard(ctx, f.trigger.ID, 7); card.Want != cp.StageWaiting {
 		t.Errorf("%+v", card)
 	}
+}
+
+// Com o volume em dúvida, comentar ou mover o cartão não retoma a sandbox: o aviso
+// não pode prometer isso.
+func TestAvisoDaFalhaComVolumeEmDuvidaPedeUmaPessoa(t *testing.T) {
+	ctx := context.Background()
+	both(t, func(t *testing.T, f *flowEnv) {
+		f.drag(7, colQueue, "ana")
+		task := f.task(7)
+		suspend(t, f.AutoEnv, task.SandboxID)
+		f.Sessions.InputErr = errors.New("sandbox não conectada")
+		f.Prov.Fail["start"] = provider.ErrVolumeDoubt
+		if _, err := f.Svc.Resume(ctx, f.Ana, task.SandboxID); err != nil {
+			t.Fatal(err)
+		}
+		cptest.WaitState(t, f.Env, task.SandboxID, cp.StateFailed)
+		delete(f.Prov.Fail, "start")
+
+		f.note(7, "continue")
+		f.at(7, colFailed, cp.TaskFailed)
+		said := strings.Join(f.Commenter.Comments, "\n")
+		if !strings.Contains(said, "quem é dono da sandbox precisa") || strings.Contains(said, "Para tentar de novo") || strings.Contains(said, provider.VolumeDoubtText) {
+			t.Errorf("comentários: %s", said)
+		}
+		f.drag(7, colQueue, "ana")
+		cptest.WaitState(t, f.Env, task.SandboxID, cp.StateFailed)
+	})
 }

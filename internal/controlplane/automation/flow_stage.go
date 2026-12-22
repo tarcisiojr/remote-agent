@@ -337,9 +337,26 @@ func (a *Service) stageFailed(ctx context.Context, task cp.Task) {
 		a.log.WarnContext(ctx, "não foi possível contar a falha na issue", "tarefa", task.ID, "erro", err)
 		return
 	}
-	text := fmt.Sprintf("O trabalho parou por uma falha. O motivo está no Remote Agents, em Configurações > Automação. Para tentar de novo, comente aqui ou leve o cartão de novo para “%s”.", t.Flow.Stages[cp.StageQueue].Name)
+	text := "O trabalho parou por uma falha. O motivo está no Remote Agents, em Configurações > Automação. "
+	if a.needsPerson(ctx, task) {
+		text += "Comentar aqui ou mover o cartão não basta desta vez: quem é dono da sandbox precisa abri-la no Remote Agents e decidir se a retoma."
+	} else {
+		text += fmt.Sprintf("Para tentar de novo, comente aqui ou leve o cartão de novo para “%s”.", t.Flow.Stages[cp.StageQueue].Name)
+	}
 	text = a.signed(ctx, t, a.noticeMark(ctx, t, task), text, "")
 	a.commentFailed(ctx, t, b.provider.Client.CommentIssue(ctx, b.account.BaseURL, b.account.Token, task.Project, task.IssueIID, text))
+}
+
+// needsPerson diz se só uma pessoa pode retomar a sandbox da tarefa.
+func (a *Service) needsPerson(ctx context.Context, task cp.Task) bool {
+	if task.SandboxID == "" {
+		return false
+	}
+	sb, err := a.store.GetSandbox(ctx, task.SandboxID)
+	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+		a.log.WarnContext(ctx, "não foi possível ler a sandbox da tarefa", "tarefa", task.ID, "erro", err)
+	}
+	return err == nil && cp.VolumeInDoubt(sb)
 }
 
 // ownMove executa uma ação do agente que pode mover o cartão. Ele é relido em
