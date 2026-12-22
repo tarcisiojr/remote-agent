@@ -1,5 +1,7 @@
 # Versões
 
+> A primeira versão, a 0.1.0, ainda não foi publicada: os endereços abaixo passam a valer com ela. Até lá, [instale a partir do código](../architecture/08-implantacao.md#instalação-com-helm).
+
 Como instalar, conferir, atualizar e lançar uma versão do Remote Agents. O que muda em cada uma está no [CHANGELOG](../../CHANGELOG.md).
 
 ## O que é publicado
@@ -150,20 +152,30 @@ O que foi criado depois da cópia some do banco, mas não do cluster: apague à 
 
 Quem mantém o projeto publica criando uma tag. Num fork, o mesmo workflow publica no registry do dono do fork; troque também o endereço das imagens em `values.yaml`.
 
+### Antes da primeira tag
+
+A assinatura prova que o arquivo saiu do `release.yml` numa tag `v*`, e não que a tag veio da `main`: quem confere isso é o próprio workflow. Sem as travas abaixo, qualquer pessoa com permissão de escrita poderia criar uma tag num commit fora da `main`, com o workflow alterado, e publicar com a assinatura oficial. **As duas são obrigatórias**, em **Settings** do repositório:
+
+1. Uma regra (*ruleset*) para as tags `v*` que deixe só quem lança versões criá-las, movê-las e apagá-las.
+2. O ambiente `release`, criado à mão, restrito às tags `v*` (*Deployment branches and tags*) e com a aprovação de uma pessoa (*Required reviewers*). Sozinho ele não basta, porque um workflow alterado pode não usá-lo: a trava principal é a da tag.
+
+### Passos
+
 1. Ensaie: `make release-check` na sua máquina (requer Docker com buildx, Helm, oras e Python 3.11+) ou o disparo manual do workflow **Versão**, que faz tudo menos publicar.
 2. Num pull request, ponha a versão em `version` e `appVersion` do `Chart.yaml` e nas imagens do `values.yaml`, e troque `[Não lançado]` por `[X.Y.Z] - AAAA-MM-DD` no `CHANGELOG.md`, com uma seção `[Não lançado]` vazia acima.
 3. Depois do merge, crie a tag no commit da `main`: `git tag -s vX.Y.Z && git push origin vX.Y.Z`. Para testar antes, use `vX.Y.Z-rc.1` no mesmo commit: a candidata não muda nada no repositório.
 
-O workflow confere a tag, o chart e o changelog, roda os testes, constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Se falhar no meio, use **Re-run failed jobs**: o que já subiu é reaproveitado. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
+O workflow confere a tag, o chart e o changelog, roda os testes, constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
 
-Na primeira vez, em **Settings** do repositório e dos pacotes:
+Se falhar no meio, use **Re-run failed jobs**, em até 30 dias: ele reaproveita as imagens já construídas. Não use *Re-run all jobs*: ele constrói de novo, com outros digests, e a publicação recusa o que já tiver tag.
 
-- crie uma regra (*ruleset*) que restrinja quem cria, move e apaga tags `v*`: quem cria uma tag publica;
-- no ambiente `release`, exija a aprovação de uma pessoa, se quiser essa trava;
-- depois da publicação, torne públicos os sete pacotes, que o GitHub cria como privados.
+Depois da primeira publicação, torne públicos os sete pacotes, que o GitHub cria como privados.
 
 ### Vulnerabilidades
 
-A varredura reprova em gravidade alta ou crítica quando já existe correção. As dependências são examinadas em todo pull request (`make deps-check`), e as imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest.
+A varredura reprova em gravidade alta ou crítica quando já existe correção. As dependências (`make deps-check`) são examinadas no pull request que as muda, a cada versão e toda semana. As imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest. Ele não alcança duas versões escritas nos Dockerfiles: confira-as antes de lançar.
+
+- `MISE_VERSION`, em `sandbox.Dockerfile`;
+- o `pnpm` do `npm install`, em `web.Dockerfile`.
 
 Quando a correção não depende de nós, registre a exceção em [`.trivyignore.yaml`](../../.trivyignore.yaml), com o motivo e uma validade curta. Vencida, ela volta a reprovar.
