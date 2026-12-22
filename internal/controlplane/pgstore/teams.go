@@ -87,7 +87,7 @@ func (s *Store) SetMemberRole(ctx context.Context, teamID, userID string, role c
 
 // RemoveMember tira a pessoa do time e devolve a ela o que era dela.
 func (s *Store) RemoveMember(ctx context.Context, teamID, userID string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM team_members WHERE team_id = $1 AND user_id::text = $2", teamID, userID)
 		if err != nil {
 			return err

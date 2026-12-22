@@ -96,6 +96,29 @@ func applyMigration(ctx context.Context, tx pgx.Tx, name string) error {
 }
 
 // mapErr traduz erros do Postgres em erros de domínio.
+// deadlockTries é quantas vezes uma mudança é tentada se cair num impasse.
+const deadlockTries = 5
+
+// retryDeadlock repete o que o banco desfez por um impasse (40P01). Sair de um
+// time, ou apagá-lo, trava os recursos dele pelas chaves estrangeiras, em ordem
+// que não é a de quem muda um recurso: o banco desfaz um dos dois, e ele recomeça.
+func retryDeadlock(op func() error) error {
+	var err error
+	for range deadlockTries {
+		err = op()
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.SQLState() != "40P01" {
+			return err
+		}
+	}
+	return err
+}
+
+// inTx roda fn numa transação; fn pode rodar mais de uma vez (retryDeadlock).
+func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return retryDeadlock(func() error { return pgx.BeginFunc(ctx, s.pool, fn) })
+}
+
 func mapErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return cp.ErrNotFound
@@ -187,7 +210,7 @@ func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 }
 
 func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
 		if limit > 0 {
 			// A trava na pessoa põe em fila as criações simultâneas dela.
 			if _, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id::text = $1 FOR UPDATE", sb.OwnerID); err != nil {
@@ -269,7 +292,7 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 }
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
 		if b.TeamID != "" {
 			// Quem está saindo do time espera a trava, e então leva este também.
 			var in bool
@@ -414,7 +437,7 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 }
 
 func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
 			cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, '')
 			WHERE id = $1 AND repo_url = $12 AND blueprint = $13 AND permission_mode = $14 AND coalesce(team_id, '') = $15`,

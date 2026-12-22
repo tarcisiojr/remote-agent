@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -177,5 +178,109 @@ func TestSairDoTimeEnquantoCriaUmBlueprint(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// waiting espera n sessões do banco paradas numa trava.
+func waiting(t *testing.T, s *Store, n int) {
+	t.Helper()
+	for range 500 {
+		var got int
+		err := s.pool.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("esperava %d sessões paradas", n)
+}
+
+// Mudar o time de um agendamento e sair dele travam as mesmas linhas em ordens
+// opostas. A trava de fora arma o impasse; os dois terminam mesmo assim.
+func TestImpasseEntreAgendamentoESaidaDoTime(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "a", Email: "a", Name: "a"})
+	old := cp.Trigger{ID: "sch", Provider: "schedule", OwnerID: ana.ID, TeamID: "web", Blueprint: "linux", PermissionMode: "default", Cron: "0 9 * * *", TimeZone: "UTC"}
+	err := errors.Join(
+		s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}),
+		s.AddMember(ctx, "web", ana.ID, cp.TeamMember),
+		s.CreateTrigger(ctx, old),
+		s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx", OwnerID: ana.ID, TeamID: "web", Blueprint: "linux", State: cp.StateRunning}, 0),
+		s.CreateTask(ctx, cp.Task{ID: "tsk", TriggerID: "sch", OwnerID: ana.ID, SandboxID: "sbx", Branch: "b", State: cp.TaskRunning}),
+		s.UpdateTask(ctx, "tsk", "sbx", "", cp.TaskRunning, ""),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, "SELECT 1 FROM sandboxes WHERE id = 'sbx' FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	var updated, removed error
+	var wg sync.WaitGroup
+	wg.Go(func() { removed = s.RemoveMember(ctx, "web", ana.ID) })
+	waiting(t, s, 1)
+	next := old
+	next.TeamID = ""
+	wg.Go(func() { updated = s.UpdateSchedule(ctx, old, next) })
+	waiting(t, s, 2)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	// Se a saída foi primeiro, o agendamento já não é o que se editava.
+	if removed != nil || updated != nil && !errors.Is(updated, cp.ErrConflict) {
+		t.Fatalf("sair: %v; mudar: %v", removed, updated)
+	}
+	tr, err1 := s.GetTrigger(ctx, "sch")
+	sb, err2 := s.GetSandbox(ctx, "sbx")
+	if err := errors.Join(err1, err2); err != nil || tr.TeamID != "" || sb.TeamID != "" {
+		t.Errorf("ficou no time: %q %q %v", tr.TeamID, sb.TeamID, err)
+	}
+}
+
+// O mesmo entre criar um blueprint no time e apagar o time.
+func TestImpasseEntreBlueprintEFimDoTime(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "a", Email: "a", Name: "a"})
+	if err := errors.Join(s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}), s.AddMember(ctx, "web", ana.ID, cp.TeamMember)); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	// Um blueprint com o mesmo id, ainda sem commit, para a criação entre as travas.
+	if _, err := hold.Exec(ctx, "INSERT INTO blueprints (id, name, description, image, session_init, context, memory_mb, template_volume, source, created_by) VALUES ('bp', '', '', '', '', '', 0, '', 'snapshot', '')"); err != nil {
+		t.Fatal(err)
+	}
+	var created, deleted error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		created = s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp", CreatedBy: ana.ID, TeamID: "web", OriginTeam: "web", Private: true, Source: cp.BlueprintSnapshot})
+	})
+	waiting(t, s, 1)
+	wg.Go(func() { deleted = s.DeleteTeam(ctx, "web") })
+	waiting(t, s, 2)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if deleted != nil || created != nil && !errors.Is(created, cp.ErrNotInTeam) {
+		t.Fatalf("apagar: %v; criar: %v", deleted, created)
+	}
+	list, err := s.ListBlueprints(ctx)
+	if err != nil || (created == nil) != (len(list) == 1) || len(list) == 1 && list[0].TeamID != "" {
+		t.Errorf("%+v %v", list, err)
 	}
 }

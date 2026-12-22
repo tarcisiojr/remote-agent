@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -67,7 +68,11 @@ func (s *Store) DeleteMemory(ctx context.Context, ownerID, id string) error {
 
 // changeOne executa uma escrita que precisa atingir um registro.
 func (s *Store) changeOne(ctx context.Context, sql string, args ...any) error {
-	tag, err := s.pool.Exec(ctx, sql, args...)
+	var tag pgconn.CommandTag
+	err := retryDeadlock(func() (err error) {
+		tag, err = s.pool.Exec(ctx, sql, args...)
+		return err
+	})
 	if err != nil {
 		return mapErr(err)
 	}
