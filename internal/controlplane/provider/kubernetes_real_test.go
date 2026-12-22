@@ -72,7 +72,7 @@ func TestKubernetesReal(t *testing.T) {
 		t.Log("ok:", what)
 	}
 	spec := func(id string) Spec {
-		token, err := agenttoken.Issue([]byte("chave-de-teste-chave-de-teste-chave-de-teste"), id, time.Hour, time.Now())
+		token, err := agenttoken.Keys{Current: []byte("chave-de-teste-chave-de-teste-chave-de-teste")}.Issue(agenttoken.Access, id, time.Hour, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

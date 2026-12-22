@@ -65,7 +65,7 @@ func (e *Env) Connect(t *testing.T, secrets cp.UserSecrets) {
 
 func config() cp.Config {
 	return cp.Config{
-		AgentKey: Key, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
+		AgentKeys: agenttoken.Keys{Current: Key}, AgentRelayURL: "ws://relay:8080", RelayCA: "ca-pem", RelayHost: "relay", EgressProxy: "http://egress:3128",
 		Network: "sbx-net", SandboxImage: "img:dev", OrgContext: "Siga o guia da empresa.", MaxPerUser: 2,
 	}
 }

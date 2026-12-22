@@ -153,6 +153,11 @@ func (c *Client) NoteSession(ctx context.Context, sandboxID, session, text, want
 	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text, "want": want}, nil)
 }
 
+// Revoke recusa os tokens que a sandbox recebeu até before e fecha as conexões dela.
+func (c *Client) Revoke(ctx context.Context, sandboxID string, before time.Time) error {
+	return c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/revoke", map[string]int64{"before": before.UnixMilli()}, nil)
+}
+
 // ApplyProfile pede à sandbox que busque e aplique o perfil de agora.
 func (c *Client) ApplyProfile(ctx context.Context, sandboxID string) error {
 	return c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/profile", nil, nil)

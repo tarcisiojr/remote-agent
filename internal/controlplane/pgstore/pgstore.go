@@ -619,6 +619,10 @@ func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {
 	return s.changeOne(ctx, "UPDATE triggers SET last_event = $2, last_event_at = now() WHERE id = $1", id, result)
 }
 
+func (s *Store) SetTriggerSecretHash(ctx context.Context, id, hash string) error {
+	return s.changeOne(ctx, "UPDATE triggers SET secret_hash = $2 WHERE id = $1", id, hash)
+}
+
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var teamID string

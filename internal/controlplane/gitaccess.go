@@ -39,8 +39,11 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	if sb.State == StateSuspended {
+	switch sb.State { // parando, ela ainda envia o WIP
+	case StateSuspended:
 		return GitAccess{}, fmt.Errorf("%w: a sandbox está suspensa", ErrConflict)
+	case StateFailed:
+		return GitAccess{}, fmt.Errorf("%w: a sandbox falhou; retome-a", ErrConflict)
 	}
 	owner, err := s.store.GetUser(ctx, sb.OwnerID)
 	if err == nil {

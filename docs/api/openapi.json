@@ -1902,6 +1902,9 @@
               "$ref": "#/components/schemas/Size"
             }
           },
+          "agentTokenTTL": {
+            "type": "integer"
+          },
           "notesPerHour": {
             "type": "integer"
           },
@@ -1919,6 +1922,7 @@
           "runningPerUser",
           "pinnedPerUser",
           "sizes",
+          "agentTokenTTL",
           "notesPerHour",
           "eventsPerHour"
         ]
@@ -1986,6 +1990,9 @@
             "items": {
               "$ref": "#/components/schemas/SizeInput"
             }
+          },
+          "agentTokenTTL": {
+            "type": "integer"
           },
           "notesPerHour": {
             "type": "integer"
@@ -2737,6 +2744,9 @@
           "keepOnMax": {
             "$ref": "#/components/schemas/Setting"
           },
+          "agentTokenTTL": {
+            "$ref": "#/components/schemas/Setting"
+          },
           "sandboxesPerUser": {
             "$ref": "#/components/schemas/Setting"
           },
@@ -2756,6 +2766,7 @@
           "doneKeep",
           "keepSuspended",
           "keepOnMax",
+          "agentTokenTTL",
           "sandboxesPerUser",
           "runningPerUser",
           "pinnedPerUser",
@@ -4378,6 +4389,12 @@
               "integer"
             ]
           },
+          "agentTokenTTL": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "sizes": {
             "type": "array",
             "items": {
@@ -4414,6 +4431,12 @@
             ]
           },
           "keepOnMax": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "agentTokenTTL": {
             "type": [
               "null",
               "integer"

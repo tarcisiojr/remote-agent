@@ -15,13 +15,9 @@ import (
 // numa sandbox. O OpenCode não aceita a configuração pela linha de comando,
 // como o Claude Code; o arquivo é refeito a cada início do agentd.
 //
-// O token não vai para o disco: o arquivo cita {env:AGENTD_TOKEN}, que o
-// OpenCode lê do ambiente da sessão.
+// O token não vai para o disco: quem o põe é o acesso local.
 func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, error) {
-	u, err := relayHTTPURL(p.RelayURL)
-	if err != nil {
-		return "", err
-	}
+	url, headers := p.server("{env:" + protocol.SessionEnv + "}")
 	config := map[string]any{
 		"$schema": "https://opencode.ai/config.json",
 		// A versão é a da imagem; atualizar sozinho mudaria o agente no meio do trabalho.
@@ -30,9 +26,9 @@ func (p PlatformTools) InstallOpenCode(configDir, instructions string) (string, 
 		"share": "disabled",
 		"mcp": map[string]any{"servers": map[string]any{platformServer: map[string]any{
 			"type":    "remote",
-			"url":     u.JoinPath(protocol.AgentMCPPath).String(),
+			"url":     url,
 			"oauth":   false,
-			"headers": map[string]string{"Authorization": "Bearer {env:AGENTD_TOKEN}", protocol.SessionHeader: "{env:" + protocol.SessionEnv + "}"},
+			"headers": headers,
 		}}},
 		// As skills dos perfis; as do repositório e as da pessoa seguem valendo.
 		"skills": []string{adapter.Of(adapter.OpenCodeBinary).SkillsDir()},

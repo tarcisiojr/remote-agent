@@ -90,10 +90,18 @@ func hashSecret(secret string) string {
 
 // hookSecret deriva o segredo do webhook da chave do servidor. Conferir a
 // assinatura do GitHub exige o segredo, e assim ele não fica no banco.
-func (a *Service) hookSecret(triggerID string) string {
-	mac := hmac.New(sha256.New, a.key)
-	mac.Write([]byte("webhook:" + triggerID))
-	return hex.EncodeToString(mac.Sum(nil))
+func (a *Service) hookSecret(triggerID string) string { return a.hookSecrets(triggerID)[0] }
+
+// hookSecrets são os segredos aceitos: o da chave atual e, enquanto dura a troca
+// dela, o da anterior, que continua configurado no servidor de código.
+func (a *Service) hookSecrets(triggerID string) []string {
+	var out []string
+	for _, key := range a.keys.All() {
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte("webhook:" + triggerID))
+		out = append(out, hex.EncodeToString(mac.Sum(nil)))
+	}
+	return out
 }
 
 // providerOf diz de qual servidor é o repositório: o da conta escolhida, que

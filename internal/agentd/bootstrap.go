@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/shell"
 )
 
 // DefaultContextPath é onde o Claude Code lê a memória gerenciada (instruções
@@ -62,7 +63,9 @@ type Bootstrap struct {
 	GitHost     string
 	RelayURL    string
 	RelayCAFile string
-	Git         Git
+	// CredentialHelper é o comando que dá ao git o token de agora.
+	CredentialHelper string
+	Git              Git
 	// ClaudeConfigDir e ClaudeLoginDir são a pasta de configuração da sandbox e
 	// a do login do usuário, compartilhada. Vazias, nada é preparado.
 	ClaudeConfigDir string
@@ -223,9 +226,11 @@ func UseProxyByIP() error {
 	return errors.Join(errs...)
 }
 
-// relayCredential entrega ao git o token da sandbox, que só vale no Relay. Ele
-// é lido do ambiente: não fica gravado na configuração.
-const relayCredential = `!f() { test "$1" = get && echo username=sandbox && echo "password=$AGENTD_TOKEN"; }; f`
+// CredentialHelper faz o git pedir ao agentd, a cada uso, o token da sandbox, que
+// só vale no Relay. Nada fica gravado na configuração.
+func CredentialHelper(agentd, socket string) string {
+	return "!" + shell.Quote(agentd) + " " + CredentialCommand + " " + shell.Quote(socket)
+}
 
 // gitViaRelay desvia o git do servidor da conta para o Relay. O endereço do
 // repositório também entra como foi escrito: o git compara letra por letra.
@@ -238,7 +243,7 @@ func (b Bootstrap) gitViaRelay() ([][2]string, error) {
 		return nil, err
 	}
 	origin := relay.Scheme + "://" + relay.Host
-	settings := [][2]string{{"credential." + origin + ".helper", relayCredential}}
+	settings := [][2]string{{"credential." + origin + ".helper", b.CredentialHelper}}
 	if b.RelayCAFile != "" {
 		settings = append(settings, [2]string{"http." + origin + "/.sslCAInfo", b.RelayCAFile})
 	}

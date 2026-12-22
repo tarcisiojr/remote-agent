@@ -122,7 +122,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
-	services := testServices(cp.Config{AgentKey: testKey}, store, live, nil)
+	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, live, nil)
 	svc := services.Sandboxes
 	relay := &fakeRelay{}
 	authn := auth.NewDev("/api/auth/callback")

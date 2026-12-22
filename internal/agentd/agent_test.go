@@ -25,19 +25,22 @@ var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
 
 // testToken é um token de agente válido para a sandbox "sbx-1".
 var testToken = func() string {
-	t, err := agenttoken.Issue(testKey, "sbx-1", time.Hour, time.Now())
+	t, err := agenttoken.Keys{Current: testKey}.Issue(agenttoken.Access, "sbx-1", time.Hour, time.Now())
 	if err != nil {
 		panic(err)
 	}
 	return t
 }()
 
+// fixedIdentity é a de uma plataforma que não renova.
+func fixedIdentity(token string) *Identity { return &Identity{BootToken: token, Log: discardLog} }
+
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 // startRelay sobe um Relay real em memória.
 func startRelay(t *testing.T) (*relay.Server, *httptest.Server) {
 	t.Helper()
-	srv, err := relay.NewServer(relay.Config{AgentKey: testKey}, discardLog)
+	srv, err := relay.NewServer(relay.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, discardLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +55,7 @@ func testConfig(t *testing.T, ts *httptest.Server) Config {
 	t.Helper()
 	return Config{
 		RelayURL:       wsBase(ts),
-		Token:          testToken,
+		Identity:       fixedIdentity(testToken),
 		SandboxID:      "sbx-1",
 		Version:        "teste",
 		AttachmentsDir: t.TempDir(),
@@ -234,7 +237,7 @@ func TestFalhaAoIniciarTerminal(t *testing.T) {
 
 func TestRunTerminaQuandoContextoCancela(t *testing.T) {
 	// Relay inexistente: o agente fica tentando reconectar até o cancelamento.
-	cfg := Config{RelayURL: "ws://127.0.0.1:1", Token: "x", SandboxID: "sbx-1", AttachmentsDir: t.TempDir()}
+	cfg := Config{RelayURL: "ws://127.0.0.1:1", Identity: fixedIdentity("x"), SandboxID: "sbx-1", AttachmentsDir: t.TempDir()}
 	agent, err := New(cfg, newFakeSessions(), newFakeSpawner(), discardLog)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +262,7 @@ func TestHandleControlIgnoraMensagensInvalidas(t *testing.T) {
 }
 
 func TestConfigValidate(t *testing.T) {
-	valid := Config{RelayURL: "ws://relay:8080", Token: "t", SandboxID: "sbx-1", AttachmentsDir: "/tmp/anexos"}
+	valid := Config{RelayURL: "ws://relay:8080", Identity: fixedIdentity("t"), SandboxID: "sbx-1", AttachmentsDir: "/tmp/anexos"}
 	tests := []struct {
 		name    string
 		mutate  func(*Config)
@@ -269,7 +272,9 @@ func TestConfigValidate(t *testing.T) {
 		{"wss", func(c *Config) { c.RelayURL = "wss://relay" }, false},
 		{"esquema http", func(c *Config) { c.RelayURL = "http://relay" }, true},
 		{"sem host", func(c *Config) { c.RelayURL = "ws://" }, true},
-		{"sem token", func(c *Config) { c.Token = "" }, true},
+		{"sem token nem credencial", func(c *Config) { c.Identity = fixedIdentity("") }, true},
+		{"só a credencial", func(c *Config) { c.Identity = &Identity{Credential: "r1"} }, false},
+		{"sem identidade", func(c *Config) { c.Identity = nil }, true},
 		{"id inválido", func(c *Config) { c.SandboxID = "Sandbox_1" }, true},
 		{"sem pasta de anexos", func(c *Config) { c.AttachmentsDir = "" }, true},
 	}
@@ -509,7 +514,7 @@ func (f *fakeSessions) Kill(_ context.Context, name string) error {
 func (f *fakeSessions) AttachCommand(string) []string { return f.attach }
 
 func TestConexaoTLSComRelay(t *testing.T) {
-	srv, err := relay.NewServer(relay.Config{AgentKey: testKey}, discardLog)
+	srv, err := relay.NewServer(relay.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, discardLog)
 	if err != nil {
 		t.Fatal(err)
 	}

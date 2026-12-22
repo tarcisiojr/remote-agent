@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 )
@@ -212,7 +213,7 @@ func (f *forgotten) must(err error) {
 
 // restart troca o serviço por outro sobre os mesmos dados, como num reinício.
 func (f *forgotten) restart() {
-	f.Build(cp.Config{AgentKey: cptest.Key}, f.Store, f.Prov, nil, nil)
+	f.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, f.Store, f.Prov, nil, nil)
 	f.Svc.UseClock(f.clock.now)
 	f.Svc.UseNotifier(f.chat, "")
 }

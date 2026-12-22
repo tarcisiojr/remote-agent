@@ -319,3 +319,47 @@ func TestProvedorNaoRebaixaOUltimoAdministrador(t *testing.T) {
 		t.Errorf("com outra pessoa no lugar: %+v, %d registros", u, refused())
 	}
 }
+
+func TestPerderOAcessoCortaAsSandboxes(t *testing.T) {
+	ctx := context.Background()
+	a, _, l, _ := setupLogins(t)
+	var cut []string
+	l.CutOff = func(_ context.Context, id string) { cut = append(cut, id) }
+	u, _, err := l.CreatePerson(ctx, a.Admin, "lia@x.com", "Lia", cp.RoleDev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		role     cp.Role
+		disabled bool
+		cuts     int
+	}{{cp.RoleAdmin, false, 0}, {cp.RoleDev, true, 1}, {cp.RoleDev, false, 1}, {cp.RoleAuditor, false, 2}} {
+		if err := l.SetAccess(ctx, a.Admin, u.ID, c.role, c.disabled); err != nil {
+			t.Fatal(err)
+		}
+		if len(cut) != c.cuts {
+			t.Errorf("%v bloqueada=%v: %v", c.role, c.disabled, cut)
+		}
+	}
+}
+
+// O provedor de login também tira o direito de usar agentes.
+func TestRebaixarPeloProvedorCortaOAcesso(t *testing.T) {
+	ctx := context.Background()
+	a, _, _, _ := setupLogins(t)
+	s := access.NewSessions(a.Store, a.Svc, cptest.QuietLog())
+	if _, err := s.SignIn(ctx, "kc|x", "x@example.com", "X", cp.RoleAuditor); err != nil {
+		t.Fatalf("sem quem cortar: %v", err)
+	}
+	var cut []string
+	s.CutOff = func(_ context.Context, id string) { cut = append(cut, id) }
+	for _, role := range []cp.Role{cp.RoleDev, cp.RoleAuditor} {
+		u, err := s.SignIn(ctx, "kc|lia", "lia@example.com", "Lia", role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := role == cp.RoleAuditor; (len(cut) == 1 && cut[0] == u.ID) != want {
+			t.Errorf("%s: %v", role, cut)
+		}
+	}
+}

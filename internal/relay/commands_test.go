@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 )
 
@@ -195,7 +196,7 @@ func TestComandoParaSandboxInexistente(t *testing.T) {
 }
 
 func TestComandoSemRespostaExpira(t *testing.T) {
-	srv, err := NewServer(Config{AgentKey: testKey, CallTimeout: 100 * time.Millisecond},
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, CallTimeout: 100 * time.Millisecond},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

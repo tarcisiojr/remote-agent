@@ -129,6 +129,19 @@ type SandboxStore interface {
 	YieldReserve(ctx context.Context, id, pool string, from, to SandboxState) error
 }
 
+// AgentCredentialStore guarda como cada agentd entra na plataforma.
+type AgentCredentialStore interface {
+	// AgentCredential devolve o valor zero se a sandbox ainda não tem uma.
+	AgentCredential(ctx context.Context, sandboxID string) (AgentCredential, error)
+	// UpdateAgentCredential troca a credencial pelo que change devolver, sem que
+	// outra troca aconteça no meio. Devolve ErrNotFound se a sandbox não existe.
+	// change não pode usar o banco.
+	UpdateAgentCredential(ctx context.Context, sandboxID string, change func(AgentCredential) AgentCredential) error
+	// AdoptBootTokens diz com que chave foram assinados os tokens de ambiente que
+	// ainda não a informam: os de antes da renovação.
+	AdoptBootTokens(ctx context.Context, keyID string) error
+}
+
 // Expiry é a sandbox suspensa como estava quando se decidiu apagá-la.
 type Expiry struct {
 	SuspendedAt, DeleteAt *time.Time
@@ -288,6 +301,8 @@ type TriggerStore interface {
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
+	// SetTriggerSecretHash guarda o hash do segredo que o webhook passou a usar.
+	SetTriggerSecretHash(ctx context.Context, id, hash string) error
 	DeleteTrigger(ctx context.Context, id string) error
 	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada: troca old
 	// por t. Devolve ErrConflict se o time, o repositório, a conta de código, o
@@ -348,6 +363,7 @@ type Store interface {
 	WebSessionStore
 	APITokenStore
 	SandboxStore
+	AgentCredentialStore
 	LinkStore
 	RepoBaseStore
 	BlueprintStore

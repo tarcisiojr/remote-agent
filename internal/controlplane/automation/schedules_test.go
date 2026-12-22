@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
@@ -166,7 +167,7 @@ func TestExecucaoEmAndamentoNaoEInterrompida(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	live := &busyLive{store: a.Store, last: time.Now()}
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov, live, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, a.Store, a.Prov, live, nil)
 	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
 	auto := a.Auto
 	s := cptest.NewSchedule(t, a)

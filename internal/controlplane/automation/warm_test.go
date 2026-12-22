@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
@@ -143,7 +144,7 @@ func (offline) List(context.Context) ([]cp.LiveSandbox, error) { return nil, nil
 func TestReservaQueAindaClonaEhApagadaAoCeder(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov, offline{}, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, a.Store, a.Prov, offline{}, nil)
 	oneRunning(t, a)
 	reserve := cp.Sandbox{ID: "sbx-reserva", OwnerID: a.Ana.ID, Blueprint: "linux-claude", Pool: "trg-1", State: cp.StateRunning, ProviderRef: "x"}
 	if err := a.Store.CreateSandbox(ctx, reserve, cp.Quota{}); err != nil {
@@ -161,7 +162,7 @@ func TestReservaQueAindaClonaEhApagadaAoCeder(t *testing.T) {
 func TestReservaPegaQueNaoLigaNaoFicaOrfa(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
 	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
 	oneRunning(t, a)
 	tr, _ := cptest.NewTrigger(t, a)
@@ -188,7 +189,7 @@ func TestReservaRecebeOPerfilDeAgora(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	ctx, seen := context.Background(), &refresher{}
 	a.Auto = automation.New(automation.Deps{
-		Key: cptest.Key, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: a.Store, Sessions: a.Sessions,
+		Keys: agenttoken.Keys{Current: cptest.Key}, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: a.Store, Sessions: a.Sessions,
 		Accounts: cptest.Accounts{Username: "ana"}, SCM: cptest.SCM(a.Commenter), Log: cptest.QuietLog(), Profiles: seen,
 	})
 	a.Auto.PollInterval, a.Auto.SettleTime = time.Millisecond, 0
@@ -234,7 +235,7 @@ func TestReservaPegaDuranteAConsultaNaoCede(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 			relay := &taker{Store: a.Store, connected: connected}
-			a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov, relay, nil)
+			a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, a.Store, a.Prov, relay, nil)
 			oneRunning(t, a)
 			for _, sb := range []cp.Sandbox{{ID: "sbx-minha"}, {ID: "sbx-reserva", Pool: "trg-1"}} {
 				sb.OwnerID, sb.Blueprint, sb.State = a.Ana.ID, "linux-claude", cp.StateRunning

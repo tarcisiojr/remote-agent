@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/memstore"
@@ -54,7 +55,7 @@ func notificationsHarness(t *testing.T) (harness, *chatVault, *chatSpace) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memstore.New()
-	services := testServices(cp.Config{AgentKey: testKey}, store, nil, nil)
+	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, nil, nil)
 	authn := auth.NewDev("/api/auth/callback")
 	vault, space := &chatVault{hooks: map[string]string{}}, &chatSpace{}
 	srv := New(Config{}, services, authn, &fakeRelay{}, log, &NotificationRoutes{Secrets: vault, Chat: space})

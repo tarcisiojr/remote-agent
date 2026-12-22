@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"remote-agents/internal/agenttoken"
 )
 
 // fakeRelay liga toda porta a um servidor local e anota o que foi pedido.
@@ -48,7 +50,7 @@ func newHarness(t *testing.T, app http.Handler) *harness {
 	backend := httptest.NewServer(app)
 	t.Cleanup(backend.Close)
 	h := &harness{relay: &fakeRelay{addr: strings.TrimPrefix(backend.URL, "http://")}, now: time.Unix(1_800_000_000, 0)}
-	h.p = New(Config{Domain: ".Preview.localhost:8090", Key: []byte("chave")}, h.relay, func(_ context.Context, user, sandbox string) error {
+	h.p = New(Config{Domain: ".Preview.localhost:8090", Keys: agenttoken.Keys{Current: []byte("chave")}}, h.relay, func(_ context.Context, user, sandbox string) error {
 		h.checks++
 		if user != "u-ana" || sandbox != "sbx-a" {
 			return errors.New("não é dela")
@@ -108,7 +110,7 @@ func TestLinkEEndereco(t *testing.T) {
 	if _, err := off.Link("u", "sbx-a", 80); !errors.Is(err, ErrDisabled) || off.Matches("sbx-a-80.") {
 		t.Fatal("sem domínio, o preview fica desligado")
 	}
-	secure := New(Config{Domain: "preview.empresa.dev", Key: []byte("k"), Secure: true}, nil, nil)
+	secure := New(Config{Domain: "preview.empresa.dev", Keys: agenttoken.Keys{Current: []byte("k")}, Secure: true}, nil, nil)
 	if link, _ := secure.Link("u", "sbx-a", 80); !strings.HasPrefix(link, "https://sbx-a-80.preview.empresa.dev/") {
 		t.Fatalf("https: %s", link)
 	}
@@ -339,7 +341,7 @@ func TestSemCookieAPaginaVaiAPlataforma(t *testing.T) {
 		p.ServeHTTP(w, r)
 		return w.Result()
 	}
-	withPlatform := New(Config{Domain: "preview.localhost:8090", Key: []byte("k"), Platform: "https://agents.empresa/"}, nil, nil)
+	withPlatform := New(Config{Domain: "preview.localhost:8090", Keys: agenttoken.Keys{Current: []byte("k")}, Platform: "https://agents.empresa/"}, nil, nil)
 	for name, c := range map[string]struct {
 		p      *Proxy
 		method string
@@ -360,5 +362,19 @@ func TestSemCookieAPaginaVaiAPlataforma(t *testing.T) {
 	resp := send(withPlatform, http.MethodGet, map[string]string{"Sec-Fetch-Mode": "navigate"})
 	if got := resp.Header.Get("Location"); got != "https://agents.empresa/api/v1/sandboxes/sbx-a/previews/5173" {
 		t.Fatalf("destino: %s", got)
+	}
+}
+
+func TestTrocaDaChaveNaoFechaOPreviewAberto(t *testing.T) {
+	h := newHarness(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	cookie := h.enter(t, "u-ana", "sbx-a", 8090)
+	open := func() int { return h.do(t, "http://sbx-a-8090.preview.localhost:8090/", cookie).StatusCode }
+	h.p.cfg.Keys = agenttoken.Keys{Current: []byte("nova"), Previous: []byte("chave")}
+	if got := open(); got != http.StatusTeapot {
+		t.Errorf("durante a troca: %d", got)
+	}
+	h.p.cfg.Keys = agenttoken.Keys{Current: []byte("nova")}
+	if got := open(); got == http.StatusTeapot {
+		t.Error("sem a chave anterior, o cookie não vale mais")
 	}
 }

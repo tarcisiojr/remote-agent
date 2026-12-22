@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+// localTools é o acesso local, sem ele rodando.
+func localTools() (string, map[string]string) {
+	return "http://127.0.0.1:4100/mcp", map[string]string{LocalHeader: "chave"}
+}
+
 func TestInstalarFerramentasDaPlataforma(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ra")
 	extra := filepath.Join(t.TempDir(), "extra.pem")
@@ -16,14 +21,13 @@ func TestInstalarFerramentasDaPlataforma(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("NODE_EXTRA_CA_CERTS", extra)
-	t.Setenv("AGENTD_TOKEN", "segredo")
 
-	path, err := PlatformTools{Dir: dir, RelayURL: "wss://relay:8080", RelayCA: "ca-do-relay"}.Install()
+	path, err := PlatformTools{Dir: dir, RelayCA: "ca-do-relay", MCP: localTools}.Install()
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), `"https://relay:8080/v1/agent/mcp"`) || !strings.Contains(string(data), "${AGENTD_TOKEN}") || !strings.Contains(string(data), "${AGENTD_SESSION:-}") || strings.Contains(string(data), "segredo") {
+	if !strings.Contains(string(data), `"http://127.0.0.1:4100/mcp"`) || !strings.Contains(string(data), `"X-Remote-Agents-Local": "chave"`) || !strings.Contains(string(data), "${AGENTD_SESSION:-}") || strings.Contains(string(data), "Authorization") {
 		t.Fatalf("configuração: %s", data)
 	}
 	bundle, _ := os.ReadFile(os.Getenv("NODE_EXTRA_CA_CERTS"))
@@ -31,22 +35,8 @@ func TestInstalarFerramentasDaPlataforma(t *testing.T) {
 		t.Fatalf("CAs: %q", bundle)
 	}
 
-	if path, err = (PlatformTools{Dir: dir, RelayURL: "ws://relay:8080"}).Install(); err != nil {
-		t.Fatal(err)
-	}
-	if data, _ = os.ReadFile(path); !strings.Contains(string(data), `"http://relay:8080/v1/agent/mcp"`) {
-		t.Fatalf("sem TLS: %s", data)
-	}
-
-	file := filepath.Join(dir, "mcp.json")
-	for name, p := range map[string]PlatformTools{
-		"sem endereço":      {Dir: dir},
-		"pasta é arquivo":   {Dir: file, RelayURL: "ws://relay"},
-		"endereço inválido": {Dir: dir, RelayURL: "://"},
-	} {
-		if _, err := p.Install(); err == nil {
-			t.Errorf("%s: deveria falhar", name)
-		}
+	if _, err := (PlatformTools{Dir: path, MCP: localTools}).Install(); err == nil {
+		t.Error("pasta que é arquivo deveria falhar")
 	}
 }
 

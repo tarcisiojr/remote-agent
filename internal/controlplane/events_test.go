@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/storetest"
@@ -24,7 +25,7 @@ func TestAlertaViraEvento(t *testing.T) {
 	sb := cptest.RunningSandbox(t, e)
 	live := &liveSessions{}
 	db := storetest.NewFaulty(e.Store)
-	e.Build(cp.Config{AgentKey: cptest.Key}, db, e.Prov, live, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, db, e.Prov, live, nil)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

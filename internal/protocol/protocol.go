@@ -33,6 +33,9 @@ const (
 	TypeHello    = "hello"
 	TypeSessions = "sessions"
 	TypeReply    = "reply"
+	// TypeToken traz o token novo (Text) da conexão: sem ele, o Relay a fecha
+	// quando o anterior vence.
+	TypeToken = "token"
 
 	// Relay → agentd
 	TypeOpenTerminal  = "open_terminal"
@@ -275,6 +278,12 @@ func NewSessions(sessions []SessionInfo) ControlMessage {
 	return ControlMessage{Type: TypeSessions, Sessions: sessions}
 }
 
+// NewToken apresenta o token novo na conexão que já está aberta.
+func NewToken(token string) ControlMessage { return ControlMessage{Type: TypeToken, Text: token} }
+
+// maxToken limita o token apresentado por NewToken.
+const maxToken = 512
+
 // NewOpenPort pede ao agentd que ligue o fluxo à porta TCP da sandbox.
 func NewOpenPort(streamID string, port int) ControlMessage {
 	return ControlMessage{Type: TypeOpenPort, StreamID: streamID, Port: port}
@@ -319,6 +328,10 @@ func (m ControlMessage) Validate() error {
 	switch m.Type {
 	case TypeHello:
 		return requireID("sandboxId", m.SandboxID)
+	case TypeToken:
+		if m.Text == "" || len(m.Text) > maxToken {
+			return fmt.Errorf("%w: token", ErrInvalidMessage)
+		}
 	case TypeOpenTerminal:
 		if err := requireID("streamId", m.StreamID); err != nil {
 			return err

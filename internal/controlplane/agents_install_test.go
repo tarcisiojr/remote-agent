@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
@@ -419,7 +420,7 @@ func TestAgentesDaPlataformaVemDaImagemPropria(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.Build(cp.Config{AgentKey: cptest.Key, AgentImages: images}, e.Store, e.Prov, nil, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, AgentImages: images}, e.Store, e.Prov, nil, nil)
 	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"claude"}, Default: "claude"}); err != nil {
 		t.Fatal(err)
 	}

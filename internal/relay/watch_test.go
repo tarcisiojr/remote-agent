@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
@@ -48,7 +49,7 @@ func TestNumeroDoPedidoAtravessaORelay(t *testing.T) {
 	log, _ := logging.New(&logs, func(string) string { return "" })
 	var mu sync.Mutex
 	var seen []httpwatch.Exchange
-	srv, err := NewServer(Config{AgentKey: testKey, APIToken: "interno", PlatformURL: platform.URL, Observe: func(e httpwatch.Exchange) {
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, APIToken: "interno", PlatformURL: platform.URL, Observe: func(e httpwatch.Exchange) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen = append(seen, e)

@@ -51,8 +51,11 @@ type Service struct {
 	secrets Secrets
 	// LocalRequired impede desligar o login próprio: é o único da instalação.
 	LocalRequired bool
-	now           func() time.Time
-	hashing       chan struct{} // limita a memória gasta por quem tenta senhas
+	// CutOff corta o acesso das sandboxes de quem perdeu o direito de usá-las;
+	// nil espera os tokens delas vencerem.
+	CutOff  func(ctx context.Context, userID string)
+	now     func() time.Time
+	hashing chan struct{} // limita a memória gasta por quem tenta senhas
 
 	mu       sync.Mutex
 	attempts map[string]attempts
@@ -325,6 +328,9 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 		detail += ", bloqueado"
 	}
 	l.audit.Audit(ctx, actor, "person.access", u.Email, detail)
+	if u.Role, u.Disabled = role, disabled; l.CutOff != nil && cp.CheckOperator(u) != nil {
+		l.CutOff(ctx, userID)
+	}
 	return nil
 }
 

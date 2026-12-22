@@ -33,6 +33,8 @@ type SandboxInfo struct {
 type agentSession struct {
 	info SandboxInfo
 	conn *websocket.Conn
+	// expires recebe a nova validade quando o agentd renova o token.
+	expires chan time.Time
 }
 
 // streamHandoff entrega a conexão de dados do agentd ao handler que pediu o fluxo.
@@ -58,6 +60,8 @@ type Hub struct {
 	agents  map[string]*agentSession
 	pending map[string]*pendingStream
 	replies map[string]chan protocol.ControlMessage
+	// streams são os terminais, anexos e previews abertos, por conexão.
+	streams map[*websocket.Conn]string
 }
 
 // NewHub cria um Hub vazio.
@@ -66,6 +70,7 @@ func NewHub() *Hub {
 		agents:  make(map[string]*agentSession),
 		pending: make(map[string]*pendingStream),
 		replies: make(map[string]chan protocol.ControlMessage),
+		streams: make(map[*websocket.Conn]string),
 	}
 }
 
@@ -85,6 +90,37 @@ func (h *Hub) unregister(s *agentSession) {
 	defer h.mu.Unlock()
 	if h.agents[s.info.ID] == s {
 		delete(h.agents, s.info.ID)
+	}
+}
+
+// openStream registra um fluxo aberto; closed o esquece.
+func (h *Hub) openStream(sandboxID string, conn *websocket.Conn) (closed func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.streams[conn] = sandboxID
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.streams, conn)
+	}
+}
+
+// disconnect derruba a conexão e os fluxos da sandbox. Não espera o outro lado
+// se despedir: quem foi revogado não decide quando sair.
+func (h *Hub) disconnect(sandboxID string) {
+	h.mu.Lock()
+	var conns []*websocket.Conn
+	if a := h.agents[sandboxID]; a != nil {
+		conns = append(conns, a.conn)
+	}
+	for conn, id := range h.streams {
+		if id == sandboxID {
+			conns = append(conns, conn)
+		}
+	}
+	h.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.CloseNow()
 	}
 }
 

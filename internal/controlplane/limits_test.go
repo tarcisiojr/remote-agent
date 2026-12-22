@@ -50,3 +50,20 @@ func TestAdministradorAjustaOsLimites(t *testing.T) {
 		t.Fatalf("deveria voltar ao padrão: %+v", l)
 	}
 }
+
+// Os limites guardados antes de haver a validade do acesso seguem a da instalação.
+func TestLimitesDeAntesDaValidadeDoAcesso(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	saved := e.Svc.DefaultLimits()
+	saved.AgentTokenTTL, saved.NotesPerHour = 0, 7
+	if err := e.Store.SetLimits(ctx, &saved); err != nil {
+		t.Fatal(err)
+	}
+	want := e.Svc.DefaultLimits().AgentTokenTTL
+	l, err := e.Svc.Limits(ctx)
+	p, policyErr := e.Svc.PolicyFor(ctx, "")
+	if err != nil || policyErr != nil || l.AgentTokenTTL != want || l.NotesPerHour != 7 || p.AgentTokenTTL.Value != want {
+		t.Errorf("%+v %+v %v %v", l, p.AgentTokenTTL, err, policyErr)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
@@ -134,7 +135,7 @@ func TestLimiteDeSessoesAbertasPeloAgente(t *testing.T) {
 		"cheia":          {Connected: []cp.LiveSandbox{{ID: sb.ID, Sessions: make([]protocol.SessionInfo, 10)}}},
 		"relay sem rede": {Err: errors.New("fora")},
 	} {
-		e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, live, nil)
+		e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, e.Store, e.Prov, live, nil)
 		if _, _, err := e.Svc.AgentSessionCommand(ctx, sb.ID, "", ""); err == nil {
 			t.Errorf("%s: deveria falhar", name)
 		}
@@ -176,7 +177,7 @@ func TestPropostasComOBancoForaDoAr(t *testing.T) {
 
 	b, _ := cptest.SetupFaulty(t, cptest.Secrets{})
 	other := cptest.RunningSandbox(t, b.Env)
-	b.Build(cp.Config{AgentKey: cptest.Key}, b.Store, b.Prov, nil, cptest.Secrets{Err: errors.New("cofre fora")})
+	b.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, b.Store, b.Prov, nil, cptest.Secrets{Err: errors.New("cofre fora")})
 	if _, err := b.Blueprints.AgentEnvironment(ctx, other.ID); err == nil {
 		t.Fatal("cofre fora do ar precisa aparecer")
 	}

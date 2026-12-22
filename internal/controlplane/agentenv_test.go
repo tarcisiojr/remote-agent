@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 )
@@ -140,7 +141,7 @@ func TestAgentePedeVariavelSemVerOValor(t *testing.T) {
 	if _, err := e.Svc.AgentRequestSecret(ctx, sb.ID, "JA_TEM", "x"); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("entrega falhou: %v", err)
 	}
-	e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, nil, cptest.Secrets{Err: errors.New("cofre fora")})
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, e.Store, e.Prov, nil, cptest.Secrets{Err: errors.New("cofre fora")})
 	e.Svc.UseEnv(relay)
 	if _, err := e.Svc.AgentRequestSecret(ctx, sb.ID, "A", "x"); err == nil || !strings.Contains(err.Error(), "variáveis da pessoa") {
 		t.Errorf("cofre fora: %v", err)

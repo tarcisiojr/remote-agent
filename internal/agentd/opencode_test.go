@@ -10,16 +10,15 @@ import (
 )
 
 func TestConfiguracaoDoOpenCode(t *testing.T) {
-	t.Setenv("AGENTD_TOKEN", "segredo")
 	dir := filepath.Join(t.TempDir(), "opencode")
-	tools := PlatformTools{Dir: t.TempDir(), RelayURL: "wss://relay:8080"}
+	tools := PlatformTools{Dir: t.TempDir(), MCP: localTools}
 
 	path, err := tools.InstallOpenCode(dir, "/etc/claude-code/CLAUDE.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
-	if strings.Contains(string(data), "segredo") {
+	if strings.Contains(string(data), "Authorization") {
 		t.Fatal("o token não vai para o disco")
 	}
 	var cfg struct {
@@ -40,8 +39,8 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 	}
 	server := cfg.MCP.Servers[platformServer]
 	if cfg.Update != "disable" || cfg.Share != "disabled" || cfg.Instructions[0] != "/etc/claude-code/CLAUDE.md" || cfg.Skills[0] != "/etc/remote-agents/skills" ||
-		server.Type != "remote" || server.URL != "https://relay:8080/v1/agent/mcp" ||
-		server.Headers["Authorization"] != "Bearer {env:AGENTD_TOKEN}" || server.Headers[protocol.SessionHeader] != "{env:AGENTD_SESSION}" {
+		server.Type != "remote" || server.URL != "http://127.0.0.1:4100/mcp" ||
+		server.Headers[LocalHeader] != "chave" || server.Headers[protocol.SessionHeader] != "{env:AGENTD_SESSION}" {
 		t.Fatalf("configuração: %s", data)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
@@ -57,15 +56,7 @@ func TestConfiguracaoDoOpenCode(t *testing.T) {
 
 	file := filepath.Join(t.TempDir(), "arquivo")
 	_ = os.WriteFile(file, nil, 0o600)
-	for name, c := range map[string]struct {
-		tools PlatformTools
-		dir   string
-	}{
-		"endereço inválido": {PlatformTools{RelayURL: "://"}, dir},
-		"pasta é arquivo":   {tools, filepath.Join(file, "x")},
-	} {
-		if _, err := c.tools.InstallOpenCode(c.dir, ""); err == nil {
-			t.Errorf("%s: deveria falhar", name)
-		}
+	if _, err := tools.InstallOpenCode(filepath.Join(file, "x"), ""); err == nil {
+		t.Error("pasta que é arquivo deveria falhar")
 	}
 }

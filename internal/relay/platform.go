@@ -12,7 +12,7 @@ import (
 )
 
 // newPlatformProxy repassa ao control plane as chamadas MCP e o git dos
-// agentes e os pedidos de perfil do agentd.
+// agentes, os pedidos de perfil e a renovação do agentd.
 func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 	target, err := url.Parse(raw)
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
@@ -25,8 +25,11 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			path, query := protocol.PlatformMCPPath, ""
-			if r.In.URL.Path == protocol.AgentProfilePath {
+			switch r.In.URL.Path {
+			case protocol.AgentProfilePath:
 				path = protocol.PlatformProfilePath
+			case protocol.AgentRenewPath:
+				path = protocol.PlatformRenewPath
 			}
 			if repo, ok := strings.CutPrefix(r.In.URL.Path, protocol.AgentGitPath); ok {
 				path, query = protocol.PlatformGitPath+repo, r.In.URL.RawQuery
@@ -47,7 +50,7 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 
 // handlePlatform autentica o agente e encaminha a chamada em nome da sandbox dele.
 func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.agentSandbox(r)
+	claims, ok := s.identify(r)
 	if !ok {
 		// O git só envia a credencial depois deste cabeçalho.
 		w.Header().Set("WWW-Authenticate", `Basic realm="remote-agents"`)
@@ -58,6 +61,6 @@ func (s *Server) handlePlatform(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "ferramentas da plataforma desligadas")
 		return
 	}
-	r.Header.Set(protocol.SandboxHeader, id)
+	r.Header.Set(protocol.SandboxHeader, claims.SandboxID)
 	s.platform.ServeHTTP(w, r)
 }

@@ -102,7 +102,7 @@ func newProfiles(t *testing.T) profileEnv {
 		}
 	}
 	return profileEnv{&Profiles{
-		RelayURL: "ws" + strings.TrimPrefix(ts.URL, "http"), Token: "tok", Dirs: dirs, SavedPath: filepath.Join(home, "perfil.md"),
+		RelayURL: "ws" + strings.TrimPrefix(ts.URL, "http"), Identity: fixedIdentity("tok"), Dirs: dirs, SavedPath: filepath.Join(home, "perfil.md"),
 		Context: &ContextFile{Path: filepath.Join(home, "CLAUDE.md"), Text: "Empresa.\n\nBlueprint.", Org: "Empresa."},
 		Log:     slog.New(slog.DiscardHandler), Backoff: Backoff{Min: time.Millisecond, Max: 5 * time.Millisecond},
 	}, p, home}

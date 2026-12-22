@@ -513,3 +513,19 @@ func (f *Faulty) SetTriggerConnection(ctx context.Context, id, from, to string) 
 func (f *Faulty) ListUsers(ctx context.Context) ([]cp.User, error) {
 	return query(f, "ListUsers", func() ([]cp.User, error) { return f.Store.ListUsers(ctx) })
 }
+
+func (f *Faulty) AgentCredential(ctx context.Context, sandboxID string) (cp.AgentCredential, error) {
+	return query(f, "AgentCredential", func() (cp.AgentCredential, error) { return f.Store.AgentCredential(ctx, sandboxID) })
+}
+
+func (f *Faulty) UpdateAgentCredential(ctx context.Context, sandboxID string, change func(cp.AgentCredential) cp.AgentCredential) error {
+	return run(f, "UpdateAgentCredential", func() error { return f.Store.UpdateAgentCredential(ctx, sandboxID, change) })
+}
+
+func (f *Faulty) AdoptBootTokens(ctx context.Context, keyID string) error {
+	return run(f, "AdoptBootTokens", func() error { return f.Store.AdoptBootTokens(ctx, keyID) })
+}
+
+func (f *Faulty) SetTriggerSecretHash(ctx context.Context, id, hash string) error {
+	return run(f, "SetTriggerSecretHash", func() error { return f.Store.SetTriggerSecretHash(ctx, id, hash) })
+}

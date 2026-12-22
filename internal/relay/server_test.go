@@ -23,7 +23,7 @@ var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
 
 // tok emite um token de agente válido para a sandbox.
 func tok(id string) string {
-	t, err := agenttoken.Issue(testKey, id, time.Hour, time.Now())
+	t, err := agenttoken.Keys{Current: testKey}.Issue(agenttoken.Access, id, time.Hour, time.Now())
 	if err != nil {
 		panic(err)
 	}
@@ -32,7 +32,7 @@ func tok(id string) string {
 
 func newTestServer(t *testing.T, streamTimeout time.Duration) (*Server, *httptest.Server) {
 	t.Helper()
-	srv, err := NewServer(Config{AgentKey: testKey, StreamTimeout: streamTimeout},
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, StreamTimeout: streamTimeout},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -84,7 +84,7 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func TestNewServerExigeToken(t *testing.T) {
-	if _, err := NewServer(Config{AgentKey: []byte("curta")}, slog.Default()); err == nil {
+	if _, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: []byte("curta")}}, slog.Default()); err == nil {
 		t.Fatal("esperava erro com token vazio")
 	}
 }
@@ -336,7 +336,7 @@ func TestIsNormalClose(t *testing.T) {
 
 func TestAgenteSemRespostaAoPingEhRemovido(t *testing.T) {
 	// A resposta ao ping tem metade disto: folga para uma máquina ocupada.
-	srv, err := NewServer(Config{AgentKey: testKey, PingInterval: time.Second},
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, PingInterval: time.Second},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +422,7 @@ func TestSandboxNaoPegaFluxoDeOutra(t *testing.T) {
 }
 
 func TestRotasDoNavegadorExigemTokenDeAPI(t *testing.T) {
-	srv, err := NewServer(Config{AgentKey: testKey, APIToken: "segredo-api"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, APIToken: "segredo-api"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

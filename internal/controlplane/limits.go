@@ -33,6 +33,9 @@ type Limits struct {
 	PinnedPerUser int `json:"pinnedPerUser"`
 	// Sizes é o catálogo de tamanhos; vazio, cada blueprint diz o seu.
 	Sizes []Size `json:"sizes"`
+	// AgentTokenTTL é quanto vale cada token do agentd: é o máximo que um token
+	// copiado da sandbox serve a outra pessoa. Ele se renova antes de vencer.
+	AgentTokenTTL int64 `json:"agentTokenTTL"`
 	// NotesPerHour contém conversas em laço, como as de outra automação com a
 	// conta do dono. Vale por tarefa.
 	NotesPerHour int `json:"notesPerHour"`
@@ -69,6 +72,7 @@ func (l Limits) ranges() []limitRange {
 		{"sandboxesPerUser", "o limite de sandboxes por pessoa", int64(l.SandboxesPerUser), 1, 50, false},
 		{"runningPerUser", "o limite de sandboxes ligadas por pessoa", int64(l.RunningPerUser), 1, 50, true},
 		{"pinnedPerUser", "o limite de sandboxes fixadas por pessoa", int64(l.PinnedPerUser), 1, 50, true},
+		{"agentTokenTTL", "a validade do acesso das sandboxes", l.AgentTokenTTL, 60, day, false},
 		{"notesPerHour", "o limite de comentários por hora", int64(l.NotesPerHour), 1, 500, false},
 		{"eventsPerHour", "o limite de eventos por hora", int64(l.EventsPerHour), 1, 100, false},
 	}
@@ -88,7 +92,7 @@ func (l Limits) check() error {
 func (s *Service) DefaultLimits() Limits {
 	return Limits{
 		IdleSuspend: int64(s.cfg.IdleTimeout / time.Second), DoneSuspend: 5 * 60, DoneKeep: 7 * day,
-		KeepOnMax: 8 * 3600, PinnedPerUser: 3, Sizes: []Size{},
+		KeepOnMax: 8 * 3600, AgentTokenTTL: int64(s.cfg.AgentTokenTTL / time.Second), PinnedPerUser: 3, Sizes: []Size{},
 		SandboxesPerUser: s.cfg.MaxPerUser, NotesPerHour: 30, EventsPerHour: 10,
 	}
 }
@@ -103,10 +107,18 @@ func (s *Service) Limits(ctx context.Context) (Limits, error) {
 	if l == nil {
 		return s.DefaultLimits(), nil
 	}
+	return s.complete(*l), nil
+}
+
+// complete preenche o que os valores guardados não têm, por serem de antes.
+func (s *Service) complete(l Limits) Limits {
 	if l.Sizes == nil {
 		l.Sizes = []Size{}
 	}
-	return *l, nil
+	if l.AgentTokenTTL == 0 {
+		l.AgentTokenTTL = s.DefaultLimits().AgentTokenTTL
+	}
+	return l
 }
 
 // SetLimits muda os tempos e limites; nil volta aos da instalação.

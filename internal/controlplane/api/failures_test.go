@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
@@ -88,11 +89,11 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
 	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
-	services := testServices(cp.Config{AgentKey: testKey, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
+	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
 	svc := services.Sandboxes
 	relay := &brokenSessions{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: svc.Accounts(), SCM: registry, Log: log,
+		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: svc.Accounts(), SCM: registry, Log: log,
 	})
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")

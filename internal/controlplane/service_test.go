@@ -40,8 +40,8 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 		t.Fatalf("volumes: %+v", spec)
 	}
 	envs := spec.Env
-	if id, err := agenttoken.Verify(cptest.Key, envs["AGENTD_TOKEN"], time.Now()); err != nil || id != sb.ID {
-		t.Fatalf("o token deveria ser desta sandbox: %q %v", id, err)
+	if c, err := (agenttoken.Keys{Current: cptest.Key}).Verify(envs["AGENTD_TOKEN"], time.Now()); err != nil || c.SandboxID != sb.ID {
+		t.Fatalf("o token deveria ser desta sandbox: %q %v", c.SandboxID, err)
 	}
 	checks := map[string]string{
 		"AGENTD_SANDBOX_ID": sb.ID, "AGENTD_SESSION_INIT": "claude", "AGENTD_REPO_URL": "https://gitlab.empresa.com/grupo/api.git",
@@ -373,7 +373,7 @@ func TestOperacoesSimultaneasNaoPassamAsDuas(t *testing.T) {
 	ctx := context.Background()
 	sb, _ := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
 	before := cptest.WaitState(t, e, sb.ID, cp.StateRunning)
-	late := cp.NewService(cp.Config{AgentKey: cptest.Key}, staleStore{e.Store, before}, e.Prov, nil, nil, e.Blueprints, cptest.QuietLog())
+	late := cp.NewService(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, staleStore{e.Store, before}, e.Prov, nil, nil, e.Blueprints, cptest.QuietLog())
 	if _, err := e.Svc.Suspend(ctx, e.Ana, sb.ID); err != nil {
 		t.Fatal(err)
 	}

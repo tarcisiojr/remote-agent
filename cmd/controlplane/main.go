@@ -17,6 +17,12 @@
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_SNAPSHOT_CLASS, CP_KUBE_*_SIZE,
 //	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
 //
+// Acesso das sandboxes (ver docs/operations/chave-dos-agentes.md):
+//
+//	AGENT_KEY_PREVIOUS (a chave anterior, durante a troca), CP_AGENT_TOKEN_TTL
+//	(validade padrão do token do agentd, 1h) e CP_AGENT_BOOT_TOKEN_TTL (validade do
+//	token das imagens que não renovam, 720h; 0 deixa de aceitá-las)
+//
 // Webhooks de saída (ver docs/development/webhooks.md), os dois opcionais:
 //
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
@@ -43,6 +49,7 @@ import (
 	"syscall"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/api"
@@ -156,13 +163,23 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	keys := agenttoken.Keys{Current: []byte(must("AGENT_KEY")), Previous: []byte(os.Getenv("AGENT_KEY_PREVIOUS"))}
+	if err := keys.Check(); err != nil {
+		return fmt.Errorf("AGENT_KEY e AGENT_KEY_PREVIOUS: %w", err)
+	}
+	tokenTTL, bootTTL, err := tokenTTLs()
+	if err != nil {
+		return err
+	}
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
 			gitlab.Provider(env("CP_GITLAB_URL", gitlab.PublicURL), gitlab.NewWithHTTP(measures.HTTPClient(scm.GitLab))),
 			github.Provider(env("CP_GITHUB_URL", github.PublicURL), github.NewWithHTTP(measures.HTTPClient(scm.GitHub))),
 		},
-		AgentKey:      []byte(must("AGENT_KEY")),
+		AgentKeys:     keys,
+		AgentTokenTTL: tokenTTL,
+		BootTokenTTL:  bootTTL,
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
 		RelayHost:     relayURL.Hostname(),
@@ -180,6 +197,7 @@ func run(log *slog.Logger) error {
 	svc.UseMeter(measures)
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
+	svc.UseAgentAccess(relay)
 	blueprints := blueprints.New(cfg, library, store, prov, svc, userSecrets, log)
 	if err := errors.Join(blueprints.Reconcile(ctx), svc.Reconcile(ctx)); err != nil {
 		log.Warn("reconciliação inicial falhou", "erro", err)
@@ -204,6 +222,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	logins := access.New(svc, store, userSecrets)
+	sessions := access.NewSessions(store, svc, log)
+	logins.CutOff, sessions.CutOff = svc.CutOffPerson, svc.CutOffPerson
 	if authn == nil {
 		logins.LocalRequired = true
 		if err := logins.EnsureAdmin(ctx, must("CP_ADMIN_EMAIL"), must("ADMIN_PASSWORD")); err != nil {
@@ -214,9 +234,12 @@ func run(log *slog.Logger) error {
 	importAccounts(ctx, accounts, log)
 	profiles := profiles.New(store, svc, library, relay, userSecrets, log)
 	automation := automation.New(automation.Deps{
-		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
+		Keys: cfg.AgentKeys, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
 	})
+	if err := automation.AdoptKeys(ctx); err != nil {
+		return fmt.Errorf("registrando a chave nova nos webhooks: %w", err)
+	}
 	if err := automation.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
 	}
@@ -229,10 +252,10 @@ func run(log *slog.Logger) error {
 		Preview: preview.New(preview.Config{
 			Domain:   os.Getenv("CP_PREVIEW_DOMAIN"),
 			Secure:   os.Getenv("CP_SECURE_COOKIES") == "true",
-			Key:      cfg.AgentKey,
+			Keys:     cfg.AgentKeys,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: sessions, Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
@@ -283,6 +306,23 @@ func requireRelayTLS(agentURL, apiURL string) error {
 		return errors.New("fora do ambiente local, CP_AGENT_RELAY_URL precisa ser wss:// e CP_RELAY_URL https://")
 	}
 	return nil
+}
+
+// tokenTTLs lê a validade dos tokens das sandboxes: a do que se renova e a do que
+// vai no ambiente do container, para as imagens que não renovam (0 não o emite).
+func tokenTTLs() (access, boot time.Duration, err error) {
+	access, err = time.ParseDuration(env("CP_AGENT_TOKEN_TTL", "1h"))
+	if err != nil || access < time.Minute || access > agenttoken.MaxAccessTTL {
+		return 0, 0, errors.New("CP_AGENT_TOKEN_TTL precisa ser uma duração de 1m a 24h")
+	}
+	boot, err = time.ParseDuration(env("CP_AGENT_BOOT_TOKEN_TTL", cp.DefaultBootTokenTTL.String()))
+	if err != nil || boot < 0 || boot > cp.DefaultBootTokenTTL {
+		return 0, 0, errors.New("CP_AGENT_BOOT_TOKEN_TTL precisa ser uma duração de até 720h, ou 0 para desligar")
+	}
+	if boot == 0 {
+		boot = -1
+	}
+	return access, boot, nil
 }
 
 // readOptional lê o arquivo, ou devolve vazio se nenhum foi informado.

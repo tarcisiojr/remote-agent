@@ -17,6 +17,13 @@ import (
 	"remote-agents/internal/controlplane/scm"
 )
 
+// sign assina o corpo como o GitHub.
+func sign(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
 func gitlabHeader(secret string) http.Header { return http.Header{"X-Gitlab-Token": {secret}} }
 
 func TestGatilhoCriaSegredoQueSoVerificaPorHash(t *testing.T) {
@@ -237,11 +244,6 @@ func TestGatilhoDoGitHub(t *testing.T) {
 	}
 	other, _ := cptest.NewTrigger(t, a)
 	body := []byte(`{"a":1}`)
-	sign := func(secret string, body []byte) string {
-		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write(body)
-		return "sha256=" + hex.EncodeToString(mac.Sum(nil))
-	}
 	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitHub, tr.ID, http.Header{"X-Hub-Signature-256": {sign(secret, body)}}, body); err != nil {
 		t.Fatal(err)
 	}

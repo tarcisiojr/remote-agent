@@ -5,7 +5,10 @@
 //
 //	AGENTD_RELAY_URL        URL do relay (ex.: ws://relay:8080) — obrigatório
 //	AGENTD_RELAY_CA         CA do relay em PEM (padrão: CAs do sistema)
-//	AGENTD_TOKEN            segredo compartilhado com o relay — obrigatório
+//	AGENTD_CREDENTIAL       credencial que renova o acesso à plataforma
+//	AGENTD_TOKEN            token inicial, para uma plataforma que não renova; é
+//	                        obrigatório ter um dos dois, e as sessões não os herdam
+//	AGENTD_STATE_DIR        pasta num volume, para o que precisa voltar depois de suspender
 //	AGENTD_SANDBOX_ID       id da sandbox (padrão: hostname em minúsculas)
 //	AGENTD_WORKDIR          diretório inicial das sessões (padrão: diretório atual)
 //	AGENTD_SESSION_INIT     comando digitado ao criar uma sessão (ex.: "claude", "opencode")
@@ -23,12 +26,15 @@
 //	LOG_FORMAT, LOG_LEVEL   registros: text (padrão) ou json; debug, info (padrão), warn ou error
 //	AGENTD_SAVE_WIP         "true" envia o trabalho não commitado ao repositório ao parar
 //
+// "agentd credential <socket> <operação>" é o git pedindo o token de agora.
 // "agentd hook <arquivo>" é chamado pelos hooks do Claude Code, para avisar a
 // plataforma de que uma sessão precisa da pessoa.
 package main
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -54,6 +60,13 @@ func main() {
 		_ = agentd.RunHook(os.Args[2], os.Stdin)
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == agentd.CredentialCommand {
+		if err := agentd.RunCredential(os.Args[2], os.Args[3], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentd:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	log, err := logging.New(os.Stderr, os.Getenv)
 	slog.SetDefault(log)
 	if err != nil {
@@ -76,6 +89,31 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	workdir := os.Getenv("AGENTD_WORKDIR")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	identity := &agentd.Identity{
+		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), SandboxID: sandboxID,
+		BootToken: os.Getenv("AGENTD_TOKEN"), Credential: os.Getenv("AGENTD_CREDENTIAL"),
+		Path: filepath.Join(cmp.Or(os.Getenv("AGENTD_STATE_DIR"), filepath.Dir(attachments)), "agentd", "credencial"),
+		Log:  log, Backoff: agentd.Backoff{Min: time.Second, Max: 30 * time.Second},
+	}
+	// As sessões herdam este ambiente e não precisam dos dois.
+	for _, name := range []string{"AGENTD_TOKEN", "AGENTD_CREDENTIAL"} {
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
+	identity.Start(ctx)
+	local := &agentd.LocalAccess{
+		RelayURL: identity.RelayURL, RelayCA: identity.RelayCA, Identity: identity, Log: log,
+		Socket: filepath.Join(filepath.Dir(attachments), "agentd.sock"),
+	}
+	if err := local.Start(); err != nil {
+		// Os terminais funcionam sem ele.
+		log.Warn("acesso às ferramentas e ao git incompleto", "erro", err)
+	}
+	defer local.Close()
 
 	sessions := &agentd.TmuxSessions{
 		Socket:      envOr("AGENTD_TMUX_SOCKET", "remote-agents"),
@@ -84,7 +122,7 @@ func run(log *slog.Logger) error {
 		LookPath:    exec.LookPath,
 	}
 	tools := agentd.PlatformTools{
-		Dir: filepath.Dir(attachments), RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"),
+		Dir: filepath.Dir(attachments), RelayCA: os.Getenv("AGENTD_RELAY_CA"), MCP: local.MCP,
 	}
 	if sessions.MCPConfig, err = tools.Install(); err != nil {
 		// As sessões funcionam sem as ferramentas da plataforma.
@@ -107,7 +145,7 @@ func run(log *slog.Logger) error {
 	}
 	instructions := &agentd.ContextFile{Text: os.Getenv("AGENTD_CONTEXT"), Org: os.Getenv("AGENTD_CONTEXT_ORG")}
 	profiles := &agentd.Profiles{
-		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), Token: os.Getenv("AGENTD_TOKEN"),
+		RelayURL: os.Getenv("AGENTD_RELAY_URL"), RelayCA: os.Getenv("AGENTD_RELAY_CA"), Identity: identity,
 		Context: instructions, Dirs: adapter.SkillsDirs(), SavedPath: filepath.Join(filepath.Dir(attachments), "perfil.md"),
 		Log: log, Backoff: agentd.Backoff{Min: time.Second, Max: 5 * time.Minute},
 	}
@@ -117,7 +155,8 @@ func run(log *slog.Logger) error {
 	agent, err := agentd.New(agentd.Config{
 		RelayURL:       os.Getenv("AGENTD_RELAY_URL"),
 		RelayCA:        os.Getenv("AGENTD_RELAY_CA"),
-		Token:          os.Getenv("AGENTD_TOKEN"),
+		Identity:       identity,
+		LocalPort:      local.Port(),
 		SandboxID:      sandboxID,
 		Version:        version,
 		AttachmentsDir: attachments,
@@ -135,9 +174,6 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	dockerConfig := ""
 	if os.Getenv("DOCKER_HOST") != "" {
 		dockerConfig = filepath.Join(os.Getenv("HOME"), ".docker", "config.json")
@@ -146,27 +182,28 @@ func run(log *slog.Logger) error {
 		}
 	}
 	boot := agentd.Bootstrap{
-		Workdir:         workdir,
-		File:            instructions,
-		SandboxID:       os.Getenv("AGENTD_SANDBOX_ID"),
-		RepoURL:         os.Getenv("AGENTD_REPO_URL"),
-		RepoBase:        os.Getenv("AGENTD_REPO_BASE") == "true",
-		MovedFrom:       os.Getenv("AGENTD_MOVED_FROM"),
-		Resources:       agentd.ParseResources(os.Getenv("AGENTD_RESOURCES")),
-		Branch:          os.Getenv("AGENTD_REPO_BRANCH"),
-		GitName:         os.Getenv("AGENTD_GIT_NAME"),
-		GitEmail:        os.Getenv("AGENTD_GIT_EMAIL"),
-		GitHost:         os.Getenv("AGENTD_GIT_HOST"),
-		RelayURL:        os.Getenv("AGENTD_RELAY_URL"),
-		RelayCAFile:     tools.CAFile(),
-		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
-		ClaudeLoginDir:  os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
-		DockerConfig:    dockerConfig,
-		DockerProxy:     os.Getenv("HTTPS_PROXY"),
-		DockerNoProxy:   os.Getenv("NO_PROXY"),
-		Toolchain:       agentd.UseToolchain,
-		Setup:           os.Getenv("AGENTD_SETUP"),
-		SetupLog:        filepath.Join(filepath.Dir(attachments), "setup.log"),
+		Workdir:          workdir,
+		File:             instructions,
+		SandboxID:        os.Getenv("AGENTD_SANDBOX_ID"),
+		RepoURL:          os.Getenv("AGENTD_REPO_URL"),
+		RepoBase:         os.Getenv("AGENTD_REPO_BASE") == "true",
+		MovedFrom:        os.Getenv("AGENTD_MOVED_FROM"),
+		Resources:        agentd.ParseResources(os.Getenv("AGENTD_RESOURCES")),
+		Branch:           os.Getenv("AGENTD_REPO_BRANCH"),
+		GitName:          os.Getenv("AGENTD_GIT_NAME"),
+		GitEmail:         os.Getenv("AGENTD_GIT_EMAIL"),
+		GitHost:          os.Getenv("AGENTD_GIT_HOST"),
+		RelayURL:         os.Getenv("AGENTD_RELAY_URL"),
+		RelayCAFile:      tools.CAFile(),
+		CredentialHelper: agentd.CredentialHelper(self(), local.Socket),
+		ClaudeConfigDir:  os.Getenv("CLAUDE_CONFIG_DIR"),
+		ClaudeLoginDir:   os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
+		DockerConfig:     dockerConfig,
+		DockerProxy:      os.Getenv("HTTPS_PROXY"),
+		DockerNoProxy:    os.Getenv("NO_PROXY"),
+		Toolchain:        agentd.UseToolchain,
+		Setup:            os.Getenv("AGENTD_SETUP"),
+		SetupLog:         filepath.Join(filepath.Dir(attachments), "setup.log"),
 	}
 	applied := make(chan struct{})
 	go func() { defer close(applied); profiles.Start(ctx) }()
@@ -190,12 +227,8 @@ func run(log *slog.Logger) error {
 // inclui as em segundo plano e retoma as conversas depois de suspender. As
 // sessões de outros agentes passam direto: cada camada olha o comando.
 func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger) (agentd.SessionManager, *agentd.ClaudeResume, *agentd.ClaudeHooks) {
-	self, err := os.Executable()
-	if err != nil {
-		self = "agentd"
-	}
 	hooks := &agentd.ClaudeHooks{
-		SessionManager: sessions, InitCommand: sessions.InitCommand, Dir: filepath.Join(dir, "avisos"), Agentd: self, Log: log,
+		SessionManager: sessions, InitCommand: sessions.InitCommand, Dir: filepath.Join(dir, "avisos"), Agentd: self(), Log: log,
 	}
 	hooks.Reset()
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
@@ -210,6 +243,15 @@ func claudeSessions(sessions *agentd.TmuxSessions, dir string, log *slog.Logger)
 		resume.MovedFrom = os.Getenv("AGENTD_MOVED_FROM")
 	}
 	return &agentd.ClaudeBackground{SessionManager: resume, Log: log}, resume, hooks
+}
+
+// self é o caminho deste executável.
+func self() string {
+	path, err := os.Executable()
+	if err != nil {
+		return "agentd"
+	}
+	return path
 }
 
 // claudeCommand é o comando com que as conversas do Claude Code voltam: o do

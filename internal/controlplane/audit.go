@@ -15,7 +15,7 @@ var Platform = User{Name: "Plataforma"}
 // a ação o lê. Uma ação nova fica do lado fechado até alguém a pôr aqui.
 var openDetails = []string{
 	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview",
-	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize",
+	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale",
 	"session.create", "session.create_by_agent", "session.kill",
 	"git.push", "merge_request.create", "pull_request.create",
 	"blueprint.create", "blueprint.choose", "blueprint.update", "blueprint.duplicate", "blueprint.delete",

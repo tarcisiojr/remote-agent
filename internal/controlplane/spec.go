@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"remote-agents/internal/adapter"
-	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
@@ -35,17 +34,14 @@ func ValidEnvName(name string) bool {
 	return envNamePattern.MatchString(name) && !reservedEnv(name)
 }
 
-// buildSpec descreve a sandbox ao provider.
+// buildSpec descreve a sandbox ao provider, sem a credencial dela, que create e
+// remake acrescentam.
 func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
 	// A lista pode ter mudado entre o pedido e a criação.
 	if err := s.accounts.CheckRepo(ctx, sb.RepoUse()); err != nil {
 		return provider.Spec{}, err
 	}
 	env, err := s.userEnv(ctx, user, sb)
-	if err != nil {
-		return provider.Spec{}, err
-	}
-	token, err := agenttoken.Issue(s.cfg.AgentKey, sb.ID, s.cfg.AgentTokenTTL, s.now())
 	if err != nil {
 		return provider.Spec{}, err
 	}
@@ -58,7 +54,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		return provider.Spec{}, err
 	}
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res, token), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
@@ -108,7 +104,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 }
 
 // agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.
-func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources, token string) map[string]string {
+func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources) map[string]string {
 	saveWIP := ""
 	if sb.SaveWIP {
 		saveWIP = "true"
@@ -117,7 +113,7 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources, t
 		"AGENTD_SAVE_WIP":     saveWIP,
 		"AGENTD_RELAY_URL":    s.cfg.AgentRelayURL,
 		"AGENTD_RELAY_CA":     s.cfg.RelayCA,
-		"AGENTD_TOKEN":        token,
+		"AGENTD_STATE_DIR":    s.cfg.HomeMount,
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,

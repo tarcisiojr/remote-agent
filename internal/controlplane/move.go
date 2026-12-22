@@ -114,7 +114,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		if agentContinues {
 			spec.Env[MovedContinueEnv] = "true"
 		}
-		ref, err = s.prov.Create(ctx, spec)
+		ref, err = s.create(ctx, spec)
 	}
 	s.measure(StateProvisioning, start, err)
 	s.finish(ctx, moved.ID, StateProvisioning, ref, err)
@@ -156,7 +156,7 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 		return err
 	}
 	start := time.Now()
-	err := s.explainStop(ctx, old, s.prov.Stop(ctx, old.ProviderRef))
+	err := s.stop(ctx, old)
 	s.measure(StateSuspending, start, err)
 	s.finish(ctx, old.ID, StateSuspending, "", err)
 	if err != nil {

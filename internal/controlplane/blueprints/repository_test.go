@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
@@ -16,7 +17,7 @@ const autoRepo = "https://gitlab.com/g/api.git"
 func roomy(t *testing.T) cptest.Env {
 	t.Helper()
 	e := cptest.Setup(t, nil, nil)
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, SandboxImage: "img:dev"}, e.Store, e.Prov, nil, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, SandboxImage: "img:dev"}, e.Store, e.Prov, nil, nil)
 	return e
 }
 

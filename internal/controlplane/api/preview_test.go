@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/preview"
 )
@@ -20,7 +21,7 @@ func (noPorts) DialPort(context.Context, string, int) (net.Conn, error) {
 }
 
 func TestPreviewSoParaODonoComASandboxLigada(t *testing.T) {
-	proxy := preview.New(preview.Config{Domain: "preview.localhost", Key: testKey}, noPorts{},
+	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}}, noPorts{},
 		func(context.Context, string, string) error { return nil })
 	h := newHarnessWith(t, Config{PublicURL: "/", Preview: proxy})
 	anaC := h.login(t, ana)
@@ -103,7 +104,7 @@ func noRedirect(c *http.Client) *http.Client {
 
 func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 	var id string
-	proxy := preview.New(preview.Config{Domain: "preview.localhost", Key: testKey, Platform: "http://plataforma"}, noPorts{},
+	proxy := preview.New(preview.Config{Domain: "preview.localhost", Keys: agenttoken.Keys{Current: testKey}, Platform: "http://plataforma"}, noPorts{},
 		func(context.Context, string, string) error { return nil })
 	h := newHarnessLive(t, Config{PublicURL: "/entrar", Preview: proxy}, openPorts{&id, []int{5173, 70000}})
 	anaC := h.login(t, ana)

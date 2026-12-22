@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListEProxy(t *testing.T) {
@@ -228,5 +229,24 @@ func TestAplicaPerfil(t *testing.T) {
 	c, _ := New(relay.URL, "tok", "")
 	if err := c.ApplyProfile(context.Background(), "sbx-1"); err != nil || got != "POST /v1/sandboxes/sbx-1/profile" {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestRevoke(t *testing.T) {
+	var got string
+	status := http.StatusNoContent
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.URL.Path + " " + strings.TrimSpace(string(body))
+		w.WriteHeader(status)
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	if err := c.Revoke(context.Background(), "sbx-1", time.UnixMilli(1234)); err != nil || got != `POST /v1/sandboxes/sbx-1/revoke {"before":1234}` {
+		t.Errorf("%q %v", got, err)
+	}
+	status = http.StatusBadGateway
+	if err := c.Revoke(context.Background(), "sbx-1", time.Now()); err == nil {
+		t.Error("a falha precisa chegar a quem revoga")
 	}
 }

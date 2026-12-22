@@ -8,10 +8,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"remote-agents/internal/adapter"
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
@@ -47,9 +49,14 @@ type UserSecrets interface {
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
 type Config struct {
-	SCM           scm.Registry // servidores de código em que as pessoas conectam contas
-	AgentKey      []byte
+	SCM scm.Registry // servidores de código em que as pessoas conectam contas
+	// AgentKeys assinam os tokens dos agentd, os webhooks e os links de preview.
+	AgentKeys agenttoken.Keys
+	// AgentTokenTTL é o padrão de Limits.AgentTokenTTL.
 	AgentTokenTTL time.Duration
+	// BootTokenTTL é a validade do token que vai no ambiente do container, para
+	// as imagens com um agentd que não sabe renovar; negativo não o emite.
+	BootTokenTTL  time.Duration
 	AgentRelayURL string // como o agentd alcança o Relay (ex.: wss://relay:8080)
 	RelayCA       string // CA do Relay em PEM, entregue às sandboxes
 	RelayHost     string // host do Relay, que não passa pelo proxy
@@ -121,6 +128,7 @@ type CreateSandboxRequest struct {
 // ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
 type ServiceStore interface {
 	SandboxStore
+	AgentCredentialStore
 	RepoBaseStore
 	LinkStore
 	LimitStore
@@ -156,11 +164,14 @@ type Service struct {
 	blueprints BlueprintSource
 	env        EnvCommands
 	workspace  WorkspaceReader
+	access     AgentAccess
 	egressSync func(ctx context.Context) error
 	notices    notices
 	meter      Meter
 	log        *slog.Logger
 	now        func() time.Time
+	staleMu    sync.Mutex
+	staleAt    map[string]time.Time // por sandbox
 }
 
 // NewService cria o orquestrador. secrets pode ser nil (nada é injetado).
@@ -175,7 +186,10 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 		cfg.LoginMount = DefaultLoginMount
 	}
 	if cfg.AgentTokenTTL == 0 {
-		cfg.AgentTokenTTL = 30 * 24 * time.Hour
+		cfg.AgentTokenTTL = time.Hour
+	}
+	if cfg.BootTokenTTL == 0 {
+		cfg.BootTokenTTL = DefaultBootTokenTTL
 	}
 	if cfg.LivePoll == 0 {
 		cfg.LivePoll = 2 * time.Second
@@ -185,7 +199,7 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	s := &Service{
 		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
-		now: time.Now, meter: noMeter{},
+		now: time.Now, meter: noMeter{}, staleAt: map[string]time.Time{},
 	}
 	if live != nil {
 		s.rawLive = live
@@ -275,7 +289,7 @@ func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Bluep
 	}
 	var ref string
 	if err == nil {
-		ref, err = s.prov.Create(ctx, spec)
+		ref, err = s.create(ctx, spec)
 	}
 	s.measure(StateProvisioning, start, err)
 	s.finish(ctx, sb.ID, StateProvisioning, ref, err)
@@ -308,6 +322,10 @@ func (s *Service) settle(ctx context.Context, id string, from SandboxState, done
 	}
 	if err := s.store.UpdateSandbox(ctx, id, from, next, done.ref, msg); err != nil {
 		s.log.ErrorContext(ctx, "falha ao atualizar sandbox", "sandbox", id, "erro", err)
+	}
+	// O acesso pode ter sido cortado enquanto ela ligava.
+	if next == StateRunning && s.revoked(ctx, id) {
+		s.suspendRevoked(ctx, id)
 	}
 }
 
@@ -595,13 +613,14 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 // Suspend para a sandbox, mantendo os volumes. O agentd salva o WIP ao receber o sinal, se a
 // sandbox foi criada com SaveWIP.
 func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, error) {
-	return s.suspend(ctx, user, id, "sandbox.suspend", nil)
+	return s.suspend(ctx, user, id, "sandbox.suspend", "", nil)
 }
 
-func (s *Service) suspend(ctx context.Context, user User, id, action string, enter func(sb Sandbox) error) (Sandbox, error) {
+// suspend para a sandbox; note é o que a pessoa precisa saber dela.
+func (s *Service) suspend(ctx context.Context, user User, id, action, note string, enter func(sb Sandbox) error) (Sandbox, error) {
 	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, enter, func(ctx context.Context, sb Sandbox) (outcome, error) {
 		s.saveWork(ctx, sb)
-		return outcome{}, s.explainStop(ctx, sb, s.prov.Stop(ctx, sb.ProviderRef))
+		return outcome{note: note}, s.stop(ctx, sb)
 	})
 }
 
@@ -642,7 +661,7 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			if err != nil {
 				return outcome{}, err
 			}
-			ref, err := s.prov.Create(ctx, spec)
+			ref, err := s.create(ctx, spec)
 			return outcome{ref: ref}, err
 		}
 		var size provider.Size
@@ -652,6 +671,13 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 				return outcome{}, err
 			}
 			size = provider.Size{MemoryMB: res.MemoryMB, CPUs: res.CPUs, Docker: res.Docker}
+		}
+		lost, err := s.lostAccess(ctx, sb)
+		if err != nil {
+			return outcome{}, err
+		}
+		if lost {
+			return s.replace(ctx, user, owner, sb)
 		}
 		return s.turnOn(ctx, user, owner, sb, size)
 	})
@@ -715,6 +741,9 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 		if err := s.prov.Stop(ctx, ref); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			s.log.WarnContext(ctx, "parada ordenada falhou; removendo mesmo assim", "sandbox", sb.ID, "erro", err)
 		}
+	}
+	s.cutOff(ctx, sb.ID) // só agora: ao parar, o agentd ainda envia o WIP
+	for _, ref := range refs {
 		if err := s.prov.Delete(ctx, ref); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			return err
 		}
@@ -730,12 +759,16 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 // Reconcile corrige sandboxes que ficaram em estado intermediário (ex.: o
 // control plane reiniciou no meio de uma operação).
 func (s *Service) Reconcile(ctx context.Context) error {
+	if err := s.adoptBootTokens(ctx); err != nil {
+		return err
+	}
 	sbs, err := s.store.ListSandboxes(ctx, Everything)
 	if err != nil {
 		return err
 	}
 	for _, sb := range sbs {
 		if !sb.State.Busy() {
+			s.resumeCut(ctx, sb.ID, sb.State)
 			continue
 		}
 		if sb.State == StateDeleting {
@@ -759,18 +792,20 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		state, msg := StateFailed, "operação interrompida; tente retomar"
 		loss := markedLoss(sb)
 		if loss != "" {
-			msg = (&LossError{Loss: loss, Cause: errors.New(msg), Remaking: remaking(sb)}).Error()
+			msg = (&LossError{Loss: loss, Cause: errors.New(msg), Remaking: remaking(sb), Access: markedAccess(sb)}).Error()
 		}
 		switch {
 		case running:
 			state, msg = StateRunning, startedNote(sb)
 		case sb.State == StateSuspending && sb.ProviderRef != "":
 			state, msg = StateSuspended, ""
+			s.cutOff(ctx, sb.ID)
 		}
 		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, ref, msg); err != nil {
 			return err
 		}
 		s.log.InfoContext(ctx, "sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)
+		s.resumeCut(ctx, sb.ID, state)
 	}
 	return nil
 }

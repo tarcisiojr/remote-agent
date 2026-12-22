@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
@@ -177,11 +178,11 @@ func newFullHarness(t *testing.T) fullHarness {
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
 	t.Cleanup(ghServer.Close)
 	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
-	services := testServices(cp.Config{AgentKey: testKey, SCM: registry}, store, liveStore{store: store}, sec)
+	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SCM: registry}, store, liveStore{store: store}, sec)
 	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: svc.Accounts(), SCM: registry, Log: log,
+		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: svc.Accounts(), SCM: registry, Log: log,
 	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")

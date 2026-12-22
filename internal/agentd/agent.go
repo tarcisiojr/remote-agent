@@ -37,7 +37,7 @@ const (
 type Config struct {
 	RelayURL  string // ex.: wss://relay:8080
 	RelayCA   string // CA do Relay em PEM; vazio usa as CAs do sistema
-	Token     string
+	Identity  *Identity
 	SandboxID string
 	Version   string
 	// AttachmentsDir é onde os anexos enviados pelo navegador são gravados.
@@ -48,6 +48,8 @@ type Config struct {
 	OnInput func(session string, data []byte)
 	// Ports lista as portas abertas na sandbox; nil lê /proc.
 	Ports func() []int
+	// LocalPort é a do acesso às ferramentas, que o preview não abre.
+	LocalPort int
 	// Env recebe as variáveis salvas pela pessoa com a sandbox ligada; nil as recusa.
 	Env *EnvFile
 	// WaitingFor diz quais sessões pediram uma variável; nil não avisa ninguém.
@@ -66,8 +68,8 @@ func (c Config) Validate() error {
 	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" {
 		return fmt.Errorf("agentd: RelayURL inválida: %q", c.RelayURL)
 	}
-	if c.Token == "" {
-		return errors.New("agentd: token não configurado")
+	if c.Identity == nil || c.Identity.BootToken == "" && c.Identity.Credential == "" {
+		return errors.New("agentd: nem token nem credencial configurados")
 	}
 	if !protocol.ValidID(c.SandboxID) {
 		return fmt.Errorf("agentd: id de sandbox inválido: %q", c.SandboxID)
@@ -153,6 +155,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go a.reportSessions(connCtx, conn)
+	go a.presentToken(connCtx, conn)
 
 	for {
 		var msg protocol.ControlMessage
@@ -160,6 +163,21 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 			return err
 		}
 		a.handleControl(connCtx, conn, msg)
+	}
+}
+
+// presentToken mostra ao Relay cada token novo: a conexão não dura mais que o
+// último que ele viu.
+func (a *Agent) presentToken(ctx context.Context, conn *websocket.Conn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.cfg.Identity.Renewed():
+			if err := wsjson.Write(ctx, conn, protocol.NewToken(a.cfg.Identity.Token())); err != nil {
+				a.log.Warn("token novo não apresentado ao relay", "erro", err)
+			}
+		}
 	}
 }
 
@@ -394,9 +412,12 @@ func (a *Agent) dial(ctx context.Context, path string) (*websocket.Conn, error) 
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}}
-	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header, HTTPClient: a.client})
+	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Identity.Token()}}
+	conn, resp, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header, HTTPClient: a.client})
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			a.cfg.Identity.Refused()
+		}
 		return nil, fmt.Errorf("conectando a %s: %w", path, err)
 	}
 	return conn, nil

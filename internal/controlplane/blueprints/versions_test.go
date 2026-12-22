@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
@@ -18,7 +19,7 @@ import (
 func withBuilder(e cptest.Env, build func(provider.BuildRequest, io.Writer) error) (cptest.Env, *storetest.Faulty) {
 	db := storetest.NewFaulty(e.Store)
 	e.Build(cp.Config{
-		AgentKey: cptest.Key, SandboxImage: "img:dev", Network: "sbx-net", EgressProxy: "http://egress:3128", MaxPerUser: 5,
+		AgentKeys: agenttoken.Keys{Current: cptest.Key}, SandboxImage: "img:dev", Network: "sbx-net", EgressProxy: "http://egress:3128", MaxPerUser: 5,
 	}, db, &cptest.Builder{Provider: e.Prov, Build: build}, nil, nil)
 	return e, db
 }

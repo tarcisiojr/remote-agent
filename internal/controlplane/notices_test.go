@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/protocol"
@@ -62,7 +63,7 @@ func TestAvisaQuandoOAgentePrecisaDaPessoa(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	sb := cptest.RunningSandbox(t, e)
 	live := &liveSessions{}
-	e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, live, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, e.Store, e.Prov, live, nil)
 	if err := e.Svc.NotifyAlerts(ctx); err != nil {
 		t.Fatalf("sem canal, nada a fazer: %v", err)
 	}
@@ -163,7 +164,7 @@ func TestAvisosDeMRETarefa(t *testing.T) {
 func TestVigiaDosAlertasParaComOContexto(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	live := &liveSessions{err: errors.New("relay fora")}
-	e.Build(cp.Config{AgentKey: cptest.Key}, e.Store, e.Prov, live, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, e.Store, e.Prov, live, nil)
 	e.Svc.UseNotifier(&chat{}, "")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

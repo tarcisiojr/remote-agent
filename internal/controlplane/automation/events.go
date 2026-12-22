@@ -47,17 +47,27 @@ func (a *Service) VerifyTool(ctx context.Context, triggerID string, body []byte,
 	if err != nil || !t.IsTool() {
 		return cp.Trigger{}, cp.ErrNotFound
 	}
-	secret := a.hookSecret(t.ID)
-	if subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1 {
-		return t, nil
+	got, _ := hex.DecodeString(strings.TrimPrefix(signature, "sha256=")) // inválida fica vazia, e não confere
+	for i, secret := range a.hookSecrets(t.ID) {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(body)
+		if subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1 || hmac.Equal(got, mac.Sum(nil)) {
+			a.noteOldSecret(ctx, &t, i > 0)
+			return t, nil
+		}
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	got, err := hex.DecodeString(strings.TrimPrefix(signature, "sha256="))
-	if err != nil || !hmac.Equal(got, mac.Sum(nil)) {
-		return cp.Trigger{}, cp.ErrForbidden
+	return cp.Trigger{}, cp.ErrForbidden
+}
+
+// oldSecretNote avisa o dono de um webhook que vai parar quando a chave anterior
+// sair da configuração.
+const oldSecretNote = " (este webhook ainda usa o segredo antigo: copie o novo do gatilho antes que o antigo deixe de valer)"
+
+// noteOldSecret registra que o webhook chegou com o segredo da chave anterior.
+func (a *Service) noteOldSecret(ctx context.Context, t *cp.Trigger, old bool) {
+	if t.OldSecret = old; old {
+		a.log.WarnContext(ctx, "o webhook ainda usa o segredo da chave anterior", "gatilho", t.ID)
 	}
-	return t, nil
 }
 
 // RecordEvent guarda o que aconteceu com o último evento, para o dono ver na

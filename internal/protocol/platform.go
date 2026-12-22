@@ -10,6 +10,16 @@ const (
 	AgentGitPath = "/v1/agent/git/"
 	// PlatformGitPath é a rota interna do control plane que acrescenta a credencial.
 	PlatformGitPath = "/internal/git/"
+	// AgentRenewPath é onde o agentd troca a credencial dele por um token novo.
+	AgentRenewPath = "/v1/agent/renew"
+	// PlatformRenewPath é a rota interna do control plane que faz a troca.
+	PlatformRenewPath = "/internal/agent/renew"
+	// PlatformBootPath é a rota interna em que o Relay pergunta se o token do
+	// ambiente do container ainda vale.
+	PlatformBootPath = "/internal/agent/boot"
+	// BootIssuedParam é quando o token foi emitido, em milissegundos; falta nos
+	// tokens que não o dizem.
+	BootIssuedParam = "issued"
 	// SandboxHeader informa ao control plane qual sandbox o Relay autenticou.
 	SandboxHeader = "X-Remote-Agents-Sandbox"
 	// SessionHeader diz de qual sessão vem a chamada do agente. Vem da própria
@@ -28,3 +38,21 @@ const (
 	// (GOPROXY=http://egress:3128/go).
 	GoProxyPath = "/go/"
 )
+
+// RenewRequest pede um token novo em troca da credencial de renovação.
+type RenewRequest struct {
+	Credential string `json:"credential"`
+}
+
+// RenewReply traz o token e a credencial da próxima vez. A anterior continua
+// valendo até esta ser usada: uma resposta que se perde não tranca a sandbox.
+type RenewReply struct {
+	Token      string `json:"token"`
+	Credential string `json:"credential"`
+	// ExpiresIn é a validade do token, em segundos. É uma duração, e não uma data,
+	// para não depender do relógio da sandbox.
+	ExpiresIn int64 `json:"expiresIn"`
+}
+
+// MaxRenewBody limita as mensagens da renovação.
+const MaxRenewBody = 4 << 10

@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/health"
@@ -43,7 +44,7 @@ func fullServer(t *testing.T) (*Server, *memstore.Store) {
 	t.Helper()
 	store := memstore.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := New(Config{PublicURL: "/"}, testServices(cp.Config{AgentKey: testKey}, store, nil, nil), auth.NewDev("/"), &fakeRelay{}, log,
+	srv := New(Config{PublicURL: "/"}, testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, store, nil, nil), auth.NewDev("/"), &fakeRelay{}, log,
 		Themes{}, AgentTools{}, &Integrations{}, &AutomationRoutes{}, &LoginRoutes{}, &NetworkRoutes{}, &NotificationRoutes{},
 		HealthRoutes{Checker: &health.Checker{}})
 	return srv, store

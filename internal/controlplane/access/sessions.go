@@ -24,6 +24,8 @@ type Sessions struct {
 	audit cp.Auditor
 	log   *slog.Logger
 	now   func() time.Time
+	// CutOff é como o de Service: o provedor também rebaixa.
+	CutOff func(ctx context.Context, userID string)
 }
 
 // NewSessions cria o serviço.
@@ -39,6 +41,9 @@ func (s *Sessions) SignIn(ctx context.Context, subject, email, name string, role
 	if err == nil && role != "" && user.Role != role {
 		s.audit.Audit(ctx, user, "person.last_admin", user.Email, string(role))
 		s.log.WarnContext(ctx, "o provedor de login rebaixaria o último administrador; o papel foi mantido", "pessoa", user.ID, "papel", role)
+	}
+	if err == nil && s.CutOff != nil && cp.CheckOperator(user) != nil {
+		s.CutOff(ctx, user.ID)
 	}
 	if err == nil && user.Disabled {
 		err = cp.ErrForbidden

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/github"
@@ -32,7 +33,7 @@ type AutoEnv struct {
 func SetupAuto(t *testing.T, accounts Accounts) AutoEnv {
 	t.Helper()
 	a := AutoEnv{Env: Setup(t, nil, nil), Sessions: &Sessions{}, Commenter: &Commenter{}}
-	a.Build(cp.Config{AgentKey: Key, MaxPerUser: 5}, a.Store, a.Prov, LiveAll{Store: a.Store}, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: Key}, MaxPerUser: 5}, a.Store, a.Prov, LiveAll{Store: a.Store}, nil)
 	a.BuildAuto(a.Store, accounts)
 	return a
 }
@@ -40,7 +41,7 @@ func SetupAuto(t *testing.T, accounts Accounts) AutoEnv {
 // BuildAuto troca a automação por outra com estas dependências e sem esperas.
 func (a *AutoEnv) BuildAuto(db cp.Store, accounts cp.GitAccounts) {
 	a.Auto = automation.New(automation.Deps{
-		Key: Key, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions,
+		Keys: agenttoken.Keys{Current: Key}, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions,
 		Accounts: accounts, SCM: SCM(a.Commenter), Log: QuietLog(),
 	})
 	a.Auto.PollInterval, a.Auto.ReadyTimeout, a.Auto.SettleTime = 5*time.Millisecond, 2*time.Second, 0
@@ -52,7 +53,7 @@ func SetupFaulty(t *testing.T, secrets cp.UserSecrets) (AutoEnv, *storetest.Faul
 	a := SetupAuto(t, Accounts{Username: "ana"})
 	db := storetest.NewFaulty(a.Store)
 	// MaxPerUser zerado usa o padrão.
-	a.Build(cp.Config{AgentKey: Key}, db, a.Prov, LiveAll{Store: a.Store}, secrets)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: Key}}, db, a.Prov, LiveAll{Store: a.Store}, secrets)
 	a.Connect(t, secrets)
 	a.BuildAuto(db, Accounts{Username: "ana"})
 	a.Auto.PollInterval = time.Millisecond

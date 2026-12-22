@@ -41,7 +41,7 @@ var errNoProfiles = errors.New("a plataforma não tem perfis")
 type Profiles struct {
 	RelayURL string
 	RelayCA  string
-	Token    string
+	Identity *Identity
 	Context  *ContextFile
 	// Dirs são as pastas de skills. Tudo o que estiver nelas é da plataforma.
 	Dirs []string
@@ -156,7 +156,7 @@ func (p *Profiles) call(ctx context.Context, method string, body any) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+p.Token)
+	req.Header.Set("Authorization", "Bearer "+p.Identity.Token())
 	req.Header.Set("Content-Type", "application/json")
 	transport, err := tlsconf.Transport(p.RelayCA)
 	if err != nil {
@@ -170,6 +170,9 @@ func (p *Profiles) call(ctx context.Context, method string, body any) ([]byte, e
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxProfileSize+1))
 	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		p.Identity.Refused()
+		return nil, errors.New("a plataforma recusou o token ao pedir o perfil")
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, errNoProfiles
 	case resp.StatusCode >= http.StatusMultipleChoices:

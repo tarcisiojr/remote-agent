@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/health"
 	"remote-agents/internal/controlplane/memstore"
@@ -43,7 +44,7 @@ func TestProntidao(t *testing.T) {
 		} {
 			checker := health.New(quiet, probe("database", true, tt.db), probe("vault", false, tt.vault))
 			checker.Timeout = 20 * time.Millisecond
-			srv := New(Config{}, testServices(cp.Config{AgentKey: testKey}, memstore.New(), nil, nil), nil, &fakeRelay{}, quiet, HealthRoutes{Checker: checker})
+			srv := New(Config{}, testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, memstore.New(), nil, nil), nil, &fakeRelay{}, quiet, HealthRoutes{Checker: checker})
 			get := func(path string) (int, string) {
 				rec := httptest.NewRecorder()
 				srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -71,7 +72,7 @@ func TestRegistrosLevamONumeroDoPedido(t *testing.T) {
 	}
 	const id = "0b9f1b1e-6f0a-4f5e-9c3b-2f8f0f1f2a3b"
 	var background cp.Background
-	srv := New(Config{Observe: func(httpwatch.Exchange) {}}, testServices(cp.Config{AgentKey: testKey}, memstore.New(), nil, nil), nil, &fakeRelay{}, log)
+	srv := New(Config{Observe: func(httpwatch.Exchange) {}}, testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}}, memstore.New(), nil, nil), nil, &fakeRelay{}, log)
 	mux := srv.Handler()
 	r := httptest.NewRequest(http.MethodGet, "/api/healthz", nil)
 	r.Header.Set(requestIDHeader, id)

@@ -7,7 +7,7 @@
 //
 // Exemplo:
 //
-//	p := preview.New(preview.Config{Domain: "preview.localhost:8090", Key: key}, relay, check)
+//	p := preview.New(preview.Config{Domain: "preview.localhost:8090", Keys: keys}, relay, check)
 //	link, _ := p.Link("u-ana", "sbx-a5vl", 8090) // http://sbx-a5vl-8090.preview.localhost:8090/__remote-agents/login?...
 package preview
 
@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 )
 
@@ -54,8 +55,8 @@ type Config struct {
 	Domain string
 	// Secure usa https nos links e marca o cookie como Secure.
 	Secure bool
-	// Key assina os tokens e os cookies.
-	Key []byte
+	// Keys assinam os tokens e os cookies.
+	Keys agenttoken.Keys
 	// Platform é o endereço público da plataforma. Com ele, quem abre o
 	// endereço fixo de uma porta sem o cookie passa pela plataforma, que confere
 	// quem é e devolve o link. Vazio, só o link da interface abre.
@@ -87,7 +88,7 @@ func New(cfg Config, dial Dialer, check Check) *Proxy {
 }
 
 // Enabled informa se o preview está configurado.
-func (p *Proxy) Enabled() bool { return p != nil && p.cfg.Domain != "" && len(p.cfg.Key) > 0 }
+func (p *Proxy) Enabled() bool { return p != nil && p.cfg.Domain != "" && len(p.cfg.Keys.Current) > 0 }
 
 // Matches informa se o pedido é para um endereço de preview.
 func (p *Proxy) Matches(host string) bool {

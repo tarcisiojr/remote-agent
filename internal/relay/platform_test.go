@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/protocol"
 )
 
 func platformRelay(t *testing.T, platformURL string) *httptest.Server {
 	t.Helper()
-	srv, err := NewServer(Config{AgentKey: testKey, APIToken: "interno", PlatformURL: platformURL}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv, err := NewServer(Config{AgentKeys: agenttoken.Keys{Current: testKey}, APIToken: "interno", PlatformURL: platformURL}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +61,8 @@ func TestFerramentasDesligadasEConfiguracaoInvalida(t *testing.T) {
 		t.Fatalf("sem control plane: %d", status)
 	}
 	for _, cfg := range []Config{
-		{AgentKey: testKey, APIToken: "x", PlatformURL: "controlplane:8090"},
-		{AgentKey: testKey, PlatformURL: "http://controlplane:8090"},
+		{AgentKeys: agenttoken.Keys{Current: testKey}, APIToken: "x", PlatformURL: "controlplane:8090"},
+		{AgentKeys: agenttoken.Keys{Current: testKey}, PlatformURL: "http://controlplane:8090"},
 	} {
 		if _, err := NewServer(cfg, slog.Default()); err == nil {
 			t.Errorf("deveria recusar %q", cfg.PlatformURL)

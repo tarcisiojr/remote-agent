@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
@@ -25,7 +26,7 @@ func withAccounts(t *testing.T) (cptest.AutoEnv, *storetest.Faulty) {
 	t.Helper()
 	a := cptest.SetupAuto(t, cptest.Accounts{})
 	db := storetest.NewFaulty(a.Store)
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 9, SCM: cptest.SCM(a.Commenter)}, db, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 9, SCM: cptest.SCM(a.Commenter)}, db, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
 	a.BuildAuto(db, cp.NewAccounts(db, tokens{}, cptest.SCM(a.Commenter)))
 	for _, c := range []cp.Connection{
 		{ID: "con-1", Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com"},
@@ -314,7 +315,7 @@ func TestTrocarAContaEnquantoATarefaAbre(t *testing.T) {
 			}
 			tr, _ = a.Store.GetTrigger(ctx, tr.ID)
 			m := &meddled{Store: a.Store}
-			a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 9, SCM: cptest.SCM(a.Commenter)}, m, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+			a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 9, SCM: cptest.SCM(a.Commenter)}, m, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
 			a.BuildAuto(m, cp.NewAccounts(m, tokens{}, cptest.SCM(a.Commenter)))
 			c.meddle(m, func(from, to string) {
 				if err := a.Store.SetTriggerConnection(ctx, tr.ID, from, to); err != nil {

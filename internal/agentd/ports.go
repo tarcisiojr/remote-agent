@@ -33,6 +33,10 @@ func (a *Agent) servePort(ctx context.Context, msg protocol.ControlMessage) erro
 	defer conn.CloseNow()
 	conn.SetReadLimit(streamReadLimit)
 
+	if msg.Port == a.cfg.LocalPort {
+		conn.Close(websocket.StatusNormalClosure, "porta fechada")
+		return fmt.Errorf("a porta %d é do agentd", msg.Port)
+	}
 	local, err := dialLocal(ctx, msg.Port)
 	if err != nil {
 		conn.Close(websocket.StatusNormalClosure, "porta fechada")

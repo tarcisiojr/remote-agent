@@ -14,9 +14,10 @@ import (
 // PlatformTools liga as ferramentas (MCP) da plataforma aos agentes.
 type PlatformTools struct {
 	// Dir é a pasta, local à sandbox, onde ficam os arquivos gerados.
-	Dir      string
-	RelayURL string
-	RelayCA  string
+	Dir     string
+	RelayCA string
+	// MCP é o acesso local às ferramentas (LocalAccess.MCP), que põe o token.
+	MCP func() (url string, headers map[string]string)
 }
 
 // CAFile é onde Install grava a CA do Relay; vazio se ela for pública.
@@ -42,13 +43,17 @@ func relayHTTPURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// server é o endereço das ferramentas e os cabeçalhos, com o nome da sessão, que
+// session escreve como o cliente o lê do ambiente.
+func (p PlatformTools) server(session string) (string, map[string]string) {
+	url, headers := p.MCP()
+	headers[protocol.SessionHeader] = session
+	return url, headers
+}
+
 // Install grava a configuração MCP e devolve o caminho dela. O token não vai
-// para o disco: o arquivo só cita a variável AGENTD_TOKEN, que o cliente expande.
+// para o disco: quem o põe é o acesso local.
 func (p PlatformTools) Install() (string, error) {
-	u, err := relayHTTPURL(p.RelayURL)
-	if err != nil {
-		return "", err
-	}
 	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
 		return "", fmt.Errorf("criando a pasta das ferramentas: %w", err)
 	}
@@ -68,10 +73,11 @@ func (p PlatformTools) Install() (string, error) {
 			return "", err
 		}
 	}
+	url, headers := p.server("${" + protocol.SessionEnv + ":-}")
 	data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{platformServer: map[string]any{
 		"type":    "http",
-		"url":     u.JoinPath(protocol.AgentMCPPath).String(),
-		"headers": map[string]string{"Authorization": "Bearer ${AGENTD_TOKEN}", protocol.SessionHeader: "${" + protocol.SessionEnv + ":-}"},
+		"url":     url,
+		"headers": headers,
 	}}}, "", "  ")
 	if err != nil {
 		return "", err

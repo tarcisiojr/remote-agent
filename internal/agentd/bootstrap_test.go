@@ -100,7 +100,8 @@ func TestGitDoServidorPassaPeloRelay(t *testing.T) {
 	git := isolatedGit(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	t.Setenv("AGENTD_TOKEN", "tok-sandbox")
+	token := filepath.Join(t.TempDir(), "token")
+	_ = os.WriteFile(token, []byte("tok-vencido"), 0o600)
 	var mu sync.Mutex
 	var paths []string
 	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -120,15 +121,17 @@ func TestGitDoServidorPassaPeloRelay(t *testing.T) {
 	b := Bootstrap{
 		Workdir: dir, GitHost: "github.com", RepoURL: "https://GitHub.com:443/a/b.git", Git: git,
 		RelayURL: strings.Replace(relay.URL, "https", "wss", 1), RelayCAFile: ca,
+		CredentialHelper: "!f() { echo username=sandbox; echo password=$(cat " + token + "); }; f",
 	}
 	if err := b.Prepare(ctx); err == nil { // o relay de mentira recusa o clone
 		t.Fatal("o clone deveria falhar")
 	}
+	_ = os.WriteFile(token, []byte("tok-sandbox"), 0o600) // renovado depois do primeiro uso
 	_, _ = git(ctx, dir, nil, "ls-remote", "https://github.com/c/d")
 	mu.Lock()
 	got := strings.Join(paths, " ")
 	mu.Unlock()
-	if want := "/v1/agent/git/GitHub.com:443/a/b.git/info/refs /v1/agent/git/github.com/c/d/info/refs"; got != want {
+	if want := "/v1/agent/git/github.com/c/d/info/refs"; got != want {
 		t.Fatalf("chamadas ao relay: %s", got)
 	}
 	if all, _ := git(ctx, dir, nil, "config", "--global", "--list"); strings.Contains(all, "tok-sandbox") {

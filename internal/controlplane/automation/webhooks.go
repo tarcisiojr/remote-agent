@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	cp "remote-agents/internal/controlplane"
@@ -22,4 +23,27 @@ func (a *Service) WebhookSecret(ctx context.Context, user cp.User, id string) (c
 	}
 	a.svc.Audit(ctx, user, "trigger.secret", id, "")
 	return t, secret, nil
+}
+
+// AdoptKeys passa os gatilhos ao segredo da chave atual, enquanto a anterior ainda
+// é aceita. Sem isso, o hash guardado manteria valendo o segredo de uma chave que
+// já saiu. Os sorteados não derivam de chave nenhuma e ficam como estão.
+func (a *Service) AdoptKeys(ctx context.Context) error {
+	if len(a.keys.Previous) == 0 {
+		return nil
+	}
+	triggers, err := a.store.ListTriggers(ctx, cp.Everything)
+	if err != nil {
+		return err
+	}
+	for _, t := range triggers {
+		secrets := a.hookSecrets(t.ID)
+		if t.SecretHash != hashSecret(secrets[1]) {
+			continue
+		}
+		if err := a.store.SetTriggerSecretHash(ctx, t.ID, hashSecret(secrets[0])); err != nil && !errors.Is(err, cp.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }

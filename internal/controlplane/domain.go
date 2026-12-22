@@ -318,6 +318,8 @@ type Trigger struct {
 	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	SecretHash     string `json:"-"`
+	// OldSecret diz que o evento de agora chegou com o segredo da chave anterior.
+	OldSecret bool `json:"-"`
 	// AllowedUsers são as contas do servidor que também acionam o gatilho. O
 	// agente age sempre com a conta do dono, que é quem as escolhe.
 	AllowedUsers []string `json:"allowedUsers"`

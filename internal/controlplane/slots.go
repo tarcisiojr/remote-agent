@@ -149,7 +149,7 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 // SuspendReserve suspende a reserva; ErrConflict se uma tarefa a pegou depois de
 // sb ser lida.
 func (s *Service) SuspendReserve(ctx context.Context, user User, sb Sandbox) error {
-	_, err := s.suspend(ctx, user, sb.ID, "sandbox.suspend", func(now Sandbox) error {
+	_, err := s.suspend(ctx, user, sb.ID, "sandbox.suspend", "", func(now Sandbox) error {
 		return s.store.YieldReserve(ctx, sb.ID, sb.Pool, now.State, StateSuspending)
 	})
 	return err

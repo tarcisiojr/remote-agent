@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
@@ -162,7 +163,7 @@ func repoEnv(t *testing.T, db func(cp.Store) cp.Store) (cptest.Env, *cp.Accounts
 	if db != nil {
 		store = db(store)
 	}
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20}, store, e.Prov, nil, secrets)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20}, store, e.Prov, nil, secrets)
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
 	e.Team(t, "dados", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
 	return e, cp.NewAccounts(store, secrets, cptest.SCM(nil))
@@ -332,7 +333,7 @@ func TestMudarASandboxPassaPelaLista(t *testing.T) {
 // que chegou no meio.
 func TestRetiradaDuranteACriacaoSemCofre(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, withdrawing{e.Store}, e.Prov, nil, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, withdrawing{e.Store}, e.Prov, nil, nil)
 	sb, err := e.Svc.CreateSandbox(context.Background(), e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/acme/api"})
 	must(t, err)
 	if got := cptest.WaitState(t, e, sb.ID, cp.StateFailed); got.ProviderRef != "" || !strings.Contains(got.LastError, "a organização não deixa") {

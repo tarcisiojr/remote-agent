@@ -32,8 +32,8 @@ const (
 
 // Config reúne as opções do Relay.
 type Config struct {
-	// AgentKey é a chave HMAC que valida os tokens dos agentd (ver agenttoken).
-	AgentKey []byte
+	// AgentKeys são as chaves que conferem os tokens dos agentd (ver agenttoken).
+	AgentKeys agenttoken.Keys
 	// APIToken protege as rotas usadas pelo navegador: só o control plane,
 	// que autentica o usuário e confere a posse da sandbox, chama o Relay.
 	// Vazio desliga a verificação (apenas para testes e desenvolvimento).
@@ -51,6 +51,8 @@ type Config struct {
 	CallTimeout time.Duration
 	// Observe recebe cada pedido atendido, para as métricas; nil não mede.
 	Observe httpwatch.Observer
+	// Now é o relógio; nil usa o do sistema.
+	Now func() time.Time
 }
 
 // Server expõe os endpoints HTTP e WebSocket do Relay.
@@ -59,14 +61,23 @@ type Server struct {
 	hub      *Hub
 	log      *slog.Logger
 	platform http.Handler
+	// boot pergunta ao control plane se um token do ambiente ainda vale.
+	boot    func(ctx context.Context, claims agenttoken.Claims) bool
+	revoked revocations
+	// strangers limita as credenciais que não têm assinatura de uma chave de agora.
+	strangers renewLimiter
+	renewals  renewLimiter
 	// terminals é quantos terminais estão abertos agora.
 	terminals atomic.Int64
 }
 
 // NewServer valida a configuração e cria o Server.
 func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
-	if len(cfg.AgentKey) < agenttoken.MinKeySize {
-		return nil, fmt.Errorf("relay: chave dos agentes precisa de ao menos %d bytes", agenttoken.MinKeySize)
+	if err := cfg.AgentKeys.Check(); err != nil {
+		return nil, fmt.Errorf("relay: chave dos agentes: %w", err)
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.StreamTimeout <= 0 {
 		cfg.StreamTimeout = defaultStreamWait
@@ -83,7 +94,7 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.platform = platform
+		s.platform, s.boot = platform, s.bootChecker(cfg.PlatformURL)
 	}
 	return s, nil
 }
@@ -110,6 +121,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/notes", s.api(s.handleSessionNote))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/profile", s.api(s.handleApplyProfile))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/workspace", s.api(s.handleWorkspace))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/revoke", s.api(s.handleRevoke))
+	mux.HandleFunc("POST "+protocol.AgentRenewPath, s.handleRenew)
 	mux.HandleFunc("GET /v1/agent/connect", s.handleAgentConnect)
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
@@ -142,21 +155,8 @@ func (s *Server) api(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// agentSandbox valida o token Bearer do agentd e devolve a sandbox dele.
-func (s *Server) agentSandbox(r *http.Request) (string, bool) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
-		// O git só sabe enviar usuário e senha.
-		if _, token, ok = r.BasicAuth(); !ok {
-			return "", false
-		}
-	}
-	id, err := agenttoken.Verify(s.cfg.AgentKey, token, time.Now())
-	return id, err == nil
-}
-
 func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
-	tokenSandbox, ok := s.agentSandbox(r)
+	claims, ok := s.identify(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 		return
@@ -170,8 +170,8 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(streamReadLimit)
 
 	session, err := s.readHello(r.Context(), conn)
-	if err == nil && session.info.ID != tokenSandbox {
-		err = fmt.Errorf("%w: o token é da sandbox %q", protocol.ErrInvalidMessage, tokenSandbox)
+	if err == nil && session.info.ID != claims.SandboxID {
+		err = fmt.Errorf("%w: o token é da sandbox %q", protocol.ErrInvalidMessage, claims.SandboxID)
 	}
 	if err != nil {
 		s.log.WarnContext(r.Context(), "apresentação do agentd inválida", "erro", err)
@@ -182,9 +182,12 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		old.conn.Close(websocket.StatusGoingAway, "substituída por nova conexão")
 	}
 	defer s.hub.unregister(session)
+	if s.revoked.covers(claims) { // revogada entre a conferência e o registro
+		return
+	}
 	s.log.InfoContext(r.Context(), "agentd conectado", "sandbox", session.info.ID, "versao", session.info.Version)
 
-	err = s.serveAgent(r.Context(), session)
+	err = s.serveAgent(r.Context(), session, claims)
 	s.log.InfoContext(r.Context(), "agentd desconectado", "sandbox", session.info.ID, "motivo", err)
 }
 
@@ -208,15 +211,16 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
 	}
-	return &agentSession{info: info, conn: conn}, nil
+	return &agentSession{info: info, conn: conn, expires: make(chan time.Time, 1)}, nil
 }
 
 // serveAgent lê as mensagens do agentd (relatórios de sessões e respostas a
 // comandos) e envia pings periódicos para detectar quedas.
-func (s *Server) serveAgent(ctx context.Context, session *agentSession) error {
+func (s *Server) serveAgent(ctx context.Context, session *agentSession, claims agenttoken.Claims) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go s.pingLoop(ctx, session.conn, cancel)
+	go s.closeWhenExpired(ctx, session, claims)
 	for {
 		var msg protocol.ControlMessage
 		if err := wsjson.Read(ctx, session.conn, &msg); err != nil {
@@ -238,6 +242,8 @@ func (s *Server) handleAgentMessage(ctx context.Context, session *agentSession, 
 		if !s.hub.deliverReply(msg) {
 			s.log.WarnContext(ctx, "resposta do agentd sem destinatário", "requestId", msg.RequestID)
 		}
+	case protocol.TypeToken:
+		s.extend(ctx, session, msg.Text)
 	default:
 		s.log.WarnContext(ctx, "tipo de mensagem não esperado do agentd", "tipo", msg.Type)
 	}
@@ -263,12 +269,12 @@ func (s *Server) pingLoop(ctx context.Context, conn *websocket.Conn, onFail cont
 }
 
 func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
-	tokenSandbox, ok := s.agentSandbox(r)
+	claims, ok := s.identify(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "não autorizado")
 		return
 	}
-	ps, err := s.hub.takeStream(r.PathValue("streamId"), tokenSandbox)
+	ps, err := s.hub.takeStream(r.PathValue("streamId"), claims.SandboxID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "stream_not_found", err.Error())
 		return
@@ -280,6 +286,10 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(streamReadLimit)
+	defer s.hub.openStream(claims.SandboxID, conn)()
+	if s.revoked.covers(claims) {
+		return // quem pediu o fluxo desiste pelo StreamTimeout
+	}
 
 	done := make(chan struct{})
 	select {

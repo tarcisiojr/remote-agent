@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/scm"
@@ -34,8 +35,8 @@ type Store interface {
 
 // Deps é do que a automação precisa.
 type Deps struct {
-	// Key deriva o segredo dos webhooks.
-	Key        []byte
+	// Keys derivam o segredo dos webhooks.
+	Keys       agenttoken.Keys
 	Sandboxes  *cp.Service
 	Blueprints *blueprints.Library
 	Store      Store
@@ -58,7 +59,7 @@ type Refresher interface {
 // Service executa tarefas autônomas disparadas por eventos externos.
 type Service struct {
 	cp.Background
-	key        []byte
+	keys       agenttoken.Keys
 	svc        *cp.Service
 	blueprints *blueprints.Library
 	store      Store
@@ -81,7 +82,7 @@ type Service struct {
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
+		keys: d.Keys, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
 	}
 }

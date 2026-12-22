@@ -34,6 +34,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("contas de código", func(t *testing.T) { testConnections(t, newStore(t)) })
 	t.Run("conta dos recursos", func(t *testing.T) { testBoundConnections(t, newStore(t)) })
 	t.Run("reservas", func(t *testing.T) { testWarmSandboxes(t, newStore(t)) })
+	t.Run("credencial do agentd", func(t *testing.T) { testAgentCredential(t, newStore(t)) })
 	t.Run("ciclo de vida", func(t *testing.T) { testLifecycle(t, newStore(t)) })
 	t.Run("vagas simultâneas", func(t *testing.T) { testRunningTogether(t, newStore(t)) })
 	t.Run("tudo o que liga, junto", func(t *testing.T) { testRunningMixed(t, newStore(t)) })

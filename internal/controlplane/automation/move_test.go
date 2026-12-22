@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/cptest"
@@ -152,7 +153,7 @@ func TestTrocaForaDeTarefaContinuaAConversaMaisRecente(t *testing.T) {
 func TestTrocaQueFalhaForaDeTarefaAvisaNaSessaoQueVoltou(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	// A sandbox que volta reabre a sessão guardada, com a conversa do agente.
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov,
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, a.Store, a.Prov,
 		cptest.LiveAll{Store: a.Store, Sessions: []protocol.SessionInfo{{Name: "s1"}}}, nil)
 	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
 	bigger(t, a)
@@ -267,7 +268,7 @@ func (b inbox) Notify(_ context.Context, userID, text string) error {
 func TestTrocaQueFalhaSemVagaParaVoltarAvisaODono(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
-	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+	a.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
 	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
 	oneRunning(t, a)
 	bigger(t, a)

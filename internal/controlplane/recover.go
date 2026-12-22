@@ -30,6 +30,10 @@ var lossMark = map[Loss]string{
 	LossWorkspace: "A plataforma não acha mais o ambiente nem o código desta sandbox.",
 }
 
+// accessMark ocupa o lugar de lossMark[LossContainer] quando foi a plataforma que
+// retirou o container, porque ele tinha perdido o acesso.
+const accessMark = "O ambiente desta sandbox perdeu o acesso à plataforma e está sendo trocado."
+
 // lossAdvice é o que ficou e o que fazer. Só vale para volumes já conferidos.
 var lossAdvice = map[Loss]string{
 	LossContainer: "O código e as conversas ficam guardados à parte: retome-a para recriar o ambiente.",
@@ -61,15 +65,24 @@ type LossError struct {
 	Cause error
 	// Remaking diz que a recriação já tinha começado.
 	Remaking bool
+	// Access diz que o container saiu por ter perdido o acesso.
+	Access bool
+}
+
+func (e *LossError) mark() string {
+	if e.Access && e.Loss == LossContainer {
+		return accessMark
+	}
+	return lossMark[e.Loss]
 }
 
 func (e *LossError) Error() string {
+	text, tried := e.mark()+" "+lossAdvice[e.Loss], " A última tentativa falhou"
 	if e.Cause == nil {
-		return lossText(e.Loss)
+		return text
 	}
-	text, tried := lossText(e.Loss), " A última tentativa falhou"
 	if unsureVolumes(e.Cause) {
-		text = lossMark[e.Loss]
+		text = e.mark()
 	}
 	if e.Remaking {
 		tried = remakingText
@@ -95,6 +108,9 @@ func LossOf(sb Sandbox) Loss {
 // markedLoss é a perda registrada na sandbox, que continua lá até a recuperação
 // dar certo.
 func markedLoss(sb Sandbox) Loss {
+	if markedAccess(sb) {
+		return LossContainer
+	}
 	for loss, text := range lossMark {
 		if strings.HasPrefix(sb.LastError, text) {
 			return loss
@@ -102,6 +118,8 @@ func markedLoss(sb Sandbox) Loss {
 	}
 	return ""
 }
+
+func markedAccess(sb Sandbox) bool { return strings.HasPrefix(sb.LastError, accessMark) }
 
 // findLoss confere quais volumes da sandbox sem container ainda existem.
 func (s *Service) findLoss(ctx context.Context, sb Sandbox) (Loss, error) {
@@ -175,7 +193,7 @@ func (s *Service) turnOn(ctx context.Context, user, owner User, sb Sandbox, size
 	done, err := s.startOrRecreate(ctx, user, owner, sb, size)
 	var known *LossError
 	if marked := markedLoss(sb); err != nil && marked != "" && !errors.As(err, &known) {
-		err = &LossError{Loss: marked, Cause: err, Remaking: remaking(sb)}
+		err = &LossError{Loss: marked, Cause: err, Remaking: remaking(sb), Access: markedAccess(sb)}
 	}
 	return done, err
 }
@@ -197,7 +215,8 @@ func (s *Service) startOrRecreate(ctx context.Context, user, owner User, sb Sand
 	case lossErr == nil && loss == LossWorkspace:
 		return outcome{}, &LossError{Loss: loss}
 	case lossErr == nil && loss == LossHome:
-		return s.recreate(ctx, user, owner, sb)
+		// A credencial de agora foi com a home, e a do container é a primeira.
+		return s.remake(ctx, user, owner, sb, true, "")
 	}
 	return outcome{}, err
 }
@@ -205,6 +224,19 @@ func (s *Service) startOrRecreate(ctx context.Context, user, owner User, sb Sand
 // recreate refaz a sandbox sobre os volumes que ficaram, com o blueprint, os
 // recursos e os segredos de agora. user é quem pediu, e owner, o dono.
 func (s *Service) recreate(ctx context.Context, user, owner User, sb Sandbox) (outcome, error) {
+	return s.remake(ctx, user, owner, sb, false, "")
+}
+
+// replace refaz a sandbox cujo container não consegue mais entrar na
+// plataforma: o que ele tem no ambiente não serve, e só outro recebe credencial
+// nova. O container só sai depois de se saber que dá para refazê-lo.
+func (s *Service) replace(ctx context.Context, user, owner User, sb Sandbox) (outcome, error) {
+	return s.remake(ctx, user, owner, sb, true, replacedNote)
+}
+
+// remake é a recriação. discard retira antes o container que existe, e why é o
+// motivo, para a pessoa, se não foi uma perda.
+func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, discard bool, why string) (outcome, error) {
 	loss, err := s.findLoss(ctx, sb)
 	if err != nil {
 		return outcome{}, fmt.Errorf("%w: %w", errUnknownLoss, err)
@@ -215,14 +247,24 @@ func (s *Service) recreate(ctx context.Context, user, owner User, sb Sandbox) (o
 	if markedLoss(sb) == LossHome {
 		loss = LossHome // uma tentativa anterior pode ter criado a home, vazia
 	}
+	access := why != "" || markedAccess(sb)
+	failed := func(err error) error { return &LossError{Loss: loss, Cause: err, Remaking: true, Access: access} }
 	spec, err := s.recoverySpec(ctx, owner, sb)
 	if err != nil {
-		return outcome{}, &LossError{Loss: loss, Cause: err, Remaking: remaking(sb)}
+		return outcome{}, &LossError{Loss: loss, Cause: err, Remaking: remaking(sb), Access: access}
 	}
 	// Registrada antes de criar qualquer coisa: a home nova, vazia, passaria pela
 	// antiga se a plataforma parasse no meio.
-	if err := s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, "", lossText(loss)+remakingText+"."); err != nil {
+	if err := s.store.UpdateSandbox(ctx, sb.ID, StateResuming, StateResuming, "", (&LossError{Loss: loss, Access: access}).Error()+remakingText+"."); err != nil {
 		return outcome{}, err
+	}
+	if discard {
+		if err := s.discard(ctx, sb); err != nil {
+			return outcome{}, failed(err)
+		}
+	}
+	if err := s.identify(ctx, spec, discard); err != nil {
+		return outcome{}, failed(err)
 	}
 	ref, err := s.prov.Recreate(ctx, spec)
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência
@@ -232,11 +274,15 @@ func (s *Service) recreate(ctx context.Context, user, owner User, sb Sandbox) (o
 		if now, lossErr := s.findLoss(ctx, sb); lossErr == nil && now == LossWorkspace {
 			return outcome{ref: ref}, &LossError{Loss: now}
 		}
-		return outcome{ref: ref}, &LossError{Loss: loss, Cause: err, Remaking: true}
+		return outcome{ref: ref}, failed(err)
 	}
-	s.Audit(ctx, user, "sandbox.recover", sb.ID, "perdido="+string(loss))
+	detail, note := "perdido="+string(loss), recoveredNote(loss)
+	if why != "" {
+		detail, note = detail+" motivo=acesso", why+" "+note
+	}
+	s.Audit(ctx, user, "sandbox.recover", sb.ID, detail)
 	s.meter.Decision(DecisionRecovered)
-	return outcome{ref: ref, note: recoveredNote(loss)}, nil
+	return outcome{ref: ref, note: note}, nil
 }
 
 // recoverySpec é a de uma sandbox nova, sem nada que escreva no workspace.

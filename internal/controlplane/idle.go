@@ -40,7 +40,7 @@ func (s *Service) SuspendIdle(ctx context.Context) (int, error) {
 		if sb.State != StateRunning || p.IdleSuspend.Value == 0 || !p.idle(sb, l, p.IdleSuspend, s.now()) {
 			continue
 		}
-		if _, err := s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_idle", nil); err != nil {
+		if _, err := s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_idle", "", nil); err != nil {
 			s.log.WarnContext(ctx, "suspensão por ociosidade falhou", "sandbox", sb.ID, "erro", err)
 			continue
 		}
@@ -87,7 +87,7 @@ func (s *Service) Retire(ctx context.Context, sb Sandbox, p Policy) error {
 	if err != nil || !ok || !p.idle(sb, live, p.DoneSuspend, s.now()) {
 		return err
 	}
-	if _, err = s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_done", nil); err == nil {
+	if _, err = s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_done", "", nil); err == nil {
 		s.meter.Decision(DecisionSuspendDone)
 	}
 	return err

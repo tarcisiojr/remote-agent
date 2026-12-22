@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
@@ -120,7 +121,7 @@ func TestRecuperacaoQueFalhaPodeSerRepetida(t *testing.T) {
 	l := setupLost(t)
 	l.lose(t)
 	r := &refusing{Provider: l.Prov, err: provider.ErrNameTaken}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, r, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, r, l.live, nil)
 	if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossContainer || !strings.Contains(sb.LastError, "não é dela") {
 		t.Errorf("nome ocupado: %q", sb.LastError)
 	}
@@ -138,11 +139,11 @@ func TestRecuperacaoQueFalhaPodeSerRepetida(t *testing.T) {
 		t.Errorf("volumes sem resposta: %q", sb.LastError)
 	}
 	delete(l.Prov.Fail, "volume")
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, l.Prov, l.live, cptest.Secrets{Err: errors.New("cofre fora")})
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, cptest.Secrets{Err: errors.New("cofre fora")})
 	if sb := l.resume(t, cp.StateFailed); !strings.Contains(sb.LastError, "cofre fora") || l.recreated() {
 		t.Errorf("sem os segredos de agora: %q", sb.LastError)
 	}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, l.Prov, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, nil)
 	l.resume(t, cp.StateRunning)
 	if _, err := l.Svc.Resume(ctx, l.Ana, l.sb.ID); !errors.Is(err, cp.ErrInvalidTransition) {
 		t.Errorf("já recuperada: %v", err)
@@ -256,7 +257,7 @@ func TestApagarNoMeioDaRecuperacaoEspera(t *testing.T) {
 	l := setupLost(t)
 	l.lose(t)
 	s := &slow{Provider: l.Prov, entered: make(chan struct{}), release: make(chan struct{})}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, s, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, s, l.live, nil)
 	if _, err := l.Svc.Resume(ctx, l.Ana, l.sb.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +330,7 @@ func (l *lostEnv) restart(t *testing.T, on bool) {
 	t.Helper()
 	ctx := context.Background()
 	d := &dying{Provider: l.Prov, db: l.Store}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, d, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, d, l.live, nil)
 	l.resume(t, cp.StateFailed)
 	err := errors.Join(l.Store.ResumeSandbox(ctx, l.sb.ID, cp.StateFailed, 0),
 		l.Store.UpdateSandbox(ctx, l.sb.ID, cp.StateResuming, cp.StateResuming, "", d.saved))
@@ -337,7 +338,7 @@ func (l *lostEnv) restart(t *testing.T, on bool) {
 		t.Fatal(err)
 	}
 	l.Prov.Up["ref2-"+l.sb.ID] = on
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, l.Prov, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, nil)
 	if err := l.Svc.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +410,7 @@ func TestAHomePerdidaEhAvisadaNaSegundaTentativa(t *testing.T) {
 	l := setupLost(t)
 	l.lose(t, cp.HomeVolume(l.sb.ID))
 	h := &halfway{Provider: l.Prov, fail: true}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, h, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, h, l.live, nil)
 	for range 2 {
 		if sb := l.resume(t, cp.StateFailed); cp.LossOf(sb) != cp.LossHome {
 			t.Fatalf("a perda precisa continuar registrada: %q", sb.LastError)
@@ -537,7 +538,7 @@ func TestVolumeIncertoNaoEhDadoComoGuardado(t *testing.T) {
 	for _, cause := range []error{provider.ErrRemoving, provider.ErrVolumeDoubt} {
 		l := setupLost(t)
 		l.lose(t)
-		l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, &refusing{Provider: l.Prov, err: cause}, l.live, nil)
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, &refusing{Provider: l.Prov, err: cause}, l.live, nil)
 		sb := l.resume(t, cp.StateFailed)
 		if cp.LossOf(sb) != cp.LossContainer || strings.Contains(sb.LastError, "guardad") || !strings.Contains(sb.LastError, cause.Error()) {
 			t.Errorf("%v: %q", cause, sb.LastError)

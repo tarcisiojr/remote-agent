@@ -60,6 +60,8 @@ func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
 	git := s.gitProxy()
 	mux.HandleFunc(protocol.PlatformMCPPath, a.relayOnly(handler))
 	mux.HandleFunc(protocol.PlatformGitPath, a.relayOnly(git))
+	mux.HandleFunc("GET "+protocol.PlatformBootPath, a.relayOnly(http.HandlerFunc(s.handleAgentBoot)))
+	mux.HandleFunc("POST "+protocol.PlatformRenewPath, a.relayOnly(http.HandlerFunc(s.handleAgentRenew)))
 	mux.HandleFunc("GET "+protocol.PlatformProfilePath, a.relayOnly(http.HandlerFunc(s.handleAgentProfile)))
 	mux.HandleFunc("POST "+protocol.PlatformProfilePath, a.relayOnly(http.HandlerFunc(s.handleProfileApplied)))
 }

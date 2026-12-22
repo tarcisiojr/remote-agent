@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
@@ -19,7 +20,7 @@ func setupBases(t *testing.T) cptest.Env {
 	t.Helper()
 	e := cptest.Setup(t, nil, nil)
 	e.Prov.Instant = true
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, e.Store, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, e.Store, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
 	return e
 }
 
@@ -125,7 +126,7 @@ func (r retiring) UpdateSandbox(ctx context.Context, id string, from, to cp.Sand
 
 func TestRepositorioRetiradoNaoDeixaBase(t *testing.T) {
 	e := setupBases(t)
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, retiring{e.Store}, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, retiring{e.Store}, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
 	cptest.RunningSandboxOn(t, e, e.Ana, autoRepo)
 	if all := bases(t, e); len(all) != 0 {
 		t.Errorf("a cópia não deveria ser guardada: %+v", all)
@@ -165,7 +166,7 @@ func TestFalhaAoConferirNaoApagaABase(t *testing.T) {
 	e := setupBases(t)
 	ctx, now := context.Background(), time.Now()
 	db := storetest.NewFaulty(e.Store)
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, db, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, db, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
 	b := cp.RepoBase{Volume: "guardada", OwnerID: e.Ana.ID, Repo: "gitlab.com/acme/api", BlueprintID: "linux-claude", CreatedAt: now, UsedAt: now.Add(-2 * time.Hour)}
 	if err := errors.Join(e.Store.SaveRepoBase(ctx, b), cptest.SetOrganizationRepos(ctx, e.Store, cp.RepoRule{})); err != nil {
 		t.Fatal(err)

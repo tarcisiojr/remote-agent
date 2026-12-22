@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -28,11 +29,11 @@ type ticket struct {
 func (p *Proxy) sign(t ticket) string {
 	body, _ := json.Marshal(t) // só campos simples: não falha
 	encoded := base64.RawURLEncoding.EncodeToString(body)
-	return encoded + "." + base64.RawURLEncoding.EncodeToString(p.mac(encoded))
+	return encoded + "." + base64.RawURLEncoding.EncodeToString(mac(p.cfg.Keys.Current, encoded))
 }
 
-func (p *Proxy) mac(data string) []byte {
-	derive := hmac.New(sha256.New, p.cfg.Key)
+func mac(key []byte, data string) []byte {
+	derive := hmac.New(sha256.New, key)
 	derive.Write([]byte("remote-agents preview v1"))
 	m := hmac.New(sha256.New, derive.Sum(nil))
 	m.Write([]byte(data))
@@ -46,7 +47,7 @@ func (p *Proxy) open(value, kind, sandboxID string, port int) (ticket, bool) {
 		return ticket{}, false
 	}
 	got, err := base64.RawURLEncoding.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, p.mac(encoded)) {
+	if err != nil || !slices.ContainsFunc(p.cfg.Keys.All(), func(key []byte) bool { return hmac.Equal(got, mac(key, encoded)) }) {
 		return ticket{}, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)

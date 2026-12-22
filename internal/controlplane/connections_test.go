@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/memstore"
@@ -87,7 +88,7 @@ func TestSandboxFicaComAContaDela(t *testing.T) {
 	ctx := context.Background()
 	secrets := cptest.Secrets{GitLab: &cptest.Credential{Token: "tok"}}
 	e := cptest.Setup(t, nil, secrets)
-	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 9}, e.Store, e.Prov, nil, secrets)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 9}, e.Store, e.Prov, nil, secrets)
 	req := cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/acme/api"}
 	if err := e.Store.DeleteConnection(ctx, "con-gitlab-"+e.Ana.ID); err != nil {
 		t.Fatal(err)

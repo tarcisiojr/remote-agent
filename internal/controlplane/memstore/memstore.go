@@ -47,7 +47,8 @@ type Store struct {
 	agentLeftovers map[string]bool
 	networkRules   map[string]cp.NetworkRule
 	networkBlocks  map[string]cp.NetworkBlock
-	links          map[string][]cp.Link // por sandbox
+	links          map[string][]cp.Link          // por sandbox
+	agentAccess    map[string]cp.AgentCredential // por sandbox
 	connections    map[string]cp.Connection
 	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
@@ -84,6 +85,7 @@ func New() *Store {
 		memoryOn:    map[string]bool{},
 		passwords:   map[string]string{},
 		links:       map[string][]cp.Link{},
+		agentAccess: map[string]cp.AgentCredential{},
 		connections: map[string]cp.Connection{},
 		imports:     map[string]bool{},
 		org:         cp.DefaultOrganization,
@@ -265,6 +267,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
 	delete(s.links, id)
+	delete(s.agentAccess, id)
 	s.keepTeam(id, last.TeamID)
 	s.emit(cp.SandboxFacts(&last, nil))
 	delete(s.profiles.sandboxes, id)
@@ -602,6 +605,18 @@ func (s *Store) SetTriggerListen(_ context.Context, id, listen, mention string) 
 		return cp.ErrNotFound
 	}
 	t.Listen, t.Mention = listen, mention
+	s.triggers[id] = t
+	return nil
+}
+
+func (s *Store) SetTriggerSecretHash(_ context.Context, id, hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.SecretHash = hash
 	s.triggers[id] = t
 	return nil
 }

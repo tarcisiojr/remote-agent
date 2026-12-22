@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
@@ -184,7 +185,7 @@ func TestNaDuvidaNadaMuda(t *testing.T) {
 func TestProviderForaDoArNaoSeguraARodada(t *testing.T) {
 	ctx := context.Background()
 	l := setupLost(t)
-	l.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 10}, l.Store, l.Prov, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 10}, l.Store, l.Prov, l.live, nil)
 	for range 5 {
 		cptest.RunningSandbox(t, l.Env)
 	}
@@ -229,7 +230,7 @@ func TestQuemMexeDuranteAConferenciaGanha(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := setupLost(t)
 			m := &meddler{Provider: l.Prov}
-			l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, m, l.live, nil)
+			l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, m, l.live, nil)
 			l.Svc.UseClock(l.clock.now)
 			l.Prov.Remove(l.sb.ProviderRef)
 			check := l.Svc.NewLostCheck()
@@ -258,7 +259,7 @@ func TestConferenciaComOBancoForaDoAr(t *testing.T) {
 		for _, gone := range []bool{true, false} {
 			l := setupLost(t)
 			db := storetest.NewFaulty(l.Store)
-			l.Build(cp.Config{AgentKey: cptest.Key}, db, l.Prov, l.live, nil)
+			l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, db, l.Prov, l.live, nil)
 			if gone {
 				l.Prov.Remove(l.sb.ProviderRef)
 			} else if err := l.Prov.Stop(ctx, l.sb.ProviderRef); err != nil {
@@ -343,7 +344,7 @@ var _ provider.Provider = (*meddler)(nil)
 // more liga outras n sandboxes.
 func (l *lostEnv) more(t *testing.T, n int) []cp.Sandbox {
 	t.Helper()
-	l.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 10}, l.Store, l.Prov, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 10}, l.Store, l.Prov, l.live, nil)
 	l.Svc.UseClock(l.clock.now)
 	out := []cp.Sandbox{l.sb}
 	for range n {
@@ -462,7 +463,7 @@ func TestAsQueSempreFalhamNaoEscondemAsOutras(t *testing.T) {
 	for _, sb := range list[:3] {
 		b.refs[sb.ProviderRef] = true
 	}
-	l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, b, l.live, nil)
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, b, l.live, nil)
 	l.Svc.UseClock(l.clock.now)
 	last := list[len(list)-1]
 	l.Prov.Remove(last.ProviderRef)
@@ -485,7 +486,7 @@ func (s *stuck) VolumeExists(ctx context.Context, _ string) (bool, error) {
 func TestVolumeQueNaoRespondeNaoPrendeARodada(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := setupLost(t)
-		l.Build(cp.Config{AgentKey: cptest.Key}, l.Store, &stuck{l.Prov}, l.live, nil)
+		l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, &stuck{l.Prov}, l.live, nil)
 		l.Prov.Remove(l.sb.ProviderRef)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()

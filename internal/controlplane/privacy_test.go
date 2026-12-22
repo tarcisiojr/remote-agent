@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/cptest"
@@ -209,7 +210,7 @@ func TestSairDoTimeDuranteACopiaDoBlueprint(t *testing.T) {
 		} {
 			e, _, bp, sb := teamCopy(t)
 			before, _ := e.Store.ListBlueprints(ctx)
-			e.Build(cp.Config{AgentKey: cptest.Key, SandboxImage: "img:dev"}, e.Store, leaving{e.Prov, func() error { return during(e, e.Bia) }, t}, nil, nil)
+			e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, SandboxImage: "img:dev"}, e.Store, leaving{e.Prov, func() error { return during(e, e.Bia) }, t}, nil, nil)
 			if err := copyIt(e, bp, sb); !errors.Is(err, cp.ErrInvalidInput) {
 				t.Errorf("%s, %s: %v", how, what, err)
 			}

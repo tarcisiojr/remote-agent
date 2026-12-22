@@ -57,6 +57,7 @@ type TeamLimits struct {
 	DoneKeep      *int64 `json:"doneKeep,omitempty"`
 	KeepSuspended *int64 `json:"keepSuspended,omitempty"`
 	KeepOnMax     *int64 `json:"keepOnMax,omitempty"`
+	AgentTokenTTL *int64 `json:"agentTokenTTL,omitempty"`
 	// Sizes são os nomes dos tamanhos que o time usa; vazio herda todos.
 	Sizes []string `json:"sizes,omitempty"`
 }
@@ -65,7 +66,7 @@ type TeamLimits struct {
 func (t TeamLimits) Check() error {
 	ranges := Limits{}.ranges()
 	for name, value := range map[string]*int64{
-		"idleSuspend": t.IdleSuspend, "doneSuspend": t.DoneSuspend, "doneKeep": t.DoneKeep, "keepSuspended": t.KeepSuspended, "keepOnMax": t.KeepOnMax,
+		"idleSuspend": t.IdleSuspend, "doneSuspend": t.DoneSuspend, "doneKeep": t.DoneKeep, "keepSuspended": t.KeepSuspended, "keepOnMax": t.KeepOnMax, "agentTokenTTL": t.AgentTokenTTL,
 	} {
 		if value == nil {
 			continue
@@ -109,6 +110,7 @@ type Policy struct {
 	DoneKeep      Setting `json:"doneKeep"`
 	KeepSuspended Setting `json:"keepSuspended"`
 	KeepOnMax     Setting `json:"keepOnMax"`
+	AgentTokenTTL Setting `json:"agentTokenTTL"`
 	// Os limites por pessoa somam as sandboxes dela em todos os times: o time
 	// não os muda.
 	SandboxesPerUser Setting `json:"sandboxesPerUser"`
@@ -131,6 +133,7 @@ func EffectivePolicy(org Limits, origin PolicyOrigin, team *TeamLimits) Policy {
 		DoneKeep:         sooner(set(org.DoneKeep), team.DoneKeep),
 		KeepSuspended:    sooner(set(org.KeepSuspended), team.KeepSuspended),
 		KeepOnMax:        atMost(set(org.KeepOnMax), team.KeepOnMax),
+		AgentTokenTTL:    atMost(set(org.AgentTokenTTL), team.AgentTokenTTL),
 		SandboxesPerUser: set(int64(org.SandboxesPerUser)),
 		RunningPerUser:   set(int64(org.RunningPerUser)),
 		PinnedPerUser:    set(int64(org.PinnedPerUser)),
@@ -238,7 +241,7 @@ func (s *Service) Policies(ctx context.Context) (Policies, error) {
 	if saved == nil {
 		return s.policiesWith(ctx, s.DefaultLimits(), FromInstallation)
 	}
-	return s.policiesWith(ctx, *saved, FromOrganization)
+	return s.policiesWith(ctx, s.complete(*saved), FromOrganization)
 }
 
 func (s *Service) policiesWith(ctx context.Context, limits Limits, origin PolicyOrigin) (Policies, error) {

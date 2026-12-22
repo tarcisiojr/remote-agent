@@ -99,10 +99,19 @@ func (a *Service) verifyRepoHook(ctx context.Context, providerID, triggerID stri
 	if err != nil || !ok || t.Provider != providerID {
 		return cp.Trigger{}, scm.Provider{}, fmt.Errorf("%w: %w", ErrUnauthorizedHook, cp.ErrNotFound)
 	}
-	if !p.VerifyHook(scm.HookSecret{Value: a.hookSecret(t.ID), Hash: t.SecretHash}, header, body) {
-		return cp.Trigger{}, scm.Provider{}, ErrUnauthorizedHook
+	secrets := a.hookSecrets(t.ID)
+	for i, secret := range secrets {
+		if p.VerifyHook(scm.HookSecret{Value: secret, Hash: hashSecret(secret)}, header, body) {
+			a.noteOldSecret(ctx, &t, i > 0)
+			return t, p, nil
+		}
 	}
-	return t, p, nil
+	// O do GitLab pode ser um sorteado, de antes de os segredos saírem da chave, de
+	// que só há o hash. O derivado de uma chave que saiu não está ali: ver AdoptKeys.
+	if p.VerifyHook(scm.HookSecret{Value: secrets[0], Hash: t.SecretHash}, header, body) {
+		return t, p, nil
+	}
+	return cp.Trigger{}, scm.Provider{}, ErrUnauthorizedHook
 }
 
 // refused mostra a recusa ao dono: quase sempre é o segredo colado errado.
@@ -136,7 +145,11 @@ func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outco
 		return out, err
 	}
 	if !out.quiet {
-		a.RecordEvent(ctx, t.ID, out.Result)
+		note := ""
+		if t.OldSecret {
+			note = oldSecretNote
+		}
+		a.RecordEvent(ctx, t.ID, out.Result+note)
 	}
 	return out, nil
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 )
@@ -191,7 +192,7 @@ func TestTrocaEnsinaOModoAutomaticoDoRepositorio(t *testing.T) {
 func TestContextoFalaDoPreviewSoQuandoLigado(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		e := cptest.Setup(t, nil, nil)
-		e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5, Preview: on}, e.Store, e.Prov, nil, nil)
+		e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5, Preview: on}, e.Store, e.Prov, nil, nil)
 		cptest.RunningSandbox(t, e)
 		got := e.Prov.Specs[len(e.Prov.Specs)-1].Env["AGENTD_CONTEXT"]
 		if strings.Contains(got, "## Preview das portas") != on {
