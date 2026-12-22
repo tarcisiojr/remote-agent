@@ -90,7 +90,7 @@ Entre com `admin` / `admin` ou `dev` / `dev`. Depois, conecte sua conta do GitLa
 
 ### Instalar no Kubernetes
 
-Há um chart Helm em [`deploy/helm/remote-agents`](deploy/helm/remote-agents). Leia antes o [guia de implantação](docs/architecture/08-implantacao.md#instalação-com-helm): ele lista os pré-requisitos e as configurações do cluster de que o isolamento depende, como o Kata Containers e o plugin de rede.
+Cada versão publica um chart Helm e imagens para mais de uma arquitetura, assinados e com SBOM; o [guia de versões](docs/operations/versoes.md) explica como instalar, conferir, atualizar e voltar atrás. Ainda não há versão lançada: até a primeira, construa as imagens e use o chart de [`deploy/helm/remote-agents`](deploy/helm/remote-agents). As imagens dos agentes, como a do Claude Code, nunca são publicadas: você constrói as suas. Leia antes o [guia de implantação](docs/architecture/08-implantacao.md#instalação-com-helm): ele lista os pré-requisitos e as configurações do cluster de que o isolamento depende, como o Kata Containers e o plugin de rede.
 
 ## Segurança
 
@@ -119,10 +119,14 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
    | `make e2e` | A plataforma de ponta a ponta, numa cópia descartável e com um navegador de verdade (requer Docker, Go, Node.js 22.18+ e pnpm) |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
    | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
+   | `make deps-check` | Vulnerabilidades conhecidas, e com correção, nas dependências do Go e da web (requer Docker) |
+   | `make workflows-check` | Os workflows do GitHub (requer Docker) |
+   | `make release-check` | O ensaio de uma versão, sem publicar (requer Docker com buildx, Helm, oras e Python 3.11+) |
 
    Com a plataforma de pé (`make up`), o `make go-check` também testa contra o Postgres local.
-4. Faça commits pequenos, no estilo do histórico: `tipo(escopo): descrição`, por exemplo `feat(ui): …` ou `fix(sandbox): …`.
-5. Abra um pull request explicando o que mudou e por quê.
+4. Se a mudança for visível a quem usa, acrescente-a em `Não lançado` no [CHANGELOG](CHANGELOG.md).
+5. Faça commits pequenos, no estilo do histórico: `tipo(escopo): descrição`, por exemplo `feat(ui): …` ou `fix(sandbox): …`.
+6. Abra um pull request explicando o que mudou e por quê.
 
 Comentários no código, mensagens de commit e a documentação detalhada são em português brasileiro. Ao mudar este README, atualize também o [README.md](README.md). Registre decisões de arquitetura como ADRs, usando o [modelo](docs/adr/template.md), e leia o [DESIGN.md](DESIGN.md) antes de mudar a interface.
 
@@ -149,6 +153,7 @@ Os documentos de arquitetura descrevem o desenho-alvo; o roadmap mostra o que j�
 - [Segurança](docs/architecture/04-seguranca.md)
 - [Blueprints](docs/architecture/06-blueprints.md)
 - [Implantação](docs/architecture/08-implantacao.md)
+- [Versões: instalar, conferir, atualizar](docs/operations/versoes.md) e [changelog](CHANGELOG.md)
 - [Roadmap e situação atual](docs/architecture/09-roadmap.md)
 - [Ambiente local, GitLab, GitHub e automação](docs/development/ambiente-local.md)
 - [Índice completo, com os ADRs](docs/README.md)

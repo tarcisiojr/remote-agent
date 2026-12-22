@@ -94,7 +94,7 @@ Sign in with `admin` / `admin` or `dev` / `dev`. Then connect your GitLab or Git
 
 ### Deploy to Kubernetes
 
-A Helm chart is available in [`deploy/helm/remote-agents`](deploy/helm/remote-agents). Read the [deployment guide](docs/architecture/08-implantacao.md#instalação-com-helm) first: it lists the prerequisites and the cluster settings that isolation depends on, such as Kata Containers and the network plugin.
+Each release publishes a Helm chart and multi-architecture images, signed and with an SBOM; the [releases guide](docs/operations/versoes.md) covers installing, verifying, upgrading and rolling back. There is no release yet: until the first one, build the images and use the chart in [`deploy/helm/remote-agents`](deploy/helm/remote-agents). Agent images such as Claude Code's are never published; you build your own. Read the [deployment guide](docs/architecture/08-implantacao.md#instalação-com-helm) first: it lists the prerequisites and the cluster settings that isolation depends on, such as Kata Containers and the network plugin.
 
 ## Security
 
@@ -123,10 +123,14 @@ Issues and pull requests are welcome. For larger changes, open an issue first to
    | `make e2e` | The whole platform end to end, in a disposable copy with a real browser (needs Docker, Go, Node.js 22.18+ and pnpm) |
    | `make kube-check` | The Helm chart, in a disposable kind cluster |
    | `make vm-check` | The test VM scripts, with simulated commands |
+   | `make deps-check` | Known vulnerabilities with a fix in the Go and web dependencies (needs Docker) |
+   | `make workflows-check` | The GitHub workflows (needs Docker) |
+   | `make release-check` | A rehearsal of a release, without publishing (needs Docker with buildx, Helm, oras and Python 3.11+) |
 
    With the platform running (`make up`), `make go-check` also tests against the local Postgres.
-4. Commit in small steps, following the style of the history: `type(scope): description`, for example `feat(ui): …` or `fix(sandbox): …`.
-5. Open a pull request explaining what changed and why.
+4. If users will notice the change, add it to `Não lançado` in the [CHANGELOG](CHANGELOG.md).
+5. Commit in small steps, following the style of the history: `type(scope): description`, for example `feat(ui): …` or `fix(sandbox): …`.
+6. Open a pull request explaining what changed and why.
 
 Code comments, commit messages and the detailed documentation are in Brazilian Portuguese. When you change this README, update [README.pt-BR.md](README.pt-BR.md) too. Record architecture decisions as ADRs, using the [template](docs/adr/template.md), and read [DESIGN.md](DESIGN.md) before changing the interface.
 
@@ -153,6 +157,7 @@ These documents are in Portuguese. The architecture documents describe the targe
 - [Security](docs/architecture/04-seguranca.md)
 - [Blueprints](docs/architecture/06-blueprints.md)
 - [Deployment](docs/architecture/08-implantacao.md)
+- [Releases: install, verify, upgrade](docs/operations/versoes.md) and [changelog](CHANGELOG.md)
 - [Roadmap and current status](docs/architecture/09-roadmap.md)
 - [Local environment, GitLab, GitHub and automation](docs/development/ambiente-local.md)
 - [Full index, with the ADRs](docs/README.md)

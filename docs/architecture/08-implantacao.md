@@ -86,7 +86,7 @@ Pontos de atenção:
 
 ### Docker nas sandboxes
 
-`sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. Publique também `dockerd.Dockerfile` (`images.dockerd`). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.
+`sandboxes.docker.enabled=true` liga o recurso e exige `sandboxes.runtimeClass` de microVM. O chart cria a `ValidatingAdmissionPolicy` que só aceita o `dockerd` da plataforma como contêiner privilegiado. A imagem dele é a `images.dockerd`; ao atualizar, as sandboxes que já existem precisam da anterior em `images.previousDockerd` ([versões](../operations/versoes.md#atualizar)). `sandboxes.docker.allow` libera o Docker Hub no proxy; ele aceita envio de imagens, então prefira um espelho interno.
 
 O teste completo, com microVM e tentativas de fuga, roda numa VM Linux com virtualização aninhada: [`deploy/vm`](../../deploy/vm/README.md).
 
@@ -96,7 +96,7 @@ Com `registry.enabled=true` (exige o Docker nas sandboxes), a plataforma constr�
 
 1. Escolha um IP livre da faixa de Services para `registry.clusterIP` (no k3s, `10.43.0.0/16`).
 2. Configure em cada nó um espelho HTTP para `<clusterIP>:<porta>` (no k3s, `/etc/rancher/k3s/registries.yaml`) e ponha em `registry.nodeCIDRs` os nós além daquele em que o registry roda.
-3. Publique a imagem base (`images.sandbox`) no registry, com o mesmo nome: o build a busca lá, como espelho do Docker Hub.
+3. Copie a imagem base para o registry e aponte `images.sandbox` para ela ([como](../operations/versoes.md#com-o-registry-do-cluster)): é de lá que o build parte.
 
 O espaço das imagens apagadas só volta com `registry garbage-collect`, que precisa do registry parado.
 
@@ -115,7 +115,7 @@ Pré-requisitos no cluster:
 
 - Um CNI que aplique NetworkPolicy (ex.: Cilium, Calico).
 - PostgreSQL, OpenBao (com o motor KV v2 em `secret/`) e um provedor OIDC. O chart não instala nenhum deles. O cliente OIDC precisa aceitar o retorno em `<publicURL>/api/auth/callback`.
-- As imagens publicadas no registry da empresa: `deploy/images/go.Dockerfile` (com `CMD` = `controlplane`, `relay` ou `egress`), `web.Dockerfile`, `sandbox.Dockerfile` e as dos agentes da plataforma, `agent-claude.Dockerfile` e `agent-opencode.Dockerfile` (em `images.agents.claude` e `images.agents.opencode`; vazias, o agente precisa estar no blueprint). Os agentes são volumes de imagem (o recurso `ImageVolume` precisa estar ligado no cluster), e, com `sandboxes.docker`, as imagens deles ficam no registry do cluster, com o nome `remote-agents/agent-*`, como no `deploy/vm/install.sh`.
+- As imagens da plataforma já vêm no chart publicado, [assinadas](../operations/versoes.md#conferir-a-assinatura). As dos agentes não são publicadas: [construa-as](../operations/versoes.md#imagens-dos-agentes) e aponte `images.agents.claude` e `images.agents.opencode` (vazias, o agente precisa estar no blueprint). Os agentes são volumes de imagem (o recurso `ImageVolume` precisa estar ligado no cluster), e, com `sandboxes.docker`, as imagens deles ficam no registry do cluster, com o nome `remote-agents/agent-*`, como no `deploy/vm/install.sh`.
 
 ```bash
 kubectl create namespace ra-control
@@ -130,7 +130,7 @@ kubectl -n ra-control create secret generic remote-agents \
   --from-literal OIDC_CLIENT_SECRET='…' \
   --from-literal OPENBAO_TOKEN='…'
 
-helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control \
+helm upgrade --install remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version 0.1.0 -n ra-control \
   --set publicURL=https://agents.empresa.com \
   --set existingSecret=remote-agents --set relay.tlsSecret=relay-tls \
   --set oidc.issuerURL=https://sso.empresa.com/realms/empresa \
@@ -138,6 +138,8 @@ helm upgrade --install remote-agents deploy/helm/remote-agents -n ra-control \
   --set sandboxes.runtimeClass=kata \
   --set ingress.enabled=true --set ingress.host=agents.empresa.com --set ingress.tlsSecret=agents-tls
 ```
+
+Para instalar o que está no código, em vez de uma versão publicada, use `deploy/helm/remote-agents` no lugar do endereço e aponte em `images` as imagens que você construiu. Atualizar e voltar atrás: [versões](../operations/versoes.md).
 
 O que saber antes de usar:
 

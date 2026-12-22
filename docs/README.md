@@ -18,6 +18,12 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [08 — Implantação](architecture/08-implantacao.md) | Clusters, rede, stack de infraestrutura, observabilidade |
 | [09 — Roadmap](architecture/09-roadmap.md) | Fases do MVP e spikes pendentes |
 
+## Operação
+
+| Documento | Conteúdo |
+|---|---|
+| [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
+
 ## Desenvolvimento
 
 | Documento | Conteúdo |

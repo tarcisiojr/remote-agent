@@ -1,0 +1,169 @@
+# Versões
+
+Como instalar, conferir, atualizar e lançar uma versão do Remote Agents. O que muda em cada uma está no [CHANGELOG](../../CHANGELOG.md).
+
+## O que é publicado
+
+| Item | Endereço |
+|---|---|
+| Chart Helm | `oci://ghcr.io/tarcisiojr/charts/remote-agents` |
+| Imagens `controlplane`, `relay`, `egress`, `web`, `sandbox` e `dockerd` | `ghcr.io/tarcisiojr/remote-agents/<imagem>:<versão>` |
+
+As imagens são para `linux/amd64` e `linux/arm64`. O chart publicado aponta cada uma **por digest**: conferir o chart basta para saber exatamente o que vai rodar. Não há tag `latest`.
+
+**As imagens dos agentes não são publicadas.** O Claude Code é software proprietário, que o projeto não pode redistribuir; a do OpenCode segue a mesma regra, porque a plataforma não privilegia um agente. [Construa as suas](#imagens-dos-agentes).
+
+As imagens publicadas só levam software livre: Debian e Alpine, os binários do Docker, o mise, o nginx e o código deste repositório. A `dockerd` e a `sandbox` incluem programas sob GPL, sem alteração; o código-fonte deles está nos repositórios do [Debian](https://snapshot.debian.org) e do [Alpine](https://gitlab.alpinelinux.org/alpine/aports).
+
+### Compatibilidade
+
+As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A promessa cobre os valores do chart, a API REST e os dados guardados.
+
+- **Em `0.x`**, uma versão menor (`0.1` → `0.2`) pode quebrar qualquer um deles, e o CHANGELOG diz o que fazer. Uma correção (`0.1.0` → `0.1.1`) não quebra. Atualize uma versão menor de cada vez.
+- **A partir de `1.0`**, só uma versão maior quebra.
+- **Candidatas** (`0.2.0-rc.1`) servem para testar. O Helm só as instala com `--version` explícito.
+
+## Conferir a assinatura
+
+Chart e imagens são assinados com o [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), sem chave: a assinatura prova que o arquivo saiu do workflow `release.yml` deste repositório, naquela tag.
+
+```bash
+VERSION=0.1.0
+cosign verify ghcr.io/tarcisiojr/charts/remote-agents:$VERSION \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/tarcisiojr/remote-agent/.github/workflows/release.yml@refs/tags/v$VERSION"
+```
+
+Troque o endereço para conferir uma imagem, como `ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION`. Se o comando falhar, não instale. Para o cluster recusar sozinho o que não estiver assinado, use a mesma identidade numa política do Kyverno ou do Sigstore Policy Controller.
+
+A lista de componentes (SBOM) e a proveniência acompanham cada imagem, cobertas pela mesma assinatura:
+
+```bash
+docker buildx imagetools inspect ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION --format '{{ json .Provenance }}'
+```
+
+## Instalar
+
+Prepare antes o cluster, os segredos e os valores: [instalação com Helm](../architecture/08-implantacao.md#instalação-com-helm). Guarde os valores num arquivo seu; ele será usado também nas atualizações.
+
+```bash
+helm upgrade --install remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents \
+  --version $VERSION -n ra-control -f values.yaml --wait
+```
+
+### Imagens dos agentes
+
+Sem elas, uma sandbox só tem agente se a imagem do blueprint já trouxer um. Na raiz do código, na tag da versão:
+
+```bash
+REGISTRY=registry.example.com/remote-agents
+for agent in claude opencode; do
+  docker buildx build --platform linux/amd64 --push -t $REGISTRY/agent-$agent:$VERSION \
+    -f deploy/images/agent-$agent.Dockerfile .
+done
+```
+
+Use a arquitetura dos seus nós e um registry **privado**: publicar a imagem do Claude Code seria redistribuí-lo. Depois, aponte-as nos seus valores:
+
+```yaml
+images:
+  pullSecret: registry # se o registry pede senha; crie o Secret nos dois namespaces
+  agents:
+    claude: registry.example.com/remote-agents/agent-claude:0.1.0
+    opencode: registry.example.com/remote-agents/agent-opencode:0.1.0
+```
+
+O cluster precisa do recurso `ImageVolume` ligado.
+
+### Com o registry do cluster
+
+Com `sandboxes.docker`, a política de admissão só aceita agentes vindos do registry do cluster; com `registry.enabled`, o build de blueprints também precisa achar nele a imagem base. O registry não aceita acesso de fora: copie por um encaminhamento de porta, com o [oras](https://oras.land/docs/installation).
+
+```bash
+kubectl -n ra-control port-forward svc/registry 5000:5000 &
+oras cp --to-plain-http ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION localhost:5000/remote-agents/sandbox:$VERSION
+oras cp --to-plain-http registry.example.com/remote-agents/agent-claude:$VERSION localhost:5000/remote-agents/agent-claude:$VERSION
+```
+
+Nos valores, use o endereço do registry dentro do cluster (`registry.clusterIP` e `registry.port`):
+
+```yaml
+images:
+  sandbox: 10.43.250.250:5000/remote-agents/sandbox:0.1.0
+  agents:
+    claude: 10.43.250.250:5000/remote-agents/agent-claude:0.1.0
+```
+
+Na primeira instalação o registry ainda não existe: instale, copie as imagens e só então crie sandboxes.
+
+## Atualizar
+
+1. **Leia o CHANGELOG** entre a sua versão e a nova, e [confira a assinatura](#conferir-a-assinatura).
+2. **Copie o banco.** As migrações rodam sozinhas quando o control plane novo inicia e só andam para a frente: sem a cópia, não há como voltar.
+
+   ```bash
+   pg_dump --format custom --file remote-agents-antes.dump "$CP_DATABASE_URL"
+   ```
+
+   A cópia é consistente mesmo com a plataforma no ar, mas voltar a ela perde o que veio depois: faça-a logo antes de atualizar. Os segredos ficam no OpenBao e os arquivos, nos volumes das sandboxes: a atualização não mexe em nenhum dos dois.
+3. **Anote a imagem do Docker em uso**, se `sandboxes.docker` estiver ligado:
+
+   ```bash
+   helm -n ra-control get values remote-agents --all -o json | jq -r .images.dockerd
+   ```
+
+   As sandboxes existentes continuam nela, e a política de admissão só aceita a da versão nova. Sem incluí-la nos seus valores, uma sandbox com Docker que esteja suspensa não volta:
+
+   ```yaml
+   images:
+     previousDockerd:
+       - ghcr.io/tarcisiojr/remote-agents/dockerd:0.1.0@sha256:…
+   ```
+
+   Tire a entrada quando nenhuma sandbox a usar mais.
+4. **Atualize** com o comando de [instalar](#instalar) e a versão nova. Não use `--reuse-values`: ele manteria as imagens da versão antiga. As imagens dos agentes e as copiadas para o registry do cluster também precisam da versão nova.
+5. **Confira** a interface e uma sandbox nova.
+
+### O que acontece com as sandboxes em uso
+
+- A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.
+- Cada sandbox **mantém a imagem com que nasceu**, inclusive ao suspender e retomar. Só as novas usam a imagem nova. Para levar uma correção de segurança a todas, recrie-as depois de enviar o trabalho ao Git.
+- Blueprints com Dockerfile continuam na base antiga até alguém salvar uma versão nova deles.
+- Não apague do registry as imagens antigas enquanto houver sandbox que as use.
+
+## Voltar atrás
+
+O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode gravar dados errados: volte sempre com a cópia. Restaure-a num banco novo e vazio, para não perder o atual se algo der errado:
+
+```bash
+kubectl -n ra-control scale deploy/controlplane --replicas 0
+pg_restore --single-transaction --dbname "$URL_DO_BANCO_NOVO" remote-agents-antes.dump
+# Aponte CP_DATABASE_URL, no Secret remote-agents, para o banco novo.
+helm upgrade remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version <anterior> -n ra-control -f values.yaml --wait
+kubectl -n ra-control scale deploy/controlplane --replicas 1   # o chart não mexe no número de réplicas
+```
+
+O que foi criado depois da cópia some do banco, mas não do cluster: apague à mão, em `ra-exec`, as sandboxes que a interface não mostra.
+
+## Lançar uma versão
+
+Quem mantém o projeto publica criando uma tag. Num fork, o mesmo workflow publica no registry do dono do fork; troque também o endereço das imagens em `values.yaml`.
+
+1. Ensaie: `make release-check` na sua máquina (requer Docker com buildx, Helm, oras e Python 3.11+) ou o disparo manual do workflow **Versão**, que faz tudo menos publicar.
+2. Num pull request, ponha a versão em `version` e `appVersion` do `Chart.yaml` e nas imagens do `values.yaml`, e troque `[Não lançado]` por `[X.Y.Z] - AAAA-MM-DD` no `CHANGELOG.md`, com uma seção `[Não lançado]` vazia acima.
+3. Depois do merge, crie a tag no commit da `main`: `git tag -s vX.Y.Z && git push origin vX.Y.Z`. Para testar antes, use `vX.Y.Z-rc.1` no mesmo commit: a candidata não muda nada no repositório.
+
+O workflow confere a tag, o chart e o changelog, roda os testes, constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Se falhar no meio, use **Re-run failed jobs**: o que já subiu é reaproveitado. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
+
+Na primeira vez, em **Settings** do repositório e dos pacotes:
+
+- crie uma regra (*ruleset*) que restrinja quem cria, move e apaga tags `v*`: quem cria uma tag publica;
+- no ambiente `release`, exija a aprovação de uma pessoa, se quiser essa trava;
+- depois da publicação, torne públicos os sete pacotes, que o GitHub cria como privados.
+
+### Vulnerabilidades
+
+A varredura reprova em gravidade alta ou crítica quando já existe correção. As dependências são examinadas em todo pull request (`make deps-check`), e as imagens, a cada versão e toda semana, junto com as da última publicada. O Dependabot propõe atualizações semanais, inclusive das imagens base, fixadas por digest.
+
+Quando a correção não depende de nós, registre a exceção em [`.trivyignore.yaml`](../../.trivyignore.yaml), com o motivo e uma validade curta. Vencida, ela volta a reprovar.
