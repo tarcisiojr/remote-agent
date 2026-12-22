@@ -56,7 +56,7 @@ it("salva os tempos e limites alterados", async () => {
 it("muda a validade do acesso das sandboxes", async () => {
   renderWithQuery(<LimitsSection />)
   await userEvent.click(await screen.findByRole("combobox", { name: "Validade do acesso da sandbox à plataforma" }))
-  expect(screen.getByRole("option", { name: "1 hora (padrão)" })).toBeTruthy()
+  expect(await screen.findByRole("option", { name: "1 hora (padrão)" })).toBeTruthy()
   await userEvent.click(screen.getByRole("option", { name: "15 minutos" }))
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
   await waitFor(() =>
