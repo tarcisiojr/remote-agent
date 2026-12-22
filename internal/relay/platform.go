@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
 )
 
@@ -31,9 +32,10 @@ func (s *Server) newPlatformProxy(raw string) (http.Handler, error) {
 			// (handlePlatform), então um valor enviado pelo agente é descartado.
 			r.Out.Header.Set("Authorization", "Bearer "+s.cfg.APIToken)
 			r.Out.Header.Del("Cookie")
+			logging.Propagate(r.In.Context(), r.Out.Header)
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			s.log.Warn("control plane indisponível para o agente", "erro", err)
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			s.log.WarnContext(r.Context(), "control plane indisponível para o agente", "erro", err)
 			writeError(w, http.StatusBadGateway, "platform_unavailable", "a plataforma não respondeu")
 		},
 	}, nil

@@ -110,6 +110,13 @@ func (h *Hub) List() []SandboxInfo {
 	return out
 }
 
+// Count diz quantas sandboxes estão conectadas.
+func (h *Hub) Count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.agents)
+}
+
 // Has informa se há agentd conectado para a sandbox.
 func (h *Hub) Has(sandboxID string) bool {
 	h.mu.Lock()

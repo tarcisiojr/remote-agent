@@ -52,7 +52,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errStreamTimeout), errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, codeAgentTimeout, "a sandbox não respondeu a tempo")
 	default:
-		s.log.Warn("falha ao repassar anexo", "sandbox", sandboxID, "erro", err)
+		s.log.WarnContext(r.Context(), "falha ao repassar anexo", "sandbox", sandboxID, "erro", err)
 		writeError(w, http.StatusBadGateway, codeAgentError, "falha ao enviar o anexo para a sandbox")
 	}
 }

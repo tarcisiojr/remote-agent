@@ -10,12 +10,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
 	"remote-agents/internal/agenttoken"
+	"remote-agents/internal/httpwatch"
+	"remote-agents/internal/logging"
 	"remote-agents/internal/protocol"
 )
 
@@ -46,6 +49,8 @@ type Config struct {
 	PingInterval time.Duration
 	// CallTimeout é quanto o Relay espera a resposta de um comando (criar/encerrar sessão).
 	CallTimeout time.Duration
+	// Observe recebe cada pedido atendido, para as métricas; nil não mede.
+	Observe httpwatch.Observer
 }
 
 // Server expõe os endpoints HTTP e WebSocket do Relay.
@@ -54,6 +59,8 @@ type Server struct {
 	hub      *Hub
 	log      *slog.Logger
 	platform http.Handler
+	// terminals é quantos terminais estão abertos agora.
+	terminals atomic.Int64
 }
 
 // NewServer valida a configuração e cria o Server.
@@ -84,6 +91,9 @@ func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
 // Hub devolve o Hub usado pelo servidor.
 func (s *Server) Hub() *Hub { return s.hub }
 
+// Terminals diz quantos terminais estão abertos agora.
+func (s *Server) Terminals() int { return int(s.terminals.Load()) }
+
 // Handler devolve o roteador HTTP do Relay.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -103,7 +113,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/agent/streams/{streamId}", s.handleAgentStream)
 	mux.HandleFunc(protocol.AgentMCPPath, s.handlePlatform)
 	mux.HandleFunc(protocol.AgentGitPath, s.handlePlatform)
-	return mux
+	return logging.Identify(httpwatch.Watch(mux, s.log, s.cfg.Observe))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -150,7 +160,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		s.log.Warn("handshake do agentd recusado", "erro", err)
+		s.log.WarnContext(r.Context(), "handshake do agentd recusado", "erro", err)
 		return
 	}
 	defer conn.CloseNow()
@@ -161,7 +171,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("%w: o token é da sandbox %q", protocol.ErrInvalidMessage, tokenSandbox)
 	}
 	if err != nil {
-		s.log.Warn("apresentação do agentd inválida", "erro", err)
+		s.log.WarnContext(r.Context(), "apresentação do agentd inválida", "erro", err)
 		conn.Close(websocket.StatusPolicyViolation, "hello inválido")
 		return
 	}
@@ -169,10 +179,10 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		old.conn.Close(websocket.StatusGoingAway, "substituída por nova conexão")
 	}
 	defer s.hub.unregister(session)
-	s.log.Info("agentd conectado", "sandbox", session.info.ID, "versao", session.info.Version)
+	s.log.InfoContext(r.Context(), "agentd conectado", "sandbox", session.info.ID, "versao", session.info.Version)
 
 	err = s.serveAgent(r.Context(), session)
-	s.log.Info("agentd desconectado", "sandbox", session.info.ID, "motivo", err)
+	s.log.InfoContext(r.Context(), "agentd desconectado", "sandbox", session.info.ID, "motivo", err)
 }
 
 // readHello lê e valida a primeira mensagem do agentd.
@@ -209,13 +219,13 @@ func (s *Server) serveAgent(ctx context.Context, session *agentSession) error {
 		if err := wsjson.Read(ctx, session.conn, &msg); err != nil {
 			return err
 		}
-		s.handleAgentMessage(session, msg)
+		s.handleAgentMessage(ctx, session, msg)
 	}
 }
 
-func (s *Server) handleAgentMessage(session *agentSession, msg protocol.ControlMessage) {
+func (s *Server) handleAgentMessage(ctx context.Context, session *agentSession, msg protocol.ControlMessage) {
 	if err := msg.Validate(); err != nil {
-		s.log.Warn("mensagem do agentd ignorada", "sandbox", session.info.ID, "erro", err)
+		s.log.WarnContext(ctx, "mensagem do agentd ignorada", "sandbox", session.info.ID, "erro", err)
 		return
 	}
 	switch msg.Type {
@@ -223,10 +233,10 @@ func (s *Server) handleAgentMessage(session *agentSession, msg protocol.ControlM
 		s.hub.updateSessions(session, msg.Sessions, msg.Ports)
 	case protocol.TypeReply:
 		if !s.hub.deliverReply(msg) {
-			s.log.Warn("resposta do agentd sem destinatário", "requestId", msg.RequestID)
+			s.log.WarnContext(ctx, "resposta do agentd sem destinatário", "requestId", msg.RequestID)
 		}
 	default:
-		s.log.Warn("tipo de mensagem não esperado do agentd", "tipo", msg.Type)
+		s.log.WarnContext(ctx, "tipo de mensagem não esperado do agentd", "tipo", msg.Type)
 	}
 }
 
@@ -262,7 +272,7 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		s.log.Warn("handshake do fluxo do agentd recusado", "erro", err)
+		s.log.WarnContext(r.Context(), "handshake do fluxo do agentd recusado", "erro", err)
 		return
 	}
 	defer conn.CloseNow()

@@ -32,7 +32,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 
 	browser, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.cfg.AllowedOrigins})
 	if err != nil {
-		s.log.Warn("handshake do navegador recusado", "erro", err)
+		s.log.WarnContext(r.Context(), "handshake do navegador recusado", "erro", err)
 		return
 	}
 	defer browser.CloseNow()
@@ -59,12 +59,14 @@ func (s *Server) bridge(ctx context.Context, browser *websocket.Conn, ps *pendin
 	}
 	defer close(agent.done)
 
-	s.log.Info("terminal aberto", "sandbox", sandboxID, "sessao", session)
+	s.terminals.Add(1)
+	defer s.terminals.Add(-1)
+	s.log.InfoContext(ctx, "terminal aberto", "sandbox", sandboxID, "sessao", session)
 	if err := pipe(ctx, browser, agent.conn); err != nil {
-		s.log.Info("terminal encerrado com erro", "sandbox", sandboxID, "sessao", session, "erro", err)
+		s.log.InfoContext(ctx, "terminal encerrado com erro", "sandbox", sandboxID, "sessao", session, "erro", err)
 		return
 	}
-	s.log.Info("terminal encerrado", "sandbox", sandboxID, "sessao", session)
+	s.log.InfoContext(ctx, "terminal encerrado", "sandbox", sandboxID, "sessao", session)
 }
 
 // parseSize lê cols e rows da query string, com valores padrão quando ausentes.

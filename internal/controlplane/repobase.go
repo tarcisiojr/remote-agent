@@ -45,7 +45,7 @@ func (s *Service) wantsRepoBase(sb Sandbox, bp Blueprint) bool {
 func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 	all, err := s.store.ListRepoBases(ctx)
 	if err != nil {
-		s.log.Warn("bases de repositório indisponíveis", "erro", err)
+		s.log.WarnContext(ctx, "bases de repositório indisponíveis", "erro", err)
 		return RepoBase{}, false
 	}
 	want := RepoBase{OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint}
@@ -53,7 +53,7 @@ func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 		if b.serves(want) {
 			b.UsedAt = s.now().UTC()
 			if err := s.store.SaveRepoBase(ctx, b); err != nil {
-				s.log.Warn("uso da base não registrado", "volume", b.Volume, "erro", err)
+				s.log.WarnContext(ctx, "uso da base não registrado", "volume", b.Volume, "erro", err)
 			}
 			return b, true
 		}
@@ -72,7 +72,7 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
 	err := s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
-		s.log.Info("repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
+		s.log.InfoContext(ctx, "repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
 		return
 	}
 	if err == nil {
@@ -81,7 +81,7 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 		}
 	}
 	if err != nil {
-		s.log.Warn("base do repositório não guardada", "sandbox", sb.ID, "erro", err)
+		s.log.WarnContext(ctx, "base do repositório não guardada", "sandbox", sb.ID, "erro", err)
 	}
 }
 
@@ -108,7 +108,7 @@ func DropVolume(ctx context.Context, prov provider.Provider, log *slog.Logger, v
 	}
 	err := prov.DeleteVolume(context.WithoutCancel(ctx), volume)
 	if err != nil && !errors.Is(err, provider.ErrNotFound) {
-		log.Warn("volume não removido", "volume", volume, "erro", err)
+		log.WarnContext(ctx, "volume não removido", "volume", volume, "erro", err)
 	}
 }
 

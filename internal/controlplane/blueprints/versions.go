@@ -227,7 +227,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 		return cp.BlueprintVersion{}, nil, err
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.update", id, "versão "+strconv.Itoa(v.Version)+", com Dockerfile")
-	s.sandboxes.Go(buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v) })
+	s.sandboxes.GoFrom(ctx, buildTimeout, func(ctx context.Context) { s.build(ctx, builder, v) })
 	return v, warnings, nil
 }
 
@@ -250,7 +250,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if err := s.store.UpdateBlueprintVersion(ctx, v.BlueprintID, v.Version, status, log); err != nil {
-			s.log.Error("falha ao gravar o build do blueprint", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
+			s.log.ErrorContext(ctx, "falha ao gravar o build do blueprint", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
 		}
 	}
 	log := &buildLog{now: s.now, save: func(text string) { save(cp.VersionBuilding, text) }}
@@ -260,7 +260,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 		NoProxy: proxyHost, GoProxy: goProxy, MemoryMB: buildMemoryMB,
 	}, log)
 	if err != nil {
-		s.log.Warn("imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
+		s.log.WarnContext(ctx, "imagem de blueprint não construída", "blueprint", v.BlueprintID, "versao", v.Version, "erro", err)
 		_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
 		save(cp.VersionFailed, log.text())
 		return
@@ -271,7 +271,7 @@ func (s *Service) build(ctx context.Context, builder provider.ImageBuilder, v cp
 	defer cancel()
 	versions, err := s.store.ListBlueprintVersions(cleanup, v.BlueprintID)
 	if err != nil {
-		s.log.Warn("imagens antigas não verificadas", "blueprint", v.BlueprintID, "erro", err)
+		s.log.WarnContext(ctx, "imagens antigas não verificadas", "blueprint", v.BlueprintID, "erro", err)
 		return
 	}
 	s.pruneImages(cleanup, versions)
@@ -293,7 +293,7 @@ func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersio
 		current = append(current, saved...)
 	}
 	if err != nil {
-		s.log.Warn("imagens antigas não verificadas", "erro", err)
+		s.log.WarnContext(ctx, "imagens antigas não verificadas", "erro", err)
 		return
 	}
 	for _, v := range versions {
@@ -303,7 +303,7 @@ func (s *Service) pruneImages(ctx context.Context, versions []cp.BlueprintVersio
 		}
 		err := builder.RemoveImage(ctx, v.Image)
 		if err != nil && !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrInUse) {
-			s.log.Warn("imagem antiga não removida", "imagem", v.Image, "erro", err)
+			s.log.WarnContext(ctx, "imagem antiga não removida", "imagem", v.Image, "erro", err)
 		}
 	}
 }

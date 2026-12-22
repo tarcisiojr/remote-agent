@@ -48,7 +48,7 @@ func (l *Library) All(ctx context.Context) ([]cp.Blueprint, error) {
 	for i, b := range all {
 		if v, ok := edits[b.ID]; ok {
 			if all[i], err = applyVersion(b, v); err != nil {
-				l.log.Error("versão de blueprint ilegível; valendo a original", "blueprint", b.ID, "versao", v.Version, "erro", err)
+				l.log.ErrorContext(ctx, "versão de blueprint ilegível; valendo a original", "blueprint", b.ID, "versao", v.Version, "erro", err)
 			}
 		}
 	}

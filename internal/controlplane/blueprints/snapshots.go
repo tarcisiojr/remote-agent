@@ -161,7 +161,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		return err
 	}
 	if err := s.dropVersions(ctx, id); err != nil {
-		s.log.Warn("versões do blueprint não removidas", "blueprint", id, "erro", err)
+		s.log.WarnContext(ctx, "versões do blueprint não removidas", "blueprint", id, "erro", err)
 	}
 	cp.DropVolume(ctx, s.prov, s.log, bp.TemplateVolume)
 	s.sandboxes.Audit(ctx, user, "blueprint.delete", id, bp.Name)

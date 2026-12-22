@@ -51,7 +51,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
 		Annotations: &mcp.ToolAnnotations{Title: "Contar o andamento", DestructiveHint: &additive, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in progressInput) (*mcp.CallToolResult, linkOutput, error) {
 		if err := s.svc.AgentProgress(ctx, sandboxID, in.Text); err != nil {
-			return nil, linkOutput{}, s.agentError(sandboxID, err)
+			return nil, linkOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, linkOutput{Status: "ok"}, nil
 	})
@@ -65,9 +65,9 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in askInput) (*mcp.CallToolResult, askOutput, error) {
 		q, err := s.svc.AgentAsk(ctx, sandboxID, cp.Question{Text: in.Question, Options: in.Options})
 		if err != nil {
-			return nil, askOutput{}, s.agentError(sandboxID, err)
+			return nil, askOutput{}, s.agentError(ctx, sandboxID, err)
 		}
-		s.svc.NoteSessionLater(sandboxID, session, q.Text, "")
+		s.svc.NoteSessionLater(ctx, sandboxID, session, q.Text, "")
 		out := askOutput{Status: "enviada", Next: askNext}
 		if s.automation == nil {
 			return nil, out, nil
@@ -78,7 +78,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
 		case !errors.Is(err, cp.ErrNotFound): // ErrNotFound: a sandbox não nasceu de uma issue
 			// A pergunta já chegou à plataforma; a issue é um canal a mais.
-			s.log.Warn("pergunta do agente fora da issue", "sandbox", sandboxID, "erro", err)
+			s.log.WarnContext(ctx, "pergunta do agente fora da issue", "sandbox", sandboxID, "erro", err)
 		}
 		return nil, out, nil
 	})
@@ -96,13 +96,13 @@ func (s *Server) addSecretTool(srv *mcp.Server, sandboxID, session string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in secretInput) (*mcp.CallToolResult, askOutput, error) {
 		req, err := s.svc.AgentRequestSecret(ctx, sandboxID, strings.TrimSpace(in.Name), in.Reason)
 		if err != nil {
-			return nil, askOutput{}, s.agentError(sandboxID, err)
+			return nil, askOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		load := "set -a; . " + secretFile + "; set +a"
 		if req.Delivered {
 			return nil, askOutput{Status: "entregue", Next: "A pessoa já tinha a variável. Carregue no shell antes de usar: " + load}, nil
 		}
-		s.svc.NoteSessionLater(sandboxID, session, cp.SecretNote(req.Name, req.Reason), req.Name)
+		s.svc.NoteSessionLater(ctx, sandboxID, session, cp.SecretNote(req.Name, req.Reason), req.Name)
 		out := askOutput{Status: "pedida", Next: "Termine a sua vez agora. Quando a pessoa salvar a variável, uma mensagem nesta sessão avisa, com o comando para carregá-la."}
 		if s.automation == nil {
 			return nil, out, nil
@@ -111,7 +111,7 @@ func (s *Server) addSecretTool(srv *mcp.Server, sandboxID, session string) {
 		if task, err := s.automation.CommentIssue(ctx, sandboxID, text); err == nil {
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
 		} else if !errors.Is(err, cp.ErrNotFound) {
-			s.log.Warn("pedido de variável fora da issue", "sandbox", sandboxID, "erro", err)
+			s.log.WarnContext(ctx, "pedido de variável fora da issue", "sandbox", sandboxID, "erro", err)
 		}
 		return nil, out, nil
 	})

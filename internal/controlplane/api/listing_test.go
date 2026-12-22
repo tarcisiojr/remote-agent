@@ -16,6 +16,8 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
 type listAnswer struct {
 	Results []map[string]any
 	Meta    struct {

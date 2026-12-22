@@ -158,7 +158,7 @@ func toMemoryEntry(m cp.Memory) memoryEntry {
 func (s *Server) memoryEnabled(ctx context.Context, sandboxID string) bool {
 	mem, err := s.memories.ForAgent(ctx, sandboxID)
 	if err != nil {
-		_ = s.agentError(sandboxID, err)
+		_ = s.agentError(ctx, sandboxID, err)
 	}
 	return mem.Enabled
 }
@@ -175,7 +175,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listMemoryInput) (*mcp.CallToolResult, listMemoryOutput, error) {
 		mem, err := s.memories.ForAgent(ctx, sandboxID)
 		if err != nil {
-			return nil, listMemoryOutput{}, s.agentError(sandboxID, err)
+			return nil, listMemoryOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		notes, total := mem.Find(in.Query)
 		out := listMemoryOutput{Notes: make([]memoryEntry, 0, len(notes)), Total: total}
@@ -193,7 +193,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readMemoryInput) (*mcp.CallToolResult, readMemoryOutput, error) {
 		mem, err := s.memories.ForAgent(ctx, sandboxID)
 		if err != nil {
-			return nil, readMemoryOutput{}, s.agentError(sandboxID, err)
+			return nil, readMemoryOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		m, err := mem.Get(in.ID)
 		if err != nil {
@@ -224,7 +224,7 @@ func (s *Server) addMemoryTools(srv *mcp.Server, sandboxID string) {
 			ID: in.ID, Title: in.Title, Summary: in.Summary, Content: in.Content,
 		})
 		if err != nil {
-			return nil, memoryEntry{}, s.agentError(sandboxID, err)
+			return nil, memoryEntry{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, toMemoryEntry(m), nil
 	})

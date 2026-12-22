@@ -80,7 +80,7 @@ func (s *Server) addLinkTool(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in linkInput) (*mcp.CallToolResult, linkOutput, error) {
 		err := s.svc.AddLink(ctx, sandboxID, cp.Link{Kind: in.Kind, Source: in.Source, Ref: in.Ref, Title: in.Title, URL: in.URL})
 		if err != nil {
-			return nil, linkOutput{}, s.agentError(sandboxID, err)
+			return nil, linkOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, linkOutput{Status: "ok"}, nil
 	})
@@ -122,7 +122,7 @@ func (s *Server) addTitleTool(srv *mcp.Server, sandboxID string) {
 		Annotations: &mcp.ToolAnnotations{Title: "Dar título à sandbox", DestructiveHint: &replaces, OpenWorldHint: &closed},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in titleInput) (*mcp.CallToolResult, linkOutput, error) {
 		if err := s.svc.AgentRename(ctx, sandboxID, in.Title); err != nil {
-			return nil, linkOutput{}, s.agentError(sandboxID, err)
+			return nil, linkOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, linkOutput{Status: "ok"}, nil
 	})

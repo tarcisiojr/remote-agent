@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/logging"
 	"remote-agents/internal/tlsconf"
 )
 
@@ -49,6 +50,7 @@ func New(base, token, caPEM string) (*Client, error) {
 			r.Out.URL.RawPath = ""
 			r.Out.Header.Set("Authorization", "Bearer "+token)
 			r.Out.Header.Del("Cookie")
+			logging.Propagate(r.In.Context(), r.Out.Header)
 		},
 		// Terminais são fluxos longos: repassa cada frame sem buffer.
 		FlushInterval: -1,
@@ -97,6 +99,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	logging.Propagate(ctx, req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -170,10 +173,9 @@ func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.
 	u := *c.base
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path += fmt.Sprintf("/v1/sandboxes/%s/ports/%d", url.PathEscape(sandboxID), port)
-	conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
-		HTTPClient: c.client,
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.token}},
-	})
+	header := http.Header{"Authorization": {"Bearer " + c.token}}
+	logging.Propagate(ctx, header)
+	conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: header})
 	if err != nil {
 		return nil, fmt.Errorf("abrindo a porta %d da sandbox: %w", port, err)
 	}

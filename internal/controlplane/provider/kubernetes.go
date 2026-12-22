@@ -608,7 +608,7 @@ func (k *Kubernetes) copyVolume(ctx context.Context, image, from, to, size strin
 		if err == nil {
 			return copyResult(code)
 		}
-		slog.Warn("cópia instantânea falhou; copiando os arquivos", "origem", from, "erro", err)
+		slog.WarnContext(ctx, "cópia instantânea falhou; copiando os arquivos", "origem", from, "erro", err)
 		if err := k.dropClaim(ctx, to); err != nil {
 			return err
 		}

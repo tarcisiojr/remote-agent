@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/ids"
@@ -60,7 +61,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	}
 	s.Audit(ctx, user, "sandbox.move", moved.ID, fmt.Sprintf("de %s para blueprint=%s", old.ID, bp.ID))
 	created, err := s.store.GetSandbox(ctx, moved.ID)
-	s.async(func(ctx context.Context) {
+	s.async(ctx, func(ctx context.Context) {
 		err := s.move(ctx, user, old, moved, bp, agentContinues)
 		if done != nil {
 			current, getErr := s.store.GetSandbox(ctx, moved.ID)
@@ -75,6 +76,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 
 // move faz a troca em segundo plano.
 func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Blueprint, agentContinues bool) error {
+	start := time.Now()
 	err := s.stopForMove(ctx, old)
 	var spec provider.Spec
 	if err == nil {
@@ -91,6 +93,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 		}
 		ref, err = s.prov.Create(ctx, spec)
 	}
+	s.measure(StateProvisioning, start, err)
 	s.finish(ctx, moved.ID, StateProvisioning, ref, err)
 	if err != nil {
 		return fmt.Errorf("criando a sandbox nova: %w", err)
@@ -116,7 +119,7 @@ func (s *Service) rememberBigger(ctx context.Context, user User, moved Sandbox) 
 		err = s.store.SetRepoBlueprint(ctx, user.ID, repo, moved.Blueprint)
 	}
 	if err != nil {
-		s.log.Warn("não foi possível lembrar o blueprint do repositório", "sandbox", moved.ID, "erro", err)
+		s.log.WarnContext(ctx, "não foi possível lembrar o blueprint do repositório", "sandbox", moved.ID, "erro", err)
 	}
 }
 
@@ -128,7 +131,9 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 	if err := s.store.UpdateSandbox(ctx, old.ID, StateRunning, StateSuspending, "", ""); err != nil {
 		return err
 	}
+	start := time.Now()
 	err := s.prov.Stop(ctx, old.ProviderRef)
+	s.measure(StateSuspending, start, err)
 	s.finish(ctx, old.ID, StateSuspending, "", err)
 	if err != nil {
 		return fmt.Errorf("parando a sandbox anterior: %w", err)
@@ -139,15 +144,18 @@ func (s *Service) stopForMove(ctx context.Context, old Sandbox) error {
 // dropMoved apaga a sandbox anterior depois que a nova subiu.
 func (s *Service) dropMoved(ctx context.Context, user User, old Sandbox) {
 	if err := s.store.UpdateSandbox(ctx, old.ID, StateSuspended, StateDeleting, "", ""); err != nil {
-		s.log.Error("falha ao marcar a sandbox anterior para apagar", "sandbox", old.ID, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao marcar a sandbox anterior para apagar", "sandbox", old.ID, "erro", err)
 		return
 	}
 	s.Audit(ctx, user, "sandbox.delete", old.ID, "substituída por outra sandbox")
-	if err := s.destroy(ctx, old); err != nil {
+	start := time.Now()
+	err := s.destroy(ctx, old)
+	s.measure(StateDeleting, start, err)
+	if err != nil {
 		s.finish(ctx, old.ID, StateDeleting, "", err)
 		return
 	}
 	if err := s.store.DeleteSandbox(ctx, old.ID); err != nil && !errors.Is(err, ErrNotFound) {
-		s.log.Error("falha ao apagar registro da sandbox", "sandbox", old.ID, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao apagar registro da sandbox", "sandbox", old.ID, "erro", err)
 	}
 }

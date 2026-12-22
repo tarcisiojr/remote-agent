@@ -85,9 +85,9 @@ func (s *Service) planInstall(prev Agent, a *Agent) (bool, error) {
 
 // startInstall constrói a imagem do agente em segundo plano. Até ela ficar
 // pronta, vale a anterior.
-func (s *Service) startInstall(a Agent) {
+func (s *Service) startInstall(from context.Context, a Agent) {
 	builder, _ := s.imageBuilder()
-	s.Go(agentBuildTimeout, func(ctx context.Context) {
+	s.GoFrom(from, agentBuildTimeout, func(ctx context.Context) {
 		tag := builder.ImageName(fmt.Sprintf("remote-agents/agent-%s:%s", a.ID, ids.Hex(4)))
 		var log logTail
 		s.awaitEgress(ctx, a.ID)
@@ -101,7 +101,7 @@ func (s *Service) startInstall(a Agent) {
 		}, &log)
 		status := AgentReady
 		if err != nil {
-			s.log.Warn("agente não instalado", "agente", a.ID, "erro", err)
+			s.log.WarnContext(ctx, "agente não instalado", "agente", a.ID, "erro", err)
 			_, _ = log.Write([]byte("\nErro: " + err.Error() + "\n"))
 			status = AgentFailed
 		}
@@ -130,7 +130,7 @@ func (s *Service) awaitEgress(ctx context.Context, agent string) {
 	ctx, cancel := context.WithTimeout(ctx, egressSyncLimit)
 	defer cancel()
 	if err := s.egressSync(ctx); err != nil {
-		s.log.Warn("instalação sem confirmação do proxy de saída", "agente", agent, "erro", err)
+		s.log.WarnContext(ctx, "instalação sem confirmação do proxy de saída", "agente", agent, "erro", err)
 	}
 }
 
@@ -152,7 +152,7 @@ func (s *Service) agentState(agents []Agent) map[string]string {
 func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuilder, id, tag, status, log string) {
 	custom, err := s.store.CustomAgents(ctx)
 	if err != nil {
-		s.log.Error("falha ao gravar a instalação do agente", "agente", id, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao gravar a instalação do agente", "agente", id, "erro", err)
 		return
 	}
 	i := slices.IndexFunc(custom, func(a Agent) bool { return a.ID == id })
@@ -166,7 +166,7 @@ func (s *Service) finishInstall(ctx context.Context, builder provider.ImageBuild
 		a.Image = tag
 	}
 	if err := s.store.SaveCustomAgent(ctx, a); err != nil {
-		s.log.Error("falha ao gravar a instalação do agente", "agente", id, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao gravar a instalação do agente", "agente", id, "erro", err)
 		return
 	}
 	if status == AgentReady && old != "" {
@@ -187,10 +187,10 @@ func (s *Service) dropAgentImage(ctx context.Context, builder provider.ImageBuil
 	switch {
 	case errors.Is(err, provider.ErrInUse):
 		if err := s.store.AddAgentLeftover(ctx, image); err != nil {
-			s.log.Warn("imagem de agente em uso não guardada para remover depois", "imagem", image, "erro", err)
+			s.log.WarnContext(ctx, "imagem de agente em uso não guardada para remover depois", "imagem", image, "erro", err)
 		}
 	case err != nil && !errors.Is(err, provider.ErrNotFound):
-		s.log.Warn("imagem de agente não removida", "imagem", image, "erro", err)
+		s.log.WarnContext(ctx, "imagem de agente não removida", "imagem", image, "erro", err)
 	}
 }
 
@@ -214,7 +214,7 @@ func (s *Service) PruneAgentImages(ctx context.Context) error {
 				return err
 			}
 		case !errors.Is(err, provider.ErrInUse):
-			s.log.Warn("imagem de agente não removida", "imagem", image, "erro", err)
+			s.log.WarnContext(ctx, "imagem de agente não removida", "imagem", image, "erro", err)
 		}
 	}
 	return nil

@@ -59,6 +59,28 @@ func (a Allowlist) Allowed(host string) bool {
 	return false
 }
 
+// Decisões do proxy. Nenhuma diz o destino: ele fica só nos registros.
+const (
+	DecisionAllowed = "allowed"
+	// DecisionDeniedHost: o domínio está fora da lista.
+	DecisionDeniedHost = "denied_host"
+	// DecisionDeniedPort: IP literal ou outra porta, que nenhuma lista libera.
+	DecisionDeniedPort = "denied_ip_or_port"
+	// DecisionDeniedTLSName: o nome no TLS não é o do destino pedido.
+	DecisionDeniedTLSName = "denied_tls_name"
+	// DecisionUpstreamError: o destino é permitido, mas não respondeu.
+	DecisionUpstreamError = "upstream_error"
+)
+
+// Decisions são todas as decisões.
+var Decisions = []string{DecisionAllowed, DecisionDeniedHost, DecisionDeniedPort, DecisionDeniedTLSName, DecisionUpstreamError}
+
+func (p *Proxy) decided(decision string) {
+	if p.Decided != nil {
+		p.Decided(decision)
+	}
+}
+
 var allowedPorts = map[string]bool{"80": true, "443": true}
 
 // Proxy é o servidor HTTP do proxy de egress.
@@ -66,6 +88,10 @@ type Proxy struct {
 	Log     *slog.Logger
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Timeout time.Duration
+	// Decided recebe cada decisão (as constantes Decision*), e Synced, o fim de
+	// cada consulta ao control plane. Servem às métricas; nil não mede.
+	Decided func(decision string)
+	Synced  func(err error)
 
 	goClient *http.Client
 	allow    atomic.Pointer[Allowlist]
@@ -89,8 +115,15 @@ func (p *Proxy) SetAllowlist(a Allowlist) { p.allow.Store(&a) }
 
 func (p *Proxy) allowlist() Allowlist { return *p.allow.Load() }
 
+// HealthPath diz que o proxy está vivo.
+const HealthPath = "/healthz"
+
 // ServeHTTP trata CONNECT (HTTPS) e requisições HTTP simples.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && !r.URL.IsAbs() && r.URL.Path == HealthPath {
+		_, _ = w.Write([]byte("ok"))
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -102,9 +135,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.handleHTTP(w, r)
 }
 
-// check valida host e porta; devolve o endereço normalizado. Um domínio fora
+// check valida host e porta; devolve o endereço normalizado, ou vazio e a decisão
+// que o recusou. Um domínio fora
 // da lista fica registrado para o administrador decidir em Configurações > Rede.
-func (p *Proxy) check(hostport, defaultPort string) (string, bool) {
+func (p *Proxy) check(hostport, defaultPort string) (addr, denied string) {
 	host, port, err := net.SplitHostPort(hostport)
 	if err != nil {
 		host, port = hostport, defaultPort
@@ -112,29 +146,31 @@ func (p *Proxy) check(hostport, defaultPort string) (string, bool) {
 	if net.ParseIP(host) != nil || !allowedPorts[port] {
 		// IPs literais ignoram a allowlist de domínios: sempre bloqueados. Outras
 		// portas também, e não há o que liberar na tela.
-		return "", false
+		return "", DecisionDeniedPort
 	}
 	if !p.allowlist().Allowed(host) {
 		p.blocked.add(host, time.Now())
-		return "", false
+		return "", DecisionDeniedHost
 	}
-	return net.JoinHostPort(host, port), true
+	return net.JoinHostPort(host, port), ""
 }
 
-func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, target string) {
+func (p *Proxy) deny(w http.ResponseWriter, r *http.Request, target, decision string) {
+	p.decided(decision)
 	p.Log.Warn("egress bloqueado", "destino", target, "origem", r.RemoteAddr, "metodo", r.Method)
 	http.Error(w, "destino fora da lista de rede da plataforma: "+target+
 		". Um administrador pode liberá-lo em Configurações > Rede.", http.StatusForbidden)
 }
 
 func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
-	addr, ok := p.check(r.Host, "443")
-	if !ok {
-		p.deny(w, r, r.Host)
+	addr, denied := p.check(r.Host, "443")
+	if denied != "" {
+		p.deny(w, r, r.Host, denied)
 		return
 	}
 	upstream, err := p.Dial(r.Context(), "tcp", addr)
 	if err != nil {
+		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha ao conectar", "destino", addr, "erro", err)
 		http.Error(w, "falha ao conectar ao destino", http.StatusBadGateway)
 		return
@@ -155,11 +191,13 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	// domínio liberado levaria a qualquer um deles.
 	name, hello := serverName(client, buf.Reader)
 	if host, _, _ := net.SplitHostPort(addr); !sameHost(name, host) {
+		p.decided(DecisionDeniedTLSName)
 		p.Log.Warn("egress bloqueado: o nome no TLS não é o do destino", "destino", addr, "nome", name, "origem", r.RemoteAddr)
 		client.Close()
 		upstream.Close()
 		return
 	}
+	p.decided(DecisionAllowed)
 	p.Log.Info("egress permitido", "destino", addr, "origem", r.RemoteAddr)
 	if n := buf.Reader.Buffered(); n > 0 {
 		pending, _ := buf.Reader.Peek(n)
@@ -200,9 +238,9 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "use o proxy como HTTP_PROXY/HTTPS_PROXY", http.StatusBadRequest)
 		return
 	}
-	addr, ok := p.check(r.URL.Host, "80")
-	if !ok {
-		p.deny(w, r, r.URL.Host)
+	addr, denied := p.check(r.URL.Host, "80")
+	if denied != "" {
+		p.deny(w, r, r.URL.Host, denied)
 		return
 	}
 	out := r.Clone(r.Context())
@@ -218,11 +256,13 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := transport.RoundTrip(out)
 	if err != nil {
+		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha na requisição", "destino", addr, "erro", err)
 		http.Error(w, "falha ao acessar o destino", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	p.decided(DecisionAllowed)
 	p.Log.Info("egress permitido", "destino", addr, "origem", r.RemoteAddr)
 	for k, vs := range resp.Header {
 		for _, v := range vs {

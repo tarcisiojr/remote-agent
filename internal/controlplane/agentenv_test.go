@@ -166,13 +166,13 @@ func TestAgentePedeVariavelSemVerOValor(t *testing.T) {
 
 func TestAnotacaoDaSessaoEhDeMelhorEsforco(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	e.Svc.NoteSessionLater("sbx-1", "s1", "sem Relay", "") // sem entrega ligada, nada acontece
+	e.Svc.NoteSessionLater(context.Background(), "sbx-1", "s1", "sem Relay", "") // sem entrega ligada, nada acontece
 	relay := &envRelay{fail: "sbx-2"}
 	e.Svc.UseEnv(relay)
-	e.Svc.NoteSessionLater("sbx-1", "s1", cp.SecretNote("A", "testes"), "A")
-	e.Svc.NoteSessionLater("sbx-1", "", "sem sessão", "")
-	e.Svc.NoteSessionLater("sbx-1", "../s1", "sessão inválida", "")
-	e.Svc.NoteSessionLater("sbx-2", "s1", "desconectada só vira log", "")
+	e.Svc.NoteSessionLater(context.Background(), "sbx-1", "s1", cp.SecretNote("A", "testes"), "A")
+	e.Svc.NoteSessionLater(context.Background(), "sbx-1", "", "sem sessão", "")
+	e.Svc.NoteSessionLater(context.Background(), "sbx-1", "../s1", "sessão inválida", "")
+	e.Svc.NoteSessionLater(context.Background(), "sbx-2", "s1", "desconectada só vira log", "")
 	e.Svc.Wait()
 	if len(relay.got) != 1 || relay.got[0] != "sbx-1 note s1 A Pede a variável A: testes" {
 		t.Fatalf("anotações: %q", relay.got)

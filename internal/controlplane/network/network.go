@@ -211,7 +211,7 @@ func (s *Service) Sync(ctx context.Context, base []string, blocked []cp.NetworkB
 	if len(blocked) > 0 {
 		if err := s.store.RecordNetworkBlocks(ctx, blocked, s.now().Add(-blockRetention), maxBlocks); err != nil {
 			// Os bloqueios são só informativos: a política segue valendo.
-			s.log.Warn("falha ao guardar os bloqueios do proxy", "erro", err)
+			s.log.WarnContext(ctx, "falha ao guardar os bloqueios do proxy", "erro", err)
 		}
 	}
 	allow, err := s.allowlist(ctx)

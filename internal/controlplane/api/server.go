@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,7 +21,9 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
+	"remote-agents/internal/logging"
 )
 
 const (
@@ -33,7 +34,7 @@ const (
 	csrfHeader  = "X-Requested-With"
 	maxBodySize = 64 << 10
 	// requestIDHeader identifica o pedido na resposta e nos registros.
-	requestIDHeader = "X-Request-Id"
+	requestIDHeader = logging.RequestIDHeader
 )
 
 // Config reúne as opções da API.
@@ -43,6 +44,8 @@ type Config struct {
 	SecureCookies  bool     // cookies só por HTTPS (produção)
 	// Preview atende os endereços das portas das sandboxes; nil desliga.
 	Preview *preview.Proxy
+	// Observe recebe cada pedido atendido, para as métricas; nil não mede.
+	Observe httpwatch.Observer
 }
 
 // Relay é o que a API usa do Relay: repasse (terminal, anexos) e comandos de sessão.
@@ -138,28 +141,19 @@ func (s *Server) Handler() http.Handler {
 	for _, e := range s.ext {
 		e.Register(mux, s)
 	}
-	api := s.securityHeaders(mux)
+	api := s.securityHeaders(httpwatch.Watch(mux, s.log, s.cfg.Observe))
 	if !s.cfg.Preview.Enabled() {
-		return api
+		return logging.Identify(api)
 	}
 	// Os endereços de preview são de outro host: nada da API responde neles.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Eles também ficam fora das medidas: o resultado é o do programa da pessoa.
+	return logging.Identify(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Preview.Matches(r.Host) {
 			s.cfg.Preview.ServeHTTP(w, r)
 			return
 		}
 		api.ServeHTTP(w, r)
-	})
-}
-
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
-
-// requestID aproveita o número de quem chamou, se for um UUID, ou cria um.
-func requestID(r *http.Request) string {
-	if id := r.Header.Get(requestIDHeader); uuidPattern.MatchString(id) {
-		return id
-	}
-	return ids.UUID()
+	}))
 }
 
 // securityHeaders aplica cabeçalhos defensivos a todas as respostas.
@@ -169,7 +163,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		h.Set(requestIDHeader, requestID(r))
+		h.Set(requestIDHeader, logging.RequestID(r.Context()))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -259,7 +253,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("provider")
 	authn, err := s.authenticator(r.Context(), id)
 	if err != nil {
-		s.log.Warn("login indisponível", "provedor", id, "erro", err)
+		s.log.WarnContext(r.Context(), "login indisponível", "provedor", id, "erro", err)
 		s.loginFailed(w, r, "unavailable")
 		return
 	}
@@ -282,7 +276,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		id, err = authn.Exchange(r.Context(), r.URL.Query().Get("code"), parts[1])
 	}
 	if err != nil {
-		s.log.Warn("login recusado", "provedor", parts[2], "erro", err)
+		s.log.WarnContext(r.Context(), "login recusado", "provedor", parts[2], "erro", err)
 		code := "failed"
 		if errors.Is(err, auth.ErrNotAllowed) {
 			code = "not_allowed"
@@ -394,7 +388,7 @@ func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {
 	}
 	bp, err := s.blueprints.Save(r.Context(), UserFrom(r), r.PathValue("id"), req)
 	if err != nil {
-		s.log.Warn("blueprint não salvo", "sandbox", r.PathValue("id"), "erro", err)
+		s.log.WarnContext(r.Context(), "blueprint não salvo", "sandbox", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)
 		return
 	}

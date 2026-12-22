@@ -152,6 +152,7 @@ type Service struct {
 	workspace  WorkspaceReader
 	egressSync func(ctx context.Context) error
 	notices    notices
+	meter      Meter
 	log        *slog.Logger
 	now        func() time.Time
 }
@@ -178,18 +179,20 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	return &Service{
 		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, blueprints: blueprints, log: log,
-		now: time.Now,
+		now: time.Now, meter: noMeter{},
 	}
 }
 
 // async executa uma operação de ciclo de vida fora da requisição HTTP.
-func (s *Service) async(fn func(ctx context.Context)) { s.Go(10*time.Minute, fn) }
+func (s *Service) async(from context.Context, fn func(ctx context.Context)) {
+	s.GoFrom(from, 10*time.Minute, fn)
+}
 
 // Audit registra uma ação; falhas de auditoria são logadas, não interrompem a operação.
 func (s *Service) Audit(ctx context.Context, actor User, action, target, detail string) {
 	e := AuditEntry{ActorID: actor.ID, Actor: actor.Name, Action: action, Target: target, Detail: detail}
 	if err := s.store.AppendAudit(ctx, e); err != nil {
-		s.log.Error("falha ao registrar auditoria", "acao", action, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao registrar auditoria", "acao", action, "erro", err)
 	}
 }
 
@@ -224,11 +227,12 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
 	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
 	created, err := s.store.GetSandbox(ctx, id)
-	s.async(func(ctx context.Context) { s.provision(ctx, user, sb, bp) })
+	s.async(ctx, func(ctx context.Context) { s.provision(ctx, user, sb, bp) })
 	return created, err
 }
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {
+	start := time.Now()
 	spec, err := s.buildSpec(ctx, user, sb, bp)
 	var base RepoBase
 	known, fresh := false, false
@@ -242,6 +246,7 @@ func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err == nil {
 		ref, err = s.prov.Create(ctx, spec)
 	}
+	s.measure(StateProvisioning, start, err)
 	s.finish(ctx, sb.ID, StateProvisioning, ref, err)
 	switch {
 	case err != nil && known:
@@ -259,15 +264,15 @@ func (s *Service) finish(ctx context.Context, id string, from SandboxState, ref 
 	ev, msg := EventSucceeded, ""
 	if opErr != nil {
 		ev, msg = EventFailed, opErr.Error()
-		s.log.Error("operação de sandbox falhou", "sandbox", id, "estado", from, "erro", opErr)
+		s.log.ErrorContext(ctx, "operação de sandbox falhou", "sandbox", id, "estado", from, "erro", opErr)
 	}
 	next, err := Transition(from, ev)
 	if err != nil {
-		s.log.Error("transição inesperada", "sandbox", id, "erro", err)
+		s.log.ErrorContext(ctx, "transição inesperada", "sandbox", id, "erro", err)
 		return
 	}
 	if err := s.store.UpdateSandbox(ctx, id, from, next, ref, msg); err != nil {
-		s.log.Error("falha ao atualizar sandbox", "sandbox", id, "erro", err)
+		s.log.ErrorContext(ctx, "falha ao atualizar sandbox", "sandbox", id, "erro", err)
 	}
 }
 
@@ -321,7 +326,7 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 	if s.live != nil {
 		list, err := s.live.List(ctx)
 		if err != nil {
-			s.log.Warn("Relay indisponível ao listar sandboxes", "erro", err)
+			s.log.WarnContext(ctx, "Relay indisponível ao listar sandboxes", "erro", err)
 		}
 		for _, l := range list {
 			live[l.ID] = l
@@ -493,7 +498,12 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	}
 	s.Audit(ctx, user, action, id, "")
 	current := sb // cópia: a goroutine não compartilha a variável devolvida
-	s.async(func(ctx context.Context) { s.finish(ctx, id, next, "", op(ctx, current)) })
+	s.async(ctx, func(ctx context.Context) {
+		start := time.Now()
+		err := op(ctx, current)
+		s.measure(next, start, err)
+		s.finish(ctx, id, next, "", err)
+	})
 	sb.State = next
 	return sb, nil
 }
@@ -558,13 +568,16 @@ func (s *Service) Delete(ctx context.Context, user User, id string) error {
 		return err
 	}
 	s.Audit(ctx, user, "sandbox.delete", id, "")
-	s.async(func(ctx context.Context) {
-		if err := s.destroy(ctx, sb); err != nil {
+	s.async(ctx, func(ctx context.Context) {
+		start := time.Now()
+		err := s.destroy(ctx, sb)
+		s.measure(StateDeleting, start, err)
+		if err != nil {
 			s.finish(ctx, id, StateDeleting, "", err)
 			return
 		}
 		if err := s.store.DeleteSandbox(ctx, id); err != nil {
-			s.log.Error("falha ao apagar registro da sandbox", "sandbox", id, "erro", err)
+			s.log.ErrorContext(ctx, "falha ao apagar registro da sandbox", "sandbox", id, "erro", err)
 		}
 	})
 	return nil
@@ -574,7 +587,7 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 	if sb.ProviderRef != "" {
 		// Parada ordenada primeiro: o agentd usa o SIGTERM para salvar o WIP.
 		if err := s.prov.Stop(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
-			s.log.Warn("parada ordenada falhou; removendo mesmo assim", "sandbox", sb.ID, "erro", err)
+			s.log.WarnContext(ctx, "parada ordenada falhou; removendo mesmo assim", "sandbox", sb.ID, "erro", err)
 		}
 		if err := s.prov.Delete(ctx, sb.ProviderRef); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			return err
@@ -619,7 +632,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		if err := s.store.UpdateSandbox(ctx, sb.ID, sb.State, state, "", msg); err != nil {
 			return err
 		}
-		s.log.Info("sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)
+		s.log.InfoContext(ctx, "sandbox reconciliada", "sandbox", sb.ID, "de", sb.State, "para", state)
 	}
 	return nil
 }

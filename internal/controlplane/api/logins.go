@@ -265,7 +265,7 @@ func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 		// Desligar precisa funcionar também com o provedor fora do ar.
 		if p.Enabled {
 			if _, err := l.connect(r.Context(), p, secret); err != nil {
-				l.server.log.Warn("provedor de login não respondeu", "endereco", p.IssuerURL, "erro", err)
+				l.server.log.WarnContext(r.Context(), "provedor de login não respondeu", "endereco", p.IssuerURL, "erro", err)
 				writeError(w, http.StatusUnprocessableEntity, "provider_unreachable", "não foi possível ler a configuração do provedor; confira o endereço")
 				return
 			}

@@ -51,7 +51,7 @@ func (s *Service) Notify(userID, text string) {
 	}
 	s.Go(noticeLimit, func(ctx context.Context) {
 		if err := to.Notify(ctx, userID, text); err != nil {
-			s.log.Warn("aviso não entregue", "usuario", userID, "erro", err)
+			s.log.WarnContext(ctx, "aviso não entregue", "usuario", userID, "erro", err)
 		}
 	})
 }
@@ -163,9 +163,7 @@ func (s *Service) WatchAlerts(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.NotifyAlerts(ctx); err != nil && ctx.Err() == nil {
-				s.log.Warn("verificação dos alertas falhou", "erro", err)
-			}
+			s.routineDone(ctx, RoutineAlerts, "verificação dos alertas falhou", s.NotifyAlerts(ctx))
 		}
 	}
 }

@@ -74,7 +74,7 @@ func (s *Server) gitProxy() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		access, err := s.svc.AgentGit(r.Context(), r.Header.Get(protocol.SandboxHeader))
 		if err != nil {
-			gitRefuse(w, http.StatusForbidden, s.agentError(r.Header.Get(protocol.SandboxHeader), err).Error())
+			gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), r.Header.Get(protocol.SandboxHeader), err).Error())
 			return
 		}
 		call, err := parseGitCall(r, access)
@@ -100,7 +100,7 @@ func (s *Server) gitProxy() http.Handler {
 			},
 			ModifyResponse: func(resp *http.Response) error { return explainUnauthorized(resp, call.own) },
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-				s.log.Warn("git da sandbox falhou", "sandbox", access.SandboxID, "servidor", call.target.Host, "erro", err)
+				s.log.WarnContext(r.Context(), "git da sandbox falhou", "sandbox", access.SandboxID, "servidor", call.target.Host, "erro", err)
 				gitRefuse(w, http.StatusBadGateway, "o servidor git não respondeu")
 			},
 		}

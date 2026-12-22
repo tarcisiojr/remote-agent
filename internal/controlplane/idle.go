@@ -36,7 +36,7 @@ func (s *Service) SuspendIdle(ctx context.Context, timeout time.Duration) (int, 
 			continue
 		}
 		if _, err := s.suspend(ctx, platformUser, sb.ID, "sandbox.suspend_idle"); err != nil {
-			s.log.Warn("suspensão por ociosidade falhou", "sandbox", sb.ID, "erro", err)
+			s.log.WarnContext(ctx, "suspensão por ociosidade falhou", "sandbox", sb.ID, "erro", err)
 			continue
 		}
 		count++
@@ -72,15 +72,9 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 			if err == nil && limits.IdleSuspend != 0 {
 				_, err = s.SuspendIdle(ctx, time.Duration(limits.IdleSuspend)*time.Second)
 			}
-			if err != nil && ctx.Err() == nil {
-				s.log.Warn("verificação de ociosidade falhou", "erro", err)
-			}
-			if err := s.PruneRepoBases(ctx); err != nil && ctx.Err() == nil {
-				s.log.Warn("limpeza das bases de repositório falhou", "erro", err)
-			}
-			if err := s.PruneAgentImages(ctx); err != nil && ctx.Err() == nil {
-				s.log.Warn("limpeza das imagens de agentes falhou", "erro", err)
-			}
+			s.routineDone(ctx, RoutineIdle, "verificação de ociosidade falhou", err)
+			s.routineDone(ctx, RoutineRepoBases, "limpeza das bases de repositório falhou", s.PruneRepoBases(ctx))
+			s.routineDone(ctx, RoutineAgentImages, "limpeza das imagens de agentes falhou", s.PruneAgentImages(ctx))
 		}
 	}
 }

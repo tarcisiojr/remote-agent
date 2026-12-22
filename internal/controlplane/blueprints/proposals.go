@@ -192,7 +192,7 @@ func (s *Service) ApproveProposal(ctx context.Context, user cp.User, id string) 
 	}
 	// ErrNotFound: o agente trocou a proposta durante a cópia; a nova fica.
 	if err := s.store.DeleteProposal(ctx, id); err != nil && !errors.Is(err, cp.ErrNotFound) {
-		s.log.Warn("proposta aprovada não removida", "proposta", id, "erro", err)
+		s.log.WarnContext(ctx, "proposta aprovada não removida", "proposta", id, "erro", err)
 	}
 	return bp, nil
 }

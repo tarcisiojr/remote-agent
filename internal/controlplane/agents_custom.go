@@ -61,7 +61,7 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 	}
 	s.Audit(ctx, user, "agents.save", a.ID, auditLine(a.Name+": "+a.Command))
 	if install {
-		s.startInstall(a)
+		s.startInstall(ctx, a)
 	} else if prev.Image != a.Image {
 		builder, _ := s.imageBuilder()
 		s.dropAgentImage(ctx, builder, prev.Image)

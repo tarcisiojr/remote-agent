@@ -37,6 +37,9 @@ func (p *Proxy) FollowPolicy(ctx context.Context, src PolicySource) {
 		case <-time.After(wait):
 		}
 		err := p.syncOnce(ctx, src)
+		if p.Synced != nil && ctx.Err() == nil {
+			p.Synced(err)
+		}
 		switch {
 		case err == nil:
 			if !synced {

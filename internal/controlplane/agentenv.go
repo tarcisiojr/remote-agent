@@ -47,7 +47,7 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 	}
 	sbs, err := s.store.ListSandboxes(ctx, OwnedBy(user.ID))
 	if err != nil {
-		s.log.Warn("variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
+		s.log.WarnContext(ctx, "variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
 		return 0
 	}
 	var delivered atomic.Int32
@@ -77,7 +77,7 @@ func (s *Service) pushEnvTo(ctx context.Context, sandboxID, name string, value *
 		err = s.env.SetEnv(ctx, sandboxID, name, *value)
 	}
 	if err != nil {
-		s.log.Warn("variável não entregue à sandbox", "sandbox", sandboxID, "variavel", name, "erro", err)
+		s.log.WarnContext(ctx, "variável não entregue à sandbox", "sandbox", sandboxID, "variavel", name, "erro", err)
 		return false
 	}
 	return true
@@ -142,13 +142,13 @@ const noteLimit = 10 * time.Second
 // NoteSessionLater anota, em segundo plano, o pedido do agente na sessão que o
 // fez, para virar alerta dela em qualquer agente. Sem sessão (um agente que não
 // se identifica) não faz nada: o pedido já está na atividade da sandbox.
-func (s *Service) NoteSessionLater(sandboxID, session, text, want string) {
+func (s *Service) NoteSessionLater(from context.Context, sandboxID, session, text, want string) {
 	if s.env == nil || !protocol.ValidID(session) {
 		return
 	}
-	s.Go(noteLimit, func(ctx context.Context) {
+	s.GoFrom(from, noteLimit, func(ctx context.Context) {
 		if err := s.env.NoteSession(ctx, sandboxID, session, text, want); err != nil {
-			s.log.Warn("pedido do agente sem alerta na sessão", "sandbox", sandboxID, "sessao", session, "erro", err)
+			s.log.WarnContext(ctx, "pedido do agente sem alerta na sessão", "sandbox", sandboxID, "sessao", session, "erro", err)
 		}
 	})
 }

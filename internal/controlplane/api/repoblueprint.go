@@ -38,7 +38,7 @@ func (s *Server) addRepoBlueprintTools(srv *mcp.Server, sandboxID string) {
 			Name: in.Name, Description: in.Description, Context: in.Instructions, Setup: in.SetupScript,
 		})
 		if err != nil {
-			return nil, repoBlueprintOutput{}, s.agentError(sandboxID, err)
+			return nil, repoBlueprintOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, repoBlueprintOutput{ID: b.ID, Message: "Pronto. As próximas sandboxes automáticas deste repositório usam este blueprint."}, nil
 	})
@@ -50,7 +50,7 @@ func (s *Server) addRepoBlueprintTools(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in useBlueprintInput) (*mcp.CallToolResult, repoBlueprintOutput, error) {
 		b, err := s.blueprints.AgentUse(ctx, sandboxID, in.ID)
 		if err != nil {
-			return nil, repoBlueprintOutput{}, s.agentError(sandboxID, err)
+			return nil, repoBlueprintOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, repoBlueprintOutput{ID: b.ID, Message: "As próximas sandboxes automáticas deste repositório usam " + b.Name + "."}, nil
 	})

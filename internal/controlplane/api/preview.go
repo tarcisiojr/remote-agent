@@ -102,11 +102,11 @@ func (s *Server) addPreviewTool(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, previewOutput, error) {
 		_, owner, err := s.svc.AgentSandbox(ctx, sandboxID)
 		if err != nil {
-			return nil, previewOutput{}, s.agentError(sandboxID, err)
+			return nil, previewOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		view, err := s.svc.View(ctx, owner, sandboxID)
 		if err != nil {
-			return nil, previewOutput{}, s.agentError(sandboxID, err)
+			return nil, previewOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		out := previewOutput{URLs: []previewURL{}, Note: previewNote}
 		for _, port := range view.Ports {

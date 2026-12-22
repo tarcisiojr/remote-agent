@@ -187,7 +187,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, environmentOutput, error) {
 		env, err := s.blueprints.AgentEnvironment(ctx, sandboxID)
 		if err != nil {
-			return nil, environmentOutput{}, s.agentError(sandboxID, err)
+			return nil, environmentOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		out := environmentOutput{
 			SandboxID: env.SandboxID, Repository: env.RepoURL, Branch: env.Branch,
@@ -206,7 +206,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, blueprintsOutput, error) {
 		list, err := s.blueprints.AgentList(ctx, sandboxID)
 		if err != nil {
-			return nil, blueprintsOutput{}, s.agentError(sandboxID, err)
+			return nil, blueprintsOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		out := blueprintsOutput{Blueprints: make([]blueprintInfo, 0, len(list))}
 		for _, b := range list {
@@ -230,7 +230,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 			Name: in.Name, Description: in.Description, Context: in.Instructions, Setup: in.SetupScript,
 		})
 		if err != nil {
-			return nil, proposeOutput{}, s.agentError(sandboxID, err)
+			return nil, proposeOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, proposeOutput{
 			Status: "pending_approval",
@@ -246,7 +246,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readBlueprintInput) (*mcp.CallToolResult, readBlueprintOutput, error) {
 		d, err := s.blueprints.AgentRead(ctx, sandboxID, in.ID)
 		if err != nil {
-			return nil, readBlueprintOutput{}, s.agentError(sandboxID, err)
+			return nil, readBlueprintOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		out := readBlueprintOutput{
 			Devcontainer: d.Devcontainer, Dockerfile: d.Dockerfile, Version: d.LatestVersion,
@@ -269,7 +269,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 			Devcontainer: in.Devcontainer, Dockerfile: in.Dockerfile, BaseVersion: in.BaseVersion,
 		})
 		if err != nil {
-			return nil, proposeOutput{}, s.agentError(sandboxID, err)
+			return nil, proposeOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, proposeOutput{
 			Status: "pending_approval", Warnings: warnings,
@@ -289,7 +289,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		}
 		cmd, owner, err := s.svc.AgentSessionCommand(ctx, sandboxID, in.Agent, in.Prompt)
 		if err != nil {
-			return nil, openSessionOutput{}, s.agentError(sandboxID, err)
+			return nil, openSessionOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		name, err := s.relay.CreateSession(ctx, sandboxID, in.Name, cmd)
 		if err != nil {
@@ -349,7 +349,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, automation.Ticket, error) {
 		ticket, err := s.automation.ReadIssue(ctx, sandboxID)
 		if err != nil {
-			return nil, automation.Ticket{}, s.agentError(sandboxID, err)
+			return nil, automation.Ticket{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, ticket, nil
 	})
@@ -362,7 +362,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, issueOutput, error) {
 		task, err := s.automation.CommentIssue(ctx, sandboxID, in.Text)
 		if err != nil {
-			return nil, issueOutput{}, s.agentError(sandboxID, err)
+			return nil, issueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, issueOutput{Issue: task.IssueURL}, nil
 	})
@@ -375,7 +375,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIssueInput) (*mcp.CallToolResult, issueOutput, error) {
 		task, err := s.automation.UpdateIssue(ctx, sandboxID, scm.IssueChange{State: in.State, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels})
 		if err != nil {
-			return nil, issueOutput{}, s.agentError(sandboxID, err)
+			return nil, issueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, issueOutput{Issue: task.IssueURL}, nil
 	})
@@ -389,7 +389,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveIssueInput) (*mcp.CallToolResult, moveIssueOutput, error) {
 		task, boards, err := s.automation.MoveIssue(ctx, sandboxID, in.Column)
 		if err != nil {
-			return nil, moveIssueOutput{}, s.agentError(sandboxID, err)
+			return nil, moveIssueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, moveIssueOutput{Issue: task.IssueURL, Boards: boards}, nil
 	})
@@ -405,7 +405,7 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in openMRInput) (*mcp.CallToolResult, openMROutput, error) {
 		sb, owner, err := s.svc.AgentSandbox(ctx, sandboxID)
 		if err != nil {
-			return nil, openMROutput{}, s.agentError(sandboxID, err)
+			return nil, openMROutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		description := in.Description
 		if link := automation.SessionLink(s.cfg.PublicURL, sandboxID); link != "" {
@@ -415,7 +415,7 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: description,
 		})
 		if err != nil {
-			return nil, openMROutput{}, s.agentError(sandboxID, err)
+			return nil, openMROutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		s.svc.NotifyChange(sb, in.Title, mr.WebURL)
 		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, nil
@@ -423,13 +423,13 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 }
 
 // agentError devolve ao agente só erros de domínio; os internos vão para o log.
-func (s *Server) agentError(sandboxID string, err error) error {
+func (s *Server) agentError(ctx context.Context, sandboxID string, err error) error {
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
 	if errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
 		return err
 	}
-	s.log.Error("ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)
+	s.log.ErrorContext(ctx, "ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)
 	return errors.New("erro interno da plataforma")
 }
 
@@ -445,7 +445,7 @@ func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleApproveProposal(w http.ResponseWriter, r *http.Request) {
 	bp, err := s.blueprints.ApproveProposal(r.Context(), UserFrom(r), r.PathValue("id"))
 	if err != nil {
-		s.log.Warn("proposta não aprovada", "proposta", r.PathValue("id"), "erro", err)
+		s.log.WarnContext(r.Context(), "proposta não aprovada", "proposta", r.PathValue("id"), "erro", err)
 		writeDomainError(w, err)
 		return
 	}
@@ -474,7 +474,7 @@ func (s *Server) addMoveTool(srv *mcp.Server, sandboxID string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveSandboxInput) (*mcp.CallToolResult, moveSandboxOutput, error) {
 		moved, err := s.automation.MoveSandbox(ctx, sandboxID, in.Blueprint, in.Reason)
 		if err != nil {
-			return nil, moveSandboxOutput{}, s.agentError(sandboxID, err)
+			return nil, moveSandboxOutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		return nil, moveSandboxOutput{Sandbox: moved.ID, Message: "A troca começou. Esta sandbox vai parar em instantes; a conversa continua em " + moved.ID + "."}, nil
 	})

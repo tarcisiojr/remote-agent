@@ -26,7 +26,7 @@ func (s *Server) handlePort(w http.ResponseWriter, r *http.Request) {
 	}
 	client, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		s.log.Warn("handshake do preview recusado", "erro", err)
+		s.log.WarnContext(r.Context(), "handshake do preview recusado", "erro", err)
 		return
 	}
 	defer client.CloseNow()
@@ -48,6 +48,6 @@ func (s *Server) handlePort(w http.ResponseWriter, r *http.Request) {
 	}
 	defer close(agent.done)
 	if err := pipe(r.Context(), client, agent.conn); err != nil {
-		s.log.Debug("preview encerrado com erro", "sandbox", sandboxID, "porta", port, "erro", err)
+		s.log.DebugContext(r.Context(), "preview encerrado com erro", "sandbox", sandboxID, "porta", port, "erro", err)
 	}
 }

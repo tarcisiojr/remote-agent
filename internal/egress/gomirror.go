@@ -27,7 +27,7 @@ var errRedirect = errors.New("redirecionamento para fora do espelho")
 func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 	file := strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(protocol.GoProxyPath, "/"))
 	if !p.allowlist().Allowed(goProxyHost) {
-		p.deny(w, r, goProxyHost)
+		p.deny(w, r, goProxyHost, DecisionDeniedHost)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -46,11 +46,13 @@ func (p *Proxy) handleGo(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := p.goClient.Do(out)
 	if err != nil {
+		p.decided(DecisionUpstreamError)
 		p.Log.Warn("egress: falha no espelho de módulos Go", "caminho", file, "erro", err)
 		http.Error(w, "falha ao buscar o módulo", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	p.decided(DecisionAllowed)
 	p.Log.Info("egress permitido", "destino", goProxyHost, "origem", r.RemoteAddr, "modulo", file)
 	for _, h := range []string{"Content-Type", "Content-Length", "Last-Modified", "Etag"} {
 		if v := resp.Header.Get(h); v != "" {

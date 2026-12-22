@@ -38,7 +38,7 @@ func (s *Sessions) SignIn(ctx context.Context, subject, email, name string, role
 	user, err := s.store.UpsertUser(ctx, cp.User{Subject: subject, Email: email, Name: name, Role: role})
 	if err == nil && role != "" && user.Role != role {
 		s.audit.Audit(ctx, user, "person.last_admin", user.Email, string(role))
-		s.log.Warn("o provedor de login rebaixaria o último administrador; o papel foi mantido", "pessoa", user.ID, "papel", role)
+		s.log.WarnContext(ctx, "o provedor de login rebaixaria o último administrador; o papel foi mantido", "pessoa", user.ID, "papel", role)
 	}
 	if err == nil && user.Disabled {
 		err = cp.ErrForbidden
