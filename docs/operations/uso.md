@@ -23,6 +23,7 @@ Ninguém vê o uso de outra pessoa, nem o administrador: a tela, a API e o CSV s
 | Tarefas | As criadas no período, pelo estado que têm agora. Recomeçar uma tarefa não cria outra |
 | Tempo ligada | A soma do tempo de cada sandbox: duas ligadas por 1 hora são 2 horas. Criar, retomar e suspender não contam |
 | Processador (vCPU·h) e memória (GB·h) | O tempo ligada vezes o que a sandbox **reservou**, não o que consumiu. Uma sandbox de 2 vCPU e 4 GB ligada por 2 horas são 4 vCPU·h e 8 GB·h, mesmo parada |
+| Custo estimado | Só com um [preço definido](orcamento.md): o que foi reservado vezes o preço atual. Não inclui o uso do modelo, disco nem rede |
 | Pessoas, tarefas e reservas | De onde vem o tempo: sandboxes que alguém abriu, as de tarefas autônomas e as que a plataforma deixa prontas para a próxima tarefa |
 
 O uso fica com o time em que a sandbox estava **na hora**. Mudar a sandbox de time, tirar alguém dele ou apagar algo não muda o que já foi contado: o de um time apagado passa para a linha **Times apagados**. O que não é de time nenhum aparece em **Pessoal, sem time**.
@@ -45,6 +46,8 @@ Para levar os números a outra ferramenta, use a API com um [token](../developme
 curl -H "Authorization: Bearer $TOKEN" \
   "https://agentes.example.com/api/v1/usage?scope=organization&from=2026-03-01&to=2026-03-31&timeZone=America/Sao_Paulo"
 ```
+
+Com um preço definido, o arquivo termina com as colunas `custo` e `moeda`.
 
 ## Quando os números surpreendem
 

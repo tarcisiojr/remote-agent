@@ -166,6 +166,8 @@ O [painel de uso](../operations/uso.md) guarda quem usou, quando e por quanto te
 - **Cada um vê o próprio uso.** O de um time é do maintainer, do auditor e do administrador; para os demais, o time não existe (404). O da organização é do auditor e do administrador.
 - **Não é anonimato:** num time de uma pessoa só, o total é o uso dela. A tela não mostra os dias de um time, mas quem o vê chega a eles, e até às horas, consultando a API um período por vez: num time pequeno, isso equivale a ver quando a pessoa trabalhou. Limitar o período não impediria, porque janelas que se sobrepõem dão o mesmo.
 - **Exportar o que não é só seu vai para a auditoria** (`usage.export`), e um token precisa do escopo `usage:read`, que `audit:read` não inclui.
+- **O custo segue as mesmas regras.** É o reservado vezes um preço da organização ([ADR 0028](../adr/0028-custo-do-recurso-reservado.md)), só em totais. O de uma sandbox é o uso de uma pessoa: só o dono o vê, nem a administração. O preço não é segredo, porque o próprio custo o revela por divisão.
+- **Só a administração muda o preço e o [orçamento de um time](../operations/orcamento.md)**, com o valor de antes e o de depois na auditoria (`budget.price`, `budget.team`). Um token só os lê. Os avisos do orçamento levam o total do time, nunca quem gastou.
 - **O registro é apagado depois de 400 dias.** Até lá, sobrevive à exclusão da sandbox e do time.
 
 ### Tokens de API
@@ -247,6 +249,8 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Repositório, blueprint, permissões do agente e time do agendamento | sim | não | não | não | não |
 | Apagar gatilho e agendamento | sim | sim | não | sim | não |
 | Apagar nota | sim | sim | não | não | não |
+| Orçamento do time | — | ver | não | ver e mudar | não |
+| Custo da sandbox | sim | não | não | não | não |
 | Segredo do gatilho e quem o aciona | sim | não | não | não | não |
 | Editar blueprint do time | sim | com a regra | não | sim | não |
 | Criar webhook do time | — | sim | não | não | não |

@@ -33,8 +33,8 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
-| Painel de uso | ✅ Pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados, por pessoa, time e organização, em totais que não dizem de quem é o uso, com CSV e API ([guia](../operations/uso.md), ADR 0024) | Conferir os números com o piloto; custo por sessão |
-| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint ou por tamanho do catálogo; limite de ligadas ao mesmo tempo por pessoa | Orçamento por time; disco no Docker local |
+| Painel de uso | ✅ Pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados, por pessoa, time e organização, em totais que não dizem de quem é o uso, com CSV e API ([guia](../operations/uso.md), ADR 0024). Com um preço da organização, o custo estimado do que foi reservado, também por sandbox ([guia](../operations/orcamento.md), ADR 0028) | Conferir os números com o piloto |
+| Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint ou por tamanho do catálogo; limite de ligadas ao mesmo tempo por pessoa; orçamento mensal por time, que avisa em 80% e 100% sem impedir nada ([guia](../operations/orcamento.md)) | Limite de ligadas por time; impedir novas sandboxes ao atingir o orçamento; disco no Docker local |
 
 ## Próximas entregas
 
@@ -44,7 +44,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 1. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
 2. Ajudar na sessão de outra pessoa, só quando o dono permitir: continuar o trabalho numa sandbox própria e, por último, conduzir.
-3. Quotas e orçamento por time, a partir do [painel de uso](../operations/uso.md).
+3. Limite de sandboxes ligadas por time e, se a organização quiser, impedir novas ao atingir o [orçamento](../operations/orcamento.md).
 
 **Depois**
 
