@@ -2,6 +2,7 @@ import { useState, type ComponentType } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   BellRingIcon,
+  BookMarkedIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   CircleDotIcon,
@@ -20,7 +21,9 @@ import { api, type AuditEntry, type WorkLink } from "@/lib/api"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import { HIDDEN_DETAIL } from "@/lib/audit"
 import { activityLabel, LINK_STATE, linkLabel, webUrl } from "@/lib/work"
+import { cn } from "@/lib/utils"
 import type { SessionView } from "./model"
+import { SandboxProfileSummary } from "./sandbox-profile"
 import { StatusIcon } from "./status-icon"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -53,10 +56,18 @@ export function SessionTitle({
     refetchInterval: open ? 5000 : 30_000,
     enabled: session !== null,
   })
+  const profile = useQuery({
+    queryKey: queryKeys.sandboxProfile(requested.sandboxId),
+    queryFn: () => api.getSandboxProfile(requested.sandboxId),
+    refetchInterval: 60_000,
+    enabled: session !== null,
+  })
   const name = session?.label ?? requested.name
   if (!session) {
     return <h1 className="truncate font-mono text-sm font-semibold">{name}</h1>
   }
+  const outdated = profile.data?.outdated ?? false
+  const summary = <SandboxProfileSummary sandboxId={requested.sandboxId} profile={profile} now={now} />
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <StatusIcon status={session.status} />
@@ -68,7 +79,7 @@ export function SessionTitle({
                 variant="ghost"
                 size="sm"
                 className="-ml-2 max-w-full min-w-0 justify-start px-2 pointer-coarse:h-11"
-                aria-label={`${name}: vínculos e atividade`}
+                aria-label={`${name}: vínculos e atividade${outdated ? "; há perfil novo" : ""}`}
               >
                 <span className="truncate font-mono font-semibold lg:shrink-0">{name}</span>
                 {session.sandboxLabel !== requested.sandboxId && (
@@ -76,7 +87,12 @@ export function SessionTitle({
                     {session.sandboxLabel}
                   </span>
                 )}
-                <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" />
+                {/* No cabeçalho estreito não cabe o botão ao lado: o ícone toma o lugar da seta. */}
+                {outdated && <BookMarkedIcon data-icon="inline-end" className="xl:hidden" />}
+                <ChevronDownIcon
+                  data-icon="inline-end"
+                  className={cn("text-muted-foreground", outdated && "hidden xl:block")}
+                />
               </Button>
             }
           />
@@ -94,12 +110,24 @@ export function SessionTitle({
           {work.isError && <LoadError what="os vínculos" error={work.error} onRetry={() => void work.refetch()} />}
           {work.data && (
             <>
+              {outdated && summary}
               <Links links={work.data.links} />
+              {!outdated && summary}
               <Activity entries={work.data.activity} now={now} />
             </>
           )}
         </PopoverContent>
       </Popover>
+      {outdated && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="hidden shrink-0 xl:inline-flex pointer-coarse:h-11"
+          onClick={() => setOpen(true)}
+        >
+          Há perfil novo
+        </Button>
+      )}
       <span className="hidden truncate font-mono text-xs text-muted-foreground xl:inline">{requested.sandboxId}</span>
       <span className="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline">
         {STATUS_LABEL[session.status]} · {formatRelative(session.lastActivity, now)}

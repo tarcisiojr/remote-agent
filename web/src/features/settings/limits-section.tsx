@@ -4,12 +4,12 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type Limits } from "@/lib/api"
 import { DONE_KEEP_PRESETS, DONE_SUSPEND_PRESETS, durationOptions, IDLE_PRESETS } from "./limits"
+import { CountField } from "./count-field"
 import { LoadError } from "./load-error"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
 import { queryKeys } from "@/lib/query-keys"
@@ -192,26 +192,6 @@ function DurationField({
           </SelectGroup>
         </SelectContent>
       </Select>
-      <FieldDescription>{children}</FieldDescription>
-    </Field>
-  )
-}
-
-function CountField({ id, label, value, onChange, max, children }: LimitFieldProps & { max: number }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        required
-        min={1}
-        max={max}
-        className="max-w-28 tabular-nums pointer-coarse:h-11"
-        value={value || ""}
-        onChange={(e) => onChange(Math.trunc(Number(e.target.value)))}
-      />
       <FieldDescription>{children}</FieldDescription>
     </Field>
   )

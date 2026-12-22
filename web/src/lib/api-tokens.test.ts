@@ -10,6 +10,7 @@ describe("tokens de API", () => {
     expect(scopeResources({ can: ["audit:read"] }).map((r) => r.id)).toEqual(["audit"])
     const dev = scopeResources({ can: ["agents:use"] }).map((r) => r.id)
     expect(dev).toContain("sandboxes")
+    expect(dev).toContain("profile")
     expect(dev).not.toContain("audit")
   })
 

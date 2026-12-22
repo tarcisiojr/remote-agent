@@ -16,6 +16,7 @@ import {
   type Page,
   type Person,
   type PlatformApi,
+  type ProfileVersion,
   type SandboxInfo,
   type Task,
   type Team,
@@ -104,6 +105,8 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
 const webhook = (id: string) => `/v1/webhooks/${encodeURIComponent(id)}`
 const connection = (id: string) => `/v1/connections/${encodeURIComponent(id)}`
+const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
+const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 /** Cria a implementação da API que conversa com o control plane. */
@@ -266,6 +269,35 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     createMemory: (req) => mutate("/v1/memories", "POST", req, fetcher),
     updateMemory: (id, req) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "PUT", req, fetcher),
     deleteMemory: (id) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getProfile: (level) => request(profile(level), undefined, fetcher),
+    saveInstructions: (level, text, version) =>
+      mutate(`${profile(level)}/instructions`, "PUT", { text, version }, fetcher),
+    createSkill: (level, files) => mutate(`${profile(level)}/skills`, "POST", { files }, fetcher),
+    async importSkill(level, file) {
+      const { files } = await request<{ files: Record<string, string> }>(
+        `${profile(level)}/imports`,
+        { method: "POST", body: file, headers: { ...CSRF_HEADER, "Content-Type": "application/octet-stream" } },
+        fetcher
+      )
+      return files
+    },
+    getProfileItem: (id, version) =>
+      request(`${profileItem(id)}${version ? `?version=${version}` : ""}`, undefined, fetcher),
+    updateSkill: (id, files, version) => mutate(profileItem(id), "PUT", { files, version }, fetcher),
+    setSkillState: (id, state) => mutate(`${profileItem(id)}/state`, "PUT", state, fetcher),
+    deleteProfileItem: (id) => mutate(profileItem(id), "DELETE", undefined, fetcher),
+    listProfileVersions: async (id) =>
+      (await request<{ versions: ProfileVersion[] }>(`${profileItem(id)}/versions`, undefined, fetcher)).versions,
+    restoreProfileItem: (id, version) => mutate(`${profileItem(id)}/restore`, "POST", { version }, fetcher),
+    dismissSkill: (id, dismissed) => mutate(`${profileItem(id)}/dismissed`, "PUT", { dismissed }, fetcher),
+    previewProfile: (teamId, blueprint) =>
+      request(`/v1/profile-preview?${new URLSearchParams({ teamId, blueprint })}`, undefined, fetcher),
+    getProfilePolicy: () => request("/v1/profile-policy", undefined, fetcher),
+    setProfilePolicy: (policy) => mutate("/v1/profile-policy", "PUT", policy, fetcher),
+    getTeamProfilePolicy: (teamId) => request(`${team(teamId)}/profile-policy`, undefined, fetcher),
+    setTeamProfilePolicy: (teamId, policy) => mutate(`${team(teamId)}/profile-policy`, "PUT", policy, fetcher),
+    getSandboxProfile: (sandboxId) => request(`${sbx(sandboxId)}/profile`, undefined, fetcher),
+    applySandboxProfile: (sandboxId) => mutate(`${sbx(sandboxId)}/profile`, "POST", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     renameSandbox: (id, title) => mutate(sbx(id), "PATCH", { title }, fetcher),
     setSandboxConnection: (id, connectionId) => mutate(sbx(id), "PATCH", { connectionId }, fetcher),

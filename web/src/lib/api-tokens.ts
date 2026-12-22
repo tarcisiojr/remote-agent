@@ -30,6 +30,12 @@ const AGENTS: ScopeResource[] = [
   { id: "schedules", label: "Tarefas agendadas", hint: "Criar, mudar, executar e apagar.", writable: true },
   { id: "blueprints", label: "Blueprints", hint: "Editar, duplicar e apagar.", writable: true },
   { id: "memories", label: "Memória", hint: "Criar, editar e apagar notas.", writable: true },
+  {
+    id: "profile",
+    label: "Seu perfil",
+    hint: "Criar, editar e apagar as suas instruções e skills, que todo agente seu segue.",
+    writable: true,
+  },
 ]
 const AUDIT: ScopeResource = {
   id: "audit",

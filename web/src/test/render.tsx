@@ -6,7 +6,14 @@ import { MeContext } from "@/features/auth/me-context"
 import type { Connection, Me, MyTeam } from "@/lib/api/types"
 
 /** Quem usa a plataforma nos testes: uma pessoa comum, sem time. */
-export const ANA: Me = { id: "ana", name: "Ana", email: "ana@x.com", role: "dev", can: ["agents:use"], teams: [] }
+export const ANA: Me = {
+  id: "ana",
+  name: "Ana",
+  email: "ana@x.com",
+  role: "dev",
+  can: ["agents:use", "organization:profile"],
+  teams: [],
+}
 
 export const TEAM_WEB: MyTeam = { id: "team-web", name: "Web", role: "member", can: ["team:share", "team:view"] }
 
@@ -51,6 +58,8 @@ export const ADMIN_CAN = [
   "limits:manage",
   "network:manage",
   "organization:manage",
+  "organization:profile",
+  "organization:profile_edit",
   "teams:create",
   "themes:manage",
   "webhooks:manage",

@@ -21,6 +21,7 @@ import { LimitsSection } from "./limits-section"
 import { MemorySection } from "./memory-section"
 import { NetworkSection } from "./network/network-section"
 import { PasswordSection } from "./password-section"
+import { ProfilesSection } from "./profiles/profiles-section"
 import { SectionIcon } from "./section-icon"
 import { NotificationsSection } from "./notifications-section"
 import { SecretsSection } from "./secrets-section"
@@ -67,6 +68,7 @@ export function SettingsPage({
         )}
         {current === "webhooks" && <WebhooksSection />}
         {current === "memory" && <MemorySection />}
+        {current === "profiles" && <ProfilesSection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}
         {current === "teams" && <TeamsSection />}

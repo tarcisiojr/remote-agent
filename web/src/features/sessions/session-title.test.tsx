@@ -6,7 +6,9 @@ import { renderWithQuery } from "@/test/render"
 import { makeSession } from "@/test/session"
 import { SessionTitle } from "./session-title"
 
-const { api } = vi.hoisted(() => ({ api: { getWork: vi.fn() } }))
+const { api } = vi.hoisted(() => ({
+  api: { getWork: vi.fn(), getSandboxProfile: vi.fn(), applySandboxProfile: vi.fn() },
+}))
 vi.mock("@/lib/api", () => ({ api }))
 
 const now = new Date("2026-12-20T12:00:00Z")
@@ -25,7 +27,21 @@ const link = (p: object) => ({
   ...p,
 })
 
-beforeEach(() => vi.clearAllMocks())
+const noProfile = { applied: false, hash: "", layers: [], outdated: false, error: "" }
+const layer = (p: object) => ({
+  level: "team",
+  kind: "skill",
+  itemId: "p1",
+  name: "deploy",
+  version: 1,
+  hash: "h",
+  ...p,
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.getSandboxProfile.mockResolvedValue(noProfile)
+})
 
 it("mostra só o nome enquanto a sessão não existe", () => {
   renderWithQuery(<SessionTitle session={null} requested={requested} now={now} />)
@@ -93,4 +109,62 @@ it("diz quando o texto da atividade é só do dono", async () => {
   renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
   await userEvent.click(screen.getByRole("button", { name: /vínculos e atividade/ }))
   expect(await screen.findByText("Texto visível só para o dono")).toBeTruthy()
+})
+
+it("não fala de perfil quando ninguém usa", async () => {
+  api.getWork.mockResolvedValue({ links: [], activity: [] })
+  renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
+  await userEvent.click(screen.getByRole("button", { name: "fix: vínculos e atividade" }))
+  await screen.findByText("Vínculos")
+  expect(screen.queryByText("Perfil")).toBeNull()
+})
+
+it("avisa que há perfil novo e aplica quando a pessoa pede", async () => {
+  api.getWork.mockResolvedValue({ links: [], activity: [] })
+  const layers = [
+    layer({ level: "organization", kind: "instructions", name: "" }),
+    layer({ level: "organization", name: "abrir-mr" }),
+    layer({}),
+  ]
+  api.getSandboxProfile.mockResolvedValue({
+    ...noProfile,
+    applied: true,
+    appliedAt: "2026-12-20T10:00:00Z",
+    layers,
+    outdated: true,
+    error: "faltou espaço",
+  })
+  api.applySandboxProfile.mockRejectedValueOnce(new Error("desligada")).mockImplementationOnce(async () => {
+    const fresh = { ...noProfile, applied: true, layers: [layer({ level: "person", name: "minha" })] }
+    api.getSandboxProfile.mockResolvedValue(fresh)
+    return fresh
+  })
+  renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
+  expect(await screen.findByRole("button", { name: /vínculos e atividade; há perfil novo$/ })).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Há perfil novo" }))
+  expect(await screen.findByText("abrir-mr")).toBeTruthy()
+  expect(screen.getByText("deploy")).toBeTruthy()
+  expect(screen.getByRole("alert").textContent).toContain("faltou espaço")
+  expect(api.applySandboxProfile).not.toHaveBeenCalled()
+
+  await userEvent.click(screen.getByRole("button", { name: "Aplicar perfil novo" }))
+  expect(screen.getByRole("button", { name: "Há perfil novo", hidden: true })).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Aplicar perfil novo" }))
+  expect(await screen.findByText("minha")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /perfil novo/ })).toBeNull()
+})
+
+it("diz quando a sandbox está sem perfil e quando não dá para saber", async () => {
+  api.getWork.mockResolvedValue({ links: [], activity: [] })
+  api.getSandboxProfile.mockResolvedValue({ ...noProfile, error: "sem rede" })
+  const view = renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
+  await userEvent.click(screen.getByRole("button", { name: "fix: vínculos e atividade" }))
+  expect(await screen.findByText("Esta sandbox está sem nada dos perfis.")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy()
+  view.unmount()
+
+  api.getSandboxProfile.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
+  await userEvent.click(screen.getByRole("button", { name: "fix: vínculos e atividade" }))
+  expect(await screen.findByText("Não foi possível carregar o perfil: fora do ar")).toBeTruthy()
 })

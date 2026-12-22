@@ -1,0 +1,84 @@
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+
+import { OptionSelect } from "@/components/option-select"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useMe } from "@/features/auth/auth-gate"
+import { api } from "@/lib/api"
+import { allows } from "@/lib/permissions"
+import { queryKeys } from "@/lib/query-keys"
+import { LoadError } from "../load-error"
+import { SettingsSection } from "../settings-section"
+import { InstructionsBlock } from "./instructions-block"
+import { OrganizationProfilePolicy, TeamProfilePolicy } from "./profile-policy"
+import { PreviewBlock } from "./preview-block"
+import { SkillEditor, type SkillDraft } from "./skill-editor"
+import { SkillsBlock } from "./skills-block"
+
+const MINE = "me"
+const ORGANIZATION = "organization"
+
+const HELP: Record<string, string> = {
+  [MINE]: "Só você vê. Vai para todas as suas sandboxes, inclusive as dos seus gatilhos e agendamentos.",
+  [ORGANIZATION]: "Vai para as sandboxes de todas as pessoas.",
+}
+const TEAM_HELP = "Vai para as sandboxes criadas neste time, de qualquer pessoa dele."
+
+/** Instruções e skills que os agentes recebem, de quem as escreveu até o texto pronto. */
+export function ProfilesSection() {
+  const me = useMe()
+  const uses = allows(me, "agents:use")
+  const [level, setLevel] = useState(uses ? MINE : ORGANIZATION)
+  const [draft, setDraft] = useState<SkillDraft | null>(null)
+  const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams() })
+  const readable = (teams.data ?? []).filter((t) => allows(t, "team:profile"))
+  const team = readable.find((t) => t.id === level)
+  const profile = useQuery({ queryKey: queryKeys.profile(level), queryFn: () => api.getProfile(level) })
+
+  if (draft && profile.data) {
+    return (
+      <SkillEditor
+        level={level}
+        draft={draft}
+        skills={profile.data.skills}
+        policy={profile.data.policy}
+        onClose={() => {
+          setDraft(null)
+          requestAnimationFrame(() => document.getElementById("profile-level")?.focus())
+        }}
+      />
+    )
+  }
+  const options = [
+    ...(uses ? [{ value: MINE, label: "Seu perfil" }] : []),
+    ...readable.map((t) => ({ value: t.id, label: `Time ${t.name}` })),
+    { value: ORGANIZATION, label: "Organização" },
+  ]
+  return (
+    <SettingsSection
+      id="profiles"
+      title="Perfis e skills"
+      description="O que todo agente deve saber antes de começar. As instruções entram em todas as sessões; uma skill é um passo a passo que o agente abre só quando a tarefa pede. Um perfil orienta o agente, mas não o impede de nada: para isso existem as permissões e a rede."
+    >
+      <Field className="max-w-sm">
+        <FieldLabel htmlFor="profile-level">Perfil</FieldLabel>
+        <OptionSelect id="profile-level" options={options} value={level} onChange={setLevel} />
+        <FieldDescription>{HELP[level] ?? TEAM_HELP}</FieldDescription>
+      </Field>
+      {teams.isError && <LoadError what="os times" error={teams.error} onRetry={() => void teams.refetch()} />}
+      {profile.isPending && <Skeleton className="h-40 w-full" />}
+      {profile.isError && <LoadError what="o perfil" error={profile.error} onRetry={() => void profile.refetch()} />}
+      {profile.data && (
+        <>
+          {/* A chave descarta o que se escrevia ao trocar de perfil. */}
+          <InstructionsBlock key={`instructions-${level}`} level={level} profile={profile.data} />
+          <SkillsBlock key={`skills-${level}`} level={level} profile={profile.data} onEdit={setDraft} />
+        </>
+      )}
+      {uses && <PreviewBlock key={`preview-${level}`} initialTeam={team?.id ?? ""} />}
+      {level === ORGANIZATION && allows(me, "organization:manage") && <OrganizationProfilePolicy />}
+      {team && allows(team, "team:edit") && <TeamProfilePolicy key={`policy-${team.id}`} teamId={team.id} />}
+    </SettingsSection>
+  )
+}

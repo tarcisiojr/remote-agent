@@ -744,6 +744,101 @@ export interface UploadResult {
   path: string
 }
 
+/** De quem é um perfil; na ordem em que valem. */
+export type ProfileLevel = "organization" | "team" | "person"
+
+/** Instruções ou skill de um perfil, na versão em vigor. */
+export interface ProfileItem {
+  id: string
+  level: ProfileLevel
+  teamId?: string
+  kind: "instructions" | "skill"
+  name: string
+  description: string
+  enabled: boolean
+  /** As pessoas não podem dispensá-la. */
+  required: boolean
+  /** Traz script ou comando que roda sozinho. */
+  commands: boolean
+  version: number
+  hash: string
+  size: number
+  authorId: string
+  authorName: string
+  savedAt: string
+  /** Conteúdo por caminho; as listas de skills não o trazem. */
+  files?: Record<string, string>
+}
+
+export type ProfileVersion = Pick<
+  ProfileItem,
+  "version" | "name" | "hash" | "size" | "commands" | "authorId" | "authorName" | "savedAt"
+>
+
+/** O que um time restringe das regras da organização. */
+export interface TeamProfilePolicy {
+  personalSkills: boolean
+  commands: boolean
+}
+
+/** Regras da organização para os perfis. */
+export interface ProfilePolicy extends TeamProfilePolicy {
+  maxFileKb: number
+  maxFiles: number
+  maxSkills: number
+  maxLevelKb: number
+}
+
+export interface Profile {
+  level: ProfileLevel
+  teamId?: string
+  canEdit: boolean
+  instructions: ProfileItem | null
+  skills: ProfileItem[]
+  /** Skills deste perfil que a pessoa dispensou. */
+  dismissed: string[]
+  /** Regras que valem aqui, já com a escolha do time. */
+  policy: ProfilePolicy
+  size: number
+}
+
+/** O que acontece com uma skill numa sandbox. */
+export type SkillState = "active" | "disabled" | "dismissed" | "blocked" | "hidden"
+
+export interface ComposedSkill extends Omit<ProfileItem, "authorName"> {
+  state: SkillState
+  /** A de mesmo nome que vale no lugar desta. */
+  hiddenBy?: string
+}
+
+/** O que o agente de uma sandbox nova receberia. */
+export interface ProfilePreview {
+  instructions: Omit<ProfileItem, "authorName">[]
+  skills: ComposedSkill[]
+  /** O texto inteiro, como o agente o lê. */
+  context: string
+}
+
+export interface ProfileLayer {
+  level: ProfileLevel
+  kind: ProfileItem["kind"]
+  itemId: string
+  name: string
+  version: number
+  hash: string
+}
+
+/** O perfil em vigor numa sandbox. */
+export interface SandboxProfile {
+  applied: boolean
+  appliedAt?: string
+  hash: string
+  layers: ProfileLayer[]
+  /** O perfil mudou desde que a sandbox o recebeu. */
+  outdated: boolean
+  error: string
+}
+
 /** Trecho de uma lista que cresce sem limite. */
 export interface Page<T> {
   items: T[]
@@ -884,6 +979,30 @@ export interface PlatformApi {
   createMemory(req: MemoryText & { repoUrl?: string; teamId?: string }): Promise<Memory>
   updateMemory(id: string, req: MemoryText): Promise<Memory>
   deleteMemory(id: string): Promise<void>
+  /** `level` é "me", "organization" ou o id de um time. */
+  getProfile(level: string): Promise<Profile>
+  /** Texto vazio apaga as instruções; `version` é a que se editava. */
+  saveInstructions(level: string, text: string, version: number): Promise<void>
+  createSkill(level: string, files: Record<string, string>): Promise<ProfileItem>
+  /** Lê um .zip ou .tar.gz e devolve os arquivos, sem gravar. */
+  importSkill(level: string, file: File): Promise<Record<string, string>>
+  getProfileItem(id: string, version?: number): Promise<ProfileItem>
+  updateSkill(id: string, files: Record<string, string>, version: number): Promise<ProfileItem>
+  setSkillState(id: string, state: { enabled: boolean; required: boolean }): Promise<ProfileItem>
+  deleteProfileItem(id: string): Promise<void>
+  listProfileVersions(id: string): Promise<ProfileVersion[]>
+  /** A versão guardada vira a mais nova. */
+  restoreProfileItem(id: string, version: number): Promise<ProfileItem>
+  /** Dispensa, só para a pessoa, uma skill do time ou da organização. */
+  dismissSkill(id: string, dismissed: boolean): Promise<void>
+  previewProfile(teamId: string, blueprint: string): Promise<ProfilePreview>
+  getProfilePolicy(): Promise<ProfilePolicy>
+  setProfilePolicy(policy: ProfilePolicy): Promise<void>
+  getTeamProfilePolicy(teamId: string): Promise<TeamProfilePolicy>
+  setTeamProfilePolicy(teamId: string, policy: TeamProfilePolicy): Promise<void>
+  getSandboxProfile(sandboxId: string): Promise<SandboxProfile>
+  /** Aplica o perfil de agora; vale para as sessões abertas depois. */
+  applySandboxProfile(sandboxId: string): Promise<SandboxProfile>
   /** Mais recentes primeiro; sem cursor, começa do início. */
   listTasks(cursor?: string): Promise<Page<Task>>
   /** Vazio devolve a escolha do título ao agente. */

@@ -1,0 +1,348 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { ComposedSkill, Profile, ProfileItem } from "@/lib/api"
+import { ADMIN_CAN, renderWithQuery, TEAM_WEB } from "@/test/render"
+import { ProfilesSection } from "./profiles-section"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: Object.fromEntries(
+    [
+      "listTeams",
+      "listBlueprints",
+      "getProfile",
+      "saveInstructions",
+      "createSkill",
+      "importSkill",
+      "getProfileItem",
+      "updateSkill",
+      "setSkillState",
+      "deleteProfileItem",
+      "listProfileVersions",
+      "restoreProfileItem",
+      "dismissSkill",
+      "previewProfile",
+      "getProfilePolicy",
+      "setProfilePolicy",
+      "getTeamProfilePolicy",
+      "setTeamProfilePolicy",
+    ].map((name) => [name, vi.fn()])
+  ),
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+
+const POLICY = { personalSkills: true, commands: false, maxFileKb: 256, maxFiles: 50, maxSkills: 30, maxLevelKb: 1024 }
+const SKILL_MD = "---\nname: deploy\ndescription: Publica\n---\n\nPasso 1 <!-- escondido -->"
+
+const item = (p: Partial<ProfileItem> = {}): ProfileItem => ({
+  id: "p1",
+  level: "person",
+  kind: "skill",
+  name: "deploy",
+  description: "Publica a aplicação",
+  enabled: true,
+  required: false,
+  commands: false,
+  version: 2,
+  hash: "abc123",
+  size: 2048,
+  authorId: "ana",
+  authorName: "Ana",
+  savedAt: "2026-12-20T12:00:00Z",
+  ...p,
+})
+const instructions = (text: string, p: Partial<ProfileItem> = {}) =>
+  item({ id: "i1", kind: "instructions", name: "", files: { "instructions.md": text }, ...p })
+const profile = (p: Partial<Profile> = {}): Profile => ({
+  level: "person",
+  canEdit: true,
+  instructions: null,
+  skills: [],
+  dismissed: [],
+  policy: POLICY,
+  size: 0,
+  ...p,
+})
+const composed = (p: Partial<ComposedSkill>): ComposedSkill => ({ ...item(), state: "active", ...p })
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.listTeams.mockResolvedValue([])
+  api.listBlueprints.mockResolvedValue([{ id: "linux", name: "Linux", can: [] }])
+  api.getProfile.mockResolvedValue(profile())
+  api.previewProfile.mockResolvedValue({ instructions: [], skills: [], context: "texto da plataforma" })
+  api.getProfileItem.mockResolvedValue(item({ files: { "SKILL.md": SKILL_MD, "ref/api.md": "rotas" } }))
+  api.getProfilePolicy.mockResolvedValue(POLICY)
+  api.getTeamProfilePolicy.mockResolvedValue({ personalSkills: true, commands: true })
+  for (const fn of ["saveInstructions", "setSkillState", "deleteProfileItem", "dismissSkill", "setProfilePolicy"]) {
+    api[fn].mockResolvedValue(undefined)
+  }
+})
+
+const pick = async (label: string, option: string) => {
+  await userEvent.click(await screen.findByRole("combobox", { name: label }))
+  await userEvent.click(await screen.findByRole("option", { name: option }))
+}
+const openSkill = async () => userEvent.click(await screen.findByRole("button", { name: /^deploy/ }))
+
+it("ensina com um exemplo e salva as instruções", async () => {
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Começar por este exemplo" }))
+  const box = screen.getByRole("textbox", { name: "Instruções em Markdown" }) as HTMLTextAreaElement
+  expect(box.value).toContain("português")
+  await userEvent.clear(box)
+  await userEvent.click(screen.getByRole("tab", { name: "Pré-visualizar" }))
+  expect(screen.getByText("Nada escrito ainda.")).toBeTruthy()
+  await userEvent.click(screen.getByRole("tab", { name: "Escrever" }))
+  await userEvent.type(screen.getByRole("textbox", { name: "Instruções em Markdown" }), "# Regra <b>x</b>")
+  await userEvent.click(screen.getByRole("tab", { name: "Pré-visualizar" }))
+  expect(screen.getByText("Regra <b>x</b>")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveInstructions).toHaveBeenCalledWith("me", "# Regra <b>x</b>", 0))
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Instruções do perfil" })).toBeNull())
+})
+
+it("não passa por cima de quem salvou no meio da edição", async () => {
+  api.getProfile.mockResolvedValue(profile({ instructions: instructions("um", { version: 1 }) }))
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar" }))
+  api.saveInstructions.mockRejectedValue(new Error("alguém salvou outra versão"))
+  api.getProfile.mockResolvedValue(profile({ instructions: instructions("dois", { version: 2 }) }))
+  await userEvent.type(screen.getByRole("textbox", { name: "Instruções em Markdown" }), " meu")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  expect((await screen.findByRole("alert")).textContent).toContain("Alguém salvou outra versão")
+  expect(screen.getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true)
+  await userEvent.click(screen.getByRole("button", { name: "Descartar a minha e ver a nova" }))
+  expect(await screen.findByText("dois")).toBeTruthy()
+})
+
+it("mostra o histórico, volta uma versão e apaga as instruções", async () => {
+  api.getProfile.mockResolvedValue(profile({ instructions: instructions("agora") }))
+  api.listProfileVersions.mockResolvedValue([
+    item({ version: 2 }),
+    item({ version: 1, hash: "velho", authorName: "Bia" }),
+  ])
+  api.getProfileItem.mockResolvedValue(instructions("antes", { version: 1 }))
+  api.restoreProfileItem.mockResolvedValue(item({ version: 3 }))
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Histórico" }))
+  await userEvent.click(await screen.findByRole("button", { name: /versão 1, por Bia/ }))
+  expect(await screen.findByText("antes")).toBeTruthy()
+  expect(screen.getByText("sha256 velho")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Voltar a esta versão" }))
+  await waitFor(() => expect(api.restoreProfileItem).toHaveBeenCalledWith("i1", 1))
+  await userEvent.click(screen.getByRole("button", { name: "Apagar as instruções" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }))
+  await waitFor(() => expect(api.saveInstructions).toHaveBeenCalledWith("me", "", 2))
+})
+
+it("avisa quando o histórico ou uma versão não carregam", async () => {
+  api.getProfile.mockResolvedValue(profile({ instructions: instructions("agora") }))
+  api.listProfileVersions.mockRejectedValueOnce(new Error("caiu")).mockResolvedValue([item({ version: 1 })])
+  api.getProfileItem.mockRejectedValue(new Error("sumiu"))
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Histórico" }))
+  expect(await screen.findByText("Não foi possível carregar o histórico: caiu")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+  await userEvent.click(await screen.findByRole("button", { name: /versão 1/ }))
+  expect(await screen.findByText("Não foi possível carregar a versão: sumiu")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+  expect(api.getProfileItem).toHaveBeenCalledTimes(2)
+})
+
+it("cria uma skill com mais de um arquivo", async () => {
+  api.createSkill.mockResolvedValue(item())
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Nova skill" }))
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Nova skill" }))
+  const path = screen.getByLabelText("Outro arquivo (opcional)")
+  await userEvent.type(path, ".env{Enter}")
+  expect(screen.getByText(/Use um caminho como/)).toBeTruthy()
+  await userEvent.clear(path)
+  await userEvent.type(path, "ref/a.md{Enter}")
+  await userEvent.type(screen.getByRole("textbox", { name: "Conteúdo de ref/a.md" }), "rotas")
+  await userEvent.type(path, "b.md")
+  await userEvent.click(screen.getByRole("button", { name: "Incluir" }))
+  await userEvent.click(screen.getByRole("button", { name: "Tirar este arquivo" }))
+  expect(screen.queryByRole("button", { name: "b.md" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar skill" }))
+  await waitFor(() =>
+    expect(api.createSkill).toHaveBeenCalledWith("me", {
+      "SKILL.md": expect.stringContaining("name: revisar-migracao"),
+      "ref/a.md": "rotas",
+    })
+  )
+  expect(await screen.findByText("O que o agente vai receber")).toBeTruthy()
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Perfil" })))
+})
+
+it("confere a skill importada antes de gravar, como versão nova da que já existe", async () => {
+  api.getProfile.mockResolvedValue(profile({ skills: [item()] }))
+  api.importSkill.mockRejectedValueOnce(new Error("arquivo grande demais")).mockResolvedValue({ "SKILL.md": SKILL_MD })
+  api.updateSkill.mockResolvedValue(item({ version: 3 }))
+  renderWithQuery(<ProfilesSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Importar" }))
+  const input = screen.getByLabelText("Arquivo da skill")
+  await userEvent.upload(input, new File(["x"], "a.zip"))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  await userEvent.upload(input, new File(["x"], "a.zip"))
+  expect(await screen.findByRole("heading", { name: "Conferir a skill importada" })).toBeTruthy()
+  expect(screen.getByRole("status").textContent).toContain("cria a versão 3")
+  expect(api.updateSkill).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar skill" }))
+  await waitFor(() => expect(api.updateSkill).toHaveBeenCalledWith("p1", { "SKILL.md": SKILL_MD }, 2))
+})
+
+it("lê, edita, liga e exclui uma skill", async () => {
+  api.getProfile.mockResolvedValue(profile({ skills: [item()] }))
+  renderWithQuery(<ProfilesSection />)
+  await openSkill()
+  // Texto puro: um comentário HTML que só o agente leria aparece.
+  expect(await screen.findByText(/<!-- escondido -->/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "ref/api.md" }))
+  expect(screen.getByText("rotas")).toBeTruthy()
+  expect(screen.queryByRole("switch", { name: "Obrigatória" })).toBeNull()
+  expect(screen.queryByRole("switch", { name: "Usar nos meus agentes" })).toBeNull()
+  await userEvent.click(screen.getByRole("switch", { name: "Ligada" }))
+  await waitFor(() => expect(api.setSkillState).toHaveBeenCalledWith("p1", { enabled: false, required: false }))
+  await userEvent.click(screen.getByRole("button", { name: "Excluir a skill deploy" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Excluir" }))
+  await waitFor(() => expect(api.deleteProfileItem).toHaveBeenCalledWith("p1"))
+
+  await userEvent.click(screen.getByRole("button", { name: "Editar" }))
+  expect(screen.getByRole("button", { name: "Salvar skill" })).toHaveProperty("disabled", true)
+  await userEvent.click(screen.getByRole("button", { name: "Perfis e skills" }))
+  await openSkill()
+  await userEvent.click(await screen.findByRole("button", { name: "Editar" }))
+  await userEvent.type(screen.getByRole("textbox", { name: "Conteúdo de SKILL.md" }), "!")
+  api.updateSkill.mockRejectedValue(new Error("alguém salvou"))
+  api.getProfile.mockResolvedValue(profile({ skills: [item({ version: 3 })] }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar skill" }))
+  expect((await screen.findByRole("alert")).textContent).toContain("Alguém salvou outra versão")
+  await userEvent.click(screen.getByRole("button", { name: "Voltar para Perfis e skills" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar" }))
+  expect(await screen.findByText("O que o agente vai receber")).toBeTruthy()
+})
+
+it("no perfil do time, o membro lê e dispensa, sem editar", async () => {
+  const team = { ...TEAM_WEB, can: [...TEAM_WEB.can, "team:profile"] }
+  api.listTeams.mockResolvedValue([{ ...team, policy: {}, members: 2 }])
+  const teamProfile = profile({ level: "team", teamId: "team-web", canEdit: false, skills: [item({ level: "team" })] })
+  api.getProfile.mockImplementation(async (level: string) => (level === "me" ? profile() : teamProfile))
+  api.previewProfile.mockResolvedValue({
+    instructions: [instructions("x", { level: "organization" })],
+    skills: [
+      composed({ level: "organization", id: "o1" }),
+      composed({ level: "team", state: "hidden", hiddenBy: "o1" }),
+    ],
+    context: "tudo",
+  })
+  renderWithQuery(<ProfilesSection />, { teams: [team] })
+  await pick("Perfil", "Time Web")
+  expect(await screen.findByText("Nenhuma instrução neste perfil.")).toBeTruthy()
+  const row = await screen.findByRole("button", { name: /^deploy.*escondida pela da organização/ })
+  await userEvent.click(row)
+  await userEvent.click(await screen.findByRole("switch", { name: "Usar nos meus agentes" }))
+  await waitFor(() => expect(api.dismissSkill).toHaveBeenCalledWith("p1", true))
+  for (const name of ["Editar", "Nova skill", "Importar"]) expect(screen.queryByRole("button", { name })).toBeNull()
+  expect(screen.queryByText("Regras do time")).toBeNull()
+
+  // A prévia já abre no time escolhido, e muda com o blueprint.
+  const parts = screen.getByRole("list", { name: "Partes do perfil" })
+  expect(within(parts).getByText("Time Web")).toBeTruthy()
+  expect(within(parts).getAllByText("vai para o agente")).toHaveLength(2)
+  await pick("Blueprint", "Linux")
+  await waitFor(() => expect(api.previewProfile).toHaveBeenCalledWith("team-web", "linux"))
+  await pick("Time da sandbox", "Nenhum")
+  await waitFor(() => expect(api.previewProfile).toHaveBeenCalledWith("", "linux"))
+})
+
+it("a organização define as regras e torna skills obrigatórias", async () => {
+  api.getProfile.mockImplementation(async (level: string) =>
+    level === "me"
+      ? profile()
+      : profile({ level: "organization", skills: [item({ level: "organization", required: true, commands: true })] })
+  )
+  renderWithQuery(<ProfilesSection />, { can: ADMIN_CAN })
+  await pick("Perfil", "Organização")
+  const form = await screen.findByRole("form", { name: "Regras dos perfis" })
+  await userEvent.click(within(form).getByRole("switch", { name: "Skills com scripts e comandos" }))
+  await userEvent.click(within(form).getByRole("switch", { name: "Skills pessoais" }))
+  await userEvent.click(within(form).getByRole("button", { name: "Descartar mudanças" }))
+  await userEvent.click(within(form).getByRole("switch", { name: "Skills com scripts e comandos" }))
+  for (const [label, value] of [
+    ["Skills por perfil", "10"],
+    ["Arquivos por skill", "20"],
+    ["Tamanho de cada arquivo, em KB", "64"],
+    ["Tamanho de cada perfil, em KB", "512"],
+  ]) {
+    await userEvent.clear(within(form).getByLabelText(label))
+    await userEvent.type(within(form).getByLabelText(label), value)
+  }
+  await userEvent.click(within(form).getByRole("button", { name: "Salvar regras" }))
+  await waitFor(() =>
+    expect(api.setProfilePolicy).toHaveBeenCalledWith({
+      personalSkills: true,
+      commands: true,
+      maxSkills: 10,
+      maxFiles: 20,
+      maxFileKb: 64,
+      maxLevelKb: 512,
+    })
+  )
+  expect(screen.getByText("traz comandos")).toBeTruthy()
+  await openSkill()
+  // Obrigatória não se dispensa.
+  expect(screen.queryByRole("switch", { name: "Usar nos meus agentes" })).toBeNull()
+  await userEvent.click(await screen.findByRole("switch", { name: "Obrigatória" }))
+  await waitFor(() => expect(api.setSkillState).toHaveBeenCalledWith("p1", { enabled: true, required: false }))
+})
+
+it("o time só restringe o que a organização deixa", async () => {
+  api.listTeams.mockResolvedValue([{ ...TEAM_WEB, can: ["team:profile", "team:edit"], policy: {}, members: 1 }])
+  api.setTeamProfilePolicy.mockResolvedValue(undefined)
+  renderWithQuery(<ProfilesSection />, { can: ADMIN_CAN })
+  await pick("Perfil", "Time Web")
+  expect(await screen.findByText(/Desligado para toda a organização/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("switch", { name: "Skills pessoais" }))
+  await waitFor(() =>
+    expect(api.setTeamProfilePolicy).toHaveBeenCalledWith("team-web", { personalSkills: false, commands: true })
+  )
+})
+
+it("quem não opera agentes só lê o perfil da organização", async () => {
+  api.getProfile.mockResolvedValue(
+    profile({ level: "organization", canEdit: false, skills: [item({ enabled: false })] })
+  )
+  renderWithQuery(<ProfilesSection />, { can: ["audit:read", "organization:profile"] })
+  expect(await screen.findByText("desligada")).toBeTruthy()
+  expect(api.getProfile).toHaveBeenCalledWith("organization")
+  expect(api.previewProfile).not.toHaveBeenCalled()
+  expect(screen.queryByText("O que o agente vai receber")).toBeNull()
+})
+
+it("diz quando as skills pessoais estão desligadas e quando algo não carrega", async () => {
+  api.getProfile.mockResolvedValue(profile({ policy: { ...POLICY, personalSkills: false }, skills: [item()] }))
+  api.previewProfile.mockRejectedValue(new Error("sem prévia"))
+  api.listTeams.mockRejectedValue(new Error("sem times"))
+  api.getProfileItem.mockRejectedValue(new Error("sem skill"))
+  const view = renderWithQuery(<ProfilesSection />)
+  expect(await screen.findByText(/desligou as skills pessoais/)).toBeTruthy()
+  expect(await screen.findByText("Não foi possível carregar a prévia: sem prévia")).toBeTruthy()
+  expect(await screen.findByText("Não foi possível carregar os times: sem times")).toBeTruthy()
+  await openSkill()
+  expect(await screen.findByText("Não foi possível carregar a skill: sem skill")).toBeTruthy()
+  for (const b of screen.getAllByRole("button", { name: "Tentar de novo" })) await userEvent.click(b)
+  view.unmount()
+
+  api.getProfile.mockRejectedValue(new Error("fora do ar"))
+  api.getProfilePolicy.mockRejectedValue(new Error("sem regras"))
+  renderWithQuery(<ProfilesSection />, { can: ADMIN_CAN })
+  expect(await screen.findByText("Não foi possível carregar o perfil: fora do ar")).toBeTruthy()
+  await pick("Perfil", "Organização")
+  expect(await screen.findByText("Não foi possível carregar as regras: sem regras")).toBeTruthy()
+  for (const b of screen.getAllByRole("button", { name: "Tentar de novo" })) await userEvent.click(b)
+})

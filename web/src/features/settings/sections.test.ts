@@ -15,6 +15,11 @@ describe("seções das configurações", () => {
     expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["audit"])
   })
 
+  it("mostra os perfis a quem lê o da organização, mesmo sem operar agentes", () => {
+    const groups = settingsGroups({ ...ANA, can: ["audit:read", "organization:profile"] })
+    expect(groups[1]).toEqual({ label: "Agentes", items: [{ id: "profiles", label: "Perfis e skills" }] })
+  })
+
   it("mostra os times a quem pode ver algum", () => {
     const member = settingsGroups({ ...ANA, teams: [TEAM_WEB] })
     expect(member[2].items).toEqual([{ id: "teams", label: "Times" }])

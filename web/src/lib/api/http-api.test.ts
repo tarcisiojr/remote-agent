@@ -483,3 +483,62 @@ it("chama as rotas dos webhooks", async () => {
     "PUT /api/v1/webhook-policy",
   ])
 })
+
+describe("perfis", () => {
+  const files = { "SKILL.md": "x" }
+  const policy = { personalSkills: true, commands: false }
+  type Api = ReturnType<typeof createHttpApi>
+  it.each<[string, (api: Api) => Promise<unknown>, string, string, unknown]>([
+    ["perfil", (a) => a.getProfile("team/1"), "GET", "/profiles/team%2F1", undefined],
+    [
+      "instruções",
+      (a) => a.saveInstructions("me", "t", 2),
+      "PUT",
+      "/profiles/me/instructions",
+      { text: "t", version: 2 },
+    ],
+    ["criar", (a) => a.createSkill("me", files), "POST", "/profiles/me/skills", { files }],
+    ["item", (a) => a.getProfileItem("p1"), "GET", "/profile-items/p1", undefined],
+    ["versão", (a) => a.getProfileItem("p1", 3), "GET", "/profile-items/p1?version=3", undefined],
+    ["editar", (a) => a.updateSkill("p1", files, 3), "PUT", "/profile-items/p1", { files, version: 3 }],
+    [
+      "estado",
+      (a) => a.setSkillState("p1", { enabled: true, required: false }),
+      "PUT",
+      "/profile-items/p1/state",
+      { enabled: true, required: false },
+    ],
+    ["apagar", (a) => a.deleteProfileItem("p1"), "DELETE", "/profile-items/p1", undefined],
+    ["voltar", (a) => a.restoreProfileItem("p1", 1), "POST", "/profile-items/p1/restore", { version: 1 }],
+    ["dispensar", (a) => a.dismissSkill("p1", true), "PUT", "/profile-items/p1/dismissed", { dismissed: true }],
+    ["prévia", (a) => a.previewProfile("t1", "b 1"), "GET", "/profile-preview?teamId=t1&blueprint=b+1", undefined],
+    ["regras", (a) => a.getProfilePolicy(), "GET", "/profile-policy", undefined],
+    ["mudar regras", (a) => a.setProfilePolicy(policy as never), "PUT", "/profile-policy", policy],
+    ["regras do time", (a) => a.getTeamProfilePolicy("t1"), "GET", "/teams/t1/profile-policy", undefined],
+    ["mudar as do time", (a) => a.setTeamProfilePolicy("t1", policy), "PUT", "/teams/t1/profile-policy", policy],
+    ["sandbox", (a) => a.getSandboxProfile("s1"), "GET", "/sandboxes/s1/profile", undefined],
+    ["aplicar", (a) => a.applySandboxProfile("s1"), "POST", "/sandboxes/s1/profile", undefined],
+  ])("%s", async (_name, call, method, path, body) => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, {}))
+    await call(createHttpApi(fetcher))
+    const [url, init] = fetcher.mock.calls[0]
+    expect(url).toBe(`/api/v1${path}`)
+    expect(init?.method ?? "GET").toBe(method)
+    expect(init?.body).toEqual(body === undefined ? undefined : JSON.stringify(body))
+  })
+
+  it("lê o arquivo importado e as versões", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { files }))
+      .mockResolvedValueOnce(jsonResponse(200, { versions: [{ version: 1 }] }))
+    const api = createHttpApi(fetcher)
+    const file = new File(["zip"], "a.zip")
+    await expect(api.importSkill("me", file)).resolves.toEqual(files)
+    expect(fetcher.mock.calls[0]).toEqual([
+      "/api/v1/profiles/me/imports",
+      expect.objectContaining({ method: "POST", body: file }),
+    ])
+    await expect(api.listProfileVersions("p1")).resolves.toEqual([{ version: 1 }])
+  })
+})

@@ -33,6 +33,7 @@ import {
   type WebhookDelivery,
   type WebhookPolicy,
 } from "./types"
+import { demoProfiles } from "./demo-profiles"
 import { hostOf, repoProvider, SCM } from "../scm"
 
 /**
@@ -66,7 +67,7 @@ const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind
 const SANDBOX_CAN = verbs("sandbox", "account activity delete open preview rename resume suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
-const TEAM_CAN = verbs("team", "edit members share view webhooks")
+const TEAM_CAN = verbs("team", "edit members profile profile_edit share view webhooks")
 const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
 const SCRIPTS: Record<string, string[]> = {
@@ -698,6 +699,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
 
   return {
+    ...demoProfiles(now),
     async me() {
       return {
         id: "demo",
@@ -713,6 +715,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "limits:manage",
           "network:manage",
           "organization:manage",
+          "organization:profile",
+          "organization:profile_edit",
           "teams:create",
           "themes:manage",
           "webhooks:manage",

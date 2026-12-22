@@ -11,6 +11,7 @@ export type SettingsSectionId =
   | "automation"
   | "webhooks"
   | "memory"
+  | "profiles"
   | "access"
   | "teams"
   | "agents"
@@ -34,17 +35,17 @@ const PERSONAL: SettingsGroup = {
   ],
 }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
-const AGENTS: SettingsGroup = {
-  label: "Agentes",
-  items: [
-    { id: "blueprints", label: "Blueprints" },
-    { id: "automation", label: "Automação" },
-    { id: "webhooks", label: "Webhooks" },
-    { id: "memory", label: "Memória" },
-  ],
-}
-/** Da organização: cada seção aparece para quem pode a ação dela. */
-const COMPANY: (SettingsGroup["items"][number] & { action: string })[] = [
+type GuardedItem = SettingsGroup["items"][number] & { action: string }
+
+/** Cada seção aparece para quem pode a ação dela. */
+const AGENTS: GuardedItem[] = [
+  { id: "blueprints", label: "Blueprints", action: "agents:use" },
+  { id: "profiles", label: "Perfis e skills", action: "organization:profile" },
+  { id: "automation", label: "Automação", action: "agents:use" },
+  { id: "webhooks", label: "Webhooks", action: "agents:use" },
+  { id: "memory", label: "Memória", action: "agents:use" },
+]
+const COMPANY: GuardedItem[] = [
   { id: "access", label: "Acesso", action: "access:manage" },
   { id: "teams", label: "Times", action: "teams:create" },
   { id: "agents", label: "Agentes homologados", action: "agents:manage" },
@@ -57,15 +58,15 @@ const COMPANY: (SettingsGroup["items"][number] & { action: string })[] = [
 /** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
   const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
+  const agents = AGENTS.filter((s) => allows(me, s.action))
   const company = COMPANY.filter(
     (s) => allows(me, s.action) || (s.id === "teams" && me.teams.some((t) => allows(t, "team:view")))
   )
-  return [
-    personal,
-    ...(allows(me, "agents:use") ? [AGENTS] : []),
-    ...(company.length > 0 ? [{ label: "Empresa", items: company.map(({ id, label }) => ({ id, label })) }] : []),
-  ]
+  return [personal, ...group("Agentes", agents), ...group("Empresa", company)]
 }
+
+const group = (label: string, items: GuardedItem[]): SettingsGroup[] =>
+  items.length > 0 ? [{ label, items: items.map(({ id, label }) => ({ id, label })) }] : []
 
 /** Devolve a seção pedida, ou a primeira se o usuário não tiver acesso a ela. */
 export function visibleSection(groups: SettingsGroup[], wanted: SettingsSectionId): SettingsSectionId {
