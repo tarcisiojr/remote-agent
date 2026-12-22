@@ -135,13 +135,14 @@ Cada sandbox tem um token de vida curta, assinado e amarrado a ela, e uma creden
 - **O banco guarda só hashes** das credenciais, e nenhum token ou credencial vai para log, auditoria ou mensagem de erro.
 - **Apagar, suspender ou bloquear a pessoa** corta o acesso na hora, no terminal, no git e nas ferramentas; vale também quando o provedor de login tira o papel da pessoa. O que já estava em andamento no git ou numa ferramenta termina.
 - **Duplicar, salvar como blueprint ou trocar de sandbox não leva a identidade**, nem se a home for copiada inteira.
-- **A chave da plataforma pode ser trocada** sem recriar sandboxes nem recusar webhooks, desde que a anterior continue configurada durante a troca.
+- **A chave da plataforma pode ser trocada** sem recriar sandboxes nem recusar webhooks, desde que a anterior continue configurada durante a troca. Sem ela, os segredos antigos dos webhooks são recusados, e a troca vai para o log e a auditoria (`platform.key_changed`).
+- **A sandbox que não guarda a credencial nova é percebida:** depois de 3 renovações seguidas com a mesma (`CP_AGENT_REPEAT_LIMIT`), o dono é avisado, e a auditoria registra `sandbox.access_repeated`.
 
 **O que não é garantido**
 
 - **O agente alcança o acesso da própria sandbox.** Ele roda com o mesmo usuário do `agentd`: pode usar o git e as ferramentas em nome dela, que é o esperado, mas também ler o token e a credencial e enviá-los a um destino liberado. O token só serve onde o Relay é alcançável, e uma credencial copiada nem sempre é percebida, como dizem os dois itens seguintes.
 - **Uma cópia serve por algum tempo.** Se a cópia e a sandbox renovam, cada uma com a credencial nova que recebe, menos de duas vezes o prazo do token. Se a cópia renova uma vez só, ela pode não ser percebida; se leva apenas o token, nunca é. Nos dois casos, serve até o token vencer.
-- **Se a sandbox não consegue gravar a credencial, a cópia pode nunca ser percebida**, e serve sem prazo. O agente pode causar isso, porque é dono da pasta. O único sinal é um aviso no log do container, e suspender e retomar não basta: veja [como cortar](../operations/chave-dos-agentes.md#cortar-uma-cópia-que-não-foi-percebida).
+- **Se a sandbox não consegue gravar a credencial, uma cópia não é distinguida dela**, e serve até alguém agir. O agente pode causar isso, porque é dono da pasta. A plataforma avisa, mas não corta o acesso, e suspender e retomar não basta: veja [como cortar](../operations/chave-dos-agentes.md#cortar-uma-cópia-que-não-foi-percebida).
 - **Uma cópia usada com a sandbox desconectada só é percebida quando a verdadeira voltar** a renovar.
 - **Se o Relay reiniciar, ele esquece as revogações.** O limite passa a ser o prazo do token. O git e as ferramentas continuam recusados, porque o control plane confere o estado da sandbox.
 - **Imagens antigas**, com um `agentd` que não renova, usam um token de 30 dias, que fica no ambiente do container. Apagar, suspender e bloquear o recusam do mesmo jeito. Desligue-o com `CP_AGENT_BOOT_TOKEN_TTL=0` quando não houver mais nenhuma.

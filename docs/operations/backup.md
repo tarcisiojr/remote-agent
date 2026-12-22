@@ -28,7 +28,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 
 Num cofre de senhas, longe do pacote:
 
-- **`AGENT_KEY`**: com outra, os webhooks do GitHub e das ferramentas são recusados, os do GitLab continuam aceitando o segredo antigo, e as sandboxes existentes podem não reconectar. Guarde-a no dia da instalação e a cada [troca](chave-dos-agentes.md#trocar-a-chave), com a data: cada backup pede a chave da época dele. Se ele foi feito no meio de uma troca, guarde também a `AGENT_KEY_PREVIOUS`.
+- **`AGENT_KEY`**: com outra, os webhooks são recusados até cada dono copiar o segredo novo, e as sandboxes existentes podem não reconectar. Guarde-a no dia da instalação e a cada [troca](chave-dos-agentes.md#trocar-a-chave), com a data: cada backup pede a chave da época dele. Se ele foi feito no meio de uma troca, guarde também a `AGENT_KEY_PREVIOUS`.
 - **Chave privada do backup**: sem ela, nenhum pacote abre.
 - **Certificado e chave da CA do Relay** (Kubernetes): as sandboxes só confiam na CA com que nasceram.
 - **`values.yaml` ou `deploy/compose/.env`**: endereços, login, limites, destinos de rede e catálogo de blueprints.

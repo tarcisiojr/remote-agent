@@ -12,6 +12,7 @@ Quanto menor o prazo, menos tempo um token copiado serve. Em troca, com a plataf
 |---|---|---|
 | `CP_AGENT_TOKEN_TTL` | `sandboxes.accessTTL` | O prazo de quem nunca o mudou na interface: `1h` |
 | `CP_AGENT_BOOT_TOKEN_TTL` | `sandboxes.bootAccessTTL` | Prazo do token inicial, usado só por imagens com um `agentd` que não sabe renovar: `720h` |
+| `CP_AGENT_REPEAT_LIMIT` | `sandboxes.accessRepeatLimit` | Renovações seguidas com a mesma credencial, de 1 a 100, até avisar que a sandbox [não guarda a nova](#cortar-uma-cópia-que-não-foi-percebida): `3` |
 
 O token inicial é recusado assim que a sandbox renova pela primeira vez. Quando todas as suas imagens de sandbox e de blueprint forem desta versão ou mais novas, desligue-o com `0`.
 
@@ -19,7 +20,9 @@ O token inicial é recusado assim que a sandbox renova pela primeira vez. Quando
 
 Troque a `AGENT_KEY` se ela vazou, ou pela sua rotina. Durante a troca, os dois serviços aceitam a chave nova e a anterior, então nenhuma sandbox é recriada e nenhum webhook é recusado. A interface para por alguns segundos em cada reinício, e os terminais reconectam.
 
-> **Mesmo que a chave tenha vazado, suba uma vez com as duas.** É nessa partida que o control plane registra o segredo novo de cada gatilho. Se a chave for trocada sem a anterior, o segredo antigo **continua valendo nos gatilhos do GitLab**, e a tela não mostra o novo; os do GitHub e das ferramentas recusam o antigo. Se isso já aconteceu, mantenha a nova em `AGENT_KEY`, ponha a antiga em `AGENT_KEY_PREVIOUS`, reinicie os dois serviços como no passo 1 e siga daí.
+> **Trocou sem a anterior?** O control plane percebe ao subir: recusa os segredos antigos dos webhooks, avisa no log e registra `platform.key_changed` na auditoria. Se a chave vazou, é o que se quer: vá ao passo 2. Se não, mantenha a nova em `AGENT_KEY`, ponha a antiga em `AGENT_KEY_PREVIOUS`, reinicie os dois serviços como no passo 1 e siga daí: os antigos voltam a ser aceitos durante a troca.
+>
+> A exceção são os gatilhos do GitLab que o log aponta como `não sai da AGENT_KEY de agora`, na primeira partida desta versão. O segredo deles é antigo, ou de uma chave trocada antes dela, e **continua valendo**: se a chave vazou, apague o gatilho e crie outro.
 
 > **Se a chave vazou**, quem a tem pode se passar por qualquer sandbox e acionar qualquer gatilho enquanto a anterior for aceita. Faça os passos 1 a 3 no mesmo dia, sem esperar o token inicial das imagens antigas: retomar essas sandboxes as recria.
 
@@ -86,6 +89,7 @@ kubectl -n ra-control rollout restart deploy/relay deploy/controlplane
 | "Uma credencial antiga desta sandbox foi usada de novo", e ela está suspensa | Alguém usou uma cópia da credencial, ou a home da sandbox foi apagada com o container no lugar | Veja `sandbox.access_reused` na auditoria e o que rodava nela. Retomar recria o ambiente com outra credencial |
 | "O acesso desta sandbox à plataforma tinha vencido ou sido cortado", ao retomar | A imagem é antiga e o token dela venceu, ou a chave dela saiu | Nada: o ambiente já foi recriado |
 | `sandbox.access_stale` na auditoria, e a sandbox segue ligada | Alguém tentou uma credencial de antes da última recriação, que não serve mais | Nada na sandbox. Há uma cópia velha em algum lugar: veja o que rodava nela |
+| "Esta sandbox não está guardando a credencial nova", e ela segue ligada | O disco está cheio, ou algo tirou a permissão de escrita de `/home/dev/.agent-home/agentd` | Libere espaço ou devolva a permissão: o recado some na segunda renovação. Se desconfia de uma cópia, [corte-a](#cortar-uma-cópia-que-não-foi-percebida) |
 | "O ambiente desta sandbox perdeu o acesso à plataforma e está sendo trocado", e ela falhou | A troca do ambiente parou no meio | Retome de novo: a troca continua |
 | Ligada, sem conexão, com uma imagem antiga | O token de 30 dias venceu com ela ligada | Suspenda e retome |
 | Várias sem conexão logo depois de trocar a chave | O Relay e o control plane estão com chaves diferentes | Confira se os dois reiniciaram com as mesmas `AGENT_KEY` e `AGENT_KEY_PREVIOUS` |
@@ -95,7 +99,9 @@ Recriar o ambiente mantém o código, a home e as conversas. O que foi instalado
 
 ## Cortar uma cópia que não foi percebida
 
-Se o log do container repete `a credencial nova não foi guardada; a anterior continua em uso`, a sandbox não consegue gravar a credencial, e uma cópia dela não seria percebida. Pode ser só o disco cheio ou a permissão da pasta. Se você desconfia de uma cópia:
+Se a sandbox não consegue gravar a credencial nova, ela segue com a atual, e uma cópia que faça o mesmo não é distinguida dela. A plataforma avisa depois de 3 renovações assim, cerca de duas horas com o prazo padrão: o recado aparece na sandbox, o dono recebe um aviso no canal dele e a auditoria registra `sandbox.access_repeated`. O log do container diz o motivo, em `a credencial nova não foi guardada; a anterior continua em uso`.
+
+Pode ser só o disco cheio ou a permissão da pasta. Se você desconfia de uma cópia:
 
 1. **Suspenda a sandbox.** Enquanto ela estiver suspensa, a cópia não renova.
 2. **Remova o container** (`docker rm`) ou o StatefulSet dela, **sem apagar os volumes**.
