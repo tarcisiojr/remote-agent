@@ -267,6 +267,30 @@ func TestTarefaAndaNoQuadroDaFilaAteConcluir(t *testing.T) {
 	})
 }
 
+// O agente que pergunta assim que recebe a mensagem não perde a etapa para quem a
+// entregou.
+func TestAgenteQuePerguntaNaHoraEsperaResposta(t *testing.T) {
+	f := gitlabFlow(t)
+	ctx, asked := context.Background(), 0
+	f.Sessions.Answer = func() {
+		tasks, err := f.Store.ListTasks(ctx, f.Ana.ID)
+		if err == nil && len(tasks) == 1 {
+			_, err = f.Auto.AskIssue(ctx, tasks[0].SandboxID, "issue-7", "Qual banco?")
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		asked++
+	}
+	f.drag(7, colQueue, "ana")
+	f.at(7, colWaiting, cp.TaskRunning)
+	f.note(7, "Postgres")
+	f.at(7, colWaiting, cp.TaskRunning)
+	if asked != 2 {
+		t.Fatalf("o agente recebeu %d mensagens", asked)
+	}
+}
+
 func TestMovimentoRepetidoOuDaPlataformaNaoViraOrdem(t *testing.T) {
 	f := gitlabFlow(t)
 	f.drag(7, colQueue, "ana")
@@ -807,12 +831,16 @@ func TestSoODonoConfiguraOFluxo(t *testing.T) {
 	ctx := context.Background()
 	f := gitlabFlow(t)
 	req := automation.FlowRequest{BoardID: "1", Stages: allStages}
-	for name, call := range map[string]func(cp.User) error{
-		"quadros":  func(u cp.User) error { _, err := f.Auto.FlowBoards(ctx, u, f.trigger.ID); return err },
-		"conferir": func(u cp.User) error { _, err := f.Auto.CheckFlow(ctx, u, f.trigger.ID, req); return err },
-		"ligar":    func(u cp.User) error { _, err := f.Auto.SetFlow(ctx, u, f.trigger.ID, req); return err },
-		"desligar": func(u cp.User) error { _, err := f.Auto.ClearFlow(ctx, u, f.trigger.ID); return err },
+	for _, action := range []struct {
+		name string
+		call func(cp.User) error
+	}{
+		{"quadros", func(u cp.User) error { _, err := f.Auto.FlowBoards(ctx, u, f.trigger.ID); return err }},
+		{"conferir", func(u cp.User) error { _, err := f.Auto.CheckFlow(ctx, u, f.trigger.ID, req); return err }},
+		{"ligar", func(u cp.User) error { _, err := f.Auto.SetFlow(ctx, u, f.trigger.ID, req); return err }},
+		{"desligar", func(u cp.User) error { _, err := f.Auto.ClearFlow(ctx, u, f.trigger.ID); return err }},
 	} {
+		name, call := action.name, action.call
 		for _, u := range []cp.User{f.Bia, f.Admin} {
 			if err := call(u); err == nil {
 				t.Errorf("%s: %s não é o dono", name, u.Name)

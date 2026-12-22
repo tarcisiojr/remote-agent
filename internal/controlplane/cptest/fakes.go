@@ -286,9 +286,19 @@ type Sessions struct {
 	InputErr  error
 	InputErrs int // quantas das próximas entregas falham
 	CreateErr error
+	// Answer é o que o agente faz assim que recebe a mensagem, antes de quem a
+	// entregou continuar.
+	Answer func()
+}
+
+func (f *Sessions) answer() {
+	if f.Answer != nil {
+		f.Answer()
+	}
 }
 
 func (f *Sessions) CreateSession(_ context.Context, sandboxID, name string, launch cp.AgentLaunch, trailers []string) (string, error) {
+	defer f.answer()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.CreateErr != nil {
@@ -301,6 +311,7 @@ func (f *Sessions) CreateSession(_ context.Context, sandboxID, name string, laun
 }
 
 func (f *Sessions) SendInput(_ context.Context, sandboxID, session, text string) error {
+	defer f.answer()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.InputErrs > 0 {

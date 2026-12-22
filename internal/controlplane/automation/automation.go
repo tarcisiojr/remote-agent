@@ -219,6 +219,7 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("escolhendo o agente da tarefa: %w", err))
 	}
+	a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode perguntar em seguida
 	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Launch: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
@@ -227,7 +228,6 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		return err
 	}
 	task.SandboxID, task.Session = sb.ID, session
-	a.setStage(ctx, task, cp.StageWorking)
 	a.announce(ctx, t, task)
 	return nil
 }

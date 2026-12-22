@@ -274,13 +274,13 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 		return a.store.WaitTask(ctx, task.ID, prompt, task.Detail) // vai junto quando ela começar
 	}
 	if task.Session != "" {
+		a.setStage(ctx, task, cp.StageWorking) // antes: o agente pode responder em seguida
 		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
-			if task.State != cp.TaskRunning {
-				err = a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskRunning, "")
+			if task.State == cp.TaskRunning {
+				return nil
 			}
-			a.setStage(ctx, task, cp.StageWorking)
-			return err
+			return a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskRunning, "")
 		}
 		a.log.Info("sessão da tarefa indisponível; reabrindo", "tarefa", task.ID, "erro", err)
 	}
@@ -347,6 +347,7 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 	if err != nil {
 		return err
 	}
+	a.setStage(ctx, task, cp.StageWorking)
 	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Launch: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		// Retomar a sandbox pode ter trazido a sessão de volta, e a entrega pode ter
 		// falhado só por um instante: o nome repetido impede uma segunda.
@@ -354,11 +355,7 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 			return err
 		}
 	}
-	if err := a.store.UpdateTask(ctx, task.ID, "", session, cp.TaskRunning, ""); err != nil {
-		return err
-	}
-	a.setStage(ctx, task, cp.StageWorking)
-	return nil
+	return a.store.UpdateTask(ctx, task.ID, "", session, cp.TaskRunning, "")
 }
 
 // settle espera o agente de uma sessão recém-aberta começar a ler o teclado.
