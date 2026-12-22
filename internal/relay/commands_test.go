@@ -135,10 +135,28 @@ func TestCriarSessao(t *testing.T) {
 	}
 }
 
+func TestCriarSessaoDizOAgente(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	fa := startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
+	asked := make(chan protocol.ControlMessage, 1)
+	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		asked <- m
+		return protocol.NewReply(m.RequestID, "s1", "")
+	}
+	body := `{"command":"acme","agent":{"id":"acme-copia","base":"claude","installed":true,"stateEnv":"ACME_HOME","stateDir":"/login/acme-copia"}}`
+	if resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/sandboxes/sbx-1/sessions", strings.NewReader(body)); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status %d, corpo %s", resp.StatusCode, data)
+	}
+	want := protocol.SessionAgent{ID: "acme-copia", Base: "claude", Installed: true, StateEnv: "ACME_HOME", StateDir: "/login/acme-copia"}
+	if m := <-asked; m.Command != "acme" || m.Agent == nil || *m.Agent != want {
+		t.Fatalf("o agentd recebeu %+v", m)
+	}
+}
+
 func TestCriarSessaoRecusaEntradaInvalida(t *testing.T) {
 	srv, ts := newTestServer(t, 0)
 	startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
-	for _, body := range []string{`{"name":"Nome Invalido"}`, `{não é json`} {
+	for _, body := range []string{`{"name":"Nome Invalido"}`, `{não é json`, `{"command":"acme","agent":{"id":"../acme"}}`} {
 		resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/sandboxes/sbx-1/sessions", strings.NewReader(body))
 		if resp.StatusCode != http.StatusBadRequest || errorCode(t, data) != codeInvalidRequest {
 			t.Fatalf("%s: status %d, corpo %s", body, resp.StatusCode, data)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
 )
 
 func TestListEProxy(t *testing.T) {
@@ -68,6 +69,26 @@ func TestErros(t *testing.T) {
 	c, _ = New("http://127.0.0.1:1", "t", "")
 	if _, err := c.List(context.Background()); err == nil {
 		t.Fatal("Relay fora do ar deveria falhar")
+	}
+}
+
+func TestSessaoLevaOAgente(t *testing.T) {
+	var got struct {
+		Command string
+		Agent   *protocol.SessionAgent
+	}
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(map[string]string{"name": "s1"})
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	want := protocol.SessionAgent{ID: "acme-copia", Installed: true}
+	if _, err := c.CreateSession(context.Background(), "sbx-1", "", cp.AgentLaunch{Command: "acme", Agent: &want}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Command != "acme" || got.Agent == nil || *got.Agent != want {
+		t.Fatalf("o Relay recebeu %+v", got)
 	}
 }
 

@@ -31,6 +31,9 @@ func TestGatilhoComOutroAgente(t *testing.T) {
 	if len(a.Sessions.Created) != 1 || !strings.Contains(a.Sessions.Created[0], "|issue-7|opencode --prompt $'") {
 		t.Fatalf("a tarefa abre o OpenCode com a instrução: %v", a.Sessions.Created)
 	}
+	if agent := a.Sessions.Agents[0]; agent == nil || agent.ID != "opencode" {
+		t.Fatalf("a sessão da tarefa deveria dizer o agente dela: %+v", agent)
+	}
 
 	// A sessão terminou: o comentário abre outra, que conta onde está o trabalho.
 	a.Sessions.InputErr = errors.New("sessão não encontrada")
