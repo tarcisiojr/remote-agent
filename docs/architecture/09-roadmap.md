@@ -6,7 +6,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 
 | Área | Situação | O que falta para produção |
 |---|---|---|
-| Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender | Validar com o piloto |
+| Sessões, terminal, anexos | ✅ Implementado; as conversas voltam depois de suspender e, com o código, quando o container ou o StatefulSet da sandbox é removido por fora ([recuperação](../operations/backup.md#recuperar-uma-sandbox-removida-por-fora)) | Validar com o piloto |
 | Preview das portas | ✅ O dono abre no navegador as portas que o agente sobe na sandbox, pelo menu da sandbox (ADR 0010). Testado no ambiente local | Domínio de preview próprio, com DNS e certificado coringa; só então funciona no celular |
 | Recursos da sandbox | ✅ O agente sabe a memória, os processadores, o disco e se há Docker, compara com o `devcontainer.json` do repositório e, se faltar, troca sozinho por uma sandbox maior (`move_to_blueprint`), levando o workspace e a conversa. Testado na VM | Testar a troca pedida numa tarefa autônoma |
 | Economia de recursos | ✅ Suspensão por ociosidade que não interrompe um comando silencioso, exclusão das suspensas esquecidas com aviso, limite de ligadas ao mesmo tempo, catálogo de tamanhos e prazos por time ([ADR 0014](../adr/0014-economia-de-recursos.md)). Tudo ajustável pelo administrador; a exclusão e os limites novos vêm desligados | Definir os tempos com o piloto; custo e orçamento |
@@ -37,15 +37,14 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
-2. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
-3. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-4. Token do `agentd` de vida curta, com renovação e revogação.
-5. Políticas de segurança customizáveis por organização e por time.
-6. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-7. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-8. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-9. Painel de uso e, a partir dele, quotas e orçamento por time.
+1. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
+2. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+3. Token do `agentd` de vida curta, com renovação e revogação.
+4. Políticas de segurança customizáveis por organização e por time.
+5. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+6. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+7. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+8. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
