@@ -7,7 +7,9 @@ import { promisify } from "node:util"
 
 export const ROOT = resolve(import.meta.dirname, "../..")
 /** Variáveis que mudariam a plataforma de teste, além das escritas no .env dela. */
-const COMPOSE_VARS = ["COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER"]
+const COMPOSE_VARS = [
+  "COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER",
+  "LOG_FORMAT", "LOG_LEVEL", "METRICS_PORT", "METRICS_TOKEN"]
 const FILES = ["deploy/compose/docker-compose.yml", "e2e/platform/compose.yml", "scripts/backup/compose.yml"]
 
 /** Nome da plataforma em que o teste de backup restaura; o run.ts a apaga junto com a primeira. */

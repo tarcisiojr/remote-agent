@@ -291,6 +291,9 @@ async function main(playwrightArgs: string[]) {
     WEB_PORT: port,
     E2E_DIR: platformDir,
     SANDBOX_IMAGE: image,
+    METRICS_PORT: 9464,
+    LOG_FORMAT: "json",
+    LOG_LEVEL: "debug",
   })
   await step("plataforma no ar", async () => {
     await compose(["up", "-d", "--no-build", "--quiet-pull", "--wait", "--wait-timeout", "180"], { log: "compose.log" })
