@@ -166,6 +166,9 @@ services:
       CP_MAX_SANDBOXES_PER_USER: ${CP_MAX_SANDBOXES_PER_USER:-5}
       # Suspender encerra as sessões abertas; desligado no ambiente local.
       CP_IDLE_TIMEOUT: ${CP_IDLE_TIMEOUT:-0}
+      # Webhooks de saída: redes internas liberadas e proxy (docs/development/webhooks.md).
+      CP_WEBHOOK_ALLOWED_CIDRS: ${CP_WEBHOOK_ALLOWED_CIDRS:-}
+      CP_WEBHOOK_PROXY: ${CP_WEBHOOK_PROXY:-}
     # Só no ambiente local: o provider Docker precisa do socket, que exige root.
     # Em produção o provider é o Kubernetes e o control plane roda sem privilégios.
     user: "0:0"

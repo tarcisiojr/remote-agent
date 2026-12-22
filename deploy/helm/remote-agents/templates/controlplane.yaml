@@ -77,6 +77,8 @@ spec:
             - { name: CP_AGENT_IMAGES, value: {{ join "," $agents | quote }} }
             - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
             - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
+            - { name: CP_WEBHOOK_ALLOWED_CIDRS, value: {{ join "," .Values.webhooks.allowedCIDRs | quote }} }
+            - { name: CP_WEBHOOK_PROXY, value: {{ .Values.webhooks.proxy | quote }} }
             - { name: CP_PROVIDER, value: kubernetes }
             - { name: CP_KUBE_NAMESPACE, value: {{ .Values.sandboxes.namespace | quote }} }
             - { name: CP_KUBE_RUNTIME_CLASS, value: {{ .Values.sandboxes.runtimeClass | quote }} }

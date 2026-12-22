@@ -56,6 +56,16 @@ openbaoURL: ""
 gitlabURL: https://gitlab.com
 githubURL: https://github.com # ou o endereço do Enterprise Server
 
+# Webhooks de saída (docs/development/webhooks.md). Sem nada aqui, eles só
+# alcançam a internet.
+webhooks:
+  # Redes internas que os webhooks podem alcançar (ex.: [10.20.30.0/24]). Todo
+  # webhook passa a chegar a elas: libere só a dos destinos.
+  allowedCIDRs: []
+  # Proxy HTTP de saída das entregas. Com ele, é o proxy quem precisa recusar os
+  # endereços internos.
+  proxy: ""
+
 sandboxes:
   # Criado pelo chart e mantido ao desinstalar, porque guarda os workspaces.
   namespace: ra-exec

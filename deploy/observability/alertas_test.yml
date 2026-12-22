@@ -16,6 +16,7 @@ tests:
       - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="5xx"}', values: "0+1x200" }
       - { series: 'remote_agents_routine_last_success_timestamp_seconds{component="controlplane",routine="alerts"}', values: "0+60x200" }
       - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "20x200" }
+      - { series: 'remote_agents_webhook_queue_lag_seconds{component="controlplane"}', values: "20x200" }
       - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "900000x200" }
       - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0x200" }
       - { series: 'remote_agents_vault_token_renewed{component="controlplane"}', values: "1x200" }
@@ -40,6 +41,7 @@ tests:
       - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="5xx"}', values: "0+10x200" }
       - { series: 'remote_agents_routine_last_success_timestamp_seconds{component="controlplane",routine="alerts"}', values: "0x200" }
       - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "0+60x200" }
+      - { series: 'remote_agents_webhook_queue_lag_seconds{component="controlplane"}', values: "0+60x200" }
       - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "3600x200" }
       - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0+1x200" }
       - { series: 'remote_agents_vault_token_renewed{component="controlplane"}', values: "0x200" }
@@ -50,10 +52,10 @@ tests:
       - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "10x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
     promql_expr_test:
-      # Todas as treze, uma vez cada.
+      # Todas as catorze, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
-        exp_samples: [{ value: 13 }]
+        exp_samples: [{ value: 14 }]
       - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{component="relay"}', value: 1 }]

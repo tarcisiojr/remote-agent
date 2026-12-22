@@ -61,6 +61,14 @@ groups:
         annotations:
           summary: "Há uma tarefa agendada esperando há {{ $value | humanizeDuration }}"
           description: "As tarefas agendadas não estão começando. Procure por agendamentos nos registros do control plane e confira o banco."
+      - alert: RemoteAgentsWebhooksParados
+        expr: >-
+          remote_agents_webhook_queue_lag_seconds > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Há um webhook esperando para sair há {{ $value | humanizeDuration }}"
+          description: "A fila de entregas não anda, e a culpa não é de um destino: os que falham ficam de fora desta conta. Veja nos registros do control plane as linhas com \"webhook\", e confira o cofre e o banco. Nada se perde: a fila fica no banco por até 24 horas."
       - alert: RemoteAgentsCofreSemRenovacao
         expr: >-
           remote_agents_vault_token_renewed == 0

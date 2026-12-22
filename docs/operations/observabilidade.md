@@ -73,6 +73,9 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_sandbox_operation_failures_total` | Operações que falharam, por `reason` (`timeout`, `vault`, `docker_unavailable`, `missing_resource`, `provider`, `other`) |
 | `remote_agents_tasks` | Tarefas autônomas por `state` e `source` (`gitlab`, `github`, `schedule`, `grafana`…) |
 | `remote_agents_scheduler_lag_seconds` | Atraso da tarefa agendada que mais espera; até uns 20 segundos é normal |
+| `remote_agents_webhook_queue_lag_seconds` | Atraso da entrega de webhook que mais espera, sem contar os destinos que estão falhando; poucos segundos é normal |
+| `remote_agents_webhook_deliveries_total` | Tentativas de entrega dos webhooks, por `result`: `delivered`, `retry` (falhou e tenta de novo), `failed` (desistiu), `discarded` (quem criou perdeu o acesso, ou a organização desligou) |
+| `remote_agents_webhook_delivery_duration_seconds` | Duração das tentativas de entrega |
 | `remote_agents_routine_last_success_timestamp_seconds` | Última rodada boa de cada `routine` (ou a partida do processo) |
 | `remote_agents_routine_failures_total` | Rodadas que falharam, por `routine` |
 | `remote_agents_vault_requests_total` | Chamadas ao cofre, por `operation` e `result` |
@@ -92,7 +95,8 @@ Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issu
 | `routine` | O que faz |
 |---|---|
 | `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
-| `alerts` | Avisa a pessoa de que uma sessão precisa dela |
+| `alerts` | Avisa a pessoa, e os webhooks, de que uma sessão precisa dela |
+| `webhooks` | Tira da fila as entregas dos webhooks e apaga o histórico velho |
 | `schedules`, `done_tasks` | Começa as tarefas agendadas e encerra as concluídas; medem a leitura do banco que abre cada rodada |
 | `network_policy` | O proxy de saída busca a lista de rede no control plane |
 
