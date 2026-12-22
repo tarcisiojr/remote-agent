@@ -9,7 +9,6 @@ class FakeWebSocket {
   binaryType = "blob"
   sent: unknown[] = []
   closedWith: number | undefined
-  onopen: (() => void) | null = null
   onmessage: ((e: { data: ArrayBuffer | string }) => void) | null = null
   onclose: ((e: { code: number; reason: string }) => void) | null = null
   readonly url: string
@@ -27,11 +26,25 @@ class FakeWebSocket {
 
 const handlers = () => ({
   onOpen: vi.fn<TransportHandlers["onOpen"]>(),
+  onInputDiscarded: vi.fn<TransportHandlers["onInputDiscarded"]>(),
   onOutput: vi.fn<TransportHandlers["onOutput"]>(),
   onClose: vi.fn<TransportHandlers["onClose"]>(),
 })
 
-const target = { sandboxId: "sbx-api", session: "fix-auth", cols: 80, rows: 24 }
+const target = { sandboxId: "sbx-api", session: "fix-auth", cols: 80, rows: 24, holdInput: true }
+
+const decode = (data: unknown) => new TextDecoder().decode(data as Uint8Array)
+
+function open(holdInput: boolean) {
+  const h = handlers()
+  const t = createWebSocketTransport(
+    { ...target, holdInput },
+    h,
+    { protocol: "http:", host: "x" },
+    FakeWebSocket as unknown as typeof WebSocket
+  )
+  return { h, t, ws: FakeWebSocket.instances.at(-1)! }
+}
 
 describe("createWebSocketTransport", () => {
   it("conecta na URL da sessão e repassa eventos", () => {
@@ -41,14 +54,15 @@ describe("createWebSocketTransport", () => {
     expect(ws.url).toBe("ws://x/api/v1/sandboxes/sbx-api/sessions/fix-auth/terminal?cols=80&rows=24")
     expect(ws.binaryType).toBe("arraybuffer")
 
-    t.send("ignorado antes de abrir")
-    expect(ws.sent).toEqual([])
-
+    t.resize(90, 20)
     ws.readyState = FakeWebSocket.OPEN
-    ws.onopen?.()
-    expect(h.onOpen).toHaveBeenCalled()
+    expect(ws.sent).toEqual([])
+    ws.onmessage?.({ data: "$ " })
+    expect(h.onOpen).toHaveBeenCalledOnce()
+    expect(h.onOutput).toHaveBeenCalledWith("$ ")
+    h.onOutput.mockClear()
 
-    t.send("ls\r")
+    expect(t.send("ls\r")).toBe(true)
     t.resize(100, 30)
     // O TextEncoder do jsdom cria arrays de outro "realm": compara o conteúdo.
     expect(ArrayBuffer.isView(ws.sent[0])).toBe(true)
@@ -66,6 +80,45 @@ describe("createWebSocketTransport", () => {
     t.close()
     expect(ws.closedWith).toBe(1000)
     expect(ws.onclose).toBeNull()
+  })
+
+  it("guarda o que se digita até a primeira saída do terminal, e não só até o WebSocket abrir", () => {
+    const { h, t, ws } = open(true)
+    expect(t.send("o")).toBe(true)
+    ws.readyState = FakeWebSocket.OPEN
+    expect(t.send("i")).toBe(true)
+    expect(ws.sent).toEqual([])
+    expect(h.onOpen).not.toHaveBeenCalled()
+
+    ws.onmessage?.({ data: "$ " })
+    t.send("!")
+    expect(ws.sent.map(decode)).toEqual(["o", "i", "!"])
+    expect(h.onOpen).toHaveBeenCalledOnce()
+  })
+
+  it("na reconexão, recusa o que se digita antes de abrir", () => {
+    const { h, t, ws } = open(false)
+    expect(t.send("\r")).toBe(false)
+    ws.readyState = FakeWebSocket.OPEN
+    ws.onmessage?.({ data: "$ " })
+    expect(ws.sent).toEqual([])
+    expect(t.send("a")).toBe(true)
+    expect(ws.sent.map(decode)).toEqual(["a"])
+    expect(h.onInputDiscarded).not.toHaveBeenCalled()
+  })
+
+  it("joga fora o guardado quando a conexão cai ou a tela troca de sessão", () => {
+    for (const end of ["cai", "troca"]) {
+      const { t, ws } = open(true)
+      t.send("sim")
+      if (end === "cai") {
+        ws.onclose?.({ code: 1013, reason: "" })
+      } else {
+        t.close()
+      }
+      expect(t.send("\r")).toBe(false)
+      expect(ws.sent).toEqual([])
+    }
   })
 })
 

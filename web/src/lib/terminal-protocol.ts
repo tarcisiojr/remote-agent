@@ -10,6 +10,9 @@ export const CLOSE_TRY_AGAIN_LATER = 1013
 /** Fechamento normal: o processo do terminal terminou. */
 export const CLOSE_NORMAL = 1000
 
+/** Espera entre um texto e o Enter que o confirma: juntos, o agente os lê como uma colagem. */
+export const ENTER_DELAY_MS = 150
+
 /** Mensagem de redimensionamento do terminal. */
 export function resizeMessage(cols: number, rows: number): string {
   return JSON.stringify({ type: "resize", cols, rows })

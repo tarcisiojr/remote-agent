@@ -51,8 +51,8 @@ export function TouchControls({
 }) {
   const [text, setText] = useState("")
   const send = () => {
-    if (text.trim()) {
-      terminal.current?.submit(text)
+    // Recusado pelo terminal, o texto fica no campo para tentar de novo.
+    if (text.trim() && terminal.current?.submit(text)) {
       setText("")
     }
   }

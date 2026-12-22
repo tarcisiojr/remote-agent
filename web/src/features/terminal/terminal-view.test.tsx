@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { makeSession } from "@/test/session"
-import type { TransportFactory, TransportHandlers } from "@/lib/terminal-transport"
+import type { TerminalTarget, TransportFactory, TransportHandlers } from "@/lib/terminal-transport"
 import { FocusView, type FocusHandle } from "./focus-view"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
 
@@ -67,7 +67,7 @@ class FakeTerminal {
   loadAddon = vi.fn()
   open = vi.fn()
   write = vi.fn()
-  paste = vi.fn()
+  paste = vi.fn((text: string) => this.data?.(text))
   focus = vi.fn()
   dispose = vi.fn()
   scrollLines = vi.fn()
@@ -77,6 +77,7 @@ class FakeTerminal {
 }
 
 interface Fake {
+  target: TerminalTarget
   handlers: TransportHandlers
   send: ReturnType<typeof vi.fn>
   resize: ReturnType<typeof vi.fn>
@@ -85,8 +86,8 @@ interface Fake {
 
 function fakeFactory() {
   const opened: Fake[] = []
-  const factory: TransportFactory = (_target, handlers) => {
-    const t = { handlers, send: vi.fn(), resize: vi.fn(), close: vi.fn() }
+  const factory: TransportFactory = (target, handlers) => {
+    const t = { target, handlers, send: vi.fn(() => true), resize: vi.fn(), close: vi.fn() }
     opened.push(t)
     return t
   }
@@ -143,9 +144,45 @@ it("liga o terminal à sessão e repassa teclas, colagens e tamanho", async () =
   expect(opened[0].send).toHaveBeenCalledWith("\x03")
   expect(term.paste).toHaveBeenCalledWith("colado")
   vi.useFakeTimers()
-  ref.current!.submit("rode")
+  expect(ref.current!.submit("rode")).toBe(true)
   vi.advanceTimersByTime(200)
   expect(opened[0].send).toHaveBeenLastCalledWith("\r")
+})
+
+it("guarda a digitação só na primeira conexão, e diz quando não guarda", async () => {
+  const notice = /O que for digitado até lá não será enviado/
+  const { opened } = await mount()
+  expect(opened[0].target.holdInput).toBe(true)
+  expect(screen.queryByText(notice)).toBeNull()
+  act(() => opened[0].handlers.onInputDiscarded())
+  expect(screen.getByText(/Conectando ao terminal….*não será enviado/)).toBeTruthy()
+
+  act(() => opened[0].handlers.onClose(1006, ""))
+  expect(screen.getByText(/Conexão perdida.*não será enviado/)).toBeTruthy()
+  await waitFor(() => expect(opened).toHaveLength(2), { timeout: 3000 })
+  expect(opened[1].target.holdInput).toBe(false)
+  expect(screen.getByText(notice)).toBeTruthy()
+  act(() => opened[1].handlers.onOpen())
+  expect(screen.queryByRole("status")).toBeNull()
+})
+
+it("não confirma com Enter um texto recusado, nem em outra conexão", async () => {
+  const { ref, opened } = await mount()
+  opened[0].send.mockReturnValue(false)
+  vi.useFakeTimers()
+  expect(ref.current!.submit("rode")).toBe(false)
+  vi.advanceTimersByTime(200)
+  expect(opened[0].send).not.toHaveBeenCalledWith("\r")
+
+  // Aceito, mas a conexão cai antes do Enter: ele não passa para a seguinte.
+  opened[0].send.mockReturnValue(true)
+  vi.useRealTimers()
+  expect(ref.current!.submit("rode")).toBe(true)
+  act(() => opened[0].handlers.onClose(1006, ""))
+  await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
+  await waitFor(() => expect(opened).toHaveLength(2))
+  await waitFor(() => expect(opened[0].send).toHaveBeenLastCalledWith("\r"))
+  expect(opened[1].send).not.toHaveBeenCalled()
 })
 
 it("mostra o pedido de login, os links e copia do agente", async () => {
@@ -195,6 +232,7 @@ it("reconecta sozinho, sob pedido, e reabre o terminal fechado", async () => {
   expect(screen.getByText(/Tentando de novo em 1 s/)).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Reconectar agora" }))
   await waitFor(() => expect(opened).toHaveLength(2))
+  expect(opened[1].target.holdInput).toBe(false)
   expect(opened[0].close).toHaveBeenCalled()
 
   act(() => opened[1].handlers.onClose(1013, ""))

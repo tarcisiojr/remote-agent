@@ -118,7 +118,7 @@ it("abre um PR como draft com o link no aviso", async () => {
 function fakeTerminal(links: string[] = []) {
   const ref = createRef<TerminalHandle>() as { current: TerminalHandle }
   ref.current = {
-    submit: vi.fn(),
+    submit: vi.fn(() => true),
     paste: vi.fn(),
     key: vi.fn(),
     links: vi.fn(() => links),
@@ -134,9 +134,15 @@ it("escreve ao agente, aperta teclas, cola e anexa pelo toque", async () => {
   render(<TouchControls terminal={terminal} onAttach={onAttach} />)
   const send = screen.getByRole("button", { name: "Enviar" })
   expect((send as HTMLButtonElement).disabled).toBe(true)
-  await user.type(screen.getByLabelText("Mensagem para o agente"), "rode os testes")
+  const message = screen.getByLabelText<HTMLTextAreaElement>("Mensagem para o agente")
+  await user.type(message, "rode os testes")
+  // O terminal ainda não aceita: a mensagem continua no campo.
+  vi.mocked(terminal.current.submit).mockReturnValueOnce(false)
   await user.click(send)
-  expect(terminal.current.submit).toHaveBeenCalledWith("rode os testes")
+  expect(message.value).toBe("rode os testes")
+  await user.click(send)
+  expect(terminal.current.submit).toHaveBeenLastCalledWith("rode os testes")
+  expect(message.value).toBe("")
 
   await user.click(screen.getByRole("button", { name: "Esc" }))
   await user.click(screen.getByRole("button", { name: "Control + C" }))

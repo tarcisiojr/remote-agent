@@ -8,7 +8,13 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { authLink, findLinks, recentUrls, type TerminalLink } from "@/lib/terminal-links"
-import { CLOSE_NORMAL, CLOSE_TRY_AGAIN_LATER, decodeClipboard, reconnectDelay } from "@/lib/terminal-protocol"
+import {
+  CLOSE_NORMAL,
+  CLOSE_TRY_AGAIN_LATER,
+  decodeClipboard,
+  ENTER_DELAY_MS,
+  reconnectDelay,
+} from "@/lib/terminal-protocol"
 import type { TerminalTransport, TransportFactory } from "@/lib/terminal-transport"
 import { AuthStrip } from "./auth-strip"
 import { TERMINAL_FONT, terminalOptions } from "./terminal-options"
@@ -22,8 +28,8 @@ export interface TerminalHandle {
   type(text: string): void
   /** Cola texto, sem que quebras de linha o enviem pela metade. */
   paste(text: string): void
-  /** Cola o texto e confirma com Enter. */
-  submit(text: string): void
+  /** Cola o texto e confirma com Enter. Devolve false se o terminal não aceitou o texto. */
+  submit(text: string): boolean
   /** Envia uma tecla, sem mudar o foco. */
   key(data: string): void
   /** Endereços visíveis na tela. */
@@ -31,9 +37,11 @@ export interface TerminalHandle {
 }
 
 type ConnectionState =
-  { kind: "connecting" } | { kind: "open" } | { kind: "reconnecting"; seconds: number } | { kind: "ended" }
-
-const SUBMIT_DELAY_MS = 150
+  /** `accepts`: o que for digitado agora é enviado quando o terminal abrir. */
+  | { kind: "connecting"; accepts: boolean }
+  | { kind: "open" }
+  | { kind: "reconnecting"; seconds: number }
+  | { kind: "ended" }
 
 const isTouch = () => window.matchMedia("(pointer: coarse)").matches
 
@@ -99,7 +107,9 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const transportRef = useRef<TerminalTransport | null>(null)
-  const [state, setState] = useState<ConnectionState>({ kind: "connecting" })
+  /** Se o terminal aceitou a última entrada. */
+  const acceptedRef = useRef(false)
+  const [state, setState] = useState<ConnectionState>({ kind: "connecting", accepts: true })
   const [login, setLogin] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
 
@@ -111,11 +121,17 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     },
     paste: (text) => termRef.current?.paste(text),
     submit: (text) => {
+      acceptedRef.current = false
       termRef.current?.paste(text)
-      // Junto do texto, o Enter seria lido como parte do que foi colado.
-      window.setTimeout(() => transportRef.current?.send("\r"), SUBMIT_DELAY_MS)
+      if (!acceptedRef.current) {
+        return false
+      }
+      // O Enter vai pela mesma conexão do texto: sozinho em outra, confirmaria o que não devia.
+      const transport = transportRef.current
+      window.setTimeout(() => transport?.send("\r"), ENTER_DELAY_MS)
+      return true
     },
-    key: (data) => transportRef.current?.send(data),
+    key: (data) => void transportRef.current?.send(data),
     links: () => (termRef.current ? recentUrls(visibleLinks(termRef.current)) : []),
   }))
 
@@ -156,15 +172,16 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     term.loadAddon(fit)
     termRef.current = term
 
-    const connect = () => {
-      setState({ kind: "connecting" })
+    const connect = (first: boolean) => {
+      setState({ kind: "connecting", accepts: first })
       transportRef.current = transportFactory(
-        { sandboxId, session, cols: term.cols, rows: term.rows },
+        { sandboxId, session, cols: term.cols, rows: term.rows, holdInput: first },
         {
           onOpen: () => {
             attempt = 0
             setState({ kind: "open" })
           },
+          onInputDiscarded: () => setState({ kind: "connecting", accepts: false }),
           onOutput: (data) => term.write(data),
           onClose: (code) => {
             if (disposed) {
@@ -191,7 +208,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       }, 1000)
       retryTimer = window.setTimeout(() => {
         window.clearInterval(countdown)
-        connect()
+        connect(false)
       }, delay)
     }
 
@@ -211,11 +228,14 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       }
       term.open(container)
       fit.fit()
-      term.onData((data) => transportRef.current?.send(data))
+      term.onData((data) => {
+        acceptedRef.current = transportRef.current?.send(data) ?? false
+      })
       term.onResize(({ cols, rows }) => transportRef.current?.resize(cols, rows))
       resizeObserver.observe(container)
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-      connect()
+      // "Reconectar agora" e "Abrir de novo" também são reconexões.
+      connect(generation === 0)
       // Enquanto a fonte carregava, a pessoa pode ter aberto um painel: as teclas são
       // dele. Um que está se fechando não conta, como a busca que trouxe até aqui.
       if (!document.activeElement?.closest(":is([role=dialog], [role=alertdialog], [role=menu]):not([data-closed])")) {
@@ -250,6 +270,8 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
   )
 }
 
+const INPUT_NOT_SENT = "O que for digitado até lá não será enviado."
+
 function ConnectionStrip({ state, onReconnect }: { state: ConnectionState; onReconnect: () => void }) {
   if (state.kind === "open") {
     return null
@@ -257,18 +279,18 @@ function ConnectionStrip({ state, onReconnect }: { state: ConnectionState; onRec
   return (
     <div
       role="status"
-      className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
+      className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground [&>svg]:shrink-0"
     >
       {state.kind === "connecting" && (
         <>
           <Spinner />
-          Conectando ao terminal…
+          Conectando ao terminal…{!state.accepts && ` ${INPUT_NOT_SENT}`}
         </>
       )}
       {state.kind === "reconnecting" && (
         <>
           <Spinner />
-          Conexão perdida. Tentando de novo em {state.seconds} s.
+          Conexão perdida. Tentando de novo em {state.seconds} s. {INPUT_NOT_SENT}
           <Button size="xs" variant="ghost" onClick={onReconnect}>
             <RotateCwIcon data-icon="inline-start" />
             Reconectar agora
