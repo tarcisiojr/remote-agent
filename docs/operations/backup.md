@@ -43,7 +43,12 @@ O pacote é cifrado com o [age](https://age-encryption.org) para uma chave públ
 age-keygen -o chave-do-backup.txt      # mostra a chave pública (age1…)
 ```
 
-Sem o age instalado: `docker run --rm --entrypoint age-keygen remote-agents/backup:dev > chave-do-backup.txt`.
+Sem o age instalado, use o da imagem da ferramenta, na raiz do código:
+
+```bash
+docker build -t remote-agents/backup:dev -f scripts/backup/Dockerfile .
+(umask 077; docker run --rm --entrypoint age-keygen remote-agents/backup:dev > chave-do-backup.txt)
+```
 
 Guarde o arquivo num cofre de senhas e ponha a pública numa linha `BACKUP_RECIPIENT=age1…` de `deploy/compose/.env`. Para mais de uma pessoa conseguir abrir, separe as chaves públicas por vírgula.
 
