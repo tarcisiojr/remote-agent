@@ -55,13 +55,13 @@ func TestVidaDeUmTime(t *testing.T) {
 	if err := s.Remove(ctx, e.Ana, web.ID, e.Bia.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", cp.TeamPolicy{}); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", teams.PolicyChange{}); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("maintainer mudando as regras do time: %v", err)
 	}
-	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", cp.TeamPolicy{NoWebhooks: true}); err != nil || got.Name != "Web" || got.Policy != (cp.TeamPolicy{NoWebhooks: true}) {
+	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{NoWebhooks: new(true)}); err != nil || got.Name != "Web" || got.Policy != (cp.TeamPolicy{NoWebhooks: true}) {
 		t.Fatalf("alterar: %+v %v", got, err)
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, cp.Organization{Name: "Acme"}); err != nil {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete(ctx, e.Admin, web.ID); err != nil {
@@ -74,11 +74,37 @@ func TestVidaDeUmTime(t *testing.T) {
 		"Ana team.member_role (bia@x.com, maintainer)",
 		"Ana team.member_remove (bia@x.com)",
 		"Ops team.update (Web, maintainersEdit=false, noWebhooks=true)",
-		"Ops organization.update (Acme, maintainersEdit=false)",
+		"Ops organization.update (Acme, maintainersEdit=false, noWebhooks=false)",
 		"Ops team.delete (Web)",
 	}, "\n")
 	if got := audited(t, e); got != want {
 		t.Errorf("auditoria:\n%s\nesperado:\n%s", got, want)
+	}
+}
+
+// Quem não conhece noWebhooks, como um script antigo, não reabre o que foi
+// fechado; o que ele não diz de maintainersEdit fica no mais restrito.
+func TestRegraAusenteNaoReabre(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s := teams.New(e.Store, e.Svc)
+	web, err := s.Create(ctx, e.Admin, "Web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		change teams.PolicyChange
+		want   cp.TeamPolicy
+	}{
+		{teams.PolicyChange{MaintainersEdit: true, NoWebhooks: new(true)}, cp.TeamPolicy{MaintainersEdit: true, NoWebhooks: true}},
+		{teams.PolicyChange{MaintainersEdit: true}, cp.TeamPolicy{MaintainersEdit: true, NoWebhooks: true}},
+		{teams.PolicyChange{}, cp.TeamPolicy{NoWebhooks: true}},
+		{teams.PolicyChange{NoWebhooks: new(false)}, cp.TeamPolicy{}},
+	} {
+		team, err := s.Update(ctx, e.Admin, web.ID, "Web", c.change)
+		org, err2 := s.SetOrganization(ctx, e.Admin, "Acme", c.change)
+		if err != nil || err2 != nil || team.Policy != c.want || org.Policy != c.want {
+			t.Errorf("%+v: time %+v, organização %+v, %v %v", c.change, team.Policy, org.Policy, err, err2)
+		}
 	}
 }
 
@@ -117,11 +143,11 @@ func TestRecusasDosTimes(t *testing.T) {
 	fail := func(_ any, err error) error { return err }
 	for name, c := range map[string]struct{ err, want error }{
 		"dev cria time":               {fail(s.Create(ctx, e.Ana, "x")), cp.ErrForbidden},
-		"dev muda a organização":      {fail(s.SetOrganization(ctx, e.Ana, cp.Organization{Name: "x"})), cp.ErrForbidden},
+		"dev muda a organização":      {fail(s.SetOrganization(ctx, e.Ana, "x", teams.PolicyChange{})), cp.ErrForbidden},
 		"time sem nome":               {fail(s.Create(ctx, e.Admin, " ")), cp.ErrInvalidInput},
 		"nome comprido":               {fail(s.Create(ctx, e.Admin, strings.Repeat("a", 61))), cp.ErrInvalidInput},
-		"organização sem nome":        {fail(s.SetOrganization(ctx, e.Admin, cp.Organization{})), cp.ErrInvalidInput},
-		"renomear para vazio":         {fail(s.Update(ctx, e.Admin, "web", "", cp.TeamPolicy{})), cp.ErrInvalidInput},
+		"organização sem nome":        {fail(s.SetOrganization(ctx, e.Admin, "", teams.PolicyChange{})), cp.ErrInvalidInput},
+		"renomear para vazio":         {fail(s.Update(ctx, e.Admin, "web", "", teams.PolicyChange{})), cp.ErrInvalidInput},
 		"membro convida":              {fail(s.Add(ctx, e.Ana, "web", "bia@x.com", cp.TeamMember)), cp.ErrNotFound},
 		"membro se promove":           {fail(s.SetRole(ctx, e.Ana, "web", e.Ana.ID, cp.TeamMaintainer)), cp.ErrNotFound},
 		"membro tira outro":           {s.Remove(ctx, e.Ana, "web", leo.ID), cp.ErrNotFound},

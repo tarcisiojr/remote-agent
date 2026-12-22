@@ -40,11 +40,24 @@ func cleanName(name string) (string, error) {
 }
 
 func describe(name string, p cp.TeamPolicy) string {
-	out := fmt.Sprintf("%s, maintainersEdit=%t", name, p.MaintainersEdit)
-	if p.NoWebhooks {
-		out += ", noWebhooks=true"
+	return fmt.Sprintf("%s, maintainersEdit=%t, noWebhooks=%t", name, p.MaintainersEdit, p.NoWebhooks)
+}
+
+// PolicyChange é a troca das regras do time ou da organização.
+type PolicyChange struct {
+	// MaintainersEdit ausente é falso, o mais restrito.
+	MaintainersEdit bool `json:"maintainersEdit"`
+	// NoWebhooks ausente fica como está: quem não o conhece não reabre um time
+	// fechado.
+	NoWebhooks *bool `json:"noWebhooks,omitempty"`
+}
+
+func (c PolicyChange) apply(p cp.TeamPolicy) cp.TeamPolicy {
+	p.MaintainersEdit = c.MaintainersEdit
+	if c.NoWebhooks != nil {
+		p.NoWebhooks = *c.NoWebhooks
 	}
-	return out
+	return p
 }
 
 // Organization devolve o nome e as regras da organização.
@@ -53,14 +66,18 @@ func (s *Service) Organization(ctx context.Context) (cp.Organization, error) {
 }
 
 // SetOrganization troca o nome e as regras da organização.
-func (s *Service) SetOrganization(ctx context.Context, user cp.User, o cp.Organization) (cp.Organization, error) {
+func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string, policy PolicyChange) (cp.Organization, error) {
 	if err := cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
 		return cp.Organization{}, err
 	}
-	var err error
-	if o.Name, err = cleanName(o.Name); err != nil {
+	o, err := s.store.Organization(ctx)
+	if err != nil {
 		return cp.Organization{}, err
 	}
+	if o.Name, err = cleanName(name); err != nil {
+		return cp.Organization{}, err
+	}
+	o.Policy = policy.apply(o.Policy)
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err
 	}
@@ -111,7 +128,7 @@ func nameTaken(err error) error {
 }
 
 // Update troca o nome e as regras do time.
-func (s *Service) Update(ctx context.Context, user cp.User, id, name string, policy cp.TeamPolicy) (cp.Team, error) {
+func (s *Service) Update(ctx context.Context, user cp.User, id, name string, policy PolicyChange) (cp.Team, error) {
 	t, err := s.Get(ctx, user, cp.EditTeam, id)
 	if err != nil {
 		return cp.Team{}, err
@@ -119,11 +136,11 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	if t.Name, err = cleanName(name); err != nil {
 		return cp.Team{}, err
 	}
-	t.Policy = policy
+	t.Policy = policy.apply(t.Policy)
 	if err := s.store.UpdateTeam(ctx, t); err != nil {
 		return cp.Team{}, nameTaken(err)
 	}
-	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, policy))
+	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, t.Policy))
 	return t, nil
 }
 

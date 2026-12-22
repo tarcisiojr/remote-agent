@@ -4,12 +4,13 @@ import (
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/teams"
 )
 
 func (s *Server) teamRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{pattern: "GET /api/v1/organization", summary: "Mostra a organização e as regras dela", handler: s.handleOrganization, out: cp.Organization{}},
-		route{pattern: "PUT /api/v1/organization", summary: "Muda a organização", handler: s.handleSetOrganization, body: cp.Organization{}, needs: []string{"name"}, out: cp.Organization{}},
+		route{pattern: "PUT /api/v1/organization", summary: "Muda a organização", handler: s.handleSetOrganization, body: teamBody{}, needs: []string{"name"}, out: cp.Organization{}},
 		route{pattern: "GET /api/v1/teams", summary: "Lista os times", handler: s.handleListTeams, list: &teamList, out: teamView{}},
 		route{pattern: "POST /api/v1/teams", summary: "Cria um time", handler: s.handleCreateTeam, body: newTeamBody{}, needs: []string{"name"}, status: http.StatusCreated, out: teamView{}},
 		route{pattern: "GET /api/v1/teams/{id}", summary: "Mostra um time", handler: s.handleGetTeam, out: teamView{}},
@@ -33,11 +34,11 @@ func (s *Server) handleOrganization(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetOrganization(w http.ResponseWriter, r *http.Request) {
-	var req cp.Organization
+	var req teamBody
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.teams.SetOrganization(r.Context(), UserFrom(r), req))
+	respond(w, http.StatusOK)(s.teams.SetOrganization(r.Context(), UserFrom(r), req.Name, req.Policy))
 }
 
 type (
@@ -45,8 +46,8 @@ type (
 		Name string `json:"name"`
 	}
 	teamBody struct {
-		Name   string        `json:"name"`
-		Policy cp.TeamPolicy `json:"policy"`
+		Name   string             `json:"name"`
+		Policy teams.PolicyChange `json:"policy"`
 	}
 	newMember struct {
 		Email string      `json:"email"`
