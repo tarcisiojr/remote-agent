@@ -47,8 +47,12 @@ flowchart TB
 | Objetos | MinIO |
 | Identidade | Keycloak ou o IdP corporativo existente (OIDC), ou só contas da plataforma (`auth.mode=local`, com `auth.adminEmail` e `ADMIN_PASSWORD` no Secret, de 12 caracteres ou mais). O administrador soma outros provedores pela interface |
 | Entrega | GitOps com Argo CD + Helm charts |
-| Observabilidade | OpenTelemetry, Prometheus, Loki, Grafana; exportação de auditoria para o SIEM |
+| Observabilidade | Prometheus e Grafana ([implementado](../operations/observabilidade.md)); registros em JSON para o coletor que houver (Loki ou outro); exportação de auditoria para o SIEM |
 | Admissão | Política que só aceita imagens assinadas (Kyverno ou similar) |
+
+### Rastreamento sem OpenTelemetry
+
+Por ora, o que liga um pedido ao que ele causou é o `X-Request-Id`, presente nos registros do control plane e do Relay. O OpenTelemetry ficou de fora: são três processos nossos, com poucos saltos, e o SDK com o exportador somaria mais dependências que tudo o que as métricas pediram, e ainda um coletor para operar. Vale rever se surgirem mais serviços entre o pedido e a sandbox, ou quando for preciso medir onde o tempo se perde dentro de um pedido. O número já é propagado entre os serviços, no mesmo caminho que o contexto de um rastreamento usaria.
 
 ## Provider Kubernetes (implementado)
 

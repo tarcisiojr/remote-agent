@@ -16,6 +16,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
+| Observabilidade | ✅ Métricas do Prometheus em porta própria, prontidão, alertas, painel e registros em JSON com o número do pedido: [como ligar](../operations/observabilidade.md) | Ajustar os limites dos alertas com o piloto; rastreamento, se surgirem mais serviços |
 | Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |

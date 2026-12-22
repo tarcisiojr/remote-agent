@@ -1,0 +1,136 @@
+# Observabilidade
+
+Como saber se a plataforma está bem: prontidão, métricas do Prometheus, alertas e registros. Tudo o que está aqui vem desligado ou no modo mais discreto; ligue o que for usar.
+
+## Vida e prontidão
+
+| Endereço | Diz | Quando falha |
+|---|---|---|
+| `GET /api/healthz` (control plane) | O processo está vivo | Só se ele travar |
+| `GET /api/readyz` (control plane) | Se ele pode atender, e o estado de cada dependência | 503 sem o banco |
+| `GET /healthz` (Relay, 8080; proxy de saída, 3128) | O processo está vivo | Só se ele travar |
+
+O `readyz` responde sem login, por isso traz só nomes e estados; o motivo de cada falha está nos registros:
+
+```json
+{"status": "degraded", "checks": {"database": "ok", "relay": "ok", "vault": "unavailable"}}
+```
+
+- `unavailable` (503): falta o banco, e nada funciona sem ele.
+- `degraded` (200): o cofre ou o Relay está fora. O control plane continua no ar, porque a interface ainda serve para ver o que há e explicar o problema.
+
+Cada dependência tem 2 segundos para responder, e o resultado vale por 5: consultar mais vezes não pesa sobre elas. No chart, a `livenessProbe` usa o `healthz` e só reinicia um processo travado por cerca de dois minutos. Reiniciar porque o banco caiu não o traria de volta e ainda interromperia as operações em andamento.
+
+## Métricas
+
+As sandboxes alcançam o Relay e o proxy de saída pela rede. Por isso as métricas ficam em **outra porta**, que não abre se você não pedir, e nunca na porta de um serviço.
+
+| Variável | Serviço |
+|---|---|
+| `CP_METRICS_ADDR` | control plane |
+| `RELAY_METRICS_ADDR` | Relay |
+| `EGRESS_METRICS_ADDR` | proxy de saída |
+| `METRICS_TOKEN` | os três: token de 16 caracteres ou mais, enviado como `Authorization: Bearer` |
+
+O endereço é o da rede da plataforma, como `10.0.0.5:9464`. Em todas as interfaces (`:9464`), o serviço só sobe com `METRICS_TOKEN`, porque a porta apareceria também do lado das sandboxes.
+
+### No Docker Compose
+
+Em `deploy/compose/.env`:
+
+```sh
+METRICS_PORT=9464
+METRICS_TOKEN=um-token-longo   # opcional
+```
+
+Depois do `make up`, ligue o seu Prometheus à rede `remote-agents-platform` e colete de `controlplane-metrics:9464`, `relay-metrics:9464` e `egress-metrics:9464`. Esses nomes só existem nessa rede, e nada é publicado na máquina.
+
+### No Kubernetes
+
+```yaml
+metrics:
+  enabled: true
+  from: # quem coleta; sem isto, o chart não instala
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  tokenKey: METRICS_TOKEN # opcional: chave do existingSecret
+  serviceMonitor: { enabled: true, labels: { release: prometheus } } # com o Prometheus Operator
+```
+
+O que separa as sandboxes das métricas é a NetworkPolicy, como no resto do chart. Se o seu cluster não a aplica em todos os nós, use também o `tokenKey`. Sem o Operator, colete dos Services `controlplane-metrics`, `relay-metrics` e `egress-metrics`.
+
+### O que cada uma diz
+
+Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório, endereço ou domínio: cada rótulo aceita só uma lista de valores, e o que vier de fora vira `other`. O detalhe está nos registros.
+
+| Métrica | O que diz |
+|---|---|
+| `remote_agents_build_info` | Versão em execução (`version`); sempre 1 |
+| `remote_agents_http_requests_total` | Pedidos por `route` (o padrão, como `/api/v1/sandboxes/{id}`), `method` e `status` (`2xx`, `5xx`…) |
+| `remote_agents_http_request_duration_seconds` | Duração por `route` e `method`; os WebSockets ficam de fora |
+| `remote_agents_dependency_up` | 1 se o `database`, o `vault` ou o `relay` responde ao control plane |
+| `remote_agents_sandboxes` | Sandboxes por `state` |
+| `remote_agents_sandbox_operation_duration_seconds` | Quanto levou cada `operation` (`create`, `resume`, `suspend`, `delete`) que deu certo |
+| `remote_agents_sandbox_operation_failures_total` | Operações que falharam, por `reason` (`timeout`, `vault`, `docker_unavailable`, `missing_resource`, `provider`, `other`) |
+| `remote_agents_tasks` | Tarefas autônomas por `state` e `source` (`gitlab`, `github`, `schedule`, `grafana`…) |
+| `remote_agents_scheduler_lag_seconds` | Atraso da tarefa agendada que mais espera; até uns 20 segundos é normal |
+| `remote_agents_routine_last_success_timestamp_seconds` | Última rodada boa de cada `routine` (ou a partida do processo) |
+| `remote_agents_routine_failures_total` | Rodadas que falharam, por `routine` |
+| `remote_agents_vault_requests_total` | Chamadas ao cofre, por `operation` e `result` |
+| `remote_agents_vault_token_ttl_seconds` | Tempo até o token do cofre vencer; ausente se ele não vence |
+| `remote_agents_provider_requests_total` | Chamadas ao Docker ou ao Kubernetes, por `operation` e `result` |
+| `remote_agents_scm_requests_total` | Chamadas à API do GitLab e do GitHub, por `provider` e `result` |
+| `remote_agents_db_pool_connections` | Conexões com o banco, por `state` (`in_use`, `idle`) |
+| `remote_agents_db_pool_max_connections` | Limite de conexões |
+| `remote_agents_db_pool_waits_total` | Vezes em que alguém esperou por uma conexão |
+| `remote_agents_relay_agents` | Sandboxes conectadas ao Relay |
+| `remote_agents_relay_terminals` | Terminais abertos no navegador |
+| `remote_agents_egress_connections_total` | Pedidos de saída por `decision`: `allowed`, `denied_host`, `denied_ip_or_port`, `denied_tls_name`, `upstream_error` |
+
+Em `result`, `refused` é a recusa esperada (o token da pessoa não pode, a issue não existe) e `error` é a dependência falhando. As rotinas são:
+
+| `routine` | O que faz |
+|---|---|
+| `idle_suspend`, `repo_bases`, `agent_images` | Suspende as ociosas e apaga bases de repositório e imagens que sobraram |
+| `alerts` | Avisa a pessoa de que uma sessão precisa dela |
+| `schedules`, `done_tasks` | Começa as tarefas agendadas e encerra as concluídas; medem a leitura do banco que abre cada rodada |
+| `network_policy` | O proxy de saída busca a lista de rede no control plane |
+
+O git das sandboxes também passa pela plataforma: um clone que falha aparece em `remote_agents_http_requests_total`, na rota `/internal/git/` do control plane.
+
+As contagens do banco são lidas no máximo a cada 15 segundos. Se a leitura falha, a série some em vez de repetir um valor velho. Há ainda as métricas padrão do Go e do processo (`go_*`, `process_*`).
+
+## Alertas e painel
+
+Em [`deploy/observability`](../../deploy/observability):
+
+- **`alertas.yml`**: regras do Prometheus. Cada uma traz na descrição o que olhar primeiro. Os limites são um ponto de partida: ajuste ao tamanho da sua instalação.
+- **`grafana.json`**: painel para importar no Grafana (Dashboards > Import), com a fonte de dados à escolha.
+
+`make observability-check` confere e testa as regras com o `promtool`; rode-o depois de mudar uma.
+
+## Registros
+
+| Variável | Valores | Padrão |
+|---|---|---|
+| `LOG_FORMAT` | `text`, `json` | `text` |
+| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` | `info` |
+
+Valem nos quatro programas. No Compose, ponha-as em `deploy/compose/.env`; no chart, em `logs.format` e `logs.level`. Com um valor que não existe, o serviço não sobe e diz qual é. O `agentd`, dentro da sandbox, só avisa e segue no padrão: a plataforma não envia estas variáveis às sandboxes, porque os programas da pessoa também as leriam; para mudá-las, use a imagem do blueprint.
+
+### Seguir um pedido
+
+Toda resposta da API traz `X-Request-Id`, e a interface mostra o número nos erros inesperados. Ele aparece no campo `pedido` de cada linha que o pedido causou no control plane, no Relay e no que continuou em segundo plano, como criar a sandbox:
+
+```sh
+docker compose -f deploy/compose/docker-compose.yml logs | grep 0b9f1b1e-6f0a-4f5e-9c3b-2f8f0f1f2a3b
+```
+
+Quem chama pode enviar o próprio número, em formato UUID; qualquer outro formato é trocado por um novo. As falhas do servidor (5xx) sempre ganham uma linha; no nível `debug`, todos os pedidos ganham.
+
+As linhas das tarefas autônomas não levam o número, porque elas não nascem de um pedido só: procure pelo id da tarefa ou da sandbox.
+
+### O que não vai para os registros
+
+Nem texto de sessão, nem o que se digita no terminal, nem segredo. Como última barreira, o que parecer credencial num erro (senha em URL, `Bearer`, `token=`, os prefixos de token do GitLab e do GitHub) sai como `***`.
+
+Eles dizem, sim, ids de sandbox e de usuário, domínios acessados pelas sandboxes e endereços de rede. Guarde-os como dado interno.

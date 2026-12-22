@@ -168,7 +168,11 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 502 | `secrets_unavailable`, `agent_error` | O cofre, o servidor de código ou a sandbox não respondeu |
 
 Toda resposta traz `X-Request-Id`. Quem chama pode enviar o próprio, em formato
-UUID. O mesmo número aparece nos registros do control plane quando há erro 500.
+UUID. O mesmo número aparece nos registros do control plane e do Relay, em tudo o
+que o pedido causou: [seguir um pedido](../operations/observabilidade.md#seguir-um-pedido).
+
+`GET /api/healthz` diz se o processo está vivo, e `GET /api/readyz`, se ele pode
+atender; os dois respondem sem login.
 
 ## Rotas
 
