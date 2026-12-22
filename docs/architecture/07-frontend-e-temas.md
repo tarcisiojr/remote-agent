@@ -86,6 +86,16 @@ O título da sessão tem prioridade: é ele que diz em qual sessão se está dig
 - Um painel aberto pelo menu devolve o foco ao "…", e girar o aparelho não o fecha.
 - Título longo perde o meio, e não o fim. Se outra sessão começa e termina igual, fica à vista um trecho que só este tem. O nome inteiro está no nome acessível e no painel do título.
 - Ação nova no cabeçalho entra em `header-space.ts`, com a largura a partir da qual aparece.
+- Com alguém acompanhando a sessão, Compartilhar não vai para o menu: quem é dono precisa ver isso em qualquer largura.
+
+## Acompanhar a sessão de outra pessoa
+
+A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compartilhada/<id>`. Não reaproveita o componente do terminal, que digita, anexa e copia.
+
+- Usa as colunas e linhas da tela do dono. A letra se ajusta à área, de 11 a 16 px; se nem a menor couber, a área rola.
+- Nenhuma tecla é do terminal: Tab sai dele, e as setas rolam a área.
+- Fechada com 4403, 4404 ou 4409, mostra o motivo e não reconecta. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
+- Quem entra aparece ao dono num aviso, uma vez por convite, e no botão do cabeçalho, sem deslocar os vizinhos.
 
 ## Digitar antes de o terminal abrir
 
@@ -102,7 +112,7 @@ Com o dedo como apontador, a sessão ganha um campo para escrever ao agente e as
 
 ## Login do agente
 
-Quando aparece no terminal um endereço que parece de autenticação, a interface mostra de qual site ele é, com os botões de abrir e copiar. Vale para qualquer agente e em qualquer tela. Os demais endereços são clicáveis no terminal.
+Quando aparece no terminal um endereço que parece de autenticação, a interface mostra de qual site ele é, com os botões de abrir e copiar. Vale para qualquer agente e em qualquer tela. Os demais endereços são clicáveis no terminal. Com a sessão compartilhada, a faixa avisa que o link e o código também são vistos e oferece parar.
 
 Limite conhecido: agentes cujo login volta para `http://localhost:<porta>` não concluem, porque a volta acontece no aparelho da pessoa, e não na sandbox. Para eles, o adaptador precisa usar o login por código de dispositivo.
 

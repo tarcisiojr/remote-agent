@@ -1,0 +1,80 @@
+# Compartilhar uma sessão
+
+Quem é dono de uma sandbox pode deixar outra pessoa ver uma sessão ao vivo, para tirar uma dúvida ou revisar junto. Ela vê a tela e não digita.
+
+## Convidar
+
+1. Abra a sessão e clique em **Compartilhar**, no cabeçalho. Em telas estreitas, está no menu **…**.
+2. Escolha uma pessoa do seu time ou o time todo. Se a organização deixar, também dá para convidar alguém de fora, pelo e-mail.
+3. Escolha por quanto tempo. A proposta é de 2 horas.
+
+A sessão aparece para a pessoa em **Compartilhadas comigo**, na barra lateral, em até 15 segundos. Se ela configurou os avisos do Google Chat, recebe também o link.
+
+Convidar **o time** convida quem está nele naquele momento. Quem entrar depois não vê. Convidar de novo a mesma pessoa troca o prazo.
+
+## Quem está vendo
+
+Quando alguém entra, um aviso diz quem é, e o botão **Compartilhar** vira um olho com a contagem, que fica à vista em qualquer largura. O painel mostra cada pessoa com acesso e até quando.
+
+## Parar
+
+No mesmo painel, **Parar** encerra o acesso de uma pessoa e **Parar com todos**, o de todas. A tela delas fecha na hora, com o motivo.
+
+O acesso também acaba quando:
+
+| O que acontece | Quando fecha |
+|---|---|
+| O prazo vence | na hora |
+| A sessão é encerrada, ou a sandbox é suspensa ou apagada | na hora. Ao retomar, é preciso convidar de novo |
+| Você ou a pessoa sai do time que os liga, ou ele é apagado | na hora. Voltar ao time não refaz o convite |
+| Um de vocês é bloqueado | na hora |
+| A organização ou o time restringe a regra | na hora |
+| O papel de quem vê passa a `admin` ou `auditor`, ou o login dela vence | em até 15 segundos |
+
+## O que a pessoa vê
+
+**Tudo o que aparecer na tela a partir da entrada**, inclusive senhas, chaves e códigos de login. Quando o agente pede login numa sessão compartilhada, a tela lembra disso e oferece parar.
+
+**Encerrar o acesso não desfaz o que já foi visto.** Se um segredo apareceu, troque-o.
+
+O que ela **não** alcança:
+
+- digitar, colar ou usar o mouse na sessão, nem mudar o tamanho da sua tela;
+- o que o agente copia para a área de transferência;
+- outras sessões da mesma sandbox, anexos, mudanças, preview e atividade;
+- suas contas de código e variáveis, a não ser que apareçam na tela.
+
+Alguém vendo não conta como uso: a sandbox suspende por ociosidade como antes, e os avisos do agente continuam chegando a você.
+
+## Quem pode ser convidado
+
+Por padrão, quem divide um time com você. O que é de um time fica nele: numa sandbox do time Dados, só dá para convidar quem é do Dados. Uma sandbox que juntou arquivos de mais de um time não pode ser compartilhada.
+
+**Administradores e auditores não podem ser convidados.** Eles também não entram por conta própria, nem se forem do seu time.
+
+## As regras
+
+Em **Configurações → Times**, o administrador escolhe para a organização e para cada time:
+
+| Opção | Padrão | O que muda |
+|---|---|---|
+| **Convidar para acompanhar** | ligado | Desligado, ninguém compartilha |
+| **Convidar quem é de fora do time** | desligado | Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma |
+| **Prazo máximo do convite** | 1 dia | De 5 minutos, pela API, a 7 dias |
+
+O time só restringe, e a escolha dele vale para as sandboxes dele. **Restringir encerra na hora os convites que deixarem de valer** e encurta os que passam do novo prazo. Cada sessão pode ter até 100 convites e 10 pessoas vendo ao mesmo tempo, cada uma em até 3 janelas.
+
+## Auditoria
+
+Em **Configurações → Auditoria** ficam quem convidou quem e até quando, quem começou e parou de ver, e por que cada convite acabou. O que aparece na tela não é gravado.
+
+## Se não funcionar
+
+| O que aparece | O que fazer |
+|---|---|
+| "Esta sessão não pode ser acompanhada" | A sandbox foi criada antes deste recurso. Abra a sessão numa sandbox nova: retomar não basta |
+| "Esta sessão não está compartilhada com você" | O prazo acabou, o convite foi encerrado ou o link é de outra pessoa. Peça outro |
+| O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |
+| "não é possível compartilhar com este e-mail" | A pessoa ainda não entrou na plataforma, ou não divide um time com você |
+
+A decisão e o que vem depois estão no [ADR 0021](../adr/0021-compartilhar-sessao.md).

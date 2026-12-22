@@ -221,6 +221,8 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 |---|---|---|---|---|---|
 | Ver a sandbox do time | sim | sim | sim | sim | não |
 | Terminal, anexos, mudanças e preview | sim | não | não | não | não |
+| Convidar alguém para ver uma sessão | sim | não | não | não | não |
+| Ver a sessão, sem digitar | sim | convidado | convidado | não | convidado, se a organização deixar |
 | Atividade da sandbox do time | sim | sem o texto das sessões | sem o texto das sessões | não | não |
 | Suspender e apagar a sandbox | sim | sim | não | sim | não |
 | Renomear e retomar a sandbox | sim | com a regra | não | não | não |
@@ -235,7 +237,7 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Ver que o webhook do time existe, e apagá-lo | sim | sim | não | sim | não |
 | Editar, testar e ver o histórico do webhook | sim | não | não | não | não |
 
-"Com a regra" é `maintainersEdit`, explicada abaixo. Repositório, blueprint e permissões de um gatilho não mudam depois de criado.
+"Com a regra" é `maintainersEdit`, explicada abaixo; "convidado", quem [recebeu um convite do dono](#acompanhar-uma-sessão). Repositório, blueprint e permissões de um gatilho não mudam depois de criado.
 
 - O que a pessoa não alcança responde 404, como se não existisse.
 - **Regra ajustável**: `maintainersEdit` (desligada) deixa os maintainers alterarem, retomarem e executarem o que é dos colegas de time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. **Quem a liga deixa os maintainers fazerem agentes agir com a conta de outra pessoa**: as instruções que um maintainer escreve num gatilho ou agendamento rodam com o login, os tokens e as variáveis do dono.
@@ -255,6 +257,23 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
   Só quem opera a instalação faz o passo 2: a plataforma não tem um caminho para isso, de propósito.
 - O SSO da instalação só distingue administrador e dev. Ele não cria auditores, e refaz o papel a cada login: para ter um auditor, use uma conta da plataforma ou um provedor sem papel de administrador configurado.
 - Mudanças na organização, em times, membros e papéis vão para a auditoria.
+
+### Acompanhar uma sessão
+
+O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/0021-compartilhar-sessao.md), [guia](../operations/compartilhar-sessao.md)).
+
+| Regra | Onde é imposta |
+|---|---|
+| Só o dono convida, vê os convites e os encerra | `ShareSession`, em `authz.go` |
+| O convite é de uma sessão. A rota recebe o id dele, e nunca o da sandbox | `api/shares.go`; um teste passa por todas as rotas do servidor e falha se uma nova não disser quem entra |
+| Administrador e auditor não são convidados, e quem vira um deles perde o acesso | `canBeGuest` (administrador) e `relations` (auditor), em `authz.go` |
+| Quem acompanha não digita nem redimensiona | O control plane não repassa o que recebe, e o canal do Relay só tem um sentido. O cliente só de leitura do tmux é uma camada a mais, dentro da sandbox do dono |
+| O que o agente copia não vai para quem acompanha | O `agentd` anexa com um tipo de terminal sem esse recurso, e a interface não o atende |
+| O convite acaba com o prazo, o time, o bloqueio, a política, a sessão ou a sandbox | O pacote `sharing` fecha as conexões na hora e confere todas a cada 15 segundos. Sair do time apaga o convite no banco, por chave estrangeira |
+| Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
+| Token de API não compartilha nem acompanha | Nenhuma das ações está em `scopes.go` |
+
+**O que não dá para garantir:** a pessoa vê, e pode gravar, tudo o que aparecer na tela, inclusive um segredo. Encerrar o acesso não desfaz isso.
 
 ### Temas e assets (T9)
 

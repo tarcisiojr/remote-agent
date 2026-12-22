@@ -29,6 +29,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
+| [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo: convidar, parar, o que a pessoa vê e as regras |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
 ## Desenvolvimento
@@ -61,6 +62,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0017](adr/0017-repositorios-permitidos.md) | Repositórios permitidos em três listas, da organização, do time e da conta, com uma decisão só | Aceito |
 | [0019](adr/0019-autoria-do-agente-no-git.md) | O git diz o que o agente fez, sozinho ou com a pessoa: linhas no commit, rodapé do servidor e push na auditoria | Aceito |
 | [0020](adr/0020-acesso-do-agentd.md) | Acesso do `agentd` com token de vida curta, credencial trocada a cada uso e duas chaves durante a troca | Aceito |
+| [0021](adr/0021-compartilhar-sessao.md) | Compartilhar uma sessão em níveis, a começar por só ver: convite com prazo, rota própria e corte na hora | Aceito |
 | [0022](adr/0022-contas-de-codigo-do-time.md) | Contas de código do time, com um robô compartilhado, lista fechada e a conta pessoal na frente | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

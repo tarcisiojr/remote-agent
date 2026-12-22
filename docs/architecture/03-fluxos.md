@@ -34,6 +34,29 @@ sequenceDiagram
 
 O login do client acontece **dentro da sessão**, pelo fluxo do próprio provedor. A credencial fica no PVC `~/.agent-login` do usuário; a plataforma não a lê nem a armazena. Ver [04 — Segurança](04-seguranca.md#credenciais-e-licenças).
 
+### Acompanhar a sessão de outra pessoa
+
+```mermaid
+sequenceDiagram
+    actor Dono
+    actor Convidado
+    participant CP as Control plane
+    participant RL as Relay
+    participant SBX as agentd (tmux)
+
+    Dono->>CP: convida para uma sessão, com prazo
+    CP->>CP: confere dono, política e times; grava e audita
+    Convidado->>CP: abre a tela pelo id do convite
+    CP->>CP: confere tudo de novo e registra quem está vendo
+    CP->>RL: abre o canal de ver a sessão
+    RL->>SBX: watch_terminal
+    SBX-->>Convidado: tela e tamanho, num sentido só
+    Dono->>CP: para de compartilhar
+    CP--xConvidado: fecha a tela, com o motivo
+```
+
+O que o convidado envia para no control plane. O registro vem antes da última conferência: um convite encerrado entre as duas não deixa tela aberta. Os níveis e o que encerra o acesso estão no [ADR 0021](../adr/0021-compartilhar-sessao.md).
+
 ## B) Webhook → tarefa → MR
 
 ```mermaid

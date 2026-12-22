@@ -165,6 +165,11 @@ O **R de prompt**: um R feito de uma haste, do `>` e do `_` do terminal. Na inte
 - **Estado sem deslocar:** a contagem de quem espera fica sobre o ícone, e o aviso de perfil novo toma o lugar da seta do título.
 - **Toque:** alvos de 44px, inclusive nas linhas do menu.
 
+### Sessão compartilhada
+- **Presença:** com alguém olhando, o ícone de Compartilhar vira um olho com a contagem por cima. O nome de quem entrou vem num aviso e no painel; nada muda de lugar.
+- **Lateral:** "Compartilhadas comigo", acima do rodapé, com linhas de 44px: título e, em label quieta, dono e prazo. Some quando não há nenhuma.
+- **Tela de quem acompanha:** faixa neutra com o olho e o texto "Só leitura", acima do terminal. Sem o acento: não há ação a tomar.
+
 ### Session Row (lateral)
 - **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador verde-petróleo quando há saída não vista.
 - **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.

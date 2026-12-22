@@ -22,9 +22,9 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & access & teams & tokens & themes & webhooks & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & profiles & access & teams & sharing & tokens & themes & webhooks & cp
     automation --> blueprints
-    automation & blueprints & connections & memory & profiles & access & teams & tokens & themes & webhooks --> cp
+    automation & blueprints & connections & memory & profiles & access & teams & sharing & tokens & themes & webhooks --> cp
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
@@ -39,6 +39,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `gitpush` | O que um `git push` muda, lido do começo do pedido |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
+| `sharing` | Convites para acompanhar uma sessão: quem recebe, quando acabam e quem está vendo |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
 | `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
