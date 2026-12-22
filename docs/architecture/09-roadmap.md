@@ -16,6 +16,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
 | Conexão do `agentd` | 🟡 TLS com CA própria (obrigatório no Kubernetes) e token HMAC por sandbox | Tokens de vida curta com renovação; mTLS se a empresa exigir |
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
+| Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
 | GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |

@@ -48,6 +48,10 @@ Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, entã
 - Espere por um estado, nunca por um tempo: `expect` e `expect.poll` já tentam de novo.
 - Procure pelo papel e pelo nome acessível (`getByRole`, `getByLabel`), como a pessoa.
 
+## Backup
+
+`make backup-check` usa a mesma plataforma descartável, com `e2e/backup` no lugar dos cenários: ele [restaura um backup](../operations/backup.md#como-é-testado) em outra, que o próprio teste sobe com o nome da execução mais `-b`. Fica à parte porque a cópia leva o banco inteiro, com as sandboxes dos outros testes.
+
 ## Isolamento
 
 Outras plataformas podem usar o mesmo Docker: o seu `make up` e outros `make e2e`. Cada execução tem um nome próprio, `ra-e2e-<máquina>-<processo>-<aleatório>`, e a limpeza só procura por ele.

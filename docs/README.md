@@ -23,6 +23,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | Documento | Conteúdo |
 |---|---|
 | [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
+| [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
 ## Desenvolvimento
 

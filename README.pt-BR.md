@@ -117,6 +117,7 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
    | `make web-check` | Lint, tipos, testes com cobertura e build do frontend |
    | `make check` | Os dois anteriores |
    | `make e2e` | A plataforma de ponta a ponta, numa cópia descartável e com um navegador de verdade (requer Docker, Go, Node.js 22.18+ e pnpm) |
+   | `make backup-check` | Backup de uma plataforma descartável restaurado em outra, e os casos de falha (requer o mesmo que o `make e2e`) |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
    | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
    | `make deps-check` | Vulnerabilidades conhecidas, e com correção, nas dependências do Go e da web (requer Docker) |

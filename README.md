@@ -121,6 +121,7 @@ Issues and pull requests are welcome. For larger changes, open an issue first to
    | `make web-check` | Frontend lint, types, tests with coverage and build |
    | `make check` | Both of the above |
    | `make e2e` | The whole platform end to end, in a disposable copy with a real browser (needs Docker, Go, Node.js 22.18+ and pnpm) |
+   | `make backup-check` | Backup of one disposable platform restored into another, plus the failure cases (same needs as `make e2e`) |
    | `make kube-check` | The Helm chart, in a disposable kind cluster |
    | `make vm-check` | The test VM scripts, with simulated commands |
    | `make deps-check` | Known vulnerabilities with a fix in the Go and web dependencies (needs Docker) |

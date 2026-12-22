@@ -19,6 +19,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 - **Times**: sandboxes, automações, blueprints e notas podem ser vistos por um time, com maintainers e membros. O terminal é só do dono, inclusive para o administrador.
 - **Avisos** quando o agente precisa da pessoa, também pelo Google Chat.
 - **Administração** na interface: tempos, limites, destinos de rede liberados, temas da empresa e auditoria.
+- **Backup** do banco e dos segredos num pacote cifrado, com verificação e restauração para o Docker Compose e o Kubernetes: [como usar](docs/operations/backup.md).
 - **Instalação** por um chart Helm, com imagens para `linux/amd64` e `linux/arm64` publicadas por digest, assinadas e com SBOM e proveniência. As imagens dos agentes não são publicadas: cada instalação constrói as suas.
 
 ### Segurança

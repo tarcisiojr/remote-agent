@@ -97,6 +97,7 @@ make logs          # logs dos serviços
 make down          # para os serviços (os volumes são mantidos)
 make sandboxes-rm  # remove os containers de sandbox
 make web-demo      # só a interface, com dados fictícios (pare o web-dev antes)
+make backup        # banco e cofre num pacote cifrado (ver ../operations/backup.md)
 make e2e           # testes de ponta a ponta, numa plataforma descartável à parte (ver testes-e2e.md)
 ```
 

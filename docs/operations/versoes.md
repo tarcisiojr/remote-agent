@@ -102,13 +102,13 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 ## Atualizar
 
 1. **Leia o CHANGELOG** entre a sua versão e a nova, e [confira a assinatura](#conferir-a-assinatura).
-2. **Copie o banco.** As migrações rodam sozinhas quando o control plane novo inicia e só andam para a frente: sem a cópia, não há como voltar.
+2. **Faça um [backup](backup.md)**, com a ferramenta da versão instalada, e [verifique-o](backup.md#o-que-a-restauração-garante). As migrações rodam sozinhas quando o control plane novo inicia e só andam para a frente: sem o backup, não há como voltar.
 
    ```bash
-   pg_dump --format custom --file remote-agents-antes.dump "$CP_DATABASE_URL"
+   kubectl -n ra-control create job --from cronjob/remote-agents-backup antes-de-atualizar
    ```
 
-   A cópia é consistente mesmo com a plataforma no ar, mas voltar a ela perde o que veio depois: faça-a logo antes de atualizar. Os segredos ficam no OpenBao e os arquivos, nos volumes das sandboxes: a atualização não mexe em nenhum dos dois.
+   Ele é consistente mesmo com a plataforma no ar, mas voltar a ele perde o que veio depois: faça-o logo antes de atualizar. Os arquivos ficam nos volumes das sandboxes, em que a atualização não mexe.
 3. **Anote a imagem do Docker em uso**, se `sandboxes.docker` estiver ligado:
 
    ```bash
@@ -136,17 +136,19 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 
 ## Voltar atrás
 
-O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode gravar dados errados: volte sempre com a cópia. Restaure-a num banco novo e vazio, para não perder o atual se algo der errado:
+O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode gravar dados errados: volte sempre com o backup, que devolve o banco e o cofre ao mesmo instante.
 
-```bash
-kubectl -n ra-control scale deploy/controlplane --replicas 0
-pg_restore --single-transaction --dbname "$URL_DO_BANCO_NOVO" remote-agents-antes.dump
-# Aponte CP_DATABASE_URL, no Secret remote-agents, para o banco novo.
-helm upgrade remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version <anterior> -n ra-control -f values.yaml --wait
-kubectl -n ra-control scale deploy/controlplane --replicas 1   # o chart não mexe no número de réplicas
-```
+1. Faça outro backup, do estado atual, para poder desistir da volta.
+2. Pare o control plane: `kubectl -n ra-control scale deploy/controlplane --replicas 0`.
+3. Crie um banco novo e vazio, para não perder o atual, e [restaure nele](backup.md#restaurar) o pacote de antes da atualização. O cofre é o mesmo e tem segredos, então o Job precisa de `--substituir`, que troca os atuais pelos do pacote.
+4. Aponte `CP_DATABASE_URL`, no Secret `remote-agents`, para o banco novo e instale a versão anterior:
 
-O que foi criado depois da cópia some do banco, mas não do cluster: apague à mão, em `ra-exec`, as sandboxes que a interface não mostra.
+   ```bash
+   helm upgrade remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agents --version <anterior> -n ra-control -f values.yaml --wait
+   kubectl -n ra-control scale deploy/controlplane --replicas 1   # o chart não mexe no número de réplicas
+   ```
+
+O que foi criado depois da cópia some do banco, mas não do cluster: [ache as sandboxes sem par](backup.md#depois-de-restaurar) e apague à mão, em `ra-exec`, as que não têm trabalho a salvar.
 
 ## Lançar uma versão
 

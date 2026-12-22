@@ -139,7 +139,7 @@ helm upgrade --install remote-agents oci://ghcr.io/tarcisiojr/charts/remote-agen
   --set ingress.enabled=true --set ingress.host=agents.empresa.com --set ingress.tlsSecret=agents-tls
 ```
 
-Para instalar o que está no código, em vez de uma versão publicada, use `deploy/helm/remote-agents` no lugar do endereço e aponte em `images` as imagens que você construiu. Atualizar e voltar atrás: [versões](../operations/versoes.md).
+Para instalar o que está no código, em vez de uma versão publicada, use `deploy/helm/remote-agents` no lugar do endereço e aponte em `images` as imagens que você construiu. Atualizar e voltar atrás: [versões](../operations/versoes.md). Antes de pôr em uso, prepare o [backup](../operations/backup.md).
 
 O que saber antes de usar:
 
