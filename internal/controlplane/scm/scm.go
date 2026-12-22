@@ -93,6 +93,8 @@ type HTTPError struct {
 	Server  string
 	Status  int
 	Message string
+	// Retry é a hora em que o servidor aceita outro pedido, se ele disse.
+	Retry time.Time
 }
 
 func (e *HTTPError) Error() string {
@@ -154,7 +156,7 @@ func (c *Caller) DoHeader(ctx context.Context, method, endpoint string, header h
 	if resp.StatusCode >= 300 {
 		var raw bytes.Buffer
 		_, _ = raw.ReadFrom(io.LimitReader(resp.Body, maxErrorBody))
-		return nil, &HTTPError{Server: c.name, Status: resp.StatusCode, Message: c.errorMessage(raw.Bytes())}
+		return nil, &HTTPError{Server: c.name, Status: resp.StatusCode, Message: c.errorMessage(raw.Bytes()), Retry: RetryTime(resp.Header, time.Now())}
 	}
 	if out != nil {
 		return resp.Header, json.NewDecoder(resp.Body).Decode(out)

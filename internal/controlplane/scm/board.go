@@ -41,6 +41,10 @@ func AddColumn(list []string, name string) []string {
 // ErrNoCard indica que a issue não tem cartão no quadro.
 var ErrNoCard = errors.New("a issue não está no quadro")
 
+// ErrMoverUnsure indica que o servidor sabe quem moveu, mas o que ele contou não
+// bate com o que se vê: a coluna mudou de nome ou o cartão andou de novo.
+var ErrMoverUnsure = errors.New("não foi possível confirmar quem moveu o cartão")
+
 // ErrBoardGone indica um quadro apagado, ou que o token deixou de ver.
 var ErrBoardGone = errors.New("o quadro não existe mais ou o token não o alcança")
 
@@ -104,6 +108,7 @@ type BoardClient interface {
 	// é *ColumnError. reopen deixa reabrir a issue, se a coluna pedir.
 	PlaceCard(ctx context.Context, base, token, project, board string, iid int, column string, reopen bool) (Card, error)
 	// CardMover diz quem pôs o cartão na coluna ou, com closed, quem fechou a issue.
+	// Só devolve vazio se o servidor não tem como saber; na dúvida, é um erro.
 	CardMover(ctx context.Context, base, token, project, board string, iid int, column Column, closed bool) (Mover, error)
 }
 

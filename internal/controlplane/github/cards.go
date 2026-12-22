@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"remote-agents/internal/controlplane/scm"
@@ -42,9 +43,12 @@ const cardQuery = `query($owner: String!, $name: String!, $number: Int!) {
   } } }
 }`
 
-const moverQuery = `query($owner: String!, $name: String!, $number: Int!) {
+// moverEvents é quantos eventos da issue são lidos para achar o último movimento.
+const moverEvents = 50
+
+var moverQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) {
-    timelineItems(last: 50, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, CLOSED_EVENT]) { nodes {
+    timelineItems(last: ` + strconv.Itoa(moverEvents) + `, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT, CLOSED_EVENT]) { nodes {
       __typename
       ... on ProjectV2ItemStatusChangedEvent { actor { login } status wasAutomated project { id } }
       ... on ClosedEvent { actor { login } }
@@ -277,7 +281,7 @@ func (c *Client) PlaceCard(ctx context.Context, base, token, project, board stri
 }
 
 // CardMover procura na linha do tempo da issue o último movimento. Um servidor
-// que ainda não tem esse evento recusa a consulta: aí não se sabe quem foi.
+// que ainda não tem esse evento recusa a consulta: aí não há como saber quem foi.
 func (c *Client) CardMover(ctx context.Context, base, token, project, board string, iid int, column scm.Column, closed bool) (scm.Mover, error) {
 	vars, err := split(project)
 	if err != nil {
@@ -306,7 +310,7 @@ func (c *Client) CardMover(ctx context.Context, base, token, project, board stri
 	}
 	err = c.graphql(ctx, base, token, moverQuery, vars, &data)
 	var refused *queryError
-	if errors.As(err, &refused) {
+	if errors.As(err, &refused) && refused.schema {
 		return scm.Mover{}, nil
 	}
 	if err != nil || data.Repository == nil || data.Repository.Issue == nil {
@@ -319,10 +323,16 @@ func (c *Client) CardMover(ctx context.Context, base, token, project, board stri
 			continue
 		}
 		// O último movimento precisa ser o que se vê: outro seria de outra pessoa.
-		if e.Actor == nil || e.WasAutomated || !closed && !scm.SameColumn(e.Status, column.Name) {
+		if !closed && !scm.SameColumn(e.Status, column.Name) {
+			return scm.Mover{}, scm.ErrMoverUnsure
+		}
+		if e.Actor == nil || e.WasAutomated {
 			return scm.Mover{}, nil
 		}
 		return scm.Mover{Login: e.Actor.Login}, nil
+	}
+	if len(nodes) == moverEvents { // pode estar entre os mais antigos
+		return scm.Mover{}, scm.ErrMoverUnsure
 	}
 	return scm.Mover{}, nil
 }

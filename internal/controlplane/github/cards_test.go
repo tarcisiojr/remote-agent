@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
@@ -192,17 +193,35 @@ func TestQuemMoveuNoGitHub(t *testing.T) {
 	}{
 		"o último movimento":          {timeline(moved("eva", "Fila", "PVT_1", false), moved("ana", "Fila", "PVT_1", false), closed), false, "ana"},
 		"outro quadro não conta":      {timeline(moved("ana", "Fila", "PVT_1", false), moved("eva", "Fila", "PVT_2", false)), false, "ana"},
-		"já foi para outra coluna":    {timeline(moved("ana", "Fila", "PVT_1", false), moved("eva", "Fazendo", "PVT_1", false)), false, ""},
 		"automação do quadro":         {timeline(moved("github-project-automation", "Fila", "PVT_1", true)), false, ""},
 		"conta apagada":               {timeline(`{"__typename":"ProjectV2ItemStatusChangedEvent","actor":null,"status":"Fila","project":{"id":"PVT_1"}}`), false, ""},
 		"quem fechou":                 {timeline(closed, moved("ana", "Fila", "PVT_1", false)), true, "bia"},
 		"sem eventos":                 {timeline(), false, ""},
 		"issue que não existe":        {`{"data":{"repository":{"issue":null}}}`, false, ""},
-		"servidor que não tem evento": {refusal("", "No such type ProjectV2ItemStatusChangedEvent"), false, ""},
+		"servidor que não tem evento": {refusal("", "No such type ProjectV2ItemStatusChangedEvent, so it can't be a fragment condition"), false, ""},
 	} {
 		c, base := graph(t, map[string]string{"timelineItems": tc.answer}, nil)
 		if m, err := c.CardMover(context.Background(), base, "t", "acme/api", "PVT_1", 4, fila, tc.closed); err != nil || m.Login != tc.want {
 			t.Errorf("%s: %q, %v", name, m.Login, err)
+		}
+	}
+	// Um autor vazio vale como o da issue: só quando o servidor não tem como saber.
+	busy := make([]string, 50)
+	for i := range busy {
+		busy[i] = moved("eva", "Fila", "PVT_2", false)
+	}
+	for name, answer := range map[string]string{
+		"já foi para outra coluna":        timeline(moved("ana", "Fila", "PVT_1", false), moved("eva", "Fazendo", "PVT_1", false)),
+		"automação para outra coluna":     timeline(moved("bot", "Fazendo", "PVT_1", true)),
+		"o movimento ficou para trás":     timeline(busy...),
+		"falha passageira":                refusal("", "Something went wrong while executing your query"),
+		"limite de recursos":              refusal("RESOURCE_LIMITS_EXCEEDED", "Resource limits for this query exceeded"),
+		"esquema e outra falha":           `{"errors":[{"message":"Field 'x' doesn't exist on type 'Y'"},{"message":"Something went wrong"}]}`,
+		"texto de esquema com outro tipo": refusal("INTERNAL", "Field 'x' doesn't exist on type 'Y'"),
+	} {
+		c, base := graph(t, map[string]string{"timelineItems": answer}, nil)
+		if m, err := c.CardMover(context.Background(), base, "t", "acme/api", "PVT_1", 4, fila, false); err == nil {
+			t.Errorf("%s: devia falhar, e veio %q", name, m.Login)
 		}
 	}
 	// Não conseguir perguntar é diferente de ninguém saber: aí se tenta de novo.
@@ -212,5 +231,35 @@ func TestQuemMoveuNoGitHub(t *testing.T) {
 	}
 	if _, err := c.CardMover(context.Background(), base, "t", "acme", "PVT_1", 4, fila, false); err == nil {
 		t.Error("repositório inválido deveria falhar")
+	}
+}
+
+// O GraphQL conta o limite de uso com 200, e a hora de voltar vem no cabeçalho.
+func TestLimiteDeUsoDoGraphQL(t *testing.T) {
+	reset := time.Now().Add(30 * time.Minute).Truncate(time.Second)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", fmt.Sprint(reset.Unix()))
+		_, _ = w.Write([]byte(`{"errors":[{"message":"tente mais tarde"}]}`))
+	}))
+	defer ts.Close()
+	_, err := NewWithHTTP(ts.Client()).Card(context.Background(), ts.URL, "t", "acme/api", "PVT_1", 4)
+	if !errors.Is(err, scm.ErrRateLimited) || !scm.RetryAt(err).Equal(reset) {
+		t.Fatalf("%v, %v", err, scm.RetryAt(err))
+	}
+}
+
+func TestErroDeEsquema(t *testing.T) {
+	for answer, want := range map[string]bool{
+		`{"message":"x","extensions":{"code":"undefinedType"}}`:                                                         true,
+		`{"message":"Field 'x' doesn't exist on type 'Y'"}`:                                                             true,
+		`{"message":"Argument 'itemTypes' on Field 'timelineItems' has an invalid value ([X]). Expected type '[T!]'."}`: true,
+		`{"message":"Something went wrong"}`:                                                                            false,
+		`{"type":"NOT_FOUND","message":"Could not resolve to an Issue"}`:                                                false,
+	} {
+		var e graphqlError
+		if err := json.Unmarshal([]byte(answer), &e); err != nil || e.schema() != want {
+			t.Errorf("%s: %v, %v", answer, e.schema(), err)
+		}
 	}
 }

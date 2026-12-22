@@ -6,14 +6,32 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"remote-agents/internal/controlplane/scm"
 )
 
 // graphqlError é um erro da API GraphQL, que responde 200 mesmo quando falha.
 type graphqlError struct {
-	Type    string `json:"type"`
-	Message string `json:"message"`
+	Type       string `json:"type"`
+	Message    string `json:"message"`
+	Extensions struct {
+		Code string `json:"code"`
+	} `json:"extensions"`
+}
+
+// schema diz se o servidor não conhece o que a consulta pede, como um GitHub
+// Enterprise antigo. O formato não está na documentação: na dúvida, é outra falha.
+func (e graphqlError) schema() bool {
+	if e.Type != "" {
+		return false
+	}
+	switch e.Extensions.Code {
+	case "undefinedField", "undefinedType", "argumentLiteralsIncompatible":
+		return true
+	}
+	return strings.Contains(e.Message, "doesn't exist on type") || strings.HasPrefix(e.Message, "No such type ") ||
+		strings.HasPrefix(e.Message, "Argument 'itemTypes' on Field ") && strings.Contains(e.Message, "has an invalid value")
 }
 
 // graphql faz uma consulta e decodifica data em out.
@@ -23,34 +41,42 @@ func (c *Client) graphql(ctx context.Context, base, token, query string, vars ma
 		Errors []graphqlError  `json:"errors"`
 	}
 	body := map[string]any{"query": query, "variables": vars}
-	if err := c.api.Do(ctx, http.MethodPost, graphqlURL(base), headers(token), body, &resp); err != nil {
+	header, err := c.api.DoHeader(ctx, http.MethodPost, graphqlURL(base), headers(token), body, &resp)
+	if err != nil {
 		return err
 	}
 	if len(resp.Errors) > 0 {
-		return graphqlFailure(resp.Errors)
+		return graphqlFailure(resp.Errors, header)
 	}
 	return json.Unmarshal(resp.Data, out)
 }
 
-// graphqlFailure junta as mensagens; falta de escopo vira ErrUnauthorized.
-func graphqlFailure(list []graphqlError) error {
+// graphqlFailure junta as mensagens; falta de escopo vira ErrUnauthorized, e
+// limite de uso, ErrRateLimited.
+func graphqlFailure(list []graphqlError, header http.Header) error {
 	msgs := make([]string, 0, len(list))
-	denied := false
+	denied, limited, schema := false, scm.Exhausted(header), true
 	for _, e := range list {
 		msgs = append(msgs, e.Message)
 		denied = denied || e.Type == "INSUFFICIENT_SCOPES" || e.Type == "FORBIDDEN"
+		limited = limited || e.Type == "RATE_LIMITED" || strings.Contains(strings.ToLower(e.Message), "rate limit")
+		schema = schema && e.schema()
+	}
+	text := "GitHub: " + strings.Join(msgs, "; ")
+	if limited {
+		return &scm.RateError{Message: text, Retry: scm.RetryTime(header, time.Now())}
 	}
 	if denied {
-		return fmt.Errorf("%w (GitHub: %s)", scm.ErrUnauthorized, strings.Join(msgs, "; "))
+		return fmt.Errorf("%w (%s)", scm.ErrUnauthorized, text)
 	}
-	if list[0].Type == "RATE_LIMITED" {
-		return fmt.Errorf("%w (GitHub: %s)", scm.ErrRateLimited, strings.Join(msgs, "; "))
-	}
-	return &queryError{kind: list[0].Type, text: "GitHub: " + strings.Join(msgs, "; ")}
+	return &queryError{kind: list[0].Type, text: text, schema: schema}
 }
 
 // queryError é uma consulta que o GitHub entendeu e recusou.
-type queryError struct{ kind, text string }
+type queryError struct {
+	kind, text string
+	schema     bool // o servidor não conhece um campo ou tipo da consulta
+}
 
 func (e *queryError) Error() string { return e.text }
 
