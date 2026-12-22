@@ -67,6 +67,14 @@ func describe(name string, p cp.TeamPolicy) string {
 	if a, _ := json.Marshal(p.Authorship); string(a) != "{}" {
 		text += ", authorship=" + string(a)
 	}
+	for _, flag := range []struct {
+		name string
+		on   bool
+	}{{"teamAccounts", p.TeamAccounts}, {"teamAccountsAnyRepo", p.TeamAccountsAnyRepo}, {"noTeamAccounts", p.NoTeamAccounts}} {
+		if flag.on {
+			text += ", " + flag.name + "=true"
+		}
+	}
 	return text
 }
 
@@ -81,12 +89,22 @@ type PolicyChange struct {
 	Limits *cp.TeamLimits `json:"limits,omitempty"`
 	// Authorship ausente fica como está; vazio, volta a herdar tudo.
 	Authorship *cp.Authorship `json:"authorship,omitempty"`
+	// TeamAccounts e TeamAccountsAnyRepo são só da organização, e NoTeamAccounts,
+	// só dos times. Ausentes, ficam como estão.
+	TeamAccounts        *bool `json:"teamAccounts,omitempty"`
+	TeamAccountsAnyRepo *bool `json:"teamAccountsAnyRepo,omitempty"`
+	NoTeamAccounts      *bool `json:"noTeamAccounts,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 	p.MaintainersEdit = c.MaintainersEdit
-	if c.NoWebhooks != nil {
-		p.NoWebhooks = *c.NoWebhooks
+	for _, flag := range []struct{ from, to *bool }{
+		{c.NoWebhooks, &p.NoWebhooks}, {c.TeamAccounts, &p.TeamAccounts},
+		{c.TeamAccountsAnyRepo, &p.TeamAccountsAnyRepo}, {c.NoTeamAccounts, &p.NoTeamAccounts},
+	} {
+		if flag.from != nil {
+			*flag.to = *flag.from
+		}
 	}
 	if c.Limits != nil {
 		if err := c.Limits.Check(); err != nil {
@@ -122,6 +140,9 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	}
 	if policy.Limits != nil {
 		return cp.Organization{}, fmt.Errorf("%w: os limites da organização mudam em Tempos e limites (PUT /limits)", cp.ErrInvalidInput)
+	}
+	if policy.NoTeamAccounts != nil {
+		return cp.Organization{}, fmt.Errorf("%w: na organização, as contas de time se desligam em teamAccounts", cp.ErrInvalidInput)
 	}
 	if o.Policy, err = policy.apply(o.Policy); err != nil {
 		return cp.Organization{}, err
@@ -183,6 +204,9 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	}
 	if t.Name, err = cleanName(name); err != nil {
 		return cp.Team{}, err
+	}
+	if policy.TeamAccounts != nil || policy.TeamAccountsAnyRepo != nil {
+		return cp.Team{}, fmt.Errorf("%w: quem permite contas de time é a organização; o time só as recusa, em noTeamAccounts", cp.ErrInvalidInput)
 	}
 	if t.Policy, err = policy.apply(t.Policy); err != nil {
 		return cp.Team{}, err

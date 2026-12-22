@@ -306,11 +306,12 @@ func TestPushQueNaoSeLe(t *testing.T) {
 	}
 	_ = h.store.CreateTrigger(ctx, cp.Trigger{ID: "trg-1"})
 	_ = h.store.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", SandboxID: "sbx-tarefa", State: cp.TaskRunning})
+	var account cp.Connection
 	push := func(sandbox, sent string) (answer *httptest.ResponseRecorder, body, detail string) {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(sent))
 		r.Header.Set(protocol.SessionHeader, "s1")
-		if refusal := srv.checkPush(r, cp.GitAccess{SandboxID: sandbox, RepoURL: "https://gitlab.com/a/b"}); refusal != nil {
+		if refusal := srv.checkPush(r, cp.GitAccess{SandboxID: sandbox, RepoURL: "https://gitlab.com/a/b", Connection: account}); refusal != nil {
 			answer = httptest.NewRecorder()
 			refusal(answer)
 		}
@@ -335,6 +336,22 @@ func TestPushQueNaoSeLe(t *testing.T) {
 	long := line(first+"main\x00 report-status") + strings.Repeat(line(first+"x"), 1000)
 	if answer, _, _ := push("sbx-nada", long); answer != nil {
 		t.Errorf("da pessoa, segue: %v", answer)
+	}
+	// Com a conta do time, também na sandbox da pessoa: o MR aberto por uma opção
+	// sairia como o robô, sem dizer quem pediu.
+	account = cp.Connection{ID: "con-bot", Name: "Robô", TeamID: "web"}
+	options := line(first+"main\x00 report-status push-options") + "0000" + line("merge_request.create") + "0000"
+	for sent, want := range map[string]string{junk: "com a conta do time, a plataforma precisa ler", options: "com a conta do time, o push não aceita a opção"} {
+		if answer, _, detail := push("sbx-nada", sent); answer == nil || !strings.Contains(answer.Body.String(), want) || !strings.HasSuffix(detail, " conta=Robô (con-bot) do time web") || !strings.Contains(detail, "recusado") {
+			t.Errorf("robô: %v %q", answer, detail)
+		}
+	}
+	if answer, _, detail := push("sbx-nada", line(first+"main\x00 report-status")+"0000"); answer != nil || !strings.HasSuffix(detail, "do time web") {
+		t.Errorf("sem opção, segue e fica registrado: %v %q", answer, detail)
+	}
+	account = cp.Connection{}
+	if answer, _, _ := push("sbx-nada", options); answer != nil {
+		t.Errorf("com a conta da pessoa, a opção segue: %v", answer)
 	}
 	// Apagar o gatilho leva a tarefa, mas a sandbox continua sendo dela.
 	if err := h.store.DeleteTrigger(ctx, "trg-1"); err != nil {

@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -154,7 +155,7 @@ func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb 
 	mark := req.Mark
 	mark.Agent = req.Launch.agent.Name
 	var trailers []string
-	if s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
+	if s.marksCommits(ctx, sb) {
 		trailers = mark.Trailers()
 	}
 	name, err := sessions.CreateSession(ctx, sb.ID, req.Name, req.Launch, trailers)
@@ -166,6 +167,23 @@ func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb 
 		s.log.WarnContext(ctx, "não foi possível guardar a autoria da sessão", "sandbox", sb.ID, "sessao", name, "erro", err)
 	}
 	return name, nil
+}
+
+// marksCommits diz se os commits das sessões da sandbox levam as linhas do
+// agente: como a política pede e, com a conta do time, sempre.
+func (s *Service) marksCommits(ctx context.Context, sb Sandbox) bool {
+	if s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
+		return true
+	}
+	if sb.ConnectionID == "" { // a do time fica gravada desde a criação
+		return false
+	}
+	c, err := s.store.GetConnection(ctx, sb.ConnectionID)
+	if errors.Is(err, ErrNotFound) {
+		return false
+	}
+	// Sem saber de quem é a conta, vale a regra mais restrita.
+	return err != nil || c.TeamID != ""
 }
 
 // TaskMark é a autoria do agente numa tarefa: ele age sozinho, com a
@@ -264,7 +282,7 @@ func (s *Service) AuthorDetail(ctx context.Context, sandboxID, session string) s
 
 // defaultTrailers marca os commits das sessões que o agentd abre sozinho.
 func (s *Service) defaultTrailers(ctx context.Context, sb Sandbox) []string {
-	if !s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
+	if !s.marksCommits(ctx, sb) {
 		return nil
 	}
 	return s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)).Trailers()
@@ -296,7 +314,7 @@ func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID s
 
 // AuditPush registra o push que a sandbox pediu; o servidor git ainda pode recusá-lo.
 func (s *Service) AuditPush(ctx context.Context, access GitAccess, session, what string) {
-	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session))
+	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session)+teamAccountNote(access.Connection))
 }
 
 // AgentMergeRequest é o MR ou PR que o agente pede para abrir.
@@ -310,9 +328,14 @@ type AgentMergeRequest struct {
 // warning conta o que não deu certo num MR que abriu.
 func (s *Service) OpenAgentMergeRequest(ctx context.Context, owner User, sb Sandbox, req AgentMergeRequest) (mr scm.CreatedMR, warning string, err error) {
 	mark, policy := s.SessionMark(ctx, sb, req.Session), s.AuthorshipFor(ctx, sb.TeamID)
-	req.Description = policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
 	req.ByAgent = true
-	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session))
+	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session), func(c Connection) string {
+		if c.TeamID != "" { // no servidor, tudo aparece como o robô: o rodapé não é opcional
+			policy.MergeRequest.Value = true
+			mark = mark.ForTeamAccount(owner.Name)
+		}
+		return policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
+	})
 	if err != nil {
 		return scm.CreatedMR{}, "", err
 	}

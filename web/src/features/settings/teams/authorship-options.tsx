@@ -35,7 +35,8 @@ const PARTS: { key: AuthorshipPart; label: string; help: string }[] = [
 
 const onOff = (on: boolean) => (on ? "ligado" : "desligado")
 
-const INTRO = "Diz o que foi feito por um agente, sozinho ou com a pessoa. O que a pessoa faz pela tela não leva nada."
+const INTRO =
+  "Diz o que foi feito por um agente, sozinho ou com a pessoa. O que a pessoa faz pela tela não leva nada. Com a conta do time, MRs e commits saem sempre identificados."
 
 /** O que toda a organização mostra no git, e se cada time pode mudar. */
 export function OrganizationAuthorship({

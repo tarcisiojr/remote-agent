@@ -50,9 +50,13 @@ var Unrestricted = TeamPolicy{MaintainersEdit: true}
 // Restrict aplica a escolha do time sobre a da organização: o time restringe,
 // nunca amplia. Os tempos e tamanhos têm a conta deles, EffectivePolicy.
 func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
+	accounts := org.TeamAccountRules(team)
 	return TeamPolicy{
-		MaintainersEdit: org.MaintainersEdit && team.MaintainersEdit,
-		NoWebhooks:      org.NoWebhooks || team.NoWebhooks,
+		MaintainersEdit:     org.MaintainersEdit && team.MaintainersEdit,
+		NoWebhooks:          org.NoWebhooks || team.NoWebhooks,
+		TeamAccounts:        accounts.Enabled,
+		TeamAccountsAnyRepo: accounts.AnyRepo,
+		NoTeamAccounts:      team.NoTeamAccounts,
 	}
 }
 

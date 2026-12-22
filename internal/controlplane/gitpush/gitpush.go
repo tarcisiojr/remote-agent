@@ -112,16 +112,17 @@ func (p Push) has(name string) bool {
 	return slices.ContainsFunc(p.caps, func(c string) bool { return c == name || strings.HasPrefix(c, name+"=") })
 }
 
-// taskOptions são as opções que passam numa tarefa. ci.skip só faz o que o agente
+// safeOptions são as opções que passam onde o push é restrito. ci.skip só faz o que o agente
 // já consegue com "[skip ci]" no commit. ci.variable e ci.input ficam de fora:
 // mudam um pipeline cuja configuração pode não estar no branch dele.
-var taskOptions = []string{"ci.skip"}
+var safeOptions = []string{"ci.skip"}
 
-// NotForTasks são os nomes das opções que não passam numa tarefa. A comparação é
+// Unsafe são os nomes das opções que não passam numa tarefa nem com a conta de
+// um time: podem abrir ou aceitar um MR por fora da plataforma. A comparação é
 // com a opção inteira, sem ajeitar nada: cada servidor lê o nome do seu jeito (o
 // GitLab ignora pontos e espaços em volta), e uma grafia nova não pode escapar.
-func (p Push) NotForTasks() []string {
-	return names(slices.DeleteFunc(slices.Clone(p.Options), func(o string) bool { return slices.Contains(taskOptions, o) }))
+func (p Push) Unsafe() []string {
+	return names(slices.DeleteFunc(slices.Clone(p.Options), func(o string) bool { return slices.Contains(safeOptions, o) }))
 }
 
 // names são os nomes das opções, sem repetir e com o que não se vê escrito por

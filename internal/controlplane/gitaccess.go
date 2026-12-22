@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/scm"
 )
 
@@ -28,8 +29,10 @@ type GitAccess struct {
 	Owner     User
 	RepoURL   string
 	BaseURL   string // servidor da conta conectada
-	Username  string
-	Token     string
+	// Connection é a conta, da pessoa ou do time.
+	Connection Connection
+	Username   string
+	Token      string
 }
 
 // AgentGit acha a credencial do repositório da sandbox. Ela fica no control
@@ -59,7 +62,7 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Username: p.GitUser, Token: account.Token}, nil
+	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token}, nil
 }
 
 // CheckGitRead diz se o git da sandbox pode ler, sem credencial, outro
@@ -94,7 +97,9 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 	if connectionID == "" || sb.RepoURL == "" {
 		return fmt.Errorf("%w: escolha uma conta para uma sandbox com repositório", ErrInvalidInput)
 	}
-	c, err := s.accounts.Connection(ctx, RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: connectionID, RepoURL: sb.RepoURL})
+	use := sb.RepoUse()
+	use.ConnectionID = connectionID
+	c, err := s.accounts.Connection(ctx, use)
 	if err != nil || c.ID == sb.ConnectionID {
 		return err
 	}
@@ -106,9 +111,15 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 }
 
 // OpenMergeRequest abre o MR ou PR que a pessoa pediu na interface: o texto é
-// dela, e sai como está. O do agente é OpenAgentMergeRequest.
+// dela, e sai como está. Com a conta do time, ganha o nome dela, que no servidor
+// não apareceria. O do agente é OpenAgentMergeRequest.
 func (s *Service) OpenMergeRequest(ctx context.Context, user User, sb Sandbox, req scm.MergeRequest) (scm.CreatedMR, error) {
-	opened, err := s.openMergeRequest(ctx, user, sb, req, "")
+	opened, err := s.openMergeRequest(ctx, user, sb, req, "", func(c Connection) string {
+		if c.TeamID == "" {
+			return req.Description
+		}
+		return authorship.Compose(req.Description, authorship.RequestedFooter(user.Name), "")
+	})
 	return opened.CreatedMR, err
 }
 
@@ -121,8 +132,9 @@ type openedMR struct {
 }
 
 // openMergeRequest abre, com a conta da pessoa, um MR ou PR no repositório da
-// sandbox e o liga a ela. Nasce como rascunho. note vai na auditoria.
-func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, req scm.MergeRequest, note string) (openedMR, error) {
+// sandbox e o liga a ela. Nasce como rascunho. note vai na auditoria, e describe
+// monta a descrição, que depende da conta usada.
+func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, req scm.MergeRequest, note string, describe func(Connection) string) (openedMR, error) {
 	if req.SourceBranch == "" || req.TargetBranch == "" || strings.TrimSpace(req.Title) == "" {
 		return openedMR{}, fmt.Errorf("%w: informe branch de origem, branch de destino e título", ErrInvalidInput)
 	}
@@ -137,11 +149,12 @@ func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	if err != nil {
 		return openedMR{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
+	req.Description = describe(cred.Connection)
 	mr, err := p.Client.CreateMergeRequest(ctx, cred.BaseURL, cred.Token, project, req)
 	if err != nil {
 		return openedMR{}, &SCMError{p.ID, err}
 	}
-	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note)
+	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note+teamAccountNote(cred.Connection))
 	link := Link{
 		Kind: LinkChange, Source: p.ID, Ref: fmt.Sprintf("%s%d", p.Mark, mr.IID),
 		Title: shorten(req.Title, maxLinkTitle), URL: mr.WebURL, State: LinkOpen,
@@ -151,6 +164,14 @@ func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, r
 		s.log.WarnContext(ctx, "não foi possível ligar o MR à sandbox", "sandbox", sb.ID, "erro", err)
 	}
 	return openedMR{mr, p, cred, project}, nil
+}
+
+// teamAccountNote diz, na auditoria, que a conta usada é de um time.
+func teamAccountNote(c Connection) string {
+	if c.TeamID == "" {
+		return ""
+	}
+	return fmt.Sprintf(" conta=%s (%s) do time %s", c.Name, c.ID, c.TeamID)
 }
 
 // shorten limita um texto a limit caracteres, numa linha só.

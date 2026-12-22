@@ -120,7 +120,7 @@ func TestOpcoesComoOGitDeVerdade(t *testing.T) {
 			t.Errorf("%s: o git leu %q\n%s", name, got, out)
 		}
 		push, _, err := Read(strings.NewReader(body))
-		if (len(push.NotForTasks()) > 0) != c.accepted || err != nil {
+		if (len(push.Unsafe()) > 0) != c.accepted || err != nil {
 			t.Errorf("%s: %q %v", name, push.Options, err)
 		}
 	}
@@ -146,7 +146,7 @@ func TestOpcoesNumaTarefa(t *testing.T) {
 		strings.Repeat("é", 100) + "=segredo": strconv.Quote(strings.Repeat("é", 60)),
 	} {
 		push := Push{Options: []string{"ci.skip", option, option}}
-		if got := strings.Join(push.NotForTasks(), ", "); got != want {
+		if got := strings.Join(push.Unsafe(), ", "); got != want {
 			t.Errorf("%q: %s, esperado %s", option, got, want)
 		}
 	}

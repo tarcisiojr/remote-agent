@@ -178,3 +178,65 @@ func TestPoliticaDeAutoriaPelaAPI(t *testing.T) {
 		t.Errorf("auditoria: %s", got)
 	}
 }
+
+// Com a conta do time, o servidor só mostra o robô: o MR diz a pedido de quem foi,
+// também o da tela, mesmo com a marca desligada.
+func TestMRComAContaDoTimeDizQuemPediu(t *testing.T) {
+	h := newFullHarness(t)
+	c := h.login(t, ana)
+	ctx := context.Background()
+	me, _ := h.store.ListUsers(ctx)
+	owner := me[0]
+	for _, err := range []error{
+		h.store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{TeamAccounts: true, Authorship: cp.Authorship{MergeRequest: new(false), Commit: new(false)}}}),
+		h.store.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web", Policy: cp.Unrestricted}), h.store.AddMember(ctx, "web", owner.ID, cp.TeamMember),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := h.gl.URL + "/grupo/api"
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
+	mine, _ := h.store.ListConnections(ctx, owner.ID)
+	h.putAccount(t, cp.Connection{ID: "con-bot", TeamID: "web", Provider: cp.ProviderGitLab, Name: "Robô", BaseURL: h.gl.URL, Username: "acme-bot", Repositories: cp.RepoRule{Only: []string{strings.TrimPrefix(h.gl.URL, "http://") + "/grupo"}}}, "bom")
+	for id, account := range map[string]string{"sbx-robo": "con-bot", "sbx-minha": mine[0].ID} {
+		if err := h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: "web", Blueprint: "linux-claude", RepoURL: repo, ConnectionID: account, State: cp.StateRunning}, cp.Quota{}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.store.PutSessionMark(ctx, cp.SessionMark{SandboxID: id, Session: "minha", Mark: authorship.Mark{Agent: "OpenCode", Mode: authorship.Assisted}})
+	}
+	sent := func() string {
+		h.lab.mu.Lock()
+		defer h.lab.mu.Unlock()
+		out := strings.Join(h.lab.bodies, "")
+		h.lab.bodies = nil
+		return out
+	}
+	name := owner.Name
+	for id, want := range map[string][2]string{
+		"sbx-robo": {
+			"Texto\n\n---\nAgente: OpenCode (assistido), a pedido de " + name + ".\n\n" + authorship.Hidden,
+			"Texto\n\n---\nAberto a pedido de " + name + ".\n\n" + authorship.Hidden,
+		},
+		"sbx-minha": {"Texto\n\n" + authorship.Hidden, "Texto"},
+	} {
+		args := map[string]any{"source_branch": "agent/x", "target_branch": "main", "title": "Corrige", "description": "Texto"}
+		if out, failed := callTool(t, connectSession(t, h.ts.URL, id, "minha"), "open_merge_request", args); failed {
+			t.Fatalf("%s: %s", id, out)
+		}
+		if got := sent(); got != want[0] {
+			t.Errorf("%s, agente:\n%s", id, got)
+		}
+		body := `{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige","description":"Texto"}`
+		if status, out := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+id+"/merge-requests", body, csrf); status != http.StatusCreated {
+			t.Fatal(id, status, out)
+		}
+		if got := sent(); got != want[1] {
+			t.Errorf("%s, tela:\n%s", id, got)
+		}
+	}
+	entries, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 100})
+	if n := strings.Count(fmt.Sprintf("%+v", entries), "conta=Robô (con-bot) do time web"); n != 2 {
+		t.Errorf("a auditoria diz a conta nos dois MRs do robô, e só neles: %d", n)
+	}
+}

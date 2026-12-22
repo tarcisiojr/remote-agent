@@ -39,6 +39,28 @@ type Mark struct {
 	// Trigger e AuthorizedBy são só do modo autônomo.
 	Trigger      string `json:"trigger,omitempty"`
 	AuthorizedBy string `json:"authorizedBy,omitempty"`
+
+	// requestedBy é a pessoa da sessão, quando a conta usada não é a dela.
+	requestedBy string
+}
+
+// ForTeamAccount é a marca do que sai com a conta de um time: o rodapé diz a
+// pedido de quem, porque no servidor o autor é o robô.
+func (m Mark) ForTeamAccount(name string) Mark {
+	m.requestedBy = requester(name)
+	return m
+}
+
+// RequestedFooter é a linha do que a própria pessoa abre com a conta do time.
+func RequestedFooter(name string) string {
+	return "Aberto a pedido de " + requester(name) + "."
+}
+
+func requester(name string) string {
+	if name = person(name); name == "" {
+		return "uma pessoa do time"
+	}
+	return escape(name)
 }
 
 // Hidden vai na última linha de todo texto publicado pelo agente ou pela
@@ -111,7 +133,11 @@ func (m Mark) Footer() string {
 		if m.TaskID != "" { // o modo é a sandbox quem informa; a tarefa, não
 			where = ", na sandbox de uma tarefa autônoma"
 		}
-		return signature + " " + escape(m.agent()) + " (assistido), em sessão aberta pela pessoa" + where + "."
+		session := ", em sessão aberta pela pessoa"
+		if m.requestedBy != "" {
+			session = ", a pedido de " + m.requestedBy
+		}
+		return signature + " " + escape(m.agent()) + " (assistido)" + session + where + "."
 	}
 	parts := []string{signature + " " + escape(m.agent()) + " (autônomo)"}
 	if cause := causes[m.Trigger]; cause != "" {

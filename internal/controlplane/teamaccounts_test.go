@@ -332,3 +332,62 @@ func TestCopiaDoCloneNaoSobreviveASaidaDoTime(t *testing.T) {
 		t.Error("a cópia da conta apagada deveria sair")
 	}
 }
+
+// Com o robô, os commits levam as linhas do agente mesmo com a opção desligada.
+func TestCommitsComAContaDoTimeSaemMarcados(t *testing.T) {
+	ctx := context.Background()
+	e, db, _ := robotEnv(t)
+	setOrgPolicy(t, e, cp.TeamPolicy{TeamAccounts: true, Authorship: cp.Authorship{Commit: new(false)}})
+	addPersonal(t, e, "minha", cp.AllRepos)
+	relay := &cptest.Sessions{}
+	marked := func(account string) bool {
+		t.Helper()
+		sb := cp.Sandbox{ID: "sbx-x", OwnerID: e.Ana.ID, Blueprint: "linux-claude", TeamID: "web", ConnectionID: account}
+		launch, err := e.Svc.AgentCommand(ctx, sb)
+		must(t, err)
+		_, err = e.Svc.OpenSession(ctx, relay, sb, cp.SessionRequest{Name: "s", Launch: launch})
+		must(t, err)
+		return len(relay.Trailers[len(relay.Trailers)-1]) > 0
+	}
+	for account, want := range map[string]bool{"bot": true, "minha": false, "": false, "apagada": false} {
+		if got := marked(account); got != want {
+			t.Errorf("%q: %t", account, got)
+		}
+	}
+	db.Fail("GetConnection")
+	if !marked("minha") {
+		t.Error("sem saber de quem é a conta, marca")
+	}
+}
+
+// A sandbox que uma tarefa abriu não troca para o robô, nem o usa se o tiver.
+func TestSandboxDeTarefaNaoUsaAContaDoTime(t *testing.T) {
+	ctx := context.Background()
+	e, _, accounts := robotEnv(t)
+	addPersonal(t, e, "minha", cp.AllRepos)
+	sb := cp.Sandbox{ID: "sbx-tarefa", OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo, ConnectionID: "minha", State: cp.StateRunning, OriginTask: "tsk-1"}
+	must(t, e.Store.CreateSandbox(ctx, sb, cp.Quota{}))
+	if err := e.Svc.SetSandboxConnection(ctx, e.Ana, sb.ID, "bot"); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "ainda não usam a conta de um time") {
+		t.Errorf("trocar: %v", err)
+	}
+	sb.ConnectionID = "bot"
+	if _, err := accounts.SandboxAccount(ctx, sb); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("usar: %v", err)
+	}
+	mine := cp.Sandbox{ID: "sbx-minha", OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo, ConnectionID: "minha", State: cp.StateRunning}
+	must(t, e.Store.CreateSandbox(ctx, mine, cp.Quota{}))
+	must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, mine.ID, "bot"))
+}
+
+func TestOTimeSoRestringeAsContas(t *testing.T) {
+	org := cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}
+	if got := org.Restrict(cp.TeamPolicy{}); !got.TeamAccounts || !got.TeamAccountsAnyRepo {
+		t.Errorf("o time sem escolha segue a organização: %+v", got)
+	}
+	if got := org.Restrict(cp.TeamPolicy{NoTeamAccounts: true}); got.TeamAccounts || got.TeamAccountsAnyRepo {
+		t.Errorf("o time recusa: %+v", got)
+	}
+	if got := (cp.TeamPolicy{}).Restrict(org); got.TeamAccounts || got.TeamAccountsAnyRepo {
+		t.Errorf("o time não liga: %+v", got)
+	}
+}

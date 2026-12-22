@@ -4811,6 +4811,24 @@
                 "type": "null"
               }
             ]
+          },
+          "teamAccounts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "teamAccountsAnyRepo": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "noTeamAccounts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false

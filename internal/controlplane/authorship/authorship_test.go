@@ -176,3 +176,20 @@ func TestExemplosDaTela(t *testing.T) {
 		t.Errorf("web/src/lib/authorship-examples.json deveria ser:\n%s", expected)
 	}
 }
+
+func TestQuemPediuComAContaDoTime(t *testing.T) {
+	m := Mark{Agent: "OpenCode", Mode: Assisted}
+	for name, want := range map[string]string{
+		"Ana":             "Ana",
+		"ana@example.com": "ana",
+		"[Ana](x)":        `\[Ana\]\(x\)`,
+		" \n":             "uma pessoa do time",
+	} {
+		if got := m.ForTeamAccount(name).Footer(); got != "Agente: OpenCode (assistido), a pedido de "+want+"." {
+			t.Errorf("%q: %s", name, got)
+		}
+		if got := RequestedFooter(name); got != "Aberto a pedido de "+want+"." {
+			t.Errorf("%q: %s", name, got)
+		}
+	}
+}

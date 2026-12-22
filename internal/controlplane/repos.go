@@ -245,7 +245,7 @@ type RepoUse struct {
 
 // RepoUse é o repositório em que a sandbox trabalha.
 func (sb Sandbox) RepoUse() RepoUse {
-	return RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: sb.ConnectionID, RepoURL: sb.RepoURL}
+	return RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: sb.ConnectionID, RepoURL: sb.RepoURL, Unattended: sb.OriginTask != ""}
 }
 
 // RepoUse é o repositório em que o gatilho trabalha.

@@ -196,3 +196,43 @@ func TestLimitesDoTimeSoMudamSeVierem(t *testing.T) {
 		t.Fatalf("vazio volta a herdar: %+v %v", got, err)
 	}
 }
+
+// As contas de time são ligadas na organização e recusadas no time; o pedido que
+// não as conhece não muda nada, e tudo vai para a auditoria.
+func TestQuemMudaAsContasDeTime(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	svc := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
+	on, off := true, false
+	o, err := svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccounts: &on, TeamAccountsAnyRepo: &on})
+	if err != nil || !o.Policy.TeamAccounts || !o.Policy.TeamAccountsAnyRepo {
+		t.Fatalf("ligar: %+v %v", o, err)
+	}
+	if got := audited(t, e); !strings.Contains(got, "teamAccounts=true, teamAccountsAnyRepo=true") {
+		t.Errorf("auditoria: %s", got)
+	}
+	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{}); err != nil || !o.Policy.TeamAccounts {
+		t.Errorf("ausente, fica como está: %+v %v", o, err)
+	}
+	if o, err = svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{TeamAccountsAnyRepo: &off}); err != nil || o.Policy.TeamAccountsAnyRepo {
+		t.Errorf("desligar: %+v %v", o, err)
+	}
+	team, err := svc.Create(ctx, e.Admin, "Web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if team, err = svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{NoTeamAccounts: &on}); err != nil || !team.Policy.NoTeamAccounts {
+		t.Errorf("recusar no time: %+v %v", team, err)
+	}
+	for name, err := range map[string]error{
+		"o time não liga":          second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccounts: &on})),
+		"nem libera todos":         second(svc.Update(ctx, e.Admin, team.ID, "Web", teams.PolicyChange{TeamAccountsAnyRepo: &on})),
+		"a organização não recusa": second(svc.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{NoTeamAccounts: &on})),
+	} {
+		if !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func second[T any](_ T, err error) error { return err }

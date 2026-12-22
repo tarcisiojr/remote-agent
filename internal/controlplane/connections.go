@@ -238,7 +238,7 @@ func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, err
 		return Connection{}, err
 	}
 	if c.TeamID != "" && use.Unattended {
-		return Connection{}, fmt.Errorf("%w: gatilhos e agendamentos ainda não usam a conta de um time; escolha uma das suas", ErrInvalidInput)
+		return Connection{}, fmt.Errorf("%w: gatilhos, agendamentos e as sandboxes que eles abrem ainda não usam a conta de um time; escolha uma pessoal", ErrInvalidInput)
 	}
 	switch reason {
 	case "":
