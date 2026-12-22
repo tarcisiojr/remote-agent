@@ -55,7 +55,7 @@ func (a *Service) CommentIssue(ctx context.Context, sandboxID, session, text str
 		return cp.Task{}, commentTooLong(maxIssueComment)
 	}
 	return a.onIssue(ctx, sandboxID, session, "task.comment", "", needIssues, func(c issueCall) error {
-		full := a.signed(ctx, c.trigger, c.mark, text, "")
+		full := a.signed(ctx, c.trigger, c.account, c.mark, text, "")
 		if over := utf8.RuneCountInString(full) - maxIssueComment; over > 0 {
 			return commentTooLong(utf8.RuneCountInString(text) - over)
 		}

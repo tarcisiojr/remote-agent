@@ -99,9 +99,12 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 		return err
 	}
 	conn, err := a.accounts.TriggerConnection(ctx, t)
+	if err == nil {
+		err = a.checkCommanders(ctx, t, conn)
+	}
 	var missing *cp.AccountMissingError
 	if cp.RepoDenied(err) || errors.As(err, &missing) && !cp.NoAccount(err) {
-		t.Warm = 0 // fora das listas, ou sem saber com que conta clonar, nenhuma reserva serve
+		t.Warm = 0 // fora das listas, sem quem o comande ou sem saber com que conta clonar, nenhuma reserva serve
 	} else if err != nil && !cp.NoAccount(err) {
 		return err
 	}

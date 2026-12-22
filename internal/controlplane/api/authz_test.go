@@ -89,7 +89,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
-		"/shared-sessions/": id("shr"), "{shareId}": id("shr"),
+		"/shared-sessions/": id("shr"), "{shareId}": id("shr"), "{bot}": id("bot"),
 	}
 }
 

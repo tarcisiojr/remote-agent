@@ -218,6 +218,9 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	if err != nil {
 		return cp.Trigger{}, err
 	}
+	if err := a.checkToken(ctx, user, t); err != nil {
+		return cp.Trigger{}, err
+	}
 	if p.AllowedUsers != nil {
 		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
 			return cp.Trigger{}, err
@@ -292,6 +295,36 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		a.svc.Audit(ctx, user, "trigger.agent", id, t.Agent)
 	}
 	return t, nil
+}
+
+// errTeamAccountByToken recusa a um token de API mudar o que age com a conta do time.
+var errTeamAccountByToken = fmt.Errorf("%w: este gatilho ou agendamento age com a conta de código do time, e só pode ser alterado pela interface; o token pode apagá-lo e, se é um agendamento, pausá-lo ou executá-lo como está", cp.ErrTokenForbidden)
+
+// checkToken recusa a alteração, por um token de API, de um gatilho que age com a
+// conta de um time: mudar onde ou o que ele faz seria usá-la.
+func (a *Service) checkToken(ctx context.Context, user cp.User, t cp.Trigger) error {
+	if user.Token == nil || t.ConnectionID == "" {
+		return nil
+	}
+	c, err := a.store.GetConnection(ctx, t.ConnectionID)
+	switch {
+	case errors.Is(err, cp.ErrNotFound): // apagada, não serve a ninguém
+		return nil
+	case err != nil:
+		return err
+	case c.TeamID != "":
+		return errTeamAccountByToken
+	}
+	return nil
+}
+
+// accountNote diz, na auditoria, se a conta é de um time.
+func (a *Service) accountNote(ctx context.Context, connectionID string) string {
+	c, err := a.store.GetConnection(ctx, connectionID)
+	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+		a.log.WarnContext(ctx, "não foi possível dizer na auditoria de quem é a conta", "conta", connectionID, "erro", err)
+	}
+	return cp.TeamAccountNote(c)
 }
 
 // checkCommanders recusa o gatilho com a conta c, de um time, que ninguém comandaria.

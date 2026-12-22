@@ -91,6 +91,23 @@ func (a *Accounts) teamAccounts(ctx context.Context, use RepoUse) (conns []Conne
 	return conns, !rules.Enabled, nil
 }
 
+// ownerStopped é a perda da conta do time porque o dono do recurso não pode mais
+// ter agentes; nil, o motivo é outro.
+func (a *Accounts) ownerStopped(ctx context.Context, use RepoUse) error {
+	owner, err := a.store.GetUser(ctx, use.OwnerID)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	case owner.Disabled:
+		return &AccountMissingError{"", AccountGone, "o acesso de quem é dono está bloqueado, e a conta de código do time não trabalha em nome dessa pessoa"}
+	case CheckOperator(owner) != nil:
+		return &AccountMissingError{"", AccountGone, "o papel de quem é dono não deixa mais usar agentes, e a conta de código do time não trabalha em nome dessa pessoa"}
+	}
+	return nil
+}
+
 // pick escolhe a conta do recurso entre as da pessoa e, se ele é de um time, as
 // do time. A pessoal vem antes: a do time só entra sozinha num recurso novo da
 // pessoa (use.New) que não tem nenhuma conta dela no servidor. Num gatilho ou

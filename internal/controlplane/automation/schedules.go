@@ -52,6 +52,13 @@ type ScheduleRequest struct {
 	ConnectionID string `json:"connectionId"`
 }
 
+// onlyPauses diz se o pedido deixa t como está ou só o pausa.
+func (r ScheduleRequest) onlyPauses(t cp.Trigger) bool {
+	return !r.lends(t) && !r.changesAccount(t) && (r.Paused || t.NextRunAt != nil) &&
+		strings.TrimSpace(r.Name) == t.Name && strings.TrimSpace(r.Instructions) == t.Instructions && r.Agent == t.Agent &&
+		strings.Join(strings.Fields(r.Cron), " ") == t.Cron && r.TimeZone == t.TimeZone
+}
+
 // parseCron confere a expressão e o intervalo entre as execuções.
 func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
 	// Os cinco campos são exigidos aqui: o pacote aceitaria "@every 1s" e "TZ=...".
@@ -140,12 +147,19 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	return nil
 }
 
+// errAccountStays recusa levar o agendamento a outro time com a conta que ele tem.
+var errAccountStays = fmt.Errorf("%w: a conta de código deste agendamento não vai com ele para outro time; escolha com qual ele continua", cp.ErrInvalidInput)
+
 // scheduleAccount é a conta com que o agendamento segue depois do pedido.
 func (a *Service) scheduleAccount(ctx context.Context, owner cp.User, t cp.Trigger, req ScheduleRequest) (string, error) {
 	created, moved, shared := t.ID == "", req.RepoURL != t.RepoURL, req.TeamID != t.TeamID
 	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: created, Unattended: true, ByToken: created && owner.Token != nil}
-	if created || req.changesAccount(t) {
+	if created || req.changesAccount(t) || shared && req.ConnectionID != "" { // no time novo, a mesma também é uma escolha
 		conn, err := cp.BindConnection(ctx, a.accounts, use)
+		var missing *cp.AccountMissingError
+		if errors.As(err, &missing) && missing.Reason == cp.AccountGone && !created && !req.changesAccount(t) {
+			err = errAccountStays
+		}
 		return conn.ID, err
 	}
 	if req.RepoURL == "" { // sem repositório, sem conta
@@ -159,7 +173,7 @@ func (a *Service) scheduleAccount(ctx context.Context, owner cp.User, t cp.Trigg
 	case err != nil:
 		return "", err
 	case !personal && shared:
-		return "", fmt.Errorf("%w: a conta de código deste agendamento não vai com ele para outro time; escolha com qual ele continua", cp.ErrInvalidInput)
+		return "", errAccountStays
 	case !personal: // a do time segue no repositório novo, se servir: nunca cai sozinha na pessoal
 		use.ConnectionID = t.ConnectionID
 	case !moved:
@@ -214,7 +228,7 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, err
 	}
-	a.svc.Audit(ctx, user, "schedule.create", t.ID, t.Name)
+	a.svc.Audit(ctx, user, "schedule.create", t.ID, t.Name+a.accountNote(ctx, t.ConnectionID))
 	return a.store.GetTrigger(ctx, t.ID)
 }
 
@@ -234,6 +248,11 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	t, err := a.schedule(ctx, user, cp.EditTrigger, id)
 	if err != nil {
 		return cp.Trigger{}, err
+	}
+	if !req.onlyPauses(t) {
+		if err := a.checkToken(ctx, user, t); err != nil {
+			return cp.Trigger{}, err
+		}
 	}
 	owner, err := a.store.GetUser(ctx, t.OwnerID)
 	if err != nil {
@@ -268,7 +287,7 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	if t.TeamID != old.TeamID { // as sandboxes dele foram junto
 		a.svc.FollowPolicies(ctx)
 	}
-	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint))
+	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint)+a.accountNote(ctx, t.ConnectionID))
 	return t, nil
 }
 

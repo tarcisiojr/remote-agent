@@ -109,7 +109,7 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 	if err := s.store.SetSandboxConnection(ctx, id, sb.ConnectionID, c.ID); err != nil {
 		return err
 	}
-	s.Audit(ctx, user, "sandbox.connection", id, c.Name+" ("+c.ID+")")
+	s.Audit(ctx, user, "sandbox.connection", id, c.Name+" ("+c.ID+")"+TeamAccountNote(c))
 	return nil
 }
 

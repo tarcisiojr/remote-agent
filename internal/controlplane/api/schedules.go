@@ -18,7 +18,7 @@ func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
 			pattern: "POST /api/v1/schedules", summary: "Cria uma tarefa agendada", handler: a.createSchedule, scopes: write,
 			body: automation.ScheduleRequest{}, needs: needs, status: http.StatusCreated, out: scheduleView{},
 		},
-		route{pattern: "PUT /api/v1/schedules/{id}", summary: "Altera, pausa ou retoma", note: "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual.", handler: a.updateSchedule, scopes: write, body: automation.ScheduleRequest{}, needs: needs, out: scheduleView{}},
+		route{pattern: "PUT /api/v1/schedules/{id}", summary: "Altera, pausa ou retoma", note: "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).", handler: a.updateSchedule, scopes: write, body: automation.ScheduleRequest{}, needs: needs, out: scheduleView{}},
 		route{pattern: "POST /api/v1/schedules/{id}/run", summary: "Executa agora", handler: a.runSchedule, scopes: write, status: http.StatusAccepted},
 		route{pattern: "DELETE /api/v1/schedules/{id}", summary: "Apaga uma tarefa agendada", handler: a.deleteTrigger, scopes: write},
 	)
@@ -41,6 +41,7 @@ type scheduleView struct {
 }
 
 func viewSchedule(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) scheduleView {
+	state = forToken(r, state)
 	return scheduleView{
 		Blocked: state.Blocked, TeamAccount: state.TeamAccount,
 		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,

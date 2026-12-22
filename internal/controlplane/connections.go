@@ -259,6 +259,11 @@ func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, err
 		if use.ByToken && reason == AccountGone {
 			return Connection{}, &AccountMissingError{"", AccountGone, "a conta de código escolhida não é sua; um token de API não usa as contas do time, só as da própria pessoa"}
 		}
+		if reason == AccountGone && use.TeamID != "" {
+			if err := a.ownerStopped(ctx, use); err != nil {
+				return Connection{}, err
+			}
+		}
 		return Connection{}, a.missing(reason, use.RepoURL)
 	}
 	if err := a.checkRules(ctx, use, &c); err != nil {

@@ -126,6 +126,9 @@ func (a *Service) ownBoards(ctx context.Context, user cp.User, id string) (board
 	if t.IsTool() || t.IsSchedule() {
 		return boardAccess{}, fmt.Errorf("%w: só um gatilho de repositório acompanha um quadro", cp.ErrInvalidInput)
 	}
+	if err := a.checkToken(ctx, user, t); err != nil {
+		return boardAccess{}, err
+	}
 	return a.boardAccess(ctx, t)
 }
 
@@ -368,6 +371,9 @@ func describeFlow(f cp.Flow, start bool, queued int) string {
 func (a *Service) ClearFlow(ctx context.Context, user cp.User, id string) (cp.Trigger, error) {
 	t, err := a.trigger(ctx, user, cp.LendTrigger, id)
 	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if err := a.checkToken(ctx, user, t); err != nil {
 		return cp.Trigger{}, err
 	}
 	if err := a.store.SetTriggerFlow(ctx, id, nil, nil); err != nil {

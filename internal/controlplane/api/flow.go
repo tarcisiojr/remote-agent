@@ -14,17 +14,17 @@ func (a *AutomationRoutes) flowRoutes(mux *http.ServeMux, s *Server) {
 	s.routes(mux,
 		route{
 			pattern: "GET /api/v1/triggers/{id}/boards", summary: "Lista os quadros que o gatilho pode acompanhar", handler: a.listBoards, scopes: read, list: &boardList, out: automation.BoardChoice{},
-			note: "Lidos agora no servidor de código, com a conta do dono do gatilho. `suggested` traz a coluna de nome parecido para cada etapa.",
+			note: "Lidos agora no servidor de código, com a conta do dono do gatilho. `suggested` traz a coluna de nome parecido para cada etapa. Se o gatilho age com a conta do time, um token de API recebe 403.",
 		},
 		route{
 			pattern: "POST /api/v1/triggers/{id}/flow/check", summary: "Confere um fluxo sem ligá-lo", handler: a.checkFlow, scopes: write, body: automation.FlowRequest{}, needs: needs[:1], out: automation.FlowCheck{},
-			note: "Diz o que impede de ligar, o que merece atenção e quantos cartões já estão na fila.",
+			note: "Diz o que impede de ligar, o que merece atenção e quantos cartões já estão na fila. Se o gatilho age com a conta do time, um token de API recebe 403.",
 		},
 		route{
 			pattern: "PUT /api/v1/triggers/{id}/flow", summary: "Acompanha as tarefas do gatilho por um quadro", handler: a.setFlow, scopes: write, body: automation.FlowRequest{}, needs: needs, out: triggerView{},
-			note: "`stages` liga cada etapa ao ID de uma coluna: `queue` (obrigatória), `working`, `waiting`, `review`, `done` e `failed`. Os cartões que já estão na fila só começam com `startQueued`.",
+			note: "`stages` liga cada etapa ao ID de uma coluna: `queue` (obrigatória), `working`, `waiting`, `review`, `done` e `failed`. Os cartões que já estão na fila só começam com `startQueued`. Se o gatilho age com a conta do time, um token de API não o altera (403).",
 		},
-		route{pattern: "DELETE /api/v1/triggers/{id}/flow", summary: "Deixa de acompanhar o quadro", note: "As tarefas continuam; os cartões param de andar.", handler: a.clearFlow, scopes: write, out: triggerView{}},
+		route{pattern: "DELETE /api/v1/triggers/{id}/flow", summary: "Deixa de acompanhar o quadro", note: "As tarefas continuam; os cartões param de andar. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.clearFlow, scopes: write, out: triggerView{}},
 	)
 }
 

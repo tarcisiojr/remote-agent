@@ -99,3 +99,118 @@ func TestContasDoTimePelaAPI(t *testing.T) {
 		t.Error("o token foi parar nos registros")
 	}
 }
+
+// Um token de API não muda o que age com a conta do time, por nenhuma rota: seria
+// usá-la. Ele para, apaga e executa o que já está configurado.
+func TestTokenNaoMudaOQueUsaAContaDoTime(t *testing.T) {
+	s := newTeam(t, true)
+	ids := s.fresh(t)
+	ctx := context.Background()
+	bot, team := ids["{bot}"], ids["/teams/"]
+	var targets []string
+	for _, who := range []string{"dona", "maintainer"} {
+		token := issue(t, s.h.store, s.users[who], cp.TriggersRead, cp.TriggersWrite, cp.SchedulesRead, cp.SchedulesWrite)
+		as := func(method, path, body string) (int, string) {
+			t.Helper()
+			return do(t, http.DefaultClient, method, s.h.ts.URL+"/api/v1"+path, body, bearer(token))
+		}
+		create := func(path, body string) string {
+			t.Helper()
+			status, got := do(t, s.clients["dona"], "POST", s.h.ts.URL+"/api/v1"+path, body, csrf)
+			var v struct{ ID, TeamAccount string }
+			if err := json.Unmarshal([]byte(got), &v); err != nil || status != http.StatusCreated || v.TeamAccount != "acme-bot" {
+				t.Fatalf("%s pelo navegador: %d %s", path, status, got)
+			}
+			return v.ID
+		}
+		schedule := func(change string) string {
+			fields := map[string]any{"name": "n", "repoUrl": "https://gitlab.com/g/p", "blueprint": "linux-claude", "teamId": team, "instructions": "i", "cron": "0 9 * * *", "timeZone": "UTC", "permissionMode": "bypassPermissions"}
+			if err := json.Unmarshal([]byte(change), &fields); err != nil {
+				t.Fatal(err)
+			}
+			body, _ := json.Marshal(fields)
+			return string(body)
+		}
+		trg := "/triggers/" + create("/triggers", `{"repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","teamId":"`+team+`","connectionId":"`+bot+`","allowedUsers":["bruno","acme-bot"]}`)
+		sch := "/schedules/" + create("/schedules", schedule(`{"connectionId":"`+bot+`"}`))
+		targets = append(targets, sch[len("/schedules/"):])
+		flow := `{"boardId":"1","stages":{"queue":"label:Fila"}}`
+		type call struct{ method, path, body string }
+		denied := []call{
+			{"PATCH", trg, `{"instructions":"outra"}`}, {"PATCH", trg, `{"warm":1}`}, {"PATCH", trg, `{"agent":""}`}, {"PATCH", trg, `{"listen":"all"}`},
+			{"PUT", sch, schedule(`{"instructions":"outra"}`)}, {"PUT", sch, schedule(`{"name":"outro"}`)}, {"PUT", sch, schedule(`{"cron":"0 8 * * *"}`)}, {"PUT", sch, schedule(`{"timeZone":"America/Sao_Paulo"}`)},
+			{"PUT", sch, schedule(`{"paused":true,"instructions":"outra"}`)},
+		}
+		if who == "dona" { // o resto só quem é dono poderia, pelo navegador
+			denied = append(denied, call{"PATCH", trg, `{"allowedUsers":["x"]}`}, call{"PATCH", trg, `{"connectionId":"` + ids["/connections/"] + `"}`},
+				call{"PUT", sch, schedule(`{"repoUrl":"https://gitlab.com/g/outro"}`)}, call{"PUT", sch, schedule(`{"teamId":""}`)}, call{"PUT", sch, schedule(`{"permissionMode":"plan"}`)},
+				call{"PUT", sch, schedule(`{"connectionId":"` + ids["/connections/"] + `"}`)},
+				call{"GET", trg + "/boards", ""}, call{"POST", trg + "/flow/check", flow}, call{"PUT", trg + "/flow", flow}, call{"DELETE", trg + "/flow", ""})
+		}
+		before := s.stored(t, trg, sch)
+		for _, c := range denied {
+			if status, got := as(c.method, c.path, c.body); status != http.StatusForbidden || !strings.Contains(got, "token_not_allowed") {
+				t.Errorf("%s: %s %s %s: %d %s", who, c.method, c.path, c.body, status, got)
+			}
+		}
+		if after := s.stored(t, trg, sch); after != before {
+			t.Errorf("%s: mudou:\n%s\n%s", who, before, after)
+		}
+		for _, path := range []string{"/triggers", "/schedules"} {
+			if status, got := as("GET", path, ""); status != http.StatusOK || strings.Contains(got, "teamAccount") || strings.Contains(got, "ignoredUsers") {
+				t.Errorf("%s: o token vê a conta do time em %s: %d %s", who, path, status, got)
+			}
+		}
+		if who == "dona" {
+			if status, got := as("POST", sch+"/run", ""); status != http.StatusAccepted {
+				t.Errorf("executar: %d %s", status, got)
+			}
+			s.h.auto.Wait()
+		}
+		if status, got := as("PUT", sch, schedule(`{"paused":true}`)); status != http.StatusOK || strings.Contains(got, "teamAccount") {
+			t.Errorf("%s: pausar: %d %s", who, status, got)
+		}
+		if status, got := as("PUT", sch, schedule(`{}`)); status != http.StatusForbidden {
+			t.Errorf("%s: religar: %d %s", who, status, got)
+		}
+		s.h.db.Fail("GetConnection")
+		if status, got := as("PATCH", trg, `{"instructions":"outra"}`); status < 500 {
+			t.Errorf("%s: sem saber de quem é a conta: %d %s", who, status, got)
+		}
+		s.h.db.Fail()
+		for _, path := range []string{trg, sch} {
+			if status, got := as("DELETE", path, ""); status != http.StatusNoContent {
+				t.Errorf("%s: apagar %s: %d %s", who, path, status, got)
+			}
+		}
+	}
+	audit, err := s.h.store.TargetAudit(ctx, targets, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, e := range audit {
+		seen[e.Action]++
+		if (e.Action == "schedule.create" || e.Action == "schedule.update") && !strings.Contains(e.Detail, " do time "+team) {
+			t.Errorf("a auditoria não diz que a conta é do time: %+v", e)
+		}
+	}
+	if seen["schedule.create"] != 2 || seen["schedule.update"] != 2 {
+		t.Errorf("auditoria: %v", seen)
+	}
+}
+
+// stored é o que o banco guarda dos dois, para comparar.
+func (s *team) stored(t *testing.T, paths ...string) string {
+	t.Helper()
+	var out []cp.Trigger
+	for _, p := range paths {
+		tr, err := s.h.store.GetTrigger(context.Background(), p[strings.LastIndex(p, "/")+1:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, tr)
+	}
+	body, _ := json.Marshal(out)
+	return string(body)
+}

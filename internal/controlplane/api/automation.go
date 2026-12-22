@@ -30,7 +30,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 			body: automation.CreateTriggerRequest{}, needs: []string{"blueprint"}, status: http.StatusCreated, out: triggerView{},
 		},
 		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},
-		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador.", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
+		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
 		route{pattern: "DELETE /api/v1/triggers/{id}", summary: "Apaga um gatilho", handler: a.deleteTrigger, scopes: write},
 		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
 	)
@@ -71,11 +71,20 @@ type triggerView struct {
 }
 
 func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string, state cp.TriggerState) triggerView {
+	state = forToken(r, state)
 	v := triggerView{Blocked: state.Blocked, TeamAccount: state.TeamAccount, IgnoredUsers: state.Commanders.Ignored, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
 	if cp.Can(UserFrom(r), cp.LendTrigger, t.Resource()) { // tem os usuários das contas pessoais do dono
 		v.Commanders = state.Commanders.Users
 	}
 	return v
+}
+
+// forToken tira da situação as contas do time, que um token de API não vê.
+func forToken(r *http.Request, state cp.TriggerState) cp.TriggerState {
+	if UserFrom(r).Token != nil {
+		state.TeamAccount, state.Commanders.Ignored = "", nil
+	}
+	return state
 }
 
 // state é a situação do gatilho. Quem chama já fez o que foi pedido: não

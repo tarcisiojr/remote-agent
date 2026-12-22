@@ -185,9 +185,9 @@ func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, rea
 		return
 	}
 	text := "Continuei o trabalho numa sandbox com mais recursos. Motivo: " + reason
-	text = a.signed(ctx, t, a.noticeMark(ctx, t, task), text, SessionLink(a.PublicURL, task.SandboxID))
+	text = a.signed(ctx, t, account, a.noticeMark(ctx, t, task), text, SessionLink(a.PublicURL, task.SandboxID))
 	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text)
-	a.commentFailed(ctx, t, err)
+	a.commentFailed(ctx, t, account, err)
 }
 
 // movedPrompt é a primeira mensagem depois da troca.

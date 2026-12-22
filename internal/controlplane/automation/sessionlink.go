@@ -39,21 +39,21 @@ func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task) {
 		a.log.Warn("sem conta para avisar o início na issue", "tarefa", task.ID, "erro", err)
 		return
 	}
-	text := a.signed(ctx, t, a.noticeMark(ctx, t, task), "Comecei a trabalhar nesta issue.", link)
+	text := a.signed(ctx, t, account, a.noticeMark(ctx, t, task), "Comecei a trabalhar nesta issue.", link)
 	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text)
-	a.commentFailed(ctx, t, err)
+	a.commentFailed(ctx, t, account, err)
 }
 
 // commentFailed registra por que um comentário não saiu. A falta de permissão
 // aparece no gatilho: só quem cuida da conta pode resolver.
-func (a *Service) commentFailed(ctx context.Context, t cp.Trigger, err error) {
+func (a *Service) commentFailed(ctx context.Context, t cp.Trigger, account cp.GitAccount, err error) {
 	if err == nil {
 		return
 	}
 	a.log.Warn("não foi possível comentar", "gatilho", t.ID, "erro", err)
 	if errors.Is(err, scm.ErrUnauthorized) {
 		fix := "o seu token não deixa o agente comentar; inclua " + needIssues + " e conecte de novo em Configurações"
-		if a.svc.OfTeam(ctx, t.ConnectionID) {
+		if account.TeamID != "" {
 			fix = "o token da conta do time não deixa o agente comentar; quem cuida do time pode incluir " + needIssues + " e trocá-lo em Times"
 		}
 		a.RecordEvent(ctx, t.ID, "atenção: "+fix+". Motivo: "+err.Error())

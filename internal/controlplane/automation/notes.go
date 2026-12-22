@@ -215,7 +215,7 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in Not
 	if in.IssueIID > 0 {
 		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
-	a.commentFailed(ctx, t, comment(ctx, account.BaseURL, account.Token, in.Project, number, a.signed(ctx, t, a.noticeMark(ctx, t, task), reply, "")))
+	a.commentFailed(ctx, t, account, comment(ctx, account.BaseURL, account.Token, in.Project, number, a.signed(ctx, t, account, a.noticeMark(ctx, t, task), reply, "")))
 }
 
 // toldFailure diz se a falha já foi contada na issue, por stageFailed.
@@ -229,10 +229,11 @@ func (a *Service) toldFailure(ctx context.Context, task cp.Task) bool {
 
 // signed é o único caminho de um comentário para fora: põe a autoria que a
 // política pede e a marca que impede o agente de responder a si mesmo. Com a
-// conta de um time, o rodapé não é opcional: no servidor, o autor é o robô.
-func (a *Service) signed(ctx context.Context, t cp.Trigger, mark authorship.Mark, text, link string) string {
+// conta de um time, o rodapé não é opcional: no servidor, o autor é o robô. Vale
+// a conta que publica (account): a de t pode ter sido trocada depois de lido.
+func (a *Service) signed(ctx context.Context, t cp.Trigger, account cp.GitAccount, mark authorship.Mark, text, link string) string {
 	policy := a.svc.AuthorshipFor(ctx, t.TeamID)
-	if a.svc.OfTeam(ctx, t.ConnectionID) {
+	if account.TeamID != "" {
 		policy.Comment.Value = true
 		mark = a.svc.TeamMark(ctx, mark, a.ownerName(ctx, t))
 	}

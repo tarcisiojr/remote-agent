@@ -755,3 +755,127 @@ func TestTokenExecutaOAgendamentoComORobo(t *testing.T) {
 		t.Errorf("%+v %v", all, err)
 	}
 }
+
+// Quem volta ao time religa o agendamento com o mesmo robô, se o escolher.
+func TestVoltarAoTimeReligaOAgendamento(t *testing.T) {
+	ctx := context.Background()
+	a, _, _ := robotTeam(t)
+	req := cptest.ScheduleRequest()
+	req.RepoURL, req.TeamID = labRepo, "web"
+	s, err := a.Auto.CreateSchedule(ctx, a.Ana, req)
+	ok(t, err, a.Store.RemoveMember(ctx, "web", a.Ana.ID))
+	if got := mustTrigger(t, a, s.ID); got.TeamID != "" {
+		t.Fatalf("fora do time: %+v", got)
+	}
+	ok(t, a.Store.AddMember(ctx, "web", a.Ana.ID, cp.TeamMember))
+	a.Ana, err = a.Store.GetUser(ctx, a.Ana.ID)
+	ok(t, err)
+	if _, err := a.Auto.UpdateSchedule(ctx, a.Ana, s.ID, req); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("sem escolher a conta: %v", err)
+	}
+	req.ConnectionID = "bot"
+	got, err := a.Auto.UpdateSchedule(ctx, a.Ana, s.ID, req)
+	if err != nil || got.TeamID != "web" || got.ConnectionID != "bot" {
+		t.Errorf("com a de antes: %+v %v", got, err)
+	}
+	ok(t, a.Auto.RunSchedule(ctx, a.Ana, s.ID))
+	a.Auto.Wait()
+	a.Svc.Wait()
+}
+
+// O motivo é do dono, e não da conta.
+func TestDonoQueNaoUsaMaisAgentesTemMotivoProprio(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		role     cp.Role
+		disabled bool
+		want     string
+	}{
+		"bloqueado": {cp.RoleDev, true, "o acesso de quem é dono está bloqueado"},
+		"auditor":   {cp.RoleAuditor, false, "o papel de quem é dono não deixa mais usar agentes"},
+	} {
+		a, _, told := robotTeam(t)
+		personalOf(t, a, "https://gitlab.com", "ana")
+		tr, secret := robotTrigger(t, a, labRepo)
+		ok(t, a.Store.SetUserAccess(ctx, a.Ana.ID, c.role, c.disabled))
+		out, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader(secret), issueHook("ana", 9))
+		a.Svc.Wait()
+		if err != nil || !strings.Contains(out.Result, c.want) || told.about(c.want) != 1 {
+			t.Errorf("%s: %+v %v %v", name, out, err, told.got)
+		}
+		states, err := a.Auto.States(ctx, mustTrigger(t, a, tr.ID))
+		if err != nil || !strings.Contains(states[0].Blocked, c.want) {
+			t.Errorf("%s, na lista: %+v %v", name, states, err)
+		}
+	}
+}
+
+// Um gatilho que ninguém comanda não abre tarefa: a reserva só gastaria a vaga.
+func TestSemQuemComandeNaoHaReserva(t *testing.T) {
+	ctx := context.Background()
+	a, _, _ := robotTeam(t)
+	personalOf(t, a, "https://gitlab.com", "ana")
+	tr, _ := robotTrigger(t, a, labRepo)
+	setWarm(t, a, tr.ID, 1)
+	ok(t, a.Auto.KeepWarm(ctx))
+	if pool := pooled(t, a, tr.ID); len(pool) != 1 {
+		t.Fatalf("reserva: %+v", pool)
+	}
+	ok(t, a.Store.DeleteConnection(ctx, "minha-ana"), a.Auto.KeepWarm(ctx))
+	a.Svc.Wait()
+	if pool := pooled(t, a, tr.ID); len(pool) != 0 {
+		t.Errorf("a reserva ficou: %+v", pool)
+	}
+	personalOf(t, a, "https://gitlab.com", "ana")
+	ok(t, a.Auto.KeepWarm(ctx))
+	if pool := pooled(t, a, tr.ID); len(pool) != 1 {
+		t.Errorf("a reserva não voltou: %+v", pool)
+	}
+}
+
+// swapAccounts troca a conta do gatilho pela do time depois que ele foi lido, e
+// antes de o comentário sair.
+type swapAccounts struct {
+	cp.GitAccounts
+	swapped bool
+}
+
+func (s *swapAccounts) TriggerAccount(ctx context.Context, t cp.Trigger) (cp.GitAccount, error) {
+	if s.swapped {
+		t.ConnectionID = "bot"
+	}
+	return s.GitAccounts.TriggerAccount(ctx, t)
+}
+
+// Vale a conta que publica, e não a que o gatilho tinha quando foi lido.
+func TestComentarioDaContaTrocadaDizAPedidoDeQuem(t *testing.T) {
+	ctx := context.Background()
+	a, db, _ := robotTeam(t)
+	personalOf(t, a, "https://gitlab.com", "ana")
+	accounts := &swapAccounts{GitAccounts: cp.NewAccounts(db, tokens{}, cptest.SCM(a.Commenter))}
+	a.BuildAuto(db, accounts)
+	a.Auto.PublicURL = "https://agents.example.com"
+	org, err := a.Store.Organization(ctx)
+	ok(t, err)
+	org.Policy.Authorship.Comment = new(false)
+	ok(t, a.Store.SetOrganization(ctx, org))
+	tr, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{RepoURL: labRepo, Blueprint: "linux-claude", TeamID: "web", ConnectionID: "minha-ana"})
+	ok(t, err)
+	sb := issue(t, a, tr, "acme/api")
+	task := settled(t, a, tr, 7)
+	accounts.swapped = true
+	if _, err := a.Auto.CommentIssue(ctx, sb.ID, task.Session, "pronto"); err != nil {
+		t.Fatal(err)
+	}
+	all := a.Commenter.Comments
+	if got := all[len(all)-1]; !strings.Contains(got, "a pedido de ana") {
+		t.Errorf("o robô comentou sem dizer a pedido de quem: %q", got)
+	}
+	a.Commenter.Err = scm.ErrUnauthorized
+	_, err = a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "acme/api", IID: 8, Author: "ana", Title: "y"})
+	ok(t, err)
+	settled(t, a, tr, 8)
+	if got := mustTrigger(t, a, tr.ID).LastEvent; !strings.Contains(got, "o token da conta do time não deixa o agente comentar") {
+		t.Errorf("quem resolve o token recusado: %q", got)
+	}
+}

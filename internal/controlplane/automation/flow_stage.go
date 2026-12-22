@@ -343,8 +343,8 @@ func (a *Service) stageFailed(ctx context.Context, task cp.Task) {
 	} else {
 		text += fmt.Sprintf("Para tentar de novo, comente aqui ou leve o cartão de novo para “%s”.", t.Flow.Stages[cp.StageQueue].Name)
 	}
-	text = a.signed(ctx, t, a.noticeMark(ctx, t, task), text, "")
-	a.commentFailed(ctx, t, b.provider.Client.CommentIssue(ctx, b.account.BaseURL, b.account.Token, task.Project, task.IssueIID, text))
+	text = a.signed(ctx, t, b.account, a.noticeMark(ctx, t, task), text, "")
+	a.commentFailed(ctx, t, b.account, b.provider.Client.CommentIssue(ctx, b.account.BaseURL, b.account.Token, task.Project, task.IssueIID, text))
 }
 
 // needsPerson diz se só uma pessoa pode retomar a sandbox da tarefa.

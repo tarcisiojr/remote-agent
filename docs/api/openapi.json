@@ -13954,7 +13954,7 @@
         ]
       },
       "put": {
-        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual.\n\nToken de API com `schedules:write`.",
+        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual. Se o agendamento age com a conta do time, um token de API só o pausa, com os outros campos como estão (403 no resto).\n\nToken de API com `schedules:write`.",
         "operationId": "putSchedulesById",
         "parameters": [
           {
@@ -17512,7 +17512,7 @@
         ]
       },
       "patch": {
-        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador.\n\nToken de API com `triggers:write`.",
+        "description": "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).\n\nToken de API com `triggers:write`.",
         "operationId": "patchTriggersById",
         "parameters": [
           {
@@ -17570,7 +17570,7 @@
     },
     "/api/v1/triggers/{id}/boards": {
       "get": {
-        "description": "Lidos agora no servidor de código, com a conta do dono do gatilho. `suggested` traz a coluna de nome parecido para cada etapa.\n\nToken de API com `triggers:read`.",
+        "description": "Lidos agora no servidor de código, com a conta do dono do gatilho. `suggested` traz a coluna de nome parecido para cada etapa. Se o gatilho age com a conta do time, um token de API recebe 403.\n\nToken de API com `triggers:read`.",
         "operationId": "getTriggersByIdBoards",
         "parameters": [
           {
@@ -17690,7 +17690,7 @@
     },
     "/api/v1/triggers/{id}/flow": {
       "delete": {
-        "description": "As tarefas continuam; os cartões param de andar.\n\nToken de API com `triggers:write`.",
+        "description": "As tarefas continuam; os cartões param de andar. Se o gatilho age com a conta do time, um token de API não o altera (403).\n\nToken de API com `triggers:write`.",
         "operationId": "deleteTriggersByIdFlow",
         "parameters": [
           {
@@ -17736,7 +17736,7 @@
         ]
       },
       "put": {
-        "description": "`stages` liga cada etapa ao ID de uma coluna: `queue` (obrigatória), `working`, `waiting`, `review`, `done` e `failed`. Os cartões que já estão na fila só começam com `startQueued`.\n\nToken de API com `triggers:write`.",
+        "description": "`stages` liga cada etapa ao ID de uma coluna: `queue` (obrigatória), `working`, `waiting`, `review`, `done` e `failed`. Os cartões que já estão na fila só começam com `startQueued`. Se o gatilho age com a conta do time, um token de API não o altera (403).\n\nToken de API com `triggers:write`.",
         "operationId": "putTriggersByIdFlow",
         "parameters": [
           {
@@ -17804,7 +17804,7 @@
     },
     "/api/v1/triggers/{id}/flow/check": {
       "post": {
-        "description": "Diz o que impede de ligar, o que merece atenção e quantos cartões já estão na fila.\n\nToken de API com `triggers:write`.",
+        "description": "Diz o que impede de ligar, o que merece atenção e quantos cartões já estão na fila. Se o gatilho age com a conta do time, um token de API recebe 403.\n\nToken de API com `triggers:write`.",
         "operationId": "postTriggersByIdFlowCheck",
         "parameters": [
           {
