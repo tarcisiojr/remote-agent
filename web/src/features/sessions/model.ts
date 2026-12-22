@@ -36,6 +36,8 @@ export interface SandboxView {
   branch?: string
   /** Envia o trabalho não commitado ao repositório ao parar. */
   saveWip: boolean
+  /** Conta de código que ela usa; só o dono sabe. */
+  connectionId?: string
   lastError?: string
   /** Vazia quando a pessoa vê a sandbox sem poder abri-la. */
   sessions: SessionView[]
@@ -84,6 +86,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       repoUrl: sbx.repoUrl,
       branch: sbx.branch,
       saveWip: sbx.saveWip ?? false,
+      connectionId: sbx.connectionId,
       lastError: sbx.lastError,
       ownerId: sbx.ownerId,
       ownerName: sbx.ownerName,

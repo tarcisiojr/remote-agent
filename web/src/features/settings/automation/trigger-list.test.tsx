@@ -2,15 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { Triggers } from "./trigger-list"
 
 const { api, toast } = vi.hoisted(() => ({
   api: {
     listTriggers: vi.fn(),
     listBlueprints: vi.fn(),
-    getGitLab: vi.fn(),
-    getGitHub: vi.fn(),
+    listConnections: vi.fn(),
+    matchConnection: vi.fn(),
+    updateTrigger: vi.fn(),
     createTrigger: vi.fn(),
     deleteTrigger: vi.fn(),
     listAgents: vi.fn(),
@@ -62,8 +63,12 @@ beforeEach(() => {
   api.listTriggers.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([])
   api.listAgents.mockResolvedValue(agents)
-  api.getGitLab.mockResolvedValue({ configured: true, baseUrl: "https://gitlab.com", username: "ana" })
-  api.getGitHub.mockResolvedValue({ configured: false, baseUrl: "https://github.com", username: "" })
+  api.listConnections.mockResolvedValue([account()])
+  api.matchConnection.mockImplementation(async (url: string) =>
+    url.startsWith("https://gitlab.com")
+      ? { connectionId: "con-trabalho", reason: "", candidates: [account()] }
+      : { connectionId: "", reason: "not_connected", candidates: [] }
+  )
 })
 
 async function openForm() {
@@ -127,7 +132,7 @@ it("mostra o agente de cada gatilho", async () => {
 it("avisa quando falta conectar a conta do repositório", async () => {
   const { user, form } = await openForm()
   await user.type(form.getByLabelText("Repositório"), "https://github.com/g/p")
-  expect(await form.findByText(/conta do GitHub ainda não está conectada/)).toBeInTheDocument()
+  expect(await form.findByText(/Nenhuma conta de código conectada neste servidor/)).toBeInTheDocument()
 })
 
 it("mantém o formulário quando a plataforma recusa", async () => {
@@ -168,4 +173,73 @@ it("mostra o gatilho de um colega sem deixar mudar nada", async () => {
   expect(screen.getByText("Responda no MR")).toBeTruthy()
   expect(screen.getByText("Só o dono", { selector: "td:nth-child(5) *" })).toBeTruthy()
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Novo gatilho"])
+})
+
+it("com uma conta só, não fala em conta de código", async () => {
+  api.listTriggers.mockResolvedValue([{ ...trigger, connectionId: "con-trabalho" }])
+  const { user, form } = await openForm()
+  await user.type(form.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  await waitFor(() => expect(api.matchConnection).toHaveBeenCalledWith("https://gitlab.com/g/p"))
+  expect(form.queryByLabelText("Conta de código")).toBeNull()
+  expect(screen.queryByRole("button", { name: /conta de código/ })).toBeNull()
+})
+
+it("espera a escolha quando mais de uma conta serve ao repositório novo", async () => {
+  api.matchConnection.mockResolvedValue({
+    connectionId: "",
+    reason: "connection_ambiguous",
+    candidates: [account({ default: false }), PERSONAL_ACCOUNT],
+  })
+  api.createTrigger.mockResolvedValue({ ...trigger, secret: "s" })
+  const { user, form } = await openForm()
+  await user.type(form.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  expect(await form.findByText(/Mais de uma conta serve/)).toBeInTheDocument()
+  expect(form.getByRole("button", { name: "Criar gatilho" })).toBeDisabled()
+  await user.click(form.getByLabelText("Conta de código"))
+  await user.click(await screen.findByRole("option", { name: "Pessoal" }))
+  await user.click(form.getByRole("button", { name: "Criar gatilho" }))
+  await waitFor(() =>
+    expect(api.createTrigger).toHaveBeenCalledWith(expect.objectContaining({ connectionId: "con-pessoal" }))
+  )
+})
+
+it("troca a conta de um gatilho, só para o dono", async () => {
+  api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
+  api.matchConnection.mockResolvedValue({
+    connectionId: "con-trabalho",
+    reason: "",
+    candidates: [account(), PERSONAL_ACCOUNT],
+  })
+  api.updateTrigger.mockResolvedValue(trigger)
+  api.listTriggers.mockResolvedValue([
+    { ...trigger, connectionId: "con-trabalho" },
+    { ...trigger, id: "trg-2", repoUrl: "https://gitlab.com/g/outro", ownerId: "bia", can: ["trigger:view"] },
+  ])
+  const user = userEvent.setup()
+  renderWithQuery(<Triggers />)
+  await user.click(await screen.findByRole("button", { name: /^Trabalho: trocar a conta de código/ }))
+  expect(screen.queryByRole("button", { name: /outro/ })).toBeNull()
+  const save = await screen.findByRole("button", { name: "Salvar" })
+  expect(save).toBeDisabled()
+  await user.click(await screen.findByRole("combobox", { name: "Conta de código" }))
+  await user.click(await screen.findByRole("option", { name: "Pessoal" }))
+  await user.click(save)
+  await waitFor(() => expect(api.updateTrigger).toHaveBeenCalledWith("trg-1", { connectionId: "con-pessoal" }))
+})
+
+it("avisa que a conta do gatilho foi apagada, sem escolher outra sozinho", async () => {
+  api.listTriggers.mockResolvedValue([{ ...trigger, connectionId: "con-apagada" }])
+  const user = userEvent.setup()
+  const view = renderWithQuery(<Triggers />)
+  await user.click(await screen.findByRole("button", { name: /^Conta de código apagada/ }))
+  expect(await screen.findByText(/A conta que era usada foi apagada/)).toBeInTheDocument()
+  expect(screen.getByRole("combobox", { name: "Conta de código" })).toHaveTextContent("Escolha a conta")
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
+  view.unmount()
+
+  api.listConnections.mockResolvedValue([])
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
+  renderWithQuery(<Triggers />)
+  await user.click(await screen.findByRole("button", { name: /^Conta de código apagada/ }))
+  expect(await screen.findByText(/Nenhuma outra conta é deste servidor/)).toBeInTheDocument()
 })

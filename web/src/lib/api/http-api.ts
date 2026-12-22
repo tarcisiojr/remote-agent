@@ -4,6 +4,8 @@ import {
   type AuditEntry,
   type Blueprint,
   type BlueprintProposal,
+  type Connection,
+  type ConnectionServer,
   type LoginProvider,
   type Memory,
   type NetworkBlock,
@@ -97,6 +99,7 @@ async function listAll<T>(path: string, fetcher: typeof fetch): Promise<T[]> {
 }
 
 const team = (id: string) => `/v1/teams/${encodeURIComponent(id)}`
+const connection = (id: string) => `/v1/connections/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 /** Cria a implementação da API que conversa com o control plane. */
@@ -196,16 +199,19 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate(`${sbx(sandboxId)}/sessions`, "POST", { ...(name && { name }), ...(agent && { agent }) }, fetcher),
     killSession: (sandboxId, name) =>
       mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
-    getGitLab: () => request("/v1/integrations/gitlab", undefined, fetcher),
-    connectGitLab: (baseUrl, token) => mutate("/v1/integrations/gitlab", "PUT", { baseUrl, token }, fetcher),
-    disconnectGitLab: () => mutate("/v1/integrations/gitlab", "DELETE", undefined, fetcher),
+    listConnections: () => listAll<Connection>("/v1/connections", fetcher),
+    listConnectionServers: async () =>
+      (await request<{ items: ConnectionServer[] }>("/v1/connections/servers", undefined, fetcher)).items,
+    createConnection: (req) => mutate("/v1/connections", "POST", req, fetcher),
+    updateConnection: (id, patch) => mutate(connection(id), "PATCH", patch, fetcher),
+    deleteConnection: (id) => mutate(connection(id), "DELETE", undefined, fetcher),
+    getConnectionPermissions: (id) => request(`${connection(id)}/permissions`, undefined, fetcher),
+    getConnectionUsage: (id) => request(`${connection(id)}/usage`, undefined, fetcher),
+    matchConnection: (repoUrl) =>
+      request(`/v1/connections/match?${new URLSearchParams({ repoUrl })}`, undefined, fetcher),
     getNotifications: () => request("/v1/notifications", undefined, fetcher),
     connectGoogleChat: (url) => mutate("/v1/notifications/google-chat", "PUT", { url }, fetcher),
     disconnectGoogleChat: () => mutate("/v1/notifications/google-chat", "DELETE", undefined, fetcher),
-    getGitHub: () => request("/v1/integrations/github", undefined, fetcher),
-    connectGitHub: (baseUrl, token) => mutate("/v1/integrations/github", "PUT", { baseUrl, token }, fetcher),
-    disconnectGitHub: () => mutate("/v1/integrations/github", "DELETE", undefined, fetcher),
-    getScmPermissions: (provider) => request(`/v1/integrations/${provider}/permissions`, undefined, fetcher),
     async listSecrets() {
       return (await listAll<{ name: string }>("/v1/secrets", fetcher)).map((s) => s.name)
     },
@@ -240,6 +246,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     deleteMemory: (id) => mutate(`/v1/memories/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     deleteTrigger: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     renameSandbox: (id, title) => mutate(sbx(id), "PATCH", { title }, fetcher),
+    setSandboxConnection: (id, connectionId) => mutate(sbx(id), "PATCH", { connectionId }, fetcher),
     getWork: (sandboxId) => request(`${sbx(sandboxId)}?_expand=links,activity`, undefined, fetcher),
     getChanges: (sandboxId) => request(`${sbx(sandboxId)}/changes`, undefined, fetcher),
     getFileDiff: (sandboxId, path) =>

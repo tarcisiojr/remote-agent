@@ -107,6 +107,23 @@ type Patch struct {
 	Confirm bool `json:"confirm"`
 }
 
+// Server é um servidor de código em que dá para conectar uma conta.
+type Server struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	// BaseURL é o endereço usado quando a pessoa não informa outro.
+	BaseURL string `json:"baseUrl"`
+}
+
+// Servers são os servidores que a instalação conhece.
+func (s *Service) Servers() []Server {
+	out := make([]Server, 0, len(s.scm))
+	for _, p := range s.scm {
+		out = append(out, Server{Provider: p.ID, Name: p.Name, BaseURL: p.BaseURL})
+	}
+	return out
+}
+
 // List são as contas da pessoa, por nome.
 func (s *Service) List(ctx context.Context, user cp.User) ([]cp.Connection, error) {
 	return s.store.ListConnections(ctx, user.ID)

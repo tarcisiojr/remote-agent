@@ -15,11 +15,11 @@ import { AgentsSection } from "./agents-section"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
+import { ConnectionsSection } from "./connections/connections-section"
 import { LimitsSection } from "./limits-section"
 import { MemorySection } from "./memory-section"
 import { NetworkSection } from "./network/network-section"
 import { PasswordSection } from "./password-section"
-import { ScmSection } from "./scm-section"
 import { SectionIcon } from "./section-icon"
 import { NotificationsSection } from "./notifications-section"
 import { SecretsSection } from "./secrets-section"
@@ -33,10 +33,17 @@ interface SettingsPageProps {
   secretName?: string
   onSectionChange: (section: SettingsSectionId) => void
   onOpenSession: (sandboxId: string, session: string) => void
+  onShowSandbox: (sandboxId: string) => void
 }
 
 /** Configurações, um assunto por vez: menu ao lado no desktop, seletor no tablet. */
-export function SettingsPage({ section, secretName, onSectionChange, onOpenSession }: SettingsPageProps) {
+export function SettingsPage({
+  section,
+  secretName,
+  onSectionChange,
+  onOpenSession,
+  onShowSandbox,
+}: SettingsPageProps) {
   const me = useMe()
   const groups = settingsGroups(me)
   const current = visibleSection(groups, section)
@@ -46,11 +53,15 @@ export function SettingsPage({ section, secretName, onSectionChange, onOpenSessi
       <SectionSelect groups={groups} current={current} onChange={onSectionChange} />
       {/* A chave recomeça a rolagem do topo a cada troca de assunto. */}
       <div key={current} className="min-h-0 min-w-0 flex-1 overflow-auto">
-        {(current === "gitlab" || current === "github") && <ScmSection provider={current} />}
+        {current === "connections" && (
+          <ConnectionsSection onShowSandbox={onShowSandbox} onOpenAutomation={() => onSectionChange("automation")} />
+        )}
         {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
         {current === "notifications" && <NotificationsSection />}
         {current === "blueprints" && <BlueprintsSection />}
-        {current === "automation" && <AutomationSection onOpenSession={onOpenSession} onOpenScm={onSectionChange} />}
+        {current === "automation" && (
+          <AutomationSection onOpenSession={onOpenSession} onOpenConnections={() => onSectionChange("connections")} />
+        )}
         {current === "memory" && <MemorySection />}
         {current === "password" && <PasswordSection />}
         {current === "access" && <AccessSection />}

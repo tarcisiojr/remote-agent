@@ -264,6 +264,8 @@ describe("integrações, segredos e automação", () => {
       if (init?.method === "DELETE" || (init?.method === "PUT" && url.includes("/secrets/"))) {
         return new Response(null, { status: 204 })
       }
+      if (url.includes("/v1/connections?")) return jsonResponse(200, list([{ id: "con-1" }]))
+      if (url.endsWith("/connections/servers")) return jsonResponse(200, { items: [{ provider: "gitlab" }] })
       if (url.includes("/v1/secrets?")) return jsonResponse(200, list([{ name: "A" }, { name: "B" }]))
       if (url.includes("/v1/triggers?")) return jsonResponse(200, list([{ id: "trg-1" }]))
       if (url.includes("/v1/tasks?")) return jsonResponse(200, list([{ id: "tsk-1" }]))
@@ -271,16 +273,18 @@ describe("integrações, segredos e automação", () => {
       return jsonResponse(200, { ok: true })
     })
     const api = createHttpApi(fetcher)
-    await api.getGitLab()
-    await api.connectGitLab("https://gitlab.com", "glpat")
-    await api.disconnectGitLab()
+    await expect(api.listConnections()).resolves.toEqual([{ id: "con-1" }])
+    await expect(api.listConnectionServers()).resolves.toEqual([{ provider: "gitlab" }])
+    await api.createConnection({ provider: "gitlab", token: "glpat" })
+    await api.updateConnection("con-1", { name: "Trabalho" })
+    await api.getConnectionPermissions("con-1")
+    await api.getConnectionUsage("con-1")
+    await api.matchConnection("https://gitlab.com/a/b")
+    await api.deleteConnection("con-1")
+    await api.setSandboxConnection("sbx-1", "con-1")
     await api.getNotifications()
     await api.connectGoogleChat("https://chat.googleapis.com/v1/spaces/A/messages")
     await api.disconnectGoogleChat()
-    await api.getGitHub()
-    await api.connectGitHub("https://github.com", "github_pat_x")
-    await api.disconnectGitHub()
-    await api.getScmPermissions("github")
     await expect(api.listSecrets()).resolves.toEqual(["A", "B"])
     await api.putSecret("NPM_TOKEN", "x")
     await api.deleteSecret("NPM_TOKEN")
@@ -300,16 +304,18 @@ describe("integrações, segredos e automação", () => {
 
     const calls = fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)
     expect(calls).toEqual([
-      "GET /api/v1/integrations/gitlab",
-      "PUT /api/v1/integrations/gitlab",
-      "DELETE /api/v1/integrations/gitlab",
+      "GET /api/v1/connections?_limit=200",
+      "GET /api/v1/connections/servers",
+      "POST /api/v1/connections",
+      "PATCH /api/v1/connections/con-1",
+      "GET /api/v1/connections/con-1/permissions",
+      "GET /api/v1/connections/con-1/usage",
+      "GET /api/v1/connections/match?repoUrl=https%3A%2F%2Fgitlab.com%2Fa%2Fb",
+      "DELETE /api/v1/connections/con-1",
+      "PATCH /api/v1/sandboxes/sbx-1",
       "GET /api/v1/notifications",
       "PUT /api/v1/notifications/google-chat",
       "DELETE /api/v1/notifications/google-chat",
-      "GET /api/v1/integrations/github",
-      "PUT /api/v1/integrations/github",
-      "DELETE /api/v1/integrations/github",
-      "GET /api/v1/integrations/github/permissions",
       "GET /api/v1/secrets?_limit=200",
       "PUT /api/v1/secrets/NPM_TOKEN",
       "DELETE /api/v1/secrets/NPM_TOKEN",

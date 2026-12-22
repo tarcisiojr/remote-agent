@@ -3,6 +3,8 @@ import {
   type Access,
   type Blueprint,
   type BlueprintProposal,
+  type Connection,
+  type ConnectionMatch,
   type BlueprintVersion,
   type Memory,
   type NetworkBlock,
@@ -26,7 +28,7 @@ import {
   type TokenReport,
   type Trigger,
 } from "./types"
-import { repoProvider } from "../scm"
+import { hostOf, repoProvider, SCM } from "../scm"
 
 /**
  * API de demonstração, em memória. Permite ver e testar a interface sem
@@ -45,6 +47,7 @@ interface DemoSandbox {
   repoUrl: string
   branch: string
   saveWip?: boolean
+  connectionId?: string
   state: SandboxState
   sessions: DemoSession[]
   ports?: number[]
@@ -55,7 +58,7 @@ interface DemoSandbox {
 }
 
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
-const SANDBOX_CAN = verbs("sandbox", "activity delete open preview rename resume suspend view")
+const SANDBOX_CAN = verbs("sandbox", "account activity delete open preview rename resume suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs("team", "edit members share view")
@@ -132,6 +135,7 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     repoUrl: sbx.repoUrl,
     branch: sbx.branch,
     saveWip: sbx.saveWip,
+    connectionId: sbx.connectionId,
     state: sbx.state,
     connected: running,
     ownerId: sbx.owner?.id ?? "demo",
@@ -277,9 +281,41 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return me ? [{ id: team.id, name: team.name, role: me.role, can: TEAM_CAN }] : []
     })
 
-  let gitlabUser = ""
+  let connections: Connection[] = []
   let googleChat = false
-  let github = { configured: false, baseUrl: "https://github.com", username: "" }
+  const connectionsAt = (repoUrl: string) => connections.filter((c) => hostOf(c.baseUrl) === hostOf(repoUrl))
+  const findConnection = (id: string) => {
+    const c = connections.find((c) => c.id === id)
+    if (!c) throw new ApiError(404, "not_found", "Conta não encontrada.")
+    return c
+  }
+  /** Versão curta da escolha do servidor: o alcance e, sem ele, a padrão ou a única. */
+  const matchConnection = (repoUrl: string): ConnectionMatch => {
+    const candidates = connectionsAt(repoUrl)
+    const path = `${new URL(repoUrl).pathname.slice(1).toLowerCase()}/`
+    const chosen =
+      candidates.find((c) => c.scopes.some((s) => path.startsWith(`${s.toLowerCase()}/`))) ??
+      (candidates.length === 1 ? candidates[0] : candidates.find((c) => c.default))
+    return {
+      connectionId: chosen?.id ?? "",
+      reason: chosen ? "" : candidates.length > 0 ? "connection_ambiguous" : "not_connected",
+      candidates,
+    }
+  }
+  const bindConnection = (id: string | undefined, repoUrl: string | undefined) => {
+    if (!repoUrl) return undefined
+    const match = matchConnection(repoUrl)
+    if (!id && match.reason === "connection_ambiguous") {
+      throw new ApiError(409, "connection_ambiguous", "Mais de uma conta serve a este repositório: escolha uma.")
+    }
+    return id || match.connectionId
+  }
+  const checkToken = (provider: Connection["provider"], token: string) => {
+    if (!(provider === "gitlab" ? /^glpat-/ : /^(github_pat_|ghp_)/).test(token)) {
+      const name = SCM[provider].name
+      throw new ApiError(422, `${provider}_rejected`, `O ${name} recusou o token.`)
+    }
+  }
   const blueprints: Blueprint[] = [
     ...DEMO_BLUEPRINTS,
     {
@@ -856,6 +892,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repoUrl: req.repoUrl ?? "",
         branch: req.branch ?? "",
         saveWip: req.saveWip,
+        connectionId: bindConnection(req.connectionId, req.repoUrl),
         state: "provisioning",
         sessions: [],
         teamId: req.teamId,
@@ -890,18 +927,74 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const sbx = find(sandboxId)
       sbx.sessions = sbx.sessions.filter((s) => s.name !== name)
     },
-    async getGitLab() {
-      return { configured: gitlabUser !== "", baseUrl: "https://gitlab.com", username: gitlabUser }
+    async listConnections() {
+      return structuredClone(connections)
     },
-    async connectGitLab(baseUrl, token) {
-      if (!token.startsWith("glpat-")) {
-        throw new ApiError(400, "gitlab_rejected", "O GitLab recusou o token.")
+    async listConnectionServers() {
+      return (["gitlab", "github"] as const).map((provider) => ({
+        provider,
+        name: SCM[provider].name,
+        baseUrl: `https://${provider}.com`,
+      }))
+    },
+    async createConnection({ provider, token, name, baseUrl, scopes = [], default: preferred = false }) {
+      checkToken(provider, token)
+      counter += 1
+      const address = baseUrl || `https://${provider}.com`
+      const others = connectionsAt(address)
+      const username = others.length > 0 ? `dev-demonstracao-${others.length + 1}` : "dev-demonstracao"
+      const at = new Date(now()).toISOString()
+      const created: Connection = {
+        id: `con-demo${counter}`,
+        provider,
+        name: name || `${username} em ${hostOf(address)}`,
+        baseUrl: address,
+        username,
+        scopes,
+        default: preferred || others.length === 0,
+        createdAt: at,
+        updatedAt: at,
       }
-      gitlabUser = "dev.demonstracao"
-      return { configured: true, baseUrl, username: gitlabUser }
+      if (created.default) others.forEach((c) => (c.default = false))
+      connections.push(created)
+      return { ...created }
     },
-    async disconnectGitLab() {
-      gitlabUser = ""
+    async updateConnection(id, { token, confirm, ...change }) {
+      const c = findConnection(id)
+      if (token) checkToken(c.provider, token)
+      if (change.baseUrl && hostOf(change.baseUrl) !== hostOf(c.baseUrl) && !confirm) {
+        throw new ApiError(409, "identity_change", `A conta passaria a ser @${c.username} em ${change.baseUrl}.`)
+      }
+      if (change.default) connectionsAt(c.baseUrl).forEach((other) => (other.default = false))
+      Object.assign(c, change, { updatedAt: new Date(now()).toISOString() })
+      return { ...c }
+    },
+    async deleteConnection(id) {
+      findConnection(id)
+      connections = connections.filter((c) => c.id !== id)
+    },
+    async getConnectionPermissions(id) {
+      return findConnection(id).provider === "gitlab" ? demoGitLabToken : demoGitHubToken
+    },
+    async getConnectionUsage(id) {
+      findConnection(id)
+      const uses = (r: { connectionId?: string; repoUrl: string }) =>
+        r.repoUrl !== "" && (r.connectionId || matchConnection(r.repoUrl).connectionId) === id
+      return {
+        sandboxes: [...sandboxes.values()]
+          .filter((s) => !s.owner && uses(s))
+          .map((s) => ({ id: s.id, title: s.title ?? "", repoUrl: s.repoUrl })),
+        triggers: [
+          ...triggers.filter(uses).map((t) => ({ id: t.id, name: t.name, repoUrl: t.repoUrl, schedule: false })),
+          ...schedules.filter(uses).map((s) => ({ id: s.id, name: s.name, repoUrl: s.repoUrl, schedule: true })),
+        ],
+      }
+    },
+    async matchConnection(repoUrl) {
+      return structuredClone(matchConnection(repoUrl))
+    },
+    async setSandboxConnection(id, connectionId) {
+      find(id).connectionId = findConnection(connectionId).id
     },
     async getNotifications() {
       return { googleChat }
@@ -914,27 +1007,6 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async disconnectGoogleChat() {
       googleChat = false
-    },
-    async getGitHub() {
-      return { ...github }
-    },
-    async connectGitHub(baseUrl, token) {
-      if (!/^(github_pat_|ghp_)/.test(token)) {
-        throw new ApiError(400, "github_rejected", "O GitHub recusou o token.")
-      }
-      github = { configured: true, baseUrl, username: "dev-demonstracao" }
-      return { ...github }
-    },
-    async disconnectGitHub() {
-      github = { configured: false, baseUrl: "https://github.com", username: "" }
-    },
-    async getScmPermissions(provider) {
-      if (provider === "gitlab") {
-        if (!gitlabUser) throw new ApiError(404, "not_found", "A conta do GitLab não está conectada.")
-        return demoGitLabToken
-      }
-      if (!github.configured) throw new ApiError(404, "not_found", "A conta do GitHub não está conectada.")
-      return demoGitHubToken
     },
     async listSecrets() {
       return [...secrets].sort()
@@ -957,6 +1029,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const saved: Schedule = {
         ...(old ?? { id: `trg-demo${counter}`, lastEvent: "", lastEventAt: null, ownerId: "demo", can: TRIGGER_CAN }),
         ...req,
+        connectionId:
+          req.connectionId || (old?.repoUrl === req.repoUrl ? old.connectionId : bindConnection("", req.repoUrl)),
         nextRunAt: req.paused ? null : new Date(now() + 3600_000).toISOString(),
       }
       schedules = old ? schedules.map((s) => (s.id === id ? saved : s)) : [...schedules, saved]
@@ -975,11 +1049,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async createTrigger(req) {
       counter += 1
-      const provider = req.source ?? repoProvider(req.repoUrl)
+      const provider = req.source ?? repoProvider(req.repoUrl, connections)
       const trigger: Trigger = {
         id: `trg-demo${counter}`,
         provider,
         repoUrl: req.repoUrl,
+        connectionId: bindConnection(req.connectionId, req.repoUrl),
         name: req.name ?? "",
         label: req.source ? "" : req.label || "agent",
         blueprint: req.blueprint,
@@ -1168,7 +1243,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async createMergeRequest(sandboxId) {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
-      const path = repoProvider(repo, github.baseUrl) === "github" ? "pull" : "-/merge_requests"
+      const path = repoProvider(repo, connections) === "github" ? "pull" : "-/merge_requests"
       return { iid: 42, webUrl: `${repo}/${path}/42` }
     },
     async openPreview(sandboxId, port) {

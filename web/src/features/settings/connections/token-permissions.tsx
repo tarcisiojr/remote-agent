@@ -3,11 +3,11 @@ import { CircleCheckIcon, CircleDashedIcon, CircleAlertIcon, RefreshCwIcon } fro
 
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, type TokenPermission, type TokenPermissionKey } from "@/lib/api"
+import { api, type Connection, type TokenPermission, type TokenPermissionKey } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { ScmProvider } from "@/lib/scm"
 import { cn } from "@/lib/utils"
-import { LoadError } from "./load-error"
+import { LoadError } from "../load-error"
 
 /** O que cada permissão deixa o agente fazer, nas palavras de cada servidor. */
 const ACTIONS: Record<ScmProvider, Partial<Record<TokenPermissionKey, string>>> = {
@@ -32,18 +32,18 @@ const STATE = {
   unknown: { icon: CircleDashedIcon, label: "Não conferido", tone: "text-muted-foreground" },
 } satisfies Record<TokenPermission["state"], unknown>
 
-/** Confere ao vivo o que o token conectado permite e diz o que falta. */
-export function TokenPermissions({ provider }: { provider: ScmProvider }) {
+/** Confere ao vivo o que o token da conta permite e diz o que falta. */
+export function TokenPermissions({ connection: { id, provider } }: { connection: Connection }) {
   const report = useQuery({
-    queryKey: queryKeys.scmPermissions(provider),
-    queryFn: () => api.getScmPermissions(provider),
+    queryKey: queryKeys.connectionPermissions(id),
+    queryFn: () => api.getConnectionPermissions(id),
     staleTime: 5 * 60_000,
   })
   const missing = report.data?.permissions.filter((p) => p.state === "missing").length ?? 0
   return (
-    <section aria-labelledby={`${provider}-token`} className="flex max-w-2xl flex-col gap-3">
+    <section aria-labelledby={`${id}-token`} className="flex max-w-2xl flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 id={`${provider}-token`} className="text-sm font-semibold">
+        <h3 id={`${id}-token`} className="text-sm font-medium">
           O que o token permite
         </h3>
         {report.data && (

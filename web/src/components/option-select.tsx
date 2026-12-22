@@ -12,16 +12,18 @@ export function OptionSelect({
   value,
   onChange,
   placeholder,
+  autoFocus,
 }: {
   id: string
   options: readonly Option[]
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  autoFocus?: boolean
 }) {
   return (
     <Select items={[...options]} value={value} onValueChange={(v) => v !== null && onChange(v)}>
-      <SelectTrigger id={id} className="w-full pointer-coarse:h-11">
+      <SelectTrigger id={id} autoFocus={autoFocus} className="w-full pointer-coarse:h-11">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

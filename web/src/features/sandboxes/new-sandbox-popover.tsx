@@ -10,6 +10,8 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { AccountField } from "@/features/connections/account-field"
+import { useAccountChoice } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
@@ -33,6 +35,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const queryClient = useQueryClient()
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
   const repoError = validateRepoUrl(repoUrl.trim())
+  const account = useAccountChoice(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
 
   const create = useMutation({
@@ -43,6 +46,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         repoUrl: repoUrl.trim() || undefined,
         branch: branch.trim() || undefined,
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
+        connectionId: account.picked,
         teamId: teamId || undefined,
       }),
     onSuccess: async (sbx) => {
@@ -76,7 +80,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!repoError) {
+            if (!repoError && !account.undecided) {
               create.mutate()
             }
           }}
@@ -124,10 +128,13 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 <FieldError>{shownRepoError}</FieldError>
               ) : (
                 <FieldDescription>
-                  Opcional. É clonado em ~/workspace com a sua conta do GitLab ou do GitHub.
+                  {account.missing
+                    ? "Nenhuma conta de código conectada neste servidor: só dá para clonar repositório público."
+                    : "Opcional. É clonado em ~/workspace com a sua conta de código."}
                 </FieldDescription>
               )}
             </Field>
+            <AccountField id="new-sandbox-account" choice={account} />
             <Field>
               <FieldLabel htmlFor="new-sandbox-branch">Branch</FieldLabel>
               <Input
@@ -161,7 +168,12 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               value={teamId}
               onChange={setTeamId}
             />
-            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!!repoError || create.isPending}>
+            <Button
+              type="submit"
+              size="sm"
+              className="pointer-coarse:h-11"
+              disabled={!!repoError || account.undecided || create.isPending}
+            >
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox
             </Button>

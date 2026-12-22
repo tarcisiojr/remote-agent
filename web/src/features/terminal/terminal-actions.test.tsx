@@ -11,7 +11,7 @@ import type { TerminalHandle } from "./terminal-view"
 import { TouchControls } from "./touch-controls"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { killSession: vi.fn(), getGitHub: vi.fn(), createMergeRequest: vi.fn() },
+  api: { killSession: vi.fn(), listConnections: vi.fn(), createMergeRequest: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -19,7 +19,7 @@ vi.mock("sonner", () => ({ toast }))
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.getGitHub.mockResolvedValue({ configured: true, baseUrl: "https://github.com", username: "ana" })
+  api.listConnections.mockResolvedValue([])
 })
 
 it("copia e abre o link de login pedido pelo agente", async () => {

@@ -237,6 +237,7 @@ Endereços relativos a `/api/v1`.
 | `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`). O token nunca volta |
 | `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`) e `token`; opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
 | `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`), e `candidates`, as contas do servidor dele |
+| `GET /connections/servers` | Servidores em que dá para conectar uma conta (`provider`, `name` e `baseUrl`, o endereço sugerido) |
 | `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token`. Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
 | `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
 | `GET /connections/{id}/usage` | O que usa a conta: `sandboxes` e `triggers` (com `schedule` nos agendamentos) |

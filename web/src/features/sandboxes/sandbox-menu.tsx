@@ -1,6 +1,14 @@
 import { useState, type ReactElement } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CopyPlusIcon, ExternalLinkIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react"
+import {
+  CopyPlusIcon,
+  ExternalLinkIcon,
+  FolderGit2Icon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  Trash2Icon,
+} from "lucide-react"
 
 import {
   AlertDialog,
@@ -21,12 +29,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { canChooseAccount, useConnections } from "@/features/connections/use-connections"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { openPreview } from "@/lib/preview"
 import { availableActions } from "@/lib/sandbox-state"
 import { canOpenSessions, type SandboxView } from "../sessions/model"
+import { AccountDialog } from "./account-dialog"
 import { RenameDialog } from "./rename-dialog"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
 import { queryKeys } from "@/lib/query-keys"
@@ -40,10 +50,14 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [choosingAccount, setChoosingAccount] = useState(false)
   const queryClient = useQueryClient()
   const possible = availableActions(sandbox.state)
   const actions = possible.filter((a) => allows(sandbox, `sandbox:${a}`))
   const renames = allows(sandbox, "sandbox:rename")
+  const connections = useConnections()
+  const choosesAccount =
+    allows(sandbox, "sandbox:account") && canChooseAccount(connections.data, sandbox.repoUrl, sandbox.connectionId)
   const copies = allows(sandbox, "sandbox:open") && (sandbox.state === "running" || sandbox.state === "suspended")
   const origin = useOrigin()(sandbox)
 
@@ -104,6 +118,12 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
                 Renomear
               </DropdownMenuItem>
             )}
+            {choosesAccount && (
+              <DropdownMenuItem onClick={() => setChoosingAccount(true)}>
+                <FolderGit2Icon />
+                Trocar conta de código
+              </DropdownMenuItem>
+            )}
             {copies && (
               <DropdownMenuItem onClick={() => setSaving(true)}>
                 <CopyPlusIcon />
@@ -141,6 +161,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <AccountDialog sandbox={sandbox} open={choosingAccount} onOpenChange={setChoosingAccount} />
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}

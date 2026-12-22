@@ -60,7 +60,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 
 | O que | Onde |
 |---|---|
-| Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `scm-section.tsx` |
+| Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `web/src/features/settings/connections` |
 | Operação no banco | A interface do assunto em `store.go`, `pgstore`, `memstore`, `storetest` (a suíte roda nos dois) e, para simular falhas, `storetest/faulty.go` |
 | Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |

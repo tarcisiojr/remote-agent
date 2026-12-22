@@ -23,6 +23,7 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/connections", s.User(in.listConnections))
 	mux.Handle("POST /api/v1/connections", s.User(in.createConnection))
 	mux.Handle("GET /api/v1/connections/match", s.User(in.matchConnection))
+	mux.Handle("GET /api/v1/connections/servers", s.User(in.connectionServers))
 	mux.Handle("PATCH /api/v1/connections/{id}", s.User(in.patchConnection))
 	mux.Handle("DELETE /api/v1/connections/{id}", s.User(in.deleteConnection))
 	mux.Handle("GET /api/v1/connections/{id}/permissions", s.User(in.connectionPermissions))

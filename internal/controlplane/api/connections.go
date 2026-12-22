@@ -15,6 +15,11 @@ func (in *Integrations) listConnections(w http.ResponseWriter, r *http.Request) 
 	writeList(w, r, connectionList, list)
 }
 
+// connectionServers diz onde dá para conectar uma conta, e em que endereço.
+func (in *Integrations) connectionServers(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": in.Connections.Servers()})
+}
+
 func (in *Integrations) createConnection(w http.ResponseWriter, r *http.Request) {
 	var req connections.Request
 	if !DecodeJSON(w, r, &req) {

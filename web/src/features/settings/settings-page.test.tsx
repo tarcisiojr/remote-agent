@@ -7,7 +7,7 @@ import { SettingsPage } from "./settings-page"
 
 const admin = { can: ADMIN_CAN, local: true }
 // As seções têm testes próprios; aqui só importa qual aparece.
-vi.mock("./scm-section", () => ({ ScmSection: ({ provider }: { provider: string }) => <p>seção {provider}</p> }))
+vi.mock("./connections/connections-section", () => ({ ConnectionsSection: () => <p>seção connections</p> }))
 vi.mock("./secrets-section", () => ({ SecretsSection: () => <p>seção secrets</p> }))
 vi.mock("./blueprints-section", () => ({ BlueprintsSection: () => <p>seção blueprints</p> }))
 vi.mock("./automation/automation-section", () => ({ AutomationSection: () => <p>seção automation</p> }))
@@ -21,8 +21,7 @@ vi.mock("./themes-section", () => ({ ThemesSection: () => <p>seção theme</p> }
 vi.mock("./audit-section", () => ({ AuditSection: () => <p>seção audit</p> }))
 
 const sections = [
-  "gitlab",
-  "github",
+  "connections",
   "secrets",
   "blueprints",
   "automation",
@@ -39,20 +38,28 @@ const sections = [
 it("mostra cada seção e troca pelo menu lateral", async () => {
   const onChange = vi.fn()
   for (const s of sections) {
-    const view = renderWithQuery(<SettingsPage section={s} onSectionChange={onChange} onOpenSession={vi.fn()} />, admin)
+    const view = renderWithQuery(
+      <SettingsPage section={s} onSectionChange={onChange} onOpenSession={vi.fn()} onShowSandbox={vi.fn()} />,
+      admin
+    )
     expect(screen.getByText(`seção ${s}`)).toBeTruthy()
     view.unmount()
   }
-  renderWithQuery(<SettingsPage section="gitlab" onSectionChange={onChange} onOpenSession={vi.fn()} />, admin)
+  renderWithQuery(
+    <SettingsPage section="connections" onSectionChange={onChange} onOpenSession={vi.fn()} onShowSandbox={vi.fn()} />,
+    admin
+  )
   const nav = screen.getByRole("navigation", { name: "Seções das configurações" })
-  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("GitLab")
+  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("Contas de código")
   await userEvent.click(screen.getByRole("button", { name: "Rede" }))
   expect(onChange).toHaveBeenCalledWith("network")
 })
 
 it("troca de seção pelo seletor e esconde as de administrador", async () => {
   const onChange = vi.fn()
-  renderWithQuery(<SettingsPage section="audit" onSectionChange={onChange} onOpenSession={vi.fn()} />)
+  renderWithQuery(
+    <SettingsPage section="audit" onSectionChange={onChange} onOpenSession={vi.fn()} onShowSandbox={vi.fn()} />
+  )
   expect(screen.queryByText("seção audit")).toBeNull()
   expect(screen.queryByRole("button", { name: "Rede" })).toBeNull()
   await userEvent.click(screen.getByRole("combobox", { name: "Seção das configurações" }))

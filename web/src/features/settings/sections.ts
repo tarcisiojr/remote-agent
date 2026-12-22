@@ -3,8 +3,7 @@ import { allows } from "@/lib/permissions"
 
 export type SettingsSectionId =
   | "password"
-  | "gitlab"
-  | "github"
+  | "connections"
   | "secrets"
   | "notifications"
   | "blueprints"
@@ -26,8 +25,7 @@ export interface SettingsGroup {
 const PERSONAL: SettingsGroup = {
   label: "Sua conta",
   items: [
-    { id: "gitlab", label: "GitLab" },
-    { id: "github", label: "GitHub" },
+    { id: "connections", label: "Contas de código" },
     { id: "secrets", label: "Variáveis de ambiente" },
     { id: "notifications", label: "Avisos" },
   ],

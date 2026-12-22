@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
+import { AccountField } from "@/features/connections/account-field"
+import { useAccountChoice, useConnections } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api, type Trigger, type TriggerListen } from "@/lib/api"
-import { parseUsernames, repoProvider, SCM } from "@/lib/scm"
+import { parseUsernames, repoProvider } from "@/lib/scm"
 import { sourceName, type ToolSource } from "@/lib/trigger-source"
 import { validateRepoUrl } from "@/lib/repo-url"
 import { DEFAULT_MENTION } from "../listen"
@@ -15,7 +17,6 @@ import { ListenField } from "../listen-field"
 import { PERMISSION_MODES } from "../permission-modes"
 import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import { InstructionsField, AllowedUsersField } from "./trigger-fields"
-import { useScmAccounts } from "./use-scm-accounts"
 import { OptionSelect } from "@/components/option-select"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -54,12 +55,15 @@ export function NewTriggerForm({
   const [listen, setListen] = useState<TriggerListen>("task")
   const [mention, setMention] = useState(DEFAULT_MENTION)
   const [teamId, setTeamId] = useState("")
-  const accounts = useScmAccounts()
-  const provider = repoProvider(repoUrl.trim(), accounts.githubURL)
+  const provider = repoProvider(repoUrl.trim(), useConnections().data)
+  const account = useAccountChoice(repoUrl.trim())
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
-  const valid = !repoError && (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
+  const valid =
+    !repoError &&
+    !account.undecided &&
+    (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
 
   const create = useMutation({
     mutationFn: () =>
@@ -72,6 +76,7 @@ export function NewTriggerForm({
         agent,
         permissionMode: mode,
         instructions,
+        connectionId: account.picked,
         teamId: teamId || undefined,
       }),
     onSuccess: async (t) => {
@@ -128,9 +133,9 @@ export function NewTriggerForm({
             aria-invalid={shownRepoError ? true : undefined}
           />
           {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
-          {repoUrl && !repoError && accounts[provider] === false && (
+          {account.missing && (
             <FieldDescription>
-              Sua conta do {SCM[provider].name} ainda não está conectada. O agente precisa dela para enviar o código.
+              Nenhuma conta de código conectada neste servidor. O agente precisa de uma para enviar o código.
             </FieldDescription>
           )}
           {tool && !repoUrl && (
@@ -139,6 +144,7 @@ export function NewTriggerForm({
             </FieldDescription>
           )}
         </Field>
+        <AccountField id="trigger-account" choice={account} />
         <div className="grid gap-4 sm:grid-cols-2">
           {!tool && (
             <Field>

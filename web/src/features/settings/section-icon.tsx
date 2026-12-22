@@ -2,6 +2,7 @@ import {
   BellIcon,
   BotIcon,
   BoxesIcon,
+  FolderGit2Icon,
   GlobeLockIcon,
   KeyRoundIcon,
   LockKeyholeIcon,
@@ -15,7 +16,6 @@ import {
 } from "lucide-react"
 import type { ComponentType } from "react"
 
-import { GitHubIcon, GitLabIcon } from "@/components/brand-icons"
 import type { SettingsSectionId } from "./sections"
 
 const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = {
@@ -23,8 +23,7 @@ const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = 
   access: UserRoundCogIcon,
   teams: UsersRoundIcon,
   agents: BotIcon,
-  gitlab: GitLabIcon,
-  github: GitHubIcon,
+  connections: FolderGit2Icon,
   secrets: KeyRoundIcon,
   notifications: BellIcon,
   blueprints: BoxesIcon,

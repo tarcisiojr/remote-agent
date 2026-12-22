@@ -14,7 +14,7 @@ export const SCM: Record<ScmProvider, ScmTerms> = {
   github: { name: "GitHub", request: "pull request", short: "PR", mark: "#" },
 }
 
-function hostOf(url: string): string | null {
+export function hostOf(url: string): string | null {
   try {
     return new URL(url).host
   } catch {
@@ -23,13 +23,22 @@ function hostOf(url: string): string | null {
 }
 
 /**
- * De qual servidor é o repositório. `gitHubUrl` é o endereço conectado, para
- * reconhecer um Enterprise Server; o que não é GitHub é tratado como GitLab.
+ * De qual servidor é o repositório. As contas conectadas reconhecem um servidor
+ * próprio, como um GitHub Enterprise Server; o desconhecido é tratado como GitLab.
  */
-export function repoProvider(repoUrl: string, gitHubUrl?: string): ScmProvider {
+export function repoProvider(
+  repoUrl: string,
+  connections: readonly { provider: ScmProvider; baseUrl: string }[] = []
+): ScmProvider {
   const host = hostOf(repoUrl)
-  const isGitHub = host !== null && (host === "github.com" || host === hostOf(gitHubUrl ?? ""))
-  return isGitHub ? "github" : "gitlab"
+  if (host === "github.com") return "github"
+  return (host && connections.find((c) => hostOf(c.baseUrl) === host)?.provider) || "gitlab"
+}
+
+/** Separa os grupos ou organizações digitados, sem barras sobrando nem repetição. */
+export function parseScopes(text: string): string[] {
+  const scopes = text.split(/[\s,;]+/).map((s) => s.replace(/^\/+|\/+$/g, ""))
+  return [...new Set(scopes.filter(Boolean))]
 }
 
 /** Separa usuários digitados com vírgula, espaço ou quebra de linha, sem "@" e sem repetir. */

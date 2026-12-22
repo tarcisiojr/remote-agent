@@ -1,3 +1,4 @@
+import type { ScmProvider } from "../scm"
 import type { ToolSource, TriggerSource } from "../trigger-source"
 
 /** O que a pessoa pode fazer num recurso (ex.: "sandbox:open"), decidido pela API. */
@@ -47,6 +48,8 @@ export interface SandboxInfo extends Owned, Permitted {
   branch?: string
   /** Ao parar, envia o trabalho não commitado a um branch do repositório. */
   saveWip?: boolean
+  /** Conta de código que ela usa; só vem para o dono, e vazia se nunca teve uma. */
+  connectionId?: string
   connected?: boolean
   lastError?: string
   /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
@@ -225,15 +228,61 @@ export interface CreateSandboxRequest {
   repoUrl?: string
   branch?: string
   saveWip?: boolean
+  /** Conta de código; ausente, a que o repositório usaria. */
+  connectionId?: string
   /** Vazio ou ausente, só a pessoa vê. */
   teamId?: string
 }
 
-/** Conexão do usuário com o GitLab ou o GitHub (o token nunca volta para a interface). */
-export interface ScmStatus {
-  configured: boolean
+/** Conta da pessoa num servidor de código (o token nunca volta para a interface). */
+export interface Connection {
+  id: string
+  provider: ScmProvider
+  name: string
   baseUrl: string
   username: string
+  /** Grupos ou organizações para os quais ela é a preferida, como "acme/web". */
+  scopes: string[]
+  /** É a usada no servidor quando nenhum alcance decide. */
+  default: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** Servidor de código em que dá para conectar uma conta. */
+export interface ConnectionServer {
+  provider: ScmProvider
+  name: string
+  /** Endereço usado quando a pessoa não informa outro. */
+  baseUrl: string
+}
+
+/** Pedido de conexão de uma conta; o que falta fica com o padrão da plataforma. */
+export interface ConnectionRequest {
+  provider: ScmProvider
+  token: string
+  name?: string
+  baseUrl?: string
+  scopes?: string[]
+  default?: boolean
+}
+
+/** `confirm` aceita que a conta passe a ser de outro usuário ou servidor. */
+export type ConnectionPatch = Partial<Omit<ConnectionRequest, "provider">> & { confirm?: boolean }
+
+/** O que usa uma conta, para a pessoa ver antes de apagá-la. */
+export interface ConnectionUsage {
+  sandboxes: { id: string; title: string; repoUrl: string }[]
+  triggers: { id: string; name: string; repoUrl: string; schedule: boolean }[]
+}
+
+/** Qual conta um repositório usaria. */
+export interface ConnectionMatch {
+  /** Vazio, `reason` diz por quê. */
+  connectionId: string
+  reason: "" | "not_connected" | "connection_ambiguous"
+  /** As contas da pessoa no servidor do repositório. */
+  candidates: Connection[]
 }
 
 /** Passo do agente numa sessão, do diário que o agentd guarda. */
@@ -322,6 +371,8 @@ export interface Trigger extends Owned, Permitted {
   name: string
   /** Vazio quando a ferramenta não está ligada a um repositório. */
   repoUrl: string
+  /** Conta de código com que ele age; só vem para o dono. */
+  connectionId?: string
   label: string
   blueprint: string
   /** Agente homologado que executa as tarefas; vazio, o do ambiente. */
@@ -359,6 +410,8 @@ export interface CreateTriggerRequest {
   instructions?: string
   listen?: TriggerListen
   mention?: string
+  /** Conta de código com que ele age; ausente, a que o repositório usaria. */
+  connectionId?: string
   teamId?: string
 }
 
@@ -403,6 +456,8 @@ export interface ScheduleInput {
   cron: string
   timeZone: string
   paused: boolean
+  /** Conta de código; ausente, segue a atual ou a que o repositório usaria. */
+  connectionId?: string
   /** Time que a vê; vazio, só o dono. */
   teamId: string
 }
@@ -587,7 +642,7 @@ export interface Page<T> {
 }
 
 export type TriggerPatch = Partial<
-  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm">
+  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId">
 >
 
 /** Contrato de dados da plataforma usado pela interface. */
@@ -664,17 +719,19 @@ export interface PlatformApi {
   createSession(sandboxId: string, name?: string, agent?: string): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
-  getGitLab(): Promise<ScmStatus>
-  connectGitLab(baseUrl: string, token: string): Promise<ScmStatus>
-  disconnectGitLab(): Promise<void>
+  listConnections(): Promise<Connection[]>
+  listConnectionServers(): Promise<ConnectionServer[]>
+  createConnection(req: ConnectionRequest): Promise<Connection>
+  updateConnection(id: string, patch: ConnectionPatch): Promise<Connection>
+  deleteConnection(id: string): Promise<void>
+  /** Confere ao vivo o que o token da conta permite. */
+  getConnectionPermissions(id: string): Promise<TokenReport>
+  getConnectionUsage(id: string): Promise<ConnectionUsage>
+  matchConnection(repoUrl: string): Promise<ConnectionMatch>
   getNotifications(): Promise<NotificationSettings>
   /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */
   connectGoogleChat(url: string): Promise<void>
   disconnectGoogleChat(): Promise<void>
-  getGitHub(): Promise<ScmStatus>
-  connectGitHub(baseUrl: string, token: string): Promise<ScmStatus>
-  disconnectGitHub(): Promise<void>
-  getScmPermissions(provider: "gitlab" | "github"): Promise<TokenReport>
   listSecrets(): Promise<string[]>
   putSecret(name: string, value: string): Promise<void>
   deleteSecret(name: string): Promise<void>
@@ -702,6 +759,8 @@ export interface PlatformApi {
   listTasks(cursor?: string): Promise<Page<Task>>
   /** Vazio devolve a escolha do título ao agente. */
   renameSandbox(id: string, title: string): Promise<void>
+  /** Troca a conta de código que a sandbox usa; só o dono. */
+  setSandboxConnection(id: string, connectionId: string): Promise<void>
   getWork(sandboxId: string): Promise<Work>
   /** O que mudou no workspace: commits, arquivos e o diário do agente (sandbox ligada). */
   getChanges(sandboxId: string): Promise<WorkspaceChanges>

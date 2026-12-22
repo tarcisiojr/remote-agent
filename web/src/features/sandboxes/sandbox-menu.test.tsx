@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
 import type { Me } from "@/lib/api"
 import type { SandboxView } from "../sessions/model"
 import { SandboxMenu } from "./sandbox-menu"
@@ -18,6 +18,9 @@ const { api, toast } = vi.hoisted(() => ({
     listBlueprints: vi.fn(),
     getOrganization: vi.fn(),
     listTeams: vi.fn(),
+    listConnections: vi.fn(),
+    matchConnection: vi.fn(),
+    setSandboxConnection: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -48,7 +51,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const fn of Object.values(api)) fn.mockResolvedValue(undefined)
   api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API pronta" })
-  for (const list of [api.listBlueprints, api.listTeams]) list.mockResolvedValue([])
+  for (const list of [api.listBlueprints, api.listTeams, api.listConnections]) list.mockResolvedValue([])
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
 })
 
@@ -211,4 +214,49 @@ it("a cópia de um blueprint do time fica no time", async () => {
   await waitFor(() =>
     expect(api.saveBlueprint).toHaveBeenCalledWith("sbx-abc", { name: "API", description: "", teamId: "team-web" })
   )
+})
+
+const onGitLab = { repoUrl: "https://gitlab.com/g/p", connectionId: "con-trabalho" }
+
+it("só oferece trocar a conta ao dono que tem mais de uma no servidor", async () => {
+  api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
+  await open(sandbox({ ...onGitLab, can: OWNER_CAN.sandbox.filter((a) => a !== "sandbox:account") }))
+  await screen.findByRole("menuitem", { name: "Suspender" })
+  expect(screen.queryByRole("menuitem", { name: "Trocar conta de código" })).toBeNull()
+})
+
+it("com uma conta só, não mostra a troca", async () => {
+  api.listConnections.mockResolvedValue([account()])
+  await open(sandbox(onGitLab))
+  await screen.findByRole("menuitem", { name: "Suspender" })
+  expect(screen.queryByRole("menuitem", { name: "Trocar conta de código" })).toBeNull()
+})
+
+it("troca a conta de código da sandbox", async () => {
+  api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
+  api.matchConnection.mockResolvedValue({
+    connectionId: "con-trabalho",
+    reason: "",
+    candidates: [account(), PERSONAL_ACCOUNT],
+  })
+  api.setSandboxConnection.mockRejectedValueOnce(new Error("falhou"))
+  await open(sandbox(onGitLab))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Trocar conta de código" }))
+  const field = await screen.findByRole("combobox", { name: "Conta de código" })
+  expect(field).toHaveTextContent("Trabalho")
+  await userEvent.click(field)
+  await userEvent.click(await screen.findByRole("option", { name: "Pessoal" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(api.setSandboxConnection).toHaveBeenLastCalledWith("sbx-abc", "con-pessoal")
+})
+
+it("diz o que fazer quando a conta foi apagada e não há outra", async () => {
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
+  await open(sandbox(onGitLab))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Trocar conta de código" }))
+  expect(await screen.findByText(/nenhuma outra é deste servidor/)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
 })

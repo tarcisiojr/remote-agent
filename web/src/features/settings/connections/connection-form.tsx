@@ -1,0 +1,391 @@
+import { useState, type ReactNode } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+
+import { OptionSelect } from "@/components/option-select"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import { connectionsAt } from "@/features/connections/use-connections"
+import { api } from "@/lib/api"
+import { ApiError, type Connection } from "@/lib/api/types"
+import { queryKeys } from "@/lib/query-keys"
+import { parseScopes, SCM, type ScmProvider } from "@/lib/scm"
+import { toastError } from "@/lib/toast-error"
+
+const PROVIDERS = [
+  { value: "gitlab", label: SCM.gitlab.name },
+  { value: "github", label: SCM.github.name },
+] as const
+
+const TOKENS: Record<ScmProvider, { placeholder: string; help: ReactNode }> = {
+  gitlab: {
+    placeholder: "glpat-…",
+    help: (
+      <>
+        Crie em GitLab → Preferências → Tokens de acesso, com o escopo <code className="font-mono">api</code>.
+      </>
+    ),
+  },
+  github: {
+    placeholder: "github_pat_…",
+    help: (
+      <>
+        Crie em GitHub → Settings → Developer settings → Fine-grained tokens, com acesso aos repositórios que vai usar e
+        as permissões <code className="font-mono">Contents</code>, <code className="font-mono">Pull requests</code> e{" "}
+        <code className="font-mono">Issues</code> de leitura e escrita. Para mover cartões no GitHub Projects da sua
+        conta pessoal, use um token clássico com os escopos <code className="font-mono">repo</code>,{" "}
+        <code className="font-mono">project</code> e <code className="font-mono">workflow</code>.
+      </>
+    ),
+  },
+}
+
+interface NewConnectionFormProps {
+  accounts: Connection[]
+  onDone: () => void
+}
+
+/** Conecta uma conta. Nome e alcance só aparecem quando já há outra para distinguir. */
+export function NewConnectionForm({ accounts, onDone }: NewConnectionFormProps) {
+  const queryClient = useQueryClient()
+  const servers = useQuery({ queryKey: queryKeys.connectionServers, queryFn: () => api.listConnectionServers() })
+  const [provider, setProvider] = useState<ScmProvider>("gitlab")
+  const [baseUrl, setBaseUrl] = useState("")
+  const [token, setToken] = useState("")
+  const [name, setName] = useState("")
+  const [scopes, setScopes] = useState("")
+  const [preferred, setPreferred] = useState(false)
+  const suggested = servers.data?.find((s) => s.provider === provider)?.baseUrl ?? ""
+  const another = accounts.length > 0
+  const shared = connectionsAt(accounts, baseUrl.trim() || suggested).length > 0
+
+  const connect = useMutation({
+    mutationFn: () =>
+      api.createConnection({
+        provider,
+        token: token.trim(),
+        baseUrl: baseUrl.trim() || undefined,
+        name: name.trim() || undefined,
+        scopes: parseScopes(scopes),
+        default: shared && preferred,
+      }),
+    onSuccess: async (c) => {
+      setToken("")
+      await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
+      toast.success(`Conectado como @${c.username}`)
+      onDone()
+    },
+    onError: toastError("Não foi possível conectar"),
+  })
+  return (
+    <form
+      className="max-w-md"
+      aria-label="Conectar conta"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (token.trim() && !connect.isPending) connect.mutate()
+      }}
+    >
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="connection-provider">Servidor</FieldLabel>
+          <OptionSelect
+            id="connection-provider"
+            options={PROVIDERS}
+            value={provider}
+            onChange={(v) => setProvider(v as ScmProvider)}
+            // Aberto por um botão que sai da tela: o foco segue para cá.
+            autoFocus={another}
+          />
+        </Field>
+        <AddressField
+          id="connection-url"
+          placeholder={suggested}
+          value={baseUrl}
+          onChange={setBaseUrl}
+          help="Só mude se a sua empresa hospeda o próprio servidor."
+        />
+        <TokenField
+          id="connection-token"
+          label="Token de acesso pessoal"
+          provider={provider}
+          value={token}
+          onChange={setToken}
+          help={TOKENS[provider].help}
+        />
+        {another && (
+          <>
+            <NameField
+              id="connection-name"
+              value={name}
+              onChange={setName}
+              help="Como ela aparece nas escolhas. Em branco, usuário em servidor."
+            />
+            <ScopesField id="connection-scopes" value={scopes} onChange={setScopes} />
+          </>
+        )}
+        {shared && <DefaultField id="connection-default" checked={preferred} onChange={setPreferred} />}
+        <FormActions
+          label="Conectar"
+          disabled={!token.trim() || connect.isPending}
+          pending={connect.isPending}
+          onCancel={another ? onDone : undefined}
+        />
+      </FieldGroup>
+    </form>
+  )
+}
+
+interface EditConnectionFormProps extends NewConnectionFormProps {
+  connection: Connection
+}
+
+/** Muda uma conta sem perder quem a usa, inclusive o token. */
+export function EditConnectionForm({ connection: c, accounts, onDone }: EditConnectionFormProps) {
+  const queryClient = useQueryClient()
+  const [baseUrl, setBaseUrl] = useState(c.baseUrl)
+  const [token, setToken] = useState("")
+  const [name, setName] = useState(c.name)
+  const [scopes, setScopes] = useState(c.scopes.join(", "))
+  const [preferred, setPreferred] = useState(false)
+  // O que a plataforma respondeu quando a conta passaria a ser de outro usuário ou servidor.
+  const [identity, setIdentity] = useState("")
+  const moved = baseUrl.trim() !== c.baseUrl
+  const shared = connectionsAt(accounts, c.baseUrl).length > 1
+  const id = (field: string) => `${c.id}-${field}`
+
+  const save = useMutation({
+    mutationFn: (confirm: boolean) =>
+      api.updateConnection(c.id, {
+        name: name.trim(),
+        scopes: parseScopes(scopes),
+        ...(moved && { baseUrl: baseUrl.trim() }),
+        ...(token.trim() && { token: token.trim() }),
+        ...(preferred && { default: true }),
+        ...(confirm && { confirm }),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
+      toast.success("Conta alterada")
+      onDone()
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.code === "identity_change") {
+        setIdentity(err.message)
+        return
+      }
+      toastError("Não foi possível salvar a conta")(err)
+    },
+  })
+  const ready = !!name.trim() && !!baseUrl.trim() && (!moved || !!token.trim())
+  return (
+    <form
+      className="max-w-md"
+      aria-label={`Editar ${c.name}`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (ready && !save.isPending) save.mutate(false)
+      }}
+    >
+      <FieldGroup>
+        <NameField id={id("name")} value={name} onChange={setName} autoFocus />
+        <AddressField
+          id={id("url")}
+          value={baseUrl}
+          onChange={setBaseUrl}
+          help={moved ? "O token atual não é enviado a outro endereço: informe o do servidor novo." : undefined}
+        />
+        <TokenField
+          id={id("token")}
+          label={moved ? "Token do servidor novo" : "Novo token (opcional)"}
+          provider={c.provider}
+          value={token}
+          onChange={setToken}
+          help={
+            moved
+              ? TOKENS[c.provider].help
+              : "Em branco, o atual continua. Trocar o token não mexe nas sandboxes nem nos gatilhos que usam a conta."
+          }
+        />
+        <ScopesField id={id("scopes")} value={scopes} onChange={setScopes} />
+        {shared && !c.default && <DefaultField id={id("default")} checked={preferred} onChange={setPreferred} />}
+        <FormActions label="Salvar" disabled={!ready || save.isPending} pending={save.isPending} onCancel={onDone} />
+      </FieldGroup>
+      <AlertDialog open={identity !== ""} onOpenChange={(open) => !open && setIdentity("")}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Esta conta passa a ser outra?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="first-letter:uppercase">{identity.replace(/\.$/, "")}</span>. As sandboxes e os gatilhos
+              que a usam passam a agir com a identidade nova. Para manter os dois, cancele e conecte outra conta.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setIdentity("")
+                save.mutate(true)
+              }}
+            >
+              Trocar a identidade
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </form>
+  )
+}
+
+interface TextFieldProps {
+  id: string
+  value: string
+  onChange: (value: string) => void
+  help?: ReactNode
+}
+
+function NameField({ id, value, onChange, help, autoFocus }: TextFieldProps & { autoFocus?: boolean }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Nome</FieldLabel>
+      <Input
+        id={id}
+        maxLength={80}
+        placeholder="Trabalho"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {help && <FieldDescription>{help}</FieldDescription>}
+    </Field>
+  )
+}
+
+function AddressField({ id, value, onChange, help, placeholder }: TextFieldProps & { placeholder?: string }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Endereço</FieldLabel>
+      <Input
+        id={id}
+        className="font-mono"
+        inputMode="url"
+        autoCapitalize="none"
+        spellCheck={false}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {help && <FieldDescription>{help}</FieldDescription>}
+    </Field>
+  )
+}
+
+function TokenField({
+  id,
+  label,
+  provider,
+  value,
+  onChange,
+  help,
+}: TextFieldProps & { label: string; provider: ScmProvider }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
+        type="password"
+        // "off" não impede o navegador de pôr a senha de login aqui; "new-password" impede.
+        autoComplete="new-password"
+        data-1p-ignore
+        data-lpignore="true"
+        className="font-mono"
+        placeholder={TOKENS[provider].placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>{help}</FieldDescription>
+    </Field>
+  )
+}
+
+function ScopesField({ id, value, onChange }: TextFieldProps) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Preferida em (opcional)</FieldLabel>
+      <Input
+        id={id}
+        className="font-mono"
+        placeholder="acme, acme/web"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        Grupos ou organizações em que ela é escolhida sozinha, separados por vírgula. Não limita o que o token alcança.
+      </FieldDescription>
+    </Field>
+  )
+}
+
+function DefaultField({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <Field orientation="horizontal">
+      <Checkbox id={id} checked={checked} onCheckedChange={onChange} aria-describedby={`${id}-help`} />
+      <FieldContent>
+        <FieldLabel htmlFor={id}>Usar como padrão neste servidor</FieldLabel>
+        <FieldDescription id={`${id}-help`}>
+          Vale nos repositórios fora dos grupos preferidos das outras. O que já existe segue com a conta que tem.
+        </FieldDescription>
+      </FieldContent>
+    </Field>
+  )
+}
+
+function FormActions({
+  label,
+  disabled,
+  pending,
+  onCancel,
+}: {
+  label: string
+  disabled: boolean
+  pending: boolean
+  onCancel?: () => void
+}) {
+  return (
+    <div className="flex gap-2">
+      <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={disabled}>
+        {pending && <Spinner data-icon="inline-start" />}
+        {label}
+      </Button>
+      {onCancel && (
+        <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onCancel}>
+          Cancelar
+        </Button>
+      )}
+    </div>
+  )
+}

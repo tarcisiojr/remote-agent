@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { AccountField } from "@/features/connections/account-field"
+import { useAccountChoice } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api, type Schedule, type ScheduleInput } from "@/lib/api"
@@ -204,12 +206,21 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   const lends = !schedule || allows(schedule, "trigger:lend")
   const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
   const { blueprint } = draft
-  const repoError = validateRepoUrl(draft.repoUrl.trim())
+  const repoUrl = draft.repoUrl.trim()
+  const repoError = validateRepoUrl(repoUrl)
+  // Outro repositório pede a escolha de novo, como na plataforma; as contas são as do dono.
+  const account = useAccountChoice(lends ? repoUrl : "", schedule?.repoUrl === repoUrl ? schedule.connectionId : "")
   const { frequency } = recurrence
   const cron = toCron(recurrence)
-  const valid = !!draft.name.trim() && !!draft.instructions.trim() && !repoError && !!cron && !!recurrence.time
+  const valid =
+    !!draft.name.trim() &&
+    !!draft.instructions.trim() &&
+    !repoError &&
+    !account.undecided &&
+    !!cron &&
+    !!recurrence.time
   const save = useMutation({
-    mutationFn: () => api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl: draft.repoUrl.trim(), cron }),
+    mutationFn: () => api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl, connectionId: account.picked, cron }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
       toast.success(schedule ? "Tarefa alterada" : "Tarefa agendada")
@@ -314,8 +325,14 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
               aria-invalid={repoError ? true : undefined}
             />
             {repoError && <FieldError>{repoError}</FieldError>}
+            {account.missing && (
+              <FieldDescription>
+                Nenhuma conta de código conectada neste servidor. O agente precisa de uma para enviar o código.
+              </FieldDescription>
+            )}
           </Field>
         )}
+        {lends && <AccountField id="schedule-account" choice={account} />}
         <div className="grid gap-4 sm:grid-cols-2">
           {lends && (
             <Choice

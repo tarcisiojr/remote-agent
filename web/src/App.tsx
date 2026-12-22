@@ -46,7 +46,7 @@ export function App() {
   useVisibleHeight()
   const { query, sandboxes, now, markSeen } = useSessionViews()
   const [mode, setMode] = useState<Mode>("overview")
-  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("gitlab")
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("connections")
   // Nome pedido pelo agente, para o formulário de variáveis já abrir com ele.
   const [secretDraft, setSecretDraft] = useState("")
   const [selection, setSelection] = useState<Selection | null>(null)
@@ -268,6 +268,7 @@ export function App() {
                 setSettingsSection(section)
               }}
               onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
+              onShowSandbox={setReveal}
             />
           ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>

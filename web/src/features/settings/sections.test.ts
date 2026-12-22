@@ -24,12 +24,12 @@ describe("seções das configurações", () => {
 
   it("mostra a senha só para contas da plataforma", () => {
     expect(visibleSection(settingsGroups({ ...ANA, local: true }), "password")).toBe("password")
-    expect(visibleSection(settingsGroups(admin), "password")).toBe("gitlab")
+    expect(visibleSection(settingsGroups(admin), "password")).toBe("connections")
   })
 
   it("volta para a primeira seção quando a pedida não é visível", () => {
     expect(visibleSection(settingsGroups(admin), "network")).toBe("network")
-    expect(visibleSection(settingsGroups(ANA), "network")).toBe("gitlab")
-    expect(visibleSection(settingsGroups(ANA), "teams")).toBe("gitlab")
+    expect(visibleSection(settingsGroups(ANA), "network")).toBe("connections")
+    expect(visibleSection(settingsGroups(ANA), "teams")).toBe("connections")
   })
 })

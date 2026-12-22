@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { Schedule } from "@/lib/api"
-import { OWNER_CAN, TEAM_WEB, renderWithQuery } from "@/test/render"
+import { account, OWNER_CAN, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
 import { SchedulesBlock } from "./schedules-block"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const { api, toast } = vi.hoisted(() => ({
     deleteSchedule: vi.fn(),
     listBlueprints: vi.fn(),
     listAgents: vi.fn(),
+    matchConnection: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -52,6 +53,7 @@ beforeEach(() => {
     { id: "opencode", name: "OpenCode", prompt: "option", enabled: true, default: false, custom: false },
   ])
   api.saveSchedule.mockResolvedValue(deps)
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
   api.runSchedule.mockResolvedValue(undefined)
   api.deleteSchedule.mockResolvedValue(undefined)
 })
@@ -212,4 +214,40 @@ it("o maintainer não troca o que roda com a conta da dona", async () => {
       })
     )
   )
+})
+
+const onGitHub = { baseUrl: "https://github.com", provider: "github" as const }
+const two = [account({ ...onGitHub, default: false }), { ...PERSONAL_ACCOUNT, ...onGitHub }]
+
+it("mantém a conta da tarefa e só envia a que a pessoa trocar", async () => {
+  api.listSchedules.mockResolvedValue([{ ...deps, connectionId: "con-pessoal" }])
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "connection_ambiguous", candidates: two })
+  renderWithQuery(<SchedulesBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  expect(await screen.findByLabelText("Conta de código")).toHaveTextContent("Pessoal")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledTimes(1))
+  expect(api.saveSchedule.mock.lastCall?.[1].connectionId).toBeUndefined()
+
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  await screen.findByLabelText("Conta de código")
+  await choose("Conta de código", "Trabalho")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() =>
+    expect(api.saveSchedule).toHaveBeenLastCalledWith(
+      "sch-1",
+      expect.objectContaining({ connectionId: "con-trabalho" })
+    )
+  )
+})
+
+it("o maintainer edita sem ver as contas nem depender das dele", async () => {
+  const can = OWNER_CAN.trigger.filter((a) => a !== "trigger:lend")
+  api.listSchedules.mockResolvedValue([{ ...deps, ownerId: "bia", ownerName: "Bia", teamId: "team-web", can }])
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "connection_ambiguous", candidates: two })
+  renderWithQuery(<SchedulesBlock />, { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("button", { name: "Editar Dependências" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalled())
+  expect(api.matchConnection).not.toHaveBeenCalled()
 })

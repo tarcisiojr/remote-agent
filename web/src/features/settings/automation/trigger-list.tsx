@@ -15,6 +15,7 @@ import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
+import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
 import { NewTriggerForm } from "./new-trigger-form"
@@ -112,6 +113,9 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
                 <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin(t)}</p>
               )}
               <InstructionsEditor trigger={t} />
+              <div>
+                <TriggerAccountEditor trigger={t} />
+              </div>
               {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
               {!isTool(t.provider) && (
                 <div className="-ml-2 sm:hidden">

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { GitPullRequestIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { useConnections } from "@/features/connections/use-connections"
 import { api } from "@/lib/api"
 import { repoProvider, SCM } from "@/lib/scm"
-import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
 /**
@@ -27,8 +27,7 @@ export function MergeRequestPopover({
   repoUrl: string
   defaultTarget?: string
 }) {
-  const github = useQuery({ queryKey: queryKeys.scmAccount("github"), queryFn: () => api.getGitHub() })
-  const terms = SCM[repoProvider(repoUrl, github.data?.baseUrl)]
+  const terms = SCM[repoProvider(repoUrl, useConnections().data)]
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState("")
   const [target, setTarget] = useState(defaultTarget || "main")

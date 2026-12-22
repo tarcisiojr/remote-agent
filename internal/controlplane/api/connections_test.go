@@ -45,6 +45,7 @@ func TestContasPelaAPI(t *testing.T) {
 		"renomear":              {"PATCH", "/" + id, `{"name":"Trabalho"}`, 200, `"name":"Trabalho"`},
 		"lista":                 {"GET", "", "", 200, `"scopes":["acme"]`},
 		"filtro":                {"GET", "?provider=github", "", 200, `"results":[]`},
+		"servidores":            {"GET", "/servers", "", 200, `{"provider":"gitlab","name":"GitLab","baseUrl":"` + h.gl.URL},
 		"uso":                   {"GET", "/" + id + "/usage", "", 200, `{"sandboxes":[],"triggers":[]}`},
 		"conta de um repo":      {"GET", "/match?repoUrl=" + strings.Replace(h.gl.URL, "http:", "https:", 1) + "/acme/api", "", 200, `"connectionId":"` + id + `","reason":""`},
 		"repo sem conta":        {"GET", "/match?repoUrl=https://codeberg.org/a/b", "", 200, `"connectionId":"","reason":"not_connected","candidates":[]`},

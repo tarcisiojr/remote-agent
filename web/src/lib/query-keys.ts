@@ -7,6 +7,12 @@ export const queryKeys = {
   agents: ["agents"],
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
+  /** Alcança o que depende das contas: permissões, uso e a escolha por repositório. */
+  connections: ["connections"],
+  connectionServers: ["connection-servers"],
+  connectionPermissions: (id: string) => ["connections", id, "permissions"],
+  connectionUsage: (id: string) => ["connections", id, "usage"],
+  connectionMatch: (repoUrl: string) => ["connections", "match", repoUrl],
   limits: ["limits"],
   organization: ["organization"],
   networkHosts: ["network", "hosts"],
@@ -20,9 +26,6 @@ export const queryKeys = {
   proposals: ["blueprint-proposals"],
   sandboxes: ["sandboxes"],
   schedules: ["schedules"],
-  scmAccount: (provider: "gitlab" | "github") => [provider],
-  /** Fica sob scmAccount: conectar ou desconectar confere o token de novo. */
-  scmPermissions: (provider: "gitlab" | "github") => [provider, "permissions"],
   secrets: ["secrets"],
   tasks: ["tasks"],
   teams: ["teams"],

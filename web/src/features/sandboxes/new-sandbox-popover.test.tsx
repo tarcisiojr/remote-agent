@@ -2,12 +2,12 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import { TEAM_WEB, renderWithQuery } from "@/test/render"
+import { account, PERSONAL_ACCOUNT, TEAM_WEB, renderWithQuery } from "@/test/render"
 import type { Me } from "@/lib/api"
 import { NewSandboxPopover } from "./new-sandbox-popover"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { listBlueprints: vi.fn(), createSandbox: vi.fn() },
+  api: { listBlueprints: vi.fn(), createSandbox: vi.fn(), matchConnection: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -16,6 +16,7 @@ vi.mock("sonner", () => ({ toast }))
 beforeEach(() => {
   vi.clearAllMocks()
   api.listBlueprints.mockResolvedValue([])
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
 })
 
 async function open(me: Partial<Me> = {}) {
@@ -77,4 +78,48 @@ it("põe a sandbox num time de quem tem um", async () => {
 it("não fala de times a quem não está em nenhum", async () => {
   await open()
   expect(screen.queryByLabelText("Quem vê")).toBeNull()
+})
+
+it("avisa que sem conta só clona repositório público, e deixa criar", async () => {
+  const { user } = await open()
+  await user.type(screen.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  expect(await screen.findByText(/só dá para clonar repositório público/)).toBeInTheDocument()
+  expect(screen.queryByLabelText("Conta de código")).toBeNull()
+  expect(screen.getByRole("button", { name: "Criar sandbox" })).toBeEnabled()
+})
+
+it("mostra a conta do repositório quando há mais de uma e deixa trocar", async () => {
+  api.matchConnection.mockResolvedValue({
+    connectionId: "con-trabalho",
+    reason: "",
+    candidates: [account(), PERSONAL_ACCOUNT],
+  })
+  api.createSandbox.mockResolvedValue({ id: "sbx-1" })
+  const { user, onCreated } = await open()
+  await user.type(screen.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  const field = await screen.findByLabelText("Conta de código")
+  expect(field).toHaveTextContent("Trabalho")
+  await user.click(field)
+  await user.click(await screen.findByRole("option", { name: "Pessoal" }))
+  await user.click(screen.getByRole("button", { name: "Criar sandbox" }))
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  expect(api.createSandbox).toHaveBeenCalledWith(expect.objectContaining({ connectionId: "con-pessoal" }))
+})
+
+it("não envia a conta escolhida para o servidor anterior", async () => {
+  api.matchConnection.mockImplementation(async (url: string) =>
+    url.startsWith("https://gitlab.com")
+      ? { connectionId: "con-trabalho", reason: "", candidates: [account(), PERSONAL_ACCOUNT] }
+      : { connectionId: "", reason: "not_connected", candidates: [] }
+  )
+  api.createSandbox.mockResolvedValue({ id: "sbx-1" })
+  const { user, onCreated } = await open()
+  const repo = screen.getByLabelText("Repositório")
+  await user.type(repo, "https://gitlab.com/g/p")
+  await user.click(await screen.findByLabelText("Conta de código"))
+  await user.click(await screen.findByRole("option", { name: "Pessoal" }))
+  await user.clear(repo)
+  await user.type(repo, "https://github.com/g/p{Enter}")
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  expect(api.createSandbox).toHaveBeenCalledWith(expect.objectContaining({ connectionId: undefined }))
 })

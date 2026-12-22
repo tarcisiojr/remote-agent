@@ -117,25 +117,55 @@ describe("propostas do agente na demonstração", () => {
   })
 })
 
-describe("configurações na demonstração", () => {
-  it("simula GitLab, segredos, gatilhos, tarefas e MR", async () => {
+describe("contas de código na demonstração", () => {
+  const repo = "https://gitlab.com/acme/api"
+
+  it("conecta, escolhe pelo repositório, troca e apaga", async () => {
     const api = createDemoApi({ now: fixedNow })
-    await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
-    await expect(api.connectGitLab("https://gitlab.com", "ruim")).rejects.toMatchObject({ status: 400 })
-    await expect(api.connectGitLab("https://gitlab.com", "glpat-x")).resolves.toMatchObject({ configured: true })
-    await expect(api.getScmPermissions("gitlab")).resolves.toMatchObject({ kind: "pessoal" })
-    await api.disconnectGitLab()
-    await expect(api.getGitLab()).resolves.toMatchObject({ configured: false })
-    await expect(api.getScmPermissions("gitlab")).rejects.toMatchObject({ status: 404 })
+    await expect(api.listConnectionServers()).resolves.toHaveLength(2)
+    await expect(api.matchConnection(repo)).resolves.toMatchObject({ reason: "not_connected" })
+    await expect(api.createConnection({ provider: "gitlab", token: "ruim" })).rejects.toMatchObject({ status: 422 })
+    await expect(api.createConnection({ provider: "github", token: "ruim" })).rejects.toMatchObject({ status: 422 })
+    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x" })
+    expect(first).toMatchObject({ name: "dev-demonstracao em gitlab.com", default: true })
+    const second = await api.createConnection({ provider: "gitlab", token: "glpat-y", name: "Acme", scopes: ["acme"] })
+    await expect(api.matchConnection(repo)).resolves.toMatchObject({ connectionId: second.id })
+    await expect(api.matchConnection("https://gitlab.com/outro/x")).resolves.toMatchObject({ connectionId: first.id })
+    await expect(api.getConnectionPermissions(first.id)).resolves.toMatchObject({ kind: "pessoal" })
+    const hub = await api.createConnection({
+      provider: "github",
+      token: "github_pat_x",
+      baseUrl: "https://git.example.com",
+    })
+    await expect(api.getConnectionPermissions(hub.id)).resolves.toMatchObject({ kind: "fine-grained" })
 
-    await expect(api.connectGitHub("https://github.com", "ruim")).rejects.toMatchObject({ status: 400 })
-    await api.connectGitHub("https://git.empresa.com", "github_pat_x")
-    await expect(api.getGitHub()).resolves.toMatchObject({ configured: true, baseUrl: "https://git.empresa.com" })
-    await expect(api.getScmPermissions("github")).resolves.toMatchObject({ kind: "fine-grained" })
-    await api.disconnectGitHub()
-    await expect(api.getGitHub()).resolves.toMatchObject({ configured: false, baseUrl: "https://github.com" })
-    await expect(api.getScmPermissions("github")).rejects.toMatchObject({ status: 404 })
+    await api.setSandboxConnection("sbx-api", second.id)
+    await expect(api.getConnectionUsage(second.id)).resolves.toMatchObject({ sandboxes: [{ id: "sbx-api" }] })
+    const moved = { baseUrl: "https://git.example.com", token: "glpat-z" }
+    await expect(api.updateConnection(second.id, moved)).rejects.toMatchObject({ code: "identity_change" })
+    await api.updateConnection(second.id, { default: true, scopes: [] })
+    await expect(api.matchConnection(repo)).resolves.toMatchObject({ connectionId: second.id })
+    await api.deleteConnection(second.id)
+    await expect(api.deleteConnection(second.id)).rejects.toMatchObject({ status: 404 })
+    await expect(api.listConnections()).resolves.toHaveLength(2)
+  })
 
+  it("recusa criar quando falta escolher a conta", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x" })
+    await api.createConnection({ provider: "gitlab", token: "glpat-y" })
+    await api.updateConnection(first.id, { default: false })
+    const req = { blueprint: "linux-claude", repoUrl: repo }
+    await expect(api.createSandbox(req)).rejects.toMatchObject({ code: "connection_ambiguous" })
+    await expect(api.createSandbox({ ...req, connectionId: first.id })).resolves.toMatchObject({
+      connectionId: first.id,
+    })
+  })
+})
+
+describe("configurações na demonstração", () => {
+  it("simula segredos, gatilhos, tarefas e MR", async () => {
+    const api = createDemoApi({ now: fixedNow })
     await expect(api.putSecret("minusculo", "x")).rejects.toMatchObject({ status: 400 })
     await api.putSecret("API_KEY", "x")
     await expect(api.listSecrets()).resolves.toEqual(["API_KEY", "NPM_TOKEN"])
