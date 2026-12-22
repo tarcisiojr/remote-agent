@@ -217,7 +217,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		return Sandbox{}, err
 	}
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}

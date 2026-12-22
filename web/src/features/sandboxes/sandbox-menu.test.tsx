@@ -186,10 +186,23 @@ it("salva o blueprint para um time", async () => {
   )
 })
 
+it("a cópia do que veio de outro time fica só com a pessoa", async () => {
+  api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API", private: true })
+  await open(sandbox({ originTeam: "team-outro" }), { teams: [TEAM_WEB] })
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
+  expect(await screen.findByText(/A cópia fica só com você/)).toBeTruthy()
+  expect(screen.queryByText(/toda a organização/)).toBeNull()
+  expect(screen.queryByRole("combobox", { name: "Quem vê" })).toBeNull()
+  await userEvent.type(screen.getByLabelText("Nome"), "API")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar blueprint" }))
+  await waitFor(() =>
+    expect(api.saveBlueprint).toHaveBeenCalledWith("sbx-abc", { name: "API", description: "", teamId: undefined })
+  )
+})
+
 it("a cópia de um blueprint do time fica no time", async () => {
-  api.listBlueprints.mockResolvedValue([{ id: "bp-time", name: "Do time", teamId: "team-web", can: [] }])
   api.saveBlueprint.mockResolvedValue({ id: "bp-1", name: "API", teamId: "team-web" })
-  await open(sandbox({ blueprint: "bp-time" }), { teams: [TEAM_WEB] })
+  await open(sandbox({ originTeam: "team-web" }), { teams: [TEAM_WEB] })
   await userEvent.click(await screen.findByRole("menuitem", { name: "Salvar como blueprint" }))
   expect(await screen.findByText(/blueprint do time Web, e a cópia fica nele/)).toBeTruthy()
   expect(screen.queryByRole("combobox", { name: "Quem vê" })).toBeNull()

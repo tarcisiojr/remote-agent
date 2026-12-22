@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -27,13 +27,13 @@ import { queryKeys } from "@/lib/query-keys"
  */
 export function SaveBlueprintDialog({
   sandboxId,
-  blueprint,
+  originTeam,
   open,
   onOpenChange,
 }: {
   sandboxId: string
-  /** Em que blueprint a sandbox nasceu: a cópia do que é de um time fica nele. */
-  blueprint?: string
+  /** De que time veio o workspace: a cópia fica nele ou, fora dele, só com a pessoa. */
+  originTeam?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -42,16 +42,21 @@ export function SaveBlueprintDialog({
   const [teamId, setTeamId] = useState("")
   const queryClient = useQueryClient()
   const me = useMe()
-  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
-  const origin = blueprints.data?.find((b) => b.id === blueprint)?.teamId
-  const originName = me.teams.find((t) => t.id === origin)?.name
+  const origin = me.teams.find((t) => t.id === originTeam)
+  const audience = originTeam
+    ? origin
+      ? "o time de origem"
+      : "você"
+    : teamId
+      ? "o time escolhido"
+      : "toda a organização"
 
   const save = useMutation({
     mutationFn: () =>
       api.saveBlueprint(sandboxId, {
         name: name.trim(),
         description: description.trim(),
-        teamId: origin || teamId || undefined,
+        teamId: originTeam ? origin?.id : teamId || undefined,
       }),
     onSuccess: async (bp) => {
       onOpenChange(false)
@@ -60,7 +65,9 @@ export function SaveBlueprintDialog({
       toast.success(`Blueprint "${bp.name}" salvo`, {
         description: bp.teamId
           ? "Seu time já pode escolhê-lo em Nova sandbox."
-          : "Já pode ser escolhido em Nova sandbox.",
+          : bp.private
+            ? "Só você pode escolhê-lo em Nova sandbox."
+            : "Já pode ser escolhido em Nova sandbox.",
       })
       await queryClient.invalidateQueries({ queryKey: queryKeys.blueprints })
     },
@@ -89,9 +96,7 @@ export function SaveBlueprintDialog({
             <DialogTitle>Salvar como blueprint</DialogTitle>
             <DialogDescription>
               Copia o workspace de <span className="font-mono">{sandboxId}</span> como está agora. O blueprint fica
-              disponível para{" "}
-              {origin ? "o time do blueprint de origem" : teamId ? "o time escolhido" : "toda a organização"}; seu login
-              e suas variáveis não entram na cópia.
+              disponível para {audience}; seu login e suas variáveis não entram na cópia.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -116,10 +121,11 @@ export function SaveBlueprintDialog({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
-            {origin ? (
+            {originTeam ? (
               <FieldDescription>
-                A sandbox nasceu de um blueprint {originName ? `do time ${originName}` : "de um time"}, e a cópia fica
-                nele.
+                {origin
+                  ? `O workspace veio de um blueprint do time ${origin.name}, e a cópia fica nele.`
+                  : "O workspace veio de um time de que você não faz parte, ou de mais de um. A cópia fica só com você."}
               </FieldDescription>
             ) : (
               <TeamField

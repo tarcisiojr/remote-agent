@@ -198,13 +198,13 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 	return err
 }
 
-const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, '')"
+const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team"
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
-		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID)
+		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam)
 	sb.State = cp.SandboxState(state)
 	return sb, mapErr(err)
 }
@@ -225,9 +225,9 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 			}
 		}
 		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''))`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14)`,
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam)
 		return mapErr(err)
 	})
 }

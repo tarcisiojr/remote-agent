@@ -51,7 +51,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 		return Sandbox{}, err
 	}
 	moved := Sandbox{
-		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, Title: old.Title, TitleByUser: old.TitleByUser,
+		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), Title: old.Title, TitleByUser: old.TitleByUser,
 		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, State: StateProvisioning,
 	}
 	// A anterior some no fim: ela não conta contra o limite da pessoa.

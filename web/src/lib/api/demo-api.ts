@@ -49,6 +49,7 @@ interface DemoSandbox {
   sessions: DemoSession[]
   ports?: number[]
   teamId?: string
+  originTeam?: string
   /** Só nas de outra pessoa. */
   owner?: { id: string; name: string }
 }
@@ -136,6 +137,7 @@ function toInfo(sbx: DemoSandbox): SandboxInfo {
     ownerId: sbx.owner?.id ?? "demo",
     ownerName: sbx.owner?.name ?? "Dev Demonstração",
     teamId: sbx.teamId,
+    originTeam: sbx.originTeam,
     can: sbx.owner ? ["sandbox:activity", "sandbox:delete", "sandbox:suspend", "sandbox:view"] : SANDBOX_CAN,
     sessions: running ? sbx.sessions.map(toPublic) : [],
     ports: running ? (sbx.ports ?? []) : [],
@@ -739,8 +741,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { items, nextCursor: null }
     },
     async saveBlueprint(sandboxId, { name, description, teamId }) {
-      const base = blueprints.find((b) => b.id === find(sandboxId).blueprint) ?? DEMO_BLUEPRINTS[0]
-      const team = base.teamId ?? teamId
+      const sbx = find(sandboxId)
+      const base = blueprints.find((b) => b.id === sbx.blueprint) ?? DEMO_BLUEPRINTS[0]
+      const team = teamId || sbx.originTeam
       counter += 1
       const saved: Blueprint = {
         ...base,

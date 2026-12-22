@@ -104,6 +104,17 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 			}
 		}
 	}
+	// A origem do workspace não é um time em que ela esteja: não prende nem some.
+	origin := cp.Sandbox{ID: "res-origem", OwnerID: bia.ID, OriginTeam: "team-a", Blueprint: "linux", State: cp.StateRunning}
+	if err := s.CreateSandbox(ctx, origin, 0); err != nil {
+		t.Fatal(err)
+	}
+	if sb, err := s.GetSandbox(ctx, origin.ID); err != nil || sb.OriginTeam != "team-a" || sb.TeamID != "" {
+		t.Errorf("origem: %+v %v", sb, err)
+	}
+	if err := s.DeleteSandbox(ctx, origin.ID); err != nil {
+		t.Fatal(err)
+	}
 	for i, err := range add("res-fora", bia.ID, "team-a") {
 		if !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("recurso %d num time de que a dona não faz parte: %v", i, err)

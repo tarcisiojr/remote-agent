@@ -138,7 +138,7 @@ func TestCopiaDoBlueprintDoTimeContinuaNele(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Bia, _ = e.Store.GetUser(ctx, e.Bia.ID)
-	if b, err := e.Blueprints.Duplicate(ctx, e.Bia, b.ID); !errors.Is(err, cp.ErrInvalidInput) {
+	if b, err := e.Blueprints.Duplicate(ctx, e.Bia, b.ID); err != nil || b.TeamID != "" || !b.Private {
 		t.Errorf("depois de sair do time: %+v %v", b, err)
 	}
 	// Quem virou auditor ainda vê o que deixou, mas não faz cópias.

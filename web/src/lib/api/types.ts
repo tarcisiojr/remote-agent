@@ -41,6 +41,8 @@ export interface SandboxInfo extends Owned, Permitted {
   sessions: SessionInfo[] | null
   state?: SandboxState
   blueprint?: string
+  /** Time a que o conteúdo do workspace pertence; "*" se veio de mais de um. */
+  originTeam?: string
   repoUrl?: string
   branch?: string
   /** Ao parar, envia o trabalho não commitado a um branch do repositório. */

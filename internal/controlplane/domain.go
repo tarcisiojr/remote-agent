@@ -7,6 +7,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,6 +97,21 @@ type Blueprint struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Origin é o time a que o workspace do blueprint pertence, se for de um.
+func (b Blueprint) Origin() string { return cmp.Or(b.TeamID, b.OriginTeam) }
+
+// ManyTeams é a origem de um workspace que juntou o de mais de um time. Nenhum
+// time tem esse id: as cópias ficam só com a pessoa.
+const ManyTeams = "*"
+
+// JoinOrigins é a origem de um workspace feito de dois; vazio é de nenhum time.
+func JoinOrigins(a, b string) string {
+	if a != "" && b != "" && a != b {
+		return ManyTeams
+	}
+	return cmp.Or(a, b)
+}
+
 // Fontes de blueprint.
 const (
 	BlueprintBuiltin  = "builtin"
@@ -170,7 +186,10 @@ type Sandbox struct {
 	SaveWIP bool `json:"saveWip,omitempty"`
 	// Pool é o gatilho de que a sandbox é reserva: clonada e preparada à
 	// espera de uma tarefa. Reservas não aparecem na lista da pessoa.
-	Pool        string       `json:"-"`
+	Pool string `json:"-"`
+	// OriginTeam é o time a que o conteúdo do workspace pertence, se veio do
+	// blueprint de um: ver JoinOrigins. Acompanha a sandbox até o fim.
+	OriginTeam  string       `json:"originTeam,omitempty"`
 	State       SandboxState `json:"state"`
 	ProviderRef string       `json:"-"`
 	LastError   string       `json:"lastError,omitempty"`

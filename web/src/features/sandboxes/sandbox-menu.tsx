@@ -144,7 +144,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}
-        blueprint={sandbox.blueprint}
+        originTeam={sandbox.originTeam}
         open={saving}
         onOpenChange={setSaving}
       />
