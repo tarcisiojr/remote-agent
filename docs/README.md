@@ -35,6 +35,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Organização do código](development/organizacao-do-codigo.md) | Pacotes, regras de dependência, testes e onde acrescentar cada coisa |
 | [API REST](development/api-rest.md) | Paginação, filtros, ordenação, expansão, erros e todas as rotas |
 | [Tokens de API](development/api-tokens.md) | Usar a API num script, com `curl` do começo ao fim, e os escopos |
+| [Webhooks](development/webhooks.md) | Receber os eventos da plataforma num programa seu: eventos, assinatura, falhas e destinos internos |
 
 ## Decisões (ADRs)
 
@@ -50,5 +51,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0008](adr/0008-docker-dentro-da-microvm.md) | Docker da sandbox dentro da microVM dela | Aceito |
 | [0009](adr/0009-registry-do-cluster-para-blueprints.md) | Registry do cluster para as imagens dos blueprints, construídas num pod descartável na microVM |
 | [0010](adr/0010-preview-de-portas-da-sandbox.md) | Preview das portas da sandbox: um endereço por sandbox e porta, pelo Relay, só para o dono |
+| [0015](adr/0015-webhooks-de-saida.md) | Webhooks de saída: fila no banco, assinatura no Standard Webhooks e destino conferido na conexão | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

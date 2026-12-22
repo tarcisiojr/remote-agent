@@ -23,6 +23,7 @@ A plataforma roda na rede interna e executa agentes que leem conteúdo não conf
 | T7 | Abuso de acesso | Usuário acessa sessão ou workspace de outro |
 | T8 | Supply chain | Dependência maliciosa executada durante o build |
 | T9 | Tema ou asset malicioso | CSS injection, SVG com script |
+| T10 | Webhook de saída como porta para dentro | Endereço que leva o control plane a um serviço interno |
 
 ## Controles
 
@@ -127,6 +128,22 @@ Um token deixa um script agir como a pessoa, com um pedaço das permissões dela
 
 > **O que o escopo não limita:** quem pode criar sandboxes, gatilhos, agendamentos ou blueprints pode fazer um agente agir com as contas e as variáveis da pessoa. Trate um token de escrita como uma senha.
 
+### Webhooks de saída (T1, T10)
+
+O control plane faz pedidos a endereços escolhidos por quem usa a plataforma, e os eventos saem da rede ([ADR 0015](../adr/0015-webhooks-de-saida.md), [como usar](../development/webhooks.md)).
+
+- **Desligados de fábrica.** O administrador liga e pode limitar os destinos a uma lista. Desligar para tudo na hora e descarta a fila.
+- **Rede interna fora do alcance.** O IP é conferido no momento da conexão, depois do DNS. Só passam os da internet: ficam de fora loopback, redes privadas, link-local, CGNAT, multicast, as faixas reservadas e o IPv4 embutido em IPv6. Só `https`, sem credencial no endereço, sem seguir redirecionamento e sem as variáveis `HTTP_PROXY`. A exceção é da instalação (`CP_WEBHOOK_ALLOWED_CIDRS`), e os endereços de metadados das nuvens não abrem nem com ela. Com `CP_WEBHOOK_PROXY`, quem barra os destinos internos é o proxy.
+- **Não serve para olhar a rede.** O motivo de uma falha vem de uma lista fixa, um endereço interno responde o mesmo que um nome que não existe, e o que o destino respondeu não é guardado nem mostrado.
+- **Alcance conferido na entrega.** Pessoal, só o que é da pessoa; de time, criado por um maintainer; da organização, por um administrador. Quem é bloqueado, vira auditor ou sai do time para de receber, inclusive o que já estava na fila, que é apagado sem ser enviado.
+- **O mínimo no corpo.** Ids, estado, repositório, endereços e dono. A saída do terminal, as instruções, o texto do agente e as mensagens de erro nunca vão. O título só vai no webhook pessoal.
+- **Assinatura** HMAC-SHA256 com horário. O segredo fica no cofre, aparece uma vez e não vai para os registros, a auditoria nem o histórico. O endereço, que pode ter uma credencial no caminho, só aparece para quem criou; os outros veem o domínio.
+- **Uma pessoa não atrapalha as outras:** há limite de webhooks por pessoa e de entregas ao mesmo tempo por destino, por pessoa e no total.
+- **Auditoria:** criar, mudar, apagar, trocar o segredo, testar, reenviar, o desligamento pela plataforma e as regras (`webhook.*`).
+- **Fora do alcance dos tokens de API.**
+
+> **O que resta:** quem tem um webhook leva para fora, sem ninguém aprovar, que repositórios e merge requests existem no alcance dele. Se isso for um problema, limite os destinos aos da organização. E o que já foi entregue não volta.
+
 ### Papéis e times
 
 Uma instalação é uma organização, com times. A pessoa tem um papel na organização e um em cada time de que participa ([ADR 0011](../adr/0011-times-e-autorizacao-central.md)).
@@ -155,6 +172,9 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 | Apagar nota | sim | sim | não | não | não |
 | Segredo do gatilho e quem o aciona | sim | não | não | não | não |
 | Editar blueprint do time | sim | com a regra | não | sim | não |
+| Criar webhook do time | — | sim | não | não | não |
+| Ver que o webhook do time existe, e apagá-lo | sim | sim | não | sim | não |
+| Editar, testar e ver o histórico do webhook | sim | não | não | não | não |
 
 "Com a regra" é `maintainersEdit`, explicada abaixo. Repositório, blueprint e permissões de um gatilho não mudam depois de criado.
 
