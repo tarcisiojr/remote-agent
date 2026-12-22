@@ -183,6 +183,11 @@ metrics:
     labels: {} # os que o seu Prometheus procura
     interval: 30s
 
+controlplane:
+  # Prazo da partida, que inclui as migrações do banco. Quem passa dele é
+  # reiniciado, e a migração, desfeita, recomeça do zero: deixe folga.
+  startupMinutes: 60
+
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { memory: 512Mi }

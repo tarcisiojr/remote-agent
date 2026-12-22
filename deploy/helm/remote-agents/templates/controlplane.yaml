@@ -1,4 +1,6 @@
 {{- $secret := include "ra.secret" . }}
+{{- $startup := int .Values.controlplane.startupMinutes }}
+{{- if lt $startup 1 }}{{ fail "controlplane.startupMinutes precisa ser um número inteiro maior que zero" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata: { name: controlplane }
@@ -20,6 +22,8 @@ kind: Deployment
 metadata: { name: controlplane }
 spec:
   strategy: { type: Recreate }
+  # Uma partida longa ainda não é uma atualização que falhou.
+  progressDeadlineSeconds: {{ add (mul $startup 60) 60 }}
   selector: { matchLabels: { app: controlplane } }
   template:
     metadata:
@@ -90,8 +94,8 @@ spec:
             - { name: CP_KUBE_REGISTRY_IP, value: {{ .Values.registry.clusterIP | quote }} }
             {{- end }}
             - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
-          # A partida espera o provedor de login por alguns minutos antes de atender.
-          startupProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 5, failureThreshold: 120 }
+          # A porta só abre depois das migrações e do provedor de login.
+          startupProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 5, failureThreshold: {{ mul $startup 12 }} }
           # Só o processo travado reinicia: banco, cofre ou Relay fora não entram
           # aqui, porque reiniciar não os traria de volta.
           livenessProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
