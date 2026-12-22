@@ -61,6 +61,8 @@ Para obedecer a todos que movem cartões no quadro, são precisas duas permissõ
 2. você liga **Quem move cartões também comanda o agente** no gatilho.
 
 > No GitHub, às vezes o servidor não diz quem moveu o cartão, como quando uma automação do projeto o faz. Nesse caso, vale quem escreveu a issue: o cartão que um estranho abriu não vira uma ordem.
+>
+> **Restrinja quem administra o projeto do GitHub.** Quem pode criar automações nele consegue pôr na fila, sem aparecer como autor do movimento, as issues escritas por quem está em **Quem aciona**. Dê o papel de administração do projeto só a quem você deixaria comandar o agente.
 
 Seja quem for que mova, o texto de uma issue escrita por alguém que não comanda o agente vai marcado como informação, e não como instrução.
 
@@ -73,7 +75,9 @@ O agente continua trabalhando mesmo que o cartão não se mova. O motivo aparece
 | A coluna não existe mais | Escolha outra em **Acompanhar pelo quadro**. No GitHub, renomear uma opção do **Status** não desfaz a ligação; no GitLab, trocar a label da lista desfaz |
 | A issue não está no quadro | Adicione-a ao projeto do GitHub |
 | A conta não alcança o quadro | Troque o token por um com o acesso descrito acima |
-| O servidor atingiu o limite de uso ou não responde | Nada: a plataforma tenta de novo, com intervalos cada vez maiores, por cerca de quatro horas. Depois disso, salve o quadro de novo para ela voltar a tentar |
+| Não foi possível confirmar quem moveu | Mova o cartão de novo. Acontece no GitHub, se a coluna mudou de nome logo depois do movimento ou se a issue tem muitos eventos |
+| O quadro está parado | Quem é dono do gatilho perdeu o acesso ou o papel que deixa usar agentes. Nada é lido nem movido com a conta dele até o acesso voltar |
+| O servidor atingiu o limite de uso ou não responde | Nada: a plataforma tenta de novo na hora que o servidor pedir ou, se ele não disser, com intervalos cada vez maiores, por cerca de quatro horas. Depois disso, salve o quadro de novo para ela voltar a tentar |
 
 Um reinício da plataforma não perde nem repete movimentos.
 
@@ -86,7 +90,7 @@ Um reinício da plataforma não perde nem repete movimentos.
 - **Uma resposta pelo terminal da plataforma** não tira o cartão de **Esperando resposta**; um comentário na issue tira.
 - **Pedir uma variável** (`request_secret`) não muda a etapa.
 - **O MR ou PR precisa sair do branch da tarefa**, `agent/issue-<número>`, que o agente recebe pronto. De outro branch, os comentários e o merge não chegam à tarefa, e você move o cartão. Não peça outro nome nas instruções do gatilho.
-- **Um quadro por gatilho.** Não ligue dois gatilhos ao mesmo quadro para o mesmo repositório: cada um abriria a sua tarefa.
+- **Um quadro por gatilho.** Não ligue dois gatilhos ao mesmo quadro para o mesmo repositório: cada um abriria a sua tarefa e, no GitHub, leria o quadro por conta própria, gastando em dobro o limite de uso da conta.
 - **Um GitHub Enterprise Server antigo** pode não informar quem moveu o cartão: vale quem escreveu a issue.
 
 As decisões e o porquê delas estão no [ADR 0018](../adr/0018-trabalhar-pelo-quadro.md).

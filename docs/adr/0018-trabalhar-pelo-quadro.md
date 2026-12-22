@@ -18,7 +18,8 @@ O agente já era acionado por label e por comentário, e movia o cartão só qua
 - **Vale onde o cartão está agora.** O evento do GitLab só aponta o que conferir: a plataforma lê o cartão antes de agir, porque a entrega pode atrasar ou se repetir.
 - **O GitHub é consultado a cada minuto.** O webhook de movimento só existe para projetos de organização e é configurado fora do repositório. A consulta serve a todos, inclusive projetos pessoais, sem outra configuração.
 - **A pessoa ganha a disputa.** Levado para fora do fluxo, o cartão fica onde ela o pôs, e a plataforma para de movê-lo até ele voltar.
-- **Mover é comandar, e obedece à mesma lista do comentário.** Obedecer a todos que movem cartões é uma opção com duas chaves: a organização a permite (`boardMovers`, desligada; o time só pode recusá-la) e o dono a liga no gatilho. Sem saber quem moveu, vale o autor da issue.
+- **Mover é comandar, e obedece à mesma lista do comentário.** Obedecer a todos que movem cartões é uma opção com duas chaves: a organização a permite (`boardMovers`, desligada; o time só pode recusá-la) e o dono a liga no gatilho. Quando o servidor não tem como dizer quem moveu, vale o autor da issue: é assim que um cartão posto na fila por uma automação do projeto começa. Quando ele diz algo que não bate com o que se vê, ou falha, a plataforma não supõe nada: avisa e tenta de novo.
+- **Só anda com a conta de quem ainda pode usar agentes.** Se o dono do gatilho perde o acesso, o quadro para, sem comentários na issue.
 - **Ligar o quadro não dispara o que já estava na fila**, a menos que a pessoa peça, depois de ver quantos são. A coluna pode estar cheia.
 - **Uma fila por pessoa:** o primeiro cartão começa, e os outros esperam uma vaga, sem disputar sandboxes entre si.
 
@@ -37,5 +38,6 @@ O agente já era acionado por label e por comentário, e movia o cartão só qua
 - Os quadros de grupo do GitLab ficam de fora: a API do projeto não os lista.
 - Uma issue respondida sem MR não tem um fato que a conclua: a pessoa a encerra.
 - Depois de cerca de quatro horas falhando, a plataforma desiste daquele movimento até alguém salvar o fluxo de novo.
-- Dois gatilhos no mesmo quadro abririam tarefas em dobro. Duplicar um gatilho não copia o quadro.
+- Quem pode criar automações no projeto do GitHub consegue acionar issues de quem comanda o agente. O guia pede para restringir a administração do projeto.
+- Dois gatilhos no mesmo quadro abririam tarefas em dobro e leriam o quadro em dobro. Duplicar um gatilho não copia o quadro.
 - Como usar: [guia](../operations/trabalhar-pelo-quadro.md).
