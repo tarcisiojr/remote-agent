@@ -142,7 +142,13 @@ func TestSubmoduloTambemContaComoTrabalho(t *testing.T) {
 // head é o commit atual do repositório.
 func head(t *testing.T, repo string) string {
 	t.Helper()
-	out, err := Workspace{Dir: repo}.git(context.Background(), "rev-parse", "HEAD")
+	return revision(t, repo, "HEAD")
+}
+
+// revision é o commit de ref.
+func revision(t *testing.T, repo, ref string) string {
+	t.Helper()
+	out, err := Workspace{Dir: repo}.git(context.Background(), "rev-parse", ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +242,56 @@ func TestRespostaDoWorkspaceTrazONaoEnviado(t *testing.T) {
 	}
 	if err != nil || c.Unsent == nil || c.Unsent.Commits != 1 || c.Unsent.Files == 0 {
 		t.Fatalf("%+v %v", c.Unsent, err)
+	}
+}
+
+// Unsent olha qualquer branch do servidor: uma nova e sem commits próprios dá zero,
+// e mesmo assim não há o que clonar.
+func TestBranchQueOServidorTem(t *testing.T) {
+	main := func(t *testing.T, dir string) string { return revision(t, dir, "origin/main") }
+	for name, c := range map[string]struct {
+		change func(t *testing.T, dir string)
+		want   func(t *testing.T, dir string) string
+	}{
+		"a do clone":                 {func(*testing.T, string) {}, main},
+		"nova, sem commits próprios": {func(t *testing.T, dir string) { gitIn(t, dir, "checkout", "-q", "-b", "nova") }, nil},
+		"enviada sem -u": {func(t *testing.T, dir string) {
+			bare := filepath.Join(t.TempDir(), "b.git")
+			gitIn(t, dir, "init", "-q", "--bare", bare)
+			gitIn(t, dir, "remote", "set-url", "origin", bare)
+			gitIn(t, dir, "checkout", "-q", "-b", "nova")
+			write(t, filepath.Join(dir, "b.txt"), "b\n")
+			gitIn(t, dir, "add", ".")
+			gitIn(t, dir, "commit", "-q", "-m", "b")
+			gitIn(t, dir, "push", "-q", "origin", "nova")
+		}, head},
+		"commit que não foi": {func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "a.txt"), "b\n")
+			gitIn(t, dir, "commit", "-q", "-am", "muda")
+		}, main},
+		"HEAD solto":     {func(t *testing.T, dir string) { gitIn(t, dir, "checkout", "-q", "--detach") }, nil},
+		"sem o servidor": {func(t *testing.T, dir string) { gitIn(t, dir, "remote", "remove", "origin") }, nil},
+		"tag com o mesmo nome": {func(t *testing.T, dir string) {
+			gitIn(t, dir, "checkout", "-q", "-b", "v1")
+			gitIn(t, dir, "tag", "origin/v1")
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := cloned(t)
+			c.change(t, dir)
+			want := ""
+			if c.want != nil {
+				want = c.want(t, dir)
+			}
+			got, err := Workspace{Dir: dir}.Summary(context.Background())
+			if err != nil || got.Sent == nil || *got.Sent != want {
+				t.Errorf("Sent = %v, esperado %q (%v)", got.Sent, want, err)
+			}
+		})
+	}
+	got, err := Workspace{Dir: t.TempDir()}.Summary(context.Background())
+	if err != nil || got.Repo || got.Sent != nil {
+		t.Errorf("sem repositório: %+v %v", got, err)
 	}
 }
 

@@ -110,6 +110,7 @@ func (w Workspace) Summary(ctx context.Context) (Changes, error) {
 	c.Repo = true
 	branch, _ := w.git(ctx, "rev-parse", "--abbrev-ref", "HEAD")
 	c.Branch = strings.TrimSpace(string(branch))
+	c.Sent = new(w.sent(ctx, c.Branch))
 	base, mergeBase := w.base(ctx)
 	c.Base = base
 	var err error
@@ -129,6 +130,18 @@ func (w Workspace) Summary(ctx context.Context) (Changes, error) {
 		c.Files, c.Commits = c.Files[:min(len(c.Files), maxChangedFiles)], c.Commits[:min(len(c.Commits), maxCommits)]
 	}
 	return c, nil
+}
+
+// sent é o commit em que o servidor tem a branch, sem falar com ele; vazio, não a tem.
+func (w Workspace) sent(ctx context.Context, branch string) string {
+	if branch == "" || branch == "HEAD" { // fora de uma branch, origin/HEAD é a padrão
+		return ""
+	}
+	out, err := w.git(ctx, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // base acha a branch padrão do remoto e o ponto em que a branch atual saiu

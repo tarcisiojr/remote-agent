@@ -253,6 +253,14 @@ func TestPrepareReportaFalhasSemParar(t *testing.T) {
 	if err := b.Prepare(context.Background()); err == nil || !strings.Contains(err.Error(), "clonando") {
 		t.Fatalf("clone de repositório inexistente deveria falhar: %v", err)
 	}
+	// Quem abre a sessão precisa saber: o registro da sandbox ninguém lê.
+	b.RepoURL, b.Branch, b.ContextPath = originRepo(t, git), "sumiu", filepath.Join(t.TempDir(), "CONTEXTO.md")
+	if err := b.Prepare(context.Background()); err == nil {
+		t.Fatal("clone de um branch que não existe deveria falhar")
+	}
+	if note, err := os.ReadFile(b.ContextPath); err != nil || !strings.Contains(string(note), "Remote branch sumiu not found") {
+		t.Errorf("o agente não ficou sabendo do clone: %q %v", note, err)
+	}
 	bad := Bootstrap{Context: "x", ContextPath: filepath.Join(workdir, "lixo.txt", "sub", "CLAUDE.md"), Git: git}
 	if err := bad.Prepare(context.Background()); err == nil {
 		t.Fatal("caminho de contexto impossível deveria falhar")
@@ -325,6 +333,16 @@ func TestWorkspaceDeBlueprintNasceAtualizado(t *testing.T) {
 	err := Bootstrap{Workdir: base, SandboxID: "sbx-nova", RepoURL: bare, RepoBase: true, GitName: "Ana", GitEmail: "a@x.com", Git: git}.Prepare(ctx)
 	if err != nil || run(base, "branch", "--show-current") != "main" || run(base, "status", "--porcelain") != "" {
 		t.Fatalf("base do repositório: %v %q", err, run(base, "status", "--porcelain"))
+	}
+	// Um branch que nasceu depois da cópia, como o de quem passou o trabalho adiante.
+	run(other, "checkout", "-b", "login")
+	_ = os.WriteFile(filepath.Join(other, "login.txt"), nil, 0o644)
+	run(other, "add", ".")
+	run(other, "commit", "-m", "login")
+	run(other, "push", "origin", "login")
+	given := copyOf()
+	if err := prepare(given, "sbx-nova", "login"); err != nil || run(given, "rev-parse", "HEAD") != run(other, "rev-parse", "HEAD") {
+		t.Fatalf("deveria estar na ponta do branch novo: %v", err)
 	}
 	if err := prepare(copyOf(), "sbx-nova", "nao-existe"); err == nil {
 		t.Fatal("branch inexistente")

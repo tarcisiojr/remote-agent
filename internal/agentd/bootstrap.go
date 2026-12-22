@@ -111,6 +111,9 @@ func (b Bootstrap) Prepare(ctx context.Context) error {
 	}
 	if err := b.clone(ctx); err != nil {
 		errs = append(errs, err)
+		if err := b.File.Add(cloneFailureNote(err)); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if note, err := b.repoNeedsNote(); err != nil {
 		errs = append(errs, err)
@@ -322,6 +325,14 @@ const (
 	cloningDir = ".remote-agents-cloning"
 	clonedDir  = ".remote-agents-cloned"
 )
+
+// cloneFailureNote conta ao agente o que o git respondeu. Sem isto, o motivo ficava
+// só no registro da sandbox, e a pessoa via um workspace vazio.
+func cloneFailureNote(err error) string {
+	reason := []rune(strings.Join(strings.Fields(err.Error()), " "))
+	return "# Repositório incompleto\n\nO código não ficou como foi pedido nesta sandbox. " +
+		"Conte à pessoa o motivo e espere instruções antes de trabalhar nele. O git respondeu: " + string(reason[:min(len(reason), 500)])
+}
 
 // finishClone põe no workspace o clone completo e joga fora o interrompido. O
 // .git vai por último: enquanto ele não está lá, o próximo início continua daqui.
