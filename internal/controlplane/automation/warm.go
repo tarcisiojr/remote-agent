@@ -8,9 +8,9 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-// claimWarm tenta começar a tarefa numa sandbox da reserva do gatilho. Se a
-// reserva não subir, ela é apagada e a tarefa segue com uma sandbox nova.
-func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint string) (cp.Sandbox, bool) {
+// claimWarm tenta começar a tarefa numa sandbox da reserva do gatilho que use a
+// conta connectionID. Se ela não subir, é apagada e a tarefa segue com uma nova.
+func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint, connectionID string) (cp.Sandbox, bool) {
 	if t.Warm == 0 {
 		return cp.Sandbox{}, false
 	}
@@ -18,12 +18,14 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	if err != nil {
 		return cp.Sandbox{}, false
 	}
-	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, taskTitle(task.Title))
+	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title))
 	if errors.Is(err, cp.ErrNotFound) {
 		return cp.Sandbox{}, false
 	}
 	if err == nil {
-		_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", cp.TaskStarting, "")
+		err = a.assign(ctx, t, task, sb)
+	}
+	if err == nil {
 		err = a.waitReady(ctx, sb.ID)
 	}
 	if err != nil {

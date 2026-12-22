@@ -409,3 +409,53 @@ func TestImportacaoInsisteEmSegundoPlano(t *testing.T) {
 	}
 	o.check(t)
 }
+
+// broken é um cofre em que parte dos caminhos não abre, e conta as leituras.
+type broken struct {
+	secrets.KV
+	bad   string
+	reads int
+}
+
+func (b *broken) Read(ctx context.Context, path string) (map[string]string, error) {
+	b.reads++
+	if strings.HasPrefix(path, b.bad) {
+		return nil, errors.New("não abriu")
+	}
+	return b.KV.Read(ctx, path)
+}
+
+// O segredo ilegível de uma pessoa não segura as contas das outras; com o cofre
+// todo fora, a importação para na primeira.
+func TestSegredoDeUmaPessoaNaoSeguraAsOutras(t *testing.T) {
+	ctx := context.Background()
+	for _, everything := range []bool{false, true} {
+		db := memstore.New()
+		o := installed(t, db, func(id string) error { db.NeedImport(id); return nil })
+		people, _ := db.PendingImports(ctx)
+		kv := &broken{KV: o.vault.KV, bad: "users/" + people[0] + "/"}
+		if everything {
+			kv.bad = ""
+		}
+		o.vault.KV = kv
+		err := o.conns.Import(ctx)
+		if !errors.Is(err, cp.ErrSecretsUnavailable) || !strings.Contains(err.Error(), people[0]) {
+			t.Errorf("tudo fora=%v: %v", everything, err)
+		}
+		pending, _ := db.PendingImports(ctx)
+		if everything {
+			if len(pending) != 2 || kv.reads != 2 { // a da primeira pessoa e a que confere o cofre
+				t.Errorf("com o cofre fora: pendentes %v, %d leituras", pending, kv.reads)
+			}
+			continue
+		}
+		if strings.Join(pending, "") != people[0] {
+			t.Errorf("pendentes: %v, esperado só %s", pending, people[0])
+		}
+		o.vault.KV = kv.KV
+		if err := o.conns.Import(ctx); err != nil {
+			t.Fatal(err)
+		}
+		o.check(t)
+	}
+}

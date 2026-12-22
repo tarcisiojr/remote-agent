@@ -102,7 +102,7 @@ func TestWorkspaceDoTimeNaoSaiDele(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.Svc.Wait()
-			claimed, err := e.Svc.ClaimWarm(ctx, e.Bia, "trg-1", sb.Blueprint, "")
+			claimed, err := e.Svc.ClaimWarm(ctx, e.Bia, "trg-1", sb.Blueprint, sb.ConnectionID, "")
 			if err != nil {
 				t.Fatal(err)
 			}

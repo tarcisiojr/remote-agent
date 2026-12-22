@@ -982,10 +982,11 @@ func testConcurrentSandboxes(t *testing.T, s cp.Store, owner string) {
 func testWarmSandboxes(t *testing.T, s cp.Store) {
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|w", Email: "w@x.com", Name: "Wal", Role: cp.RoleDev})
 	for _, sb := range []cp.Sandbox{
-		{ID: "sbx-w1", Pool: "trg-1", Blueprint: "linux", State: cp.StateSuspended},
-		{ID: "sbx-w2", Pool: "trg-1", Blueprint: "linux", State: cp.StateRunning},
-		{ID: "sbx-w3", Pool: "trg-1", Blueprint: "linux", State: cp.StateProvisioning},
-		{ID: "sbx-w4", Pool: "trg-1", Blueprint: "go", State: cp.StateRunning},
+		{ID: "sbx-w0", Pool: "trg-1", Blueprint: "linux", State: cp.StateRunning},
+		{ID: "sbx-w1", Pool: "trg-1", Blueprint: "linux", ConnectionID: "con-1", State: cp.StateSuspended},
+		{ID: "sbx-w2", Pool: "trg-1", Blueprint: "linux", ConnectionID: "con-1", State: cp.StateRunning},
+		{ID: "sbx-w3", Pool: "trg-1", Blueprint: "linux", ConnectionID: "con-1", State: cp.StateProvisioning},
+		{ID: "sbx-w4", Pool: "trg-1", Blueprint: "go", ConnectionID: "con-1", State: cp.StateRunning},
 		{ID: "sbx-w5", Blueprint: "linux", State: cp.StateRunning},
 	} {
 		sb.OwnerID = ana.ID
@@ -999,7 +1000,7 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 	}
 	var claimed []string
 	for range 3 {
-		sb, err := s.ClaimWarmSandbox(ctx, "trg-1", "linux")
+		sb, err := s.ClaimWarmSandbox(ctx, "trg-1", "linux", "con-1")
 		if errors.Is(err, cp.ErrNotFound) {
 			break
 		}
@@ -1008,14 +1009,14 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 		}
 		claimed = append(claimed, sb.ID)
 	}
-	// Em preparação ainda não serve; a de outro blueprint e a sem reserva, nunca.
+	// Em preparação ainda não serve; a de outro blueprint, a de outra conta e a sem reserva, nunca.
 	if strings.Join(claimed, " ") != "sbx-w1 sbx-w2" {
 		t.Fatalf("reservas tiradas: %v", claimed)
 	}
 	if got, _ := s.GetSandbox(ctx, "sbx-w1"); got.Pool != "" {
 		t.Fatalf("a tirada deixa a reserva: %+v", got)
 	}
-	if _, err := s.ClaimWarmSandbox(ctx, "", "linux"); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := s.ClaimWarmSandbox(ctx, "", "linux", ""); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("sem gatilho não há reserva: %v", err)
 	}
 }

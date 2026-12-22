@@ -5,6 +5,7 @@ package automation
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -27,6 +28,7 @@ type Store interface {
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
+	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	SetLinkState(ctx context.Context, ownerID, url, state string) error
 }
 
@@ -204,23 +206,57 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 // openSandbox cria a sandbox da tarefa e espera por ela. Se ela não subir, é
 // apagada, e o erro vem com a sandbox que falhou.
 func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, task cp.Task, blueprint string) (cp.Sandbox, error) {
-	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint); ok {
-		return sb, nil
-	}
 	conn, err := a.accounts.TriggerConnection(ctx, t)
 	if err != nil && !cp.NoAccount(err) { // sem conta, o repositório pode ser público
 		return cp.Sandbox{}, fmt.Errorf("escolhendo a conta de código: %w", err)
+	}
+	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint, conn.ID); ok {
+		return sb, nil
 	}
 	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}
-	_ = a.store.UpdateTask(ctx, task.ID, sb.ID, "", cp.TaskStarting, "")
-	if err := a.waitReady(ctx, sb.ID); err != nil {
+	if err = a.assign(ctx, t, task, sb); err == nil {
+		err = a.waitReady(ctx, sb.ID)
+	}
+	if err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return sb, err
 	}
 	return sb, nil
+}
+
+// assign liga a sandbox à tarefa. A partir daí ela segue a conta do gatilho
+// sozinha; a troca feita entre escolher a sandbox e ligá-la é alcançada aqui.
+func (a *Service) assign(ctx context.Context, t cp.Trigger, task cp.Task, sb cp.Sandbox) error {
+	if err := a.store.UpdateTask(ctx, task.ID, sb.ID, "", cp.TaskStarting, ""); err != nil {
+		return err
+	}
+	for {
+		now, err := a.store.GetTrigger(ctx, t.ID)
+		if errors.Is(err, cp.ErrNotFound) { // apagado: a tarefa termina com a conta que tem
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if now.ConnectionID == "" || now.ConnectionID == sb.ConnectionID || now.RepoURL != sb.RepoURL {
+			return nil
+		}
+		err = a.store.SetSandboxConnection(ctx, sb.ID, sb.ConnectionID, now.ConnectionID)
+		if errors.Is(err, cp.ErrConflict) && sb.ConnectionID != "" { // a pessoa escolheu outra para a sandbox
+			return nil
+		}
+		if err != nil && !errors.Is(err, cp.ErrConflict) {
+			return err
+		}
+		// Confere de novo: o gatilho pode ter mudado outra vez, ou o primeiro uso
+		// ter escolhido a conta da sandbox.
+		if sb, err = a.store.GetSandbox(ctx, sb.ID); err != nil {
+			return err
+		}
+	}
 }
 
 // discard apaga a sandbox em que o agente nem começou: ela não tem trabalho a

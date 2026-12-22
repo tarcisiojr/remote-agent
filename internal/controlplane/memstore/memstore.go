@@ -171,13 +171,13 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	return nil
 }
 
-func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint string) (cp.Sandbox, error) {
+func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found *cp.Sandbox
 	for _, sb := range s.sandboxes {
 		ready := sb.State == cp.StateRunning || sb.State == cp.StateSuspended
-		if pool == "" || sb.Pool != pool || sb.Blueprint != blueprint || !ready {
+		if pool == "" || sb.Pool != pool || sb.Blueprint != blueprint || sb.ConnectionID != connectionID || !ready {
 			continue
 		}
 		if found == nil || sb.CreatedAt.Before(found.CreatedAt) || sb.CreatedAt.Equal(found.CreatedAt) && sb.ID < found.ID {

@@ -188,7 +188,7 @@ func testBoundConnections(t *testing.T, s cp.Store) {
 	if tr, _ := s.GetTrigger(ctx, "trg"); tr.ConnectionID != "con-2" {
 		t.Errorf("gatilho: %+v", tr)
 	}
-	check(map[string]string{"tarefa": "con-2", "reserva": "con-2", "reserva-antiga": "con-2", "trocada": "con-9", "outro-repo": "con-1", "solta": "con-1", "execucao": "con-1"})
+	check(map[string]string{"tarefa": "con-2", "reserva": "con-2", "reserva-antiga": "", "trocada": "con-9", "outro-repo": "con-1", "solta": "con-1", "execucao": "con-1"})
 
 	next := schedule
 	next.ConnectionID = "con-3"

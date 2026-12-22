@@ -8,6 +8,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/storetest"
 )
 
@@ -238,6 +239,22 @@ func (r *raced) SetTriggerConnection(ctx context.Context, id, from, to string) e
 		r.to = ""
 	}
 	return r.Store.SetTriggerConnection(ctx, id, from, to)
+}
+
+// Sem repositório não há conta a escolher, nem motivo para esperar a importação.
+func TestSemRepositorioNaoEsperaAImportacao(t *testing.T) {
+	db := memstore.New()
+	ana, err := db.UpsertUser(context.Background(), cp.User{Subject: "ana", Email: "ana@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.NeedImport(ana.ID)
+	accounts := cp.NewAccounts(db, nil, cptest.SCM(nil))
+	_, err1 := accounts.SandboxConnection(context.Background(), cp.Sandbox{ID: "vazia", OwnerID: ana.ID})
+	_, err2 := accounts.TriggerConnection(context.Background(), cp.Trigger{ID: "alerta", Provider: "grafana", OwnerID: ana.ID})
+	if !cp.NoAccount(err1) || !cp.NoAccount(err2) {
+		t.Errorf("sandbox: %v; gatilho: %v", err1, err2)
+	}
 }
 
 func TestPrimeiroUsoVinculaAConta(t *testing.T) {

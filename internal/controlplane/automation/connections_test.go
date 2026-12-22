@@ -185,6 +185,159 @@ func TestReservaAcompanhaAContaDoGatilho(t *testing.T) {
 	}
 }
 
+// issue abre a tarefa de uma issue e devolve a sandbox dela.
+func issue(t *testing.T, a cptest.AutoEnv, tr cp.Trigger) cp.Sandbox {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 7, Author: "ana", Title: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Auto.Wait()
+	task, err1 := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	sb, err2 := a.Store.GetSandbox(ctx, task.SandboxID)
+	if err := errors.Join(err1, err2); err != nil || task.State != cp.TaskRunning {
+		t.Fatalf("tarefa %+v: %v", task, err)
+	}
+	return sb
+}
+
+// A reserva que nasceu sem conta não serve depois que o dono escolhe uma: agiria
+// com a padrão, e não com a escolhida.
+func TestReservaSemContaNaoServeAoGatilhoComConta(t *testing.T) {
+	a, _ := withAccounts(t)
+	ctx := context.Background()
+	con1, _ := a.Store.GetConnection(ctx, "con-1")
+	con2, _ := a.Store.GetConnection(ctx, "con-2")
+	if err := errors.Join(a.Store.DeleteConnection(ctx, "con-1"), a.Store.DeleteConnection(ctx, "con-2")); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := cptest.NewTrigger(t, a)
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old := pooled(t, a, tr.ID)
+	if len(old) != 1 || old[0].ConnectionID != "" {
+		t.Fatalf("reserva: %+v", old)
+	}
+	con1.Default = true
+	if err := errors.Join(a.Store.CreateConnection(ctx, con1, 0), a.Store.CreateConnection(ctx, con2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	// Passar por outra conta antes não pode disfarçar a reserva.
+	for _, id := range []string{"con-1", "con-2"} {
+		if _, err := a.Auto.UpdateTrigger(ctx, a.Ana, tr.ID, automation.TriggerPatch{ConnectionID: &id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr, _ = a.Store.GetTrigger(ctx, tr.ID)
+	if sb := issue(t, a, tr); sb.ID == old[0].ID || sb.ConnectionID != "con-2" {
+		t.Errorf("a tarefa abriu em %s (reserva %s) com %q", sb.ID, old[0].ID, sb.ConnectionID)
+	}
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := pooled(t, a, tr.ID); len(got) != 1 || got[0].ID == old[0].ID || got[0].ConnectionID != "con-2" {
+		t.Errorf("a reserva deveria ser refeita: %+v", got)
+	}
+}
+
+// meddled é um banco em que alguém mexe nas contas no meio da abertura da tarefa.
+type meddled struct {
+	cp.Store
+	claim, assign, follow func()
+}
+
+func once(f *func()) {
+	if run := *f; run != nil {
+		*f = nil
+		run()
+	}
+}
+
+func (m *meddled) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
+	once(&m.claim)
+	return m.Store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID)
+}
+
+func (m *meddled) UpdateTask(ctx context.Context, id, sandboxID, sessionID string, state, detail string) error {
+	if sandboxID != "" {
+		once(&m.assign)
+	}
+	return m.Store.UpdateTask(ctx, id, sandboxID, sessionID, state, detail)
+}
+
+func (m *meddled) SetSandboxConnection(ctx context.Context, id, from, to string) error {
+	once(&m.follow)
+	return m.Store.SetSandboxConnection(ctx, id, from, to)
+}
+
+func TestTrocarAContaEnquantoATarefaAbre(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		warm    int
+		meddle  func(m *meddled, change func(from, to string), pick func(to string))
+		want    string
+		reserve bool
+	}{
+		"antes de reivindicar": {1, func(m *meddled, change func(from, to string), _ func(string)) {
+			m.claim = func() { change("con-1", "con-2") }
+		}, "con-2", false},
+		"entre reivindicar e ligar": {1, func(m *meddled, change func(from, to string), _ func(string)) {
+			m.assign = func() { change("con-1", "con-2") }
+		}, "con-2", true},
+		"entre criar e ligar": {0, func(m *meddled, change func(from, to string), _ func(string)) {
+			m.assign = func() { change("con-1", "con-2") }
+		}, "con-2", false},
+		"duas vezes": {1, func(m *meddled, change func(from, to string), _ func(string)) {
+			m.assign = func() { change("con-1", "con-2") }
+			m.follow = func() { change("con-2", "con-3") }
+		}, "con-3", true},
+		"e a pessoa escolhe a da sandbox": {1, func(m *meddled, change func(from, to string), pick func(string)) {
+			m.assign = func() { change("con-1", "con-2") }
+			m.follow = func() { pick("con-3") }
+		}, "con-3", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := withAccounts(t)
+			if err := a.Store.CreateConnection(ctx, cp.Connection{ID: "con-3", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com", Name: "con-3", Username: "ana"}, 0); err != nil {
+				t.Fatal(err)
+			}
+			tr, _ := cptest.NewTrigger(t, a)
+			var reserve string
+			if c.warm > 0 {
+				setWarm(t, a, tr.ID, c.warm)
+				if err := a.Auto.KeepWarm(ctx); err != nil {
+					t.Fatal(err)
+				}
+				reserve = pooled(t, a, tr.ID)[0].ID
+			}
+			tr, _ = a.Store.GetTrigger(ctx, tr.ID)
+			m := &meddled{Store: a.Store}
+			a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 9, SCM: cptest.SCM(a.Commenter)}, m, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+			a.BuildAuto(m, cp.NewAccounts(m, tokens{}, cptest.SCM(a.Commenter)))
+			c.meddle(m, func(from, to string) {
+				if err := a.Store.SetTriggerConnection(ctx, tr.ID, from, to); err != nil {
+					t.Error(err)
+				}
+			}, func(to string) {
+				all, _ := a.Store.ListSandboxes(ctx, cp.Everything)
+				for _, sb := range all {
+					if err := a.Store.SetSandboxConnection(ctx, sb.ID, sb.ConnectionID, to); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			if sb := issue(t, a, tr); sb.ConnectionID != c.want || (sb.ID == reserve) != c.reserve {
+				t.Errorf("sandbox %s (reserva %s) com %q, esperado %q", sb.ID, reserve, sb.ConnectionID, c.want)
+			}
+			if m.claim != nil || m.assign != nil || m.follow != nil {
+				t.Error("a troca não aconteceu no meio da abertura")
+			}
+		})
+	}
+}
+
 // Um gatilho de antes, cujo repositório só tem conta em outro tipo de
 // servidor, não age com ela.
 func TestGatilhoNaoUsaContaDeOutroTipoDeServidor(t *testing.T) {

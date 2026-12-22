@@ -44,7 +44,8 @@ type GitAccount struct {
 }
 
 // GitAccounts decide qual conta da pessoa um repositório usa. connectionID é a
-// conta escolhida para o recurso; vazio, vale a regra automática. Sem conta, o erro é um AccountMissingError.
+// conta escolhida para o recurso; vazio, vale a regra automática. Sem conta, o
+// erro é um AccountMissingError.
 type GitAccounts interface {
 	// Connection escolhe a conta sem ler o cofre.
 	Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error)
@@ -173,7 +174,7 @@ func NewAccounts(store AccountStore, tokens ConnectionTokens, registry scm.Regis
 
 // Connection escolhe a conta da pessoa para o repositório.
 func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error) {
-	if connectionID == "" {
+	if connectionID == "" && repoURL != "" {
 		// Sem saber quais eram as contas antigas da pessoa, qualquer escolha
 		// automática poderia trocar a identidade. A ordem importa: lida depois,
 		// a lista já tem o que a importação trouxe.

@@ -31,6 +31,8 @@ type Store interface {
 // Vault guarda os tokens.
 type Vault interface {
 	cp.ConnectionTokens
+	// Reachable diz se o cofre responde a uma leitura.
+	Reachable(ctx context.Context) error
 	SetConnectionToken(ctx context.Context, c cp.Connection, token string) error
 	DeleteConnectionToken(ctx context.Context, id string) error
 	// LegacyAccount e DeleteLegacyAccount são da conta única que cada pessoa

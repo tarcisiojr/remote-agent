@@ -17,10 +17,10 @@ func (s *Service) ChooseBlueprint(ctx context.Context, user User, requested, rep
 }
 
 // ClaimWarm entrega a uma tarefa uma sandbox da reserva do gatilho pool, já
-// clonada e preparada, e a liga se estiver desligada. Sem reserva, devolve
-// ErrNotFound e a tarefa cria uma sandbox nova.
-func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, title string) (Sandbox, error) {
-	sb, err := s.store.ClaimWarmSandbox(ctx, pool, blueprint)
+// clonada e preparada com a conta connectionID, e a liga se estiver desligada.
+// Sem reserva, devolve ErrNotFound e a tarefa cria uma sandbox nova.
+func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, connectionID, title string) (Sandbox, error) {
+	sb, err := s.store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID)
 	if err != nil {
 		return Sandbox{}, err
 	}

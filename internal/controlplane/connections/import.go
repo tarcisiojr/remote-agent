@@ -30,11 +30,16 @@ func (s *Service) Import(ctx context.Context) error {
 	var errs []error
 	for _, id := range people {
 		err := s.importPerson(ctx, id)
-		if errors.Is(err, cp.ErrSecretsUnavailable) {
-			return errors.Join(append(errs, err)...) // com o cofre fora, as outras também falhariam
+		if err == nil {
+			continue
 		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("contas de %s: %w", id, err))
+		errs = append(errs, fmt.Errorf("contas de %s: %w", id, err))
+		// O segredo ilegível de uma pessoa não segura as outras. Com o cofre todo
+		// fora, cada uma só somaria mais uma espera.
+		if errors.Is(err, cp.ErrSecretsUnavailable) {
+			if err := s.vault.Reachable(ctx); err != nil {
+				return errors.Join(append(errs, err)...)
+			}
 		}
 	}
 	return errors.Join(errs...)

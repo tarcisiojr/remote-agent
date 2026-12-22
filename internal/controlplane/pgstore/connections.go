@@ -158,13 +158,13 @@ func (s *Store) SetTriggerConnection(ctx context.Context, id, from, to string) e
 	})
 }
 
-// followConnection leva à conta nova do gatilho as reservas dele e as sandboxes
-// das tarefas que usavam a anterior no mesmo repositório. A da tarefa em que a
-// pessoa trocou a conta à mão fica como está. As reservas de um gatilho que não
-// tinha conta também: nasceram sem o git da plataforma, e a automação as refaz.
+// followConnection leva à conta nova do gatilho as reservas e as sandboxes das
+// tarefas que usavam a anterior no mesmo repositório. A da tarefa em que a
+// pessoa trocou a conta à mão fica como está. A reserva sem conta também:
+// nasceu sem o git da plataforma, e a automação a refaz.
 func followConnection(ctx context.Context, tx pgx.Tx, triggerID, from, to string) error {
 	_, err := tx.Exec(ctx, `UPDATE sandboxes s SET connection_id = $3 FROM triggers t
 		WHERE t.id = $1 AND s.owner_id = t.owner_id AND s.repo_url = t.repo_url
-			AND (s.pool = t.id AND $2 <> '' OR s.connection_id = $2 AND s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
+			AND s.connection_id = $2 AND (s.pool = t.id AND $2 <> '' OR s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
 	return err
 }

@@ -82,9 +82,9 @@ type SandboxStore interface {
 	// ErrConflict se ela não for mais from.
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
-	// blueprint, ligada ou desligada. Duas tarefas nunca pegam a mesma; sem
-	// reserva, devolve ErrNotFound.
-	ClaimWarmSandbox(ctx context.Context, pool, blueprint string) (Sandbox, error)
+	// blueprint e da conta de código, ligada ou desligada. Duas tarefas nunca
+	// pegam a mesma; sem reserva, devolve ErrNotFound.
+	ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (Sandbox, error)
 	DeleteSandbox(ctx context.Context, id string) error
 }
 
@@ -227,8 +227,8 @@ type TriggerStore interface {
 	SetTriggerWarm(ctx context.Context, id string, warm int) error
 	// SetTriggerConnection troca a conta de código de from para to, junto com as
 	// reservas e as sandboxes das tarefas que a seguiam no mesmo repositório.
-	// Com from vazio, as reservas não a seguem: nasceram sem conta. Devolve
-	// ErrConflict se ela não for mais from.
+	// A reserva que nasceu sem conta não a segue. Devolve ErrConflict se ela não
+	// for mais from.
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error

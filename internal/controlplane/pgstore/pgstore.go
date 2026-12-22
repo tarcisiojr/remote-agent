@@ -321,13 +321,13 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 	})
 }
 
-func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint string) (cp.Sandbox, error) {
+func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
 	// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
 	return scanSandbox(s.pool.QueryRow(ctx, `
 		UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
-			SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND state IN ('running', 'suspended')
+			SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND connection_id = $3 AND state IN ('running', 'suspended')
 			ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING `+sandboxCols, pool, blueprint))
+		RETURNING `+sandboxCols, pool, blueprint, connectionID))
 }
 
 func (s *Store) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {

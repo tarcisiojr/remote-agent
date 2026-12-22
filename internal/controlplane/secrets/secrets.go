@@ -316,6 +316,12 @@ func (s *Store) DeleteConnectionToken(ctx context.Context, id string) error {
 // legacyPath é onde ficava a única conta da pessoa em cada servidor de código.
 func legacyPath(userID, provider string) string { return "users/" + userID + "/" + provider }
 
+// Reachable lê um caminho sem dados, só para saber se o cofre responde.
+func (s *Store) Reachable(ctx context.Context) error {
+	_, err := s.kv.Read(ctx, "health")
+	return err
+}
+
 // LegacyAccount devolve a conta gravada antes de haver várias por servidor;
 // sem token, não há uma.
 func (s *Store) LegacyAccount(ctx context.Context, userID, provider string) (cp.GitAccount, error) {
