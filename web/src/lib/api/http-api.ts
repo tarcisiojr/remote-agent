@@ -1,6 +1,7 @@
 import {
   ApiError,
   type Access,
+  type ApiToken,
   type AuditEntry,
   type Blueprint,
   type BlueprintProposal,
@@ -142,6 +143,12 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>
       mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
+    listApiTokens: () => listAll<ApiToken>("/v1/tokens", fetcher),
+    listAllApiTokens: () => listAll<ApiToken>("/v1/access/tokens", fetcher),
+    createApiToken: (req) => mutate("/v1/tokens", "POST", req, fetcher),
+    revokeApiToken: (id) => mutate(`/v1/tokens/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getApiTokenPolicy: () => request("/v1/token-policy", undefined, fetcher),
+    setApiTokenPolicy: (policy) => mutate("/v1/token-policy", "PUT", policy, fetcher),
     getOrganization: () => request("/v1/organization", undefined, fetcher),
     setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
     listTeams: () => listAll<Team>("/v1/teams", fetcher),

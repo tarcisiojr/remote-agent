@@ -17,7 +17,10 @@ const WHEN = new Intl.DateTimeFormat("pt-BR", {
 })
 
 function matches(e: AuditEntry, filter: string): boolean {
-  return [e.actor, auditLabel(e.action), e.target, e.detail ?? ""].join(" ").toLowerCase().includes(filter)
+  return [e.actor, e.tokenName ?? "", auditLabel(e.action), e.target, e.detail ?? ""]
+    .join(" ")
+    .toLowerCase()
+    .includes(filter)
 }
 
 /** Últimas ações registradas na plataforma (administradores e auditores). */
@@ -68,12 +71,24 @@ export function AuditSection() {
                       <TableCell className="hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
                         {WHEN.format(new Date(e.at))}
                       </TableCell>
-                      <TableCell className="hidden whitespace-nowrap sm:table-cell">{e.actor}</TableCell>
+                      <TableCell className="hidden max-w-48 sm:table-cell">
+                        <span className="block truncate">{e.actor}</span>
+                        {e.tokenName && (
+                          <span className="block truncate pt-1 text-xs text-muted-foreground">
+                            pelo token {e.tokenName}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="w-full max-w-0 truncate" title={e.detail}>
                         {auditLabel(e.action)} <span className="font-mono text-xs">{e.target}</span>
                         {e.detail && <span className="font-mono text-xs text-muted-foreground"> {e.detail}</span>}
                         {e.detailHidden && (
                           <p className="truncate pt-1 text-xs text-muted-foreground">{HIDDEN_DETAIL}</p>
+                        )}
+                        {e.tokenName && (
+                          <p className="truncate pt-1 text-xs text-muted-foreground sm:hidden">
+                            pelo token {e.tokenName}
+                          </p>
                         )}
                         <p className="truncate pt-1 text-xs text-muted-foreground tabular-nums sm:hidden">
                           {e.actor}, {WHEN.format(new Date(e.at))}

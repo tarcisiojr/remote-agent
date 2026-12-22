@@ -340,6 +340,25 @@ describe("integrações, segredos e automação", () => {
   })
 })
 
+it("chama as rotas dos tokens de API", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, list([])))
+  const api = createHttpApi(fetcher)
+  await api.listApiTokens()
+  await api.listAllApiTokens()
+  await api.createApiToken({ name: "CI", scopes: ["tasks:read"], expiresInDays: 7 })
+  await api.revokeApiToken("tok-1")
+  await api.getApiTokenPolicy()
+  await api.setApiTokenPolicy({ enabled: true, maxDays: 30 })
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
+    "GET /api/v1/tokens?_limit=200",
+    "GET /api/v1/access/tokens?_limit=200",
+    "POST /api/v1/tokens",
+    "DELETE /api/v1/tokens/tok-1",
+    "GET /api/v1/token-policy",
+    "PUT /api/v1/token-policy",
+  ])
+})
+
 it("chama as rotas de acesso e de login", async () => {
   const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, list([])))
   const api = createHttpApi(fetcher)

@@ -19,7 +19,7 @@ import { triggerTitle } from "./trigger-title"
 export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
   const connections = useConnections()
   const [open, setOpen] = useState(false)
-  if (!allows(trigger, "trigger:lend") || !canChooseAccount(connections.data, trigger.repoUrl, trigger.connectionId)) {
+  if (!allows(trigger, "trigger:account") || !canChooseAccount(connections.data, trigger.repoUrl, trigger.connectionId)) {
     return null
   }
   const current = connections.data?.find((c) => c.id === trigger.connectionId)

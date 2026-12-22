@@ -617,8 +617,42 @@ export interface AuditEntry {
   action: string
   target: string
   detail?: string
+  /** Nome do token de API que agiu no lugar da pessoa. */
+  tokenName?: string
   /** O detalhe existe, mas só o dono o lê. */
   detailHidden?: boolean
+}
+
+/** Um token de API. O valor só vem na criação; `hint` são os 4 últimos caracteres. */
+export interface ApiToken {
+  id: string
+  ownerId: string
+  owner: string
+  ownerEmail: string
+  name: string
+  scopes: string[]
+  hint: string
+  createdAt: string
+  /** Já considera a validade máxima da organização. */
+  expiresAt: string
+  lastUsedAt?: string
+  expired: boolean
+}
+
+export interface CreatedApiToken extends ApiToken {
+  secret: string
+}
+
+export interface ApiTokenRequest {
+  name: string
+  scopes: string[]
+  expiresInDays: number
+}
+
+/** Regras da organização para os tokens de API. */
+export interface ApiTokenPolicy {
+  enabled: boolean
+  maxDays: number
 }
 
 /** Pedido de merge request (ou pull request, no GitHub) a partir de uma sandbox. */
@@ -682,6 +716,13 @@ export interface PlatformApi {
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>
   resetPersonPassword(id: string): Promise<{ password: string }>
+  listApiTokens(): Promise<ApiToken[]>
+  /** Os de todas as pessoas, para quem administra. */
+  listAllApiTokens(): Promise<ApiToken[]>
+  createApiToken(req: ApiTokenRequest): Promise<CreatedApiToken>
+  revokeApiToken(id: string): Promise<void>
+  getApiTokenPolicy(): Promise<ApiTokenPolicy>
+  setApiTokenPolicy(policy: ApiTokenPolicy): Promise<void>
   getOrganization(): Promise<Organization>
   setOrganization(organization: Organization): Promise<Organization>
   /** Os times da pessoa; para o administrador, todos. */

@@ -12,6 +12,7 @@ import { useMe } from "@/features/auth/auth-gate"
 import { cn } from "@/lib/utils"
 import { AccessSection } from "./access-section"
 import { AgentsSection } from "./agents-section"
+import { ApiTokensSection } from "./api-tokens-section"
 import { AuditSection } from "./audit-section"
 import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
@@ -58,6 +59,7 @@ export function SettingsPage({
         )}
         {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
         {current === "notifications" && <NotificationsSection />}
+        {current === "tokens" && <ApiTokensSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && (
           <AutomationSection onOpenSession={onOpenSession} onOpenConnections={() => onSectionChange("connections")} />

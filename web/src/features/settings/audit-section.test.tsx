@@ -72,3 +72,19 @@ it("diz quando o detalhe é só do dono", async () => {
   renderWithQuery(<AuditSection />)
   expect(await screen.findByText(/Texto visível só para o dono/)).toBeTruthy()
 })
+
+it("diz por qual token de API a pessoa agiu", async () => {
+  api.listAudit.mockResolvedValue({
+    items: [
+      { ...entry("a1", "Ana", "sandbox.create", "sbx-ci"), tokenName: "CI" },
+      entry("a2", "Ana", "token.create", "tok-1"),
+    ],
+    nextCursor: null,
+  })
+  renderWithQuery(<AuditSection />)
+  // Uma cópia para a tela larga e outra para a estreita.
+  expect((await screen.findAllByText("pelo token CI")).length).toBe(2)
+  expect(screen.getByText(/criou o token de API/)).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("Filtrar"), "ci")
+  expect(screen.getByText("sbx-ci")).toBeTruthy()
+})

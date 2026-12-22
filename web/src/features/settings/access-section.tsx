@@ -4,6 +4,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { api, type Access } from "@/lib/api"
+import { ApiTokensBlock } from "./api-tokens-block"
 import { LoadError } from "./load-error"
 import { LoginProvidersBlock } from "./login-providers-block"
 import { PeopleBlock } from "./people-block"
@@ -34,6 +35,7 @@ export function AccessSection() {
           </SettingsGroupBlock>
           <LoginProvidersBlock providers={access.data.providers} callbackUrl={access.data.callbackUrl} />
           <PeopleBlock access={access.data} />
+          <ApiTokensBlock />
         </div>
       )}
     </SettingsSection>

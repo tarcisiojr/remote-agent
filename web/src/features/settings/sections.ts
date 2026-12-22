@@ -6,6 +6,7 @@ export type SettingsSectionId =
   | "connections"
   | "secrets"
   | "notifications"
+  | "tokens"
   | "blueprints"
   | "automation"
   | "memory"
@@ -28,6 +29,7 @@ const PERSONAL: SettingsGroup = {
     { id: "connections", label: "Contas de código" },
     { id: "secrets", label: "Variáveis de ambiente" },
     { id: "notifications", label: "Avisos" },
+    { id: "tokens", label: "Tokens de API" },
   ],
 }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }

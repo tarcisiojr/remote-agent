@@ -362,3 +362,16 @@ it("cuida dos times e devolve as sandboxes deles ao dono", async () => {
   await api.setOrganization({ name: "Outra", policy: { maintainersEdit: false } })
   expect(await api.getOrganization()).toEqual({ name: "Outra", policy: { maintainersEdit: false } })
 })
+
+it("cria, limita e revoga tokens de API na demonstração", async () => {
+  const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+  const req = { name: "Novo", scopes: ["tasks:read"], expiresInDays: 7 }
+  const created = await api.createApiToken(req)
+  expect(created.secret.endsWith(created.hint)).toBe(true)
+  await expect(api.createApiToken(req)).rejects.toMatchObject({ code: "conflict" })
+  expect((await api.listApiTokens()).every((t) => t.ownerId === "demo")).toBe(true)
+  await api.revokeApiToken(created.id)
+  expect((await api.listAllApiTokens()).some((t) => t.id === created.id)).toBe(false)
+  await api.setApiTokenPolicy({ enabled: false, maxDays: 10 })
+  await expect(api.getApiTokenPolicy()).resolves.toEqual({ enabled: false, maxDays: 10 })
+})

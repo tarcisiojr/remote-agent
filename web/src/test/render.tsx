@@ -33,10 +33,10 @@ export const PERSONAL_ACCOUNT = account({
 
 /** Todas as ações de quem é dono, por tipo de recurso. */
 export const OWNER_CAN = {
-  sandbox: ["account", "activity", "delete", "open", "preview", "rename", "resume", "suspend", "view"].map(
+  sandbox: ["account", "activity", "delete", "open", "preview", "read", "rename", "resume", "suspend", "view"].map(
     (a) => `sandbox:${a}`
   ),
-  trigger: ["delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
+  trigger: ["account", "delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
   task: ["task:follow", "task:view"],
   memory: ["memory:delete", "memory:edit", "memory:view"],
   blueprint: ["blueprint:delete", "blueprint:edit", "blueprint:view"],

@@ -5,6 +5,11 @@
 export const queryKeys = {
   access: ["access"],
   agents: ["agents"],
+  /** Alcança as regras e as duas listas. */
+  apiTokens: ["api-tokens"],
+  apiTokenPolicy: ["api-tokens", "policy"],
+  myApiTokens: ["api-tokens", "mine"],
+  allApiTokens: ["api-tokens", "all"],
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
   /** Alcança o que depende das contas: permissões, uso e a escolha por repositório. */

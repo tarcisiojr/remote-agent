@@ -1,6 +1,8 @@
 import {
   ApiError,
   type Access,
+  type ApiToken,
+  type ApiTokenPolicy,
   type Blueprint,
   type BlueprintProposal,
   type Connection,
@@ -479,6 +481,51 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   }
+  let tokenPolicy: ApiTokenPolicy = { enabled: true, maxDays: 90 }
+  const demoToken = (t: Pick<ApiToken, "id" | "name" | "scopes" | "hint"> & Partial<ApiToken>): ApiToken => ({
+    ownerId: "demo",
+    owner: "Dev Demonstração",
+    ownerEmail: "demo@localhost",
+    createdAt: new Date(t0 - 25 * 86_400_000).toISOString(),
+    expiresAt: new Date(t0 + 60 * 86_400_000).toISOString(),
+    expired: false,
+    ...t,
+  })
+  let apiTokens: ApiToken[] = [
+    demoToken({
+      id: "tok-ci",
+      name: "CI do projeto api",
+      scopes: ["sandboxes:write", "tasks:read"],
+      hint: "9f3a",
+      lastUsedAt: new Date(t0 - 3_600_000).toISOString(),
+    }),
+    demoToken({
+      id: "tok-painel",
+      name: "Painel da equipe",
+      scopes: ["sandboxes:read", "tasks:read", "schedules:read"],
+      hint: "c07e",
+      expiresAt: new Date(t0 + 5.5 * 86_400_000).toISOString(),
+      lastUsedAt: new Date(t0 - 86_400_000).toISOString(),
+    }),
+    demoToken({
+      id: "tok-antigo",
+      name: "Teste local",
+      scopes: ["memories:write"],
+      hint: "41bd",
+      createdAt: new Date(t0 - 40 * 86_400_000).toISOString(),
+      expiresAt: new Date(t0 - 10 * 86_400_000).toISOString(),
+      expired: true,
+    }),
+    demoToken({
+      id: "tok-bia",
+      ownerId: "bia",
+      owner: "Bia Campos",
+      ownerEmail: "bia@example.com",
+      name: "Relatório semanal",
+      scopes: ["schedules:write"],
+      hint: "e2d8",
+    }),
+  ]
   const findPerson = (id: string) => {
     const person = access.people.find((p) => p.id === id)
     if (!person) {
@@ -655,6 +702,38 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       access.people.push(person)
       return { person, password: "senha-de-demonstracao" }
     },
+    async listApiTokens() {
+      return structuredClone(apiTokens.filter((t) => t.ownerId === "demo"))
+    },
+    async listAllApiTokens() {
+      return structuredClone(apiTokens)
+    },
+    async createApiToken({ name, scopes, expiresInDays }) {
+      if (apiTokens.some((t) => t.ownerId === "demo" && t.name === name)) {
+        throw new ApiError(409, "conflict", `Você já tem um token chamado "${name}".`)
+      }
+      counter += 1
+      const secret = `rat_${String(counter).padStart(64, "0")}`
+      const token = demoToken({
+        id: `tok-demo${counter}`,
+        name,
+        scopes,
+        hint: secret.slice(-4),
+        createdAt: new Date(now()).toISOString(),
+        expiresAt: new Date(now() + expiresInDays * 86_400_000).toISOString(),
+      })
+      apiTokens = [token, ...apiTokens]
+      return { ...token, secret }
+    },
+    async revokeApiToken(id) {
+      apiTokens = apiTokens.filter((t) => t.id !== id)
+    },
+    async getApiTokenPolicy() {
+      return { ...tokenPolicy }
+    },
+    async setApiTokenPolicy(policy) {
+      tokenPolicy = { ...policy }
+    },
     async setPersonAccess(id, change) {
       Object.assign(findPerson(id), change)
     },
@@ -770,6 +849,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           action: "task.start",
           target: "tsk-demo1",
           detail: "empresa/api#128",
+        },
+        {
+          id: "aud-4",
+          at,
+          actor: "Dev Demonstração",
+          tokenName: "CI do projeto api",
+          action: "sandbox.create",
+          target: "sbx-api",
         },
         { id: "aud-3", at, actor: "Bia Campos", action: "agent.ask", target: "sbx-relatorio", detailHidden: true },
         { id: "aud-1", at, actor: "Dev Demonstração", action: "auth.login", target: "demo@localhost" },
