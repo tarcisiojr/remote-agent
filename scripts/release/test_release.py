@@ -37,10 +37,13 @@ command="$1"; shift
 case "${1:-}" in *-plain-http) shift ;; esac
 file() { echo "$STATE/$(echo "$1" | tr '/:@' '___')"; }
 case "$command" in
-  cp) for last; do :; done; [ "${FAIL_ON:-}" != "$last" ] || exit 1; echo "${last#*@}" > "$(file "$last")" ;;
+  cp) for last; do from="${to:-}" to="$last"; done; [ "${FAIL_ON:-}" != "$to" ] || exit 1
+    echo "${from#*@}" > "$(file "$to@${from#*@}")"; echo "${LATE:-0}" > "$(file "$to@${from#*@}").late" ;;
   tag) echo "${1#*@}" > "$(file "${1%@*}:$2")" ;;
   resolve)
     [ -z "${RESOLVE_ERROR:-}" ] || { echo "$RESOLVE_ERROR" >&2; exit 1; }
+    late="$(cat "$(file "$1").late" 2>/dev/null || echo 0)"
+    [ "$late" = 0 ] || { echo $((late - 1)) > "$(file "$1").late"; echo "Error: $1: not found" >&2; exit 1; }
     cat "$(file "$1")" 2>/dev/null || { echo "Error: $1: not found" >&2; exit 1; } ;;
 esac
 """
@@ -334,7 +337,7 @@ class PublishTest(Folder):
         log = self.tmp / "state/log"
         log.write_text("")
         env = {**os.environ, "PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "STATE": str(self.tmp / "state"),
-               "SIGN": "1", "GITHUB_WORKFLOW_REF": "acme/ra/.github/workflows/release.yml@refs/tags/v1.0.0", **env}
+               "SIGN": "1", "VISIBLE_WAIT": "0", "GITHUB_WORKFLOW_REF": "acme/ra/.github/workflows/release.yml@refs/tags/v1.0.0", **env}
         r = subprocess.run(["sh", HERE / "publish.sh", self.release_dir, "1.0.0", "ghcr.io/acme"],
                            env=env, capture_output=True, text=True)
         return r, log.read_text().splitlines()
@@ -344,12 +347,25 @@ class PublishTest(Folder):
         self.assertEqual(r.returncode, 0, r.stderr)
         steps = [" ".join(line.split()[:2]) for line in log]
         n = len(self.items)
-        self.assertEqual(steps, ["oras cp"] * n + ["oras resolve"] * n + ["cosign sign", "cosign verify"] * n + ["oras tag"] * n)
+        self.assertEqual(steps, ["oras cp"] * n + ["oras resolve"] * 2 * n + ["cosign sign", "cosign verify"] * n + ["oras tag"] * n)
         self.assertIn("/charts/remote-agents@", log[-1])
         for line in log:
-            if line.startswith(("oras cp", "cosign")):
+            if line.startswith("cosign"):
                 self.assertRegex(line, r"@sha256:[0-9a-f]{64}$")
+            if line.startswith("oras cp"):  # com o digest no destino, o oras releria o que enviou
+                self.assertRegex(line, r"@sha256:[0-9a-f]{64} ghcr\.io/acme/[a-z/-]+$")
         self.assertIn("--certificate-identity https://github.com/acme/ra/.github/workflows/release.yml@refs/tags/v1.0.0", "\n".join(log))
+
+    def test_waits_for_the_registry_to_show_what_was_sent(self):
+        r, log = self.publish(LATE="3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("oras tag", log[-1])
+
+    def test_gives_up_on_what_never_shows(self):
+        r, log = self.publish(LATE="9", VISIBLE_TRIES="4")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("não apareceu no registry", r.stderr)
+        self.assertFalse([line for line in log if line.startswith(("oras tag", "cosign"))])
 
     def test_repeating_is_safe(self):
         self.publish()
@@ -366,8 +382,7 @@ class PublishTest(Folder):
         self.assertFalse([line for line in log if line.startswith(("oras tag", "cosign"))])
 
     def test_failures_in_the_middle_leave_no_tag(self):
-        digest = release.layout_digest(self.release_dir / "web")
-        for env in ({"FAIL_ON": f"ghcr.io/acme/remote-agents/web@{digest}"}, {"FAIL_ON": "cosign-sign"},
+        for env in ({"FAIL_ON": "ghcr.io/acme/remote-agents/web"}, {"FAIL_ON": "cosign-sign"},
                     {"FAIL_ON": "cosign-verify"}, {"RESOLVE_ERROR": "denied: permission_denied"}):
             with self.subTest(env):
                 r, log = self.publish(**env)

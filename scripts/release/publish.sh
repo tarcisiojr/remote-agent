@@ -18,7 +18,20 @@ digest() { python3 "$here/release.py" digest "$dir/$1"; }
 
 for item in $images chart; do
   digest="$(digest "$item")"
-  oras cp ${plain:+--to-plain-http} --no-tty --from-oci-layout "$dir/$item@$digest" "$(name "$item")@$digest"
+  # Sem referência no destino: com o digest nele, o oras releria o que acabou de
+  # enviar, e o registry pode levar um instante para mostrá-lo.
+  oras cp ${plain:+--to-plain-http} --no-tty --from-oci-layout "$dir/$item@$digest" "$(name "$item")"
+done
+
+# Assinar e marcar leem o que foi enviado: espera cada item aparecer.
+for item in $images chart; do
+  ref="$(name "$item")@$(digest "$item")"
+  tries="${VISIBLE_TRIES:-24}"
+  until oras resolve $plain "$ref" >/dev/null 2>"$errors"; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || { echo "$ref foi enviado e não apareceu no registry:" >&2; cat "$errors" >&2; exit 1; }
+    sleep "${VISIBLE_WAIT:-5}"
+  done
 done
 
 # Só depois do envio: num registry, um pacote que ainda não existe pode responder
