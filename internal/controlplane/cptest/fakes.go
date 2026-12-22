@@ -28,11 +28,13 @@ type Provider struct {
 	Instant bool              // copia volumes sem gastar disco
 	Gone    map[string]bool   // containers e volumes removidos por fora
 	Named   map[string]string // o container de cada sandbox
+	// Replaced são os volumes que nasceram vazios no lugar do original.
+	Replaced map[string]bool
 }
 
 // NewProvider cria um provider em que tudo funciona.
 func NewProvider() *Provider {
-	return &Provider{Fail: map[string]error{}, Up: map[string]bool{}, Gone: map[string]bool{}, Named: map[string]string{}}
+	return &Provider{Fail: map[string]error{}, Up: map[string]bool{}, Gone: map[string]bool{}, Named: map[string]string{}, Replaced: map[string]bool{}}
 }
 
 // Record anota a chamada e devolve a falha programada para ela.
@@ -120,10 +122,16 @@ func (f *Provider) Find(_ context.Context, sandboxID string) (string, error) {
 	return ref, f.Fail["find"]
 }
 
-// VolumeExists diz que sim, a menos que o volume tenha sido removido.
+// VolumeExists diz que sim, a menos que o volume tenha sido removido ou trocado.
 func (f *Provider) VolumeExists(_ context.Context, name string) (bool, error) {
 	if err := f.Record("volume " + name); err != nil {
 		return false, err
+	}
+	f.mu.Lock()
+	replaced := f.Replaced[name]
+	f.mu.Unlock()
+	if replaced {
+		return false, provider.ErrVolumeReplaced
 	}
 	return f.missing(name) == nil, nil
 }

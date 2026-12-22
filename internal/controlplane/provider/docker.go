@@ -258,13 +258,16 @@ type volume struct {
 
 func (v volume) bornEmpty() bool { return v.Labels[bornEmptyLabel] != "" }
 
-// inspectVolume devolve ErrVolumeMissing também para o que nasceu vazio no lugar
-// do original, com o que se sabe dele.
+// inspectVolume devolve ErrVolumeMissing ou, para o que nasceu vazio no lugar do
+// original, ErrVolumeReplaced, com o que se sabe dele.
 func (d *Docker) inspectVolume(ctx context.Context, name string) (volume, error) {
 	var v volume
 	err := d.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(name), nil, &v)
-	if errors.Is(err, ErrNotFound) || err == nil && v.bornEmpty() {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		return v, fmt.Errorf("%w: %s", ErrVolumeMissing, name)
+	case err == nil && v.bornEmpty():
+		return v, fmt.Errorf("%w: %s", ErrVolumeReplaced, name)
 	}
 	return v, err
 }
@@ -385,11 +388,10 @@ func (d *Docker) DeleteVolume(ctx context.Context, name string) error {
 	return d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 }
 
-// VolumeExists informa se o volume existe. O que nasceu vazio no lugar dele não
-// conta.
+// VolumeExists informa se o volume existe.
 func (d *Docker) VolumeExists(ctx context.Context, name string) (bool, error) {
 	_, err := d.inspectVolume(ctx, name)
-	if errors.Is(err, ErrVolumeMissing) {
+	if errors.Is(err, ErrVolumeMissing) && !errors.Is(err, ErrVolumeReplaced) {
 		return false, nil
 	}
 	return err == nil, err

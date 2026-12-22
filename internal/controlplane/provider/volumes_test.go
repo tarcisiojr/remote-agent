@@ -269,7 +269,7 @@ func TestOVolumeVazioQueSobrouNaoPassaPeloOriginal(t *testing.T) {
 					t.Fatalf("aceitou o volume vazio: %v", err)
 				}
 			}
-			if found, err := d.VolumeExists(ctx, ws); err != nil || found {
+			if found, err := d.VolumeExists(ctx, ws); !errors.Is(err, ErrVolumeReplaced) || found {
 				t.Errorf("o workspace não existe mais: %v %v", found, err)
 			}
 			if err := d.CopyVolume(ctx, "img", ws, "destino"); !errors.Is(err, ErrVolumeMissing) {

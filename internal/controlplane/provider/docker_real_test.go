@@ -69,7 +69,7 @@ func TestDockerReal(t *testing.T) {
 	found := func() bool {
 		t.Helper()
 		ok, err := d.VolumeExists(ctx, s.WorkspaceVolume)
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrVolumeReplaced) {
 			t.Fatal(err)
 		}
 		return ok

@@ -17,10 +17,16 @@ var ErrNotFound = errors.New("recurso não encontrado no provider")
 // criar outro, vazio, faria o trabalho perdido passar por guardado.
 var ErrVolumeMissing = errors.New("o volume não existe mais")
 
+// ErrVolumeReplaced é ErrVolumeMissing com outro volume no lugar, que nasceu vazio.
+var ErrVolumeReplaced = fmt.Errorf("%w: o que há no lugar nasceu vazio", ErrVolumeMissing)
+
 // ErrVolumeDoubt recusa um volume que pode ter nascido vazio no lugar do
 // original. Ele não é apagado: quem administra a plataforma precisa conferi-lo.
-// A interface reconhece este caso pelo começo da mensagem (volumeInDoubt).
-var ErrVolumeDoubt = errors.New("não dá para saber se o volume é o original; quem administra a plataforma precisa conferir o que há nele antes, porque a próxima tentativa pode usá-lo como está, mesmo vazio")
+var ErrVolumeDoubt = errors.New(VolumeDoubtText + "; quem administra a plataforma precisa conferir o que há nele antes, porque a próxima tentativa pode usá-lo como está, mesmo vazio")
+
+// VolumeDoubtText é o começo de ErrVolumeDoubt, que fica no banco e pelo qual o
+// control plane e a interface (volumeInDoubt) o reconhecem: não pode mudar.
+const VolumeDoubtText = "não dá para saber se o volume é o original"
 
 // ErrRemoving indica um volume que ainda existe, mas já está sendo removido.
 var ErrRemoving = errors.New("o volume está sendo removido; tente de novo em instantes")
@@ -113,7 +119,8 @@ type Provider interface {
 	Delete(ctx context.Context, ref string) error
 	DeleteVolume(ctx context.Context, name string) error
 	// VolumeExists só diz false quando o provider respondeu que o volume não existe.
-	// O que está sendo removido devolve ErrRemoving.
+	// O que está sendo removido devolve ErrRemoving, e o que nasceu vazio no lugar
+	// dele, ErrVolumeReplaced.
 	VolumeExists(ctx context.Context, name string) (bool, error)
 	Running(ctx context.Context, ref string) (bool, error)
 	// Stopped diz se a sandbox está desligada. A que está subindo, ou se

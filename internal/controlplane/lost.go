@@ -295,7 +295,7 @@ func (s *Service) lose(ctx context.Context, sb Sandbox, loss Loss) error {
 		return err
 	}
 	changed, err := s.ifUnchanged(ctx, sb, func() error {
-		return s.store.UpdateSandbox(ctx, sb.ID, sb.State, next, "", lossText(loss))
+		return s.store.UpdateSandbox(ctx, sb.ID, sb.State, next, "", s.withReplaced(ctx, sb, &LossError{Loss: loss}).Error())
 	})
 	if changed {
 		s.Decided(ctx, DecisionLost, "sandbox.lost", sb.ID, "perdido="+string(loss))

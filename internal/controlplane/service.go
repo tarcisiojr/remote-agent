@@ -723,7 +723,8 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 // Delete remove container e workspace da sandbox. A home do usuário fica.
 func (s *Service) Delete(ctx context.Context, user User, id string) error {
 	return s.remove(ctx, user, id, func(sb Sandbox) error {
-		return s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", "")
+		// LastError fica: se a exclusão não terminar, o que se sabe dela ainda vale.
+		return s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", sb.LastError)
 	})
 }
 
@@ -752,7 +753,7 @@ func (s *Service) erase(ctx context.Context, sb Sandbox) {
 		err := s.destroy(ctx, sb)
 		s.measure(StateDeleting, start, err)
 		if err != nil {
-			s.finish(ctx, sb.ID, StateDeleting, "", err)
+			s.finish(ctx, sb.ID, StateDeleting, "", keepLoss(sb, err))
 			return
 		}
 		if err := s.store.DeleteSandbox(ctx, sb.ID); err != nil {

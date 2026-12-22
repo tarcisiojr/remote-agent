@@ -14,6 +14,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 func (l *lostEnv) resume(t *testing.T, want cp.SandboxState) cp.Sandbox {
@@ -723,4 +724,106 @@ func TestAHomeRefeitaEhAvisadaMesmoSemRecriarDeNovo(t *testing.T) {
 		}
 		warned(t, l)
 	})
+}
+
+// cut chama before quando a exclusão procura o container.
+type cut struct {
+	*cptest.Provider
+	before func()
+}
+
+func (c *cut) Find(ctx context.Context, id string) (string, error) {
+	c.before()
+	return c.Provider.Find(ctx, id)
+}
+
+// Apagar pode falhar, ou a plataforma cair no meio: o que se sabia da sandbox
+// continua valendo.
+func TestApagarQueFalhaNaoEsqueceOQueSeSabia(t *testing.T) {
+	ctx := context.Background()
+	for name, tt := range map[string]struct {
+		volumes []string
+		refuse  error
+		check   func(sb cp.Sandbox) bool
+	}{
+		"dúvida":       {nil, provider.ErrVolumeDoubt, cp.VolumeInDoubt},
+		"home refeita": {[]string{"home"}, errors.New("não iniciou"), func(sb cp.Sandbox) bool { return cp.LossOf(sb) == cp.LossHome }},
+	} {
+		for how, interrupt := range map[string]func(t *testing.T, l *lostEnv){
+			"a exclusão falha": func(t *testing.T, l *lostEnv) {
+				if err := l.Svc.Delete(ctx, l.Ana, l.sb.ID); err != nil {
+					t.Fatal(err)
+				}
+				l.Svc.Wait()
+			},
+			"queda no meio": func(t *testing.T, l *lostEnv) {
+				db := storetest.NewFaulty(l.Store)
+				// Morre depois de começar e antes de gravar a falha.
+				dead := &cut{Provider: l.Prov, before: func() { db.Fail("UpdateSandbox") }}
+				l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, db, dead, l.live, nil)
+				if err := l.Svc.Delete(ctx, l.Ana, l.sb.ID); err != nil {
+					t.Fatal(err)
+				}
+				l.Svc.Wait()
+				l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, nil)
+				if sb, err := l.Store.GetSandbox(ctx, l.sb.ID); err != nil || sb.State != cp.StateDeleting {
+					t.Fatalf("a queda deveria deixá-la sendo apagada: %v %v", sb.State, err)
+				}
+				if err := l.Svc.Reconcile(ctx); err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				l := setupLost(t)
+				var volumes []string
+				if len(tt.volumes) > 0 {
+					volumes = append(volumes, cp.HomeVolume(l.sb.ID))
+				}
+				l.lose(t, volumes...)
+				l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, &refusing{Provider: l.Prov, err: tt.refuse}, l.live, nil)
+				l.resume(t, cp.StateFailed)
+				l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}}, l.Store, l.Prov, l.live, nil)
+				l.Prov.Fail["find"] = errors.New("docker fora")
+				interrupt(t, l)
+				sb := cptest.WaitState(t, l.Env, l.sb.ID, cp.StateFailed)
+				if !tt.check(sb) {
+					t.Errorf("esquecido: %q", sb.LastError)
+				}
+			})
+		}
+	}
+}
+
+// Alguém restaurou uma cópia por cima do volume que nasceu vazio: ela não é usada,
+// e quem for apagar a sandbox precisa saber que vai junto.
+func TestAPerdaCitaOVolumeQueHaNoLugar(t *testing.T) {
+	l := setupLost(t)
+	ws := cp.WorkspaceVolume(l.sb.ID)
+	said := func(sb cp.Sandbox, want bool) {
+		t.Helper()
+		got := strings.Contains(sb.LastError, "O volume "+ws+" nasceu vazio") && strings.Contains(sb.LastError, "apagar a sandbox leva")
+		if cp.LossOf(sb) != cp.LossWorkspace || got != want {
+			t.Errorf("cita o volume = %v, esperado %v: %q", got, want, sb.LastError)
+		}
+	}
+	l.Prov.Replaced[ws] = true
+	said(l.lose(t), true)
+	said(l.resume(t, cp.StateFailed), true)
+	if l.recreated() {
+		t.Error("nada pode ser refeito sobre ele")
+	}
+	l.Prov.Fail["start"], l.Prov.Fail["volume"] = errors.New("docker fora"), errors.New("docker fora")
+	said(l.resume(t, cp.StateFailed), true) // sem resposta, vale o que se sabia
+	clear(l.Prov.Fail)
+	delete(l.Prov.Replaced, ws)
+	l.Prov.Remove(ws)
+	said(l.resume(t, cp.StateFailed), false)
+}
+
+// Uma sandbox pode ter sido marcada por uma versão com outro fim de frase.
+func TestADuvidaEhReconhecidaPeloComeco(t *testing.T) {
+	if !strings.HasPrefix(provider.ErrVolumeDoubt.Error(), provider.VolumeDoubtText) || !cp.VolumeInDoubt(cp.Sandbox{LastError: "x: " + provider.VolumeDoubtText + "; outro fim"}) {
+		t.Error("o fim da frase não pode contar")
+	}
 }

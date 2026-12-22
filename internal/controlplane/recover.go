@@ -41,8 +41,6 @@ var lossAdvice = map[Loss]string{
 	LossWorkspace: "Antes de apagá-la, confira com quem administra a plataforma: eles podem estar em outra máquina ou em outro Docker.",
 }
 
-func lossText(loss Loss) string { return lossMark[loss] + " " + lossAdvice[loss] }
-
 // remakingText fica em LastError desde que a recriação começa até dar certo.
 const remakingText = " A recriação começou e não terminou"
 
@@ -62,7 +60,7 @@ func remadeHome(sb Sandbox) bool {
 // VolumeInDoubt diz se não se sabe se o workspace guardado é o original. Vale até
 // ela voltar a ligar, e retomá-la é decisão de uma pessoa, que pode conferi-lo.
 func VolumeInDoubt(sb Sandbox) bool {
-	return strings.Contains(sb.LastError, provider.ErrVolumeDoubt.Error())
+	return strings.Contains(sb.LastError, provider.VolumeDoubtText)
 }
 
 // errUnknownLoss é não saber o que ficou da sandbox.
@@ -86,14 +84,36 @@ type LossError struct {
 	Home bool
 	// Doubt diz que não se sabe se o workspace é o original.
 	Doubt bool
+	// Replaced é o volume que há no lugar do workspace perdido, se há um.
+	Replaced string
 }
 
-// known é a perda de sb com o que já se sabia dela, que a tentativa de agora não
-// desfaz.
-func known(sb Sandbox, loss Loss, cause error) *LossError {
+// replacedText acompanha a perda do workspace quando há outro volume no lugar: ele
+// nasceu vazio, mas alguém pode ter restaurado uma cópia nele.
+const replacedText = " nasceu vazio no lugar do original, e a plataforma não o usa. Se alguém restaurou algo nele, copie-o antes para outro lugar: apagar a sandbox leva o que houver no volume."
+
+// withReplaced põe em e, a perda do workspace de sb, o volume que há no lugar dele.
+func (s *Service) withReplaced(ctx context.Context, sb Sandbox, e *LossError) *LossError {
+	if e.Loss == LossWorkspace {
+		e.Replaced = ""
+		ctx, cancel := context.WithTimeout(ctx, lostTimeout)
+		defer cancel()
+		if _, err := s.prov.VolumeExists(ctx, WorkspaceVolume(sb.ID)); errors.Is(err, provider.ErrVolumeReplaced) {
+			e.Replaced = WorkspaceVolume(sb.ID)
+		}
+	}
+	return e
+}
+
+// newLossError é a perda de sb com o que já se sabia dela, que a tentativa de agora
+// não desfaz.
+func newLossError(sb Sandbox, loss Loss, cause error) *LossError {
 	e := &LossError{Loss: loss, Cause: cause, Remaking: remaking(sb), Access: markedAccess(sb)}
 	if loss == LossWorkspace {
 		e.Home = remadeHome(sb)
+		if strings.Contains(sb.LastError, replacedText) {
+			e.Replaced = WorkspaceVolume(sb.ID)
+		}
 		return e // sem o volume, não há dúvida sobre ele
 	}
 	e.Remaking = e.Remaking || loss == LossHome && remadeHome(sb)
@@ -116,6 +136,9 @@ func (e *LossError) Error() string {
 	}
 	if e.Home {
 		text += homeText
+	}
+	if e.Replaced != "" {
+		text += " O volume " + e.Replaced + replacedText
 	}
 	if e.Doubt && !errors.Is(e.Cause, provider.ErrVolumeDoubt) {
 		doubt = " Atenção: " + provider.ErrVolumeDoubt.Error() + "."
@@ -167,7 +190,7 @@ func markedAccess(sb Sandbox) bool { return strings.HasPrefix(sb.LastError, acce
 // findLoss confere quais volumes da sandbox sem container ainda existem.
 func (s *Service) findLoss(ctx context.Context, sb Sandbox) (Loss, error) {
 	workspace, err := s.prov.VolumeExists(ctx, WorkspaceVolume(sb.ID))
-	if err != nil {
+	if err != nil && !errors.Is(err, provider.ErrVolumeReplaced) {
 		return "", fmt.Errorf("conferindo o workspace: %w", err)
 	}
 	if !workspace {
@@ -201,7 +224,7 @@ func (s *Service) explainStop(ctx context.Context, sb Sandbox, err error) error 
 		return errors.Join(err, lossErr)
 	}
 	s.Decided(ctx, DecisionLost, "sandbox.lost", sb.ID, "perdido="+string(loss))
-	return &LossError{Loss: loss}
+	return s.withReplaced(ctx, sb, &LossError{Loss: loss})
 }
 
 // outcome é o que uma operação que deu certo deixa na sandbox.
@@ -241,7 +264,7 @@ func keepLoss(sb Sandbox, err error) error {
 		return err
 	}
 	if marked := markedLoss(sb); marked != "" {
-		return known(sb, marked, err)
+		return newLossError(sb, marked, err)
 	}
 	if VolumeInDoubt(sb) && !errors.Is(err, provider.ErrVolumeDoubt) {
 		return fmt.Errorf("%w. Atenção: %w", err, provider.ErrVolumeDoubt)
@@ -265,7 +288,7 @@ func (s *Service) turnOn(ctx context.Context, user, owner User, sb Sandbox, size
 	case errors.Is(lossErr, provider.ErrRemoving):
 		return outcome{}, lossErr
 	case lossErr == nil && loss == LossWorkspace:
-		return outcome{}, known(sb, loss, nil)
+		return outcome{}, s.withReplaced(ctx, sb, newLossError(sb, loss, nil))
 	case lossErr == nil && loss == LossHome:
 		// A credencial de agora foi com a home, e a do container é a primeira.
 		return s.remake(ctx, user, owner, sb, true, "")
@@ -294,13 +317,13 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 		return outcome{}, fmt.Errorf("%w: %w", errUnknownLoss, err)
 	}
 	if loss == LossWorkspace {
-		return outcome{}, known(sb, loss, nil)
+		return outcome{}, s.withReplaced(ctx, sb, newLossError(sb, loss, nil))
 	}
 	if markedLoss(sb) == LossHome || remadeHome(sb) {
 		loss = LossHome // uma tentativa anterior pode ter criado a home, vazia
 	}
 	lost := func(err error) *LossError {
-		e := known(sb, loss, err)
+		e := newLossError(sb, loss, err)
 		e.Access = e.Access || why != ""
 		return e
 	}
@@ -329,11 +352,11 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 	}
 	ref, err := s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Recreate(ctx, spec) })
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência
-		return outcome{}, noWorkspace
+		return outcome{}, s.withReplaced(ctx, sb, noWorkspace)
 	}
 	if err != nil {
 		if now, lossErr := s.findLoss(ctx, sb); lossErr == nil && now == LossWorkspace {
-			return outcome{ref: ref}, noWorkspace
+			return outcome{ref: ref}, s.withReplaced(ctx, sb, noWorkspace)
 		}
 		return outcome{ref: ref}, failed(err)
 	}
