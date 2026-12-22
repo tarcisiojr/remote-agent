@@ -22,3 +22,7 @@ coverage/
 # Estado local do modo live da impeccable
 .impeccable/live/
 web/.impeccable/live/
+
+# Ensaio de versão (make release-check)
+/.release/
+__pycache__/

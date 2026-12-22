@@ -1,0 +1,31 @@
+# Changelog
+
+O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões, o [SemVer](https://semver.org/lang/pt-BR/): em `0.x`, uma versão menor (`0.1` → `0.2`) pode quebrar compatibilidade. Como lançar, conferir e atualizar: [versões](docs/operations/versoes.md).
+
+## [Não lançado]
+
+A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas ainda não está pronta para produção: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).
+
+### Adicionado
+
+- **Sandboxes** sob demanda no Docker e no Kubernetes: criar, suspender, retomar e apagar, com o workspace preservado, suspensão por ociosidade e limite por pessoa.
+- **Sessões** do agente no navegador: terminal completo, anexos, status com prévia, busca e paleta "Ir para", linha do tempo do agente e diff dos arquivos. As conversas voltam depois de suspender a sandbox.
+- **Agentes**: Claude Code e OpenCode em imagens próprias, e cadastro de outros pelo administrador. Eles têm memória entre tarefas e ferramentas da plataforma para relatar progresso, perguntar e pedir segredos.
+- **Blueprints** em `devcontainer.json` e Dockerfile, salvos a partir de uma sandbox ou propostos pelo agente, com imagens construídas também no Kubernetes.
+- **GitLab e GitHub**: clone, push e abertura de MR ou PR em rascunho com a conta da pessoa, sem o token entrar na sandbox.
+- **Automação**: gatilhos por issue, comentário e alertas (Grafana, Datadog e qualquer webhook), tarefas agendadas e sandboxes de reserva por gatilho.
+- **Docker por sandbox**, isolado na microVM, e preview no navegador das portas que o agente sobe.
+- **Login** por OIDC, e-mail e senha, Google e outros provedores, com os papéis `admin` e `dev`.
+- **Avisos** quando o agente precisa da pessoa, também pelo Google Chat.
+- **Administração** na interface: tempos, limites, destinos de rede liberados, temas da empresa e auditoria.
+- **Instalação** por um chart Helm, com imagens para `linux/amd64` e `linux/arm64` publicadas por digest, assinadas e com SBOM e proveniência. As imagens dos agentes não são publicadas: cada instalação constrói as suas.
+
+### Segurança
+
+- Saída de rede só pelo proxy, com lista de domínios liberados, e sandbox sem DNS no Kubernetes.
+- TLS entre sandboxes, Relay e control plane, com um token por sandbox.
+- Segredos no OpenBao, com token renovado sozinho.
+- Texto de terceiros em issues e alertas chega ao agente como dado, não como ordem.
+- Dependências e imagens examinadas a cada versão e toda semana.
+
+[Não lançado]: https://github.com/tarcisiojr/remote-agent/commits/main

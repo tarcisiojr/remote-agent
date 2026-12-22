@@ -91,5 +91,35 @@ web-check: ## Lint, tipos, testes com cobertura e build do frontend
 	$(WEB) test:coverage
 	$(WEB) build
 
+# ---------------------------------------------------------------- versões
+
+tool = $$(sh scripts/release/tool.sh $(1))
+
+.PHONY: workflows-check
+workflows-check: ## Erros e falhas de segurança nos workflows do GitHub
+	docker run --rm -v "$(CURDIR)/.github:/repo/.github:ro" -v "$(CURDIR)/.git:/repo/.git:ro" -w /repo $(call tool,actionlint)
+	docker run --rm -v "$(CURDIR)/.github:/repo/.github:ro" -w /repo $(call tool,zizmor) --offline --strict-collection .
+
+.PHONY: deps-check
+deps-check: ## Vulnerabilidades com correção nas dependências do Go e da web
+	sh scripts/release/scan.sh repo
+
+.PHONY: release-test
+release-test: ## Testa as regras de versão, changelog e publicação
+	python3 -m unittest discover -s scripts/release
+
+# Arquiteturas do ensaio. A que não for a da máquina precisa de emulação (QEMU).
+RELEASE_ARCHS ?= $(shell docker version -f '{{.Server.Arch}}' 2>/dev/null)
+RELEASE_DIR   := $(CURDIR)/.release
+RELEASE_VERSION = $$(python3 scripts/release/release.py check | sed -n 's/^version=//p')
+
+.PHONY: release-check
+release-check: ## Ensaia uma versão em .release/: constrói, varre e testa num registry descartável
+	for arch in $(RELEASE_ARCHS); do sh scripts/release/build.sh $$arch "$(RELEASE_VERSION)" "$(RELEASE_DIR)/built" || exit 1; done
+	sh scripts/release/scan.sh layout "$(RELEASE_DIR)"/built/*
+	python3 scripts/release/release.py assemble "$(RELEASE_VERSION)" ghcr.io/acme "$(RELEASE_DIR)/built" "$(RELEASE_DIR)/release" \
+	  $(addprefix --arch ,$(RELEASE_ARCHS)) --source https://github.com/acme/remote-agent
+	sh scripts/release/prove.sh "$(RELEASE_DIR)/release" "$(RELEASE_VERSION)"
+
 .PHONY: check
 check: go-check web-check ## Toda a validação do projeto
