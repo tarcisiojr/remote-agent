@@ -286,7 +286,7 @@ func TestRegraDeCompartilhar(t *testing.T) {
 	if before != 4 || told != 6 {
 		t.Errorf("avisos: %d antes de tirar a pessoa, %d no fim", before, told)
 	}
-	if got := audited(t, e); !strings.Contains(got, `sharing={"watch":false,"maxSeconds":3600}`) {
+	if got := audited(t, e); !strings.Contains(got, "sharing.maxSeconds de 3600 para herdado (afrouxou)") {
 		t.Errorf("auditoria: %s", got)
 	}
 }
