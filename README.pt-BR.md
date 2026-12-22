@@ -95,7 +95,7 @@ Entre com `admin` / `admin` ou `dev` / `dev`. Depois, conecte sua conta do GitLa
 
 ### Instalar no Kubernetes
 
-Cada versão publica um chart Helm e imagens para mais de uma arquitetura, assinados e com SBOM; o [guia de versões](docs/operations/versoes.md) explica como instalar, conferir, atualizar e voltar atrás. Ainda não há versão lançada: até a primeira, construa as imagens e use o chart de [`deploy/helm/remote-agents`](deploy/helm/remote-agents). As imagens dos agentes, como a do Claude Code, nunca são publicadas: você constrói as suas. Leia antes o [guia de implantação](docs/architecture/08-implantacao.md#instalação-com-helm): ele lista os pré-requisitos e as configurações do cluster de que o isolamento depende, como o Kata Containers e o plugin de rede.
+Cada versão publica um chart Helm e imagens para mais de uma arquitetura, assinados e com SBOM; o [guia de versões](docs/operations/versoes.md) explica como instalar, conferir, atualizar e voltar atrás. As imagens dos agentes, como a do Claude Code, nunca são publicadas: você constrói as suas. Leia antes o [guia de implantação](docs/architecture/08-implantacao.md#instalação-com-helm): ele lista os pré-requisitos e as configurações do cluster de que o isolamento depende, como o Kata Containers e o plugin de rede.
 
 ## Segurança
 

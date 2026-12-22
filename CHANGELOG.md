@@ -4,6 +4,8 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.1.0] - 2026-12-22
+
 A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas ainda não está pronta para produção: veja [o que falta](docs/architecture/09-roadmap.md#situação-atual).
 
 ### Adicionado
@@ -53,4 +55,5 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agent/commits/main
+[Não lançado]: https://github.com/tarcisiojr/remote-agent/compare/v0.1.0...main
+[0.1.0]: https://github.com/tarcisiojr/remote-agent/releases/tag/v0.1.0

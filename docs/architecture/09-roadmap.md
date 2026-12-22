@@ -12,7 +12,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Recursos da sandbox | ✅ O agente sabe a memória, os processadores, o disco e se há Docker, compara com o `devcontainer.json` do repositório e, se faltar, troca sozinho por uma sandbox maior (`move_to_blueprint`), levando o workspace e a conversa. Testado na VM | Testar a troca pedida numa tarefa autônoma |
 | Economia de recursos | ✅ Suspensão por ociosidade que não interrompe um comando silencioso, exclusão das suspensas esquecidas com aviso, limite de ligadas ao mesmo tempo, catálogo de tamanhos e prazos por time ([ADR 0014](../adr/0014-economia-de-recursos.md)). Tudo ajustável pelo administrador; a exclusão e os limites novos vêm desligados | Definir os tempos com o piloto; custo e orçamento |
 | Login SSO e papéis | ✅ OIDC, testado com Keycloak; login próprio, Google e outros provedores configuráveis pelo administrador | Testar com contas Google reais e com o IdP da empresa; segundo fator no login próprio |
-| Provider | 🟡 Docker (local) e Kubernetes, instalado por Helm e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; lançar a primeira versão (o workflow já constrói, assina e publica imagens e chart: [versões](../operations/versoes.md)); mais de uma réplica do control plane e do Relay |
+| Provider | 🟡 Docker (local) e Kubernetes, instalado pelo chart [publicado e assinado](../operations/versoes.md) a cada versão e testado em kind com `make kube-check`. Com microVM (Kata), Calico e Docker por sandbox, testado numa VM de um nó só | Repetir num cluster com mais de um nó; mais de uma réplica do control plane e do Relay |
 | Blueprints | ✅ De catálogo, salvos a partir de uma sandbox, propostos pelo agente ou criados por ele para o próprio repositório (modo automático). No Kubernetes, a imagem é construída num pod descartável na microVM e guardada num registry do cluster (ADR 0009) | Verificação e assinatura da imagem; atualização automática, teste antes de publicar e limpeza do registry |
 | Rede | ✅ Rede interna e proxy de saída com allowlist; sandbox sem DNS no Kubernetes | Allowlist por blueprint, teste de penetração |
 | Conexão do `agentd` | ✅ TLS com CA própria (obrigatório no Kubernetes) e token de vida curta por sandbox, com renovação, revogação, [troca da chave](../operations/chave-dos-agentes.md) sem recriar sandboxes e aviso quando uma não guarda a credencial nova | mTLS, para quem exigir; esconder a credencial do próprio agente |
@@ -47,6 +47,8 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Depois**
 
+- Numa sessão compartilhada, ver as mudanças, os anexos e o preview, cada um com permissão própria.
+- Destinos de rede por time.
 - Perfis prontos de políticas de segurança, do mais aberto ao mais fechado.
 - Agente revisor de MRs e PRs, e correção automática do CI que falhou no próprio MR ou PR.
 - Manutenção dos blueprints: atualização automática, teste antes de publicar e limpeza do registry.

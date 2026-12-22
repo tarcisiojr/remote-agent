@@ -1,7 +1,5 @@
 # Versões
 
-> A primeira versão, a 0.1.0, ainda não foi publicada: os endereços abaixo passam a valer com ela. Até lá, [instale a partir do código](../architecture/08-implantacao.md#instalação-com-helm).
-
 Como instalar, conferir, atualizar e lançar uma versão do Remote Agents. O que muda em cada uma está no [CHANGELOG](../../CHANGELOG.md).
 
 ## O que é publicado
@@ -227,7 +225,7 @@ O workflow confere a tag, o chart e o changelog, roda os testes, constrói, proc
 
 Se falhar no meio, use **Re-run failed jobs**, em até 30 dias: ele reaproveita as imagens já construídas. Não use *Re-run all jobs*: ele constrói de novo, com outros digests, e a publicação recusa o que já tiver tag.
 
-Depois da primeira publicação, torne públicos os sete pacotes, que o GitHub cria como privados.
+Depois da primeira publicação, confira sem login se os sete pacotes estão públicos: num fork, o GitHub pode criá-los como privados.
 
 ### Vulnerabilidades
 

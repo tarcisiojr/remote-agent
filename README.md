@@ -99,7 +99,7 @@ Sign in with `admin` / `admin` or `dev` / `dev`. Then connect your GitLab or Git
 
 ### Deploy to Kubernetes
 
-Each release publishes a Helm chart and multi-architecture images, signed and with an SBOM; the [releases guide](docs/operations/versoes.md) covers installing, verifying, upgrading and rolling back. There is no release yet: until the first one, build the images and use the chart in [`deploy/helm/remote-agents`](deploy/helm/remote-agents). Agent images such as Claude Code's are never published; you build your own. Read the [deployment guide](docs/architecture/08-implantacao.md#instalação-com-helm) first: it lists the prerequisites and the cluster settings that isolation depends on, such as Kata Containers and the network plugin.
+Each release publishes a Helm chart and multi-architecture images, signed and with an SBOM; the [releases guide](docs/operations/versoes.md) covers installing, verifying, upgrading and rolling back. Agent images such as Claude Code's are never published; you build your own. Read the [deployment guide](docs/architecture/08-implantacao.md#instalação-com-helm) first: it lists the prerequisites and the cluster settings that isolation depends on, such as Kata Containers and the network plugin.
 
 ## Security
 
