@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/gitpush"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
@@ -89,7 +91,10 @@ func (s *Server) gitProxy() http.Handler {
 			}
 		}
 		if call.push && r.Method == http.MethodPost {
-			s.svc.Audit(r.Context(), access.Owner, "git.push", access.SandboxID, access.RepoURL)
+			if refusal := s.checkPush(r, access); refusal != nil {
+				refusal(w)
+				return
+			}
 		}
 		proxy := &httputil.ReverseProxy{
 			Rewrite: func(p *httputil.ProxyRequest) {
@@ -130,6 +135,54 @@ func explainUnauthorized(resp *http.Response, own bool) error {
 	resp.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}}
 	resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(message)), int64(len(message))
 	return nil
+}
+
+// optionRefused explica a recusa de uma opção de push, e o que fazer no lugar.
+const optionRefused = "numa tarefa, o push não aceita a opção %s (só ci.skip, sem valor); para abrir o MR, use a ferramenta open_merge_request"
+
+// unreadRefused explica a recusa do que não se leu até o fim: poderia ter as opções.
+const unreadRefused = "numa tarefa, a plataforma precisa ler o push inteiro: envie menos branches e opções de cada vez, sem assinatura"
+
+// checkPush registra o que o push pede e de onde ele veio. Lê só o começo do
+// pedido, antes dos objetos; se não reconhecer, o push segue igual. A exceção é a
+// sandbox de uma tarefa: ali, há opções com que o GitLab abre e até aceita um MR por
+// fora da plataforma, e só passam as que se sabe que não fazem isso.
+func (s *Server) checkPush(r *http.Request, access cp.GitAccess) (refusal func(http.ResponseWriter)) {
+	ctx, body := r.Context(), r.Body
+	push, rest, err := gitpush.Read(body)
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{rest, body}
+	if err == nil && len(push.Updates) == 0 {
+		return nil // o git testa a credencial antes de um push grande
+	}
+	what := push.Describe(err)
+	if refused := push.NotForTasks(); err != nil || len(refused) > 0 {
+		// Sem saber a origem, vale a regra mais restrita.
+		if task, taskErr := s.svc.SandboxTask(ctx, access.SandboxID); task != "" || taskErr != nil {
+			what += " recusado"
+			why := unreadRefused
+			if err == nil {
+				why = fmt.Sprintf(optionRefused, refused[0])
+			}
+			refusal = func(w http.ResponseWriter) { refusePush(w, r, push, why) }
+		}
+	}
+	s.svc.AuditPush(ctx, access, r.Header.Get(protocol.SessionHeader), what)
+	return refusal
+}
+
+// refusePush responde como o servidor git, para o motivo aparecer a quem fez o push.
+func refusePush(w http.ResponseWriter, r *http.Request, push gitpush.Push, why string) {
+	answer, ok := push.Refuse(why)
+	if !ok {
+		gitRefuse(w, http.StatusForbidden, why)
+		return
+	}
+	_, _ = io.Copy(io.Discard, r.Body) // o git só lê a resposta depois de enviar tudo
+	w.Header().Set("Content-Type", "application/x-git-receive-pack-result")
+	_, _ = io.WriteString(w, answer)
 }
 
 // gitRefuse responde em texto puro, que o git mostra à pessoa.

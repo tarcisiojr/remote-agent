@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -14,8 +18,10 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/protocol"
 )
 
@@ -49,6 +55,7 @@ func gitServer(t *testing.T) (*httptest.Server, func() string) {
 		bare := filepath.Join(root, repo+".git")
 		mustGit(t, root, "init", "-q", "--bare", "-b", "main", bare)
 		mustGit(t, bare, "config", "http.receivepack", "true")
+		mustGit(t, bare, "config", "receive.advertisePushOptions", "true")
 		work := t.TempDir()
 		mustGit(t, work, "init", "-q", "-b", "main")
 		mustGit(t, work, "commit", "-q", "--allow-empty", "-m", "início")
@@ -72,6 +79,10 @@ func gitServer(t *testing.T) (*httptest.Server, func() string) {
 			w.Header().Set("WWW-Authenticate", "Basic")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
+		}
+		if len(r.TransferEncoding) > 0 { // o CGI do Go não aceita o corpo em pedaços
+			data, _ := io.ReadAll(r.Body)
+			r.Body, r.ContentLength, r.TransferEncoding = io.NopCloser(bytes.NewReader(data)), int64(len(data)), nil
 		}
 		backend.ServeHTTP(w, r)
 	}))
@@ -148,6 +159,70 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 		t.Errorf("o push deveria ir para a auditoria: %+v", audit)
 	}
 
+	// A auditoria diz o branch, os commits e a sessão, também num push grande,
+	// que o git divide e testa antes de enviar.
+	last := func() string {
+		audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 1})
+		return audit[0].Detail
+	}
+	head := func(rev string) string {
+		out, _ := runGit(t, work, "rev-parse", rev)
+		return strings.TrimSpace(out)
+	}
+	if want := account.BaseURL + "/grupo/api.git agent/x nenhum.." + head("HEAD") + " origem=pessoa sessão não informada"; last() != want {
+		t.Errorf("push sem sessão: %q, esperado %q", last(), want)
+	}
+	_ = h.store.PutSessionMark(ctx, cp.SessionMark{SandboxID: "sbx-git", Session: "s1", Mark: authorship.Mark{Agent: "Claude Code", Mode: authorship.Autonomous, TaskID: "tsk-1"}})
+	big := make([]byte, 3<<20)
+	_, _ = rand.Read(big)
+	if err := os.WriteFile(filepath.Join(work, "grande"), big, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, work, "add", "-A")
+	mustGit(t, work, "commit", "-qm", "grande")
+	before, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50})
+	if out, err := git("sbx-git", work, "-c", "http.extraHeader="+protocol.SessionHeader+": s1", "push", "-q", "origin", "HEAD:agent/x"); err != nil {
+		t.Fatalf("push grande: %s", out)
+	}
+	if want := " agent/x " + head("HEAD~1") + ".." + head("HEAD") + " origem=pessoa sessão=s1 modo=autonomous agente=Claude Code"; !strings.HasSuffix(last(), want) {
+		t.Errorf("push da tarefa: %q, esperado %q", last(), want)
+	}
+	if after, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50}); len(after) != len(before)+1 {
+		t.Errorf("um push, um registro: %d", len(after)-len(before))
+	}
+
+	// As opções do push: a pessoa pode usar todas, e ficam registradas. Numa
+	// tarefa só passa a lista, porque o GitLab abre um MR com elas.
+	withOptions := func(sandbox, branch string) (string, error) {
+		return git(sandbox, work, "push", "-o", "merge_request.create", "-o", "merge_request.title=Texto livre", "origin", "HEAD:"+branch)
+	}
+	if out, err := withOptions("sbx-git", "agent/opcao"); err != nil || !strings.Contains(last(), "opções: \"merge_request.create\", \"merge_request.title\" origem=pessoa") {
+		t.Errorf("da pessoa: %v %s\n%s", err, out, last())
+	}
+	if err := h.store.CreateTask(ctx, cp.Task{ID: "tsk-git", OwnerID: users.ID, SandboxID: "sbx-git", State: cp.TaskRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := withOptions("sbx-git", "agent/recusado"); err == nil || !strings.Contains(out, "remote rejected") || !strings.Contains(out, `"merge_request.create"`) || !strings.Contains(out, "open_merge_request") || strings.Contains(out, "Texto livre") {
+		t.Errorf("da tarefa: %v %s", err, out)
+	}
+	if !strings.HasSuffix(last(), "opções: \"merge_request.create\", \"merge_request.title\" recusado origem=tarefa tarefa=tsk-git sessão não informada") {
+		t.Errorf("a recusa é registrada: %s", last())
+	}
+	if out, _ := git("sbx-git", work, "ls-remote", "origin", "agent/recusado"); strings.Contains(out, "agent/recusado") {
+		t.Errorf("o branch chegou ao servidor: %s", out)
+	}
+	for _, option := range []string{".merge_request.create", "merge_request .create", "mr .merge_when_pipeline_succeeds", "..mr\t.target=main", "ci.variable=A=b", "desconhecida"} {
+		if out, err := git("sbx-git", work, "push", "-o", "ci.skip", "-o", option, "origin", "HEAD:agent/recusado"); err == nil || !strings.Contains(out, "não aceita a opção") || !strings.Contains(last(), " recusado origem=tarefa") {
+			t.Errorf("%q: %v %s", option, err, out)
+		}
+	}
+	if out, err := git("sbx-git", work, "push", "-q", "-o", "ci.skip", "origin", "HEAD:agent/outra-opcao"); err != nil || !strings.Contains(last(), `opções: "ci.skip" origem=tarefa`) {
+		t.Errorf("a permitida segue: %v %s", err, out)
+	}
+	if err := h.store.UpdateTask(ctx, "tsk-git", "sbx-outra", "", cp.TaskDone, ""); err != nil {
+		t.Fatal(err)
+	}
+
 	// Retirado o repositório, o próximo fetch e o push param, com o motivo, e o
 	// trabalho segue no disco. Recolocado, voltam na mesma sandbox.
 	mustGit(t, work, "commit", "-q", "--allow-empty", "-m", "depois")
@@ -216,6 +291,61 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	server.Close()
 	if out, err := git("sbx-git", work, "fetch", "origin"); err == nil || !strings.Contains(out, "não respondeu") {
 		t.Errorf("servidor fora do ar: %s", out)
+	}
+}
+
+// O corpo que não se reconhece segue inteiro, e a auditoria diz que não o leu.
+// Na sandbox de uma tarefa ele não segue: poderia ter as opções que abrem um MR.
+func TestPushQueNaoSeLe(t *testing.T) {
+	h := newFullHarness(t)
+	db := storetest.NewFaulty(h.store)
+	srv := &Server{svc: cp.NewService(cp.Config{}, db, nil, nil, nil, nil, cptest.QuietLog())}
+	ctx := context.Background()
+	for _, id := range []string{"sbx-nada", "sbx-tarefa"} {
+		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, State: cp.StateRunning}, cp.Quota{})
+	}
+	_ = h.store.CreateTrigger(ctx, cp.Trigger{ID: "trg-1"})
+	_ = h.store.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", SandboxID: "sbx-tarefa", State: cp.TaskRunning})
+	push := func(sandbox, sent string) (answer *httptest.ResponseRecorder, body, detail string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(sent))
+		r.Header.Set(protocol.SessionHeader, "s1")
+		if refusal := srv.checkPush(r, cp.GitAccess{SandboxID: sandbox, RepoURL: "https://gitlab.com/a/b"}); refusal != nil {
+			answer = httptest.NewRecorder()
+			refusal(answer)
+		}
+		data, err := io.ReadAll(r.Body)
+		if err != nil || r.Body.Close() != nil {
+			t.Error(err)
+		}
+		audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1})
+		return answer, string(data), audit[0].Detail
+	}
+	const junk = "isto não é um push"
+	const unread = "https://gitlab.com/a/b (não foi possível ler todo o pedido)"
+	if answer, body, detail := push("sbx-nada", junk); answer != nil || body != junk || detail != unread+" origem=pessoa sessão=s1 sem registro" {
+		t.Errorf("%v %q %q", answer, body, detail)
+	}
+	if answer, _, detail := push("sbx-tarefa", junk); answer == nil || answer.Code != http.StatusForbidden || detail != unread+" recusado origem=tarefa tarefa=tsk-1 sessão=s1 sem registro" {
+		t.Errorf("%v %q", answer, detail)
+	}
+	// Cortado, o push pode ter as opções no que não se leu.
+	first := strings.Repeat("a", 40) + " " + strings.Repeat("b", 40) + " refs/heads/"
+	line := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	long := line(first+"main\x00 report-status") + strings.Repeat(line(first+"x"), 1000)
+	if answer, _, _ := push("sbx-nada", long); answer != nil {
+		t.Errorf("da pessoa, segue: %v", answer)
+	}
+	// Apagar o gatilho leva a tarefa, mas a sandbox continua sendo dela.
+	if err := h.store.DeleteTrigger(ctx, "trg-1"); err != nil {
+		t.Fatal(err)
+	}
+	if answer, _, detail := push("sbx-tarefa", long); answer == nil || !strings.Contains(answer.Body.String(), "envie menos branches") || !strings.Contains(detail, "(lista cortada: o push tem mais do que se registra) recusado origem=tarefa tarefa=tsk-1") {
+		t.Errorf("cortado: %v %.200q", answer, detail)
+	}
+	db.Fail("GetSandbox") // sem saber a origem, vale a regra mais restrita
+	if answer, _, detail := push("sbx-nada", junk); answer == nil || !strings.Contains(detail, "recusado origem=desconhecida") {
+		t.Errorf("%v %q", answer, detail)
 	}
 }
 

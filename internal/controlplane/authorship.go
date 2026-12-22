@@ -305,6 +305,11 @@ func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID s
 	}
 }
 
+// AuditPush registra o push que a sandbox pediu; o servidor git ainda pode recusá-lo.
+func (s *Service) AuditPush(ctx context.Context, access GitAccess, session, what string) {
+	s.Audit(ctx, access.Owner, "git.push", access.SandboxID, access.RepoURL+" "+what+" "+s.AuthorDetail(ctx, access.SandboxID, session))
+}
+
 // AgentMergeRequest é o MR ou PR que o agente pede para abrir.
 type AgentMergeRequest struct {
 	scm.MergeRequest
