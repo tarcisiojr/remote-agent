@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -153,11 +154,12 @@ func TestCadaGatilhoAgeComAContaDele(t *testing.T) {
 	}
 
 	// A sandbox não recebe o token, e ele não aparece em lugar nenhum.
+	token := regexp.MustCompile(`\bbom\b`) // um id sorteado pode ter essas letras no meio
 	audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 200})
 	sandboxes, _ := h.store.ListSandboxes(ctx, cp.Everything)
 	_, listed := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/triggers", "", nil)
 	for name, text := range map[string]string{"auditoria": fmt.Sprintf("%+v", audit), "log": h.logs.String(), "gatilhos": listed, "sandboxes": fmt.Sprintf("%+v", sandboxes)} {
-		if strings.Contains(text, "bom") {
+		if token.MatchString(text) {
 			t.Errorf("o token apareceu em %s: %s", name, text)
 		}
 	}
