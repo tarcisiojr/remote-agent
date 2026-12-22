@@ -7,6 +7,7 @@ import { expect, test } from "../../support/test.ts"
 import { expectConnected, openSession, signIn } from "../../support/ui.ts"
 
 const TITLE = "API da acme"
+const OPEN_BRANCH = "Os agentes podem publicar direto no branch padrão, sem revisão."
 
 async function openSecurity(page: Page) {
   await page.getByRole("button", { name: "Configurações" }).click()
@@ -58,10 +59,12 @@ test("o administrador protege o branch padrão, e o agente lê o motivo da recus
     await signIn(bosses, boss)
     await openSecurity(bosses)
     await expect(bosses.getByText("Mais aberto do que numa instalação nova")).toBeVisible()
+    await expect(bosses.getByText(OPEN_BRANCH)).toBeVisible()
     await expect(rule(bosses, "Proteger o branch padrão")).toContainText("Definido pela organização")
     await choose(bosses, "Proteger o branch padrão", "Padrão (em todas as sandboxes)")
     await expect(rule(bosses, "Proteger o branch padrão")).toContainText("Padrão da plataforma")
-    await expect(bosses.getByText("Mais aberto do que numa instalação nova")).toHaveCount(0)
+    // Só o motivo desta regra: outras da organização podem estar abertas.
+    await expect(bosses.getByText(OPEN_BRANCH)).toHaveCount(0)
   })
 
   await test.step("o push em main é recusado com o motivo, e em outro branch passa", async () => {

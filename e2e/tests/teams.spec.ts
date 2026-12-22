@@ -21,6 +21,12 @@ async function openTeams(page: Page) {
     .click()
 }
 
+// A regra que o teste liga vale para a organização inteira.
+test.afterEach(async ({ admin }) => {
+  const { name, policy } = await admin.send<{ name: string; policy: object }>("GET", "/api/v1/organization")
+  await admin.send("PUT", "/api/v1/organization", { name, policy: { ...policy, maintainersEdit: false } })
+})
+
 test("um time vê a sandbox de quem a criou, e só a dona entra nela", async ({ page, newPerson }) => {
   const [boss, ana, duda, bia, caio] = [
     await newPerson("Gil", "admin"),
