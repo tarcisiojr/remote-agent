@@ -29,6 +29,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
 | [Trabalhar pelo quadro](operations/trabalhar-pelo-quadro.md) | Acionar e acompanhar o agente pelos quadros do GitLab e do GitHub: passo a passo, quem comanda e o que fazer quando o cartão não anda |
 | [Acesso das sandboxes e troca da chave](operations/chave-dos-agentes.md) | Prazo do token das sandboxes, trocar a `AGENT_KEY` sem parar ninguém e o que fazer quando uma perde o acesso |
+| [Políticas de segurança](operations/politicas-de-seguranca.md) | Branches protegidos, opções de push, Docker e preview, por organização e time, e o que o token precisa |
 | [Identificação do agente no git](operations/autoria-no-git.md) | O que aparece em commits, MRs e comentários, como ligar e desligar, e até onde confiar |
 | [Compartilhar uma sessão](operations/compartilhar-sessao.md) | Deixar alguém ver uma sessão ao vivo: convidar, parar, o que a pessoa vê e as regras |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
@@ -66,5 +67,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0020](adr/0020-acesso-do-agentd.md) | Acesso do `agentd` com token de vida curta, credencial trocada a cada uso e duas chaves durante a troca | Aceito |
 | [0021](adr/0021-compartilhar-sessao.md) | Compartilhar uma sessão em níveis, a começar por só ver: convite com prazo, rota própria e corte na hora | Aceito |
 | [0022](adr/0022-contas-de-codigo-do-time.md) | Contas de código do time, com um robô compartilhado, lista fechada e a conta pessoal na frente | Aceito |
+| [0023](adr/0023-politicas-de-seguranca.md) | Regras de segurança da organização, que o time só restringe, com origem, conflito e auditoria do que afrouxou | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).
