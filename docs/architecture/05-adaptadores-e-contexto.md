@@ -198,7 +198,7 @@ sequenceDiagram
 - **Composição** (`internal/controlplane/profiles`): instalação, organização, time, pessoa e blueprint, nessa ordem, cada parte com a origem. Entre skills de mesmo nome vale a de cima. Sem perfis, o texto é idêntico ao de antes.
 - **Na sandbox:** as instruções entram no mesmo arquivo das outras (`/etc/claude-code/CLAUDE.md`, que o OpenCode também lê). As skills vão para as pastas de `adapter.SkillsDirs()`, que são só da plataforma: o `agentd` troca cada skill de uma vez e apaga o que saiu do perfil. As pastas pertencem ao `root` da imagem, então ninguém as troca por um link, e o que está em `~/.claude` e no repositório não é tocado.
 - **Quando:** antes das primeiras sessões, em toda partida, e quando a pessoa pede. O control plane compara o hash aplicado com o de agora e mostra "Há perfil novo".
-- **Sem resposta da plataforma**, a sandbox abre com o último perfil e tenta de novo em segundo plano.
+- **Sem resposta da plataforma** em 10 segundos, a sandbox abre com o último perfil e tenta de novo em segundo plano.
 
 ## Platform MCP
 

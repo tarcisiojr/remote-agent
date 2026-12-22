@@ -154,10 +154,10 @@ O texto de um perfil chega a agentes que agem com a conta de outras pessoas ([AD
 - **Quem escreve:** o administrador, na organização; ele e os maintainers com `maintainersEdit`, no time; cada pessoa, no próprio. O agente não tem ferramenta para isso, e um token de API só alcança o perfil do dono.
 - **Quem recebe vê** autor, data, hash e conteúdo, em texto puro: um comentário HTML ou um link disfarçado não some na formatação. Pode dispensar as skills que não forem obrigatórias.
 - **O perfil pessoal é privado**, também para o administrador. A auditoria registra a mudança (`profile.personal_*`), e o detalhe só aparece para a pessoa.
-- **Scripts e comandos automáticos** são recusados por padrão. A detecção cobre `#!`, extensões de script, `hooks`, `allowed-tools` e comandos embutidos; não cobre um texto que convença o agente a rodar algo. Contra isso valem as permissões da sessão e o isolamento.
+- **Scripts e comandos automáticos** são recusados por padrão. A detecção cobre `#!`, extensões de script, `hooks`, `allowed-tools` e comandos embutidos em qualquer ponto do `SKILL.md`, inclusive no cabeçalho. Um `---` no meio do cabeçalho e um segundo `SKILL.md` são sempre recusados, porque um agente pode lê-los de outro jeito. Não cobre um texto que convença o agente a rodar algo. Contra isso valem as permissões da sessão e o isolamento.
 - **Importação:** o pacote é lido só em memória, com limite antes e depois de descompactar. Links, caminhos para fora, binários e arquivos demais são recusados.
 - **Entrega:** a sandbox recebe só o dela, porque o Relay a identifica pelo token e o control plane escolhe o perfil pelo dono e pelo time. Quem sai do time deixa de receber na partida seguinte.
-- **O conteúdo nunca vai** para os registros nem para a auditoria, que guardam nome, versão e hash.
+- **O conteúdo nunca vai** para os registros nem para a auditoria, que guardam nome, versão e hash. O motivo de uma falha é escrito pela sandbox: vai para a atividade dela, no máximo uma vez por hora, e o registro do control plane só leva o status.
 - **O que a ordem dos níveis não garante:** "a organização prevalece" é uma instrução ao modelo, não um controle.
 
 ### Papéis e times

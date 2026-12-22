@@ -73,7 +73,7 @@ Se alguém salvar enquanto você edita, a plataforma não passa por cima: avisa 
 
 **Importar** aceita um `.zip` ou `.tar.gz` de até 8 MB com uma skill, com o `SKILL.md` na raiz ou numa pasta só. Nada é gravado antes de você conferir os arquivos e salvar. Se já houver uma com o mesmo nome no perfil, ela ganha uma versão nova.
 
-São recusados: caminhos que saem da pasta, links, arquivos que não sejam texto ou de um tipo fora da lista (`.md`, `.txt`, `.json`, `.yaml` e parecidos), nomes começados por ponto, caracteres invisíveis, texto com cara de credencial e pacotes que passem dos limites depois de abertos.
+São recusados: caminhos que saem da pasta, links, um segundo `SKILL.md` em outra pasta, arquivos que não sejam texto ou de um tipo fora da lista (`.md`, `.txt`, `.json`, `.yaml` e parecidos), nomes começados por ponto, caracteres invisíveis, texto com cara de credencial e pacotes que passem dos limites depois de abertos.
 
 > Leia uma skill de fora antes de salvar, inclusive os arquivos de apoio. O agente a segue com a sua conta e as suas variáveis. A tela mostra o texto puro, sem formatar, para nada ficar escondido.
 
@@ -94,11 +94,11 @@ Em **Organização**, "Regras da organização":
 
 Em cada time, o administrador pode desligar as duas primeiras; ligar o que a organização desligou, não.
 
-**Scripts e comandos** são arquivos executáveis e as partes de um `SKILL.md` que fazem o agente rodar algo, ou dispensar a sua aprovação, sem ninguém pedir (`hooks`, `allowed-tools` e comandos embutidos no texto). Desligar a regra tira das próximas entregas as skills que já os tinham. Ela não impede que uma skill **peça** ao agente para rodar um comando: aí valem as permissões da sessão.
+**Scripts e comandos** são arquivos executáveis e as partes de um `SKILL.md` que fazem o agente rodar algo, ou dispensar a sua aprovação, sem ninguém pedir (`hooks`, `allowed-tools` e comandos embutidos em qualquer ponto do arquivo). Desligar a regra tira das próximas entregas as skills que já os tinham. Ela não impede que uma skill **peça** ao agente para rodar um comando: aí valem as permissões da sessão.
 
 ## Se a sandbox ficar sem o perfil
 
-Ela sobe do mesmo jeito, com o último perfil que recebeu, e tenta de novo sozinha. O motivo aparece na atividade da sandbox e no painel da sessão, com **Tentar de novo**.
+Ela espera até 10 segundos, sobe com o último perfil que recebeu e tenta de novo sozinha. O motivo aparece na atividade da sandbox e no painel da sessão, com **Tentar de novo**. A atividade recebe no máximo uma falha por hora de cada sandbox; o painel mostra sempre a última.
 
 | Mensagem | O que fazer |
 |---|---|

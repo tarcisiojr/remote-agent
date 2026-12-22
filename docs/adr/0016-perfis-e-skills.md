@@ -18,7 +18,7 @@ Texto que entra em todo agente é também um caminho de ataque: roda com a conta
 - **Scripts e comandos que rodam sozinhos nascem proibidos.** A organização pode liberar, e o time pode manter a proibição. São opções, como os limites de tamanho.
 - **O `agentd` busca o pacote no Relay**, com o token da sandbox. O control plane decide de quem ela é: a sandbox não escolhe. O pacote tem um hash, conferido antes de gravar.
 - **As skills ficam em pastas só da plataforma**, criadas na imagem por `root`. Cada adaptador diz onde o agente dele procura (`SkillsDir`); quem não conhece skills recebe um índice nas instruções. As pastas da pessoa e do repositório não são tocadas.
-- **A sandbox sobe sem o perfil se ele falhar.** Vale o último aplicado, o motivo aparece na atividade e o `agentd` segue tentando.
+- **A sandbox sobe sem o perfil se ele falhar** ou demorar mais de 10 segundos. Vale o último aplicado, o motivo aparece na atividade e o `agentd` segue tentando.
 - **Mudar o perfil não muda uma sandbox em uso.** Ela mostra que há um novo, e a pessoa aplica quando quiser. Retomar uma sandbox suspensa também aplica.
 - **As versões ficam no banco**, as últimas 20, com autor, data e hash.
 
@@ -34,6 +34,6 @@ Texto que entra em todo agente é também um caminho de ataque: roda com a conta
 
 - Um agente novo na plataforma declara `SkillsDir` no adaptador.
 - Uma sandbox criada com uma imagem anterior a esta versão recebe as instruções, mas não as skills: não tem as pastas. O aviso pede para criar outra.
-- O agente roda com o mesmo usuário do `agentd`: dentro da sandbox dele, pode alterar os arquivos entregues e o que o `agentd` informa ter aplicado. Isso só afeta aquela sandbox, e a próxima partida regrava tudo.
+- O agente roda com o mesmo usuário do `agentd`: dentro da sandbox dele, pode alterar os arquivos entregues e o que o `agentd` informa ter aplicado. Isso só afeta aquela sandbox, e a próxima partida regrava tudo, inclusive o que ele tiver deixado somente leitura.
 - Uma sessão aberta segue com as instruções que leu, mas pode ler o arquivo novo de uma skill se a abrir depois de a pessoa aplicar.
 - Quem edita o perfil do time ou da organização influencia agentes que agem com a conta de outros. Por isso quem recebe vê autor, data e conteúdo, e pode dispensar a skill que não for obrigatória. As instruções não se dispensam.
