@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -236,6 +238,152 @@ func TestImportacaoRespeitaOQueAPessoaMudou(t *testing.T) {
 	if _, err := db.GetConnection(ctx, c.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("a conta apagada voltou: %v", err)
 	}
+}
+
+// Com a importação pendente, a pessoa conecta outra conta no mesmo servidor: o
+// que é antigo espera, em vez de passar a agir com ela, e volta à conta de antes.
+func TestImportacaoPendenteNaoTrocaAIdentidade(t *testing.T) {
+	eachStore(t, func(t *testing.T, setup func() old) {
+		o, ctx := setup(), context.Background()
+		db := o.db.Store
+		user, _ := db.GetUser(ctx, o.ana)
+		accounts := cp.NewAccounts(db, o.sec, cptest.SCM(&server{}))
+		o.vault.fail = "read"
+		if err := o.conns.Import(ctx); err == nil {
+			t.Fatal("a importação deveria falhar")
+		}
+		o.vault.recover()
+		other, err := o.conns.Create(ctx, user, connections.Request{Provider: "gitlab", Token: "tok-outra"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lab, _ := db.GetSandbox(ctx, "lab")
+		agenda, _ := db.GetTrigger(ctx, "agenda")
+		_, err1 := accounts.SandboxAccount(ctx, lab)
+		_, err2 := accounts.TriggerAccount(ctx, agenda)
+		_, err3 := cp.BindConnection(ctx, accounts, o.ana, "", lab.RepoURL)
+		for name, err := range map[string]error{"sandbox antiga": err1, "agendamento antigo": err2, "recurso novo": err3} {
+			if !errors.Is(err, cp.ErrSecretsUnavailable) || !strings.Contains(err.Error(), "importadas") {
+				t.Errorf("%s antes de importar: %v", name, err)
+			}
+		}
+		if got, err := cp.BindConnection(ctx, accounts, o.ana, other.ID, lab.RepoURL); err != nil || got.ID != other.ID {
+			t.Errorf("quem diz a conta não precisa esperar: %+v %v", got, err)
+		}
+		if err := o.conns.Import(ctx); err != nil {
+			t.Fatal(err)
+		}
+		lab, _ = db.GetSandbox(ctx, "lab")
+		agenda, _ = db.GetTrigger(ctx, "agenda")
+		a, err1 := accounts.SandboxAccount(ctx, lab)
+		b, err2 := accounts.TriggerAccount(ctx, agenda)
+		if err := errors.Join(err1, err2); err != nil || a.Username != "u-gitlab" || a.Token != "tok-gitlab" || b.ID != a.ID {
+			t.Errorf("depois de importar: %+v %+v %v", a.Connection, b.Connection, err)
+		}
+	})
+}
+
+// A troca da conta importada para outro servidor parou no meio: o token antigo
+// não vai para lá, e a importação termina.
+func TestTokenAntigoNaoVaiAOutroServidor(t *testing.T) {
+	eachStore(t, func(t *testing.T, setup func() old) {
+		o, ctx := setup(), context.Background()
+		db := o.db.Store
+		o.vault.fail = "write"
+		if err := o.conns.Import(ctx); err == nil {
+			t.Fatal("a importação deveria falhar")
+		}
+		o.vault.recover()
+		list, _ := db.ListConnections(ctx, o.ana)
+		c := list[0]
+		moved := c
+		moved.BaseURL, moved.Username = "https://outro.example.com", "nova"
+		if err := db.UpdateConnection(ctx, c, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.conns.Import(ctx); err != nil {
+			t.Fatal(err)
+		}
+		now, _ := db.GetConnection(ctx, c.ID)
+		token, err1 := o.sec.ConnectionToken(ctx, now)
+		stored, err2 := o.vault.KV.Read(ctx, "connections/"+c.ID)
+		pending, err3 := db.PendingImports(ctx)
+		if err := errors.Join(err1, err2, err3); err != nil || token != "" || len(stored) != 0 || len(pending) != 0 {
+			t.Errorf("token %q, cofre %v, pendentes %v (%v)", token, stored, pending, err)
+		}
+		// Quem a usava não passa a outra conta: pede uma escolha.
+		lab, _ := db.GetSandbox(ctx, "lab")
+		if _, err := cp.NewAccounts(db, o.sec, cptest.SCM(&server{})).SandboxConnection(ctx, lab); lab.ConnectionID != c.ID || reason(err) != cp.AccountGone {
+			t.Errorf("sandbox com %q: %v", lab.ConnectionID, err)
+		}
+		audit, _ := db.PageAudit(ctx, cp.PageQuery{Limit: 50})
+		seen := fmt.Sprintf("%+v", audit)
+		if !strings.Contains(seen, "descartado") || !strings.Contains(o.logs.String(), "descartado") || strings.Contains(seen+o.logs.String(), "tok-") {
+			t.Errorf("o descarte deveria aparecer, sem o token: %s\n%s", seen, o.logs)
+		}
+	})
+}
+
+// Apagar a conta importada com a importação pendente não entrega o que a usava
+// a outra conta do servidor.
+func TestApagarContaDuranteAImportacao(t *testing.T) {
+	ctx := context.Background()
+	for _, fault := range []string{"", "ListSandboxes", "read", "delete"} {
+		db := memstore.New()
+		o := installed(t, db, func(id string) error { db.NeedImport(id); return nil })
+		user, _ := db.GetUser(ctx, o.ana)
+		o.vault.fail = "write"
+		_ = o.conns.Import(ctx)
+		o.vault.recover()
+		list, _ := db.ListConnections(ctx, o.ana)
+		if fault != "" {
+			o.db.Fail(fault)
+			o.vault.fail, o.vault.at = fault, 0
+			if err := o.conns.Delete(ctx, user, list[0].ID); err == nil {
+				t.Errorf("%s: apagou com falha", fault)
+			}
+			if _, err := db.GetConnection(ctx, list[0].ID); err != nil {
+				t.Errorf("%s: a conta deveria continuar à vista: %v", fault, err)
+			}
+			o.db.Fail()
+			o.vault.recover()
+		}
+		if err := o.conns.Delete(ctx, user, list[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.conns.Import(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if lab, _ := db.GetSandbox(ctx, "lab"); lab.ConnectionID != list[0].ID {
+			t.Errorf("%s: a sandbox ficou com %q", fault, lab.ConnectionID)
+		}
+	}
+}
+
+// O motor KV fora do lugar também responde 404: não é o mesmo que não haver
+// contas antigas.
+func TestImportacaoComCofreSemMotor(t *testing.T) {
+	ctx := context.Background()
+	db := memstore.New()
+	installed(t, db, func(id string) error { db.NeedImport(id); return nil })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"errors":["no handler for route"]}`))
+	}))
+	defer srv.Close()
+	conns := connections.New(db, secrets.NewStore(secrets.NewVault(srv.URL, "t")), cptest.SCM(&server{}), auditor{db}, cptest.QuietLog())
+	err := conns.Import(ctx)
+	if pending, _ := db.PendingImports(ctx); !errors.Is(err, cp.ErrSecretsUnavailable) || len(pending) != 2 {
+		t.Errorf("deu-se por feita: %v, pendentes %v", err, pending)
+	}
+}
+
+func reason(err error) string {
+	var m *cp.AccountMissingError
+	if errors.As(err, &m) {
+		return m.Reason
+	}
+	return ""
 }
 
 func TestImportacaoInsisteEmSegundoPlano(t *testing.T) {

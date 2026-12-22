@@ -163,7 +163,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 	created, err := s.finish(ctx, c.ID, req.Default)
 	if err != nil {
 		if undoErr := s.drop(context.WithoutCancel(ctx), c); undoErr != nil {
-			s.log.Error("a conta ficou pela metade; apague-a e conecte de novo", "conexao", c.ID, "erro", undoErr)
+			s.log.ErrorContext(ctx, "a conta ficou pela metade; apague-a e conecte de novo", "conexao", c.ID, "erro", undoErr)
 		}
 		return cp.Connection{}, err
 	}
@@ -199,7 +199,7 @@ func (s *Service) save(ctx context.Context, c cp.Connection, token string, limit
 	// A gravação pode ter chegado ao cofre antes da falha: apaga os dois.
 	undo := context.WithoutCancel(ctx)
 	if undoErr := s.drop(undo, c); undoErr != nil {
-		s.log.Error("a conta ficou sem token; apague-a e conecte de novo", "conexao", c.ID, "erro", undoErr)
+		s.log.ErrorContext(ctx, "a conta ficou sem token; apague-a e conecte de novo", "conexao", c.ID, "erro", undoErr)
 	}
 	return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 }
@@ -207,7 +207,7 @@ func (s *Service) save(ctx context.Context, c cp.Connection, token string, limit
 // drop apaga o registro mesmo que o cofre continue fora do ar.
 func (s *Service) drop(ctx context.Context, c cp.Connection) error {
 	if err := s.vault.DeleteConnectionToken(ctx, c.ID); err != nil {
-		s.log.Warn("o cofre não confirmou que o token da conta desfeita saiu", "conexao", c.ID, "erro", err)
+		s.log.WarnContext(ctx, "o cofre não confirmou que o token da conta desfeita saiu", "conexao", c.ID, "erro", err)
 	}
 	return s.store.DeleteConnection(ctx, c.ID)
 }
@@ -298,7 +298,7 @@ func (s *Service) replace(ctx context.Context, old, c cp.Connection, token strin
 		undoErr = s.store.UpdateConnection(undo, now, old)
 	}
 	if undoErr != nil {
-		s.log.Error("a troca do token não foi desfeita; a conta precisa de um token novo", "conexao", c.ID, "erro", undoErr)
+		s.log.ErrorContext(ctx, "a troca do token não foi desfeita; a conta precisa de um token novo", "conexao", c.ID, "erro", undoErr)
 	}
 	return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 }
@@ -311,12 +311,12 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 		return err
 	}
 	defer s.lock(user.ID)()
-	err = s.vault.DeleteConnectionToken(ctx, id)
-	if err == nil && id == importedID(c.OwnerID, c.Provider) {
-		// Senão, uma importação ainda pendente traria a conta de volta.
-		err = s.vault.DeleteLegacyAccount(ctx, c.OwnerID, c.Provider)
+	if id == importedID(c.OwnerID, c.Provider) {
+		if err := s.dropLegacy(ctx, c); err != nil {
+			return err
+		}
 	}
-	if err != nil {
+	if err := s.vault.DeleteConnectionToken(ctx, id); err != nil {
 		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
 	}
 	if err := s.store.DeleteConnection(ctx, id); err != nil {
@@ -392,7 +392,7 @@ var scopePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_
 func cleanScopes(scopes []string) ([]string, error) {
 	out := []string{}
 	for _, scope := range scopes {
-		scope = strings.Trim(strings.TrimSpace(scope), "/")
+		scope = strings.TrimSuffix(strings.Trim(strings.TrimSpace(scope), "/"), ".git") // de quem cola a URL de clone
 		if !scopePattern.MatchString(scope) || len(scope) > 255 {
 			return nil, fmt.Errorf("%w: %q não é um grupo ou organização (ex.: acme ou acme/plataforma)", cp.ErrInvalidInput, scope)
 		}

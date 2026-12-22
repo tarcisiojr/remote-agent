@@ -77,7 +77,8 @@ type SandboxStore interface {
 	// não estiver mais em from: outra operação chegou antes.
 	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
 	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
-	// SetSandboxConnection troca a conta de código de from para to. Devolve
+	// SetSandboxConnection troca a conta de código de from para to. Não conta
+	// como atividade: UpdatedAt decide quando suspender e apagar. Devolve
 	// ErrConflict se ela não for mais from.
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
@@ -226,7 +227,8 @@ type TriggerStore interface {
 	SetTriggerWarm(ctx context.Context, id string, warm int) error
 	// SetTriggerConnection troca a conta de código de from para to, junto com as
 	// reservas e as sandboxes das tarefas que a seguiam no mesmo repositório.
-	// Devolve ErrConflict se ela não for mais from.
+	// Com from vazio, as reservas não a seguem: nasceram sem conta. Devolve
+	// ErrConflict se ela não for mais from.
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error

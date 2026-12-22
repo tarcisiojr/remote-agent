@@ -34,7 +34,7 @@ func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task, sand
 	if link == "" || task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
-	account, err := a.account(ctx, t)
+	account, err := a.accounts.TriggerAccount(ctx, t)
 	if err != nil {
 		a.log.Warn("sem conta para avisar o início na issue", "tarefa", task.ID, "erro", err)
 		return

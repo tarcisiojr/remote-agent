@@ -75,30 +75,11 @@ func New(d Deps) *Service {
 	}
 }
 
-// account é a conta do dono com que o gatilho age. A de um gatilho de
-// repositório é sempre do servidor que manda os eventos: é nela que a
-// plataforma confere quem comanda o agente.
-func (a *Service) account(ctx context.Context, t cp.Trigger) (cp.GitAccount, error) {
-	account, err := a.accounts.Account(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
-	if err != nil {
-		return cp.GitAccount{}, err
-	}
-	return account, a.checkProvider(t, account.Connection)
-}
-
-// checkProvider recusa, num gatilho de repositório, a conta de outro servidor.
-func (a *Service) checkProvider(t cp.Trigger, c cp.Connection) error {
-	if p, ok := a.scm.ByID(t.Provider); ok && c.Provider != p.ID {
-		return fmt.Errorf("%w: o gatilho recebe eventos do %s, e a conta %q não é de lá", cp.ErrInvalidInput, p.Name, c.Name)
-	}
-	return nil
-}
-
 // authorize devolve a conta do dono do gatilho se author puder acioná-lo: o
 // próprio dono ou alguém que ele liberou. O agente age com a conta do dono, e
 // num repositório público qualquer pessoa abre uma issue já com label.
 func (a *Service) authorize(ctx context.Context, t cp.Trigger, author string) (cp.GitAccount, error) {
-	account, err := a.account(ctx, t)
+	account, err := a.accounts.TriggerAccount(ctx, t)
 	if err != nil {
 		return cp.GitAccount{}, err
 	}
@@ -226,7 +207,11 @@ func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, 
 	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint); ok {
 		return sb, nil
 	}
-	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: t.ConnectionID, TeamID: t.TeamID})
+	conn, err := a.accounts.TriggerConnection(ctx, t)
+	if err != nil && !cp.NoAccount(err) { // sem conta, o repositório pode ser público
+		return cp.Sandbox{}, fmt.Errorf("escolhendo a conta de código: %w", err)
+	}
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}

@@ -295,7 +295,7 @@ func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id
 	if err != nil {
 		return cp.Connection{}, err
 	}
-	return c, a.checkProvider(t, c)
+	return c, cp.CheckTriggerServer(a.scm, t.Provider, c)
 }
 
 // trigger devolve o gatilho se a pessoa puder fazer a ação nele.

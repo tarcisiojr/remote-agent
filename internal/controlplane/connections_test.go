@@ -8,6 +8,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 func TestEscolhaDaConta(t *testing.T) {
@@ -103,21 +104,26 @@ func TestSandboxFicaComAContaDela(t *testing.T) {
 		t.Fatalf("%q %q %v", first.ConnectionID, second.ConnectionID, err)
 	}
 	e.Svc.Wait()
+	accounts := cp.NewAccounts(e.Store, secrets, cptest.SCM(nil))
+	account := func(id string) string {
+		sb, err := e.Store.GetSandbox(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := accounts.SandboxAccount(ctx, sb)
+		return got.ID + missing(err)
+	}
+	// A que nasceu sem conta fica com a do primeiro uso.
+	if got := account(public.ID); got != "con-1" {
+		t.Fatalf("primeiro uso: %s", got)
+	}
 	old, _ := e.Store.GetConnection(ctx, "con-2")
 	next := old
 	next.Default = true
 	if err := e.Store.UpdateConnection(ctx, old, next); err != nil {
 		t.Fatal(err)
 	}
-	account := func(id string) string {
-		sb, err := e.Store.GetSandbox(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := e.Svc.Accounts().Account(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
-		return got.ID + missing(err)
-	}
-	if account(first.ID) != "con-1" || account(second.ID) != "con-2" || account(public.ID) != "con-2" {
+	if account(first.ID) != "con-1" || account(second.ID) != "con-2" || account(public.ID) != "con-1" {
 		t.Errorf("depois de trocar a padrão: %s %s %s", account(first.ID), account(second.ID), account(public.ID))
 	}
 
@@ -126,6 +132,9 @@ func TestSandboxFicaComAContaDela(t *testing.T) {
 	}
 	if _, err := e.Svc.AgentGit(ctx, first.ID); missing(err) != cp.AccountGone || !strings.Contains(err.Error(), "escolha outra conta") {
 		t.Errorf("com a conta apagada: %v", err)
+	}
+	if got := account(public.ID); got != cp.AccountGone {
+		t.Errorf("a do primeiro uso também não passa a outra: %s", got)
 	}
 	// Só o dono escolhe outra, e entre as dele.
 	bia := cp.Connection{ID: "con-bia", OwnerID: e.Bia.ID, Provider: cp.ProviderGitLab, Name: "Da Bia", BaseURL: "https://gitlab.com", Username: "bia"}
@@ -206,6 +215,69 @@ func TestSandboxComContaAmbigua(t *testing.T) {
 	// Sem cofre, a conta existe mas não tem token.
 	if _, err := e.Svc.AgentGit(ctx, sb.ID); missing(err) != cp.AccountTokenMissing {
 		t.Errorf("sem token: %v", err)
+	}
+}
+
+// raced é um banco em que outro pedido vincula a conta entre a leitura e a troca.
+type raced struct {
+	cp.Store
+	to string
+}
+
+func (r *raced) SetSandboxConnection(ctx context.Context, id, from, to string) error {
+	if r.to != "" {
+		_ = r.Store.SetSandboxConnection(ctx, id, from, r.to)
+		r.to = ""
+	}
+	return r.Store.SetSandboxConnection(ctx, id, from, to)
+}
+
+func (r *raced) SetTriggerConnection(ctx context.Context, id, from, to string) error {
+	if r.to != "" {
+		_ = r.Store.SetTriggerConnection(ctx, id, from, r.to)
+		r.to = ""
+	}
+	return r.Store.SetTriggerConnection(ctx, id, from, to)
+}
+
+func TestPrimeiroUsoVinculaAConta(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	addAccount(t, e, "con-1", true)
+	addAccount(t, e, "con-2", false)
+	const repo = "https://gitlab.com/acme/api"
+	sb := cp.Sandbox{ID: "sbx", OwnerID: e.Ana.ID, Blueprint: "linux", RepoURL: repo, State: cp.StateRunning}
+	tr := cp.Trigger{ID: "trg", Provider: cp.ProviderGitLab, OwnerID: e.Ana.ID, RepoURL: repo}
+	wrong := cp.Trigger{ID: "errado", Provider: cp.ProviderGitHub, OwnerID: e.Ana.ID, RepoURL: repo}
+	if err := errors.Join(e.Store.CreateSandbox(ctx, sb, 0), e.Store.CreateTrigger(ctx, tr), e.Store.CreateTrigger(ctx, wrong)); err != nil {
+		t.Fatal(err)
+	}
+	db := storetest.NewFaulty(e.Store)
+	accounts := cp.NewAccounts(db, nil, cptest.SCM(nil))
+	for _, method := range []string{"SetSandboxConnection", "SetTriggerConnection", "PendingImports", "ListConnections"} {
+		db.Fail(method)
+		_, err1 := accounts.SandboxConnection(ctx, sb)
+		_, err2 := accounts.TriggerConnection(ctx, tr)
+		if !errors.Is(errors.Join(err1, err2), storetest.ErrInjected) {
+			t.Errorf("%s: %v %v", method, err1, err2)
+		}
+		db.Fail()
+		// Desfaz o que o outro recurso vinculou.
+		_ = e.Store.SetSandboxConnection(ctx, "sbx", "con-1", "")
+		_ = e.Store.SetTriggerConnection(ctx, "trg", "con-1", "")
+	}
+	// Dois pedidos ao mesmo tempo ficam com a mesma conta: a de quem gravou.
+	a, err1 := cp.NewAccounts(&raced{e.Store, "con-2"}, nil, cptest.SCM(nil)).SandboxConnection(ctx, sb)
+	b, err2 := cp.NewAccounts(&raced{e.Store, "con-2"}, nil, cptest.SCM(nil)).TriggerConnection(ctx, tr)
+	if err := errors.Join(err1, err2); err != nil || a.ID != "con-2" || b.ID != "con-2" {
+		t.Errorf("corrida: %q %q %v", a.ID, b.ID, err)
+	}
+	// Uma conta que não serve ao gatilho não fica nele.
+	if _, err := accounts.TriggerConnection(ctx, wrong); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("conta de outro tipo de servidor: %v", err)
+	}
+	if got, _ := e.Store.GetTrigger(ctx, "errado"); got.ConnectionID != "" {
+		t.Errorf("vinculou %q", got.ConnectionID)
 	}
 }
 

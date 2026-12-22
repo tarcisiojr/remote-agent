@@ -63,7 +63,7 @@ func (s *Service) Accounts() GitAccounts { return s.accounts }
 
 // repoAccount é a conta do dono que a sandbox usa no repositório dela.
 func (s *Service) repoAccount(ctx context.Context, sb Sandbox) (scm.Provider, GitAccount, error) {
-	account, err := s.accounts.Account(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	account, err := s.accounts.SandboxAccount(ctx, sb)
 	if err != nil {
 		return scm.Provider{}, GitAccount{}, err
 	}
@@ -123,7 +123,7 @@ func (s *Service) OpenMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	}
 	// O MR já existe: sem o vínculo, só falta mostrá-lo na sessão.
 	if err := s.AddLink(ctx, sb.ID, link); err != nil {
-		s.log.Warn("não foi possível ligar o MR à sandbox", "sandbox", sb.ID, "erro", err)
+		s.log.WarnContext(ctx, "não foi possível ligar o MR à sandbox", "sandbox", sb.ID, "erro", err)
 	}
 	return mr, nil
 }

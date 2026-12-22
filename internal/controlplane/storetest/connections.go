@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -175,6 +176,12 @@ func testBoundConnections(t *testing.T, s cp.Store) {
 			}
 		}
 	}
+	before := map[string]time.Time{}
+	for _, id := range []string{"tarefa", "reserva", "solta", "execucao"} {
+		sb, _ := s.GetSandbox(ctx, id)
+		before[id] = sb.UpdatedAt
+	}
+	time.Sleep(2 * time.Millisecond)
 	if err := s.SetTriggerConnection(ctx, "trg", "con-1", "con-2"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,6 +207,27 @@ func testBoundConnections(t *testing.T, s cp.Store) {
 		t.Fatal(err)
 	}
 	check(map[string]string{"solta": "con-4"})
+	// Trocar a conta não é atividade: adiaria a suspensão e a limpeza.
+	for id, at := range before {
+		if sb, err := s.GetSandbox(ctx, id); err != nil || !sb.UpdatedAt.Equal(at) {
+			t.Errorf("%s: UpdatedAt foi de %v a %v (%v)", id, at, sb.UpdatedAt, err)
+		}
+	}
+
+	// O gatilho que ainda não tinha conta leva as sandboxes das tarefas, mas não
+	// as reservas.
+	err = errors.Join(
+		s.CreateTrigger(ctx, cp.Trigger{ID: "novo", Provider: cp.ProviderGitLab, OwnerID: ana.ID, Blueprint: "linux", RepoURL: repo}),
+		s.CreateSandbox(ctx, sandbox("reserva-sem-conta", "", "novo", repo), 0),
+		s.CreateSandbox(ctx, sandbox("tarefa-sem-conta", "", "", repo), 0),
+		s.CreateTask(ctx, cp.Task{ID: "t-novo", TriggerID: "novo", OwnerID: ana.ID, Branch: "novo", State: cp.TaskRunning}),
+		s.UpdateTask(ctx, "t-novo", "tarefa-sem-conta", "", cp.TaskRunning, ""),
+		s.SetTriggerConnection(ctx, "novo", "", "con-1"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]string{"reserva-sem-conta": "", "tarefa-sem-conta": "con-1"})
 	for name, c := range map[string]struct{ got, want error }{
 		"sandbox que mudou":      {s.SetSandboxConnection(ctx, "solta", "con-1", "con-5"), cp.ErrConflict},
 		"sandbox que não há":     {s.SetSandboxConnection(ctx, "x", "", "con-5"), cp.ErrNotFound},

@@ -44,13 +44,15 @@ type GitAccount struct {
 }
 
 // GitAccounts decide qual conta da pessoa um repositório usa. connectionID é a
-// conta escolhida para o recurso (sandbox ou gatilho); vazio, vale a regra
-// automática. Sem conta, o erro é um AccountMissingError.
+// conta escolhida para o recurso; vazio, vale a regra automática. Sem conta, o erro é um AccountMissingError.
 type GitAccounts interface {
 	// Connection escolhe a conta sem ler o cofre.
 	Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error)
-	// Account é a conta escolhida, com o token.
-	Account(ctx context.Context, ownerID, connectionID, repoURL string) (GitAccount, error)
+	// TriggerConnection é a conta com que o gatilho age. O que ainda não tem
+	// uma fica com a escolhida aqui: a identidade dele não muda mais sozinha.
+	TriggerConnection(ctx context.Context, t Trigger) (Connection, error)
+	// TriggerAccount é a mesma conta, com o token.
+	TriggerAccount(ctx context.Context, t Trigger) (GitAccount, error)
 }
 
 // Motivos de um repositório ficar sem conta.
@@ -139,6 +141,15 @@ type ConnectionReader interface {
 	PendingImports(ctx context.Context) ([]string, error)
 }
 
+// AccountStore é o que a escolha consulta e onde ela fica guardada.
+type AccountStore interface {
+	ConnectionReader
+	GetSandbox(ctx context.Context, id string) (Sandbox, error)
+	GetTrigger(ctx context.Context, id string) (Trigger, error)
+	SetSandboxConnection(ctx context.Context, id, from, to string) error
+	SetTriggerConnection(ctx context.Context, id, from, to string) error
+}
+
 // ConnectionTokens lê do cofre o token de uma conta; vazio se não houver um
 // gravado para o mesmo servidor e usuário.
 type ConnectionTokens interface {
@@ -147,7 +158,7 @@ type ConnectionTokens interface {
 
 // Accounts implementa GitAccounts sobre o banco e o cofre.
 type Accounts struct {
-	store  ConnectionReader
+	store  AccountStore
 	tokens ConnectionTokens
 	scm    scm.Registry
 }
@@ -156,21 +167,16 @@ var _ GitAccounts = (*Accounts)(nil)
 
 // NewAccounts cria a escolha de contas. tokens pode ser nil: sem cofre,
 // nenhuma conta tem token.
-func NewAccounts(store ConnectionReader, tokens ConnectionTokens, registry scm.Registry) *Accounts {
+func NewAccounts(store AccountStore, tokens ConnectionTokens, registry scm.Registry) *Accounts {
 	return &Accounts{store: store, tokens: tokens, scm: registry}
 }
 
 // Connection escolhe a conta da pessoa para o repositório.
 func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error) {
-	conns, err := a.store.ListConnections(ctx, ownerID)
-	if err != nil {
-		return Connection{}, err
-	}
-	c, reason := PickConnection(conns, connectionID, repoURL)
-	if reason == "" {
-		return c, nil
-	}
-	if reason == AccountNone {
+	if connectionID == "" {
+		// Sem saber quais eram as contas antigas da pessoa, qualquer escolha
+		// automática poderia trocar a identidade. A ordem importa: lida depois,
+		// a lista já tem o que a importação trouxe.
 		pending, err := a.store.PendingImports(ctx)
 		if err != nil {
 			return Connection{}, err
@@ -179,19 +185,95 @@ func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoUR
 			return Connection{}, fmt.Errorf("%w: as contas conectadas ainda estão sendo importadas; tente de novo em instantes", ErrSecretsUnavailable)
 		}
 	}
-	return Connection{}, a.missing(reason, repoURL)
+	conns, err := a.store.ListConnections(ctx, ownerID)
+	if err != nil {
+		return Connection{}, err
+	}
+	c, reason := PickConnection(conns, connectionID, repoURL)
+	if reason != "" {
+		return Connection{}, a.missing(reason, repoURL)
+	}
+	return c, nil
 }
 
-// Account escolhe a conta e lê o token dela.
-func (a *Accounts) Account(ctx context.Context, ownerID, connectionID, repoURL string) (GitAccount, error) {
-	c, err := a.Connection(ctx, ownerID, connectionID, repoURL)
+// SandboxConnection é a conta com que a sandbox age no repositório dela. A que
+// ainda não tem uma fica com a escolhida aqui.
+func (a *Accounts) SandboxConnection(ctx context.Context, sb Sandbox) (Connection, error) {
+	c, err := a.Connection(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	if err != nil || sb.ConnectionID != "" {
+		return c, err
+	}
+	err = a.store.SetSandboxConnection(ctx, sb.ID, "", c.ID)
+	if errors.Is(err, ErrConflict) { // outro pedido escolheu antes: vale a dele
+		if sb, err = a.store.GetSandbox(ctx, sb.ID); err == nil {
+			return a.SandboxConnection(ctx, sb)
+		}
+	}
+	if err != nil {
+		return Connection{}, err
+	}
+	return c, nil
+}
+
+// SandboxAccount é a conta da sandbox, com o token.
+func (a *Accounts) SandboxAccount(ctx context.Context, sb Sandbox) (GitAccount, error) {
+	c, err := a.SandboxConnection(ctx, sb)
 	if err != nil {
 		return GitAccount{}, err
 	}
+	return a.withToken(ctx, c)
+}
+
+// TriggerConnection é a conta com que o gatilho age; ver GitAccounts.
+func (a *Accounts) TriggerConnection(ctx context.Context, t Trigger) (Connection, error) {
+	c, err := a.Connection(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
+	if err == nil {
+		err = CheckTriggerServer(a.scm, t.Provider, c)
+	}
+	if err != nil {
+		return Connection{}, err
+	}
+	if t.ConnectionID != "" {
+		return c, nil
+	}
+	err = a.store.SetTriggerConnection(ctx, t.ID, "", c.ID)
+	if errors.Is(err, ErrConflict) {
+		if t, err = a.store.GetTrigger(ctx, t.ID); err == nil {
+			return a.TriggerConnection(ctx, t)
+		}
+	}
+	if err != nil {
+		return Connection{}, err
+	}
+	return c, nil
+}
+
+// TriggerAccount é a conta do gatilho, com o token.
+func (a *Accounts) TriggerAccount(ctx context.Context, t Trigger) (GitAccount, error) {
+	c, err := a.TriggerConnection(ctx, t)
+	if err != nil {
+		return GitAccount{}, err
+	}
+	return a.withToken(ctx, c)
+}
+
+// CheckTriggerServer recusa, num gatilho de repositório, a conta de outro tipo
+// de servidor: é na do servidor que manda os eventos que a plataforma confere
+// quem comanda o agente.
+func CheckTriggerServer(registry scm.Registry, provider string, c Connection) error {
+	if p, ok := registry.ByID(provider); ok && c.Provider != p.ID {
+		return fmt.Errorf("%w: o gatilho recebe eventos do %s, e a conta escolhida não é de lá", ErrInvalidInput, p.Name)
+	}
+	return nil
+}
+
+// withToken lê o token da conta.
+func (a *Accounts) withToken(ctx context.Context, c Connection) (GitAccount, error) {
 	token := ""
 	if a.tokens != nil {
+		var err error
 		if token, err = a.tokens.ConnectionToken(ctx, c); err != nil {
-			return GitAccount{}, fmt.Errorf("%w: lendo o token da conta %q: %w", ErrSecretsUnavailable, c.Name, err)
+			return GitAccount{}, fmt.Errorf("%w: lendo o token da conta de código: %w", ErrSecretsUnavailable, err)
 		}
 	}
 	if token == "" {
@@ -200,9 +282,10 @@ func (a *Accounts) Account(ctx context.Context, ownerID, connectionID, repoURL s
 	return GitAccount{Connection: c, Token: token}, nil
 }
 
-// TokenMissing é o erro de uma conta sem token no cofre.
+// TokenMissing é o erro de uma conta sem token no cofre. Não diz o nome da
+// conta: a mensagem chega ao time pelo último evento do gatilho.
 func TokenMissing(c Connection) error {
-	return &AccountMissingError{c.Provider, AccountTokenMissing, fmt.Sprintf("a conta %q está sem um token válido para %s; troque o token em Configurações", c.Name, scm.Host(c.BaseURL))}
+	return &AccountMissingError{c.Provider, AccountTokenMissing, "a conta de código usada aqui está sem um token válido para " + scm.Host(c.BaseURL) + "; troque o token em Configurações"}
 }
 
 // missing explica à pessoa por que o repositório está sem conta.

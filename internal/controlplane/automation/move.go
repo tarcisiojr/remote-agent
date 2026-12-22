@@ -159,7 +159,7 @@ func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, san
 	if task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
-	account, err := a.account(ctx, t)
+	account, err := a.accounts.TriggerAccount(ctx, t)
 	if err != nil {
 		return
 	}

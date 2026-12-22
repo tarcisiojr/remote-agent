@@ -86,11 +86,11 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	if err != nil {
 		return err
 	}
-	conn, err := cp.BindConnection(ctx, a.accounts, t.OwnerID, t.ConnectionID, t.RepoURL)
+	conn, err := a.accounts.TriggerConnection(ctx, t)
 	var missing *cp.AccountMissingError
-	if errors.As(err, &missing) {
+	if errors.As(err, &missing) && !cp.NoAccount(err) {
 		t.Warm = 0 // sem saber com que conta clonar, nenhuma reserva serve
-	} else if err != nil {
+	} else if err != nil && !cp.NoAccount(err) {
 		return err
 	}
 	var errs []error
@@ -105,7 +105,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	}
 	for range t.Warm - kept {
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
-			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: t.ConnectionID, TeamID: t.TeamID, Pool: t.ID,
+			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("criando a reserva do gatilho %s: %w", t.ID, err))

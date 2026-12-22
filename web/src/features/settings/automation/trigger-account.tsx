@@ -78,9 +78,13 @@ function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void
       }}
     >
       <AccountField id={`account-${trigger.id}`} choice={choice} />
-      <p className="text-sm text-muted-foreground">
-        As tarefas em andamento passam para a conta nova. Além de quem você liberou, só o usuário dela aciona o gatilho.
-      </p>
+      <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+        <p>
+          A troca vale também para as sandboxes das tarefas já criadas, em andamento ou concluídas, menos aquelas em que
+          você escolheu outra conta.
+        </p>
+        <p>Além de quem você liberou, só o usuário da conta nova aciona o gatilho.</p>
+      </div>
       <Button
         type="submit"
         size="sm"

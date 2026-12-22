@@ -3,6 +3,7 @@ package automation_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -195,5 +196,28 @@ func TestGatilhoNaoUsaContaDeOutroTipoDeServidor(t *testing.T) {
 	}
 	if _, err := a.Auto.StartIssueTask(ctx, old, automation.IssueInput{Project: "grupo/api", IID: 1, Title: "x", Author: "ana"}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("aceitou a conta errada: %v", err)
+	}
+}
+
+// O último evento do gatilho aparece para o time: diz o que falta, sem o nome
+// que a pessoa deu à conta.
+func TestEventoSemTokenNaoDizONomeDaConta(t *testing.T) {
+	a, db := withAccounts(t)
+	ctx := context.Background()
+	old, _ := a.Store.GetConnection(ctx, "con-1")
+	named := old
+	named.Name = "Cliente Secreto"
+	if err := a.Store.UpdateConnection(ctx, old, named); err != nil {
+		t.Fatal(err)
+	}
+	tr, secret := cptest.NewTrigger(t, a)
+	a.BuildAuto(db, cp.NewAccounts(db, nil, cptest.SCM(a.Commenter))) // o cofre não tem token
+	body := []byte(`{"object_kind":"issue","project":{"path_with_namespace":"grupo/api"},"user":{"username":"ana"},"object_attributes":{"iid":7,"title":"x","action":"open"},"labels":[{"title":"agent"}]}`)
+	if _, err := a.Auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader(secret), body); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := a.Store.GetTrigger(ctx, tr.ID)
+	if !strings.Contains(got.LastEvent, "sem um token válido") || strings.Contains(got.LastEvent, "Cliente Secreto") {
+		t.Errorf("último evento: %q", got.LastEvent)
 	}
 }

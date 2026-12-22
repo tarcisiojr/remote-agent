@@ -90,7 +90,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	// Só o endereço: o token fica no control plane, que o usa pela sandbox. Se
 	// falta escolher a conta, o git passa por lá do mesmo jeito e diz o motivo.
 	var missing *AccountMissingError
-	_, err = s.accounts.Connection(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	_, err = s.accounts.SandboxConnection(ctx, sb)
 	if err != nil && !errors.As(err, &missing) {
 		return nil, err
 	}

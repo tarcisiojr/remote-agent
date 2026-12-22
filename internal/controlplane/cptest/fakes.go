@@ -232,8 +232,16 @@ func (f Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL
 	return c, nil
 }
 
-func (f Accounts) Account(ctx context.Context, ownerID, connectionID, repoURL string) (cp.GitAccount, error) {
-	c, err := f.Connection(ctx, ownerID, connectionID, repoURL)
+func (f Accounts) TriggerConnection(ctx context.Context, t cp.Trigger) (cp.Connection, error) {
+	c, err := f.Connection(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
+	if err == nil {
+		err = cp.CheckTriggerServer(SCM(nil), t.Provider, c)
+	}
+	return c, err
+}
+
+func (f Accounts) TriggerAccount(ctx context.Context, t cp.Trigger) (cp.GitAccount, error) {
+	c, err := f.TriggerConnection(ctx, t)
 	return cp.GitAccount{Connection: c, Token: "tok"}, err
 }
 

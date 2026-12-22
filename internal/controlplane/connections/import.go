@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -49,49 +50,58 @@ func (s *Service) KeepImporting(ctx context.Context, interval time.Duration) {
 		}
 		err := s.Import(ctx)
 		if err == nil {
-			s.log.Info("contas de código importadas")
+			s.log.InfoContext(ctx, "contas de código importadas")
 			return
 		}
-		s.log.Warn("as contas de código antigas ainda não foram importadas; vou tentar de novo", "erro", err)
+		s.log.WarnContext(ctx, "as contas de código antigas ainda não foram importadas; vou tentar de novo", "erro", err)
 	}
 }
 
+// importPerson copia os tokens, liga o que é antigo às contas e só então apaga o
+// formato antigo: até lá, é ele que diz em que servidor cada conta estava.
 func (s *Service) importPerson(ctx context.Context, ownerID string) error {
 	defer s.lock(ownerID)()
 	for _, p := range s.scm {
-		if err := s.importAccount(ctx, ownerID, p.ID); err != nil {
+		old, err := s.vault.LegacyAccount(ctx, ownerID, p.ID)
+		if err != nil {
+			return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		}
+		if old.Token == "" {
+			continue
+		}
+		if err := s.importAccount(ctx, old); err != nil {
 			return err
 		}
-	}
-	if err := s.bindOld(ctx, ownerID); err != nil {
-		return err
+		if err := s.bindOld(ctx, old.Connection); err != nil {
+			return err
+		}
+		if err := s.vault.DeleteLegacyAccount(ctx, ownerID, p.ID); err != nil {
+			return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		}
 	}
 	return s.store.FinishImport(ctx, ownerID)
 }
 
-// importAccount cria o registro, copia o token e só então apaga o antigo.
-func (s *Service) importAccount(ctx context.Context, ownerID, provider string) error {
-	old, err := s.vault.LegacyAccount(ctx, ownerID, provider)
-	if err != nil {
-		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
-	}
-	if old.Token == "" {
-		return nil
-	}
-	c, err := s.store.GetConnection(ctx, importedID(ownerID, provider))
+// importAccount cria o registro e copia o token.
+func (s *Service) importAccount(ctx context.Context, old cp.GitAccount) error {
+	c, err := s.store.GetConnection(ctx, importedID(old.OwnerID, old.Provider))
 	if errors.Is(err, cp.ErrNotFound) {
 		c, err = s.importRecord(ctx, old.Connection)
 	}
 	if err != nil {
 		return err
 	}
+	if c.BaseURL != scm.NormalizeBaseURL(old.BaseURL) || !strings.EqualFold(c.Username, old.Username) {
+		// A pessoa confirmou que a conta passaria a ser outra: o token antigo não
+		// serve para ela, nem pode ir ao servidor novo.
+		s.log.WarnContext(ctx, "token antigo descartado: a conta importada já é de outro usuário ou servidor", "conexao", c.ID)
+		s.audit.Audit(ctx, cp.Platform, "connection.import", c.ID, fmt.Sprintf("token de %s em %s descartado; a conta já é %s", old.Username, scm.Host(old.BaseURL), describe(c)))
+		return nil
+	}
 	// Se a pessoa já trocou o token da conta importada, o novo fica.
 	token, err := s.vault.ConnectionToken(ctx, c)
 	if err == nil && token == "" {
 		err = s.vault.SetConnectionToken(ctx, c, old.Token)
-	}
-	if err == nil {
-		err = s.vault.DeleteLegacyAccount(ctx, ownerID, provider)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
@@ -112,42 +122,45 @@ func (s *Service) importRecord(ctx context.Context, c cp.Connection) (cp.Connect
 	return s.store.GetConnection(ctx, c.ID)
 }
 
-// bindOld liga os gatilhos e as sandboxes antigos à conta que já usavam. Só
-// quando há uma única do servidor: com mais, escolher seria adivinhar.
-func (s *Service) bindOld(ctx context.Context, ownerID string) error {
-	conns, err := s.store.ListConnections(ctx, ownerID)
+// bindOld liga à conta importada os gatilhos e as sandboxes que já usavam old.
+// Vale mesmo que a pessoa tenha conectado outra no servidor, ou mudado esta:
+// então eles pedem uma escolha, em vez de trocar de identidade.
+func (s *Service) bindOld(ctx context.Context, old cp.Connection) error {
+	sandboxes, triggers, err := s.resources(ctx, old.OwnerID)
 	if err != nil {
 		return err
 	}
-	only := func(repoURL string) (cp.Connection, bool) {
-		var found cp.Connection
-		n := 0
-		for _, c := range conns {
-			if scm.SameHost(repoURL, c.BaseURL) {
-				found, n = c, n+1
-			}
-		}
-		return found, n == 1
-	}
-	sandboxes, triggers, err := s.resources(ctx, ownerID)
-	if err != nil {
-		return err
-	}
+	id := importedID(old.OwnerID, old.Provider)
 	var errs []error
 	for _, t := range triggers {
-		c, ok := only(t.RepoURL)
 		// Um gatilho de repositório só usa contas do servidor que o aciona.
-		_, fromRepo := s.scm.ByID(t.Provider)
-		if ok && t.ConnectionID == "" && (!fromRepo || t.Provider == c.Provider) {
-			errs = append(errs, alreadyBound(s.store.SetTriggerConnection(ctx, t.ID, "", c.ID)))
+		if t.ConnectionID == "" && scm.SameHost(t.RepoURL, old.BaseURL) && cp.CheckTriggerServer(s.scm, t.Provider, old) == nil {
+			errs = append(errs, alreadyBound(s.store.SetTriggerConnection(ctx, t.ID, "", id)))
 		}
 	}
 	for _, sb := range sandboxes {
-		if c, ok := only(sb.RepoURL); ok && sb.ConnectionID == "" {
-			errs = append(errs, alreadyBound(s.store.SetSandboxConnection(ctx, sb.ID, "", c.ID)))
+		if sb.ConnectionID == "" && scm.SameHost(sb.RepoURL, old.BaseURL) {
+			errs = append(errs, alreadyBound(s.store.SetSandboxConnection(ctx, sb.ID, "", id)))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// dropLegacy termina com o formato antigo da conta c, que está sendo apagada.
+// Senão, uma importação ainda pendente a traria de volta, ou deixaria o que a
+// usava passar a outra conta.
+func (s *Service) dropLegacy(ctx context.Context, c cp.Connection) error {
+	old, err := s.vault.LegacyAccount(ctx, c.OwnerID, c.Provider)
+	if err == nil && old.Token != "" {
+		if err := s.bindOld(ctx, old.Connection); err != nil {
+			return err
+		}
+		err = s.vault.DeleteLegacyAccount(ctx, c.OwnerID, c.Provider)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+	}
+	return nil
 }
 
 // alreadyBound aceita o recurso que alguém já ligou a uma conta, ou apagou.

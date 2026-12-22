@@ -137,7 +137,7 @@ func (s *Store) FinishImport(ctx context.Context, userID string) error {
 
 func (s *Store) SetSandboxConnection(ctx context.Context, id, from, to string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE sandboxes SET connection_id = $3, updated_at = now() WHERE id = $1 AND connection_id = $2", id, from, to)
+		tag, err := tx.Exec(ctx, "UPDATE sandboxes SET connection_id = $3 WHERE id = $1 AND connection_id = $2", id, from, to)
 		if err != nil {
 			return err
 		}
@@ -160,10 +160,11 @@ func (s *Store) SetTriggerConnection(ctx context.Context, id, from, to string) e
 
 // followConnection leva à conta nova do gatilho as reservas dele e as sandboxes
 // das tarefas que usavam a anterior no mesmo repositório. A da tarefa em que a
-// pessoa trocou a conta à mão fica como está.
+// pessoa trocou a conta à mão fica como está. As reservas de um gatilho que não
+// tinha conta também: nasceram sem o git da plataforma, e a automação as refaz.
 func followConnection(ctx context.Context, tx pgx.Tx, triggerID, from, to string) error {
-	_, err := tx.Exec(ctx, `UPDATE sandboxes s SET connection_id = $3, updated_at = now() FROM triggers t
+	_, err := tx.Exec(ctx, `UPDATE sandboxes s SET connection_id = $3 FROM triggers t
 		WHERE t.id = $1 AND s.owner_id = t.owner_id AND s.repo_url = t.repo_url
-			AND (s.pool = t.id OR s.connection_id = $2 AND s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
+			AND (s.pool = t.id AND $2 <> '' OR s.connection_id = $2 AND s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
 	return err
 }

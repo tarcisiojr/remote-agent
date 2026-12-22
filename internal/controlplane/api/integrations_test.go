@@ -271,7 +271,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &me)
 	for id, repo := range map[string]string{
 		"sbx-gh": h.gh.URL + "/empresa/api.git", "sbx-gl": h.gl.URL + "/grupo/api.git", "sbx-404": h.gh.URL + "/empresa/outro",
-		"sbx-sem-projeto": h.gh.URL + "/sozinho", "sbx-outro": "https://bitbucket.org/a/b",
+		"sbx-sem-projeto": h.gh.URL + "/sozinho", "sbx-sem-uso": h.gh.URL + "/empresa/api", "sbx-outro": "https://bitbucket.org/a/b",
 	} {
 		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}, 0)
 	}
@@ -298,8 +298,11 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		t.Fatalf("desconectar: %d", status)
 	}
 	// Com só o GitLab conectado, o PR não pode sair com a credencial dele.
-	if status, body := open("sbx-gh"); status != http.StatusPreconditionFailed || !strings.Contains(body, "github_not_connected") {
-		t.Fatalf("sem GitHub conectado: %d %s", status, body)
+	// A sandbox que já usou a conta pede outra; a que nunca usou, para conectar.
+	for id, code := range map[string]string{"sbx-gh": "connection_gone", "sbx-404": "connection_gone", "sbx-sem-uso": "github_not_connected"} {
+		if status, body := open(id); status != http.StatusPreconditionFailed || !strings.Contains(body, code) {
+			t.Fatalf("%s sem GitHub conectado: %d %s", id, status, body)
+		}
 	}
 
 	audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50})

@@ -136,7 +136,7 @@ func (e env) token(t *testing.T, id string) string {
 func TestConectarContas(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
-	first := e.connect(t, connections.Request{Token: " tok-ana ", Scopes: []string{" /acme/ ", "ACME", "acme/web"}})
+	first := e.connect(t, connections.Request{Token: " tok-ana ", Scopes: []string{" /acme/ ", "ACME", "acme/web.git"}})
 	if first.Name != "ana em gitlab.com" || !first.Default || first.BaseURL != "https://gitlab.com" || strings.Join(first.Scopes, " ") != "acme acme/web" || e.token(t, first.ID) != "tok-ana" {
 		t.Fatalf("primeira: %+v", first)
 	}

@@ -137,6 +137,6 @@ func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Ta
 	if _, err = a.owner(ctx, t); err != nil {
 		return
 	}
-	account, err = a.account(ctx, t)
+	account, err = a.accounts.TriggerAccount(ctx, t)
 	return
 }
