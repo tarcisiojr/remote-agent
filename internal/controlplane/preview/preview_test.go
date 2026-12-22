@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
 )
 
 // fakeRelay liga toda porta a um servidor local e anota o que foi pedido.
@@ -376,5 +377,112 @@ func TestTrocaDaChaveNaoFechaOPreviewAberto(t *testing.T) {
 	h.p.cfg.Keys = agenttoken.Keys{Current: []byte("nova")}
 	if got := open(); got == http.StatusTeapot {
 		t.Error("sem a chave anterior, o cookie não vale mais")
+	}
+}
+
+// A página de erro diz de quem é a regra que fechou o preview.
+func TestPreviewProibidoDizDeQuemEhARegra(t *testing.T) {
+	h := newHarness(t, http.NotFoundHandler())
+	cookie := h.enter(t, "u-ana", "sbx-a", 8090)
+	h.deny = &cp.PreviewOffError{Origin: cp.FromOrganization}
+	resp := h.do(t, "http://sbx-a-8090.preview.localhost:8090/", cookie)
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), h.deny.Error()) || strings.Contains(string(body), "não está ligada") {
+		t.Errorf("%d %s", resp.StatusCode, body)
+	}
+}
+
+// Um WebSocket aberto é conferido de novo a cada checkTTL, e cai quando a
+// permissão acaba. O pedido só termina depois de a conferência parar.
+func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
+	for name, deny := range map[string]error{
+		"regra":           &cp.PreviewOffError{Origin: cp.FromOrganization},
+		"outra razão":     errors.New("desligada"),
+		"a pessoa fechou": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+				if err != nil {
+					return
+				}
+				defer c.CloseNow()
+				for {
+					typ, data, err := c.Read(context.Background())
+					if err != nil || c.Write(context.Background(), typ, data) != nil {
+						return
+					}
+				}
+			}))
+			waits, tick := make(chan time.Duration), make(chan time.Time)
+			h.p.after = func(d time.Duration) <-chan time.Time { waits <- d; return tick }
+			next := func() {
+				t.Helper()
+				select {
+				case d := <-waits:
+					if d != checkTTL {
+						t.Errorf("espera de %s", d)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("ninguém conferiu de novo")
+				}
+			}
+			cookie := h.enter(t, "u-ana", "sbx-a", 5173)
+			ended := make(chan struct{})
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(ended)
+				r.Host = "sbx-a-5173.preview.localhost:8090"
+				h.p.ServeHTTP(w, r)
+			}))
+			defer front.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			type dialed struct {
+				c   *websocket.Conn
+				err error
+			}
+			conn := make(chan dialed, 1)
+			go func() {
+				c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(front.URL, "http")+"/hmr", &websocket.DialOptions{
+					HTTPHeader: http.Header{"Cookie": {cookie.String()}},
+				})
+				conn <- dialed{c, err}
+			}()
+			next()
+			d := <-conn
+			if d.err != nil {
+				t.Fatal(d.err)
+			}
+			defer d.c.CloseNow()
+			echo := func() error {
+				if err := d.c.Write(ctx, websocket.MessageText, []byte("oi")); err != nil {
+					return err
+				}
+				_, _, err := d.c.Read(ctx)
+				return err
+			}
+
+			h.now = h.now.Add(checkTTL)
+			tick <- h.now
+			next() // ainda pode: segue aberto, e a próxima conferência está marcada
+			if err := echo(); err != nil {
+				t.Fatalf("caiu com permissão: %v", err)
+			}
+			if deny == nil {
+				d.c.CloseNow()
+			} else {
+				h.deny = deny
+				h.now = h.now.Add(checkTTL)
+				tick <- h.now
+				if err := echo(); err == nil || ctx.Err() != nil {
+					t.Errorf("continuou aberto: %v", err)
+				}
+			}
+			select {
+			case <-ended:
+			case <-ctx.Done():
+				t.Fatal("o pedido não terminou")
+			}
+		})
 	}
 }

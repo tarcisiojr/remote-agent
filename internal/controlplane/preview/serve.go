@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -50,11 +51,21 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Page(w, http.StatusUnauthorized, "Abra este endereço pela plataforma, no botão da porta na sandbox.")
 		return
 	}
-	if err := p.allowed(r.Context(), user, sandboxID); err != nil {
+	until, err := p.allowed(r.Context(), user, sandboxID)
+	var off *cp.PreviewOffError
+	if errors.As(err, &off) {
+		Page(w, http.StatusForbidden, "Aqui, "+off.Error()+".")
+		return
+	}
+	if err != nil {
 		Page(w, http.StatusForbidden, "A sandbox não está ligada ou não é sua.")
 		return
 	}
-	ctx := context.WithValue(r.Context(), targetKey{}, dest{sandboxID, port})
+	ctx, end := context.WithCancel(context.WithValue(r.Context(), targetKey{}, dest{sandboxID, port}))
+	var watching sync.WaitGroup
+	watching.Go(func() { p.watch(ctx, end, until, user, sandboxID) })
+	defer watching.Wait()
+	defer end()
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 

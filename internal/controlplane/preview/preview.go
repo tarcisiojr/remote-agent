@@ -73,6 +73,7 @@ type Proxy struct {
 	dial  Dialer
 	check Check
 	now   func() time.Time
+	after func(time.Duration) <-chan time.Time
 	proxy http.Handler
 
 	mu      sync.Mutex
@@ -82,7 +83,7 @@ type Proxy struct {
 // New cria o proxy. Sem domínio, Enabled é falso e os links são recusados.
 func New(cfg Config, dial Dialer, check Check) *Proxy {
 	cfg.Domain = strings.ToLower(strings.TrimPrefix(cfg.Domain, "."))
-	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, checked: map[string]time.Time{}}
+	p := &Proxy{cfg: cfg, dial: dial, check: check, now: time.Now, after: time.After, checked: map[string]time.Time{}}
 	p.proxy = p.reverseProxy()
 	return p
 }
@@ -146,17 +147,19 @@ func (p *Proxy) target(host string) (string, int, bool) {
 	return label[:i], port, true
 }
 
-// allowed confere o dono, com um cache curto só das respostas positivas.
-func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) error {
+// allowed confere o dono, com um cache curto só das respostas positivas, e diz até
+// quando a resposta vale.
+func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) (time.Time, error) {
 	key := userID + "|" + sandboxID
 	p.mu.Lock()
 	until, ok := p.checked[key]
 	p.mu.Unlock()
-	if ok && p.now().Before(until) {
-		return nil
+	now := p.now()
+	if ok && now.Before(until) {
+		return until, nil
 	}
 	if err := p.check(ctx, userID, sandboxID); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -165,6 +168,26 @@ func (p *Proxy) allowed(ctx context.Context, userID, sandboxID string) error {
 			delete(p.checked, k)
 		}
 	}
-	p.checked[key] = p.now().Add(checkTTL)
-	return nil
+	// Conta de antes da conferência: ela pode demorar.
+	until = now.Add(checkTTL)
+	p.checked[key] = until
+	return until, nil
+}
+
+// watch confere de novo, a cada vez que a resposta vence, se o pedido pode
+// continuar, e o encerra com end se não puder. Um WebSocket fica aberto por horas, e
+// só o começo dele passa por ServeHTTP. Volta quando ctx acaba.
+func (p *Proxy) watch(ctx context.Context, end context.CancelFunc, until time.Time, userID, sandboxID string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-p.after(until.Sub(p.now())):
+		}
+		var err error
+		if until, err = p.allowed(ctx, userID, sandboxID); err != nil {
+			end()
+			return
+		}
+	}
 }
