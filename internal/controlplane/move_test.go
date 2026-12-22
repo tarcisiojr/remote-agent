@@ -99,13 +99,13 @@ func TestTrocarDeSandboxRecusaEstadosEBlueprints(t *testing.T) {
 	if _, err := e.Svc.MoveSandbox(ctx, e.Bia, sb.ID, "maior", true, nil); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("de outra pessoa: %v", err)
 	}
-	if _, err := e.Svc.Suspend(ctx, e.Ana, sb.ID); err != nil {
+	// Direto no banco: a suspensão de verdade poderia terminar antes da troca.
+	if err := e.Store.UpdateSandbox(ctx, sb.ID, cp.StateRunning, cp.StateSuspending, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, sb.ID, "maior", true, nil); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("no meio de uma operação: %v", err)
 	}
-	e.Svc.Wait()
 }
 
 func TestTrocaQueFalhaDeixaAAnteriorSuspensa(t *testing.T) {
