@@ -16,8 +16,8 @@ import { join, resolve } from "node:path"
 const ROOT = resolve(import.meta.dirname, "..")
 const RUNS = join(import.meta.dirname, ".run")
 const IMAGES = "remote-agents-e2e"
-/** Variáveis do ambiente da pessoa que mudariam a plataforma de teste. */
-const COMPOSE_VARS = ["WEB_PORT", "COMPOSE_FILE", "COMPOSE_PROFILES", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER"]
+/** Variáveis que mudariam a plataforma de teste, além das escritas no .env dela. */
+const COMPOSE_VARS = ["COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER"]
 const ADMIN_EMAIL = "admin@example.com"
 
 // O nome traz a máquina e o processo: assim dá para saber se o dono das sobras
@@ -183,10 +183,12 @@ async function writeCertificate() {
 
 function compose(args: string[], options: RunOptions = {}) {
   const files = ["-f", "deploy/compose/docker-compose.yml", "-f", "e2e/platform/compose.yml"]
-  return docker(["compose", "-p", id, ...files, "--env-file", join(platformDir, ".env"), ...args], {
+  const envFile = join(platformDir, ".env")
+  // O ambiente da pessoa vale mais que o --env-file: sai dele tudo o que o arquivo define.
+  const written = lines(readFileSync(envFile, "utf8")).map((line) => line.split("=")[0])
+  return docker(["compose", "-p", id, ...files, "--env-file", envFile, ...args], {
     ...options,
-    // O ambiente vale mais que o --env-file, e o Makefile exporta WEB_PORT.
-    env: Object.fromEntries(COMPOSE_VARS.map((name) => [name, undefined])),
+    env: Object.fromEntries([...COMPOSE_VARS, ...written].map((name) => [name, undefined])),
   })
 }
 
@@ -223,9 +225,18 @@ async function leftovers(run: string) {
 async function remove(run: string): Promise<string[]> {
   const commands = { containers: ["rm", "-fv"], networks: ["network", "rm"], volumes: ["volume", "rm", "-f"], images: ["rmi", "-f"] }
   let left: string[] = []
+  let failure: unknown
   // Uma sandbox pode nascer entre a listagem e a queda do control plane: repete.
   for (let attempt = 0; attempt < 5; attempt++) {
-    const found = await leftovers(run)
+    let found: Awaited<ReturnType<typeof leftovers>>
+    try {
+      found = await leftovers(run)
+      failure = undefined
+    } catch (err) {
+      failure = err
+      await new Promise((r) => setTimeout(r, 1000))
+      continue
+    }
     left = Object.entries(found).flatMap(([kind, ids]) => ids.map((i) => `${kind}: ${i}`))
     if (left.length === 0) return []
     for (const [kind, command] of Object.entries(commands)) {
@@ -233,7 +244,7 @@ async function remove(run: string): Promise<string[]> {
       if (ids.length > 0) await docker([...command, ...ids], { protectedStep: true }).catch(() => "")
     }
   }
-  return left
+  return failure ? [...left, `não foi possível listar: ${(failure as Error).message}`] : left
 }
 
 function alive(run: string): boolean {
@@ -332,9 +343,13 @@ if (failure && !interrupted) {
   console.error(`\n${failure instanceof StepError ? failure.message : String((failure as Error).stack)}`)
   await saveLogs().catch((err: Error) => console.error(`logs não guardados: ${err.message}`))
 }
-const left = await step("limpeza", () => remove(id))
+let left: string[] = []
+try {
+  left = await step("limpeza", () => remove(id))
+} finally {
+  rmSync(platformDir, { recursive: true, force: true })
+}
 if (left.length > 0) console.error(`sobrou no Docker:\n  ${left.join("\n  ")}`)
-rmSync(platformDir, { recursive: true, force: true })
 if (failure && !interrupted) console.error(`Traces, prints e logs em ${reportDir}`)
 else rmSync(runDir, { recursive: true, force: true })
 process.exitCode = interrupted ? 130 : failure || left.length > 0 ? 1 : 0
