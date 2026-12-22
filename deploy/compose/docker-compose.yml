@@ -65,7 +65,7 @@ services:
   # IdP local com usuários de teste (admin/admin e dev/dev). Em produção, aponte
   # CP_OIDC_* para o SSO corporativo.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.8
     command: ["start-dev", "--import-realm"]
     environment:
       # O navegador usa localhost:8081; o control plane, keycloak:8080.
