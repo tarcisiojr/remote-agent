@@ -111,15 +111,16 @@ release-test: ## Testa as regras de versão, changelog e publicação
 # Arquiteturas do ensaio. A que não for a da máquina precisa de emulação (QEMU).
 RELEASE_ARCHS ?= $(shell docker version -f '{{.Server.Arch}}' 2>/dev/null)
 RELEASE_DIR   := $(CURDIR)/.release
-RELEASE_VERSION = $$(python3 scripts/release/release.py check | sed -n 's/^version=//p')
 
 .PHONY: release-check
 release-check: ## Ensaia uma versão em .release/: constrói, varre e testa num registry descartável
-	for arch in $(RELEASE_ARCHS); do sh scripts/release/build.sh $$arch "$(RELEASE_VERSION)" "$(RELEASE_DIR)/built" || exit 1; done
-	sh scripts/release/scan.sh layout "$(RELEASE_DIR)"/built/*
-	python3 scripts/release/release.py assemble "$(RELEASE_VERSION)" ghcr.io/acme "$(RELEASE_DIR)/built" "$(RELEASE_DIR)/release" \
-	  $(addprefix --arch ,$(RELEASE_ARCHS)) --source https://github.com/acme/remote-agent
-	sh scripts/release/prove.sh "$(RELEASE_DIR)/release" "$(RELEASE_VERSION)"
+	@set -e; check="$$(python3 scripts/release/release.py check)"; \
+	version="$$(echo "$$check" | sed -n 's/^version=//p')"; \
+	for arch in $(RELEASE_ARCHS); do sh scripts/release/build.sh $$arch "$$version" "$(RELEASE_DIR)/built"; done; \
+	sh scripts/release/scan.sh layout "$(RELEASE_DIR)"/built/*; \
+	python3 scripts/release/release.py assemble "$$version" ghcr.io/acme "$(RELEASE_DIR)/built" "$(RELEASE_DIR)/release" \
+	  $(addprefix --arch ,$(RELEASE_ARCHS)) --source https://github.com/acme/remote-agent; \
+	sh scripts/release/prove.sh "$(RELEASE_DIR)/release" "$$version"
 
 .PHONY: check
 check: go-check web-check ## Toda a validação do projeto

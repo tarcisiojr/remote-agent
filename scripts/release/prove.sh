@@ -4,6 +4,7 @@
 set -eu
 dir="$1" version="$2"
 here="$(dirname "$0")"
+images="$(python3 "$here/release.py" images)"
 tmp="$(mktemp -d)"
 registry=
 cleanup() {
@@ -23,7 +24,7 @@ helm lint --quiet "$dir/chart-source"
 helm package "$dir/chart-source" --version "$version" --app-version "$version" -d "$tmp" >/dev/null
 package="$tmp/remote-agents-$version.tgz"
 render "$package" > "$tmp/rendered.yaml"
-for image in $(python3 "$here/release.py" images); do
+for image in $images; do
   digest="$(python3 "$here/release.py" digest "$dir/$image")"
   grep -q "/remote-agents/$image:$version@$digest" "$tmp/rendered.yaml" || fail "o chart não usa $image por digest"
 done
@@ -41,7 +42,7 @@ sh "$here/publish.sh" "$dir" "$version" "$address/acme" >/dev/null || fail "repe
 mkdir "$tmp/pulled"
 helm pull "oci://$address/acme/charts/remote-agents" --version "$version" --plain-http -d "$tmp/pulled"
 cmp "$package" "$tmp/pulled/remote-agents-$version.tgz" || fail "o chart voltou diferente"
-for image in $(python3 "$here/release.py" images); do
+for image in $images; do
   oras cp --from-plain-http --no-tty "$address/acme/remote-agents/$image:$version" --to-oci-layout "$tmp/pulled/$image:$version" >/dev/null
   [ "$(oras resolve --oci-layout "$tmp/pulled/$image:$version")" = "$(python3 "$here/release.py" digest "$dir/$image")" ] || fail "$image voltou diferente"
 done

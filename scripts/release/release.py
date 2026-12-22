@@ -211,7 +211,7 @@ def main(argv=None):
         elif a.command == "assemble":
             split_version(a.version)
             annotations = {f"org.opencontainers.image.{k}": v
-                           for k, v in {"version": a.version, "licenses": "Apache-2.0", "source": a.source}.items()}
+                           for k, v in {"version": a.version, "source": a.source}.items()}
             refs = {}
             for image in IMAGES:
                 digest = merge([a.built / f"{image}-{arch}" for arch in a.arch], a.target / image,

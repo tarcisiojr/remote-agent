@@ -26,17 +26,21 @@ trivy() { # trivy "MONTAGENS" COMANDO ARGUMENTOS...
 
 found=0
 cd "$root"
+[ "$mode" = repo ] || [ $# -gt 0 ] || { echo "nada a examinar: informe ao menos um alvo" >&2; exit 2; }
 case "$mode" in
   repo)
     # Só os arquivos de dependências: a pasta pode ter segredos locais.
+    files="$(git ls-files go.mod go.sum '*package.json' '*pnpm-lock.yaml')"
+    locks="$(git ls-files go.mod '*pnpm-lock.yaml')"
+    [ -n "$locks" ] || { echo "nenhum arquivo de dependências encontrado" >&2; exit 1; }
     mounts=
-    for file in $(git ls-files go.mod go.sum '*package.json' '*pnpm-lock.yaml'); do
+    for file in $files; do
       mounts="$mounts -v $root/$file:/target/$file:ro"
     done
     report="$(trivy "$mounts" fs --include-dev-deps /target)" || found=1
     echo "$report"
     # Sem os arquivos, o scanner não acharia nada e passaria.
-    for file in $(git ls-files go.mod '*pnpm-lock.yaml'); do
+    for file in $locks; do
       echo "$report" | grep -q " $file " || { echo "$file não foi examinado" >&2; exit 1; }
     done
     ;;

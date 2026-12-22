@@ -227,6 +227,79 @@ class ScriptsTest(Folder):
         self.assertEqual(out.getvalue().split(), release.IMAGES)
 
 
+    def test_scan_needs_a_target(self):
+        for mode in ("layout", "image"):
+            with self.subTest(mode):
+                r = subprocess.run(["sh", HERE / "scan.sh", mode], capture_output=True, text=True,
+                                   env={**os.environ, "TRIVY_CACHE": str(self.tmp)})
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("ao menos um alvo", r.stderr)
+
+
+class SwallowedFailureTest(unittest.TestCase):
+    """Uma falha antes de um | ou dentro de um $(…) não pode passar por sucesso."""
+
+    workflows = sorted((release.ROOT / ".github/workflows").glob("*.yml"))
+
+    def test_every_workflow_uses_pipefail(self):
+        self.assertTrue(self.workflows)
+        for file in self.workflows:
+            with self.subTest(file.name):
+                text = file.read_text()
+                self.assertRegex(text, r"(?m)^defaults:\n  run:\n    shell: bash\b")
+                self.assertEqual(len(re.findall(r"\bshell:", text)), 1)
+
+    def test_validate_step_fails_with_a_wrong_tag(self):
+        text = (release.ROOT / ".github/workflows/release.yml").read_text()
+        [command] = re.findall(r"^ +run: (.*release\.py check .*)$", text, re.M)
+        with tempfile.NamedTemporaryFile() as output:
+            env = {**os.environ, "TAG": "v9999.0.0", "BRANCH": "main", "GITHUB_OUTPUT": output.name}
+            # É assim que o GitHub executa um passo com shell: bash.
+            r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", command],
+                               cwd=release.ROOT, env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("a tag é v9999.0.0", r.stderr)
+
+    def test_loops_do_not_read_from_a_command(self):
+        for file in [*self.workflows, *HERE.glob("*.sh")]:
+            with self.subTest(file.name):
+                self.assertNotRegex(file.read_text(), r"(for \w+ in|set --) [^\n;]*\$\(")
+
+
+class DepsChangedTest(Folder):
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.tmp, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name):
+        file = self.tmp / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(name)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def changed(self, base):
+        return subprocess.run(["sh", HERE / "deps-changed.sh", base], cwd=self.tmp, capture_output=True).returncode == 0
+
+    def test_scans_only_when_dependencies_or_the_scan_change(self):
+        self.git("init", "-q")
+        base = self.commit("README.md")
+        for name, expected in (("web/src/app.ts", False), ("go.mod", True), ("web/pnpm-lock.yaml", True), ("e2e/package.json", True),
+                               (".trivyignore.yaml", True), ("scripts/release/tools.Dockerfile", True), ("docs/go.mod.md", False)):
+            with self.subTest(name):
+                head = self.commit(name)
+                self.assertEqual(self.changed(base), expected)
+                base = head
+
+    def test_scans_when_the_base_is_unknown(self):
+        self.git("init", "-q")
+        self.commit("README.md")
+        for base in ("", "0" * 40, "f" * 40):
+            with self.subTest(base):
+                self.assertTrue(self.changed(base))
+
+
 class PublishTest(Folder):
     def setUp(self):
         super().setUp()
