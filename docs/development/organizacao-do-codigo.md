@@ -71,6 +71,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
 | Evento de webhook | Em `events.go`: o nome, o tipo do corpo e, se vier do banco, a função que o descobre comparando o antes e o depois; em `api/eventhooks.go`, o resumo; em [Webhooks](webhooks.md), uma linha; na interface, `web/src/lib/webhooks.ts`. Depois, `make openapi` |
 | Rota na API | Uma linha em `s.routes`, que vira a especificação ([API REST](api-rest.md#quem-pode-o-quê)), e `make openapi` |
+| Regra de segurança | O campo em `TeamPolicy`; em `rules.go`, o valor com a origem; em `rulechanges.go`, quando ele afrouxa. Os testes dos dois falham enquanto faltar. Se o padrão muda quem já usa, uma migração grava o valor antigo. Na interface, `web/src/lib/security.ts` e `web/src/features/settings/security`. Depois, a tabela do [guia](../operations/politicas-de-seguranca.md) |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
 | Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
 

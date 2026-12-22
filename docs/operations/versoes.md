@@ -147,6 +147,10 @@ Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 
 
 A versão que traz as [listas de repositórios](repositorios.md) não muda nenhum acesso: a organização, os times e as contas que já existem ficam em "todos". Na API, `POST /connections` passa a exigir `repositories`: um script que conecta contas precisa mandar `{"all": true, "only": []}` para continuar como antes.
 
+### Políticas de segurança
+
+A versão que traz as [políticas de segurança](politicas-de-seguranca.md) não muda nada para quem já usa: a proteção do branch padrão vem desligada numa instalação que já tem pessoas, e **Configurações → Segurança** avisa. Antes de ligá-la, confira se o token de cada conta de código [lê o projeto](politicas-de-seguranca.md#o-que-o-token-precisa).
+
 ### Acesso das sandboxes
 
 A versão que traz o [token de vida curta](chave-dos-agentes.md) não desconecta ninguém. As sandboxes que já existem têm um `agentd` antigo, que não renova, e continuam com o token de 30 dias com que nasceram:

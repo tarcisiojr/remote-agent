@@ -1,6 +1,6 @@
 # 0019 — O git diz o que o agente fez, sozinho ou com a pessoa
 
-- **Status:** Aceito; ampliado pela [ADR 0022](0022-contas-de-codigo-do-time.md), em que a marca é obrigatória com a conta do time
+- **Status:** Aceito; ampliado pela [ADR 0022](0022-contas-de-codigo-do-time.md), em que a marca é obrigatória com a conta do time, e pela [ADR 0023](0023-politicas-de-seguranca.md), que tornou ajustáveis as opções de push
 - **Data:** 2026-12-22
 
 ## Contexto

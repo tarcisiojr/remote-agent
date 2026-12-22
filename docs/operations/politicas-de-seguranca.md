@@ -20,7 +20,13 @@ O campo ausente herda: no time, da organização; na organização, o padrão de
 
 ## Onde mudar
 
-Só o administrador muda, pelo navegador: a API recusa tokens nessas rotas. Os campos vão em `PUT /api/v1/organization` e `PUT /api/v1/teams/{id}` ([API REST](../development/api-rest.md)). `GET /api/v1/policy?teamId=…` mostra o que vale e de onde veio cada valor.
+Em **Configurações → Segurança**, escolha a organização ou um time em **Regras de**. Cada regra mostra o valor e de quem ele é: da plataforma, da organização ou do time. Os membros veem as regras dos times deles, sem mudá-las.
+
+- O que fecha mais vale na hora. O que abre pede confirmação, com o risco escrito.
+- No topo, a organização vê o que está mais aberto do que numa instalação nova.
+- Maintainers, contas do time, quem comanda pelo quadro, convites para sessões e webhooks aparecem ali só para consulta: mudam em **Configurações → Times**.
+
+Pela API, só o administrador muda, e tokens são recusados nessas rotas. Os campos vão em `PUT /api/v1/organization` e `PUT /api/v1/teams/{id}` ([API REST](../development/api-rest.md)). `GET /api/v1/policy?teamId=…` mostra o que vale e de onde veio cada valor.
 
 Envie também a `revision` que você leu. Se outra pessoa mudou as regras nesse meio-tempo, a resposta é 409 e nada é gravado.
 
@@ -35,7 +41,7 @@ a organização não deixa publicar direto em main; envie para outro branch e ab
 - `*` vale por qualquer trecho, com barras inclusive: `release/*` cobre `release/2026/01`. Maiúsculas não contam.
 - Apagar um branch protegido também é recusado.
 - Num repositório vazio, o primeiro push cria o branch padrão normalmente.
-- Os branches da lista seguem o nível do branch padrão; se ele está em `off`, a lista vale em todas as sandboxes.
+- Os branches da lista valem em todas as sandboxes, seja qual for o nível do branch padrão.
 - Se a plataforma não consegue confirmar qual é o branch padrão, o push é recusado. Ela lembra a resposta por 5 minutos: depois de trocar o branch padrão no servidor, espere esse tempo.
 
 ### O que o token precisa
@@ -54,7 +60,7 @@ No GitLab, `write_repository` sozinho não acessa a API: com ele, o push num bra
 
 Com `git push -o merge_request.create`, o GitLab abre um MR sem passar pela plataforma, e outra opção o aceita sozinho quando o CI passa. Por isso, onde a regra vale, só `ci.skip` é aceito.
 
-Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não nasce em rascunho, sem a identificação da plataforma. Onde há branch protegido, as opções continuam recusadas, seja qual for o valor.
+Com `git.pushOptions` em `off`, o agente de uma tarefa pode abrir um MR que não nasce em rascunho, sem a identificação da plataforma. Onde há branch protegido, e com a [conta do time](contas-de-time.md), as opções continuam recusadas, seja qual for o valor.
 
 ## Docker e preview
 
@@ -78,7 +84,10 @@ Os pushes, recusados ou não, estão em `git.push`.
 
 - **Não substituem a proteção de branch do servidor de código.** Ligue as duas: a de lá vale também para as pessoas e para o que não passa pela plataforma.
 - **Não alcançam outra credencial.** Se alguém salva um token do servidor de código como variável e a rede deixa a sandbox chegar a ele, o push vai direto. Para impedir, tire o servidor de **Configurações → Rede**: o git que passa pela plataforma continua funcionando.
-- **Não julgam o conteúdo.** Um MR do agente continua precisando da revisão de uma pessoa.
+- **Não julgam o conteúdo.** Um MR do agente continua precisando da revisão de uma pessoa. Para exigir a de alguém em caminhos sensíveis, como o CI, use o `CODEOWNERS` do repositório.
+- **Não separam o agente de quem está no terminal.** A regra vale para a sandbox inteira: o `git push` que a pessoa digita ali também é recusado.
+- **A do time só vale para o que é do time.** Uma sandbox pessoal de um membro segue a da organização.
+- **Não protegem tags.** Se uma tag publica uma versão, proteja-a no servidor de código.
 
 ## O que não se desliga
 
@@ -88,5 +97,12 @@ Os pushes, recusados ou não, estão em `git.push`.
 | O push só vai ao repositório da sandbox | A conta da pessoa alcança muitos outros |
 | A plataforma não aceita MRs, nem oferece isso ao agente | É a revisão de uma pessoa que separa o trabalho do agente da produção |
 | O texto do agente não é executado como ação rápida do GitLab | Um `/approve` escrito por ele valeria como o da pessoa |
+| Com a conta do time, as opções do `git push` são recusadas | O MR sairia sem dizer quem o pediu |
+| Só o dono abre o terminal, e só ele convida | Ali estão o login e os segredos dele, inclusive para quem administra |
+| A sandbox só sai para a rede pelo proxy | É o que contém vazamentos. A lista de destinos se ajusta; o caminho, não |
+| Docker só dentro da microVM | Num container comum, ele daria acesso à máquina |
+| O agente não entrega um blueprint a outras pessoas sem aprovação | Ele roda scripts com a conta de quem o usa |
+| O time só fecha mais, e um token de API não muda as regras | Um script vazado abriria tudo |
+| Mudanças de segurança vão para a auditoria | Uma regra que apagasse o próprio rastro não serviria |
 
 O porquê do desenho está no [ADR 0023](../adr/0023-politicas-de-seguranca.md).

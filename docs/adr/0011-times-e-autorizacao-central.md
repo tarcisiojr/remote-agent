@@ -1,6 +1,6 @@
 # 0011 — Times e autorização num ponto só
 
-- **Status:** Aceito
+- **Status:** Aceito; ampliado pela [ADR 0023](0023-politicas-de-seguranca.md), com as regras que o time só restringe
 - **Data:** 2026-12-21
 
 ## Contexto

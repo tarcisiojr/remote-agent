@@ -96,13 +96,14 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
 ### Integridade do código (T4)
 
 - A plataforma abre MR e PR sempre em rascunho e não oferece ao agente uma ferramenta de merge.
-- **Proteja o branch padrão no GitHub ou no GitLab**, exigindo revisão. A plataforma ainda não impede o push direto nele: o agente publica com a permissão da conta usada, e quem recusa é o servidor de código. Dê à conta o menor papel que permita criar branches. Impedir isso também pela plataforma está no [roadmap](09-roadmap.md#próximas-entregas).
+- **O push direto no branch padrão é recusado pela plataforma**, e em outros que a organização ou o time escolher ([guia](../operations/politicas-de-seguranca.md), [ADR 0023](../adr/0023-politicas-de-seguranca.md)). Numa instalação que já existia, a regra vem desligada: ligue-a em **Configurações → Segurança**.
+- **Proteja o branch padrão também no GitHub ou no GitLab**, exigindo revisão: a regra da plataforma não alcança quem publica por fora dela. Dê à conta o menor papel que permita criar branches.
 - **O que o agente fez é identificado** ([guia](../operations/autoria-no-git.md), [ADR 0019](../adr/0019-autoria-do-agente-no-git.md)), com o modo: assistido, na sessão que a pessoa abriu, ou autônomo, com o que o acionou e quem autorizou.
   - **Garantido:** a sandbox, o dono, o repositório e a tarefa que abriu a sandbox. Estão em todo `git.push` da auditoria, com os branches e commits pedidos, e na auditoria de MRs e comentários.
   - **Informado pela sandbox:** a sessão, o modo que vem dela e as linhas do commit. O agente é dono do ambiente e pode mudá-los.
   - O registro do push é da tentativa: o servidor de código ainda pode recusá-la.
   - O rodapé é escrito pelo servidor, que filtra do texto do agente o que o esconderia ou imitaria. É um filtro, não uma garantia.
-  - **Opções do push** (`git push -o`): com `merge_request.*`, o GitLab abriria um MR por fora da plataforma, até com merge automático. Numa sandbox de tarefa só passa `ci.skip`, comparada letra por letra, e qualquer outra faz o push ser recusado. Na da pessoa todas passam, e a auditoria guarda os nomes.
+  - **Opções do push** (`git push -o`): com `merge_request.*`, o GitLab abriria um MR por fora da plataforma, até com merge automático. Numa sandbox de tarefa, com a conta do time ou onde há branch protegido, só passa `ci.skip`, comparada letra por letra, e qualquer outra faz o push ser recusado. A organização pode mudar o caso das tarefas. Nos demais todas passam, e a auditoria guarda os nomes.
   - Fechar, mover e mudar labels não têm texto: o modo vai só na auditoria.
 
 ### Entradas externas (T6)

@@ -17,7 +17,7 @@ const FIXED: [what: string, why: string][] = [
     "É o que contém vazamentos. A lista de destinos se ajusta; o caminho, não.",
   ],
   ["Docker só dentro da microVM", "Num container comum, ele daria acesso à máquina."],
-  ["Um blueprint proposto pelo agente espera uma pessoa", "Ele roda scripts com a conta de quem o usa."],
+  ["O agente não entrega um blueprint a outras pessoas sem aprovação", "Ele roda scripts com a conta de quem o usa."],
   ["Mudanças de segurança vão para a auditoria", "Uma regra que apagasse o próprio rastro não serviria."],
 ]
 
