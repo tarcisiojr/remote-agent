@@ -15,20 +15,36 @@ import (
 // MaxTeamConnections é quantas contas de código cada time cadastra.
 const MaxTeamConnections = 10
 
+// TeamAccountPolicy são as regras das contas de time, com a origem de cada valor.
+type TeamAccountPolicy struct {
+	// Enabled deixa o time cadastrar e usar contas.
+	Enabled Toggle `json:"enabled"`
+	// AnyRepo deixa a lista de uma conta ser "todos os repositórios".
+	AnyRepo Toggle `json:"anyRepo"`
+}
+
+// effectiveTeamAccounts junta a escolha da organização, que as permite, e a do
+// time, que as recusa. Sem escolha da organização, ficam desligadas, e a lista de
+// cada uma, fechada. Sem contas, não há lista a abrir.
+func effectiveTeamAccounts(org, team TeamPolicy) TeamAccountPolicy {
+	p := TeamAccountPolicy{Enabled: onlyOff(switched(org.TeamAccounts, false), new(!team.NoTeamAccounts)), AnyRepo: switched(org.TeamAccountsAnyRepo, false)}
+	if !p.Enabled.Value {
+		p.AnyRepo = p.Enabled
+	}
+	return p
+}
+
+// Rules são só os valores.
+func (p TeamAccountPolicy) Rules() TeamAccountRules {
+	return TeamAccountRules{Enabled: p.Enabled.Value, AnyRepo: p.AnyRepo.Value}
+}
+
 // TeamAccountRules são as regras das contas de time em vigor num time.
 type TeamAccountRules struct {
 	// Enabled deixa o time cadastrar e usar contas.
 	Enabled bool `json:"enabled"`
 	// AnyRepo deixa a lista de uma conta ser "todos os repositórios".
 	AnyRepo bool `json:"anyRepo"`
-}
-
-// TeamAccountRules junta a escolha da organização e a do time, que só restringe.
-// O padrão está aqui: sem escolha da organização, as contas de time ficam
-// desligadas, e a lista de cada uma, fechada.
-func (org TeamPolicy) TeamAccountRules(team TeamPolicy) TeamAccountRules {
-	on := org.TeamAccounts && !team.NoTeamAccounts
-	return TeamAccountRules{Enabled: on, AnyRepo: on && org.TeamAccountsAnyRepo}
 }
 
 // List é a lista que vale para uma conta do time: "todos" sem permissão da
@@ -67,7 +83,7 @@ func (a *Accounts) teamAccounts(ctx context.Context, use RepoUse) (conns []Conne
 		return nil, false, err
 	}
 	conns = slices.Clone(conns)
-	rules := m.Org.TeamAccountRules(m.Team)
+	rules := EffectiveRules(m.Org, &m.Team).TeamAccounts.Rules()
 	for i := range conns {
 		conns[i].Repositories = rules.List(conns[i].Repositories)
 	}

@@ -127,24 +127,6 @@ func EffectiveGit(org GitRules, team *GitRules) GitPolicy {
 	return p
 }
 
-// stricter escolhe o nível mais fechado.
-func stricter(org LevelSetting, team *Level) LevelSetting {
-	if team == nil || team.rank() <= org.Value.rank() {
-		return org
-	}
-	return LevelSetting{*team, FromTeam}
-}
-
-// union acrescenta à lista os nomes que faltam.
-func union(list BranchList, more []string, origin PolicyOrigin) BranchList {
-	for _, name := range more {
-		if !slices.Contains(list.Value, name) {
-			list = BranchList{append(slices.Clone(list.Value), name), origin}
-		}
-	}
-	return list
-}
-
 // listed é o nível dos branches da lista: o do branch padrão, ou todas as
 // sandboxes se ele não é protegido.
 func (p GitPolicy) listed() Level {

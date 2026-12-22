@@ -64,20 +64,6 @@ var ErrPolicyChanged = fmt.Errorf("%w: as regras mudaram desde que você as abri
 // Unrestricted é a escolha de um time que só segue a organização.
 var Unrestricted = TeamPolicy{MaintainersEdit: true}
 
-// Restrict aplica a escolha do time sobre a da organização: o time restringe,
-// nunca amplia. Os tempos e tamanhos têm a conta deles, EffectivePolicy.
-func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
-	accounts := org.TeamAccountRules(team)
-	return TeamPolicy{
-		MaintainersEdit:     org.MaintainersEdit && team.MaintainersEdit,
-		NoWebhooks:          org.NoWebhooks || team.NoWebhooks,
-		TeamAccounts:        accounts.Enabled,
-		TeamAccountsAnyRepo: accounts.AnyRepo,
-		NoTeamAccounts:      team.NoTeamAccounts,
-		BoardMovers:         org.BoardMovers && !org.NoBoardMovers && !team.NoBoardMovers,
-	}
-}
-
 // Organization é a organização da instalação; há uma só.
 type Organization struct {
 	Name   string     `json:"name"`
@@ -94,7 +80,7 @@ var DefaultOrganization = Organization{Name: "Organização"}
 type Team struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Policy é a escolha do time; vale junto com a da organização (Restrict).
+	// Policy é a escolha do time; vale junto com a da organização (EffectiveRules).
 	Policy TeamPolicy `json:"policy"`
 	// Revision é como a da organização.
 	Revision  string    `json:"revision"`

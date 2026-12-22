@@ -263,7 +263,7 @@ func TestRegrasDasContasDeTime(t *testing.T) {
 		{org: cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}, want: cp.TeamAccountRules{Enabled: true, AnyRepo: true}},
 		{org: cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}, team: cp.TeamPolicy{NoTeamAccounts: true}, want: cp.TeamAccountRules{}},
 	} {
-		if got := c.org.TeamAccountRules(c.team); got != c.want {
+		if got := cp.EffectiveRules(c.org, &c.team).TeamAccounts.Rules(); got != c.want {
 			t.Errorf("%+v com %+v: %+v", c.org, c.team, got)
 		}
 	}
@@ -379,19 +379,6 @@ func TestSandboxDeTarefaNaoUsaAContaDoTime(t *testing.T) {
 	mine := cp.Sandbox{ID: "sbx-minha", OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo, ConnectionID: "minha", State: cp.StateRunning}
 	must(t, e.Store.CreateSandbox(ctx, mine, cp.Quota{}))
 	must(t, e.Svc.SetSandboxConnection(ctx, e.Ana, mine.ID, "bot"))
-}
-
-func TestOTimeSoRestringeAsContas(t *testing.T) {
-	org := cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}
-	if got := org.Restrict(cp.TeamPolicy{}); !got.TeamAccounts || !got.TeamAccountsAnyRepo {
-		t.Errorf("o time sem escolha segue a organização: %+v", got)
-	}
-	if got := org.Restrict(cp.TeamPolicy{NoTeamAccounts: true}); got.TeamAccounts || got.TeamAccountsAnyRepo {
-		t.Errorf("o time recusa: %+v", got)
-	}
-	if got := (cp.TeamPolicy{}).Restrict(org); got.TeamAccounts || got.TeamAccountsAnyRepo {
-		t.Errorf("o time não liga: %+v", got)
-	}
 }
 
 // O que o robô leu é do time: vira blueprint só dele e só serve a quem é dele

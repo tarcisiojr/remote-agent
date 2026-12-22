@@ -334,7 +334,7 @@ func relations(user User, res Resource) []Relation {
 	out = append(out, IsMember)
 	if m.Role == TeamMaintainer {
 		out = append(out, IsMaintainer)
-		if m.Org.Restrict(m.Team).MaintainersEdit {
+		if EffectiveRules(m.Org, &m.Team).MaintainersEdit.Value {
 			out = append(out, IsEditor)
 		}
 	}

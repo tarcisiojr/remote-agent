@@ -120,14 +120,6 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	return p
 }
 
-// onlyOff aplica a escolha de um time que só pode desligar.
-func onlyOff(org Toggle, team *bool) Toggle {
-	if org.Value && team != nil && !*team {
-		return Toggle{false, FromTeam}
-	}
-	return org
-}
-
 // ShareTeams são os times que mandam nos convites da sandbox: o dela e o de onde
 // veio o que há no workspace.
 func (sb Sandbox) ShareTeams() []string {

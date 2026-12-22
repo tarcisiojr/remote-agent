@@ -51,7 +51,7 @@ func (s *Service) rules(ctx context.Context) (cp.TeamAccountRules, error) {
 	if err != nil {
 		return cp.TeamAccountRules{}, err
 	}
-	return org.Policy.TeamAccountRules(team.Policy), nil
+	return cp.EffectiveRules(org.Policy, &team.Policy).TeamAccounts.Rules(), nil
 }
 
 // checkRepos recusa, na conta de um time, a lista aberta que a organização não permite.

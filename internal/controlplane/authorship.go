@@ -117,19 +117,6 @@ func (p AuthorshipPolicy) Compose(part Toggle, mark authorship.Mark, text, link 
 	return authorship.Compose(text, footer, link)
 }
 
-// effective é o valor que vale e de quem ele é. Quem repete o valor que herdaria
-// não mudou nada.
-func effective[T comparable](value T, org, team *T) (T, PolicyOrigin) {
-	origin := FromInstallation
-	if org != nil {
-		value, origin = *org, FromOrganization
-	}
-	if team != nil && *team != value {
-		value, origin = *team, FromTeam
-	}
-	return value, origin
-}
-
 // AuthorshipFor é a autoria em vigor nos recursos do time. Se não der para ler
 // a política, o trabalho segue marcado e sem mostrar o endereço da plataforma.
 func (s *Service) AuthorshipFor(ctx context.Context, teamID string) AuthorshipPolicy {

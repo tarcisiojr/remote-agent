@@ -173,7 +173,7 @@ func (s *Service) teamCloses(ctx context.Context, teamID string) (bool, error) {
 		return errors.Is(err, cp.ErrNotFound), ignoreMissing(err)
 	}
 	org, err := s.store.Organization(ctx)
-	return org.Policy.Restrict(team.Policy).NoWebhooks, err
+	return !cp.EffectiveRules(org.Policy, &team.Policy).Webhooks.Value, err
 }
 
 // blocked lê o que decide o bloqueio de um webhook.

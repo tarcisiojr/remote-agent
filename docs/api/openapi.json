@@ -3220,6 +3220,12 @@
           "sizes": {
             "$ref": "#/components/schemas/SizesSetting"
           },
+          "maintainersEdit": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "webhooks": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "authorship": {
             "$ref": "#/components/schemas/AuthorshipPolicy"
           },
@@ -3228,6 +3234,15 @@
           },
           "sandbox": {
             "$ref": "#/components/schemas/SandboxPolicy"
+          },
+          "teamAccounts": {
+            "$ref": "#/components/schemas/TeamAccountPolicy"
+          },
+          "boardMovers": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/SharingPolicy"
           }
         },
         "required": [
@@ -3241,9 +3256,14 @@
           "runningPerUser",
           "pinnedPerUser",
           "sizes",
+          "maintainersEdit",
+          "webhooks",
           "authorship",
           "git",
-          "sandbox"
+          "sandbox",
+          "teamAccounts",
+          "boardMovers",
+          "sharing"
         ]
       },
       "PolicyBodyInput": {
@@ -5078,6 +5098,21 @@
           "createdAt",
           "updatedAt",
           "can"
+        ]
+      },
+      "TeamAccountPolicy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "anyRepo": {
+            "$ref": "#/components/schemas/Toggle"
+          }
+        },
+        "required": [
+          "enabled",
+          "anyRepo"
         ]
       },
       "TeamAccountRules": {

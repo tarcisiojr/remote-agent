@@ -118,12 +118,8 @@ type Policy struct {
 	PinnedPerUser    Setting `json:"pinnedPerUser"`
 	// Sizes vazio deixa cada blueprint com os recursos dele.
 	Sizes SizesSetting `json:"sizes"`
-	// Authorship é o que aparece no git do que o agente faz.
-	Authorship AuthorshipPolicy `json:"authorship"`
-	// Git é onde as sandboxes publicam código.
-	Git GitPolicy `json:"git"`
-	// Sandbox é o que as sandboxes podem ter.
-	Sandbox SandboxPolicy `json:"sandbox"`
+	// As regras de TeamPolicy.
+	Rules
 }
 
 // EffectivePolicy junta a organização e o time. O time encurta tempos e tira
@@ -145,41 +141,6 @@ func EffectivePolicy(org Limits, origin PolicyOrigin, team *TeamLimits) Policy {
 		PinnedPerUser:    set(int64(org.PinnedPerUser)),
 		Sizes:            fewer(SizesSetting{slices.Clone(org.Sizes), origin}, team.Sizes),
 	}
-}
-
-// sooner escolhe o menor tempo. Zero é "nunca", o maior de todos.
-func sooner(org Setting, team *int64) Setting {
-	if team == nil || *team == 0 || org.Value != 0 && *team >= org.Value {
-		return org
-	}
-	return Setting{*team, FromTeam}
-}
-
-// atMost escolhe o menor valor. Zero é "proibido", o menor de todos.
-func atMost(org Setting, team *int64) Setting {
-	if team == nil || *team >= org.Value {
-		return org
-	}
-	return Setting{*team, FromTeam}
-}
-
-// fewer deixa os tamanhos que o time escolheu. Se nenhum existe mais no
-// catálogo, sobra o menor: tirar um tamanho não libera os outros.
-func fewer(org SizesSetting, names []string) SizesSetting {
-	if org.Value == nil {
-		org.Value = []Size{}
-	}
-	if len(names) == 0 || len(org.Value) == 0 {
-		return org
-	}
-	kept := slices.DeleteFunc(slices.Clone(org.Value), func(s Size) bool { return !slices.Contains(names, s.Name) })
-	if len(kept) == len(org.Value) {
-		return org
-	}
-	if len(kept) == 0 {
-		kept = []Size{slices.MinFunc(org.Value, func(a, b Size) int { return a.MemoryMB - b.MemoryMB })}
-	}
-	return SizesSetting{kept, FromTeam}
 }
 
 // Size acha um tamanho permitido pelo nome.
@@ -260,13 +221,11 @@ func (s *Service) policiesWith(ctx context.Context, limits Limits, origin Policy
 		return nil, err
 	}
 	personal := EffectivePolicy(limits, origin, nil)
-	personal.Authorship = EffectiveAuthorship(org.Policy.Authorship, nil)
-	personal.Git, personal.Sandbox = EffectiveGit(org.Policy.Git, nil), EffectiveSandbox(org.Policy.Sandbox, nil)
+	personal.Rules = EffectiveRules(org.Policy, nil)
 	byTeam := make(map[string]Policy, len(teams))
 	for _, t := range teams {
 		p := EffectivePolicy(limits, origin, &t.Policy.Limits)
-		p.Authorship = EffectiveAuthorship(org.Policy.Authorship, &t.Policy.Authorship)
-		p.Git, p.Sandbox = EffectiveGit(org.Policy.Git, &t.Policy.Git), EffectiveSandbox(org.Policy.Sandbox, &t.Policy.Sandbox)
+		p.Rules = EffectiveRules(org.Policy, &t.Policy)
 		byTeam[t.ID] = p
 	}
 	return func(teamID string) Policy {

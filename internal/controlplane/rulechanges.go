@@ -93,7 +93,10 @@ var ruleLoosens = map[string]loosens{
 	"teamAccounts":        switchesOn(func(p TeamPolicy) bool { return p.TeamAccounts }),
 	"teamAccountsAnyRepo": switchesOn(func(p TeamPolicy) bool { return p.TeamAccountsAnyRepo }),
 	"noTeamAccounts":      switchesOn(func(p TeamPolicy) bool { return !p.NoTeamAccounts }),
-	"sharing.watch":       switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Watch.Value }),
+	// O time recusa quem só move cartões; quem o permite é a organização.
+	"boardMovers":   switchesOn(func(p TeamPolicy) bool { return p.BoardMovers }),
+	"noBoardMovers": switchesOn(func(p TeamPolicy) bool { return !p.NoBoardMovers }),
+	"sharing.watch": switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Watch.Value }),
 	"sharing.outsideTeam": func(from, to TeamPolicy, team bool) bool {
 		allows := func(p TeamPolicy) bool {
 			return p.Sharing.OutsideTeam == nil && team || p.Sharing.OutsideTeam != nil && *p.Sharing.OutsideTeam

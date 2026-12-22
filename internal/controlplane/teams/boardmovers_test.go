@@ -31,22 +31,22 @@ func TestQuemMoveCartoesComandaSoSeAOrganizacaoDeixar(t *testing.T) {
 	if allowed("") || allowed(web.ID) {
 		t.Fatal("o padrão é recusar")
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{BoardMovers: new(true)}); err != nil {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{BoardMovers: new(true)}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !allowed("") || !allowed(web.ID) || !allowed("time-apagado") {
 		t.Fatal("a organização permitiu, e o time a segue")
 	}
-	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{NoBoardMovers: new(true)}); err != nil {
+	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{NoBoardMovers: new(true)}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !allowed("") || allowed(web.ID) {
 		t.Fatal("o time recusou para si")
 	}
-	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{BoardMovers: new(true)}); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := s.Update(ctx, e.Admin, web.ID, "Web", teams.PolicyChange{BoardMovers: new(true)}, ""); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("o time não amplia: %v", err)
 	}
-	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{NoBoardMovers: new(true)}); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := s.SetOrganization(ctx, e.Admin, "Acme", teams.PolicyChange{NoBoardMovers: new(true)}, ""); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("a organização usa boardMovers: %v", err)
 	}
 	list, _ := e.Store.PageAudit(ctx, cp.PageQuery{Limit: 100})
@@ -54,7 +54,7 @@ func TestQuemMoveCartoesComandaSoSeAOrganizacaoDeixar(t *testing.T) {
 	for _, a := range list {
 		text += a.Action + " " + a.Detail + "\n"
 	}
-	if !strings.Contains(text, "boardMovers=true") || !strings.Contains(text, "noBoardMovers=true") {
+	if !strings.Contains(text, "; boardMovers de herdado para true (afrouxou)") || !strings.Contains(text, "; noBoardMovers de herdado para true\n") {
 		t.Fatalf("a mudança vai para a auditoria: %s", text)
 	}
 }

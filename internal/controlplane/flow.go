@@ -104,17 +104,6 @@ type FlowStore interface {
 // BoardMovers diz se a organização e o time deixam um gatilho obedecer a quem
 // move cartões sem estar entre quem o aciona.
 func (s *Service) BoardMovers(ctx context.Context, teamID string) (bool, error) {
-	org, err := s.store.Organization(ctx)
-	if err != nil || teamID == "" {
-		return err == nil && org.Policy.BoardMovers, err
-	}
-	teams, err := s.store.ListTeams(ctx)
-	if err != nil {
-		return false, err
-	}
-	i := slices.IndexFunc(teams, func(t Team) bool { return t.ID == teamID })
-	if i < 0 { // o time acabou, e o gatilho voltou a ser pessoal
-		return org.Policy.BoardMovers, nil
-	}
-	return org.Policy.Restrict(teams[i].Policy).BoardMovers, nil
+	p, err := s.PolicyFor(ctx, teamID)
+	return p.BoardMovers.Value, err
 }
