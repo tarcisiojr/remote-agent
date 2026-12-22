@@ -83,6 +83,9 @@ func (a *Service) Reconcile(ctx context.Context) error {
 				a.discard(ctx, owner, task.SandboxID)
 			}
 		}
+		if a.endAsked(ctx, task) {
+			continue
+		}
 		if task.Pending != "" { // esperava uma vaga: volta para a fila, no mesmo lugar
 			errs = append(errs, a.store.WaitTask(ctx, task.ID, "", "esperando uma vaga"))
 			continue

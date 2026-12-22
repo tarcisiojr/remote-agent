@@ -25,7 +25,7 @@ func (s *Store) SetTriggerFlow(ctx context.Context, id string, f *cp.Flow, seen 
 		if _, err := tx.Exec(ctx, "DELETE FROM flow_cards WHERE trigger_id = $1 AND (stage = '' OR NOT $2)", id, same); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE flow_cards SET tries = 0, next_try = now() WHERE trigger_id = $1", id); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE flow_cards SET tries = 0, disputes = 0, next_try = now() WHERE trigger_id = $1", id); err != nil {
 			return err
 		}
 		for _, c := range seen {
@@ -48,12 +48,12 @@ func (s *Store) FlowTriggers(ctx context.Context) ([]cp.Trigger, error) {
 	return s.triggers(ctx, "flow IS NOT NULL")
 }
 
-const flowCardCols = "trigger_id, issue_iid, seen, seen_at, closed, stage, want, tries, next_try, paused, change"
+const flowCardCols = "trigger_id, issue_iid, seen, seen_at, closed, stage, want, tries, next_try, paused, change, disputes, ending"
 
-const putFlowCard = "INSERT INTO flow_cards (" + flowCardCols + ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+const putFlowCard = "INSERT INTO flow_cards (" + flowCardCols + ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
 
 func flowCardArgs(c cp.FlowCard) []any {
-	return []any{c.TriggerID, c.IssueIID, c.Seen, c.SeenAt, c.Closed, c.Stage, c.Want, c.Tries, c.NextTry, c.Paused, c.Change}
+	return []any{c.TriggerID, c.IssueIID, c.Seen, c.SeenAt, c.Closed, c.Stage, c.Want, c.Tries, c.NextTry, c.Paused, c.Change, c.Disputes, c.Ending}
 }
 
 func (s *Store) flowCards(ctx context.Context, where string, args ...any) ([]cp.FlowCard, error) {
@@ -64,9 +64,9 @@ func (s *Store) flowCards(ctx context.Context, where string, args ...any) ([]cp.
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.FlowCard])
 }
 
-// FlowCards traz os cartões do gatilho.
-func (s *Store) FlowCards(ctx context.Context, triggerID string) ([]cp.FlowCard, error) {
-	return s.flowCards(ctx, "trigger_id = $1 ORDER BY issue_iid", triggerID)
+// FlowCards traz os cartões do gatilho; com issues, só os delas.
+func (s *Store) FlowCards(ctx context.Context, triggerID string, issues ...int) ([]cp.FlowCard, error) {
+	return s.flowCards(ctx, "trigger_id = $1 AND ($2::integer[] IS NULL OR issue_iid = ANY ($2)) ORDER BY issue_iid", triggerID, issues)
 }
 
 // FlowCard devolve um cartão.
@@ -84,7 +84,7 @@ func (s *Store) FlowCard(ctx context.Context, triggerID string, iid int) (cp.Flo
 // PutFlowCard grava o cartão.
 func (s *Store) PutFlowCard(ctx context.Context, c cp.FlowCard) error {
 	_, err := s.pool.Exec(ctx, putFlowCard+` ON CONFLICT (trigger_id, issue_iid) DO UPDATE SET seen = $3, seen_at = $4, closed = $5,
-		stage = $6, want = $7, tries = $8, next_try = $9, paused = $10, change = $11`, flowCardArgs(c)...)
+		stage = $6, want = $7, tries = $8, next_try = $9, paused = $10, change = $11, disputes = $12, ending = $13`, flowCardArgs(c)...)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.SQLState() == "23503" {
 		return cp.ErrNotFound // o gatilho foi apagado

@@ -33,7 +33,7 @@ func (s *Store) SetTriggerFlow(_ context.Context, id string, f *cp.Flow, seen []
 			delete(s.flowCards, key)
 			continue
 		}
-		c.Tries, c.NextTry = 0, time.Now()
+		c.Tries, c.Disputes, c.NextTry = 0, 0, time.Now()
 		s.flowCards[key] = c
 	}
 	for _, c := range seen {
@@ -78,9 +78,11 @@ func (s *Store) listCards(match func(cp.FlowCard) bool, order func(a, b cp.FlowC
 
 func byIssue(a, b cp.FlowCard) int { return cmp.Compare(a.IssueIID, b.IssueIID) }
 
-// FlowCards traz os cartões do gatilho.
-func (s *Store) FlowCards(_ context.Context, triggerID string) ([]cp.FlowCard, error) {
-	return s.listCards(func(c cp.FlowCard) bool { return c.TriggerID == triggerID }, byIssue), nil
+// FlowCards traz os cartões do gatilho; com issues, só os delas.
+func (s *Store) FlowCards(_ context.Context, triggerID string, issues ...int) ([]cp.FlowCard, error) {
+	return s.listCards(func(c cp.FlowCard) bool {
+		return c.TriggerID == triggerID && (len(issues) == 0 || slices.Contains(issues, c.IssueIID))
+	}, byIssue), nil
 }
 
 // FlowCard devolve um cartão.

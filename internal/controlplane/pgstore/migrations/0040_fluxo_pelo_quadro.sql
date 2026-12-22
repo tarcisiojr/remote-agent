@@ -15,6 +15,8 @@ CREATE TABLE flow_cards (
     next_try   timestamptz NOT NULL,
     paused     boolean NOT NULL,
     change     boolean NOT NULL,
+    disputes   integer NOT NULL,
+    ending     boolean NOT NULL,
     PRIMARY KEY (trigger_id, issue_iid)
 );
 CREATE INDEX flow_cards_due ON flow_cards (next_try) WHERE want <> '';

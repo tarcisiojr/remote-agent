@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -14,18 +13,11 @@ import (
 	"remote-agents/internal/protocol"
 )
 
-// Este arquivo trata os cartões que as pessoas movem. No GitLab, o webhook conta
-// cada movimento; no GitHub, que só avisa os quadros de organização, e por outro
-// caminho, a plataforma consulta o quadro.
+// Este arquivo trata os cartões que as pessoas movem: o que cada movimento pede ao
+// agente. No GitLab, o webhook conta cada um; no GitHub, a consulta de flow_poll.go.
 
-const (
-	pollEvery = time.Minute
-	// pollSlack cobre a leitura que ainda não mostra o que a plataforma acabou de
-	// mover: o cartão visto depois do início da consulta fica para a próxima.
-	pollSlack = 15 * time.Second
-	// queueDetail é o que a tarefa mostra enquanto espera na fila do quadro.
-	queueDetail = "na fila do quadro: começa sozinha, na ordem dos cartões"
-)
+// queueDetail é o que a tarefa mostra enquanto espera na fila do quadro.
+const queueDetail = "na fila do quadro: começa sozinha, na ordem dos cartões"
 
 // movement é um cartão que alguém moveu, ou a issue dele que alguém fechou.
 type movement struct {
@@ -61,9 +53,7 @@ func (a *Service) receiveCard(ctx context.Context, t cp.Trigger, ev scm.IssueEve
 		out, _ := done("não tratado: %s", problem)
 		return out, true, nil
 	}
-	if strings.HasPrefix(t.FlowError, readFailed) {
-		a.setFlowError(ctx, t, "")
-	}
+	a.readable(ctx, t)
 	i := slices.IndexFunc(at.Columns, func(c string) bool {
 		return slices.Contains(ev.Entered, c) && (c != card.Seen || at.Closed != card.Closed)
 	})
@@ -78,11 +68,14 @@ func (a *Service) receiveCard(ctx context.Context, t cp.Trigger, ev scm.IssueEve
 func (a *Service) moved(ctx context.Context, b boardAccess, card cp.FlowCard, m movement) (Outcome, error) {
 	flow, was := *b.trigger.Flow, card
 	stage := flow.StageOf(m.column)
-	if m.at.Closed {
+	// Fechar conclui. Numa issue que já estava fechada, vale a coluna: no GitHub, ela
+	// não reabre ao voltar para a fila.
+	closing := m.at.Closed && (!was.Closed || m.column == was.Seen)
+	if closing {
 		stage = cp.StageDone
 	}
 	card.Seen, card.Closed, card.SeenAt = m.column, m.at.Closed, time.Now()
-	if was.Want != "" && flow.Stages[was.Want].ID == m.column && !m.at.Closed {
+	if was.Want != "" && flow.Stages[was.Want].ID == m.column && !closing {
 		// A plataforma o pôs ali, e reiniciou antes de registrar.
 		card.Want = ""
 		return Outcome{quiet: true}, a.store.PutFlowCard(ctx, card)
@@ -90,7 +83,7 @@ func (a *Service) moved(ctx context.Context, b boardAccess, card cp.FlowCard, m 
 	if was.Stage == cp.StageDone && stage == cp.StageDone {
 		return Outcome{quiet: true}, a.store.PutFlowCard(ctx, card)
 	}
-	card.Want = "" // a pessoa decidiu onde ele fica
+	card.Want, card.Ending = "", false // a pessoa decidiu onde ele fica
 	task, err := a.store.FindTaskByIssue(ctx, card.TriggerID, card.IssueIID)
 	if errors.Is(err, cp.ErrNotFound) {
 		if stage == cp.StageQueue {
@@ -334,21 +327,14 @@ func (a *Service) conclude(ctx context.Context, b boardAccess, owner cp.User, ca
 	if task.State == cp.TaskStarting {
 		// Quem a abre ainda vai dizer que ela começou: a conclusão vem depois, e até
 		// lá o cartão não sai do lugar.
-		card.Stage, card.Paused = cp.StageDone, true
+		card.Stage, card.Paused, card.Ending = cp.StageDone, true, true
 		if err := a.store.PutFlowCard(ctx, card); err != nil {
 			return Outcome{}, err
 		}
+		a.svc.Audit(ctx, owner, "task.done", task.ID, detail)
 		a.inBackground(func(ctx context.Context) {
 			defer a.lockTask(task.ID)()
-			if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskDone, ""); err != nil {
-				a.log.Error("não foi possível concluir a tarefa", "tarefa", task.ID, "erro", err)
-				return
-			}
-			a.svc.Audit(ctx, owner, "task.done", task.ID, detail)
-			a.changeCard(ctx, task, func(card *cp.FlowCard) string {
-				card.Stage, card.Paused = cp.StageDone, false
-				return ""
-			})
+			a.endAsked(ctx, task) // a pessoa pode ter mudado de ideia até aqui
 		})
 		return done("ok: a tarefa da issue #%d termina assim que a sandbox abrir", card.IssueIID)
 	}
@@ -364,119 +350,27 @@ func (a *Service) conclude(ctx context.Context, b boardAccess, owner cp.User, ca
 	return done("ok: a tarefa da issue #%d foi concluída pelo quadro", card.IssueIID)
 }
 
-// boardTurn é quando consultar um quadro de novo.
-type boardTurn struct {
-	at    time.Time
-	fails int
-}
-
-// PollBoards consulta os quadros dos servidores que não avisam dos movimentos.
-func (a *Service) PollBoards(ctx context.Context, now time.Time) error {
-	triggers, err := a.store.FlowTriggers(ctx)
+// endAsked termina a tarefa que a pessoa concluiu enquanto a sandbox abria. false
+// indica que ela não fez isso, ou que não foi possível agora.
+func (a *Service) endAsked(ctx context.Context, task cp.Task) bool {
+	t, ok := a.flowOf(ctx, task)
+	if !ok {
+		return false
+	}
+	card, err := a.flowCard(ctx, t.ID, task.IssueIID)
+	if err == nil && !card.Ending {
+		return false
+	}
+	if err == nil {
+		err = a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskDone, "")
+	}
 	if err != nil {
-		return err
+		a.log.ErrorContext(ctx, "não foi possível concluir a tarefa pelo quadro", "tarefa", task.ID, "erro", err)
+		return false
 	}
-	for _, t := range triggers {
-		if p, _ := a.scm.ByID(t.Provider); !p.PollBoards {
-			continue
-		}
-		v, _ := a.boardTurns.LoadOrStore(t.ID, boardTurn{})
-		turn := v.(boardTurn)
-		if now.Before(turn.at) {
-			continue
-		}
-		running := boardTurn{now.Add(a.ReadyTimeout + 2*time.Minute), turn.fails}
-		if !a.boardTurns.CompareAndSwap(t.ID, turn, running) {
-			continue
-		}
-		a.inBackground(func(ctx context.Context) {
-			next := boardTurn{at: now.Add(pollEvery)}
-			if err := a.pollBoard(ctx, t); err != nil {
-				next.fails = turn.fails + 1
-				next.at = now.Add(max(pollEvery, backoff(next.fails, err)))
-				a.log.WarnContext(ctx, "não foi possível ler o quadro", "gatilho", t.ID, "erro", err)
-				a.setFlowError(ctx, t, readFailed+": "+flowProblem(err, scm.Column{}))
-			} else if strings.HasPrefix(t.FlowError, readFailed) {
-				a.setFlowError(ctx, t, "")
-			}
-			// Se alguém salvou o fluxo no meio, a próxima consulta é já.
-			a.boardTurns.CompareAndSwap(t.ID, running, next)
-		})
-	}
-	return nil
-}
-
-// pollBoard compara o quadro com o que a plataforma viu por último.
-func (a *Service) pollBoard(ctx context.Context, t cp.Trigger) error {
-	started := time.Now()
-	b, err := a.boardAccess(ctx, t)
-	if err != nil {
-		return err
-	}
-	cards, err := b.cards(ctx, t.Flow.BoardID, "")
-	if err != nil {
-		return err
-	}
-	known, err := a.store.FlowCards(ctx, t.ID)
-	if err != nil {
-		return err
-	}
-	index := map[int]cp.FlowCard{}
-	for _, c := range known {
-		index[c.IssueIID] = c
-	}
-	queue := t.Flow.Stages[cp.StageQueue].ID
-	for _, at := range cards {
-		card, ok := index[at.IID]
-		delete(index, at.IID)
-		if ok && at.In(card.Seen) && at.Closed == card.Closed {
-			continue
-		}
-		if !ok && (at.Closed || !at.In(queue)) {
-			continue // não é um cartão que a plataforma acompanha
-		}
-		if err := a.pollCard(ctx, b, at, started); err != nil {
-			return err
-		}
-	}
-	for _, c := range index { // saíram do quadro
-		if c.Stage == "" && c.SeenAt.Before(started.Add(-pollSlack)) {
-			if err := a.store.DeleteFlowCard(ctx, t.ID, c.IssueIID); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (a *Service) pollCard(ctx context.Context, b boardAccess, at scm.Card, started time.Time) error {
-	defer a.lockCard(b.trigger.ID, at.IID)()
-	card, err := a.flowCard(ctx, b.trigger.ID, at.IID)
-	if err != nil {
-		return err
-	}
-	if card.SeenAt.After(started.Add(-pollSlack)) {
-		return nil // mudou durante a consulta
-	}
-	column := columnOf(at, card.Seen)
-	if card.Stage != "" && card.Seen == "" || column == card.Seen && !at.Closed {
-		// A primeira vez que o cartão é visto, ou a issue que alguém reabriu.
-		card.Seen, card.Closed, card.SeenAt = column, at.Closed, time.Now()
-		return a.store.PutFlowCard(ctx, card)
-	}
-	// O nome de agora: a coluna pode ter sido renomeada depois de o fluxo ser salvo.
-	board, err := b.board(ctx, b.trigger.Flow.BoardID)
-	if err != nil {
-		return err
-	}
-	name, _ := board.Column(column)
-	who, err := b.mover(ctx, at.IID, name, at.Closed)
-	if err != nil {
-		return err
-	}
-	out, err := a.moved(ctx, b, card, movement{at, column, who.Login})
-	if err == nil && !out.quiet {
-		a.RecordEvent(ctx, b.trigger.ID, out.Result)
-	}
-	return err
+	a.changeCard(ctx, task, func(card *cp.FlowCard) string {
+		card.Stage, card.Paused, card.Ending = cp.StageDone, false, false
+		return ""
+	})
+	return true
 }

@@ -88,7 +88,16 @@ type boardAccess struct {
 	project  string
 }
 
+// errOwnerStopped indica que quem é dono do gatilho não usa mais agentes: a conta
+// dele não lê nem move o quadro.
+var errOwnerStopped = errors.New("quem é dono do gatilho não pode mais usar agentes")
+
 func (a *Service) boardAccess(ctx context.Context, t cp.Trigger) (boardAccess, error) {
+	if _, err := a.owner(ctx, t); errors.Is(err, cp.ErrForbidden) {
+		return boardAccess{}, fmt.Errorf("%w: %w", errOwnerStopped, err)
+	} else if err != nil {
+		return boardAccess{}, err
+	}
 	if err := a.accounts.CheckRepo(ctx, t.RepoUse()); err != nil {
 		return boardAccess{}, err
 	}
@@ -175,6 +184,10 @@ func flowProblem(err error, column scm.Column) string {
 	var account *cp.AccountMissingError
 	var denied *cp.RepoDeniedError
 	switch {
+	case errors.Is(err, errOwnerStopped):
+		return errOwnerStopped.Error() + "; o cartão volta a andar se o acesso voltar"
+	case errors.Is(err, scm.ErrMoverUnsure):
+		return scm.ErrMoverUnsure.Error() + "; mova-o de novo"
 	case errors.As(err, &account):
 		return account.Error()
 	case errors.As(err, &denied):
@@ -378,12 +391,16 @@ func (a *Service) TaskBoards(ctx context.Context, tasks []cp.Task) ([]*TaskBoard
 	if err != nil {
 		return nil, err
 	}
+	issues := map[string][]int{}
+	for _, k := range tasks {
+		issues[k.TriggerID] = append(issues[k.TriggerID], k.IssueIID)
+	}
 	known := map[string]map[int]*TaskBoard{}
 	for _, t := range triggers {
-		if !slices.ContainsFunc(tasks, func(k cp.Task) bool { return k.TriggerID == t.ID }) {
+		if len(issues[t.ID]) == 0 {
 			continue
 		}
-		cards, err := a.store.FlowCards(ctx, t.ID)
+		cards, err := a.store.FlowCards(ctx, t.ID, issues[t.ID]...)
 		if err != nil {
 			return nil, err
 		}

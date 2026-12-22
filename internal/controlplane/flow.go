@@ -65,13 +65,19 @@ type FlowCard struct {
 	Stage string
 	// Want é a etapa cuja coluna o cartão ainda precisa alcançar.
 	Want    string
-	Tries   int
+	Tries   int // falhas seguidas do servidor
 	NextTry time.Time
 	// Paused indica que a pessoa levou o cartão para fora do fluxo: a plataforma
 	// não o move até ele voltar.
 	Paused bool
 	// Change indica que a tarefa tem um MR aberto.
 	Change bool
+	// Disputes conta as vezes seguidas em que o cartão estava onde a plataforma não
+	// esperava, à parte das falhas.
+	Disputes int
+	// Ending indica que a pessoa concluiu a tarefa enquanto a sandbox abria: ela
+	// termina assim que der, mesmo depois de um reinício.
+	Ending bool
 }
 
 // FlowStore guarda o fluxo dos gatilhos e os cartões deles.
@@ -84,7 +90,8 @@ type FlowStore interface {
 	SetFlowError(ctx context.Context, id, text string) error
 	// FlowTriggers traz os gatilhos com fluxo.
 	FlowTriggers(ctx context.Context) ([]Trigger, error)
-	FlowCards(ctx context.Context, triggerID string) ([]FlowCard, error)
+	// FlowCards traz os cartões do gatilho; com issues, só os delas.
+	FlowCards(ctx context.Context, triggerID string, issues ...int) ([]FlowCard, error)
 	// FlowCard devolve ErrNotFound se a plataforma não conhece o cartão.
 	FlowCard(ctx context.Context, triggerID string, iid int) (FlowCard, error)
 	// PutFlowCard grava o cartão; ErrNotFound se o gatilho não existe mais.

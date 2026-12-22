@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/toolhook"
@@ -96,25 +97,44 @@ func startPrompt(t cp.Trigger, task cp.Task, in IssueInput, note string) string 
 	return prompt
 }
 
+// maxBoardText limita o nome de um quadro ou de uma coluna no prompt.
+const maxBoardText = 80
+
+// boardText põe numa linha curta um nome que veio do servidor de código: quem o
+// escreve pode não comandar o agente.
+func boardText(name string) string {
+	clean := strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(name, `"`, "'"))
+	runes := []rune(strings.Join(strings.Fields(clean), " "))
+	if len(runes) > maxBoardText {
+		return string(runes[:maxBoardText]) + "…"
+	}
+	return string(runes)
+}
+
 // flowText conta ao agente que a plataforma cuida do cartão.
 func flowText(f cp.Flow) string {
 	stages := []string{}
 	for _, stage := range cp.Stages {
 		if c, ok := f.Stages[stage]; ok {
-			stages = append(stages, fmt.Sprintf("%s (%s)", c.Name, stageNames[stage]))
+			stages = append(stages, fmt.Sprintf("%s (%s)", boardText(c.Name), stageNames[stage]))
 		}
 	}
 	return fmt.Sprintf("Esta issue é acompanhada no quadro \"%s\", e a plataforma move o cartão sozinha por estas colunas: %s. "+
 		"Não as use em move_issue nem mude as labels delas: use move_issue só para outra coluna que as instruções citarem. "+
 		"As pessoas acompanham pelo quadro e pela issue: pergunte com ask_human, abra o MR com open_merge_request e conte o resultado com comment_issue, que é por essas ações que o cartão anda.",
-		f.BoardName, strings.Join(stages, ", "))
+		boardText(f.BoardName), strings.Join(stages, ", "))
 }
 
 // resumedPrompt retoma a tarefa cujo cartão alguém moveu.
 func resumedPrompt(f cp.Flow, iid int, by string) string {
 	return fmt.Sprintf("A pessoa %s moveu o cartão da issue #%d no quadro \"%s\" para você retomar o trabalho. "+
 		"Leia com get_ticket os comentários novos da issue e reveja os do MR, se houver, antes de continuar: eles dizem o que falta. "+
-		"Se nada disser o que mudou, siga do ponto em que parou. Ao terminar, responda na issue #%d com a ferramenta comment_issue.", by, iid, f.BoardName, iid)
+		"Se nada disser o que mudou, siga do ponto em que parou. Ao terminar, responda na issue #%d com a ferramenta comment_issue.", by, iid, boardText(f.BoardName), iid)
 }
 
 // RestartPrompt recomeça uma tarefa cuja conversa se perdeu com a sandbox.

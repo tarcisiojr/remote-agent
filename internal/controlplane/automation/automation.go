@@ -193,6 +193,9 @@ func (a *Service) inBackground(fn func(ctx context.Context)) { a.Go(a.ReadyTimeo
 
 func (a *Service) fail(ctx context.Context, task cp.Task, sandboxID string, err error) error {
 	a.log.Error("tarefa autônoma falhou", "tarefa", task.ID, "erro", err)
+	if a.endAsked(ctx, task) { // a pessoa já a tinha dado por concluída
+		return err
+	}
 	_ = a.store.UpdateTask(ctx, task.ID, sandboxID, "", cp.TaskFailed, err.Error())
 	a.svc.NotifyTaskFailed(task.OwnerID, task.Title, err.Error(), task.IssueURL)
 	a.stageFailed(ctx, task)

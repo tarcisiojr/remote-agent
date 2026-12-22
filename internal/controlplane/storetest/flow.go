@@ -41,7 +41,7 @@ func testFlow(t *testing.T, s cp.Store) {
 
 	card := cp.FlowCard{
 		TriggerID: "trg-f", IssueIID: 2, Seen: "label:Fazendo", SeenAt: now, Closed: true, Stage: cp.StageWorking,
-		Want: cp.StageReview, Tries: 3, NextTry: now.Add(time.Hour), Paused: true, Change: true,
+		Want: cp.StageReview, Tries: 3, NextTry: now.Add(time.Hour), Paused: true, Change: true, Disputes: 2, Ending: true,
 	}
 	must(s.PutFlowCard(ctx, card))
 	same := func(what string, got, want cp.FlowCard) {
@@ -71,12 +71,16 @@ func testFlow(t *testing.T, s cp.Store) {
 		t.Fatalf("FlowCards = %+v, %v", list, err)
 	}
 
+	if list, err := s.FlowCards(ctx, "trg-f", 2, 9); err != nil || len(list) != 1 || list[0].IssueIID != 2 {
+		t.Fatalf("só as issues pedidas: %+v, %v", list, err)
+	}
+
 	// No mesmo quadro, fica quem tem tarefa; o que já estava na fila é relido.
 	card.NextTry = now.Add(time.Hour)
 	must(s.PutFlowCard(ctx, card))
 	must(s.SetTriggerFlow(ctx, "trg-f", &flow, []cp.FlowCard{{IssueIID: 2, Seen: "outra", SeenAt: now, NextTry: now}, {IssueIID: 3, Seen: "label:Fila", SeenAt: now, NextTry: now}}))
 	list, _ := s.FlowCards(ctx, "trg-f")
-	if len(list) != 2 || list[0].Seen != "label:Fazendo" || list[0].Tries != 0 || !list[0].NextTry.Before(now.Add(time.Hour)) || list[1].IssueIID != 3 {
+	if len(list) != 2 || list[0].Seen != "label:Fazendo" || list[0].Tries != 0 || list[0].Disputes != 0 || !list[0].NextTry.Before(now.Add(time.Hour)) || list[1].IssueIID != 3 {
 		t.Fatalf("mesmo quadro: %+v", list)
 	}
 	if got, _ := s.GetTrigger(ctx, "trg-f"); got.FlowError != "" {
@@ -125,8 +129,8 @@ func (f *Faulty) FlowTriggers(ctx context.Context) ([]cp.Trigger, error) {
 	return query(f, "FlowTriggers", func() ([]cp.Trigger, error) { return f.Store.FlowTriggers(ctx) })
 }
 
-func (f *Faulty) FlowCards(ctx context.Context, triggerID string) ([]cp.FlowCard, error) {
-	return query(f, "FlowCards", func() ([]cp.FlowCard, error) { return f.Store.FlowCards(ctx, triggerID) })
+func (f *Faulty) FlowCards(ctx context.Context, triggerID string, issues ...int) ([]cp.FlowCard, error) {
+	return query(f, "FlowCards", func() ([]cp.FlowCard, error) { return f.Store.FlowCards(ctx, triggerID, issues...) })
 }
 
 func (f *Faulty) FlowCard(ctx context.Context, triggerID string, iid int) (cp.FlowCard, error) {

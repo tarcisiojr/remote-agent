@@ -34,7 +34,10 @@ var errMovedByOther = errors.New("alguém moveu o cartão")
 
 // backoff é a espera depois de tries falhas seguidas.
 func backoff(tries int, err error) time.Duration {
-	delay := min(placeDelay<<min(tries-1, 10), maxPlaceDelay)
+	delay := min(placeDelay<<min(max(tries, 1)-1, 10), maxPlaceDelay)
+	if at := scm.RetryAt(err); !at.IsZero() { // o servidor disse a hora
+		return max(delay, time.Until(at)+time.Second)
+	}
 	if errors.Is(err, scm.ErrRateLimited) {
 		delay = max(delay, limitedDelay)
 	}
@@ -81,7 +84,7 @@ func goTo(card *cp.FlowCard, f cp.Flow, stage string) {
 	case ok && column.ID == card.Seen && !card.Closed:
 		card.Want = ""
 	case ok:
-		card.Want, card.Tries, card.NextTry = stage, 0, time.Now()
+		card.Want, card.Tries, card.Disputes, card.NextTry = stage, 0, 0, time.Now()
 	case stage == cp.StageDone: // o que faltava mover era de um trabalho que acabou
 		card.Want = ""
 	}
@@ -163,18 +166,28 @@ func (a *Service) placeCard(ctx context.Context, triggerID string, iid int) {
 		err = a.tryPlace(ctx, b, &card, column)
 	}
 	if err == nil {
-		card.Want, card.Tries, card.SeenAt = "", 0, time.Now()
+		card.Want, card.Tries, card.Disputes, card.SeenAt = "", 0, 0, time.Now()
 		a.keepCard(ctx, card)
 		if t.FlowError != "" && !strings.HasPrefix(t.FlowError, readFailed) {
 			a.setFlowError(ctx, t, "")
 		}
 		return
 	}
+	switch {
+	case errors.Is(err, errOwnerStopped): // não conta como falha: vale se o acesso voltar
+		card.NextTry = time.Now().Add(maxPlaceDelay)
+		a.keepCard(ctx, card)
+		a.setFlowError(ctx, t, stopped+": "+flowProblem(err, column))
+		return
+	case errors.Is(err, errMovedByOther): // o evento ou a consulta dirá quem foi
+		card.NextTry = time.Now().Add(backoff(card.Disputes, nil))
+		a.keepCard(ctx, card)
+		return
+	}
 	card.Tries++
 	card.NextTry = time.Now().Add(backoff(card.Tries, err))
 	a.log.WarnContext(ctx, "não foi possível mover o cartão", "gatilho", t.ID, "issue", iid, "tentativa", card.Tries, "erro", err)
 	switch {
-	case errors.Is(err, errMovedByOther): // o evento ou a consulta dirá quem foi
 	case errors.Is(err, scm.ErrNoCard):
 		card.Want = ""
 		a.setFlowError(ctx, t, fmt.Sprintf("%s da issue #%d: %s", placeFailed, iid, flowProblem(err, column)))
@@ -197,8 +210,11 @@ func (a *Service) tryPlace(ctx context.Context, b boardAccess, card *cp.FlowCard
 	if !at.In(column.ID) || at.Closed && reopen {
 		moved := !at.In(card.Seen) || at.Closed != card.Closed
 		if card.Seen != "" && moved && (reopen || !at.Closed) {
-			if card.Tries+1 < maxDisputes {
+			if card.Disputes++; card.Disputes < maxDisputes {
 				return errMovedByOther
+			}
+			if b.provider.PollBoards {
+				return nil // a consulta ainda não viu o movimento, e vai tratá-lo como ordem
 			}
 			// Ninguém contou quem foi: vale onde a pessoa deixou.
 			card.Seen, card.Closed = columnOf(at, card.Seen), at.Closed
@@ -237,7 +253,15 @@ func (a *Service) keepCard(ctx context.Context, card cp.FlowCard) {
 const (
 	placeFailed = "Não foi possível mover o cartão"
 	readFailed  = "Não foi possível ler o quadro"
+	stopped     = "O quadro está parado"
 )
+
+// readable limpa o aviso de leitura: o quadro voltou a responder.
+func (a *Service) readable(ctx context.Context, t cp.Trigger) {
+	if strings.HasPrefix(t.FlowError, readFailed) || strings.HasPrefix(t.FlowError, stopped) {
+		a.setFlowError(ctx, t, "")
+	}
+}
 
 func (a *Service) setFlowError(ctx context.Context, t cp.Trigger, text string) {
 	if text == t.FlowError {

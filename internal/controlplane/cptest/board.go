@@ -15,10 +15,15 @@ type FakeBoard struct {
 	order   []int
 	cards   map[int]scm.Card
 	movers  map[int]string
-	fail    map[string]error
-	placed  []string
-	onPlace func(iid int)
-	onMove  func(iid int, column string)
+	closers map[int]string
+	unsure  map[int]error
+	// KeepsClosed imita o GitHub, em que mover o cartão não reabre a issue.
+	KeepsClosed bool
+	calls       int
+	fail        map[string]error
+	placed      []string
+	onPlace     func(iid int)
+	onMove      func(iid int, column string)
 }
 
 // SetBoard cria o quadro "1" com as colunas, cujo ID é o nome.
@@ -30,7 +35,7 @@ func (f *FakeBoard) SetBoard(columns ...string) {
 		f.board.Columns = append(f.board.Columns, scm.Column{ID: c, Name: c})
 	}
 	if f.cards == nil {
-		f.cards, f.movers = map[int]scm.Card{}, map[int]string{}
+		f.cards, f.movers, f.closers = map[int]scm.Card{}, map[int]string{}, map[int]string{}
 	}
 }
 
@@ -50,7 +55,23 @@ func (f *FakeBoard) Close(iid int, closer string) {
 	defer f.boardMu.Unlock()
 	card := f.cards[iid]
 	card.Closed = true
-	f.cards[iid], f.movers[iid] = card, closer
+	f.cards[iid], f.closers[iid] = card, closer
+}
+
+// Reopen reabre a issue sem mudar a coluna.
+func (f *FakeBoard) Reopen(iid int) {
+	f.boardMu.Lock()
+	defer f.boardMu.Unlock()
+	card := f.cards[iid]
+	card.Closed = false
+	f.cards[iid] = card
+}
+
+// Calls é quantas vezes a plataforma usou o quadro.
+func (f *FakeBoard) Calls() int {
+	f.boardMu.Lock()
+	defer f.boardMu.Unlock()
+	return f.calls
 }
 
 // RemoveCard tira o cartão do quadro.
@@ -69,6 +90,16 @@ func (f *FakeBoard) FailBoard(method string, err error) {
 		f.fail = map[string]error{}
 	}
 	f.fail[method] = err
+}
+
+// FailMover faz CardMover falhar só para esse cartão; err nil o conserta.
+func (f *FakeBoard) FailMover(iid int, err error) {
+	f.boardMu.Lock()
+	defer f.boardMu.Unlock()
+	if f.unsure == nil {
+		f.unsure = map[int]error{}
+	}
+	f.unsure[iid] = err
 }
 
 // OnPlace roda antes de cada PlaceCard.
@@ -112,6 +143,7 @@ func (f *FakeBoard) Placed() []string {
 }
 
 func (f *FakeBoard) read(method, id string) error {
+	f.calls++
 	if err := f.fail[method]; err != nil {
 		return err
 	}
@@ -188,15 +220,22 @@ func (f *FakeBoard) PlaceCard(_ context.Context, _, _, _, id string, iid int, co
 	if _, ok := f.board.Column(column); !ok {
 		return scm.Card{}, &scm.ColumnError{Column: column}
 	}
-	c.Columns, c.Closed = []string{column}, c.Closed && !reopen
+	c.Columns, c.Closed = []string{column}, c.Closed && (!reopen || f.KeepsClosed)
 	f.cards[iid], f.movers[iid] = c, "ana"
 	f.placed = append(f.placed, column)
 	return c, nil
 }
 
-// CardMover diz quem moveu por último.
-func (f *FakeBoard) CardMover(_ context.Context, _, _, _, _ string, iid int, _ scm.Column, _ bool) (scm.Mover, error) {
+// CardMover diz quem moveu por último ou, com closed, quem fechou.
+func (f *FakeBoard) CardMover(_ context.Context, _, _, _, _ string, iid int, _ scm.Column, closed bool) (scm.Mover, error) {
 	f.boardMu.Lock()
 	defer f.boardMu.Unlock()
+	f.calls++
+	if err := f.unsure[iid]; err != nil {
+		return scm.Mover{}, err
+	}
+	if closed {
+		return scm.Mover{Login: f.closers[iid]}, f.fail["CardMover"]
+	}
 	return scm.Mover{Login: f.movers[iid]}, f.fail["CardMover"]
 }

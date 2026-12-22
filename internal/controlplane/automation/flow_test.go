@@ -49,6 +49,7 @@ func flowOn(t *testing.T, a cptest.AutoEnv, repo string) *flowEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.Commenter.KeepsClosed = tr.Provider == cp.ProviderGitHub
 	f := &flowEnv{AutoEnv: a, t: t, trigger: tr, secret: secret, now: time.Now()}
 	f.save(automation.FlowRequest{BoardID: "1", Stages: allStages})
 	return f
@@ -733,8 +734,13 @@ func TestIssueReabertaSoAtualiza(t *testing.T) {
 	if !card().Closed {
 		t.Fatal("fechada")
 	}
-	// O comentário retoma: a plataforma reabre a issue e a leva a Trabalhando.
+	// O comentário retoma, e no GitHub a issue continua fechada.
 	f.note(7, "faltou um caso")
+	f.at(7, colWorking, cp.TaskRunning)
+	f.poll()
+	f.at(7, colWorking, cp.TaskRunning)
+	f.Commenter.Reopen(7)
+	f.poll()
 	f.at(7, colWorking, cp.TaskRunning)
 	if card().Closed {
 		t.Fatal("reaberta")
