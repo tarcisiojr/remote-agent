@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"remote-agents/internal/protocol"
@@ -22,7 +24,9 @@ import (
 )
 
 const (
-	profileTimeout  = 8 * time.Second
+	profileTimeout = 8 * time.Second
+	// startTimeout é quanto as primeiras sessões esperam pelo perfil, ao todo.
+	startTimeout    = 10 * time.Second
 	profileAttempts = 3
 	// staged marca as pastas em montagem. Nenhuma skill começa com ponto.
 	staged = ".novo-"
@@ -48,6 +52,8 @@ type Profiles struct {
 	SavedPath string
 	Log       *slog.Logger
 	Backoff   Backoff
+	// Patience troca startTimeout; zero o mantém.
+	Patience time.Duration
 
 	mu sync.Mutex // uma aplicação por vez
 }
@@ -56,16 +62,18 @@ type Profiles struct {
 // responder, a sandbox segue com o último perfil aplicado e as tentativas
 // continuam em segundo plano.
 func (p *Profiles) Start(ctx context.Context) {
-	err := p.Apply(ctx)
-	for i := 1; i < profileAttempts && retryProfile(ctx, err); i++ {
-		p.sleep(ctx)
-		err = p.Apply(ctx)
+	first, cancel := context.WithTimeout(ctx, cmp.Or(p.Patience, startTimeout))
+	defer cancel()
+	err := p.Apply(first)
+	for i := 1; i < profileAttempts && retryProfile(first, err); i++ {
+		p.sleep(first)
+		err = p.Apply(first)
 	}
 	if err == nil {
 		return
 	}
 	p.Log.Warn("perfil não aplicado; a sandbox segue sem as mudanças dele", "erro", err)
-	if saved, readErr := os.ReadFile(p.SavedPath); readErr == nil {
+	if saved, readErr := readSaved(p.SavedPath); readErr == nil {
 		if err := p.Context.SetProfile(string(saved)); err != nil {
 			p.Log.Warn("instruções do último perfil não aplicadas", "erro", err)
 		}
@@ -188,7 +196,7 @@ func (p *Profiles) install(profile protocol.Profile) error {
 	}
 	errs = append(errs, p.Context.SetProfile(text))
 	if p.SavedPath != "" {
-		errs = append(errs, os.WriteFile(p.SavedPath, []byte(text), 0o600))
+		errs = append(errs, replaceFile(p.SavedPath, []byte(text)))
 	}
 	return errors.Join(errs...)
 }
@@ -216,6 +224,12 @@ func syncSkills(dir string, skills []protocol.ProfileSkill) error {
 	if !info.IsDir() {
 		return errors.New("a pasta das skills foi trocada por outra coisa")
 	}
+	// A pasta de cima é do root: ninguém troca esta por um link aqui no meio.
+	if info.Mode()&ownerAll != ownerAll {
+		if err := os.Chmod(dir, info.Mode().Perm()|ownerAll); err != nil {
+			return err
+		}
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -234,7 +248,7 @@ func syncSkills(dir string, skills []protocol.ProfileSkill) error {
 	errs = append(errs, err)
 	for _, e := range entries {
 		if !keep[e.Name()] {
-			errs = append(errs, root.RemoveAll(e.Name()))
+			errs = append(errs, removeSkill(root, e.Name()))
 		}
 	}
 	return errors.Join(errs...)
@@ -242,7 +256,7 @@ func syncSkills(dir string, skills []protocol.ProfileSkill) error {
 
 func putSkill(root *os.Root, s protocol.ProfileSkill) error {
 	next := staged + s.Name
-	if err := root.RemoveAll(next); err != nil {
+	if err := removeSkill(root, next); err != nil {
 		return err
 	}
 	for name, text := range s.Files {
@@ -258,8 +272,68 @@ func putSkill(root *os.Root, s protocol.ProfileSkill) error {
 			return err
 		}
 	}
-	if err := root.RemoveAll(s.Name); err != nil {
+	if err := removeSkill(root, s.Name); err != nil {
 		return err
 	}
 	return root.Rename(next, s.Name)
+}
+
+const ownerAll fs.FileMode = 0o700
+
+// removeSkill apaga name mesmo que alguém tenha tirado a permissão de escrita
+// das pastas: senão, a skill adulterada resistiria à troca e à retirada.
+func removeSkill(root *os.Root, name string) error {
+	if err := unlock(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return root.RemoveAll(name)
+}
+
+// unlock devolve ao dono o acesso às pastas de name. Links não são seguidos.
+func unlock(root *os.Root, name string) error {
+	info, err := root.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return err
+	}
+	if err := root.Chmod(name, info.Mode().Perm()|ownerAll); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(root.FS(), name)
+	errs := []error{err}
+	for _, e := range entries {
+		if e.IsDir() {
+			errs = append(errs, unlock(root, path.Join(name, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// replaceFile troca o arquivo de uma vez, sem abrir o que estiver no lugar: um
+// link levaria a escrita para fora, e um FIFO a prenderia.
+func replaceFile(name string, data []byte) error {
+	next, err := os.CreateTemp(filepath.Dir(name), ".novo-*")
+	if err != nil {
+		return err
+	}
+	_, err = next.Write(data)
+	if err = errors.Join(err, next.Close()); err == nil {
+		err = os.Rename(next.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(next.Name())
+	}
+	return err
+}
+
+// readSaved só lê um arquivo comum, sem seguir link nem esperar por um FIFO.
+func readSaved(name string) ([]byte, error) {
+	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.Join(err, fmt.Errorf("%s não é um arquivo comum", name))
+	}
+	return io.ReadAll(io.LimitReader(f, protocol.MaxProfileSize))
 }

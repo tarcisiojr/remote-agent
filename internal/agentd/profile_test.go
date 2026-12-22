@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -377,4 +378,108 @@ func TestAplicarPeloRelay(t *testing.T) {
 	if status := post(ts2.URL); status != http.StatusBadRequest {
 		t.Errorf("agentd sem perfis: %d", status)
 	}
+}
+
+// Sem a permissão de escrita, uma skill adulterada não resiste à troca nem à
+// retirada, e nada fora da pasta muda de permissão.
+func TestPerfilSomenteLeitura(t *testing.T) {
+	e := newProfiles(t)
+	dir := e.Dirs[0]
+	outside := filepath.Join(e.home, "fora")
+	e.platform.set("Certo.", aSkill("deploy", "sub/x.md", "certo"))
+	if err := errors.Join(e.Apply(t.Context()), os.Mkdir(outside, 0o555)); err != nil {
+		t.Fatal(err)
+	}
+	lock := func() {
+		t.Helper()
+		skill := filepath.Join(dir, "deploy")
+		err := errors.Join(
+			os.WriteFile(filepath.Join(skill, "sub", "x.md"), []byte("adulterado"), 0o600),
+			os.WriteFile(e.Context.Path, []byte("adulterado"), 0o600), os.Chmod(e.Context.Path, 0o400),
+			os.Symlink(outside, filepath.Join(skill, "sub", "link")),
+			os.Chmod(filepath.Join(skill, "sub"), 0), os.Chmod(skill, 0o555), os.Chmod(dir, 0o555))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock()
+	if err := e.Apply(t.Context()); err != nil {
+		t.Fatalf("regravar: %v", err)
+	}
+	if got := read(t, filepath.Join(dir, "deploy", "sub", "x.md")); got != "certo" || strings.Contains(read(t, e.Context.Path), "adulterado") {
+		t.Errorf("o conteúdo adulterado continua: %s", got)
+	}
+	lock()
+	e.platform.set("")
+	if err := e.Apply(t.Context()); err != nil || tree(t, dir) != "" {
+		t.Errorf("retirar: %v, sobrou %q", err, tree(t, dir))
+	}
+	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o555 {
+		t.Errorf("o destino do link mudou: %v %v", info, err)
+	}
+}
+
+// O que estiver no lugar da cópia das instruções não prende a partida nem leva
+// a escrita ou a leitura para outro arquivo.
+func TestCopiaDasInstrucoesPlantada(t *testing.T) {
+	for name, plant := range map[string]func(path, other string) error{
+		"FIFO": func(path, _ string) error { return syscall.Mkfifo(path, 0o600) },
+		"link": func(path, other string) error { return os.Symlink(other, path) },
+	} {
+		e := newProfiles(t)
+		other := filepath.Join(e.home, "outro")
+		if err := errors.Join(os.WriteFile(other, []byte("da pessoa"), 0o600), plant(e.SavedPath, other)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readSaved(e.SavedPath); err == nil {
+			t.Errorf("%s: lido", name)
+		}
+		e.platform.set("Texto.")
+		done := make(chan error, 1)
+		go func() { done <- e.Apply(context.Background()) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: a aplicação ficou presa", name)
+		}
+		if saved, err := readSaved(e.SavedPath); err != nil || !strings.Contains(string(saved), "Texto.") || read(t, other) != "da pessoa" {
+			t.Errorf("%s: %q %v; o outro: %q", name, saved, err, read(t, other))
+		}
+	}
+	if err := replaceFile(filepath.Join(t.TempDir(), "nao-existe", "x"), nil); err == nil {
+		t.Error("pasta que não existe")
+	}
+	dir := t.TempDir()
+	if err := replaceFile(dir, nil); err == nil {
+		t.Error("uma pasta no lugar do arquivo")
+	}
+}
+
+// Com a plataforma travada, a sandbox abre no prazo e o perfil chega depois.
+func TestPartidaComPlataformaTravada(t *testing.T) {
+	e := newProfiles(t)
+	e.platform.set("Chegou.")
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+			e.platform.ServeHTTP(w, r)
+		case <-r.Context().Done():
+		}
+	}))
+	defer slow.Close()
+	e.RelayURL, e.Patience = "ws"+strings.TrimPrefix(slow.URL, "http"), 100*time.Millisecond
+	start := time.Now()
+	e.Start(t.Context())
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a partida esperou %s", took)
+	}
+	close(release)
+	eventually(t, "o perfil não chegou depois", func() bool {
+		text, _ := os.ReadFile(e.Context.Path) // pode ainda não existir
+		return strings.Contains(string(text), "Chegou.")
+	})
 }

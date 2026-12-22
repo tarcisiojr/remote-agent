@@ -61,6 +61,12 @@ func (f *ContextFile) change(edit func()) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("criando a pasta do contexto: %w", err)
 	}
+	// Somente leitura, o arquivo guardaria para sempre o que alguém pôs nele.
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Mode()&0o600 != 0o600 {
+		if err := os.Chmod(path, info.Mode().Perm()|0o600); err != nil {
+			return fmt.Errorf("liberando o contexto: %w", err)
+		}
+	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return fmt.Errorf("gravando o contexto: %w", err)
 	}
