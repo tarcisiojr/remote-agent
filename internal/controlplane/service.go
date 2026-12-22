@@ -70,10 +70,13 @@ type Config struct {
 	// AgentImages é a imagem de cada agente que vem com a plataforma (id →
 	// imagem), montada como a dos cadastrados. Sem ela, o agente precisa
 	// estar na imagem do blueprint.
-	AgentImages    map[string]string
-	OrgContext     string        // instruções da empresa entregues a todo agente
-	MaxPerUser     int           // padrão de Limits.SandboxesPerUser
-	IdleTimeout    time.Duration // padrão de Limits.IdleSuspend
+	AgentImages map[string]string
+	OrgContext  string        // instruções da empresa entregues a todo agente
+	MaxPerUser  int           // padrão de Limits.SandboxesPerUser
+	IdleTimeout time.Duration // padrão de Limits.IdleSuspend
+	// LostAfter é há quanto tempo a sandbox precisa estar sem conexão para se
+	// perguntar por ela ao provider.
+	LostAfter      time.Duration
 	WorkspaceMount string
 	HomeMount      string
 	LoginMount     string
@@ -197,6 +200,9 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	if cfg.LivePoll == 0 {
 		cfg.LivePoll = 2 * time.Second
+	}
+	if cfg.LostAfter == 0 {
+		cfg.LostAfter = DefaultLostAfter
 	}
 	if cfg.MaxPerUser == 0 {
 		cfg.MaxPerUser = 5

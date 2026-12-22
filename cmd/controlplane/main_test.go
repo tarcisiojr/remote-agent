@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/controlplane/provider"
 )
@@ -47,6 +48,23 @@ func TestInstanciaDoDocker(t *testing.T) {
 		t.Setenv("CP_INSTANCE_ID", id)
 		if _, err := computeProvider(); err == nil || !strings.Contains(err.Error(), "CP_INSTANCE_ID") {
 			t.Errorf("%q deveria ser recusado: %v", id, err)
+		}
+	}
+}
+
+func TestRitmoDasRotinas(t *testing.T) {
+	const key = "CP_LOST_AFTER"
+	for raw, want := range map[string]time.Duration{"": 2 * time.Minute, "10s": 10 * time.Second, "1s": time.Second} {
+		t.Setenv(key, raw)
+		if got, err := interval(key, 2*time.Minute); err != nil || got != want {
+			t.Errorf("%q: %v %v", raw, got, err)
+		}
+	}
+	// Zero ou negativo derrubaria o processo ao criar a rotina.
+	for _, raw := range []string{"0", "-1m", "999ms", "10", "logo"} {
+		t.Setenv(key, raw)
+		if _, err := interval(key, 2*time.Minute); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%q deveria ser recusado: %v", raw, err)
 		}
 	}
 }

@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	// lostAfter é há quanto tempo a sandbox precisa estar sem conexão para se
-	// perguntar por ela ao provider.
-	lostAfter = 2 * time.Minute
+	// DefaultLostAfter é o padrão de Config.LostAfter.
+	DefaultLostAfter = 2 * time.Minute
 	// lostTimeout é o prazo de cada pergunta.
 	lostTimeout = 10 * time.Second
 	// lostFailures é quantas falhas encerram a rodada: o provider está fora do ar.
@@ -67,7 +66,7 @@ func (s *Service) WatchLost(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Round confere as sandboxes rodando sem conexão há mais de lostAfter. A primeira
+// Round confere as sandboxes rodando sem conexão há mais de LostAfter. A primeira
 // rodada confere todas: não se sabe o que houve com o control plane desligado.
 func (c *LostCheck) Round(ctx context.Context) error {
 	// As sandboxes antes das conexões: a que conectar no meio conta como conectada.
@@ -97,7 +96,7 @@ func (c *LostCheck) Round(ctx context.Context) error {
 			seen = absence{version: sb.UpdatedAt, since: now}
 		}
 		// Sem o Relay, não se sabe quem está sem conexão: só segue quem já era suspeita.
-		due := !c.started || seen.last != foundUp || relayErr == nil && now.Sub(seen.since) >= lostAfter
+		due := !c.started || seen.last != foundUp || relayErr == nil && now.Sub(seen.since) >= c.s.cfg.LostAfter
 		if due && failures == lostFailures {
 			stoppedAt = cmp.Or(stoppedAt, sb.ID)
 			due = false

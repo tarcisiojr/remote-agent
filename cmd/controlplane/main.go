@@ -23,6 +23,12 @@
 //	(validade padrão do token do agentd, 1h) e CP_AGENT_BOOT_TOKEN_TTL (validade do
 //	token das imagens que não renovam, 720h; 0 deixa de aceitá-las)
 //
+// Ritmo das rotinas, que raramente precisa mudar (o make e2e o encurta):
+//
+//	CP_IDLE_CHECK_INTERVAL (1m; de quanto em quanto tempo se procuram as sandboxes
+//	ociosas) e CP_LOST_AFTER (2m; há quanto tempo sem conexão uma sandbox é
+//	procurada no Docker ou no Kubernetes, em conferências a cada quarto disso)
+//
 // Webhooks de saída (ver docs/development/webhooks.md), os dois opcionais:
 //
 //	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
@@ -148,6 +154,14 @@ func run(log *slog.Logger) error {
 	if err != nil || idleTimeout < 0 {
 		return fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
 	}
+	idleCheck, err := interval("CP_IDLE_CHECK_INTERVAL", time.Minute)
+	if err != nil {
+		return err
+	}
+	lostAfter, err := interval("CP_LOST_AFTER", cp.DefaultLostAfter)
+	if err != nil {
+		return err
+	}
 	prov, err := computeProvider()
 	if err != nil {
 		return err
@@ -191,6 +205,7 @@ func run(log *slog.Logger) error {
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,
+		LostAfter:     lostAfter,
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
 	svc := cp.NewService(cfg, store, prov, relay, userSecrets, library, log)
@@ -203,9 +218,9 @@ func run(log *slog.Logger) error {
 		log.Warn("reconciliação inicial falhou", "erro", err)
 	}
 
-	go svc.WatchIdle(ctx, time.Minute)
+	go svc.WatchIdle(ctx, idleCheck)
 	go svc.WatchReclaim(ctx, time.Minute)
-	go svc.WatchLost(ctx, 30*time.Second)
+	go svc.WatchLost(ctx, lostAfter/4)
 
 	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
 	if err != nil {
@@ -440,6 +455,16 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// interval lê o ritmo de uma rotina. Menos de um segundo só gastaria o banco e o
+// provider.
+func interval(key string, def time.Duration) (time.Duration, error) {
+	d, err := time.ParseDuration(env(key, def.String()))
+	if err != nil || d < time.Second {
+		return 0, fmt.Errorf("%s precisa ser uma duração de pelo menos 1s (ex.: %s)", key, def)
+	}
+	return d, nil
 }
 
 func must(key string) string {

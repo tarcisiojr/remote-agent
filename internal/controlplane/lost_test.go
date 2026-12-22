@@ -88,6 +88,23 @@ func TestContainerRemovidoPorForaEhPercebido(t *testing.T) {
 	}
 }
 
+func TestPrazoDaPerdaEhOConfigurado(t *testing.T) {
+	l := setupLost(t)
+	l.Env.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, LostAfter: 10 * time.Minute}, l.Store, l.Prov, l.live, nil)
+	l.Svc.UseClock(l.clock.now)
+	l.check = l.Svc.NewLostCheck()
+	l.round(t) // confere todas, e ainda a encontra
+	l.Prov.Remove(l.sb.ProviderRef)
+	l.clock.add(5 * time.Minute)
+	l.round(t)
+	l.round(t)
+	cptest.WaitState(t, l.Env, l.sb.ID, cp.StateRunning) // passou o padrão, mas não o configurado
+	l.clock.add(5 * time.Minute)
+	l.round(t)
+	l.round(t)
+	cptest.WaitState(t, l.Env, l.sb.ID, cp.StateFailed)
+}
+
 func TestOInicioConfereTodasMesmoAsConectadas(t *testing.T) {
 	l := setupLost(t)
 	l.Prov.Remove(l.sb.ProviderRef)
