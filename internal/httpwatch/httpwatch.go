@@ -44,9 +44,11 @@ func Watch(next http.Handler, log *slog.Logger, observe Observer) http.Handler {
 			e := Exchange{Method: r.Method, Route: routeOf(r.Pattern), Status: rec.status, Took: time.Since(start), Upgraded: rec.upgraded}
 			if e.Status == 0 {
 				e.Status = http.StatusOK
-				if !finished { // o handler entrou em pânico antes de responder
-					e.Status = http.StatusInternalServerError
-				}
+			}
+			if !finished && e.Status < http.StatusInternalServerError {
+				// O handler entrou em pânico. Se já tinha respondido (o proxy que
+				// perde a origem no meio), a resposta chegou cortada a quem pediu.
+				e.Status = http.StatusInternalServerError
 			}
 			if e.Status >= http.StatusInternalServerError && errors.Is(r.Context().Err(), context.Canceled) {
 				e.Status = statusClientGone

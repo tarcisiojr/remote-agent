@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -73,6 +77,55 @@ func TestRedirecionamentoEDesistencia(t *testing.T) {
 	if e.Status != statusClientGone || !strings.Contains(logs, "level=DEBUG") {
 		t.Errorf("quem chamou desistiu: %+v %s", e, logs)
 	}
+}
+
+// O ReverseProxy interrompe a resposta com http.ErrAbortHandler, depois de já ter
+// enviado o status 200 da origem.
+func TestRespostaCortada(t *testing.T) {
+	gone := make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("começo"))
+		_ = http.NewResponseController(w).Flush()
+		if r.URL.Path == "/cancela" {
+			<-r.Context().Done()
+			close(gone)
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	defer origin.Close()
+	target, err := url.Parse(origin.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.ErrorLog = log.New(io.Discard, "", 0)
+	proxy.FlushInterval = -1 // o status sai antes de a origem cair
+	done := make(chan Exchange, 1)
+	ts := httptest.NewServer(Watch(proxy, slog.New(slog.DiscardHandler), func(e Exchange) { done <- e }))
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/origem-cai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if e := <-done; err == nil || resp.StatusCode != http.StatusOK || e.Status != http.StatusInternalServerError {
+		t.Errorf("a origem caiu: %+v, quem pediu viu %d e %v", e, resp.StatusCode, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/cancela", nil)
+	if resp, err = http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	resp.Body.Close()
+	if e := <-done; e.Status != statusClientGone {
+		t.Errorf("quem pediu cancelou: %+v", e)
+	}
+	<-gone
 }
 
 func TestWebSocketEFluxoContinuamFuncionando(t *testing.T) {
