@@ -216,7 +216,11 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
       resizeObserver.observe(container)
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
       connect()
-      focusUnlessTouch(term)
+      // Enquanto a fonte carregava, a pessoa pode ter aberto um painel: as teclas são
+      // dele. Um que está se fechando não conta, como a busca que trouxe até aqui.
+      if (!document.activeElement?.closest(":is([role=dialog], [role=alertdialog], [role=menu]):not([data-closed])")) {
+        focusUnlessTouch(term)
+      }
     })
 
     return () => {

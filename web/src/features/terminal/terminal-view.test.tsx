@@ -210,6 +210,21 @@ it("reconecta sozinho, sob pedido, e reabre o terminal fechado", async () => {
   expect(terms.at(-1)!.dispose).toHaveBeenCalled()
 })
 
+it("não tira o foco de um painel aberto enquanto carregava", async () => {
+  const panel = document.body.appendChild(document.createElement("div"))
+  panel.setAttribute("role", "dialog")
+  panel.tabIndex = -1
+  panel.focus()
+  const { term } = await mount()
+  expect(term.focus).not.toHaveBeenCalled()
+
+  // O que está se fechando já não precisa das teclas.
+  panel.setAttribute("data-closed", "")
+  await mount()
+  expect(terms.at(-1)!.focus).toHaveBeenCalled()
+  panel.remove()
+})
+
 it("segue o tema da página e não abre o teclado no toque", async () => {
   vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList)
   const { ref, term } = await mount()

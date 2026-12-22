@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -152,6 +152,10 @@ it("avisa que há perfil novo e aplica quando a pessoa pede", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Aplicar perfil novo" }))
   expect(await screen.findByText("minha")).toBeTruthy()
   expect(screen.queryByRole("button", { name: /perfil novo/ })).toBeNull()
+  // O botão sumiu, mas o teclado segue no painel: Esc o fecha.
+  expect(document.activeElement).toBe(screen.getByRole("dialog"))
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
 
 it("diz quando a sandbox está sem perfil e quando não dá para saber", async () => {

@@ -15,15 +15,19 @@ export function SandboxProfileSummary({
   sandboxId,
   profile,
   now,
+  onApplied,
 }: {
   sandboxId: string
   profile: UseQueryResult<SandboxProfile, Error>
   now: Date
+  /** O botão que aplica some: o foco precisa ir para outro lugar. */
+  onApplied(): void
 }) {
   const queryClient = useQueryClient()
   const apply = useMutation({
     mutationFn: () => api.applySandboxProfile(sandboxId),
     onSuccess: async (next) => {
+      onApplied()
       queryClient.setQueryData(queryKeys.sandboxProfile(sandboxId), next)
       await queryClient.invalidateQueries({ queryKey: queryKeys.work(sandboxId) })
       toast.success("Perfil aplicado", { description: "Vale para as sessões que você abrir a partir de agora." })

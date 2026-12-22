@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react"
+import { useRef, useState, type ComponentType } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   BellRingIcon,
@@ -50,6 +50,7 @@ export function SessionTitle({
   now: Date
 }) {
   const [open, setOpen] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
   const work = useQuery({
     queryKey: queryKeys.work(requested.sandboxId),
     queryFn: () => api.getWork(requested.sandboxId),
@@ -67,7 +68,14 @@ export function SessionTitle({
     return <h1 className="truncate font-mono text-sm font-semibold">{name}</h1>
   }
   const outdated = profile.data?.outdated ?? false
-  const summary = <SandboxProfileSummary sandboxId={requested.sandboxId} profile={profile} now={now} />
+  const summary = (
+    <SandboxProfileSummary
+      sandboxId={requested.sandboxId}
+      profile={profile}
+      now={now}
+      onApplied={() => panel.current?.focus()}
+    />
+  )
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <StatusIcon status={session.status} />
@@ -98,6 +106,7 @@ export function SessionTitle({
           />
         </h1>
         <PopoverContent
+          ref={panel}
           aria-label="Vínculos e atividade da sessão"
           align="start"
           className="flex max-h-[70dvh] w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-y-auto overscroll-contain"
