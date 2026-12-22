@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"remote-agents/internal/protocol"
 )
 
 // Limites do diário de atividade: o arquivo fica ao alcance do agente, então
@@ -39,15 +41,7 @@ var activityKinds = []string{
 }
 
 // Activity é um passo do agente numa sessão.
-type Activity struct {
-	At      time.Time `json:"at"`
-	Session string    `json:"session,omitempty"`
-	Kind    string    `json:"kind"`
-	Tool    string    `json:"tool,omitempty"`
-	Detail  string    `json:"detail,omitempty"`
-	// Subagent marca o passo de um subagente, e não do agente da sessão.
-	Subagent bool `json:"subagent,omitempty"`
-}
+type Activity = protocol.Activity
 
 // toolKinds dá o tipo das ferramentas do Claude Code que entram no diário; as
 // de leitura (Read, Grep, Glob) ficam de fora, para o diário mostrar o que mudou.
