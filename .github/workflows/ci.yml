@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # ci/**: os mesmos testes antes de um PR, para quem escreve no repositório.
+    branches: [main, "ci/**"]
   workflow_call: # os testes de uma versão (release.yml)
     inputs:
       full:
@@ -34,7 +35,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # para comparar com a base
       - run: make workflows-check release-test observability-check
-      # Num pull request, a base é a main; num push nela, o que havia antes dele.
+      # Num pull request ou num branch, a base é a main; num push nela, o que havia antes dele.
       - env:
           BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}
         run: make migrations-check
@@ -42,7 +43,7 @@ jobs:
       # dependências: essa aparece na varredura semanal (security.yml).
       - env:
           FULL: ${{ inputs.full }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/main' && github.event.before || 'origin/main' }}
         run: if [ "$FULL" = true ] || sh scripts/release/changed.sh deps "$BASE"; then make deps-check; fi
 
   changes:
@@ -59,7 +60,7 @@ jobs:
       - id: check
         env:
           FULL: ${{ inputs.full }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/main' && github.event.before || 'origin/main' }}
         run: if [ "$FULL" = true ] || sh scripts/release/changed.sh chart "$BASE"; then echo chart=true; fi >> "$GITHUB_OUTPUT"
 
   # Demora: só quando muda algo que o cluster exercita. O resto aparece na
