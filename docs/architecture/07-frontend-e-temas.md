@@ -75,6 +75,15 @@ O título da sessão tem prioridade: é ele que diz em qual sessão se está dig
 - Título longo perde o meio, e não o fim. Se outra sessão começa e termina igual, fica à vista um trecho que só este tem. O nome inteiro está no nome acessível e no painel do título.
 - Ação nova no cabeçalho entra em `header-space.ts`, com a largura a partir da qual aparece.
 
+## Digitar antes de o terminal abrir
+
+O que a pessoa digita enquanto a sessão conecta fica guardado e é enviado, na ordem, quando o terminal abre (`web/src/lib/early-input.ts`).
+
+- O terminal só conta como aberto na primeira saída dele, e não quando o WebSocket conecta: antes de o tmux assumir, um Enter vira quebra de linha.
+- Só vale para a primeira conexão da tela. Numa reconexão nada é guardado: um Enter dado às cegas poderia confirmar algo que a pessoa não viu. Trocar de sessão também joga fora o que esperava.
+- Passou de 5 segundos ou de 64 mil caracteres, tudo é descartado, nunca só um pedaço. Colagem com mais de uma linha não espera, porque cada quebra chegaria como um Enter.
+- Enquanto nada é aceito, a faixa acima do terminal diz isso. No toque, a mensagem recusada continua no campo.
+
 ## Celular e tablet
 
 Com o dedo como apontador, a sessão ganha um campo para escrever ao agente e as teclas que o teclado virtual não tem (Esc, Enter, setas, Tab, Ctrl+C, colar). A altura da tela acompanha o teclado virtual, para ele não cobrir o prompt.
