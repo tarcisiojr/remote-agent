@@ -448,6 +448,9 @@ type fakeSessions struct {
 	attach   []string
 	listErr  error
 	inputs   []string
+	suggests []Suggestion
+	// suggest responde a Suggest.
+	suggest  func() (string, error)
 	commands []string
 	createFn func(name string) (string, error)
 	grown    int // linhas que a tela ganhou
@@ -480,6 +483,13 @@ func (f *fakeSessions) SendInput(_ context.Context, name, text string) error {
 		}
 	}
 	return ErrSessionNotFound
+}
+
+func (f *fakeSessions) Suggest(_ context.Context, s Suggestion) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.suggests = append(f.suggests, s)
+	return f.suggest()
 }
 
 func (f *fakeSessions) Create(_ context.Context, name, command string, _ *protocol.SessionAgent) (string, error) {

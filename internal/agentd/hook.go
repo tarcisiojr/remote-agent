@@ -46,6 +46,9 @@ type hookState struct {
 	// Wants são as variáveis pedidas com request_secret: quando chegam, o
 	// agentd avisa a sessão. Uma nova instrução encerra a espera.
 	Wants []string `json:"wants,omitempty"`
+	// Working diz que o agente trabalha na instrução recebida em Started.
+	Working bool      `json:"working,omitempty"`
+	Started time.Time `json:"started,omitzero"`
 }
 
 // hookInput são os campos usados dos eventos do Claude Code.
@@ -112,13 +115,18 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 	if s.Pending == nil {
 		s.Pending = map[string]notice{}
 	}
+	if in.Agent == "" && in.Tool != "" {
+		s.Working = true // também o que ele retoma sozinho, sem uma instrução
+	}
 	switch in.Event {
 	case "SessionStart":
 		if in.Agent == "" {
 			*s = hookState{Conversation: in.Conversation}
 		}
-	case "UserPromptSubmit", "Interrupt":
-		s.Pending, s.Finished, s.Asked, s.Wants = nil, nil, nil, nil
+	case "UserPromptSubmit":
+		*s = hookState{Conversation: s.Conversation, Working: true, Started: now}
+	case "Interrupt":
+		*s = hookState{Conversation: s.Conversation, Started: s.Started}
 	case "PreToolUse", "PermissionRequest":
 		s.Pending[in.Agent] = in.waiting(now)
 	case "Elicitation":
@@ -140,12 +148,13 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 		}
 		asked := s.Asked
 		s.Pending, s.Finished, s.Asked = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}, nil
+		s.Working = len(in.BackgroundJob) > 0 // volta sozinho quando ele terminar
 		if in.Event == "StopFailure" {
 			s.Finished.Kind, s.Finished.Text = protocol.AlertError, in.Error
 		} else if asked != nil {
 			s.Finished = &notice{Kind: asked.Kind, Text: asked.Text, At: now}
 		} else if len(in.BackgroundJob) > 0 {
-			s.Finished = nil // o agente volta sozinho quando o trabalho terminar
+			s.Finished = nil
 		}
 	}
 }

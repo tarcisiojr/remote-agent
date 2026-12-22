@@ -40,6 +40,9 @@ type ClaudeHooks struct {
 	mu       sync.Mutex
 	files    map[string]string // arquivo de estado, por sessão
 	answered map[string]time.Time
+	// typed é a última entrada da pessoa que pode ter ficado na linha; replied, a
+	// tecla com que ela respondeu a um menu.
+	typed, replied map[string]time.Time
 }
 
 // Reset apaga o estado da execução anterior. Os diários de atividade ficam:
@@ -100,6 +103,7 @@ func (c *ClaudeHooks) Create(ctx context.Context, name, command string, agent *p
 	defer c.mu.Unlock()
 	if c.files == nil {
 		c.files, c.answered = map[string]string{}, map[string]time.Time{}
+		c.typed, c.replied = map[string]time.Time{}, map[string]time.Time{}
 	}
 	c.files[name] = file
 	return name, nil
@@ -118,7 +122,8 @@ func (c *ClaudeHooks) List(ctx context.Context) ([]protocol.SessionInfo, error) 
 	for i, s := range sessions {
 		open[s.Name] = true
 		if file := c.files[s.Name]; file != "" {
-			sessions[i].Alert = readHookState(file).alert(c.answered[s.Name], time.Now())
+			state := readHookState(file)
+			sessions[i].Alert, sessions[i].Input = state.alert(c.answered[s.Name], time.Now()), state.input(c.replied[s.Name])
 		}
 	}
 	for name, file := range c.files {
@@ -126,7 +131,9 @@ func (c *ClaudeHooks) List(ctx context.Context) ([]protocol.SessionInfo, error) 
 			_ = os.Remove(file)
 			_ = os.Remove(file + ".json")
 			delete(c.files, name)
-			delete(c.answered, name)
+			for _, seen := range []map[string]time.Time{c.answered, c.typed, c.replied} {
+				delete(seen, name)
+			}
 		}
 	}
 	return sessions, nil
@@ -169,6 +176,7 @@ func (c *ClaudeHooks) WaitingFor(name string) []string {
 // Input registra o que a pessoa digitou numa sessão. Uma tecla responde ao que
 // estava esperando; o Claude Code só avisa depois que a ferramenta termina.
 func (c *ClaudeHooks) Input(name string, data []byte) {
+	c.noteDraft(name, data)
 	// Setas, rolagem e respostas automáticas do terminal começam com ESC.
 	if len(data) == 0 || data[0] == 0x1b && len(data) > 1 {
 		return

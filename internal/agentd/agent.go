@@ -146,7 +146,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch)); err != nil {
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
 	a.backoff.Reset()
@@ -199,6 +199,8 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("preview sem conexão", msg.StreamID, func() error { return a.servePort(ctx, msg) })
 	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:
 		go a.answerSessionCommand(ctx, conn, msg)
+	case protocol.TypeSuggestInput:
+		go a.answerSuggest(ctx, conn, msg)
 	case protocol.TypeSetEnv:
 		go a.answerEnv(ctx, conn, msg)
 	case protocol.TypeSessionNote:
@@ -243,6 +245,25 @@ func (a *Agent) answerSessionCommand(ctx context.Context, conn *websocket.Conn, 
 	a.requestReport()
 }
 
+// answerSuggest digita um texto aceito pelo dono e diz o que houve com ele.
+func (a *Agent) answerSuggest(ctx context.Context, conn *websocket.Conn, msg protocol.ControlMessage) {
+	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	reply := protocol.NewReply(msg.RequestID, msg.Session, "")
+	delivery, err := a.sessions.Suggest(cmdCtx, Suggestion{Session: msg.Session, Born: msg.SessionCreatedAt, Text: msg.Text, LineEmpty: msg.LineEmpty})
+	if reply.Delivery = delivery; err != nil {
+		if reply.Error, reply.ErrorCode = err.Error(), errorCode(err); reply.ErrorCode == protocol.ErrCodeInternal {
+			// Nada foi digitado, e o motivo pode trazer o texto (os argumentos do tmux).
+			reply.Error, reply.ErrorCode = ErrAgentUnknown.Error(), protocol.ErrCodeAgentUnknown
+		}
+		a.log.Warn("texto aceito não foi digitado", "sessao", msg.Session, "motivo", reply.ErrorCode)
+	}
+	if err := wsjson.Write(ctx, conn, reply); err != nil {
+		a.log.Warn("falha ao responder ao relay", "erro", err)
+	}
+	a.requestReport()
+}
+
 // errorCode traduz erros de sessão em códigos estáveis para o Relay.
 func errorCode(err error) string {
 	switch {
@@ -252,6 +273,14 @@ func errorCode(err error) string {
 		return protocol.ErrCodeSessionNotFound
 	case errors.Is(err, ErrInvalidSessionName), errors.Is(err, ErrNoAgentCommand), errors.Is(err, ErrAgentMissing):
 		return protocol.ErrCodeInvalid
+	case errors.Is(err, ErrAgentBusy):
+		return protocol.ErrCodeAgentBusy
+	case errors.Is(err, ErrAgentWaiting):
+		return protocol.ErrCodeAgentWaiting
+	case errors.Is(err, ErrAgentUnknown):
+		return protocol.ErrCodeAgentUnknown
+	case errors.Is(err, ErrDraft):
+		return protocol.ErrCodeDraft
 	default:
 		return protocol.ErrCodeInternal
 	}
@@ -379,11 +408,12 @@ func (a *Agent) copyConnToTerminal(ctx context.Context, conn *websocket.Conn, te
 			return err
 		}
 		if typ == websocket.MessageBinary {
-			if _, err := term.Write(data); err != nil {
-				return err
-			}
+			// Antes de escrever: não há tecla na linha que não esteja anotada.
 			if a.cfg.OnInput != nil {
 				a.cfg.OnInput(session, data)
+			}
+			if _, err := term.Write(data); err != nil {
+				return err
 			}
 			continue
 		}

@@ -113,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions", s.api(s.handleCreateSession))
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/sessions/{name}", s.api(s.handleKillSession))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/input", s.api(s.handleSendInput))
+	mux.HandleFunc("POST /v1/sandboxes/{id}/sessions/{name}/suggest", s.api(s.handleSuggest))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/terminal", s.api(s.handleTerminal))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/watch", s.api(s.handleWatch))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))

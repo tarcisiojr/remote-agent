@@ -334,3 +334,44 @@ func TestWatch(t *testing.T) {
 		t.Fatalf("Relay fora do ar: %v", err)
 	}
 }
+
+// Só as recusas que garantem que nada foi digitado deixam tentar de novo.
+func TestSugestaoPeloCliente(t *testing.T) {
+	born := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		want   cp.SuggestionDelivery
+		refuse string // código da recusa certa
+		fails  bool
+	}{
+		"entregue":           {200, `{"delivery":"sent"}`, cp.DeliverySent, "", false},
+		"trabalhando":        {409, `{"error":{"code":"agent_busy"}}`, "", "agent_busy", true},
+		"rascunho":           {409, `{"error":{"code":"draft"}}`, "", "draft", true},
+		"sem sessão":         {404, `{"error":{"code":"session_not_found"}}`, "", "session_not_found", true},
+		"agentd antigo":      {409, `{"error":{"code":"sandbox_outdated"}}`, "", "agent_unknown", true},
+		"desconectada":       {404, `{"error":{"code":"sandbox_not_found"}}`, "", "agent_unknown", true},
+		"não respondeu":      {504, `{"error":{"code":"agent_timeout"}}`, "", "", true},
+		"falha no caminho":   {502, `{"error":{"code":"agent_error"}}`, "", "", true},
+		"resposta truncada":  {200, `{"deli`, "", "", true},
+		"erro sem descrição": {500, ``, "", "", true},
+	} {
+		var got string
+		relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			data, _ := io.ReadAll(r.Body)
+			got = r.Method + " " + r.URL.Path + " " + strings.TrimSpace(string(data))
+			w.WriteHeader(c.status)
+			_, _ = w.Write([]byte(c.body))
+		}))
+		client, _ := New(relay.URL, "tok", "")
+		delivery, err := client.SuggestInput(context.Background(), "sbx-1", "s1", born, "x", true)
+		relay.Close()
+		refused, sure := errors.AsType[*cp.NotTypedError](err)
+		if delivery != c.want || (err != nil) != c.fails || sure != (c.refuse != "") || sure && refused.Code != c.refuse {
+			t.Errorf("%s: %q %v", name, delivery, err)
+		}
+		if got != `POST /v1/sandboxes/sbx-1/sessions/s1/suggest {"createdAt":"2026-01-02T03:04:05Z","lineEmpty":true,"text":"x"}` {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidID(t *testing.T) {
@@ -48,6 +49,12 @@ func TestControlMessageValidate(t *testing.T) {
 		{"watch_terminal válido", NewWatchTerminal("abc123", "s1"), false},
 		{"watch_terminal com stream inválido", NewWatchTerminal("ABC", "s1"), true},
 		{"watch_terminal sem sessão", NewWatchTerminal("abc", ""), true},
+		{"suggest_input válido", NewSuggestInput("r1", "s1", time.Now(), "Sugestão de Bia: x", true), false},
+		{"suggest_input sem texto", NewSuggestInput("r1", "s1", time.Now(), "", false), true},
+		{"suggest_input grande demais", NewSuggestInput("r1", "s1", time.Now(), strings.Repeat("a", MaxInputSize+1), false), true},
+		{"suggest_input sem sessão", NewSuggestInput("r1", "", time.Now(), "x", false), true},
+		{"sessão à espera de instrução", NewSessions([]SessionInfo{{Name: "s1", Input: InputReady}}), false},
+		{"sessão em estado inventado", NewSessions([]SessionInfo{{Name: "s1", Input: "livre"}}), true},
 		{"tipo desconhecido", ControlMessage{Type: "xyz"}, true},
 		{"open_port válido", NewOpenPort("abc", 8090), false},
 		{"open_port sem porta", NewOpenPort("abc", 0), true},

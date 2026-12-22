@@ -45,6 +45,9 @@ type SessionManager interface {
 	Kill(ctx context.Context, name string) error
 	// SendInput digita o texto na sessão e tecla Enter.
 	SendInput(ctx context.Context, name, text string) error
+	// Suggest digita um texto que o dono aceitou, só com o agente à espera de uma
+	// instrução; ver TmuxSessions.Suggest.
+	Suggest(ctx context.Context, s Suggestion) (delivery string, err error)
 	// AttachCommand devolve o comando que anexa um terminal à sessão.
 	AttachCommand(name string) []string
 	// Watch prepara a entrada de quem só vê; ErrSessionNotFound se ela não existe.

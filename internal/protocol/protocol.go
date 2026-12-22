@@ -51,6 +51,11 @@ const (
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
 	TypeSendInput     = "send_input"
+	// TypeSuggestInput digita na sessão nascida em SessionCreatedAt um texto que o
+	// dono aceitou, só com o agente parado à espera de uma instrução. É uma mensagem
+	// própria porque um agentd antigo ignoraria um campo a mais em send_input e
+	// digitaria às cegas. O agentd diz que a atende com FeatureSuggest.
+	TypeSuggestInput = "suggest_input"
 	// TypeOpenPort liga um fluxo a uma porta TCP da sandbox (preview).
 	TypeOpenPort = "open_port"
 	// TypeSetEnv grava (ou, com Unset, apaga) uma variável da pessoa na sandbox
@@ -85,6 +90,8 @@ const (
 	// FeatureWatch: atende TypeWatchTerminal. Uma sandbox criada antes nunca o
 	// declara: retomá-la não troca a imagem.
 	FeatureWatch = "watch"
+	// FeatureSuggest: atende TypeSuggestInput. Vale o mesmo para as sandboxes antigas.
+	FeatureSuggest = "suggest"
 )
 
 // StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
@@ -100,6 +107,21 @@ const (
 	ErrCodeSessionNotFound = "session_not_found"
 	ErrCodeInvalid         = "invalid"
 	ErrCodeInternal        = "internal"
+	// Recusas de TypeSuggestInput. Todas garantem que nada foi digitado.
+	ErrCodeAgentBusy    = "agent_busy"
+	ErrCodeAgentWaiting = "agent_waiting"
+	ErrCodeAgentUnknown = "agent_unknown"
+	ErrCodeDraft        = "draft"
+)
+
+// O que houve com um texto de TypeSuggestInput (ControlMessage.Delivery).
+const (
+	// DeliverySent chegou, e o agente começou a trabalhar.
+	DeliverySent = "sent"
+	// DeliveryUnsent está na linha do terminal, sem o Enter.
+	DeliveryUnsent = "unsent"
+	// DeliveryUnknown não se sabe se chegou.
+	DeliveryUnknown = "unknown"
 )
 
 // Limites de anexos e sessões.
@@ -151,6 +173,25 @@ type SessionInfo struct {
 	// Mode diz se a pessoa abriu a sessão (assisted) ou uma automação
 	// (autonomous). Só o control plane preenche: o que a sandbox diz não vale.
 	Mode string `json:"mode,omitempty"`
+	// Input diz se o agente espera uma instrução (Input*); vazio, não se sabe. É só
+	// para a tela: quem digita confere de novo, na hora.
+	Input string `json:"input,omitempty"`
+}
+
+// O que o agente faz com um texto digitado agora (SessionInfo.Input).
+const (
+	InputReady   = "ready"   // parado, à espera de uma instrução
+	InputBusy    = "busy"    // trabalhando
+	InputWaiting = "waiting" // pede uma resposta: o Enter responderia por ela
+)
+
+// ValidInput confere o que uma sessão diz em Input.
+func ValidInput(state string) bool {
+	switch state {
+	case "", InputReady, InputBusy, InputWaiting:
+		return true
+	}
+	return false
 }
 
 // Motivos de alerta de uma sessão.
@@ -211,6 +252,11 @@ type ControlMessage struct {
 	Trailers []string `json:"trailers,omitempty"`
 	// Data é a resposta de workspace, em JSON; até MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
+	// SessionCreatedAt e LineEmpty são de suggest_input: a sessão certa, e a palavra
+	// do dono de que a linha está vazia. Delivery é a resposta.
+	SessionCreatedAt time.Time `json:"sessionCreatedAt,omitzero"`
+	LineEmpty        bool      `json:"lineEmpty,omitempty"`
+	Delivery         string    `json:"delivery,omitempty"`
 }
 
 // SessionAgent diz ao agentd qual agente a sessão abre. O comando não basta: dois
@@ -334,6 +380,12 @@ func NewSendInput(requestID, session, text string) ControlMessage {
 	return ControlMessage{Type: TypeSendInput, RequestID: requestID, Session: session, Text: text}
 }
 
+// NewSuggestInput pede ao agentd que digite text, se o agente espera uma instrução na
+// sessão nascida em born.
+func NewSuggestInput(requestID, session string, born time.Time, text string, lineEmpty bool) ControlMessage {
+	return ControlMessage{Type: TypeSuggestInput, RequestID: requestID, Session: session, SessionCreatedAt: born, Text: text, LineEmpty: lineEmpty}
+}
+
 // NewKillSession pede ao agentd que encerre uma sessão.
 func NewKillSession(requestID, name string) ControlMessage {
 	return ControlMessage{Type: TypeKillSession, RequestID: requestID, Session: name}
@@ -437,7 +489,7 @@ func (m ControlMessage) Validate() error {
 			}
 		}
 		return requireID("requestId", m.RequestID)
-	case TypeSendInput:
+	case TypeSendInput, TypeSuggestInput:
 		if err := requireID("requestId", m.RequestID); err != nil {
 			return err
 		}
@@ -538,6 +590,9 @@ func validateSessions(sessions []SessionInfo) error {
 		}
 		if s.Alert != nil && (!ValidAlertKind(s.Alert.Kind) || utf8.RuneCountInString(s.Alert.Text) > MaxTitleLength) {
 			return fmt.Errorf("%w: alerta de %q inválido", ErrInvalidMessage, s.Name)
+		}
+		if !ValidInput(s.Input) {
+			return fmt.Errorf("%w: estado de %q inválido", ErrInvalidMessage, s.Name)
 		}
 		if len(s.Preview) > MaxPreviewLines {
 			return fmt.Errorf("%w: preview de %q grande demais", ErrInvalidMessage, s.Name)

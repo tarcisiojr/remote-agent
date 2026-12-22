@@ -153,6 +153,24 @@ func (c *Client) SendInput(ctx context.Context, sandboxID, session, text string)
 	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text}, nil)
 }
 
+// SuggestInput digita na sessão um texto que o dono aceitou; ver cp.Typist.
+func (c *Client) SuggestInput(ctx context.Context, sandboxID, session string, born time.Time, text string, lineEmpty bool) (cp.SuggestionDelivery, error) {
+	var out struct {
+		Delivery cp.SuggestionDelivery `json:"delivery"`
+	}
+	path := "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/sessions/" + url.PathEscape(session) + "/suggest"
+	err := c.call(ctx, http.MethodPost, path, map[string]any{"createdAt": born, "text": text, "lineEmpty": lineEmpty}, &out)
+	if refused, ok := errors.AsType[*StatusError](err); ok {
+		switch refused.Code {
+		case protocol.ErrCodeAgentBusy, protocol.ErrCodeAgentWaiting, protocol.ErrCodeAgentUnknown, protocol.ErrCodeDraft, protocol.ErrCodeSessionNotFound:
+			return "", &cp.NotTypedError{Code: refused.Code}
+		case "sandbox_outdated", "sandbox_not_found": // o Relay nem chegou a pedir
+			return "", &cp.NotTypedError{Code: protocol.ErrCodeAgentUnknown}
+		}
+	}
+	return out.Delivery, err
+}
+
 // SetEnv grava a variável da pessoa na sandbox ligada.
 func (c *Client) SetEnv(ctx context.Context, sandboxID, name, value string) error {
 	return c.call(ctx, http.MethodPut, envPath(sandboxID, name), map[string]string{"value": value}, nil)

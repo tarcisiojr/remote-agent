@@ -54,7 +54,7 @@ func (fa *fakeAgent) loop(ctx context.Context) {
 			return
 		}
 		switch msg.Type {
-		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput, protocol.TypeSetEnv, protocol.TypeSessionNote:
+		case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput, protocol.TypeSuggestInput, protocol.TypeSetEnv, protocol.TypeSessionNote:
 			if reply := fa.reply(msg); reply.RequestID != "" {
 				_ = wsjson.Write(ctx, fa.control, reply)
 			}
@@ -457,5 +457,51 @@ func TestAnotacaoChegaASessao(t *testing.T) {
 		if resp, data := doJSON(t, http.MethodPost, url, strings.NewReader(body)); errorCode(t, data) != codeInvalidRequest {
 			t.Errorf("%s: %d %s", name, resp.StatusCode, data)
 		}
+	}
+}
+
+// Um texto aceito só vai a um agentd que sabe conferir a linha antes de digitar.
+func TestSugestaoExigeUmAgentdQueAConheca(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	fa := startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")
+	asked := make(chan protocol.ControlMessage, 4)
+	fa.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		asked <- m
+		reply := protocol.NewReply(m.RequestID, m.Session, "")
+		reply.Delivery = protocol.DeliverySent
+		return reply
+	}
+	suggest := func(sandbox, session, body string) (int, string) {
+		resp, data := doJSON(t, http.MethodPost, ts.URL+"/v1/sandboxes/"+sandbox+"/sessions/"+session+"/suggest", strings.NewReader(body))
+		return resp.StatusCode, string(data)
+	}
+	const body = `{"createdAt":"2026-01-02T03:04:05Z","text":"x","lineEmpty":true}`
+	if status, data := suggest("sbx-1", "s1", body); status != http.StatusConflict || !strings.Contains(data, codeSandboxOutdated) {
+		t.Errorf("agentd antigo: %d %s", status, data)
+	}
+	if status, data := suggest("nao", "s1", body); status != http.StatusNotFound || !strings.Contains(data, codeSandboxNotFound) {
+		t.Errorf("sandbox desconectada: %d %s", status, data)
+	}
+	for name, bad := range map[string][2]string{
+		"sem texto": {"s1", `{"createdAt":"2026-01-02T03:04:05Z"}`}, "sessão inválida": {"S1", body}, "não é JSON": {"s1", "x"},
+		"grande demais": {"s1", `{"text":"` + strings.Repeat("a", protocol.MaxInputSize+1) + `"}`},
+	} {
+		if status, data := suggest("sbx-1", bad[0], bad[1]); status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, status, data)
+		}
+	}
+	if len(asked) != 0 {
+		t.Fatalf("o agentd foi chamado: %+v", <-asked)
+	}
+	agent, err := srv.Hub().agent("sbx-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.features = []string{protocol.FeatureSuggest}
+	if status, data := suggest("sbx-1", "s1", body); status != http.StatusOK || !strings.Contains(data, `"delivery":"sent"`) {
+		t.Errorf("entregue: %d %s", status, data)
+	}
+	if m := <-asked; m.Type != protocol.TypeSuggestInput || m.Text != "x" || !m.LineEmpty || m.SessionCreatedAt.Year() != 2026 {
+		t.Errorf("pedido: %+v", m)
 	}
 }

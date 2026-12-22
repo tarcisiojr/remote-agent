@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"time"
 
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
@@ -108,6 +109,31 @@ func (s *Server) handleSendInput(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleSuggest digita um texto que o dono aceitou, se o agente espera uma instrução,
+// e devolve o que houve com ele. Um 4xx garante que nada foi digitado.
+func (s *Server) handleSuggest(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		CreatedAt time.Time `json:"createdAt"`
+		Text      string    `json:"text"`
+		LineEmpty bool      `json:"lineEmpty"`
+	}
+	body := http.MaxBytesReader(w, r.Body, 6*protocol.MaxInputSize+maxSessionBody) // "<" vira \u003c
+	if err := json.NewDecoder(body).Decode(&req); err != nil || !protocol.ValidID(name) || req.Text == "" || len(req.Text) > protocol.MaxInputSize {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "informe a sessão e o texto")
+		return
+	}
+	if !s.requires(w, r.PathValue("id"), protocol.FeatureSuggest) {
+		return
+	}
+	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {
+		return protocol.NewSuggestInput(requestID, name, req.CreatedAt, req.Text, req.LineEmpty)
+	})
+	if ok {
+		writeJSON(w, http.StatusOK, map[string]string{"delivery": reply.Delivery})
+	}
+}
+
 // sessionCommand envia o comando ao agentd e traduz falhas em respostas HTTP.
 // Devolve ok=false quando já respondeu com erro.
 func (s *Server) sessionCommand(
@@ -146,6 +172,8 @@ func replyErrorStatus(agentCode string) (int, string) {
 		return http.StatusNotFound, codeSessionNotFound
 	case protocol.ErrCodeInvalid:
 		return http.StatusBadRequest, codeInvalidRequest
+	case protocol.ErrCodeAgentBusy, protocol.ErrCodeAgentWaiting, protocol.ErrCodeAgentUnknown, protocol.ErrCodeDraft:
+		return http.StatusConflict, agentCode
 	default:
 		return http.StatusBadGateway, codeAgentError
 	}
