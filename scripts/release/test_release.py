@@ -34,6 +34,7 @@ FAKE_ORAS = r"""#!/bin/sh
 set -eu
 echo "oras $*" >> "$STATE/log"
 command="$1"; shift
+[ "${FLAKY:-}" != "oras-$command" ] || . "$STATE/../flaky"
 case "${1:-}" in *-plain-http) shift ;; esac
 file() { echo "$STATE/$(echo "$1" | tr '/:@' '___')"; }
 case "$command" in
@@ -49,7 +50,12 @@ esac
 """
 FAKE_COSIGN = """#!/bin/sh
 echo "cosign $*" >> "$STATE/log"
+[ "${FLAKY:-}" != "cosign-$1" ] || . "$STATE/../flaky"
 [ "${FAIL_ON:-}" != "cosign-$1" ]
+"""
+# Falha uma vez sim, outra não, antes de fazer qualquer coisa.
+FLAKY = """if [ ! -e "$STATE/flaked" ]; then : > "$STATE/flaked"; echo "Error response from registry: sha256:c0: not found" >&2; exit 1; fi
+rm "$STATE/flaked"
 """
 
 
@@ -332,12 +338,13 @@ class PublishTest(Folder):
             (self.tmp / "bin" / name).write_text(text)
             (self.tmp / "bin" / name).chmod(0o755)
         (self.tmp / "state").mkdir()
+        (self.tmp / "flaky").write_text(FLAKY)
 
     def publish(self, **env):
         log = self.tmp / "state/log"
         log.write_text("")
         env = {**os.environ, "PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "STATE": str(self.tmp / "state"),
-               "SIGN": "1", "VISIBLE_WAIT": "0", "GITHUB_WORKFLOW_REF": "acme/ra/.github/workflows/release.yml@refs/tags/v1.0.0", **env}
+               "SIGN": "1", "VISIBLE_WAIT": "0", "SEND_WAIT": "0", "GITHUB_WORKFLOW_REF": "acme/ra/.github/workflows/release.yml@refs/tags/v1.0.0", **env}
         r = subprocess.run(["sh", HERE / "publish.sh", self.release_dir, "1.0.0", "ghcr.io/acme"],
                            env=env, capture_output=True, text=True)
         return r, log.read_text().splitlines()
@@ -367,6 +374,15 @@ class PublishTest(Folder):
         self.assertIn("não apareceu no registry", r.stderr)
         self.assertFalse([line for line in log if line.startswith(("oras tag", "cosign"))])
 
+    def test_tries_again_what_the_registry_refuses_for_an_instant(self):
+        for step in ("oras-cp", "cosign-sign", "cosign-verify", "oras-tag"):
+            with self.subTest(step):
+                r, log = self.publish(FLAKY=step)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                sent = [line for line in log if line.startswith(step.replace("-", " "))]
+                self.assertEqual(len(sent), 2 * len(self.items))
+                self.assertIn("/charts/remote-agents@", log[-1])
+
     def test_repeating_is_safe(self):
         self.publish()
         r, _ = self.publish()
@@ -388,6 +404,8 @@ class PublishTest(Folder):
                 r, log = self.publish(**env)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertFalse([line for line in log if line.startswith("oras tag")])
+                if step := env.get("FAIL_ON"):
+                    self.assertEqual(len([line for line in log if step.replace("cosign-", "cosign ") in line]), 6)
 
 
 if __name__ == "__main__":

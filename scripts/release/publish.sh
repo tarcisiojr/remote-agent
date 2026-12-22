@@ -16,11 +16,23 @@ trap 'rm -f "$errors"' EXIT
 name() { if [ "$1" = chart ]; then echo "$repository/charts/remote-agents"; else echo "$repository/remote-agents/$1"; fi; }
 digest() { python3 "$here/release.py" digest "$dir/$1"; }
 
+# O ghcr às vezes responde "não encontrado" sobre o que acabou de receber, até ao
+# aceitar um manifesto. Tudo aqui vai por digest: repetir não muda o que se publica.
+again() {
+  left="${SEND_TRIES:-6}"
+  until "$@"; do
+    left=$((left - 1))
+    [ "$left" -gt 0 ] || { echo "desisti de: $*" >&2; return 1; }
+    echo "falhou; tentando de novo em ${SEND_WAIT:-10} s ($left): $1 $2" >&2
+    sleep "${SEND_WAIT:-10}"
+  done
+}
+
 for item in $images chart; do
   digest="$(digest "$item")"
   # Sem referência no destino: com o digest nele, o oras releria o que acabou de
   # enviar, e o registry pode levar um instante para mostrá-lo.
-  oras cp ${plain:+--to-plain-http} --no-tty --from-oci-layout "$dir/$item@$digest" "$(name "$item")"
+  again oras cp ${plain:+--to-plain-http} --no-tty --from-oci-layout "$dir/$item@$digest" "$(name "$item")"
 done
 
 # Assinar e marcar leem o que foi enviado: espera cada item aparecer.
@@ -48,12 +60,12 @@ done
 if [ -n "${SIGN:-}" ]; then
   for item in $images chart; do
     ref="$(name "$item")@$(digest "$item")"
-    cosign sign --yes "$ref"
-    cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    again cosign sign --yes "$ref"
+    again cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" "$ref" >/dev/null
   done
 fi
 
 for item in $images chart; do
-  oras tag $plain "$(name "$item")@$(digest "$item")" "$version"
+  again oras tag $plain "$(name "$item")@$(digest "$item")" "$version"
 done
