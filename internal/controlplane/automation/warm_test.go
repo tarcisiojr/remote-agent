@@ -290,3 +290,47 @@ func TestReservaComDockerQueARegraProibe(t *testing.T) {
 		t.Errorf("a reserva ficou: %+v", got)
 	}
 }
+
+// A reserva guarda o Docker com que nasceu, mesmo que o blueprint o tenha tirado.
+func TestReservaQueNasceuComDocker(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	ctx := context.Background()
+	stack := cp.Blueprint{ID: "stack", Name: "Stack", SessionInit: "claude", Docker: true, Source: cp.BlueprintSnapshot}
+	if err := a.Store.CreateBlueprint(ctx, stack); err != nil {
+		t.Fatal(err)
+	}
+	tr, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/grupo/api.git", Blueprint: "stack"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	born := pooled(t, a, tr.ID)
+	stack.Docker = false
+	err = errors.Join(
+		a.Store.DeleteBlueprint(ctx, "stack"), a.Store.CreateBlueprint(ctx, stack),
+		a.Store.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{Sandbox: cp.SandboxRules{Docker: new(false)}}}),
+	)
+	if err != nil || len(born) != 1 {
+		t.Fatalf("%+v %v", born, err)
+	}
+	if sb, err := a.Svc.ClaimWarm(ctx, a.Ana, tr.ID, "stack", born[0].ConnectionID, ""); !errors.Is(err, cp.ErrInvalidInput) || sb.ID != born[0].ID {
+		t.Errorf("a tarefa recebeu a reserva: %+v %v", sb, err)
+	}
+	if err := a.Store.DeleteSandbox(ctx, born[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.CreateSandbox(ctx, born[0], cp.Quota{}); err != nil { // de volta à reserva
+		t.Fatal(err)
+	}
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	got := pooled(t, a, tr.ID)
+	if len(got) != 1 || got[0].ID == born[0].ID || got[0].Docker == nil || *got[0].Docker {
+		t.Errorf("a reserva não foi trocada: %+v", got)
+	}
+}

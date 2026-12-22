@@ -116,6 +116,11 @@ func (s *Store) SetSandboxSize(_ context.Context, id, size string) error {
 	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Size = size; return nil })
 }
 
+// SetSandboxDocker guarda se o ambiente dela tem Docker.
+func (s *Store) SetSandboxDocker(_ context.Context, id string, docker bool) error {
+	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Docker = &docker; return nil })
+}
+
 // SetSandboxWork guarda o que se sabe do trabalho não enviado.
 func (s *Store) SetSandboxWork(_ context.Context, id string, work cp.WorkState) error {
 	return s.editSandbox(id, func(sb *cp.Sandbox) error { sb.Work = work; return nil })

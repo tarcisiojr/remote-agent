@@ -2,7 +2,10 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"remote-agents/internal/controlplane/provider"
 )
 
 // SandboxRules é o que a organização ou o time escolhe sobre as sandboxes. Campo
@@ -37,7 +40,7 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 // CheckBlueprint recusa uma sandbox nova de um blueprint com o que as regras não
 // deixam.
 func (p SandboxPolicy) CheckBlueprint(bp Blueprint) error {
-	if bp.Docker && !p.Docker.Value {
+	if bp.Docker && !p.Docker.Value { // a mesma recusa ao criar, trocar e refazer
 		return fmt.Errorf("%w: %s não deixa criar sandboxes com Docker; escolha um blueprint sem ele", ErrInvalidInput, p.Docker.Origin.who())
 	}
 	return nil
@@ -58,6 +61,64 @@ func (s *Service) checkBlueprint(ctx context.Context, teamID string, bp Blueprin
 		return err
 	}
 	return p.Sandbox.CheckBlueprint(bp)
+}
+
+// CheckReserve diz se a reserva ainda pode ser entregue a uma tarefa: o blueprint
+// pode ter deixado o Docker, e ela não.
+func (s *Service) CheckReserve(ctx context.Context, sb Sandbox) error {
+	return s.checkBlueprint(ctx, sb.TeamID, Blueprint{Docker: sb.Docker != nil && *sb.Docker})
+}
+
+// recordDocker cria um ambiente e guarda se ele tem Docker. Na dúvida, fica que não
+// tem: só o que se sabe que tinha é refeito com ele contra a regra.
+func (s *Service) recordDocker(ctx context.Context, spec provider.Spec, create func() (string, error)) (string, error) {
+	if !spec.Docker {
+		if err := s.store.SetSandboxDocker(ctx, spec.SandboxID, false); err != nil {
+			return "", fmt.Errorf("guardando se a sandbox tem Docker: %w", err)
+		}
+	}
+	ref, err := create()
+	if spec.Docker && (err == nil || ref != "") {
+		if err := s.store.SetSandboxDocker(ctx, spec.SandboxID, true); err != nil {
+			s.log.WarnContext(ctx, "não foi possível guardar que a sandbox tem Docker", "sandbox", spec.SandboxID, "erro", err)
+		}
+	}
+	return ref, err
+}
+
+// DockerUse é quantas sandboxes têm Docker, e continuam com ele se a regra o proibir.
+type DockerUse struct {
+	Sandboxes int `json:"sandboxes"`
+}
+
+// DockerInUse conta as sandboxes com Docker da instalação ou, com teamID, do time.
+// Nas de antes de isso ser guardado, vale o blueprint de agora.
+func (s *Service) DockerInUse(ctx context.Context, user User, teamID string) (DockerUse, error) {
+	if err := Authorize(user, ManageOrganization, OrgWide); err != nil {
+		return DockerUse{}, err
+	}
+	sandboxes, err := s.store.ListSandboxes(ctx, Everything)
+	if err != nil {
+		return DockerUse{}, err
+	}
+	var use DockerUse
+	for _, sb := range sandboxes {
+		if teamID != "" && sb.TeamID != teamID || sb.Pool != "" || sb.State == StateDeleting {
+			continue
+		}
+		has := sb.Docker != nil && *sb.Docker
+		if sb.Docker == nil {
+			bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
+			if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalidInput) {
+				return DockerUse{}, err
+			}
+			has = bp.Docker
+		}
+		if has {
+			use.Sandboxes++
+		}
+	}
+	return use, nil
 }
 
 // PreviewOffError recusa o preview onde as regras o desligam.

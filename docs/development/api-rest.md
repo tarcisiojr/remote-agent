@@ -287,6 +287,7 @@ Endereços relativos a `/api/v1`.
 | `GET /limits` | Tempos, limites e catálogo de tamanhos (administrador). `usage` conta as sandboxes ligadas, suspensas, com data para serem apagadas (`scheduled`) e guardadas por terem, ou poderem ter, trabalho não enviado (`held`) |
 | `POST /limits/preview` | O efeito dos valores enviados, sem salvar: quantas seriam suspensas (`suspended`), avisadas e apagadas em 7 dias (`deleted`), apagadas sem aviso por serem de tarefas concluídas, com tudo enviado, no prazo que já valia (`silent`), guardadas mesmo assim (`held`), que mudariam de recursos ao retomar (`resized`), e quantas pessoas já têm mais ligadas que o limite (`overRunning`) |
 | `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time. `authorship` é a [identificação do agente no git](../operations/autoria-no-git.md). Traz também o que vale das outras regras: `maintainersEdit`, `webhooks`, `git`, `sandbox`, `teamAccounts`, `boardMovers` e `sharing` |
+| `GET /policy/docker` | Quantas sandboxes têm Docker, `{"sandboxes": 3}` (administrador). Com `teamId`, só as do time. Elas o mantêm se a regra o proibir; as de reserva não contam |
 | `PUT /limits` | Altera. O campo ausente fica como está; `sizes`, se vier, substitui o catálogo inteiro, e `[]` o esvazia |
 | `DELETE /limits` | Volta ao padrão |
 | `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |

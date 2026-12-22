@@ -229,6 +229,10 @@ func (f *Faulty) UpdateSandbox(ctx context.Context, id string, from, to cp.Sandb
 	return run(f, "UpdateSandbox", func() error { return f.Store.UpdateSandbox(ctx, id, from, to, ref, msg) })
 }
 
+func (f *Faulty) SetSandboxDocker(ctx context.Context, id string, docker bool) error {
+	return run(f, "SetSandboxDocker", func() error { return f.Store.SetSandboxDocker(ctx, id, docker) })
+}
+
 func (f *Faulty) DeleteSandbox(ctx context.Context, id string) error {
 	return run(f, "DeleteSandbox", func() error { return f.Store.DeleteSandbox(ctx, id) })
 }

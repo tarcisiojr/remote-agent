@@ -19,6 +19,10 @@ func (s *Server) limitRoutes(mux *http.ServeMux) {
 			pattern: "GET /api/v1/policy", summary: "Mostra a política em vigor, com a origem de cada valor", handler: s.handlePolicy,
 			query: []param{{name: "teamId", about: "Time de que se quer a política; sem ele, a dos recursos pessoais"}}, out: cp.Policy{},
 		},
+		route{
+			pattern: "GET /api/v1/policy/docker", summary: "Conta as sandboxes com Docker, que o mantêm se a regra o proibir", handler: s.handleDockerInUse, action: cp.ManageOrganization,
+			query: []param{{name: "teamId", about: "Só as deste time; sem ele, todas"}}, out: cp.DockerUse{},
+		},
 		route{pattern: "PUT /api/v1/limits", summary: "Troca os tempos e limites", note: "Campo ausente fica como está.", handler: s.handleSetLimits, action: cp.ManageLimits, body: cp.Limits{}},
 		route{pattern: "DELETE /api/v1/limits", summary: "Volta aos limites da instalação", handler: s.handleResetLimits, action: cp.ManageLimits},
 	)
@@ -67,6 +71,10 @@ func (s *Server) limitsBody(w http.ResponseWriter, r *http.Request) (cp.Limits, 
 
 func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.svc.ViewPolicy(r.Context(), UserFrom(r), r.URL.Query().Get("teamId")))
+}
+
+func (s *Server) handleDockerInUse(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.svc.DockerInUse(r.Context(), UserFrom(r), r.URL.Query().Get("teamId")))
 }
 
 func (s *Server) handleSetLimits(w http.ResponseWriter, r *http.Request) {

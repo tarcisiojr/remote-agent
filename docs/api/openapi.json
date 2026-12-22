@@ -1861,6 +1861,17 @@
         },
         "additionalProperties": false
       },
+      "DockerUse": {
+        "type": "object",
+        "properties": {
+          "sandboxes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sandboxes"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "properties": {
@@ -11175,6 +11186,50 @@
           }
         ],
         "summary": "Mostra a política em vigor, com a origem de cada valor",
+        "tags": [
+          "policy"
+        ]
+      }
+    },
+    "/api/v1/policy/docker": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getPolicyDocker",
+        "parameters": [
+          {
+            "description": "Só as deste time; sem ele, todas",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DockerUse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conta as sandboxes com Docker, que o mantêm se a regra o proibir",
         "tags": [
           "policy"
         ]

@@ -266,7 +266,7 @@ func (s *Service) remake(ctx context.Context, user, owner User, sb Sandbox, disc
 	if err := s.identify(ctx, spec, discard); err != nil {
 		return outcome{}, failed(err)
 	}
-	ref, err := s.prov.Recreate(ctx, spec)
+	ref, err := s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Recreate(ctx, spec) })
 	if errors.Is(err, provider.ErrVolumeMissing) { // sumiu depois da conferência
 		return outcome{}, &LossError{Loss: LossWorkspace}
 	}
@@ -293,6 +293,11 @@ func (s *Service) recoverySpec(ctx context.Context, owner User, sb Sandbox) (pro
 	}
 	if err != nil {
 		return provider.Spec{}, err
+	}
+	if sb.Docker != nil && !*sb.Docker { // o blueprint pode ter ganhado Docker depois
+		if err := s.checkBlueprint(ctx, sb.TeamID, bp); err != nil {
+			return provider.Spec{}, err
+		}
 	}
 	spec, err := s.buildSpec(ctx, owner, sb, bp)
 	if err != nil {

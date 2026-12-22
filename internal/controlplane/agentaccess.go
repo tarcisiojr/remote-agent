@@ -134,7 +134,7 @@ func (s *Service) create(ctx context.Context, spec provider.Spec) (string, error
 	if err := s.identify(ctx, spec, c.Revoked); err != nil {
 		return "", err
 	}
-	return s.prov.Create(ctx, spec)
+	return s.recordDocker(ctx, spec, func() (string, error) { return s.prov.Create(ctx, spec) })
 }
 
 // identify põe no ambiente do container a credencial da sandbox. É o último

@@ -113,7 +113,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	var errs []error
 	kept := 0
 	for _, sb := range pool {
-		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.TeamID != t.TeamID || sb.ConnectionID != conn.ID || sb.State == cp.StateFailed {
+		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.TeamID != t.TeamID || sb.ConnectionID != conn.ID || sb.State == cp.StateFailed || errors.Is(a.svc.CheckReserve(ctx, sb), cp.ErrInvalidInput) {
 			errs = append(errs, a.dropWarm(ctx, sb))
 			continue
 		}

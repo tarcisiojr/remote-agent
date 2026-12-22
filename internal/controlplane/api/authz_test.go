@@ -249,6 +249,7 @@ var organizationRoutes = map[string]struct {
 	"POST /teams":                            {`{"name":"x"}`, []string{"admin"}},
 	"PUT /profile-policy":                    {"{}", []string{"admin"}},
 	"GET /limits":                            {"", []string{"admin"}},
+	"GET /policy/docker":                     {"", []string{"admin"}},
 	"PUT /limits":                            {"{}", []string{"admin"}},
 	"DELETE /limits":                         {"", []string{"admin"}},
 	"POST /limits/preview":                   {"{}", []string{"admin"}},

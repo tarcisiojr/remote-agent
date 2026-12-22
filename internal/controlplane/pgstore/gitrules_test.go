@@ -54,3 +54,28 @@ func TestMigracaoDasPoliticasDeSeguranca(t *testing.T) {
 		})
 	}
 }
+
+// As sandboxes que já existiam ficam sem resposta sobre o Docker: valem como estão.
+func TestMigracaoDoDockerDasSandboxes(t *testing.T) {
+	ctx := context.Background()
+	url := databaseUntil(t, "migrations/0042_credencial_do_agentd.sql")
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(ctx, `
+		INSERT INTO users (subject, email, name, role) VALUES ('a', 'ana@example.com', 'Ana', 'admin');
+		INSERT INTO sandboxes (id, owner_id, blueprint, state) SELECT 'sbx-antiga', id, 'linux', 'running' FROM users`)
+	conn.Close(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if sb, err := s.GetSandbox(ctx, "sbx-antiga"); err != nil || sb.Docker != nil {
+		t.Errorf("%+v %v", sb, err)
+	}
+}

@@ -112,6 +112,8 @@ type SandboxStore interface {
 	// since é quando o dono pediu.
 	SetSandboxKeepOn(ctx context.Context, id string, since time.Time, until *time.Time) error
 	SetSandboxSize(ctx context.Context, id, size string) error
+	// SetSandboxDocker guarda se o ambiente que se cria para ela tem Docker.
+	SetSandboxDocker(ctx context.Context, id string, docker bool) error
 	// SetSandboxWork guarda o que a sandbox respondeu. Suspender a marca antes
 	// como WorkUnknown: sem resposta, é o que fica.
 	SetSandboxWork(ctx context.Context, id string, work WorkState) error

@@ -113,6 +113,10 @@ func (s *Store) SetSandboxSize(ctx context.Context, id, size string) error {
 	return s.changeOne(ctx, "UPDATE sandboxes SET size = $2 WHERE id = $1", id, size)
 }
 
+func (s *Store) SetSandboxDocker(ctx context.Context, id string, docker bool) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET docker = $2 WHERE id = $1", id, docker)
+}
+
 func (s *Store) SetSandboxWork(ctx context.Context, id string, work cp.WorkState) error {
 	return s.changeOne(ctx, "UPDATE sandboxes SET work = $2 WHERE id = $1", id, string(work))
 }

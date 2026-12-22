@@ -227,6 +227,9 @@ type Sandbox struct {
 	// Size é o tamanho escolhido no catálogo; vazio, o do blueprint. Vale ao
 	// criar e ao retomar.
 	Size string `json:"size,omitempty"`
+	// Docker diz se o ambiente dela tem Docker: o blueprint pode mudar depois. nil
+	// é o das sandboxes de antes de isso ser guardado.
+	Docker *bool `json:"-"`
 	// Pinned impede a plataforma de apagá-la sozinha.
 	Pinned bool `json:"pinned,omitempty"`
 	// KeepOnUntil impede a suspensão por falta de uso até esta hora.

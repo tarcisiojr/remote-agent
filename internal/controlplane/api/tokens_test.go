@@ -109,7 +109,7 @@ var browserRoutes = []string{
 	"GET /teams/{id}/profile-policy", "PUT /teams/{id}/profile-policy", "GET /sandboxes/{id}/profile", "POST /sandboxes/{id}/profile",
 	// Configuração da plataforma.
 	"GET /agents", "PUT /agents", "DELETE /agents", "POST /agents/custom", "PUT /agents/custom/{id}", "DELETE /agents/custom/{id}",
-	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /policy",
+	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /policy", "GET /policy/docker",
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
 	"GET /themes", "POST /themes", "PUT /themes/active", "GET /themes/{id}/theme.css", "DELETE /themes/{id}",
 	"GET /notifications", "PUT /notifications/google-chat", "DELETE /notifications/google-chat",

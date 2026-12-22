@@ -29,6 +29,9 @@ func (s *Service) ClaimWarm(ctx context.Context, owner User, pool, blueprint, co
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if err := s.CheckReserve(ctx, sb); err != nil {
+		return sb, err
+	}
 	s.Audit(ctx, owner, "sandbox.claim", sb.ID, "reserva="+pool)
 	if title, err := cleanTitle(title); err == nil && title != "" {
 		if err := s.store.SetSandboxTitle(ctx, sb.ID, title, false); err != nil {

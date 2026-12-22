@@ -296,6 +296,12 @@ func TestRegrasDePushPelaAPI(t *testing.T) {
 	if audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1}); audit[0].Detail != `Web: git.protectDefault de herdado para all; git.protected de herdado para ["release/*"]` {
 		t.Errorf("auditoria: %+v", audit)
 	}
+	if status, got := do(t, admin, http.MethodGet, h.ts.URL+"/api/v1/policy/docker?teamId=web", "", nil); status != http.StatusOK || strings.TrimSpace(got) != `{"sandboxes":0}` {
+		t.Errorf("sandboxes com Docker: %d %s", status, got)
+	}
+	if status, _ := do(t, dev, http.MethodGet, h.ts.URL+"/api/v1/policy/docker", "", nil); status != http.StatusForbidden {
+		t.Errorf("quem não administra contou as sandboxes: %d", status)
+	}
 	put(admin, "teams/web", `{"name":"Web","policy":{"git":{}}}`, http.StatusOK) // vazio volta a herdar
 	if audit, _ := h.store.PageAudit(context.Background(), cp.PageQuery{Limit: 1}); !strings.HasSuffix(audit[0].Detail, `git.protectDefault de all para herdado (afrouxou); git.protected de ["release/*"] para herdado (afrouxou)`) {
 		t.Errorf("auditoria do que afrouxou: %+v", audit)
