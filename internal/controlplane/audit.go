@@ -23,7 +23,7 @@ var openDetails = []string{
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
-	"organization.update", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
+	"organization.update", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"limits.update", "agents.update", "agents.save", "network.allow", "network.block", "notifications.google_chat", "theme.install",
 	"token.create", "token.revoke", "token.policy",
 	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.policy",

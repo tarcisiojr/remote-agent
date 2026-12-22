@@ -10,6 +10,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 const autoRepo = "https://gitlab.com/g/api.git"
@@ -106,5 +107,75 @@ func TestBasesAntigasSaem(t *testing.T) {
 	}
 	if got := strings.Join(left, " "); got != "nova atual trocada-agora" {
 		t.Fatalf("ficaram: %s", got)
+	}
+}
+
+// retiring retira o repositório assim que a sandbox fica pronta, antes de a
+// cópia dele ser guardada.
+type retiring struct{ cp.Store }
+
+func (r retiring) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, ref, msg string) error {
+	if to == cp.StateRunning {
+		if err := cptest.SetOrganizationRepos(ctx, r, cp.RepoRule{}); err != nil {
+			return err
+		}
+	}
+	return r.Store.UpdateSandbox(ctx, id, from, to, ref, msg)
+}
+
+func TestRepositorioRetiradoNaoDeixaBase(t *testing.T) {
+	e := setupBases(t)
+	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, retiring{e.Store}, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
+	cptest.RunningSandboxOn(t, e, e.Ana, autoRepo)
+	if all := bases(t, e); len(all) != 0 {
+		t.Errorf("a cópia não deveria ser guardada: %+v", all)
+	}
+}
+
+// A cópia do repositório retirado sai na limpeza seguinte, sem esperar os dias
+// sem uso; a que uma sandbox pode estar copiando fica até a outra.
+func TestLimpezaApagaABaseDoRepositorioRetirado(t *testing.T) {
+	e := setupBases(t)
+	ctx, now := context.Background(), time.Now()
+	for volume, b := range map[string]cp.RepoBase{
+		"retirada": {Repo: "gitlab.com/acme/api", UsedAt: now.Add(-2 * time.Hour)},
+		"em-uso":   {Repo: "gitlab.com/acme/web", UsedAt: now},
+		"liberada": {Repo: "gitlab.com/outro/x", UsedAt: now.Add(-2 * time.Hour)},
+	} {
+		b.Volume, b.OwnerID, b.BlueprintID, b.CreatedAt = volume, e.Ana.ID, "linux-claude", now
+		if err := e.Store.SaveRepoBase(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule := cp.RepoRule{Only: []string{"gitlab.com/outro"}}
+	if err := errors.Join(cptest.SetOrganizationRepos(ctx, e.Store, rule), e.Svc.PruneRepoBases(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	left := map[string]bool{}
+	for _, b := range bases(t, e) {
+		left[b.Volume] = true
+	}
+	if len(left) != 2 || !left["em-uso"] || !left["liberada"] {
+		t.Errorf("ficaram: %v", left)
+	}
+}
+
+// Só a recusa apaga: com o banco fora, ninguém sabe se o repositório saiu.
+func TestFalhaAoConferirNaoApagaABase(t *testing.T) {
+	e := setupBases(t)
+	ctx, now := context.Background(), time.Now()
+	db := storetest.NewFaulty(e.Store)
+	e.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 20, LivePoll: time.Millisecond}, db, e.Prov, cptest.LiveAll{Store: e.Store}, nil)
+	b := cp.RepoBase{Volume: "guardada", OwnerID: e.Ana.ID, Repo: "gitlab.com/acme/api", BlueprintID: "linux-claude", CreatedAt: now, UsedAt: now.Add(-2 * time.Hour)}
+	if err := errors.Join(e.Store.SaveRepoBase(ctx, b), cptest.SetOrganizationRepos(ctx, e.Store, cp.RepoRule{})); err != nil {
+		t.Fatal(err)
+	}
+	db.Fail("OrganizationRepos")
+	if err := e.Svc.PruneRepoBases(ctx); err != nil || len(bases(t, e)) != 1 {
+		t.Fatalf("a cópia deveria ficar: %+v %v", bases(t, e), err)
+	}
+	db.Fail()
+	if err := e.Svc.PruneRepoBases(ctx); err != nil || len(bases(t, e)) != 0 {
+		t.Fatalf("com a recusa conhecida, sai: %+v %v", bases(t, e), err)
 	}
 }

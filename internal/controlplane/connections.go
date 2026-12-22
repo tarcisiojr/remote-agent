@@ -24,8 +24,12 @@ type Connection struct {
 	BaseURL  string `json:"baseUrl"`
 	Username string `json:"username"` // o dono do token no servidor
 	// Scopes são os grupos ou organizações para os quais a conta é a preferida,
-	// como "acme" ou "acme/plataforma". Não limitam o que o token alcança.
+	// como "acme" ou "acme/plataforma". Não limitam onde ela é usada: isso é de
+	// Repositories.
 	Scopes []string `json:"scopes"`
+	// Repositories são os repositórios em que a pessoa deixa a plataforma usar a
+	// conta. O valor zero não deixa nenhum.
+	Repositories RepoRule `json:"repositories"`
 	// Default é a conta usada no servidor quando nenhum alcance decide.
 	Default   bool      `json:"default"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -43,12 +47,15 @@ type GitAccount struct {
 	Token string
 }
 
-// GitAccounts decide qual conta da pessoa um repositório usa. connectionID é a
-// conta escolhida para o recurso; vazio, vale a regra automática. Sem conta, o
-// erro é um AccountMissingError.
+// GitAccounts decide qual conta da pessoa um repositório usa. Sem conta, o erro
+// é um AccountMissingError; fora das listas de repositórios, um RepoDeniedError.
 type GitAccounts interface {
 	// Connection escolhe a conta sem ler o cofre.
-	Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error)
+	Connection(ctx context.Context, use RepoUse) (Connection, error)
+	// CheckRepo e Refusals dizem se um recurso pode trabalhar no repositório dele.
+	CheckRepo(ctx context.Context, use RepoUse) error
+	CheckShared(ctx context.Context, teamID, repoURL string) error
+	Refusals(ctx context.Context, uses []RepoUse) ([]string, error)
 	// TriggerConnection é a conta com que o gatilho age. O que ainda não tem
 	// uma fica com a escolhida aqui: a identidade dele não muda mais sozinha.
 	TriggerConnection(ctx context.Context, t Trigger) (Connection, error)
@@ -67,6 +74,9 @@ const (
 	AccountAmbiguous = "connection_ambiguous"
 	// AccountTokenMissing indica que o cofre não tem o token desta conta.
 	AccountTokenMissing = "connection_token_missing"
+	// AccountRefused indica que as contas do servidor não estão liberadas para o
+	// repositório (RepoDeniedError).
+	AccountRefused = "repository_not_allowed"
 )
 
 // AccountMissingError indica que não há uma conta utilizável para o
@@ -84,8 +94,9 @@ func NoAccount(err error) bool {
 
 // PickConnection escolhe, entre as contas da pessoa, a do repositório. É o
 // único lugar com essa regra: 1) a do recurso (boundID); 2) a de alcance mais
-// específico; 3) a padrão do servidor, ou a única. Na dúvida, recusa. reason é
-// vazio quando houve escolha.
+// específico; 3) a padrão do servidor, ou a única. As regras 2 e 3 só olham as
+// contas liberadas para o repositório; a do recurso é conferida depois, por
+// Accounts. Na dúvida, recusa. reason é vazio quando houve escolha.
 func PickConnection(conns []Connection, boundID, repoURL string) (chosen Connection, reason string) {
 	here := []Connection{}
 	for _, c := range conns {
@@ -101,6 +112,10 @@ func PickConnection(conns []Connection, boundID, repoURL string) (chosen Connect
 	}
 	if len(here) == 0 {
 		return Connection{}, AccountNone
+	}
+	here = slices.DeleteFunc(here, func(c Connection) bool { return !c.Repositories.Allows(repoURL) })
+	if len(here) == 0 {
+		return Connection{}, AccountRefused
 	}
 	best, reach := here, 0
 	for _, c := range here {
@@ -124,10 +139,16 @@ func PickConnection(conns []Connection, boundID, repoURL string) (chosen Connect
 // scopeReach é quantos segmentos do caminho do repositório o alcance mais
 // específico cobre; 0 se nenhum cobre. "acme" não cobre "acme-interno/api".
 func scopeReach(scopes []string, repoURL string) int {
-	path := strings.Split(strings.ToLower(scm.RepoPath(repoURL)), "/")
+	return prefixReach(scopes, scm.RepoPath(repoURL))
+}
+
+// prefixReach é quantos segmentos de name o prefixo mais longo cobre, sem
+// diferenciar maiúsculas; 0 se nenhum cobre.
+func prefixReach(prefixes []string, name string) int {
+	path := strings.Split(strings.ToLower(name), "/")
 	reach := 0
-	for _, scope := range scopes {
-		s := strings.Split(strings.ToLower(scope), "/")
+	for _, prefix := range prefixes {
+		s := strings.Split(strings.ToLower(prefix), "/")
 		if len(s) <= len(path) && slices.Equal(s, path[:len(s)]) {
 			reach = max(reach, len(s))
 		}
@@ -145,6 +166,8 @@ type ConnectionReader interface {
 // AccountStore é o que a escolha consulta e onde ela fica guardada.
 type AccountStore interface {
 	ConnectionReader
+	OrganizationRepos(ctx context.Context) (RepoRule, error)
+	TeamRepos(ctx context.Context, id string) (RepoRule, error)
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
@@ -172,9 +195,14 @@ func NewAccounts(store AccountStore, tokens ConnectionTokens, registry scm.Regis
 	return &Accounts{store: store, tokens: tokens, scm: registry}
 }
 
-// Connection escolhe a conta da pessoa para o repositório.
-func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL string) (Connection, error) {
-	if connectionID == "" && repoURL != "" {
+// Connection escolhe a conta da pessoa para o repositório e confere se a
+// organização, o time e a conta deixam trabalhar nele.
+func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, error) {
+	// Antes da conta: um repositório público, sem nenhuma, também precisa estar liberado.
+	if err := a.checkRules(ctx, use, nil); err != nil {
+		return Connection{}, err
+	}
+	if use.ConnectionID == "" && use.RepoURL != "" {
 		// Sem saber quais eram as contas antigas da pessoa, qualquer escolha
 		// automática poderia trocar a identidade. A ordem importa: lida depois,
 		// a lista já tem o que a importação trouxe.
@@ -182,17 +210,24 @@ func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoUR
 		if err != nil {
 			return Connection{}, err
 		}
-		if slices.Contains(pending, ownerID) {
+		if slices.Contains(pending, use.OwnerID) {
 			return Connection{}, fmt.Errorf("%w: as contas conectadas ainda estão sendo importadas; tente de novo em instantes", ErrSecretsUnavailable)
 		}
 	}
-	conns, err := a.store.ListConnections(ctx, ownerID)
+	conns, err := a.store.ListConnections(ctx, use.OwnerID)
 	if err != nil {
 		return Connection{}, err
 	}
-	c, reason := PickConnection(conns, connectionID, repoURL)
-	if reason != "" {
-		return Connection{}, a.missing(reason, repoURL)
+	c, reason := PickConnection(conns, use.ConnectionID, use.RepoURL)
+	switch reason {
+	case "":
+	case AccountRefused:
+		return Connection{}, &RepoDeniedError{RepoLevelConnection, RepoName(use.RepoURL)}
+	default:
+		return Connection{}, a.missing(reason, use.RepoURL)
+	}
+	if err := a.checkRules(ctx, use, &c); err != nil {
+		return Connection{}, err
 	}
 	return c, nil
 }
@@ -200,7 +235,7 @@ func (a *Accounts) Connection(ctx context.Context, ownerID, connectionID, repoUR
 // SandboxConnection é a conta com que a sandbox age no repositório dela. A que
 // ainda não tem uma fica com a escolhida aqui.
 func (a *Accounts) SandboxConnection(ctx context.Context, sb Sandbox) (Connection, error) {
-	c, err := a.Connection(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	c, err := a.Connection(ctx, sb.RepoUse())
 	if err != nil || sb.ConnectionID != "" {
 		return c, err
 	}
@@ -227,7 +262,7 @@ func (a *Accounts) SandboxAccount(ctx context.Context, sb Sandbox) (GitAccount, 
 
 // TriggerConnection é a conta com que o gatilho age; ver GitAccounts.
 func (a *Accounts) TriggerConnection(ctx context.Context, t Trigger) (Connection, error) {
-	c, err := a.Connection(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
+	c, err := a.Connection(ctx, t.RepoUse())
 	if err == nil {
 		err = CheckTriggerServer(a.scm, t.Provider, c)
 	}
@@ -268,7 +303,7 @@ func CheckTriggerServer(registry scm.Registry, provider string, c Connection) er
 	return nil
 }
 
-// withToken lê o token da conta.
+// withToken lê o token da conta, que já passou por Connection.
 func (a *Accounts) withToken(ctx context.Context, c Connection) (GitAccount, error) {
 	token := ""
 	if a.tokens != nil {
@@ -310,15 +345,16 @@ func (a *Accounts) missing(reason, repoURL string) error {
 
 // BindConnection escolhe a conta que um recurso novo passa a usar sempre.
 // Sem nenhuma conta do servidor, devolve o valor zero: o repositório pode ser
-// público. Mais de uma, sem como decidir, é erro.
-func BindConnection(ctx context.Context, accounts GitAccounts, ownerID, connectionID, repoURL string) (Connection, error) {
-	if repoURL == "" {
-		if connectionID != "" {
+// público. Mais de uma, sem como decidir, é erro, como o repositório fora das
+// listas de quem o usa.
+func BindConnection(ctx context.Context, accounts GitAccounts, use RepoUse) (Connection, error) {
+	if use.RepoURL == "" {
+		if use.ConnectionID != "" {
 			return Connection{}, fmt.Errorf("%w: a conta de código só vale com um repositório", ErrInvalidInput)
 		}
 		return Connection{}, nil
 	}
-	c, err := accounts.Connection(ctx, ownerID, connectionID, repoURL)
+	c, err := accounts.Connection(ctx, use)
 	if NoAccount(err) {
 		return Connection{}, nil
 	}

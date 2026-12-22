@@ -70,6 +70,9 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	if err := req.keepInTeam(user, sb); err != nil {
 		return cp.Blueprint{}, err
 	}
+	if err := s.checkRepo(ctx, sb, req.TeamID); err != nil {
+		return cp.Blueprint{}, err
+	}
 	bp := base
 	bp.Version = 0
 	bp.ID, bp.Name, bp.Description = ids.New("snap-"), name, desc
@@ -99,6 +102,18 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	}
 	s.sandboxes.Audit(ctx, user, "blueprint.create", bp.ID, "sandbox="+sb.ID)
 	return bp, nil
+}
+
+// checkRepo confere se o repositório do workspace ainda está liberado, para a
+// sandbox e para o time que vai receber a cópia.
+func (s *Service) checkRepo(ctx context.Context, sb cp.Sandbox, teamID string) error {
+	use := sb.RepoUse()
+	err := s.sandboxes.Accounts().CheckRepo(ctx, use)
+	if err == nil && teamID != "" && teamID != sb.TeamID {
+		use.TeamID = teamID
+		err = s.sandboxes.Accounts().CheckRepo(ctx, use)
+	}
+	return err
 }
 
 // keepInTeam resolve o time do blueprint novo e recusa levar o workspace para

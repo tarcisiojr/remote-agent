@@ -158,7 +158,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
-	conn, err := cp.BindConnection(ctx, a.accounts, user.ID, req.ConnectionID, req.RepoURL)
+	conn, err := cp.BindConnection(ctx, a.accounts, cp.RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL})
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
@@ -291,7 +291,7 @@ func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id
 	if *id == "" || t.RepoURL == "" {
 		return cp.Connection{}, fmt.Errorf("%w: escolha uma conta para um gatilho com repositório", cp.ErrInvalidInput)
 	}
-	c, err := a.accounts.Connection(ctx, t.OwnerID, *id, t.RepoURL)
+	c, err := a.accounts.Connection(ctx, cp.RepoUse{OwnerID: t.OwnerID, TeamID: t.TeamID, ConnectionID: *id, RepoURL: t.RepoURL})
 	if err != nil {
 		return cp.Connection{}, err
 	}
@@ -325,6 +325,17 @@ func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) er
 	}
 	a.svc.Audit(ctx, user, action, id, t.Name)
 	return nil
+}
+
+// Refusals diz, na ordem de list, por que cada gatilho ou agendamento está
+// parado: o repositório saiu da lista da organização, do time ou da conta de
+// código. Vazio, ele trabalha.
+func (a *Service) Refusals(ctx context.Context, list ...cp.Trigger) ([]string, error) {
+	uses := make([]cp.RepoUse, len(list))
+	for i, t := range list {
+		uses[i] = t.RepoUse()
+	}
+	return a.accounts.Refusals(ctx, uses)
 }
 
 // ListTriggers devolve os gatilhos da pessoa e os dos times dela.

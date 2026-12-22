@@ -85,6 +85,17 @@ func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {
 		_ = a.fail(ctx, task, "", err)
 		return
 	}
+	// Pode ter saído das listas na espera.
+	if err := a.accounts.CheckRepo(ctx, t.RepoUse()); cp.RepoDenied(err) {
+		_ = a.fail(ctx, task, "", err)
+		return
+	} else if err != nil { // não deu para saber: tenta de novo na próxima rodada
+		a.log.Warn("não foi possível conferir o repositório da tarefa em espera", "tarefa", task.ID, "erro", err)
+		if err := a.store.WaitTask(ctx, task.ID, "", "esperando para conferir se o repositório está liberado"); err != nil {
+			a.log.Error("não foi possível devolver a tarefa à espera", "tarefa", task.ID, "erro", err)
+		}
+		return
+	}
 	owner, err := a.owner(ctx, t)
 	if err != nil {
 		_ = a.fail(ctx, task, "", err)

@@ -14,7 +14,7 @@ import (
 
 // account é uma conta da pessoa num servidor de código.
 func account(id, ownerID, base string) cp.Connection {
-	return cp.Connection{ID: id, OwnerID: ownerID, Provider: cp.ProviderGitLab, Name: "Conta " + id, BaseURL: base, Username: "ana"}
+	return cp.Connection{ID: id, OwnerID: ownerID, Provider: cp.ProviderGitLab, Name: "Conta " + id, BaseURL: base, Username: "ana", Repositories: cp.AllRepos}
 }
 
 func testConnections(t *testing.T, s cp.Store) {
@@ -55,7 +55,7 @@ func testConnections(t *testing.T, s cp.Store) {
 		}
 	}
 	got := get("a")
-	if !got.Default || got.OwnerID != ana.ID || got.BaseURL != lab || got.Username != "ana" || !slices.Equal(got.Scopes, first.Scopes) || got.CreatedAt.IsZero() || got.UpdatedAt.IsZero() {
+	if !got.Default || got.OwnerID != ana.ID || got.BaseURL != lab || got.Username != "ana" || !slices.Equal(got.Scopes, first.Scopes) || !got.Repositories.All || got.CreatedAt.IsZero() || got.UpdatedAt.IsZero() {
 		t.Fatalf("conta: %+v", got)
 	}
 	if b := get("b"); b.Default || b.Scopes == nil {
@@ -88,6 +88,15 @@ func testConnections(t *testing.T, s cp.Store) {
 	}
 	if err := s.UpdateConnection(ctx, old, next); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("a conta mudou desde a leitura: %v", err)
+	}
+	// A lista de repositórios vai e volta; vazia, não vira "todos".
+	for _, rule := range []cp.RepoRule{{Only: []string{"gitlab.com/acme"}}, {Only: []string{}}, cp.AllRepos} {
+		old := get("b")
+		next := old
+		next.Repositories = rule
+		if err := s.UpdateConnection(ctx, old, next); err != nil || !get("b").Repositories.Equal(rule) {
+			t.Errorf("repositórios %+v: %+v %v", rule, get("b").Repositories, err)
+		}
 	}
 	old = get("b")
 	next = old

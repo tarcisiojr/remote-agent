@@ -29,6 +29,8 @@ type Client interface {
 	// MoveIssue põe o cartão da issue na coluna dos quadros do projeto e devolve
 	// os quadros onde ele mudou. Coluna que não existe é *ColumnError.
 	MoveIssue(ctx context.Context, base, token, project string, iid int, column string) ([]string, error)
+	// SearchRepositories procura entre os repositórios que o token alcança.
+	SearchRepositories(ctx context.Context, base, token string, q RepoQuery) (RepoPage, error)
 	// Permissions confere o que o token permite. repos são repositórios em que
 	// a pessoa usa a plataforma, para as permissões que valem por repositório.
 	Permissions(ctx context.Context, base, token string, repos []string) (TokenReport, error)

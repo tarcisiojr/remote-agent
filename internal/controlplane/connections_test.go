@@ -14,7 +14,7 @@ import (
 
 func TestEscolhaDaConta(t *testing.T) {
 	account := func(id, base string, isDefault bool, scopes ...string) cp.Connection {
-		return cp.Connection{ID: id, BaseURL: base, Default: isDefault, Scopes: scopes}
+		return cp.Connection{ID: id, BaseURL: base, Default: isDefault, Scopes: scopes, Repositories: cp.AllRepos}
 	}
 	const lab = "https://gitlab.com"
 	work, personal := account("trabalho", lab, true), account("pessoal", lab, false)
@@ -67,7 +67,7 @@ func TestEscolhaDaConta(t *testing.T) {
 // addAccount conecta mais uma conta da Ana no gitlab.com.
 func addAccount(t *testing.T, e cptest.Env, id string, isDefault bool) {
 	t.Helper()
-	c := cp.Connection{ID: id, OwnerID: e.Ana.ID, Provider: cp.ProviderGitLab, Name: id, BaseURL: "https://gitlab.com", Username: id, Default: isDefault}
+	c := cp.Connection{ID: id, OwnerID: e.Ana.ID, Provider: cp.ProviderGitLab, Name: id, BaseURL: "https://gitlab.com", Username: id, Default: isDefault, Repositories: cp.AllRepos}
 	if err := e.Store.CreateConnection(context.Background(), c, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestSandboxFicaComAContaDela(t *testing.T) {
 		t.Errorf("a do primeiro uso também não passa a outra: %s", got)
 	}
 	// Só o dono escolhe outra, e entre as dele.
-	bia := cp.Connection{ID: "con-bia", OwnerID: e.Bia.ID, Provider: cp.ProviderGitLab, Name: "Da Bia", BaseURL: "https://gitlab.com", Username: "bia"}
+	bia := cp.Connection{ID: "con-bia", OwnerID: e.Bia.ID, Provider: cp.ProviderGitLab, Name: "Da Bia", BaseURL: "https://gitlab.com", Username: "bia", Repositories: cp.AllRepos}
 	if err := e.Store.CreateConnection(ctx, bia, 0); err != nil {
 		t.Fatal(err)
 	}

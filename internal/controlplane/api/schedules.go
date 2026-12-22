@@ -34,11 +34,14 @@ type scheduleView struct {
 	NextRunAt   *time.Time `json:"nextRunAt"`
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
+	// Blocked diz por que ele está parado, como nos gatilhos; vazio, trabalha.
+	Blocked string `json:"blocked"`
 }
 
-func viewSchedule(r *http.Request, t cp.Trigger, owner string) scheduleView {
+func viewSchedule(r *http.Request, t cp.Trigger, owner, blocked string) scheduleView {
 	return scheduleView{
-		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
+		Blocked: blocked,
+		ID:      t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
 			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, Agent: t.Agent, PermissionMode: t.PermissionMode,
 			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID, ConnectionID: ownConnection(r, t),
@@ -48,13 +51,17 @@ func viewSchedule(r *http.Request, t cp.Trigger, owner string) scheduleView {
 
 func (a *AutomationRoutes) listSchedules(w http.ResponseWriter, r *http.Request) {
 	list, err := a.Automation.ListSchedules(r.Context(), UserFrom(r))
+	var blocked []string
+	if err == nil {
+		blocked, err = a.Automation.Refusals(r.Context(), list...)
+	}
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	names, items := a.server.svc.OwnerNames(r.Context()), make([]scheduleView, 0, len(list))
-	for _, t := range list {
-		items = append(items, viewSchedule(r, t, names(t.OwnerID)))
+	for i, t := range list {
+		items = append(items, viewSchedule(r, t, names(t.OwnerID), blocked[i]))
 	}
 	writeList(w, r, scheduleList, items)
 }
@@ -81,7 +88,7 @@ func (a *AutomationRoutes) saveSchedule(w http.ResponseWriter, r *http.Request, 
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, status, viewSchedule(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID)))
+	writeJSON(w, status, viewSchedule(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID), a.blocked(r, t)))
 }
 
 func (a *AutomationRoutes) runSchedule(w http.ResponseWriter, r *http.Request) {

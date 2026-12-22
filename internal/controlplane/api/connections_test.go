@@ -35,12 +35,12 @@ func TestContasPelaAPI(t *testing.T) {
 		status             int
 		want               string
 	}{
-		"token recusado":        {"POST", "", `{"provider":"gitlab","token":"ruim"}`, 422, "gitlab_rejected"},
-		"sem token":             {"POST", "", `{"provider":"github","token":" "}`, 422, "informe um token do GitHub"},
-		"sem HTTPS":             {"POST", "", `{"provider":"github","baseUrl":"http://github.com","token":"gh"}`, 422, "HTTPS"},
-		"parecido com local":    {"POST", "", `{"provider":"github","baseUrl":"http://127.0.0.1.evil.com","token":"gh"}`, 422, "HTTPS"},
-		"campo desconhecido":    {"POST", "", `{"provider":"gitlab","token":"x","ownerId":"outro"}`, 400, "invalid_request"},
-		"nome repetido":         {"POST", "", `{"provider":"gitlab","token":"bom","name":"FIXA"}`, 409, "já tem uma conta"},
+		"token recusado":        {"POST", "", `{"provider":"gitlab","token":"ruim","repositories":` + allRepos + `}`, 422, "gitlab_rejected"},
+		"sem token":             {"POST", "", `{"provider":"github","token":" ","repositories":` + allRepos + `}`, 422, "informe um token do GitHub"},
+		"sem HTTPS":             {"POST", "", `{"provider":"github","baseUrl":"http://github.com","token":"gh","repositories":` + allRepos + `}`, 422, "HTTPS"},
+		"parecido com local":    {"POST", "", `{"provider":"github","baseUrl":"http://127.0.0.1.evil.com","token":"gh","repositories":` + allRepos + `}`, 422, "HTTPS"},
+		"campo desconhecido":    {"POST", "", `{"provider":"gitlab","token":"x","ownerId":"outro","repositories":` + allRepos + `}`, 400, "invalid_request"},
+		"nome repetido":         {"POST", "", `{"provider":"gitlab","token":"bom","name":"FIXA","repositories":` + allRepos + `}`, 409, "já tem uma conta"},
 		"de outra pessoa":       {"PATCH", "/" + id, `{"token":"bom-pessoal"}`, 409, "identity_change"},
 		"endereço sem token":    {"PATCH", "/" + id, `{"baseUrl":"https://gitlab.com","confirm":true}`, 422, "token do servidor novo"},
 		"renomear":              {"PATCH", "/" + id, `{"name":"Trabalho"}`, 200, `"name":"Trabalho"`},
@@ -49,7 +49,7 @@ func TestContasPelaAPI(t *testing.T) {
 		"servidores":            {"GET", "/servers", "", 200, `{"provider":"gitlab","name":"GitLab","baseUrl":"` + h.gl.URL},
 		"uso":                   {"GET", "/" + id + "/usage", "", 200, `{"sandboxes":[],"triggers":[]}`},
 		"conta de um repo":      {"GET", "/match?repoUrl=" + strings.Replace(h.gl.URL, "http:", "https:", 1) + "/acme/api", "", 200, `"connectionId":"` + id + `","reason":""`},
-		"repo sem conta":        {"GET", "/match?repoUrl=https://codeberg.org/a/b", "", 200, `"connectionId":"","reason":"not_connected","candidates":[]`},
+		"repo sem conta":        {"GET", "/match?repoUrl=https://codeberg.org/a/b", "", 200, `"connectionId":"","reason":"not_connected","blocked":"","candidates":[]`},
 		"endereço de repo ruim": {"GET", "/match?repoUrl=x", "", 422, "URL HTTPS"},
 	} {
 		if status, body := call(r.method, r.path, r.body); status != r.status || !strings.Contains(body, r.want) {

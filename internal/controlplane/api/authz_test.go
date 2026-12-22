@@ -68,7 +68,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
-		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona"}, 0),
+		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona", Repositories: cp.AllRepos}, 0),
 		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
 		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, 1000),
 		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, 1000),
@@ -89,6 +89,11 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
 	}
 }
+
+const (
+	allRepos  = `{"all":true,"only":[]}`
+	sameRepos = `{"all":true,"only":[],"previous":` + allRepos + `}`
+)
 
 const schedule = `{"name":"n","repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","instructions":"i","cron":"0 9 * * *","timeZone":"UTC","teamId":"{team}"}`
 
@@ -146,21 +151,26 @@ var routeAccess = map[string]struct {
 	"PUT /teams/{id}/members/{userId}":                   {`{"role":"member"}`, []string{"maintainer", "admin"}},
 	"DELETE /teams/{id}/members/{userId}":                {"", []string{"maintainer", "admin"}},
 	// O perfil do time; o pessoal e o da organização estão em TestPerfisPelaAPI.
-	"GET /profiles/{level}":              {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /profiles/{level}/instructions": {`{"text":"x","version":0}`, []string{"admin"}},
-	"POST /profiles/{level}/skills":      {`{"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
-	"POST /profiles/{level}/imports":     {"x", []string{"admin"}},
-	"GET /profile-items/{id}":            {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"GET /profile-items/{id}/versions":   {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /profile-items/{id}":            {`{"version":1,"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
-	"PUT /profile-items/{id}/state":      {`{"enabled":true,"required":true}`, []string{"admin"}},
-	"POST /profile-items/{id}/restore":   {`{"version":1}`, []string{"admin"}},
-	"DELETE /profile-items/{id}":         {"", []string{"admin"}},
-	"PUT /profile-items/{id}/dismissed":  {`{"dismissed":true}`, []string{"dona", "membro", "maintainer", "admin"}},
-	"GET /teams/{id}/profile-policy":     {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /teams/{id}/profile-policy":     {`{"personalSkills":true,"commands":false}`, []string{"admin"}},
-	"GET /sandboxes/{id}/profile":        {"", []string{"dona"}},
-	"POST /sandboxes/{id}/profile":       {"", []string{"dona"}},
+	"GET /profiles/{level}":                      {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /profiles/{level}/instructions":         {`{"text":"x","version":0}`, []string{"admin"}},
+	"POST /profiles/{level}/skills":              {`{"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
+	"POST /profiles/{level}/imports":             {"x", []string{"admin"}},
+	"GET /profile-items/{id}":                    {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /profile-items/{id}/versions":           {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /profile-items/{id}":                    {`{"version":1,"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
+	"PUT /profile-items/{id}/state":              {`{"enabled":true,"required":true}`, []string{"admin"}},
+	"POST /profile-items/{id}/restore":           {`{"version":1}`, []string{"admin"}},
+	"DELETE /profile-items/{id}":                 {"", []string{"admin"}},
+	"PUT /profile-items/{id}/dismissed":          {`{"dismissed":true}`, []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /teams/{id}/profile-policy":             {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}/profile-policy":             {`{"personalSkills":true,"commands":false}`, []string{"admin"}},
+	"GET /sandboxes/{id}/profile":                {"", []string{"dona"}},
+	"POST /sandboxes/{id}/profile":               {"", []string{"dona"}},
+	"GET /connections/{id}/repositories":         {"", []string{"dona"}},
+	"POST /connections/{id}/repositories/impact": {allRepos, []string{"dona"}},
+	"GET /teams/{id}/repositories":               {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}/repositories":               {sameRepos, []string{"admin"}},
+	"POST /teams/{id}/repositories/impact":       {allRepos, []string{"admin"}},
 }
 
 // editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.

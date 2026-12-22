@@ -122,13 +122,20 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
 		return err
 	}
-	// Quem não mexe no repositório nem na conta segue com a que já tem.
+	// Quem não mexe no repositório nem na conta segue com a que já tem, mas o time
+	// novo também precisa deixar trabalhar nele.
+	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL}
 	if req.RepoURL != t.RepoURL || req.changesAccount(*t) {
-		conn, err := cp.BindConnection(ctx, a.accounts, owner.ID, req.ConnectionID, req.RepoURL)
+		conn, err := cp.BindConnection(ctx, a.accounts, use)
 		if err != nil {
 			return err
 		}
 		t.ConnectionID = conn.ID
+	} else if req.TeamID != t.TeamID {
+		use.ConnectionID = t.ConnectionID
+		if err := a.accounts.CheckRepo(ctx, use); err != nil {
+			return err
+		}
 	}
 	expr := strings.Join(strings.Fields(req.Cron), " ")
 	now := time.Now()
@@ -282,6 +289,9 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 	a.events.Lock()
 	defer a.events.Unlock()
 	owner, err := a.owner(ctx, t)
+	if err == nil {
+		err = a.accounts.CheckRepo(ctx, t.RepoUse())
+	}
 	if err != nil {
 		return err
 	}

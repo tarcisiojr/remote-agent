@@ -19,6 +19,9 @@ const maxName = 60
 // Store é o que o serviço guarda e consulta.
 type Store interface {
 	cp.TeamStore
+	cp.RepoRuleStore
+	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
+	ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
 }

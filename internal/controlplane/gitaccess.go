@@ -24,6 +24,7 @@ func (e *SCMError) Unwrap() error { return e.Err }
 // GitAccess é a credencial que o control plane usa no git de uma sandbox.
 type GitAccess struct {
 	SandboxID string
+	TeamID    string
 	Owner     User
 	RepoURL   string
 	BaseURL   string // servidor da conta conectada
@@ -55,7 +56,13 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	return GitAccess{SandboxID: sb.ID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Username: p.GitUser, Token: account.Token}, nil
+	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Username: p.GitUser, Token: account.Token}, nil
+}
+
+// CheckGitRead diz se o git da sandbox pode ler, sem credencial, outro
+// repositório do mesmo servidor. A lista da conta não entra: ela não é usada.
+func (s *Service) CheckGitRead(ctx context.Context, access GitAccess, repoURL string) error {
+	return s.accounts.CheckShared(ctx, access.TeamID, repoURL)
 }
 
 // Accounts é a escolha da conta de código das pessoas.
@@ -84,7 +91,7 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 	if connectionID == "" || sb.RepoURL == "" {
 		return fmt.Errorf("%w: escolha uma conta para uma sandbox com repositório", ErrInvalidInput)
 	}
-	c, err := s.accounts.Connection(ctx, sb.OwnerID, connectionID, sb.RepoURL)
+	c, err := s.accounts.Connection(ctx, RepoUse{OwnerID: sb.OwnerID, TeamID: sb.TeamID, ConnectionID: connectionID, RepoURL: sb.RepoURL})
 	if err != nil || c.ID == sb.ConnectionID {
 		return err
 	}

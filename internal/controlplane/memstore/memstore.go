@@ -52,6 +52,8 @@ type Store struct {
 	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
 	org            cp.Organization
+	orgRepos       cp.RepoRule
+	teamRepos      map[string]cp.RepoRule
 	teams          map[string]cp.Team
 	members        map[string]map[string]cp.TeamRole // time → pessoa
 	apiTokens      []apiToken
@@ -85,6 +87,8 @@ func New() *Store {
 		connections: map[string]cp.Connection{},
 		imports:     map[string]bool{},
 		org:         cp.DefaultOrganization,
+		orgRepos:    cp.AllRepos,
+		teamRepos:   map[string]cp.RepoRule{},
 		teams:       map[string]cp.Team{},
 		members:     map[string]map[string]cp.TeamRole{},
 		tokenPolicy: cp.DefaultAPITokenPolicy,

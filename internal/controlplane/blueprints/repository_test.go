@@ -122,3 +122,39 @@ func TestBlueprintsDoRepositorioNaoAcumulam(t *testing.T) {
 		t.Fatalf("apagado: %q", got.Blueprint)
 	}
 }
+
+// Duplicar leva para a equipe o workspace que era só da pessoa: com o
+// repositório retirado depois da cópia, é recusado antes de copiar.
+func TestDuplicarPassaPelaLista(t *testing.T) {
+	e := roomy(t)
+	ctx := context.Background()
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMaintainer})
+	personal, err := e.Blueprints.AgentCreate(ctx, cptest.RunningSandboxOn(t, e, e.Ana, autoRepo).ID, blueprints.SaveRequest{Name: "API pronta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ofTeam := personal
+	ofTeam.ID, ofTeam.OriginTeam = "bp-do-time", "web"
+	if err := e.Store.CreateBlueprint(ctx, ofTeam); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, id string, refused bool) {
+		t.Helper()
+		before, _ := e.Store.ListBlueprints(ctx)
+		_, err := e.Blueprints.Duplicate(ctx, e.Ana, id)
+		after, _ := e.Store.ListBlueprints(ctx)
+		if cp.RepoDenied(err) != refused || !refused && err != nil || refused && len(after) != len(before) {
+			t.Errorf("%s: %v (%d blueprints, eram %d)", when, err, len(after), len(before))
+		}
+	}
+	if err := cptest.SetTeamRepos(ctx, e.Store, "web", cp.RepoRule{}); err != nil {
+		t.Fatal(err)
+	}
+	check("o time de destino recusa", ofTeam.ID, true)
+	check("fora do time", personal.ID, false)
+	if err := cptest.SetOrganizationRepos(ctx, e.Store, cp.RepoRule{}); err != nil {
+		t.Fatal(err)
+	}
+	check("a organização recusa", personal.ID, true)
+	check("o que não veio de um repositório", "linux-claude", false)
+}

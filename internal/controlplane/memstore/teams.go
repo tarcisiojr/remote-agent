@@ -92,7 +92,7 @@ func (s *Store) CreateTeam(_ context.Context, t cp.Team) error {
 		return cp.ErrConflict
 	}
 	t.CreatedAt = time.Now().UTC()
-	s.teams[t.ID], s.members[t.ID] = t, map[string]cp.TeamRole{}
+	s.teams[t.ID], s.members[t.ID], s.teamRepos[t.ID] = t, map[string]cp.TeamRole{}, cp.AllRepos
 	return nil
 }
 
@@ -146,6 +146,7 @@ func (s *Store) DeleteTeam(_ context.Context, id string) error {
 	}
 	delete(s.teams, id)
 	delete(s.members, id)
+	delete(s.teamRepos, id)
 	s.leaveTeam(id, "")
 	s.profiles.dropTeam(id)
 	return nil

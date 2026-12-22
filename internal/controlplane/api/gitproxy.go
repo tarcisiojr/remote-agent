@@ -18,15 +18,13 @@ import (
 // servidor, como a API REST, aceitariam a mesma credencial.
 var gitServices = regexp.MustCompile(`^(.+)/(info/refs|git-upload-pack|git-receive-pack)$`)
 
-// repoSegment é um trecho do caminho de um repositório; "." e ".." não passam.
-var repoSegment = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$|^\.[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
-
 // gitHeaders são os cabeçalhos do git que seguem ao servidor.
 var gitHeaders = []string{"Accept", "Accept-Encoding", "Content-Type", "Content-Encoding", "Git-Protocol", "User-Agent"}
 
 // gitCall é uma chamada do git de uma sandbox, já conferida.
 type gitCall struct {
 	target *url.URL
+	repo   string // endereço do repositório pedido
 	push   bool
 	own    bool // é o repositório da sandbox, o único que recebe a credencial
 }
@@ -42,10 +40,8 @@ func parseGitCall(r *http.Request, access cp.GitAccess) (gitCall, error) {
 	if m == nil {
 		return gitCall{}, errors.New("só clone, fetch e push passam por aqui")
 	}
-	for _, segment := range strings.Split(m[1], "/") {
-		if !repoSegment.MatchString(segment) {
-			return gitCall{}, errors.New("caminho de repositório inválido")
-		}
+	if !scm.CleanPath(m[1]) {
+		return gitCall{}, errors.New("caminho de repositório inválido")
 	}
 	service, method, query := m[2], http.MethodPost, ""
 	if service == "info/refs" {
@@ -55,11 +51,15 @@ func parseGitCall(r *http.Request, access cp.GitAccess) (gitCall, error) {
 	if r.Method != method || (service != "git-upload-pack" && service != "git-receive-pack") {
 		return gitCall{}, errors.New("só clone, fetch e push passam por aqui")
 	}
+	repo := strings.TrimSuffix(m[1], ".git")
 	mine, err := scm.ProjectPath(access.RepoURL, access.BaseURL)
 	call := gitCall{
-		target: &url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/" + m[1] + "/" + m[2], RawQuery: query},
+		repo: (&url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/" + repo}).String(),
+		// Sempre com ".git": sem ele, o GitLab redireciona, e o git da sandbox
+		// seguiria direto ao servidor, sem a credencial.
+		target: &url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/" + repo + ".git/" + m[2], RawQuery: query},
 		push:   service == "git-receive-pack",
-		own:    err == nil && strings.EqualFold(strings.TrimSuffix(m[1], ".git"), mine),
+		own:    err == nil && strings.EqualFold(repo, mine),
 	}
 	if call.push && !call.own {
 		return gitCall{}, errors.New("esta sandbox só publica no repositório dela")
@@ -69,7 +69,7 @@ func parseGitCall(r *http.Request, access cp.GitAccess) (gitCall, error) {
 
 // gitProxy leva o git das sandboxes ao GitLab ou GitHub. A credencial é
 // acrescentada aqui e só no repositório da sandbox; nos demais do mesmo
-// servidor, a leitura é anônima.
+// servidor, a leitura é anônima e passa pelas listas da organização e do time.
 func (s *Server) gitProxy() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		access, err := s.svc.AgentGit(r.Context(), r.Header.Get(protocol.SandboxHeader))
@@ -81,6 +81,12 @@ func (s *Server) gitProxy() http.Handler {
 		if err != nil {
 			gitRefuse(w, http.StatusForbidden, err.Error())
 			return
+		}
+		if !call.own {
+			if err := s.svc.CheckGitRead(r.Context(), access, call.repo); err != nil {
+				gitRefuse(w, http.StatusForbidden, s.agentError(r.Context(), access.SandboxID, err).Error())
+				return
+			}
 		}
 		if call.push && r.Method == http.MethodPost {
 			s.svc.Audit(r.Context(), access.Owner, "git.push", access.SandboxID, access.RepoURL)

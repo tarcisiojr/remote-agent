@@ -32,7 +32,7 @@ func withAccounts(t *testing.T) (cptest.AutoEnv, *storetest.Faulty) {
 		{ID: "con-2", Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com"},
 		{ID: "con-hub", Provider: cp.ProviderGitHub, BaseURL: "https://github.com"},
 	} {
-		c.OwnerID, c.Name, c.Username = a.Ana.ID, c.ID, "ana"
+		c.OwnerID, c.Name, c.Username, c.Repositories = a.Ana.ID, c.ID, "ana", cp.AllRepos
 		if err := a.Store.CreateConnection(context.Background(), c, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -300,7 +300,7 @@ func TestTrocarAContaEnquantoATarefaAbre(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := withAccounts(t)
-			if err := a.Store.CreateConnection(ctx, cp.Connection{ID: "con-3", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com", Name: "con-3", Username: "ana"}, 0); err != nil {
+			if err := a.Store.CreateConnection(ctx, cp.Connection{ID: "con-3", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com", Name: "con-3", Username: "ana", Repositories: cp.AllRepos}, 0); err != nil {
 				t.Fatal(err)
 			}
 			tr, _ := cptest.NewTrigger(t, a)

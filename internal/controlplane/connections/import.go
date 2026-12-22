@@ -116,6 +116,7 @@ func (s *Service) importAccount(ctx context.Context, old cp.GitAccount) error {
 
 func (s *Service) importRecord(ctx context.Context, c cp.Connection) (cp.Connection, error) {
 	c.ID, c.BaseURL = importedID(c.OwnerID, c.Provider), scm.NormalizeBaseURL(c.BaseURL)
+	c.Repositories = cp.AllRepos // era assim no formato antigo
 	var err error
 	if c.Name, err = s.name(ctx, c, ""); err != nil {
 		return cp.Connection{}, err

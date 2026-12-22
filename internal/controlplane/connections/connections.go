@@ -22,10 +22,9 @@ import (
 // Store é o que as contas guardam e consultam.
 type Store interface {
 	cp.ConnectionStore
+	cp.AccountStore
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error)
-	SetSandboxConnection(ctx context.Context, id, from, to string) error
-	SetTriggerConnection(ctx context.Context, id, from, to string) error
 }
 
 // Vault guarda os tokens.
@@ -65,17 +64,19 @@ func (e *RejectedError) BadToken() bool { return errors.Is(e.Err, scm.ErrUnautho
 
 // Service cuida das contas de código.
 type Service struct {
-	store  Store
-	vault  Vault
-	scm    scm.Registry
-	audit  cp.Auditor
-	log    *slog.Logger
-	owners sync.Map // por pessoa: uma mudança de cada vez, no banco e no cofre
+	store Store
+	vault Vault
+	scm   scm.Registry
+	// accounts decide em quais repositórios cada conta trabalha.
+	accounts cp.GitAccounts
+	audit    cp.Auditor
+	log      *slog.Logger
+	owners   sync.Map // por pessoa: uma mudança de cada vez, no banco e no cofre
 }
 
 // New cria o serviço.
 func New(store Store, vault Vault, registry scm.Registry, audit cp.Auditor, log *slog.Logger) *Service {
-	return &Service{store: store, vault: vault, scm: registry, audit: audit, log: log}
+	return &Service{store: store, vault: vault, scm: registry, accounts: cp.NewAccounts(store, vault, registry), audit: audit, log: log}
 }
 
 func (s *Service) lock(ownerID string) (unlock func()) {
@@ -95,6 +96,9 @@ type Request struct {
 	Token   string   `json:"token"`
 	Scopes  []string `json:"scopes"`
 	Default bool     `json:"default"`
+	// Repositories são os repositórios em que a conta pode ser usada. É preciso
+	// dizer: faltar não é o mesmo que todos.
+	Repositories *cp.RepoRule `json:"repositories"`
 }
 
 // Patch traz só o que muda numa conta.
@@ -105,6 +109,8 @@ type Patch struct {
 	Token   *string   `json:"token"`
 	Scopes  *[]string `json:"scopes"`
 	Default *bool     `json:"default"`
+	// Repositories troca a lista inteira; sem ele, ela fica como está.
+	Repositories *cp.RepoRuleChange `json:"repositories"`
 	// Confirm aceita que a conta passe a ser de outro usuário ou servidor.
 	Confirm bool `json:"confirm"`
 }
@@ -151,6 +157,12 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 	if c.Scopes, err = cleanScopes(req.Scopes); err != nil {
 		return cp.Connection{}, err
 	}
+	if req.Repositories == nil {
+		return cp.Connection{}, fmt.Errorf("%w: diga em quais repositórios a conta pode ser usada", cp.ErrInvalidInput)
+	}
+	if c.Repositories, err = req.Repositories.Clean(c.BaseURL); err != nil {
+		return cp.Connection{}, err
+	}
 	token := strings.TrimSpace(req.Token)
 	if c.Username, err = s.checkToken(ctx, p, c.BaseURL, token); err != nil {
 		return cp.Connection{}, err
@@ -169,7 +181,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 		}
 		return cp.Connection{}, err
 	}
-	s.audit.Audit(ctx, user, "connection.create", c.ID, describe(created))
+	s.audit.Audit(ctx, user, "connection.create", c.ID, describe(created)+", repositórios="+describeRepos(created.Repositories))
 	return created, nil
 }
 
@@ -247,6 +259,16 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 		if c.Scopes, err = cleanScopes(*p.Scopes); err != nil {
 			return cp.Connection{}, err
 		}
+	}
+	if p.Repositories != nil {
+		if !p.Repositories.Previous.Equal(old.Repositories) {
+			return cp.Connection{}, cp.ErrRepoRuleChanged
+		}
+		if c.Repositories, err = p.Repositories.Rule().Clean(c.BaseURL); err != nil {
+			return cp.Connection{}, err
+		}
+	} else if !c.Repositories.All && !scm.SameHost(c.BaseURL, old.BaseURL) {
+		return cp.Connection{}, fmt.Errorf("%w: a lista de repositórios é do endereço antigo; mande a do novo", cp.ErrInvalidInput)
 	}
 	if p.Default != nil {
 		c.Default = *p.Default
@@ -329,30 +351,31 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 }
 
 // Permissions confere ao vivo o que o token permite, nos repositórios dos
-// gatilhos da pessoa que usam a conta.
+// gatilhos da pessoa que usam a conta e ainda podem trabalhar neles.
 func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm.TokenReport, error) {
 	c, err := s.get(ctx, user, cp.ViewConnection, id)
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
-	p, ok := s.scm.ByID(c.Provider)
-	if !ok {
-		return scm.TokenReport{}, cp.ErrNotFound
-	}
-	token, err := s.vault.ConnectionToken(ctx, c)
+	p, token, err := s.token(ctx, c)
 	if err != nil {
-		return scm.TokenReport{}, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
-	}
-	if token == "" {
-		return scm.TokenReport{}, cp.TokenMissing(c)
+		return scm.TokenReport{}, err
 	}
 	usage, err := s.usage(ctx, c)
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
+	uses := make([]cp.RepoUse, len(usage.Triggers))
+	for i, t := range usage.Triggers {
+		uses[i] = cp.RepoUse{OwnerID: c.OwnerID, TeamID: t.teamID, ConnectionID: c.ID, RepoURL: t.RepoURL}
+	}
+	refusals, err := s.accounts.Refusals(ctx, uses)
+	if err != nil {
+		return scm.TokenReport{}, err
+	}
 	repos := []string{}
-	for _, t := range usage.Triggers {
-		if path := scm.RepoPath(t.RepoURL); t.provider == c.Provider && !slices.Contains(repos, path) {
+	for i, t := range usage.Triggers {
+		if path := scm.RepoPath(t.RepoURL); refusals[i] == "" && t.provider == c.Provider && !slices.Contains(repos, path) {
 			repos = append(repos, path)
 		}
 	}
@@ -452,6 +475,9 @@ func changes(old, c cp.Connection, token bool) string {
 	}
 	if !slices.Equal(c.Scopes, old.Scopes) {
 		out += ", alcance " + strings.Join(c.Scopes, " ")
+	}
+	if !c.Repositories.Equal(old.Repositories) {
+		out += fmt.Sprintf(", repositórios=%s (era %s)", describeRepos(c.Repositories), describeRepos(old.Repositories))
 	}
 	if c.Default != old.Default {
 		out += fmt.Sprintf(", padrão=%t", c.Default)

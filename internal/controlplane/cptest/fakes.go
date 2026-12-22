@@ -164,7 +164,7 @@ func (f Secrets) connect(t *testing.T, db cp.ConnectionStore, ownerID string) {
 		if cred == nil {
 			continue
 		}
-		c := cp.Connection{ID: "con-" + provider + "-" + ownerID, OwnerID: ownerID, Provider: provider, Name: provider, BaseURL: cred.BaseURL, Username: "ana"}
+		c := cp.Connection{ID: "con-" + provider + "-" + ownerID, OwnerID: ownerID, Provider: provider, Name: provider, BaseURL: cred.BaseURL, Username: "ana", Repositories: cp.AllRepos}
 		if err := db.CreateConnection(context.Background(), c, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -222,22 +222,31 @@ type Accounts struct {
 }
 
 // Connection devolve uma conta sem id, do servidor do repositório.
-func (f Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL string) (cp.Connection, error) {
+func (f Accounts) Connection(ctx context.Context, use cp.RepoUse) (cp.Connection, error) {
 	if f.Err != nil {
 		return cp.Connection{}, f.Err
 	}
 	if f.Username == "" { // ninguém conectou nada
-		return cp.NewAccounts(memstore.New(), nil, SCM(nil)).Connection(ctx, ownerID, "", repoURL)
+		return cp.NewAccounts(memstore.New(), nil, SCM(nil)).Connection(ctx, cp.RepoUse{OwnerID: use.OwnerID, RepoURL: use.RepoURL})
 	}
-	c := cp.Connection{ID: connectionID, OwnerID: ownerID, Provider: cp.ProviderGitLab, Name: "Teste", BaseURL: "https://" + scm.Host(repoURL), Username: f.Username}
-	if scm.Host(repoURL) == "github.com" {
+	c := cp.Connection{ID: use.ConnectionID, OwnerID: use.OwnerID, Provider: cp.ProviderGitLab, Name: "Teste", BaseURL: "https://" + scm.Host(use.RepoURL), Username: f.Username}
+	if scm.Host(use.RepoURL) == "github.com" {
 		c.Provider = cp.ProviderGitHub
 	}
 	return c, nil
 }
 
+// CheckRepo libera qualquer repositório.
+func (f Accounts) CheckRepo(context.Context, cp.RepoUse) error { return nil }
+
+func (f Accounts) CheckShared(context.Context, string, string) error { return nil }
+
+func (f Accounts) Refusals(_ context.Context, uses []cp.RepoUse) ([]string, error) {
+	return make([]string, len(uses)), nil
+}
+
 func (f Accounts) TriggerConnection(ctx context.Context, t cp.Trigger) (cp.Connection, error) {
-	c, err := f.Connection(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
+	c, err := f.Connection(ctx, t.RepoUse())
 	if err == nil {
 		err = cp.CheckTriggerServer(SCM(nil), t.Provider, c)
 	}
@@ -250,6 +259,11 @@ func (f Accounts) TriggerAccount(ctx context.Context, t cp.Trigger) (cp.GitAccou
 }
 
 func (f *Commenter) CurrentUser(context.Context, string, string) (string, error) { return "ana", nil }
+
+// SearchRepositories acha sempre os mesmos dois.
+func (f *Commenter) SearchRepositories(context.Context, string, string, scm.RepoQuery) (scm.RepoPage, error) {
+	return scm.RepoPage{Paths: []string{"acme/api", "acme/site"}}, f.Err
+}
 
 func (f *Commenter) CreateMergeRequest(context.Context, string, string, string, scm.MergeRequest) (scm.CreatedMR, error) {
 	return scm.CreatedMR{}, f.Err

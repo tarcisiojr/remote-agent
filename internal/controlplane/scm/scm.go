@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -184,6 +186,15 @@ func RepoPath(repoURL string) string {
 		return ""
 	}
 	return strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+}
+
+// repoSegment é um trecho do caminho de um repositório; "." e ".." não passam.
+var repoSegment = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$|^\.[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
+
+// CleanPath diz se o caminho, já decodificado, é só de nomes de grupos e
+// repositórios: nada que o servidor possa entender como outro lugar.
+func CleanPath(path string) bool {
+	return !slices.ContainsFunc(strings.Split(path, "/"), func(s string) bool { return !repoSegment.MatchString(s) })
 }
 
 // host devolve o host em minúsculas, sem a porta quando ela é a padrão.

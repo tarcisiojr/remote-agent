@@ -37,6 +37,10 @@ func ValidEnvName(name string) bool {
 
 // buildSpec descreve a sandbox ao provider.
 func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint) (provider.Spec, error) {
+	// A lista pode ter mudado entre o pedido e a criação.
+	if err := s.accounts.CheckRepo(ctx, sb.RepoUse()); err != nil {
+		return provider.Spec{}, err
+	}
 	env, err := s.userEnv(ctx, user, sb)
 	if err != nil {
 		return provider.Spec{}, err

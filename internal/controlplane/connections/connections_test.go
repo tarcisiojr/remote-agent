@@ -24,6 +24,10 @@ type server struct {
 	down  bool
 	bases []string // endereços que receberam um token
 	repos []string // repositórios da última conferência de permissões
+	// A busca de repositórios: o que ela acha, o que foi pedido e se nunca responde.
+	found   scm.RepoPage
+	queries []scm.RepoQuery
+	slow    bool
 }
 
 func (s *server) CurrentUser(_ context.Context, base, token string) (string, error) {
@@ -116,6 +120,9 @@ func (e env) connect(t *testing.T, req connections.Request) cp.Connection {
 	if req.Provider == "" {
 		req.Provider = cp.ProviderGitLab
 	}
+	if req.Repositories == nil {
+		req.Repositories = &cp.AllRepos
+	}
 	c, err := e.conns.Create(context.Background(), e.Ana, req)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +175,7 @@ func TestConectarContas(t *testing.T) {
 		req  connections.Request
 		want error
 	}{
-		"quem não opera agentes": {auditor, connections.Request{Provider: "gitlab", Token: "tok-x"}, cp.ErrForbidden},
+		"quem não opera agentes": {auditor, connections.Request{Provider: "gitlab", Token: "tok-x", Repositories: &cp.AllRepos}, cp.ErrForbidden},
 		"servidor desconhecido":  {e.Ana, connections.Request{Provider: "outro", Token: "tok-x"}, cp.ErrInvalidInput},
 		"sem token":              {e.Ana, connections.Request{Provider: "gitlab", Token: " "}, cp.ErrInvalidInput},
 		"sem HTTPS":              {e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x", BaseURL: "http://gitlab.com"}, cp.ErrInvalidInput},
@@ -181,20 +188,21 @@ func TestConectarContas(t *testing.T) {
 		"alcances demais":        {e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x", Scopes: many}, cp.ErrInvalidInput},
 		"token recusado":         {e.Ana, connections.Request{Provider: "gitlab", Token: "ruim"}, scm.ErrUnauthorized},
 	} {
+		c.req.Repositories = &cp.AllRepos // o resto do pedido é que está errado
 		if _, err := e.conns.Create(ctx, c.user, c.req); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	e.code.down = true
 	var rejected *connections.RejectedError
-	if _, err := e.conns.Create(ctx, e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x"}); !errors.As(err, &rejected) || rejected.BadToken() {
+	if _, err := e.conns.Create(ctx, e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x", Repositories: &cp.AllRepos}); !errors.As(err, &rejected) || rejected.BadToken() {
 		t.Errorf("servidor fora do ar: %v", err)
 	}
 	e.code.down = false
 	for i := 3; i < cp.MaxConnections; i++ {
 		e.connect(t, connections.Request{Token: "tok-x"})
 	}
-	if _, err := e.conns.Create(ctx, e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x"}); !errors.Is(err, cp.ErrConflict) {
+	if _, err := e.conns.Create(ctx, e.Ana, connections.Request{Provider: "gitlab", Token: "tok-x", Repositories: &cp.AllRepos}); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("acima do limite: %v", err)
 	}
 }
@@ -202,7 +210,7 @@ func TestConectarContas(t *testing.T) {
 // Uma falha no meio não deixa registro sem token nem tira a padrão do lugar.
 func TestConectarComFalhas(t *testing.T) {
 	ctx := context.Background()
-	req := connections.Request{Provider: "gitlab", Token: "tok-robo", Default: true}
+	req := connections.Request{Provider: "gitlab", Token: "tok-robo", Default: true, Repositories: &cp.AllRepos}
 	for name, fail := range map[string]func(env){
 		"gravar no cofre":   func(e env) { e.vault.fail = "write" },
 		"gravar no banco":   func(e env) { e.db.Fail("CreateConnection") },
@@ -474,16 +482,16 @@ func TestContaDeUmRepositorio(t *testing.T) {
 		"https://github.com/acme/api": {"", cp.AccountNone, 0},
 		"":                            {"", cp.AccountNone, 0},
 	} {
-		got, err := e.conns.Match(ctx, e.Ana, repo)
+		got, err := e.conns.Match(ctx, e.Ana, repo, "", "")
 		if err != nil || got.ConnectionID != want.id || got.Reason != want.reason || got.Candidates == nil || len(got.Candidates) != want.candidates {
 			t.Errorf("%q: %+v %v", repo, got, err)
 		}
 	}
-	if _, err := e.conns.Match(ctx, e.Ana, "x"); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := e.conns.Match(ctx, e.Ana, "x", "", ""); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("endereço inválido: %v", err)
 	}
 	e.db.Fail("ListConnections")
-	if _, err := e.conns.Match(ctx, e.Ana, "https://gitlab.com/a/b"); !errors.Is(err, storetest.ErrInjected) {
+	if _, err := e.conns.Match(ctx, e.Ana, "https://gitlab.com/a/b", "", ""); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("banco fora do ar: %v", err)
 	}
 }

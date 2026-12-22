@@ -240,7 +240,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.CheckSize(req.Size); err != nil {
 		return Sandbox{}, err
 	}
-	conn, err := BindConnection(ctx, s.accounts, user.ID, req.ConnectionID, req.RepoURL)
+	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL})
 	if err != nil {
 		return Sandbox{}, err
 	}

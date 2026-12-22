@@ -83,6 +83,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
 			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
 		}})
+	case cp.RepoDenied(err):
+		writeError(w, http.StatusForbidden, "repository_not_allowed", err.Error())
 	case errors.As(err, &missing):
 		writeAccountMissing(w, missing)
 	case errors.As(err, &token):

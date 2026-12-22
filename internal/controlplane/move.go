@@ -40,6 +40,9 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if old.State != StateRunning && old.State != StateSuspended {
 		return Sandbox{}, fmt.Errorf("%w: a sandbox está %s; espere ela terminar a operação", ErrConflict, old.State)
 	}
+	if err := s.accounts.CheckRepo(ctx, old.RepoUse()); err != nil {
+		return Sandbox{}, err
+	}
 	bp, err := s.blueprints.Choose(ctx, user, blueprintID, old.RepoURL)
 	if err != nil {
 		return Sandbox{}, err

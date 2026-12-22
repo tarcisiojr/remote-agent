@@ -28,6 +28,15 @@ func testTeams(t *testing.T, s cp.Store) {
 	org = cp.Organization{Name: "Acme"}
 	must(s.SetOrganization(ctx, org))
 
+	// Os repositórios: abertos de fábrica, e à parte do nome e das regras.
+	rule, err := s.OrganizationRepos(ctx)
+	check("a organização libera todos os repositórios", err == nil && rule.Equal(cp.AllRepos))
+	must(s.SetOrganizationRepos(ctx, cp.AllRepos, cp.RepoRule{Only: []string{"gitlab.com/acme"}}))
+	check("quem viu a lista antiga da organização não a troca", errors.Is(s.SetOrganizationRepos(ctx, cp.AllRepos, cp.AllRepos), cp.ErrRepoRuleChanged))
+	must(s.SetOrganization(ctx, org))
+	rule, err = s.OrganizationRepos(ctx)
+	check("a lista da organização", err == nil && rule.Equal(cp.RepoRule{Only: []string{"gitlab.com/acme"}}))
+
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana", Role: cp.RoleAdmin})
 	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t2", Email: "bia@x.com", Name: "bia", Role: cp.RoleDev})
 	check("sem times", ana.Teams != nil && len(ana.Teams) == 0)
@@ -38,6 +47,17 @@ func testTeams(t *testing.T, s cp.Store) {
 	check("renomear para um que existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "web"}), cp.ErrConflict))
 	check("time que não existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "nao", Name: "x"}), cp.ErrNotFound) && errors.Is(s.DeleteTeam(ctx, "nao"), cp.ErrNotFound))
 	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados", Policy: cp.TeamPolicy{}}))
+
+	rule, err = s.TeamRepos(ctx, "team-a")
+	check("o time novo só segue a organização", err == nil && rule.Equal(cp.AllRepos))
+	must(s.SetTeamRepos(ctx, "team-a", cp.AllRepos, cp.RepoRule{Only: []string{}}))
+	check("nem a do time", errors.Is(s.SetTeamRepos(ctx, "team-a", cp.AllRepos, cp.AllRepos), cp.ErrRepoRuleChanged))
+	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados"}))
+	rule, err = s.TeamRepos(ctx, "team-a")
+	other, _ := s.TeamRepos(ctx, "team-b")
+	check("uma lista vazia não é o mesmo que todos", err == nil && !rule.All && rule.Only != nil && other.All)
+	_, err = s.TeamRepos(ctx, "nao")
+	check("lista de um time que não existe", errors.Is(err, cp.ErrNotFound) && errors.Is(s.SetTeamRepos(ctx, "nao", cp.AllRepos, cp.AllRepos), cp.ErrNotFound))
 
 	must(s.AddMember(ctx, "team-b", bia.ID, cp.TeamMember))
 	must(s.AddMember(ctx, "team-b", ana.ID, cp.TeamMember))

@@ -253,7 +253,7 @@ func TestImportacaoPendenteNaoTrocaAIdentidade(t *testing.T) {
 			t.Fatal("a importação deveria falhar")
 		}
 		o.vault.recover()
-		other, err := o.conns.Create(ctx, user, connections.Request{Provider: "gitlab", Token: "tok-outra"})
+		other, err := o.conns.Create(ctx, user, connections.Request{Provider: "gitlab", Token: "tok-outra", Repositories: &cp.AllRepos})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,13 +261,13 @@ func TestImportacaoPendenteNaoTrocaAIdentidade(t *testing.T) {
 		agenda, _ := db.GetTrigger(ctx, "agenda")
 		_, err1 := accounts.SandboxAccount(ctx, lab)
 		_, err2 := accounts.TriggerAccount(ctx, agenda)
-		_, err3 := cp.BindConnection(ctx, accounts, o.ana, "", lab.RepoURL)
+		_, err3 := cp.BindConnection(ctx, accounts, cp.RepoUse{OwnerID: o.ana, RepoURL: lab.RepoURL})
 		for name, err := range map[string]error{"sandbox antiga": err1, "agendamento antigo": err2, "recurso novo": err3} {
 			if !errors.Is(err, cp.ErrSecretsUnavailable) || !strings.Contains(err.Error(), "importadas") {
 				t.Errorf("%s antes de importar: %v", name, err)
 			}
 		}
-		if got, err := cp.BindConnection(ctx, accounts, o.ana, other.ID, lab.RepoURL); err != nil || got.ID != other.ID {
+		if got, err := cp.BindConnection(ctx, accounts, cp.RepoUse{OwnerID: o.ana, ConnectionID: other.ID, RepoURL: lab.RepoURL}); err != nil || got.ID != other.ID {
 			t.Errorf("quem diz a conta não precisa esperar: %+v %v", got, err)
 		}
 		if err := o.conns.Import(ctx); err != nil {

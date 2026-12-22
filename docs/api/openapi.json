@@ -1025,6 +1025,9 @@
               "type": "string"
             }
           },
+          "repositories": {
+            "$ref": "#/components/schemas/RepoRule"
+          },
           "default": {
             "type": "boolean"
           },
@@ -1044,6 +1047,7 @@
           "baseUrl",
           "username",
           "scopes",
+          "repositories",
           "default",
           "createdAt",
           "updatedAt"
@@ -1072,6 +1076,9 @@
           "reason": {
             "type": "string"
           },
+          "blocked": {
+            "type": "string"
+          },
           "candidates": {
             "type": "array",
             "items": {
@@ -1082,6 +1089,7 @@
         "required": [
           "connectionId",
           "reason",
+          "blocked",
           "candidates"
         ]
       },
@@ -1118,11 +1126,61 @@
               "boolean"
             ]
           },
+          "repositories": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRuleChangeInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirm": {
             "type": "boolean"
           }
         },
         "additionalProperties": false
+      },
+      "ConnectionsRepoFound": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "allowed"
+        ]
+      },
+      "ConnectionsRepoResults": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsRepoFound"
+            }
+          },
+          "nextPage": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextPage"
+        ]
       },
       "ConnectionsRequestInput": {
         "type": "object",
@@ -1147,6 +1205,16 @@
           },
           "default": {
             "type": "boolean"
+          },
+          "repositories": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRuleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -3258,6 +3326,57 @@
         },
         "additionalProperties": false
       },
+      "RepoRule": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "only"
+        ]
+      },
+      "RepoRuleChangeInput": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous": {
+            "$ref": "#/components/schemas/RepoRuleInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepoRuleInput": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "RestoreRequestInput": {
         "type": "object",
         "properties": {
@@ -3759,6 +3878,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "blocked": {
+            "type": "string"
           }
         },
         "required": [
@@ -3779,7 +3901,8 @@
           "can",
           "nextRunAt",
           "lastEvent",
-          "lastEventAt"
+          "lastEventAt",
+          "blocked"
         ]
       },
       "ScmCreatedMR": {
@@ -4393,6 +4516,25 @@
         },
         "additionalProperties": false
       },
+      "TeamsRepoImpact": {
+        "type": "object",
+        "properties": {
+          "sandboxes": {
+            "type": "integer"
+          },
+          "triggers": {
+            "type": "integer"
+          },
+          "schedules": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sandboxes",
+          "triggers",
+          "schedules"
+        ]
+      },
       "Theme": {
         "type": "object",
         "properties": {
@@ -4634,6 +4776,9 @@
           },
           "secret": {
             "type": "string"
+          },
+          "blocked": {
+            "type": "string"
           }
         },
         "required": [
@@ -4656,7 +4801,8 @@
           "lastEventAt",
           "ownerName",
           "can",
-          "webhookUrl"
+          "webhookUrl",
+          "blocked"
         ]
       },
       "Unsent": {
@@ -7891,7 +8037,8 @@
                   {
                     "required": [
                       "provider",
-                      "token"
+                      "token",
+                      "repositories"
                     ]
                   }
                 ]
@@ -7939,6 +8086,24 @@
             "in": "query",
             "name": "repoUrl",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time do recurso",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conta já escolhida, para conferir a lista dela",
+            "in": "query",
+            "name": "connectionId",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -8131,6 +8296,139 @@
           }
         ],
         "summary": "Confere o que o token da conta permite",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{id}/repositories": {
+      "get": {
+        "description": "Pergunta ao servidor de código com o token da conta. `allowed` diz se as listas da organização, do time e da conta liberam o repositório.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getConnectionsByIdRepositories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Parte do caminho",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Página, a partir de 1",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Time do recurso",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsRepoResults"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Procura repositórios que a conta alcança",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{id}/repositories/impact": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postConnectionsByIdRepositoriesImpact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o que uma lista nova da conta pararia",
         "tags": [
           "connections"
         ]
@@ -9718,6 +10016,144 @@
           }
         ],
         "summary": "Muda a organização",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/organization/repositories": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getOrganizationRepositories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoRule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra os repositórios que a organização libera",
+        "tags": [
+          "organization"
+        ]
+      },
+      "put": {
+        "description": "Com `all` falso, só valem os de `only`; vazia, nenhum. Vale na hora. `previous` é a lista lida antes: se não é mais a que vale, a resposta é 409.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putOrganizationRepositories",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleChangeInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only",
+                      "previous"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoRule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Muda os repositórios que a organização libera",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/organization/repositories/impact": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postOrganizationRepositoriesImpact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsRepoImpact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conta o que uma lista nova pararia na organização",
         "tags": [
           "organization"
         ]
@@ -13688,6 +14124,174 @@
           }
         ],
         "summary": "Restringe os perfis nas sandboxes do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/repositories": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdRepositories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoRule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra os repositórios que o time libera",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Vale junto com a da organização: nunca amplia. `previous`, como na da organização.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putTeamsByIdRepositories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleChangeInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only",
+                      "previous"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoRule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Muda os repositórios que o time libera",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/repositories/impact": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postTeamsByIdRepositoriesImpact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsRepoImpact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conta o que uma lista nova pararia no time",
         "tags": [
           "teams"
         ]

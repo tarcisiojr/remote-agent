@@ -57,10 +57,24 @@ type triggerView struct {
 	ConnectionID string `json:"connectionId,omitempty"`
 	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
+	// Blocked diz por que o gatilho está parado: o repositório saiu da lista da
+	// organização, do time ou da conta. Vazio, ele trabalha.
+	Blocked string `json:"blocked"`
 }
 
-func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string) triggerView {
-	return triggerView{Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
+func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner, blocked string) triggerView {
+	return triggerView{Blocked: blocked, Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
+}
+
+// blocked diz por que o gatilho está parado. Quem chama já fez o que foi pedido:
+// não conseguir saber fica no registro, e não vira erro.
+func (a *AutomationRoutes) blocked(r *http.Request, t cp.Trigger) string {
+	why, err := a.Automation.Refusals(r.Context(), t)
+	if err != nil {
+		a.server.log.WarnContext(r.Context(), "não foi possível conferir a lista de repositórios", "gatilho", t.ID, "erro", err)
+		return ""
+	}
+	return why[0]
 }
 
 // ownConnection é a conta de código do gatilho, vazia para quem não a escolhe.
@@ -73,13 +87,17 @@ func ownConnection(r *http.Request, t cp.Trigger) string {
 
 func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) {
 	list, err := a.Automation.ListTriggers(r.Context(), UserFrom(r))
+	var blocked []string
+	if err == nil {
+		blocked, err = a.Automation.Refusals(r.Context(), list...)
+	}
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	names, items := a.server.svc.OwnerNames(r.Context()), make([]triggerView, 0, len(list))
-	for _, t := range list {
-		items = append(items, a.view(r, t, names(t.OwnerID)))
+	for i, t := range list {
+		items = append(items, a.view(r, t, names(t.OwnerID), blocked[i]))
 	}
 	writeList(w, r, triggerList, items)
 }
@@ -94,7 +112,7 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	view := a.view(r, t, UserFrom(r).Name)
+	view := a.view(r, t, UserFrom(r).Name, "") // acabou de passar pelas listas
 	if cp.Can(UserFrom(r), cp.ReadTriggerSecret, t.Resource()) {
 		view.Secret = secret
 	}
@@ -109,7 +127,7 @@ func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	view := a.view(r, t, UserFrom(r).Name)
+	view := a.view(r, t, UserFrom(r).Name, a.blocked(r, t))
 	view.Secret = secret
 	writeJSON(w, http.StatusOK, view)
 }
@@ -125,7 +143,7 @@ func (a *AutomationRoutes) patchTrigger(w http.ResponseWriter, r *http.Request) 
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID)))
+	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID), a.blocked(r, t)))
 }
 
 func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request) {

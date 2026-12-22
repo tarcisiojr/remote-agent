@@ -28,17 +28,29 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "GET /api/v1/connections", summary: "Lista as contas de código da pessoa", handler: in.listConnections, list: &connectionList, out: cp.Connection{}},
 		route{
 			pattern: "POST /api/v1/connections", summary: "Conecta uma conta de código", handler: in.createConnection,
-			body: connections.Request{}, needs: []string{"provider", "token"}, status: http.StatusCreated, out: cp.Connection{},
+			body: connections.Request{}, needs: []string{"provider", "token", "repositories"}, status: http.StatusCreated, out: cp.Connection{},
 		},
 		route{
 			pattern: "GET /api/v1/connections/match", summary: "Diz qual conta um repositório usaria", handler: in.matchConnection,
-			query: []param{{name: "repoUrl", about: "Endereço do repositório", required: true}}, out: connections.Match{},
+			query: []param{
+				{name: "repoUrl", about: "Endereço do repositório", required: true}, {name: "teamId", about: "Time do recurso"},
+				{name: "connectionId", about: "Conta já escolhida, para conferir a lista dela"},
+			}, out: connections.Match{},
 		},
 		route{pattern: "GET /api/v1/connections/servers", summary: "Lista os servidores de código da instalação", handler: in.connectionServers, out: connectionServers{}},
 		route{pattern: "PATCH /api/v1/connections/{id}", summary: "Muda uma conta de código", handler: in.patchConnection, body: connections.Patch{}, out: cp.Connection{}},
 		route{pattern: "DELETE /api/v1/connections/{id}", summary: "Desconecta uma conta de código", handler: in.deleteConnection},
 		route{pattern: "GET /api/v1/connections/{id}/permissions", summary: "Confere o que o token da conta permite", handler: in.connectionPermissions, out: scm.TokenReport{}},
 		route{pattern: "GET /api/v1/connections/{id}/usage", summary: "Mostra o que usa a conta", handler: in.connectionUsage, out: connections.Usage{}},
+		route{
+			pattern: "GET /api/v1/connections/{id}/repositories", summary: "Procura repositórios que a conta alcança", handler: in.connectionRepositories,
+			note:  "Pergunta ao servidor de código com o token da conta. `allowed` diz se as listas da organização, do time e da conta liberam o repositório.",
+			query: []param{{name: "search", about: "Parte do caminho"}, {name: "page", about: "Página, a partir de 1"}, {name: "teamId", about: "Time do recurso"}}, out: connections.RepoResults{},
+		},
+		route{
+			pattern: "POST /api/v1/connections/{id}/repositories/impact", summary: "Mostra o que uma lista nova da conta pararia", handler: in.connectionImpact,
+			body: cp.RepoRule{}, needs: []string{"all", "only"}, out: connections.Usage{},
+		},
 	)
 }
 

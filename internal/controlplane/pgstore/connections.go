@@ -8,11 +8,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const connectionCols = "id, owner_id::text, provider, name, base_url, username, scopes, is_default, created_at, updated_at"
+const connectionCols = "id, owner_id::text, provider, name, base_url, username, scopes, repositories, is_default, created_at, updated_at"
 
 func scanConnection(row pgx.CollectableRow) (cp.Connection, error) {
 	var c cp.Connection
-	err := row.Scan(&c.ID, &c.OwnerID, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Default, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.OwnerID, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Repositories, &c.Default, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
@@ -76,8 +76,8 @@ func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int
 		if err := clearDefault(ctx, tx, c); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default)
-			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default)
+		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default, repositories)
+			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8, $9)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, c.Repositories)
 		return mapErr(err)
 	})
 }
@@ -98,8 +98,8 @@ func (s *Store) UpdateConnection(ctx context.Context, old, c cp.Connection) erro
 		if err := clearDefault(ctx, tx, c); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE git_connections SET name = $2, base_url = $3, username = $4, scopes = COALESCE($5::text[], '{}'), is_default = $6, updated_at = clock_timestamp()
-			WHERE id = $1 AND updated_at = $7`, c.ID, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, old.UpdatedAt)
+		tag, err := tx.Exec(ctx, `UPDATE git_connections SET name = $2, base_url = $3, username = $4, scopes = COALESCE($5::text[], '{}'), is_default = $6, repositories = $8, updated_at = clock_timestamp()
+			WHERE id = $1 AND updated_at = $7`, c.ID, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, old.UpdatedAt, c.Repositories)
 		if err != nil {
 			return mapErr(err)
 		}

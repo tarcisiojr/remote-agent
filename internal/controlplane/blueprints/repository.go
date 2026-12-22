@@ -48,7 +48,10 @@ func (s *Service) AgentUse(ctx context.Context, sandboxID, id string) (cp.Bluepr
 // repositório, e passa a usá-lo nas próximas sandboxes automáticas. Não espera
 // aprovação porque não alcança mais ninguém: para a equipe, há a proposta.
 func (s *Service) AgentCreate(ctx context.Context, sandboxID string, req SaveRequest) (cp.Blueprint, error) {
-	_, owner, repo, err := s.agentRepo(ctx, sandboxID)
+	sb, owner, repo, err := s.agentRepo(ctx, sandboxID)
+	if err == nil {
+		err = s.checkRepo(ctx, sb, "") // antes de apagar as cópias antigas
+	}
 	if err != nil {
 		return cp.Blueprint{}, err
 	}

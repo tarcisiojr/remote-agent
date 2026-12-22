@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	cp "remote-agents/internal/controlplane"
@@ -28,7 +29,7 @@ type TriggerUse struct {
 	RepoURL  string `json:"repoUrl"`
 	Schedule bool   `json:"schedule"`
 
-	provider string
+	provider, teamID string
 }
 
 // Match é a conta que um repositório usaria, para a pessoa ver antes de criar
@@ -37,13 +38,27 @@ type Match struct {
 	// ConnectionID é a escolhida; vazio, Reason diz o motivo (cp.Account*).
 	ConnectionID string `json:"connectionId"`
 	Reason       string `json:"reason"`
+	// Blocked diz quem não deixa trabalhar neste repositório; vazio, pode.
+	Blocked string `json:"blocked"`
 	// Candidates são todas as contas da pessoa no servidor do repositório.
 	Candidates []cp.Connection `json:"candidates"`
 }
 
-// Match escolhe, entre as contas da pessoa, a do repositório.
-func (s *Service) Match(ctx context.Context, user cp.User, repoURL string) (Match, error) {
+// Match escolhe, entre as contas da pessoa, a do repositório. teamID e
+// connectionID são o time e a conta que ela já escolheu; podem ser vazios.
+func (s *Service) Match(ctx context.Context, user cp.User, repoURL, teamID, connectionID string) (Match, error) {
 	if err := cp.ValidateRepoURL(repoURL); err != nil {
+		return Match{}, err
+	}
+	if err := cp.CheckShare(user, teamID); err != nil {
+		return Match{}, err
+	}
+	blocked := ""
+	err := s.accounts.CheckRepo(ctx, cp.RepoUse{OwnerID: user.ID, TeamID: teamID, ConnectionID: connectionID, RepoURL: repoURL})
+	switch {
+	case cp.RepoDenied(err):
+		blocked = err.Error()
+	case err != nil && !errors.Is(err, cp.ErrSecretsUnavailable): // contas ainda sendo importadas: criar diz isso
 		return Match{}, err
 	}
 	conns, err := s.store.ListConnections(ctx, user.ID)
@@ -51,7 +66,7 @@ func (s *Service) Match(ctx context.Context, user cp.User, repoURL string) (Matc
 		return Match{}, err
 	}
 	chosen, reason := cp.PickConnection(conns, "", repoURL)
-	return Match{ConnectionID: chosen.ID, Reason: reason, Candidates: slices.DeleteFunc(conns, func(c cp.Connection) bool {
+	return Match{ConnectionID: chosen.ID, Reason: reason, Blocked: blocked, Candidates: slices.DeleteFunc(conns, func(c cp.Connection) bool {
 		return !scm.SameHost(repoURL, c.BaseURL)
 	})}, nil
 }
@@ -87,7 +102,7 @@ func (s *Service) usage(ctx context.Context, c cp.Connection) (Usage, error) {
 	}
 	for _, t := range triggers {
 		if uses(t.ConnectionID, t.RepoURL) {
-			out.Triggers = append(out.Triggers, TriggerUse{ID: t.ID, Name: t.Name, RepoURL: t.RepoURL, Schedule: t.IsSchedule(), provider: t.Provider})
+			out.Triggers = append(out.Triggers, TriggerUse{ID: t.ID, Name: t.Name, RepoURL: t.RepoURL, Schedule: t.IsSchedule(), provider: t.Provider, teamID: t.TeamID})
 		}
 	}
 	return out, nil

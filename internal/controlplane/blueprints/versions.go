@@ -403,7 +403,14 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	// Duplicar é como a pessoa compartilha o que o agente preparou só para ela.
 	// O que é de um time continua nele: o workspace não é só de quem duplica.
 	b.OriginTeam = b.Origin()
-	b.TeamID, b.Private, b.Repo = copyTeam(user, b.OriginTeam), b.OriginTeam != "", ""
+	team := copyTeam(user, b.OriginTeam)
+	if b.Repo != "" { // sai de só da pessoa: o repositório ainda precisa estar liberado
+		use := cp.RepoUse{OwnerID: user.ID, TeamID: team, RepoURL: "https://" + b.Repo}
+		if err := s.sandboxes.Accounts().CheckRepo(ctx, use); err != nil {
+			return cp.Blueprint{}, err
+		}
+	}
+	b.TeamID, b.Private, b.Repo = team, b.OriginTeam != "", ""
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {

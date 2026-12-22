@@ -28,6 +28,17 @@ type UserStore interface {
 	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
 }
 
+// RepoRuleStore guarda em quais repositórios a organização e os times deixam os
+// agentes trabalharem. É separado do nome e das regras deles: quem muda uma
+// coisa não regrava a outra. A lista da conta de código está nela.
+type RepoRuleStore interface {
+	OrganizationRepos(ctx context.Context) (RepoRule, error)
+	SetOrganizationRepos(ctx context.Context, old, r RepoRule) error
+	// TeamRepos e SetTeamRepos devolvem ErrNotFound se o time não existe.
+	TeamRepos(ctx context.Context, teamID string) (RepoRule, error)
+	SetTeamRepos(ctx context.Context, teamID string, old, r RepoRule) error
+}
+
 // TeamStore guarda a organização, os times e quem faz parte deles.
 type TeamStore interface {
 	Organization(ctx context.Context) (Organization, error)
@@ -331,6 +342,7 @@ type TaskStore interface {
 type Store interface {
 	UserStore
 	TeamStore
+	RepoRuleStore
 	LoginStore
 	WebSessionStore
 	APITokenStore

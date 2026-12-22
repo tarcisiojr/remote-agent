@@ -80,6 +80,10 @@ var browserRoutes = []string{
 	"GET /secrets", "PUT /secrets/{name}", "DELETE /secrets/{name}",
 	"GET /connections", "POST /connections", "GET /connections/match", "GET /connections/servers",
 	"PATCH /connections/{id}", "DELETE /connections/{id}", "GET /connections/{id}/permissions", "GET /connections/{id}/usage",
+	// As listas de repositórios: um token não muda o que o limita, nem procura com a conta.
+	"GET /connections/{id}/repositories", "POST /connections/{id}/repositories/impact",
+	"GET /organization/repositories", "PUT /organization/repositories", "POST /organization/repositories/impact",
+	"GET /teams/{id}/repositories", "PUT /teams/{id}/repositories", "POST /teams/{id}/repositories/impact",
 	"GET /me", "PUT /me/password", "GET /triggers/{id}/webhook",
 	"GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "GET /token-policy", "PUT /token-policy", "GET /access/tokens",
 	// Os webhooks de saída abrem um canal que sobrevive ao token.
@@ -401,7 +405,7 @@ func TestTokenNaoTrocaAContaDeCodigo(t *testing.T) {
 	ctx := context.Background()
 	dona := s.users["dona"]
 	for id, owner := range map[string]string{"con-outra": dona.ID, "con-alheia": s.users["membro"].ID} {
-		if err := s.h.store.CreateConnection(ctx, cp.Connection{ID: id, OwnerID: owner, Provider: "gitlab", Name: id, BaseURL: "https://gitlab.com", Username: "u"}, 0); err != nil {
+		if err := s.h.store.CreateConnection(ctx, cp.Connection{ID: id, OwnerID: owner, Provider: "gitlab", Name: id, BaseURL: "https://gitlab.com", Username: "u", Repositories: cp.AllRepos}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}

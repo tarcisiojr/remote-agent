@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"remote-agents/internal/controlplane/provider"
@@ -31,6 +32,10 @@ type RepoBase struct {
 	UsedAt      time.Time
 }
 
+// repoBaseKey separa também as portas: são servidores diferentes nas listas de
+// repositórios, e a cópia de um não pode servir ao outro.
+func repoBaseKey(repoURL string) string { return strings.ToLower(RepoName(repoURL)) }
+
 func (b RepoBase) serves(o RepoBase) bool {
 	return b.OwnerID == o.OwnerID && b.Repo == o.Repo && b.BlueprintID == o.BlueprintID
 }
@@ -48,7 +53,7 @@ func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 		s.log.WarnContext(ctx, "bases de repositório indisponíveis", "erro", err)
 		return RepoBase{}, false
 	}
-	want := RepoBase{OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint}
+	want := RepoBase{OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint}
 	for _, b := range all { // da mais nova para a mais antiga
 		if b.serves(want) {
 			b.UsedAt = s.now().UTC()
@@ -65,11 +70,11 @@ func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 // conecta depois de clonar e preparar, então é isso que se espera. Se uma sessão
 // começar no meio, a próxima sandbox desfaz o que veio a mais.
 func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
-	if !s.waitConnected(ctx, sb.ID) {
+	if !s.waitConnected(ctx, sb.ID) || s.accounts.CheckRepo(ctx, sb.RepoUse()) != nil {
 		return
 	}
 	now := s.now().UTC()
-	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: RepoKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
+	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
 	err := s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
 		s.log.InfoContext(ctx, "repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
@@ -112,7 +117,9 @@ func DropVolume(ctx context.Context, prov provider.Provider, log *slog.Logger, v
 	}
 }
 
-// PruneRepoBases apaga as bases substituídas e as que ninguém usa mais.
+// PruneRepoBases apaga as bases substituídas, as que ninguém usa mais e as de
+// repositórios que a organização ou todas as contas da pessoa recusam. A recusa
+// de um time não apaga: a base é da pessoa, e serve também fora dele.
 func (s *Service) PruneRepoBases(ctx context.Context) error {
 	all, err := s.store.ListRepoBases(ctx)
 	if err != nil {
@@ -126,7 +133,7 @@ func (s *Service) PruneRepoBases(ctx context.Context) error {
 		for _, n := range newest {
 			replaced = replaced || n.serves(b) && now.Sub(n.CreatedAt) > repoBaseGrace
 		}
-		if !replaced && now.Sub(b.UsedAt) < repoBaseUnused {
+		if !replaced && now.Sub(b.UsedAt) < repoBaseUnused && !s.refusedBase(ctx, b, now) {
 			newest = append(newest, b)
 			continue
 		}
@@ -137,4 +144,10 @@ func (s *Service) PruneRepoBases(ctx context.Context) error {
 		DropVolume(ctx, s.prov, s.log, b.Volume)
 	}
 	return errors.Join(errs...)
+}
+
+// refusedBase diz se o repositório da base saiu das listas. A usada há pouco
+// fica até a próxima limpeza: uma sandbox pode estar copiando dela.
+func (s *Service) refusedBase(ctx context.Context, b RepoBase, now time.Time) bool {
+	return now.Sub(b.UsedAt) > repoBaseGrace && RepoDenied(s.accounts.CheckRepo(ctx, RepoUse{OwnerID: b.OwnerID, RepoURL: "https://" + b.Repo}))
 }

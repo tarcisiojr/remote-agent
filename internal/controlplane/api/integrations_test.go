@@ -50,6 +50,8 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/v4/user":
 		_ = json.NewEncoder(w).Encode(map[string]string{"username": username})
+	case r.URL.Path == "/api/v4/projects":
+		_, _ = w.Write([]byte(`[{"path_with_namespace":"acme/api"},{"path_with_namespace":"outro/x"}]`))
 	case strings.HasSuffix(r.URL.Path, "/merge_requests"):
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"iid": 3, "web_url": "https://gitlab/mr/3"})
@@ -138,9 +140,13 @@ type fullHarness struct {
 	logs     *strings.Builder
 }
 
-// connect conecta uma conta pela API e devolve o id dela.
+// connect conecta uma conta pela API, liberada para todos os repositórios se o
+// corpo não disser quais, e devolve o id dela.
 func connect(t *testing.T, h harness, c *http.Client, body string) string {
 	t.Helper()
+	if !strings.Contains(body, "repositories") {
+		body = strings.TrimSuffix(body, "}") + `,"repositories":` + allRepos + "}"
+	}
 	status, got := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/connections", body, csrf)
 	var conn cp.Connection
 	if err := json.Unmarshal([]byte(got), &conn); err != nil || status != http.StatusCreated {
@@ -585,7 +591,7 @@ func TestPermissoesSoDosProprios(t *testing.T) {
 	if err := errors.Join(steps...); err != nil {
 		t.Fatal(err)
 	}
-	h.putAccount(t, cp.Connection{ID: "con-gh", OwnerID: me.ID, Provider: scm.GitHub, Name: "GitHub", BaseURL: h.gh.URL, Username: "ana-gh"}, "gh-bom")
+	h.putAccount(t, cp.Connection{ID: "con-gh", OwnerID: me.ID, Provider: scm.GitHub, Name: "GitHub", BaseURL: h.gh.URL, Username: "ana-gh", Repositories: cp.AllRepos}, "gh-bom")
 	url := h.ts.URL + "/api/v1/connections/con-gh/permissions"
 	if status, perms := do(t, c, http.MethodGet, url, "", nil); status != http.StatusOK || strings.Contains(perms, "dono/api") {
 		t.Errorf("só com o gatilho do colega: %d %s", status, perms)

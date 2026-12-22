@@ -410,6 +410,22 @@ func (f *Faulty) GetMemory(ctx context.Context, id string) (cp.Memory, error) {
 	return query(f, "GetMemory", func() (cp.Memory, error) { return f.Store.GetMemory(ctx, id) })
 }
 
+func (f *Faulty) OrganizationRepos(ctx context.Context) (cp.RepoRule, error) {
+	return query(f, "OrganizationRepos", func() (cp.RepoRule, error) { return f.Store.OrganizationRepos(ctx) })
+}
+
+func (f *Faulty) SetOrganizationRepos(ctx context.Context, old, r cp.RepoRule) error {
+	return run(f, "SetOrganizationRepos", func() error { return f.Store.SetOrganizationRepos(ctx, old, r) })
+}
+
+func (f *Faulty) TeamRepos(ctx context.Context, id string) (cp.RepoRule, error) {
+	return query(f, "TeamRepos", func() (cp.RepoRule, error) { return f.Store.TeamRepos(ctx, id) })
+}
+
+func (f *Faulty) SetTeamRepos(ctx context.Context, id string, old, r cp.RepoRule) error {
+	return run(f, "SetTeamRepos", func() error { return f.Store.SetTeamRepos(ctx, id, old, r) })
+}
+
 func (f *Faulty) Organization(ctx context.Context) (cp.Organization, error) {
 	return query(f, "Organization", func() (cp.Organization, error) { return f.Store.Organization(ctx) })
 }

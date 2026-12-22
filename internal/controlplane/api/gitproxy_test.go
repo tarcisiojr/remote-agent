@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
@@ -86,7 +88,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := cp.Connection{ID: "con-1", OwnerID: users.ID, Provider: scm.GitLab, Name: "GitLab", BaseURL: server.URL, Username: "ana"}
+	account := cp.Connection{ID: "con-1", OwnerID: users.ID, Provider: scm.GitLab, Name: "GitLab", BaseURL: server.URL, Username: "ana", Repositories: cp.AllRepos}
 	h.putAccount(t, account, "bom")
 	for id, sb := range map[string]cp.Sandbox{
 		"sbx-git":      {RepoURL: server.URL + "/grupo/api.git", State: cp.StateProvisioning},
@@ -114,7 +116,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	if out, err := git("sbx-git", work, "push", "-q", "origin", "HEAD:agent/x"); err != nil {
 		t.Fatalf("push: %s", out)
 	}
-	if !strings.Contains(seen(), "oauth2:bom@/grupo/api/git-receive-pack") {
+	if !strings.Contains(seen(), "oauth2:bom@/grupo/api.git/git-receive-pack") {
 		t.Fatalf("o push deveria usar a credencial:\n%s", seen())
 	}
 	if out, err := git("sbx-git", work, "ls-remote", base+"/publico/lib.git"); err != nil {
@@ -144,6 +146,65 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	}
 	if audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 50}); len(audit) == 0 || audit[0].Action != "git.push" || audit[0].Target != "sbx-git" {
 		t.Errorf("o push deveria ir para a auditoria: %+v", audit)
+	}
+
+	// Retirado o repositório, o próximo fetch e o push param, com o motivo, e o
+	// trabalho segue no disco. Recolocado, voltam na mesma sandbox.
+	mustGit(t, work, "commit", "-q", "--allow-empty", "-m", "depois")
+	if err := cptest.SetOrganizationRepos(ctx, h.store, cp.RepoRule{Only: []string{host + "/outro"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"fetch", "origin"}, {"push", "origin", "HEAD:agent/x"}, {"ls-remote", base + "/publico/lib.git"}} {
+		if out, err := git("sbx-git", work, args...); err == nil || !strings.Contains(out, "a organização não deixa os agentes trabalharem em "+host+"/grupo/api") {
+			t.Errorf("%v depois da retirada: %v %s", args, err, out)
+		}
+	}
+	if sb, err := h.store.GetSandbox(ctx, "sbx-git"); err != nil || sb.State != cp.StateProvisioning {
+		t.Errorf("a retirada mexeu na sandbox: %+v %v", sb, err)
+	}
+	// Com o da sandbox na lista e o outro fora, nem a leitura anônima passa. A
+	// lista da conta não entra: ela não é usada.
+	anonymous := func(from string) {
+		t.Helper()
+		before := strings.Count(seen(), "/publico/lib.git")
+		if out, err := git("sbx-git", work, "ls-remote", base+"/publico/lib.git"); err == nil || !strings.Contains(out, from+" não deixa os agentes trabalharem em "+host+"/publico/lib") {
+			t.Errorf("leitura fora da lista, %s: %v %s", from, err, out)
+		}
+		if strings.Count(seen(), "/publico/lib.git") != before {
+			t.Errorf("%s: o pedido chegou ao servidor", from)
+		}
+	}
+	group := cp.RepoRule{Only: []string{host + "/grupo"}}
+	if err := cptest.SetOrganizationRepos(ctx, h.store, group); err != nil {
+		t.Fatal(err)
+	}
+	anonymous("a organização")
+	if out, err := git("sbx-git", work, "ls-remote", base+"/grupo/api"); err != nil {
+		t.Errorf("o da sandbox segue liberado: %s", out)
+	}
+	if err := errors.Join(
+		cptest.SetOrganizationRepos(ctx, h.store, cp.AllRepos),
+		h.store.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}),
+		h.store.AddMember(ctx, "web", users.ID, cp.TeamMember),
+		cptest.SetTeamRepos(ctx, h.store, "web", group),
+		h.store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-time", OwnerID: users.ID, TeamID: "web", Blueprint: "linux-claude", RepoURL: server.URL + "/grupo/api.git", State: cp.StateRunning}, cp.Quota{}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := git("sbx-time", work, "ls-remote", base+"/publico/lib.git"); err == nil || !strings.Contains(out, "o time não deixa") {
+		t.Errorf("fora da lista do time: %v %s", err, out)
+	}
+	closed := account
+	closed.Repositories = group
+	stored, err := h.store.GetConnection(ctx, account.ID)
+	if err := errors.Join(err, h.store.UpdateConnection(ctx, stored, closed)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := git("sbx-git", work, "ls-remote", base+"/publico/lib.git"); err != nil {
+		t.Errorf("a lista da conta não vale para a leitura anônima: %s", out)
+	}
+	if out, err := git("sbx-git", work, "push", "-q", "origin", "HEAD:agent/x"); err != nil {
+		t.Errorf("push depois de recolocar: %s", out)
 	}
 
 	if err := h.secrets.SetConnectionToken(ctx, account, "revogado"); err != nil {
@@ -180,7 +241,7 @@ func TestRepasseDoGitRecusaOutrasRotas(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "http://cp"+protocol.PlatformGitPath+"GitLab.com:443/Grupo/api/info/refs?service=git-upload-pack&x=1", nil)
 	call, err := parseGitCall(r, access)
-	if err != nil || !call.own || call.push || call.target.String() != "https://gitlab.com/Grupo/api/info/refs?service=git-upload-pack" {
+	if err != nil || !call.own || call.push || call.target.String() != "https://gitlab.com/Grupo/api.git/info/refs?service=git-upload-pack" {
 		t.Fatalf("%+v %v", call, err)
 	}
 }

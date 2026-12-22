@@ -160,7 +160,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	// Reabrir a sandbox leva mais do que o servidor espera pela resposta do webhook.
 	a.inBackground(func(ctx context.Context) {
-		a.answer(ctx, t, account, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
+		a.answer(ctx, t, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
 	})
 	return nil
 }
@@ -188,7 +188,7 @@ func (a *Service) lockTask(id string) (unlock func()) {
 }
 
 // answer conta, na mesma conversa, o que aconteceu com o comentário.
-func (a *Service) answer(ctx context.Context, t cp.Trigger, account cp.GitAccount, in NoteInput, err error) {
+func (a *Service) answer(ctx context.Context, t cp.Trigger, in NoteInput, err error) {
 	if err != nil {
 		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
 	}
@@ -202,6 +202,12 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, account cp.GitAccoun
 	if err != nil {
 		// O motivo pode ter dados do ambiente, e a issue pode ser pública.
 		reply = "Não consegui levar este comentário ao agente. O motivo está no Remote Agents, em Configurações > Automação."
+	}
+	// Lida de novo: a entrega pode levar minutos, e a conta pode ter perdido o repositório.
+	account, err := a.accounts.TriggerAccount(ctx, t)
+	if err != nil {
+		a.log.Warn("sem conta para responder ao comentário", "gatilho", t.ID, "erro", err)
+		return
 	}
 	comment, number := a.client(t).CommentMergeRequest, in.MRIID
 	if in.IssueIID > 0 {

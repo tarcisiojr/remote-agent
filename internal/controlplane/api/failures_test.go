@@ -265,7 +265,7 @@ func TestCofreForaDoAr(t *testing.T) {
 	for _, rc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/secrets", ""},
 		{"PUT", "/api/v1/secrets/NPM_TOKEN", `{"value":"x"}`},
-		{"POST", "/api/v1/connections", `{"provider":"gitlab","token":"bom"}`},
+		{"POST", "/api/v1/connections", `{"provider":"gitlab","token":"bom","repositories":` + allRepos + `}`},
 		{"PATCH", "/api/v1/connections/" + conn, `{"token":"bom"}`},
 		{"DELETE", "/api/v1/connections/" + conn, ""},
 		{"GET", "/api/v1/connections/" + conn + "/permissions", ""},

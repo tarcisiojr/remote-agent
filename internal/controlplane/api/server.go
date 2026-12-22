@@ -447,6 +447,9 @@ func bodyError(err error) *apiError {
 	if errors.As(err, &tooLarge) {
 		return &apiError{http.StatusRequestEntityTooLarge, "too_large", "o corpo do pedido é grande demais", nil}
 	}
+	if errors.Is(err, cp.ErrInvalidInput) { // o próprio tipo conferiu o que leu
+		return &apiError{http.StatusUnprocessableEntity, "validation_failed", err.Error(), nil}
+	}
 	if errors.As(err, &wrongType) && wrongType.Field != "" {
 		refused.details = []errorItem{{Field: wrongType.Field, Location: "body", Message: "tipo inválido"}}
 	}

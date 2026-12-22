@@ -131,7 +131,7 @@ func (lockedVault) ConnectionToken(context.Context, cp.Connection) (string, erro
 func TestTokenIlegivelFalhaSoNoUso(t *testing.T) {
 	ctx := context.Background()
 	a, db := cptest.SetupFaulty(t, lockedVault{})
-	c := cp.Connection{ID: "con-1", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, Name: "GitLab", BaseURL: "https://gitlab.com", Username: "ana"}
+	c := cp.Connection{ID: "con-1", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, Name: "GitLab", BaseURL: "https://gitlab.com", Username: "ana", Repositories: cp.AllRepos}
 	if err := a.Store.CreateConnection(ctx, c, 0); err != nil {
 		t.Fatal(err)
 	}
