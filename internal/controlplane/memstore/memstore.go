@@ -53,6 +53,8 @@ type Store struct {
 	org            cp.Organization
 	teams          map[string]cp.Team
 	members        map[string]map[string]cp.TeamRole // time → pessoa
+	apiTokens      []apiToken
+	tokenPolicy    cp.APITokenPolicy
 }
 
 // New cria um Store vazio.
@@ -76,6 +78,7 @@ func New() *Store {
 		org:          cp.DefaultOrganization,
 		teams:        map[string]cp.Team{},
 		members:      map[string]map[string]cp.TeamRole{},
+		tokenPolicy:  cp.DefaultAPITokenPolicy,
 	}
 }
 
@@ -450,6 +453,9 @@ func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {
 		return err
 	}
 	t.CreatedAt = time.Now().UTC()
+	if t.AllowedUsers == nil {
+		t.AllowedUsers = []string{} // o banco não guarda nulo
+	}
 	s.triggers[t.ID] = t
 	return nil
 }

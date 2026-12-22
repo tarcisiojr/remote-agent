@@ -38,7 +38,7 @@ func (s *Store) PageAudit(_ context.Context, q cp.PageQuery) ([]cp.AuditEntry, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return page(s.audit, q, func(e cp.AuditEntry, name string) any {
-		return map[string]any{"actorId": e.ActorID, "actor": e.Actor, "action": e.Action, "target": e.Target, "at": e.At}[name]
+		return map[string]any{"actorId": e.ActorID, "actor": e.Actor, "action": e.Action, "target": e.Target, "tokenId": e.TokenID, "at": e.At}[name]
 	}, func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} }, strings.Compare), nil
 }
 

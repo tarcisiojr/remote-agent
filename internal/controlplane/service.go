@@ -186,6 +186,9 @@ func (s *Service) async(from context.Context, fn func(ctx context.Context)) {
 // Audit registra uma ação; falhas de auditoria são logadas, não interrompem a operação.
 func (s *Service) Audit(ctx context.Context, actor User, action, target, detail string) {
 	e := AuditEntry{ActorID: actor.ID, Actor: actor.Name, Action: action, Target: target, Detail: detail}
+	if actor.Token != nil {
+		e.TokenID, e.TokenName = actor.Token.ID, actor.Token.Name
+	}
 	if err := s.store.AppendAudit(ctx, e); err != nil {
 		s.log.ErrorContext(ctx, "falha ao registrar auditoria", "acao", action, "erro", err)
 	}
@@ -346,7 +349,7 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 			if l.Sessions != nil {
 				v.Sessions = l.Sessions
 			}
-			if !Can(user, OpenSandbox, sb.Resource()) {
+			if !Can(user, ReadWorkspace, sb.Resource()) {
 				v.Ports, v.Sessions = []int{}, outsideSessions(v.Sessions)
 			}
 		}

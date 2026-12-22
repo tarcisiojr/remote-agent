@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cp "remote-agents/internal/controlplane"
 )
 
 // internalSuffix nomeia o destino de cada conexão no proxy: a sandbox e a porta
@@ -115,6 +117,7 @@ func (p *Proxy) reverseProxy() http.Handler {
 			r.SetXForwarded()
 			r.Out.Header.Set("X-Forwarded-Host", r.In.Host)
 			stripCookie(r.Out)
+			stripToken(r.Out)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			p.rewriteLocation(resp)
@@ -153,6 +156,18 @@ func stripCookie(r *http.Request) {
 	r.Header.Del("Cookie")
 	if len(kept) > 0 {
 		r.Header.Set("Cookie", strings.Join(kept, "; "))
+	}
+}
+
+// stripToken tira um token de API da plataforma que veio no pedido: com ele, o
+// programa da sandbox agiria como a pessoa. Outro Authorization é da aplicação.
+func stripToken(r *http.Request) {
+	values := r.Header.Values("Authorization")
+	r.Header.Del("Authorization")
+	for _, v := range values {
+		if _, ok := cp.APITokenFrom(v); !ok {
+			r.Header.Add("Authorization", v)
+		}
 	}
 }
 

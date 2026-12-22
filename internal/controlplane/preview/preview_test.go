@@ -158,6 +158,20 @@ func TestSoODonoAbreAPorta(t *testing.T) {
 		t.Fatalf("destino: %s", got)
 	}
 
+	// O token de API agiria como a pessoa: não chega à aplicação. O dela, sim.
+	r := httptest.NewRequest(http.MethodGet, base+"/", nil)
+	r.AddCookie(cookie)
+	r.Header["Authorization"] = []string{"Bearer rat_segredo", "Bearer da-aplicacao"}
+	h.p.ServeHTTP(httptest.NewRecorder(), r)
+	if got := seen.Header.Values("Authorization"); len(got) != 1 || got[0] != "Bearer da-aplicacao" {
+		t.Fatalf("Authorization na aplicação: %q", got)
+	}
+	r.Header.Del("Cookie")
+	w := httptest.NewRecorder()
+	if h.p.ServeHTTP(w, r); w.Code != http.StatusUnauthorized {
+		t.Fatalf("o token de API não abre o preview: %d", w.Code)
+	}
+
 	// O cookie de uma porta não abre outra, nem outra sandbox.
 	if resp := h.do(t, "http://sbx-a-5173.preview.localhost:8090/", cookie); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("outra porta: %d", resp.StatusCode)

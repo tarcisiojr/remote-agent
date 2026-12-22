@@ -77,6 +77,7 @@ func TestCredenciaisNaoVaoParaOsRegistros(t *testing.T) {
 		"cabeçalho Authorization: Bearer " + secret,
 		"Basic " + secret,
 		"token glpat-" + secret + " recusado",
+		"token rat_" + secret + " recusado",
 		"ghp_" + strings.ReplaceAll(secret, "-", ""),
 	} {
 		var out bytes.Buffer

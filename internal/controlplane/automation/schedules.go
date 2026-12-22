@@ -82,9 +82,14 @@ func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
 	return s, nil
 }
 
+// changesAccount diz se o pedido escolhe outra conta de código.
+func (r ScheduleRequest) changesAccount(t cp.Trigger) bool {
+	return r.ConnectionID != "" && r.ConnectionID != t.ConnectionID
+}
+
 // lends diz se o pedido muda onde a conta do dono é usada.
 func (r ScheduleRequest) lends(t cp.Trigger) bool {
-	return r.RepoURL != t.RepoURL || r.ConnectionID != "" && r.ConnectionID != t.ConnectionID || r.Blueprint != t.Blueprint || r.TeamID != t.TeamID ||
+	return r.RepoURL != t.RepoURL || r.Blueprint != t.Blueprint || r.TeamID != t.TeamID ||
 		cmp.Or(r.PermissionMode, adapter.ModeAutonomous) != t.PermissionMode
 }
 
@@ -118,7 +123,7 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 		return err
 	}
 	// Quem não mexe no repositório nem na conta segue com a que já tem.
-	if req.RepoURL != t.RepoURL || req.ConnectionID != "" && req.ConnectionID != t.ConnectionID {
+	if req.RepoURL != t.RepoURL || req.changesAccount(*t) {
 		conn, err := cp.BindConnection(ctx, a.accounts, owner.ID, req.ConnectionID, req.RepoURL)
 		if err != nil {
 			return err
@@ -142,7 +147,7 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 
 // ListSchedules devolve as tarefas agendadas da pessoa e as dos times dela.
 func (a *Service) ListSchedules(ctx context.Context, user cp.User) ([]cp.Trigger, error) {
-	return a.schedules(ctx, cp.ReachOf(user, cp.ViewTrigger))
+	return a.schedules(ctx, cp.ReachOfSchedules(user, cp.ViewTrigger))
 }
 
 func (a *Service) schedules(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error) {
@@ -197,6 +202,11 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	}
 	if req.lends(t) {
 		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if req.changesAccount(t) {
+		if err := cp.Authorize(user, cp.ChooseTriggerAccount, t.Resource()); err != nil {
 			return cp.Trigger{}, err
 		}
 	}

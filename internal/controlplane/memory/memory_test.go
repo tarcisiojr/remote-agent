@@ -98,7 +98,7 @@ func TestMemoriaEntreAgentes(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"valor de variável": "use s3nha-longa", "token": "glpat-abcdefghijkl", "invisível": "a\u200bb",
+		"valor de variável": "use s3nha-longa", "token": "glpat-abcdefghijkl", "token da plataforma": "rat_" + strings.Repeat("0a", 32), "invisível": "a\u200bb",
 		"vazio": " ", "grande": strings.Repeat("x", 4001),
 	} {
 		req := note("Nova " + name)

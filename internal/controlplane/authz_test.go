@@ -46,17 +46,19 @@ var matrix = map[Action]struct{ team, personal string }{
 	ResumeSandbox:  {join(owner, editors), owner},
 	DeleteSandbox:  {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 	ReadActivity:   {join(owner, members), owner},
+	ReadWorkspace:  {owner, owner},
 	OpenSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
 
 	ChooseSandboxAccount: {owner, owner},
 
-	ViewTrigger:       {join(owner, former, members), join(owner, former)},
-	EditTrigger:       {join(owner, editors), owner},
-	DeleteTrigger:     {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
-	RunTrigger:        {join(owner, editors), owner},
-	LendTrigger:       {owner, owner},
-	ReadTriggerSecret: {owner, owner},
+	ViewTrigger:          {join(owner, former, members), join(owner, former)},
+	EditTrigger:          {join(owner, editors), owner},
+	DeleteTrigger:        {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
+	RunTrigger:           {join(owner, editors), owner},
+	LendTrigger:          {owner, owner},
+	ChooseTriggerAccount: {owner, owner},
+	ReadTriggerSecret:    {owner, owner},
 
 	ViewTask:   {join(owner, former, "admin"), join(owner, former, "admin")},
 	FollowTask: {owner, owner},
@@ -72,6 +74,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewConnection:   {join(owner, former), join(owner, former)},
 	EditConnection:   {owner, owner},
 	DeleteConnection: {join(owner, former), join(owner, former)},
+	RevokeToken:      {join(owner, former, "admin"), join(owner, former, "admin")},
 }
 
 // teamMatrix é quem pode cada ação no próprio time.

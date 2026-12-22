@@ -17,7 +17,7 @@ type pageTable struct {
 
 var (
 	auditPages = pageTable{
-		columns: map[string]string{"actorId": "actor_id", "actor": "actor", "action": "action", "target": "target", "at": "at"},
+		columns: map[string]string{"actorId": "actor_id", "actor": "actor", "action": "action", "target": "target", "tokenId": "token_id", "at": "at"},
 		at:      "at", id: "public_id",
 	}
 	taskPages = pageTable{

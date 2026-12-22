@@ -285,7 +285,7 @@ func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id
 	if id == nil {
 		return cp.Connection{}, nil
 	}
-	if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
+	if err := cp.Authorize(user, cp.ChooseTriggerAccount, t.Resource()); err != nil {
 		return cp.Connection{}, err
 	}
 	if *id == "" || t.RepoURL == "" {

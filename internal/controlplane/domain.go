@@ -60,6 +60,9 @@ type User struct {
 	MustChangePassword bool `json:"-"`
 	// Teams são os times da pessoa.
 	Teams []Membership `json:"-"`
+	// Token é o token de API com que ela fez este pedido; nil, entrou pelo
+	// navegador. Não vai ao banco.
+	Token *TokenUse `json:"-"`
 }
 
 // Blueprint descreve como uma sandbox nasce: imagem, comando inicial das
@@ -244,6 +247,10 @@ type AuditEntry struct {
 	Detail  string    `json:"detail,omitempty"`
 	// DetailHidden diz que há um detalhe, e que só o dono o lê.
 	DetailHidden bool `json:"detailHidden,omitempty"`
+	// TokenID e TokenName dizem com qual token de API a ação foi feita; vazios,
+	// foi pelo navegador ou por um agente.
+	TokenID   string `json:"tokenId,omitempty"`
+	TokenName string `json:"tokenName,omitempty"`
 }
 
 // Trigger liga eventos de um repositório (ex.: issue com label) a tarefas

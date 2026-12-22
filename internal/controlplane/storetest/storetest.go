@@ -20,6 +20,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("times", func(t *testing.T) { testTeams(t, newStore(t)) })
 	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
+	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
 	t.Run("versoes", func(t *testing.T) { testVersions(t, newStore(t)) })
@@ -588,7 +589,11 @@ func testAudit(t *testing.T, s cp.Store) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("filtros somam: %+v %v", got, err)
 	}
-	_ = s.AppendAudit(ctx, cp.AuditEntry{Action: "outra", Target: "tsk-1"})
+	_ = s.AppendAudit(ctx, cp.AuditEntry{Action: "outra", Target: "tsk-1", TokenID: "tok-1", TokenName: "CI"})
+	got, err = s.PageAudit(ctx, cp.PageQuery{Limit: 9, Filters: []cp.Filter{{Field: "tokenId", Op: cp.OpEq, Values: []any{"tok-1"}}}})
+	if err != nil || len(got) != 1 || got[0].TokenID != "tok-1" || got[0].TokenName != "CI" {
+		t.Fatalf("o que um token fez: %+v %v", got, err)
+	}
 	got, err = s.TargetAudit(ctx, []string{"sbx-1", "tsk-0"}, 2)
 	if err != nil || len(got) != 2 || got[0].Action != "acao-2" || got[1].Action != "acao-1" {
 		t.Fatalf("TargetAudit: %+v %v", got, err)

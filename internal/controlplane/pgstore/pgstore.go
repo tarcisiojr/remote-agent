@@ -468,14 +468,14 @@ func (s *Store) DeleteBlueprint(ctx context.Context, id string) error {
 }
 
 func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
-	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail, public_id) VALUES ($1, $2, $3, $4, $5, $6)",
-		e.ActorID, e.Actor, e.Action, e.Target, e.Detail, ids.New("aud-"))
+	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail, public_id, token_id, token_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+		e.ActorID, e.Actor, e.Action, e.Target, e.Detail, ids.New("aud-"), e.TokenID, e.TokenName)
 	return err
 }
 
 // audit lista a auditoria. rest é o resto da consulta, sem valores de fora.
 func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, "SELECT public_id, at, actor_id, actor, action, target, detail FROM audit_log WHERE "+rest, args...)
+	rows, err := s.pool.Query(ctx, "SELECT public_id, at, actor_id, actor, action, target, detail, token_id, token_name FROM audit_log WHERE "+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +483,7 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 	out := []cp.AuditEntry{}
 	for rows.Next() {
 		var e cp.AuditEntry
-		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.Actor, &e.Action, &e.Target, &e.Detail); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.Actor, &e.Action, &e.Target, &e.Detail, &e.TokenID, &e.TokenName); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

@@ -51,8 +51,11 @@ const (
 	DeleteSandbox  Action = "sandbox:delete"
 	// ReadActivity mostra a que a sandbox está ligada e o que aconteceu nela.
 	ReadActivity Action = "sandbox:activity"
-	// OpenSandbox dá acesso ao que está dentro: sessões, terminal, anexos,
-	// mudanças e cópia do workspace.
+	// ReadWorkspace mostra o que acontece dentro, sem mexer: as sessões, com o
+	// fim da tela de cada uma, as portas e as mudanças.
+	ReadWorkspace Action = "sandbox:read"
+	// OpenSandbox mexe no que está dentro: sessões, terminal, anexos e cópia do
+	// workspace.
 	OpenSandbox Action = "sandbox:open"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
@@ -65,9 +68,11 @@ const (
 	// RunTrigger executa agora um agendamento.
 	RunTrigger Action = "trigger:run"
 	// LendTrigger muda o que decide onde a conta do dono é usada: quem mais
-	// aciona o gatilho, qual conta de código ele usa e, no agendamento, o
-	// repositório, o blueprint, o modo de permissão e o time.
+	// aciona o gatilho e, no agendamento, o repositório, o blueprint, o modo de
+	// permissão e o time.
 	LendTrigger Action = "trigger:lend"
+	// ChooseTriggerAccount troca a conta de código com que o gatilho age.
+	ChooseTriggerAccount Action = "trigger:account"
 	// ReadTriggerSecret mostra o segredo com que se assinam os eventos.
 	ReadTriggerSecret Action = "trigger:secret"
 
@@ -87,6 +92,8 @@ const (
 	// EditConnection muda uma conta de código, inclusive o token.
 	EditConnection   Action = "connection:edit"
 	DeleteConnection Action = "connection:delete"
+	// RevokeToken apaga um token de API.
+	RevokeToken Action = "token:revoke"
 )
 
 // Relation é o que liga a pessoa ao recurso; uma ação é liberada por relações.
@@ -138,17 +145,19 @@ var rules = map[Action][]Relation{
 	ResumeSandbox:  {IsOwner, IsEditor},
 	DeleteSandbox:  {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 	ReadActivity:   {IsOwner, IsMember},
+	ReadWorkspace:  {IsOwner},
 	OpenSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 
-	ViewTrigger:       {IsOwner, IsFormerOwner, IsMember},
-	EditTrigger:       {IsOwner, IsEditor},
-	DeleteTrigger:     {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
-	RunTrigger:        {IsOwner, IsEditor},
-	LendTrigger:       {IsOwner},
-	ReadTriggerSecret: {IsOwner},
+	ViewTrigger:          {IsOwner, IsFormerOwner, IsMember},
+	EditTrigger:          {IsOwner, IsEditor},
+	DeleteTrigger:        {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
+	RunTrigger:           {IsOwner, IsEditor},
+	LendTrigger:          {IsOwner},
+	ChooseTriggerAccount: {IsOwner},
+	ReadTriggerSecret:    {IsOwner},
 
 	ViewTask:   {IsOwner, IsFormerOwner, IsOrgAdmin},
 	FollowTask: {IsOwner},
@@ -165,6 +174,7 @@ var rules = map[Action][]Relation{
 	ViewConnection:   {IsOwner, IsFormerOwner},
 	EditConnection:   {IsOwner},
 	DeleteConnection: {IsOwner, IsFormerOwner},
+	RevokeToken:      {IsOwner, IsFormerOwner, IsOrgAdmin},
 }
 
 // Resource é o que a decisão precisa saber de um recurso. O valor zero é a
@@ -174,6 +184,9 @@ type Resource struct {
 	TeamID  string
 	// Open marca o que toda a organização usa.
 	Open bool
+	// Schedule separa o agendamento do gatilho, que têm as mesmas regras e
+	// escopos de token diferentes.
+	Schedule bool
 }
 
 // OrgWide é o recurso das ações da organização.
@@ -186,7 +199,9 @@ func (t Team) Resource() Resource { return Resource{TeamID: t.ID} }
 func (sb Sandbox) Resource() Resource { return Resource{OwnerID: sb.OwnerID, TeamID: sb.TeamID} }
 
 // Resource descreve o gatilho ou agendamento para a autorização.
-func (t Trigger) Resource() Resource { return Resource{OwnerID: t.OwnerID, TeamID: t.TeamID} }
+func (t Trigger) Resource() Resource {
+	return Resource{OwnerID: t.OwnerID, TeamID: t.TeamID, Schedule: t.IsSchedule()}
+}
 
 // Resource descreve a tarefa para a autorização. Ela é só do dono do gatilho.
 func (t Task) Resource() Resource { return Resource{OwnerID: t.OwnerID} }
@@ -244,19 +259,30 @@ func relations(user User, res Resource) []Relation {
 	return out
 }
 
-// Can diz se a pessoa pode fazer a ação no recurso.
+// Can diz se a pessoa pode fazer a ação no recurso. Se ela chegou com um token
+// de API, a ação também precisa estar nos escopos dele.
 func Can(user User, action Action, res Resource) bool {
+	if !inScope(user, action, res) {
+		return false
+	}
 	allowed := rules[action]
 	return slices.ContainsFunc(relations(user, res), func(r Relation) bool { return slices.Contains(allowed, r) })
 }
 
+// ErrTokenForbidden é a recusa do que a pessoa pode, mas o token dela não.
+var ErrTokenForbidden = fmt.Errorf("%w: o token de API não pode fazer isso", ErrForbidden)
+
 // Authorize é Can com o erro da recusa. O recurso de alguém ou de um time
 // responde como se não existisse; as ações da organização dizem que falta
-// permissão.
+// permissão. Se só o token de API impede, a recusa diz isso: a pessoa pode.
 func Authorize(user User, action Action, res Resource) error {
+	person := user
+	person.Token = nil
 	switch {
 	case Can(user, action, res):
 		return nil
+	case user.Token != nil && Can(person, action, res):
+		return ErrTokenForbidden
 	case res.OwnerID != "" || res.TeamID != "":
 		return ErrNotFound
 	}
@@ -299,14 +325,19 @@ func (r Reach) Includes(res Resource) bool {
 
 // ReachOf são os recursos em que a pessoa pode fazer a ação, pelas mesmas
 // regras de Can.
-func ReachOf(user User, action Action) Reach {
+func ReachOf(user User, action Action) Reach { return reachOf(user, action, false) }
+
+// ReachOfSchedules é ReachOf para os agendamentos.
+func ReachOfSchedules(user User, action Action) Reach { return reachOf(user, action, true) }
+
+func reachOf(user User, action Action, schedule bool) Reach {
 	const someone = "*" // dono que não é ninguém
-	out := Reach{All: Can(user, action, Resource{OwnerID: someone}), TeamIDs: []string{}}
-	if Can(user, action, Resource{OwnerID: user.ID}) {
+	out := Reach{All: Can(user, action, Resource{OwnerID: someone, Schedule: schedule}), TeamIDs: []string{}}
+	if Can(user, action, Resource{OwnerID: user.ID, Schedule: schedule}) {
 		out.OwnerID = user.ID
 	}
 	for _, m := range user.Teams {
-		if Can(user, action, Resource{OwnerID: someone, TeamID: m.TeamID}) {
+		if Can(user, action, Resource{OwnerID: someone, TeamID: m.TeamID, Schedule: schedule}) {
 			out.TeamIDs = append(out.TeamIDs, m.TeamID)
 		}
 	}

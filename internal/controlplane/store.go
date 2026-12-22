@@ -279,6 +279,7 @@ type Store interface {
 	TeamStore
 	LoginStore
 	WebSessionStore
+	APITokenStore
 	SandboxStore
 	LinkStore
 	RepoBaseStore
