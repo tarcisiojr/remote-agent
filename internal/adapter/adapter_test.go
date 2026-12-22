@@ -83,6 +83,17 @@ func TestAgentesQueSoAbrem(t *testing.T) {
 	}
 }
 
+func TestPastasDeSkills(t *testing.T) {
+	if (generic{}).SkillsDir() != "" || !slices.Equal(SkillsDirs(), []string{SharedSkillsDir, "/etc/claude-code/.claude/skills"}) {
+		t.Fatalf("%v", SkillsDirs())
+	}
+	for _, a := range All() {
+		if !slices.Contains(SkillsDirs(), a.SkillsDir()) {
+			t.Errorf("%s: %q", a.ID(), a.SkillsDir())
+		}
+	}
+}
+
 // O control plane pergunta ao adaptador: as regras do Claude Code não voltam
 // a se espalhar por ele.
 func TestControlPlaneNaoConheceOClaudeCode(t *testing.T) {

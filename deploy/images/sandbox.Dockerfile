@@ -33,9 +33,11 @@ RUN apt-get update && apt-get upgrade -y \
  && locale-gen \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --shell /bin/bash dev \
- && mkdir -p /etc/claude-code \
+ && mkdir -p /etc/claude-code/.claude /etc/remote-agents \
+ && install -d -o dev -g dev /etc/claude-code/.claude/skills /etc/remote-agents/skills \
  && install -o dev -g dev -m 0644 /dev/null /etc/claude-code/CLAUDE.md
-# A pasta é do root: o agentd (usuário dev) só escreve o CLAUDE.md, e ninguém na
+# As pastas são do root: o agentd (usuário dev) só escreve o CLAUDE.md e as
+# skills dos perfis, em pastas que não dá para trocar por um link, e ninguém na
 # sandbox consegue criar ou apagar um managed-settings.json posto pela empresa.
 
 COPY deploy/images/tmux.conf /etc/tmux.conf

@@ -8,7 +8,10 @@
 //	}
 package adapter
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Adapter traduz o que a plataforma pede (tarefa, retomada, ferramentas) para
 // a linha de comando de um agente.
@@ -43,6 +46,25 @@ type Adapter interface {
 	// Env são as pastas de configuração e de login do agente, dentro dos
 	// volumes da pessoa: home é da sandbox, login é de todas as dela.
 	Env(home, login string) map[string]string
+	// SkillsDir é a pasta da sandbox, só da plataforma, em que o agente procura
+	// skills no formato Agent Skills. Vazia, ele não as conhece: recebe um índice
+	// delas nas instruções, com o caminho em SharedSkillsDir.
+	SkillsDir() string
+}
+
+// SharedSkillsDir é onde as skills dos perfis ficam para qualquer agente.
+const SharedSkillsDir = "/etc/remote-agents/skills"
+
+// SkillsDirs são todas as pastas de skills, sem repetir: o agente é escolhido em
+// cada sessão, e qualquer um precisa achar as dele.
+func SkillsDirs() []string {
+	dirs := []string{SharedSkillsDir}
+	for _, a := range builtin {
+		if dir := a.SkillsDir(); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // builtin são os agentes que vêm com a plataforma, na ordem do catálogo: o
@@ -101,3 +123,4 @@ func (generic) Attach(string) string                    { return "" }
 func (generic) WithTools(command, _ string) string      { return command }
 func (generic) LauncherOptions() string                 { return "" }
 func (generic) Env(string, string) map[string]string    { return nil }
+func (generic) SkillsDir() string                       { return "" }

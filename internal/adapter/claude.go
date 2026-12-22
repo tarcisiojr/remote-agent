@@ -1,6 +1,9 @@
 package adapter
 
 import (
+	"regexp"
+	"slices"
+
 	"remote-agents/internal/claudecode"
 	"remote-agents/internal/shell"
 )
@@ -63,4 +66,19 @@ func (claude) LauncherOptions() string { return `--mcp-config="$AGENTD_MCP_CONFI
 // pasta, que é da sandbox.
 func (claude) Env(home, login string) map[string]string {
 	return map[string]string{claudecode.EnvConfigDir: home + "/claude", claudecode.EnvLoginDir: login + "/claude"}
+}
+
+// SkillsDir é a pasta gerenciada, que vale mais do que as skills da pessoa e as
+// do repositório com o mesmo nome. A do login não serve: é compartilhada.
+func (claude) SkillsDir() string { return "/etc/claude-code/.claude/skills" }
+
+// skillCommand é a marca de um comando que o Claude Code roda ao abrir a skill,
+// antes de o agente lê-la: !`comando` ou um bloco ```!.
+var skillCommand = regexp.MustCompile("(?m)!`|^[ \t]*(```+|~~~+)[ \t]*!")
+
+// SkillRunsAlone diz se a skill faz algum agente da plataforma executar
+// comandos, ou dispensar a aprovação deles, sem ninguém pedir. fields são os
+// campos do cabeçalho do SKILL.md.
+func SkillRunsAlone(fields []string, text string) bool {
+	return slices.Contains(fields, "hooks") || slices.Contains(fields, "allowed-tools") || skillCommand.MatchString(text)
 }
