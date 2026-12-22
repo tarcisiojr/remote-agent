@@ -188,3 +188,12 @@ it("o título cortado continua inteiro no nome acessível e no painel", async ()
   renderWithQuery(<SessionTitle session={null} {...props} requested={{ ...requested, name: label }} />)
   expect(screen.getByRole("heading", { name: label })).toBeTruthy()
 })
+
+it("diz se a pessoa ou uma automação abriu a sessão", async () => {
+  api.getWork.mockResolvedValue({ links: [], activity: [] })
+  renderWithQuery(
+    <SessionTitle session={makeSession({ mode: "autonomous" })} requested={requested} others={[]} now={now} />
+  )
+  await userEvent.click(screen.getByRole("button", { name: /vínculos e atividade/ }))
+  expect(await screen.findByText("Autônoma: uma automação abriu esta sessão.")).toBeTruthy()
+})

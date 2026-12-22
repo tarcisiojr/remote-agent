@@ -1,4 +1,4 @@
-import type { Lifecycle, SandboxInfo, SandboxLoss, SandboxState } from "@/lib/api"
+import type { Lifecycle, SandboxInfo, SandboxLoss, SandboxState, SessionMode } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
@@ -20,6 +20,8 @@ export interface SessionView {
   unseen: boolean
   /** Por que a sessão precisa da pessoa, se precisa. */
   alert?: SessionAlertView
+  /** Se a pessoa ou uma automação a abriu; ausente, não se sabe. */
+  mode?: SessionMode
 }
 
 /** Sandbox com suas sessões já preparadas para exibição. */
@@ -123,6 +125,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
             status: sessionStatus(lastActivity, now),
             preview: s.preview ?? [],
             attached: s.attached,
+            mode: s.mode,
             unseen: hasUnseenOutput(lastActivity, seenAt),
             alert: toAlertView(s.alert, seenAt),
           }

@@ -1,0 +1,16 @@
+{
+  "assisted": {
+    "trailers": ["Agent: Claude Code", "Agent-Mode: assisted"],
+    "footer": "Agente: Claude Code (assistido), em sessão aberta pela pessoa."
+  },
+  "autonomous": {
+    "trailers": [
+      "Agent: Claude Code",
+      "Agent-Mode: autonomous",
+      "Agent-Trigger: issue",
+      "Agent-Task: tsk-4f2a",
+      "Authorized-By: Ana Lima"
+    ],
+    "footer": "Agente: Claude Code (autônomo), acionado por uma issue, autorizado por Ana Lima."
+  }
+}

@@ -28,7 +28,12 @@ export interface SessionInfo {
   preview: string[] | null
   /** Por que a sessão precisa da pessoa, se precisa. */
   alert?: { kind: string; text?: string; at: string }
+  /** Quem a abriu: a pessoa ou uma automação. Ausente nas anteriores a este registro. */
+  mode?: SessionMode
 }
+
+/** Quanto a pessoa participou do trabalho do agente. */
+export type SessionMode = "assisted" | "autonomous"
 
 /** Estado do ciclo de vida de uma sandbox. */
 export type SandboxState = "provisioning" | "running" | "suspending" | "suspended" | "resuming" | "deleting" | "failed"
@@ -105,6 +110,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   runningPerUser: Setting<number>
   pinnedPerUser: Setting<number>
   sizes: Setting<SandboxSize[]>
+  authorship: AuthorshipPolicy
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -202,6 +208,25 @@ export interface TeamPolicy {
   noWebhooks?: boolean
   /** Só nos times. */
   limits?: TeamLimits
+  /** Ausente ao salvar, fica como está. */
+  authorship?: Authorship
+}
+
+/** As partes da autoria que se ligam e desligam. */
+export type AuthorshipPart = "commit" | "mergeRequest" | "comment" | "sessionLink"
+
+/** Como o trabalho do agente aparece no git; o que falta herda, e o padrão é ligado. */
+export interface Authorship extends Partial<Record<AuthorshipPart, boolean>> {
+  /** Posta nos MRs do agente; vazia, nenhuma. */
+  label?: string
+  /** Deixa cada time escolher. Só vale na organização. */
+  teamsChange?: boolean
+}
+
+/** A autoria em vigor, com a origem de cada valor. */
+export interface AuthorshipPolicy extends Record<AuthorshipPart, Setting<boolean>> {
+  label: Setting<string>
+  teamsChange: boolean
 }
 
 /** Tempos que o time pode encurtar. */

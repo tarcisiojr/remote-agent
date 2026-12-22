@@ -136,6 +136,7 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
           {session.sandboxLabel}
         </span>
         {session.background && <span className="shrink-0 text-xs text-muted-foreground">em segundo plano</span>}
+        {session.mode === "autonomous" && <span className="shrink-0 text-xs text-muted-foreground">autônoma</span>}
         {session.unseen && !session.alert && <Badge className="h-4 px-1.5 text-[0.6875rem]">saída nova</Badge>}
       </span>
       <span className="text-xs whitespace-nowrap text-muted-foreground">

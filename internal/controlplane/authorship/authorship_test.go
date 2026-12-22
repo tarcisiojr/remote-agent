@@ -1,6 +1,9 @@
 package authorship
 
 import (
+	"encoding/json"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -147,5 +150,29 @@ func TestRodapeNaoSeEscondeNemSeImita(t *testing.T) {
 		if got := guard(text); got != want {
 			t.Errorf("%q\nvirou    %q\nesperado %q", text, got, want)
 		}
+	}
+}
+
+// A prévia das Configurações mostra o texto que sai daqui.
+func TestExemplosDaTela(t *testing.T) {
+	type example struct {
+		Trailers []string `json:"trailers"`
+		Footer   string   `json:"footer"`
+	}
+	want := map[string]example{}
+	for _, m := range []Mark{
+		{Agent: "Claude Code", Mode: Assisted},
+		{Agent: "Claude Code", Mode: Autonomous, Trigger: ByIssue, TaskID: "tsk-4f2a", AuthorizedBy: "Ana Lima"},
+	} {
+		want[string(m.Mode)] = example{m.Trailers(), m.Footer()}
+	}
+	data, err := os.ReadFile("../../../web/src/lib/authorship-examples.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]example
+	if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {
+		expected, _ := json.MarshalIndent(want, "", "  ")
+		t.Errorf("web/src/lib/authorship-examples.json deveria ser:\n%s", expected)
 	}
 }

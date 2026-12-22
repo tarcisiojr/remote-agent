@@ -48,6 +48,7 @@ import {
   demoUsage,
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
+import { effectiveAuthorship } from "../authorship"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
 
@@ -159,6 +160,7 @@ function toPublic(s: DemoSession): SessionInfo {
     attached: s.attached,
     preview: [...(s.preview ?? [])],
     alert: s.alert,
+    mode: s.mode ?? "assisted",
   }
 }
 
@@ -252,7 +254,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repoUrl: "https://gitlab.com/empresa/api.git",
         branch: "main",
         state: "running",
-        sessions: [demoSession("fix-auth", t0, 2_400_000, 2_000), demoSession("testes", t0, 5_000_000, 240_000)],
+        sessions: [
+          { ...demoSession("fix-auth", t0, 2_400_000, 2_000), mode: "autonomous" },
+          demoSession("testes", t0, 5_000_000, 240_000),
+        ],
         ports: [5173, 8090],
       },
     ],
@@ -868,7 +873,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return demoEffect([...sandboxes.values()], limits, next, now())
     },
     async getPolicy(teamId) {
-      return demoPolicy(limits, teamId ? findTeam(teamId).team.policy.limits : undefined)
+      const team = teamId ? findTeam(teamId).team.policy : undefined
+      return demoPolicy(limits, team?.limits, effectiveAuthorship(organization.policy.authorship, team?.authorship))
     },
     async setLimits(next) {
       limits = structuredClone(next)

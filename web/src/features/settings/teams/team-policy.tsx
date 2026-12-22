@@ -2,14 +2,15 @@ import { useId, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
 import { api, type Organization, type Team } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { SettingsGroupBlock } from "../settings-section"
+import { OrganizationAuthorship, TeamAuthorship } from "./authorship-options"
+import { PolicySwitch } from "./policy-switch"
 import { OrganizationRepos, TeamRepos } from "./level-repos"
 import { TeamLimits } from "./team-limits"
 import { useRefreshTeams } from "./use-refresh-teams"
@@ -63,6 +64,12 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
         onChange={(limits) => save.mutate({ policy: { ...team.policy, limits } })}
       />
       <TeamRepos teamId={team.id} />
+      <TeamAuthorship
+        organization={organization.policy.authorship}
+        team={team.policy.authorship}
+        disabled={save.isPending}
+        onChange={(authorship) => save.mutate({ policy: { ...team.policy, authorship } })}
+      />
       <ConfirmDeleteButton
         label={`Apagar o time ${team.name}`}
         title={`Apagar o time ${team.name}?`}
@@ -106,6 +113,11 @@ export function OrganizationBlock({ organization }: { organization: Organization
         onChange={(maintainersEdit) => save.mutate({ policy: { ...organization.policy, maintainersEdit } })}
       />
       <OrganizationRepos />
+      <OrganizationAuthorship
+        authorship={organization.policy.authorship}
+        disabled={save.isPending}
+        onChange={(authorship) => save.mutate({ policy: { ...organization.policy, authorship } })}
+      />
     </SettingsGroupBlock>
   )
 }
@@ -147,30 +159,5 @@ function RenameForm({
         Renomear
       </Button>
     </form>
-  )
-}
-
-function PolicySwitch({
-  label,
-  checked,
-  disabled,
-  help,
-  onChange,
-}: {
-  label: string
-  checked: boolean
-  disabled: boolean
-  help: string
-  onChange: (on: boolean) => void
-}) {
-  const id = useId()
-  return (
-    <Field orientation="horizontal" className="max-w-[65ch]">
-      <FieldContent>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <FieldDescription>{help}</FieldDescription>
-      </FieldContent>
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </Field>
   )
 }

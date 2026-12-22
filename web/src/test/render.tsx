@@ -4,6 +4,7 @@ import { render } from "@testing-library/react"
 
 import { MeContext } from "@/features/auth/me-context"
 import type { Connection, Limits, Me, MyTeam, Policy } from "@/lib/api/types"
+import { effectiveAuthorship } from "@/lib/authorship"
 
 /** Quem usa a plataforma nos testes: uma pessoa comum, sem time. */
 export const ANA: Me = {
@@ -97,7 +98,7 @@ export function policy(p: Partial<PolicyLimits> = {}): Policy {
     ...p,
   }
   const entries = Object.entries(limits).map(([key, value]) => [key, { value, origin: "organization" }])
-  return Object.fromEntries(entries) as Policy
+  return { ...Object.fromEntries(entries), authorship: effectiveAuthorship() } as Policy
 }
 
 /** Renderiza com um cache de consultas próprio, sem novas tentativas. */

@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/features/settings/load-error"
-import { api, type AuditEntry, type WorkLink } from "@/lib/api"
+import { api, type AuditEntry, type SessionMode, type WorkLink } from "@/lib/api"
 import { formatRelative, STATUS_LABEL } from "@/lib/session-status"
 import { HIDDEN_DETAIL } from "@/lib/audit"
 import { activityLabel, LINK_STATE, linkLabel, webUrl } from "@/lib/work"
@@ -41,6 +41,12 @@ const KIND_ICON: Record<WorkLink["kind"], ComponentType<{ className?: string }>>
 const SHORT_TITLE = 24
 /** Até este, o botão do perfil novo já cabe no de 64rem, o de uma janela de 1280 px. */
 const TINY_TITLE = 14
+
+/** É assim que os commits, MRs e comentários do agente saem identificados. */
+const MODE_TEXT: Record<SessionMode, string> = {
+  assisted: "Assistida: você abriu esta sessão.",
+  autonomous: "Autônoma: uma automação abriu esta sessão.",
+}
 
 /**
  * Nome da sessão no cabeçalho. Abre a que ela está ligada (issue, MR, alerta...)
@@ -133,6 +139,7 @@ export function SessionTitle({
               <span className="font-mono">{requested.sandboxId}</span> · {STATUS_LABEL[session.status]},{" "}
               {formatRelative(session.lastActivity, now)}
             </span>
+            {session.mode && <span>{MODE_TEXT[session.mode]}</span>}
           </p>
           {work.isPending && <Skeleton className="h-24 w-full" />}
           {work.isError && <LoadError what="os vínculos" error={work.error} onRetry={() => void work.refetch()} />}

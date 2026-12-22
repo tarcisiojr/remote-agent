@@ -8,6 +8,7 @@ import type {
   SandboxState,
   TeamLimits,
 } from "./types"
+import { effectiveAuthorship } from "../authorship"
 
 const DAY = 86_400
 
@@ -55,7 +56,7 @@ export interface DemoKeeping {
 }
 
 /** O que vale num time: ele encurta os tempos e reduz os tamanhos. */
-export function demoPolicy(limits: Limits, team: TeamLimits = {}): Policy {
+export function demoPolicy(limits: Limits, team: TeamLimits = {}, authorship = effectiveAuthorship()): Policy {
   const of = <T>(value: T) => ({ value, origin: "organization" as const })
   const time = (key: LimitedTime) => {
     const [org, own] = [limits[key], team[key]]
@@ -74,6 +75,7 @@ export function demoPolicy(limits: Limits, team: TeamLimits = {}): Policy {
     runningPerUser: of(limits.runningPerUser),
     pinnedPerUser: of(limits.pinnedPerUser),
     sizes: sizes.length > 0 ? { value: sizes, origin: "team" } : of(limits.sizes),
+    authorship,
   }
 }
 
