@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,4 +76,44 @@ func TestEventoNaTransacaoDaMudanca(t *testing.T) {
 	_, err = s.pool.Exec(ctx, "DELETE FROM webhook_policy")
 	must(err)
 	must(s.UpdateSandbox(ctx, "sbx-1", cp.StateRunning, cp.StateSuspending, "", ""))
+}
+
+// Um processo lê a fila enquanto outro pega, falha e reagenda: a entrega não sai
+// de novo antes da hora. A fila é grande para a leitura demorar.
+func TestReagendadaNaoSaiAntesDaHora(t *testing.T) {
+	s := newStore(t).(*Store)
+	ctx := context.Background()
+	ana, err := s.UpsertUser(ctx, cp.User{Subject: "kc|ana", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
+	err = errors.Join(err, s.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true}),
+		s.CreateWebhook(ctx, cp.Webhook{ID: "whk-1", OwnerID: ana.ID, Scope: cp.WebhookPersonal, State: cp.WebhookActive, Events: cp.EventTypes, CreatedAt: time.Now()}, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, created_at, next_attempt_at)
+		SELECT 'whd-' || i, 'whk-1', 'evt-' || i, 'x', '{}', $1, '', '', '', now(), now() - interval '1 minute' FROM generate_series(1, 20000) i`, ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	limits := cp.DeliveryLimits{Total: 32, PerHost: 32, PerOwner: 32}
+	for range 12 {
+		var wg sync.WaitGroup
+		for who := range 2 {
+			wg.Go(func() {
+				time.Sleep(time.Duration(who) * 15 * time.Millisecond)
+				now := time.Now()
+				list, err := s.ClaimDeliveries(ctx, now, time.Minute, limits)
+				if err != nil {
+					t.Error(err)
+				}
+				for _, d := range list {
+					if d.Attempts > 1 {
+						t.Errorf("%s saiu antes da hora", d.ID)
+					}
+					if _, err := s.FinishDelivery(ctx, d.Delivery, cp.DeliveryResult{Status: cp.DeliveryPending, At: now, NextAttemptAt: now.Add(time.Hour), Error: cp.ErrorNoAnswer}); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		}
+		wg.Wait()
+	}
 }

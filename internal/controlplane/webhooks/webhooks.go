@@ -162,15 +162,15 @@ func (s *Service) blockOf(ctx context.Context, p cp.WebhookPolicy, owner cp.User
 	return "", nil
 }
 
-// teamCloses diz se o time não deixa sair o que é dele. O que não tem time, ou
-// ficou sem ele, é pessoal.
+// teamCloses diz se o time não deixa sair o que é dele. O que não tem time é
+// pessoal. Um time apagado levou a regra com ele: conta como fechado.
 func (s *Service) teamCloses(ctx context.Context, teamID string) (bool, error) {
 	if teamID == "" {
 		return false, nil
 	}
 	team, err := s.store.GetTeam(ctx, teamID)
 	if err != nil {
-		return false, ignoreMissing(err)
+		return errors.Is(err, cp.ErrNotFound), ignoreMissing(err)
 	}
 	org, err := s.store.Organization(ctx)
 	return org.Policy.Restrict(team.Policy).NoWebhooks, err

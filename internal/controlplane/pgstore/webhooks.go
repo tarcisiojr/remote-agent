@@ -304,7 +304,8 @@ func (s *Store) ClaimDeliveries(ctx context.Context, now time.Time, lease time.D
 			FROM due d WHERE d.on_host <= $3
 		), mine AS (
 			SELECT d.id FROM webhook_deliveries d JOIN turns t ON t.id = d.id AND t.turn <= $4
-			WHERE d.status = 'pending' AND (d.lease_until IS NULL OR d.lease_until <= $1)
+			-- De novo: outro processo pode ter reagendado a entrega depois da leitura.
+			WHERE d.status = 'pending' AND d.next_attempt_at <= $1 AND (d.lease_until IS NULL OR d.lease_until <= $1)
 			ORDER BY t.turn, d.next_attempt_at, d.id LIMIT $5 FOR UPDATE OF d SKIP LOCKED
 		)
 		UPDATE webhook_deliveries d SET lease_until = $2, attempts = d.attempts + 1

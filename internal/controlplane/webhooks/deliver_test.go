@@ -101,6 +101,8 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 			}},
 		"o time fechou, e o dono o deixou": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
 			change: func(e *env) error { return errors.Join(closeTeam(e), moveTrigger(e, "")) }},
+		"o time fechou e acabou, pessoal": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
+			change: func(e *env) error { return errors.Join(closeTeam(e), e.db.DeleteTeam(ctx, "team-1")) }},
 		"o time fechou, do time": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam, change: closeTeam},
 		"o time fechou, pessoal": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal, change: closeTeam},
 		"o time fechou, a sandbox acabou": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
