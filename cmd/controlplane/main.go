@@ -7,7 +7,8 @@
 //	CP_AGENT_RELAY_URL, CP_EGRESS_PROXY, CP_SANDBOX_IMAGE, CP_SANDBOX_NETWORK,
 //	CP_AGENT_IMAGES (imagens dos agentes da plataforma: claude=imagem,opencode=imagem),
 //	CP_BLUEPRINTS_DIR, CP_PUBLIC_URL, CP_ALLOWED_ORIGINS, CP_AUTH_MODE (dev|oidc),
-//	CP_DOCKER_SOCKET, CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
+//	CP_DOCKER_SOCKET, CP_INSTANCE_ID (separa control planes no mesmo Docker; vazio
+//	se é o único), CP_OPENBAO_URL, OPENBAO_TOKEN, CP_GITLAB_URL, CP_GITHUB_URL,
 //	CP_HOOK_BASE_URL, CP_PREVIEW_DOMAIN (endereços das portas das sandboxes; vazio desliga),
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
@@ -26,6 +27,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -218,11 +220,19 @@ func readOptional(path string) (string, error) {
 	return string(data), err
 }
 
+// instancePattern é o formato de CP_INSTANCE_ID, que vira o valor de um rótulo.
+var instancePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
 // computeProvider escolhe onde as sandboxes rodam: "docker" (só local) ou "kubernetes".
 func computeProvider() (provider.Provider, error) {
 	switch name := env("CP_PROVIDER", "docker"); name {
 	case "docker":
-		return provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock")), nil
+		docker := provider.NewDockerSocket(env("CP_DOCKER_SOCKET", "/var/run/docker.sock"))
+		docker.Instance = os.Getenv("CP_INSTANCE_ID")
+		if docker.Instance != "" && !instancePattern.MatchString(docker.Instance) {
+			return nil, fmt.Errorf("CP_INSTANCE_ID aceita letras minúsculas, números e hífens (até 63), veio %q", docker.Instance)
+		}
+		return docker, nil
 	case "kubernetes":
 		hosts := []string{}
 		for _, raw := range []string{os.Getenv("CP_AGENT_RELAY_URL"), os.Getenv("CP_EGRESS_PROXY")} {

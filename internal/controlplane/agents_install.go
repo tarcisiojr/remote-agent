@@ -44,7 +44,8 @@ func agentDockerfile(base string, a Agent) string {
 	home := protocol.AgentsDir + "/" + a.ID
 	binary := a.Args[0] // só letras, números e . _ + - (checkAgentArgs)
 	return fmt.Sprintf(`FROM %[1]s AS install
-LABEL %[5]s=true
+ARG %[6]s=%[7]s
+LABEL %[5]s=$%[6]s
 USER root
 ENV AGENT_HOME=%[2]s NPM_CONFIG_PREFIX=%[2]s PATH=%[2]s/bin:$PATH
 RUN mkdir -p %[2]s/bin
@@ -52,7 +53,7 @@ RUN mkdir -p %[2]s/bin
 RUN test -x %[2]s/bin/%[4]s || { echo "a instalação precisa deixar o executável %[4]s em $AGENT_HOME/bin"; exit 1; }
 FROM scratch
 COPY --from=install %[2]s /
-`, base, home, a.Install, binary, provider.InstallStageLabel)
+`, base, home, a.Install, binary, provider.InstallStageLabel, provider.InstallStageArg, provider.InstallStageDefault)
 }
 
 // imageBuilder devolve quem constrói imagens nesta instalação, se houver.

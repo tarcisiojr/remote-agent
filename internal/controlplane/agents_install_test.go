@@ -76,7 +76,7 @@ func TestAgenteCadastradoGanhaImagemPropria(t *testing.T) {
 		t.Fatalf("instalação que falhou: %+v", failed)
 	}
 	req := b.reqs[0]
-	for _, want := range []string{"FROM img:dev AS install\nLABEL remote-agents.install-stage=true\n", "NPM_CONFIG_PREFIX=/opt/agents/acme", install + "\n",
+	for _, want := range []string{"FROM img:dev AS install\nARG RA_INSTALL_STAGE=true\nLABEL remote-agents.install-stage=$RA_INSTALL_STAGE\n", "NPM_CONFIG_PREFIX=/opt/agents/acme", install + "\n",
 		"test -x /opt/agents/acme/bin/acme", "FROM scratch\nCOPY --from=install /opt/agents/acme /\n"} {
 		if !strings.Contains(req.Dockerfile, want) {
 			t.Errorf("o Dockerfile não tem %q:\n%s", want, req.Dockerfile)

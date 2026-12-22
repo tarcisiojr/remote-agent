@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,8 +24,22 @@ const (
 
 // Docker implementa Provider sobre a API do Docker Engine (ambiente local).
 type Docker struct {
-	base   string
-	client *http.Client
+	// Instance separa os recursos de control planes que dividem o mesmo Docker:
+	// vai como rótulo em tudo que é criado, e as limpezas por rótulo só alcançam
+	// o que é dela. Vazia é a instalação única, sem o rótulo.
+	Instance string
+	base     string
+	client   *http.Client
+}
+
+// labels soma aos rótulos dados o da instância, se houver uma.
+func (d *Docker) labels(own map[string]string) map[string]string {
+	if d.Instance == "" {
+		return own
+	}
+	all := map[string]string{labelPrefix + "instance": d.Instance}
+	maps.Copy(all, own)
+	return all
 }
 
 // NewDockerSocket fala com o Docker pelo socket Unix (ex.: /var/run/docker.sock).
@@ -91,7 +106,7 @@ func (d *Docker) do(ctx context.Context, method, path string, body, out any) err
 }
 
 func (d *Docker) createVolume(ctx context.Context, name string, labels map[string]string) error {
-	return d.do(ctx, http.MethodPost, "/volumes/create", map[string]any{"Name": name, "Labels": labels}, nil)
+	return d.do(ctx, http.MethodPost, "/volumes/create", map[string]any{"Name": name, "Labels": d.labels(labels)}, nil)
 }
 
 // envList transforma o mapa em "CHAVE=valor", em ordem estável.
@@ -140,7 +155,7 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 		"Entrypoint":  []string{agentdPath},
 		"Cmd":         []string{},
 		"Env":         envList(spec.Env),
-		"Labels":      labels,
+		"Labels":      d.labels(labels),
 		"Hostname":    spec.SandboxID,
 		"StopTimeout": stopTimeoutSec,
 		"HostConfig": map[string]any{
@@ -270,7 +285,7 @@ func (d *Docker) runHelper(ctx context.Context, image string, binds []string, sc
 		"User":       "0:0",
 		"Entrypoint": []string{"sh", "-c"},
 		"Cmd":        []string{script},
-		"Labels":     map[string]string{labelPrefix + "helper": "true"},
+		"Labels":     d.labels(map[string]string{labelPrefix + "helper": "true"}),
 		"HostConfig": map[string]any{
 			"Binds":       binds,
 			"NetworkMode": "none",

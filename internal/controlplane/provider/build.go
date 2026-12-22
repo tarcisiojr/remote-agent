@@ -3,6 +3,7 @@ package provider
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,10 +33,17 @@ type BuildRequest struct {
 	NoCache bool
 }
 
-// InstallStageLabel marca a etapa intermediária do build de um agente (o
-// Dockerfile a declara com LABEL): o Docker local a guarda sem nome, e ela é
-// apagada ao fim do build.
-const InstallStageLabel = labelPrefix + "install-stage"
+// A etapa intermediária do build de um agente leva InstallStageLabel, com o
+// valor do argumento InstallStageArg (o Dockerfile declara os dois): o Docker
+// local a guarda sem nome, e ela é apagada ao fim do build. O valor diz de qual
+// instância ela é; sem uma, é InstallStageDefault.
+const (
+	InstallStageLabel   = labelPrefix + "install-stage"
+	InstallStageArg     = "RA_INSTALL_STAGE"
+	InstallStageDefault = "true"
+)
+
+func (d *Docker) installStage() string { return cmp.Or(d.Instance, InstallStageDefault) }
 
 // ImageBuilder é implementado pelos providers que sabem construir imagens.
 type ImageBuilder interface {
@@ -68,18 +76,26 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 	if err != nil {
 		return err
 	}
-	args, err := json.Marshal(map[string]string{
+	buildArgs := map[string]string{
 		"HTTP_PROXY": req.Proxy, "HTTPS_PROXY": req.Proxy, "http_proxy": req.Proxy, "https_proxy": req.Proxy,
 		"NO_PROXY": req.NoProxy, "no_proxy": req.NoProxy,
 		"GOPROXY": req.GoProxy, // só vale com "ARG GOPROXY" no Dockerfile
-	})
+	}
+	if req.Volume {
+		buildArgs[InstallStageArg] = d.installStage()
+	}
+	args, err := json.Marshal(buildArgs)
+	if err != nil {
+		return err
+	}
+	labels, err := json.Marshal(d.labels(map[string]string{labelPrefix + "blueprint": "true"}))
 	if err != nil {
 		return err
 	}
 	query := url.Values{
 		"t": {req.Tag}, "version": {"1"}, "networkmode": {req.Network}, "buildargs": {string(args)},
 		"rm": {"1"}, "forcerm": {"1"}, "memory": {strconv.Itoa(req.MemoryMB << 20)},
-		"labels": {`{"` + labelPrefix + `blueprint":"true"}`},
+		"labels": {string(labels)},
 	}
 	if req.NoCache {
 		query.Set("nocache", "1")
@@ -116,9 +132,10 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 }
 
 // pruneInstallStages apaga as etapas intermediárias que os builds de agentes
-// deixam sem nome; a imagem final e as de blueprint não têm o rótulo.
+// desta instância deixam sem nome; a imagem final e as de blueprint não têm o
+// rótulo, e o valor dele poupa as de outro control plane no mesmo Docker.
 func (d *Docker) pruneInstallStages(ctx context.Context) error {
-	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + `"]}`
+	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + "=" + d.installStage() + `"]}`
 	if err := d.do(ctx, http.MethodPost, "/images/prune?filters="+url.QueryEscape(filters), nil, nil); err != nil {
 		return fmt.Errorf("apagando a etapa intermediária: %w", err)
 	}
