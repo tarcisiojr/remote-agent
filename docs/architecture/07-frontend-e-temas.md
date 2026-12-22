@@ -65,6 +65,16 @@ A interface não compara papel nem dono. A API devolve, em `can`, o que a pessoa
 - Os textos sobre o que os maintainers podem seguem a regra em vigor no time escolhido.
 - Quando o detalhe de uma ação é só do dono (`detailHidden`), a auditoria e a atividade dizem isso.
 
+## Cabeçalho do terminal
+
+O título da sessão tem prioridade: é ele que diz em qual sessão se está digitando. O cabeçalho mede a própria largura, e não a da janela, porque a barra lateral aberta muda a conta. As regras estão em `web/src/features/header`.
+
+- As ações que não cabem vão para o menu "…", da menos usada para a mais usada. Encerrar fica sempre à vista.
+- Com o sino no menu, é o "…" que mostra quantas sessões esperam a pessoa.
+- Um painel aberto pelo menu devolve o foco ao "…", e girar o aparelho não o fecha.
+- Título longo perde o meio, e não o fim. Se outra sessão começa e termina igual, fica à vista um trecho que só este tem. O nome inteiro está no nome acessível e no painel do título.
+- Ação nova no cabeçalho entra em `header-space.ts`, com a largura a partir da qual aparece.
+
 ## Celular e tablet
 
 Com o dedo como apontador, a sessão ganha um campo para escrever ao agente e as teclas que o teclado virtual não tem (Esc, Enter, setas, Tab, Ctrl+C, colar). A altura da tela acompanha o teclado virtual, para ele não cobrir o prompt.

@@ -148,6 +148,11 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 - **Ghost / Outline:** para ações secundárias no cabeçalho da sessão (anexar, reconectar, menu).
 - **Hover / Focus:** troca de tom em 150ms; foco visível com anel verde-petróleo.
 
+### Cabeçalho do terminal
+- **Prioridade:** o título, em mono e peso 600, com ao menos 12 letras em 320px; depois Encerrar e o menu "…". As demais ações entram conforme a largura do cabeçalho, primeiro só com o ícone e, a partir de 960px, com texto.
+- **Estado sem deslocar:** a contagem de quem espera fica sobre o ícone, e o aviso de perfil novo toma o lugar da seta do título.
+- **Toque:** alvos de 44px, inclusive nas linhas do menu.
+
 ### Session Row (lateral)
 - **Estrutura:** ícone de status, nome em mono, tempo relativo em label quieta à direita; marcador verde-petróleo quando há saída não vista.
 - **Altura:** 32px; agrupado por sandbox com cabeçalho recolhível.

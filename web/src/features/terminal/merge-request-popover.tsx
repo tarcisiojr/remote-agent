@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useConnections } from "@/features/connections/use-connections"
+import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { api } from "@/lib/api"
 import { repoProvider, SCM } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
@@ -19,16 +20,18 @@ import { toastError } from "@/lib/toast-error"
  * agente enviou. Usa o token do próprio usuário no servidor do repositório.
  */
 export function MergeRequestPopover({
+  ref,
+  menu,
   sandboxId,
   repoUrl,
   defaultTarget,
-}: {
+}: PanelProps & {
   sandboxId: string
   repoUrl: string
   defaultTarget?: string
 }) {
   const terms = SCM[repoProvider(repoUrl, useConnections().data)]
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = usePanel(ref)
   const [source, setSource] = useState("")
   const [target, setTarget] = useState(defaultTarget || "main")
   const [title, setTitle] = useState("")
@@ -54,15 +57,28 @@ export function MergeRequestPopover({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button variant="ghost" size="sm" className="pointer-coarse:h-11 pointer-coarse:min-w-11">
-            <GitPullRequestIcon data-icon="inline-start" />
-            <span className="sr-only md:not-sr-only">Abrir {terms.short}</span>
-          </Button>
-        }
-      />
-      <PopoverContent aria-label="Abrir MR" align="end" className="w-96 max-w-[calc(100vw-1rem)]">
+      {!menu && (
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              title={`Abrir ${terms.short}`}
+              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+            >
+              <GitPullRequestIcon data-icon="inline-start" />
+              <span className="sr-only @min-[60rem]/header:not-sr-only">Abrir {terms.short}</span>
+            </Button>
+          }
+        />
+      )}
+      <PopoverContent
+        aria-label={`Abrir ${terms.short}`}
+        anchor={menu}
+        finalFocus={menu}
+        align="end"
+        className="w-96 max-w-[calc(100vw-1rem)]"
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault()

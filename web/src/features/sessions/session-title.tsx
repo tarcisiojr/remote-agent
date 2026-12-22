@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils"
 import type { SessionView } from "./model"
 import { SandboxProfileSummary } from "./sandbox-profile"
 import { StatusIcon } from "./status-icon"
+import { cutTitle } from "./title-cut"
 import { queryKeys } from "@/lib/query-keys"
 
 const KIND_ICON: Record<WorkLink["kind"], ComponentType<{ className?: string }>> = {
@@ -36,6 +37,11 @@ const KIND_ICON: Record<WorkLink["kind"], ComponentType<{ className?: string }>>
   link: LinkIcon,
 }
 
+/** Até este tamanho, o título e os detalhes cabem juntos no cabeçalho de 72rem. */
+const SHORT_TITLE = 24
+/** Até este, o botão do perfil novo já cabe no de 64rem, o de uma janela de 1280 px. */
+const TINY_TITLE = 14
+
 /**
  * Nome da sessão no cabeçalho. Abre a que ela está ligada (issue, MR, alerta...)
  * e o que já aconteceu na sandbox.
@@ -43,10 +49,13 @@ const KIND_ICON: Record<WorkLink["kind"], ComponentType<{ className?: string }>>
 export function SessionTitle({
   session,
   requested,
+  others,
   now,
 }: {
   session: SessionView | null
   requested: { sandboxId: string; name: string }
+  /** Títulos das outras sessões, para o corte não deixar dois iguais. */
+  others: string[]
   now: Date
 }) {
   const [open, setOpen] = useState(false)
@@ -65,9 +74,15 @@ export function SessionTitle({
   })
   const name = session?.label ?? requested.name
   if (!session) {
-    return <h1 className="truncate font-mono text-sm font-semibold">{name}</h1>
+    return (
+      <h1 aria-label={name} className="min-w-0 text-[0.8rem]">
+        <CutTitle title={name} others={others} />
+      </h1>
+    )
   }
   const outdated = profile.data?.outdated ?? false
+  // Os detalhes só aparecem onde não tiram espaço do título.
+  const details = cn("hidden", name.length <= SHORT_TITLE ? "@min-[72rem]/header:inline" : "@min-[96rem]/header:inline")
   const summary = (
     <SandboxProfileSummary
       sandboxId={requested.sandboxId}
@@ -77,30 +92,30 @@ export function SessionTitle({
     />
   )
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex min-w-0 items-center gap-1.5 @min-[30rem]/header:gap-2.5">
       <StatusIcon status={session.status} />
       <Popover open={open} onOpenChange={setOpen}>
-        <h1 className="min-w-0">
+        <h1 className="-ml-1.5 flex min-w-0">
           <PopoverTrigger
             render={
               <Button
                 variant="ghost"
                 size="sm"
-                className="-ml-2 max-w-full min-w-0 justify-start px-2 pointer-coarse:h-11"
+                className="min-w-0 shrink justify-start px-1.5 pointer-coarse:h-11"
                 aria-label={`${name}: vínculos e atividade${outdated ? "; há perfil novo" : ""}`}
               >
-                <span className="truncate font-mono font-semibold lg:shrink-0">{name}</span>
+                <CutTitle title={name} others={others} />
                 {session.sandboxLabel !== requested.sandboxId && (
-                  <span className="hidden truncate font-normal text-muted-foreground lg:inline">
+                  <span className={cn(details, "shrink-[9999] truncate font-normal text-muted-foreground")}>
                     {session.sandboxLabel}
                   </span>
                 )}
-                {/* No cabeçalho estreito não cabe o botão ao lado: o ícone toma o lugar da seta. */}
-                {outdated && <BookMarkedIcon data-icon="inline-end" className="xl:hidden" />}
-                <ChevronDownIcon
-                  data-icon="inline-end"
-                  className={cn("text-muted-foreground", outdated && "hidden xl:block")}
-                />
+                {/* O aviso toma o lugar da seta: nada se move quando ele aparece. */}
+                {outdated ? (
+                  <BookMarkedIcon data-icon="inline-end" />
+                ) : (
+                  <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" />
+                )}
               </Button>
             }
           />
@@ -111,9 +126,13 @@ export function SessionTitle({
           align="start"
           className="flex max-h-[70dvh] w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-y-auto overscroll-contain"
         >
-          <p className="text-xs text-muted-foreground">
-            <span className="font-mono">{requested.sandboxId}</span> · {STATUS_LABEL[session.status]},{" "}
-            {formatRelative(session.lastActivity, now)}
+          <p className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {/* O título pode estar cortado no cabeçalho: aqui ele vem inteiro. */}
+            <span className="font-mono text-sm font-medium break-words text-foreground">{name}</span>
+            <span>
+              <span className="font-mono">{requested.sandboxId}</span> · {STATUS_LABEL[session.status]},{" "}
+              {formatRelative(session.lastActivity, now)}
+            </span>
           </p>
           {work.isPending && <Skeleton className="h-24 w-full" />}
           {work.isError && <LoadError what="os vínculos" error={work.error} onRetry={() => void work.refetch()} />}
@@ -127,21 +146,34 @@ export function SessionTitle({
           )}
         </PopoverContent>
       </Popover>
-      {outdated && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="hidden shrink-0 xl:inline-flex pointer-coarse:h-11"
-          onClick={() => setOpen(true)}
-        >
-          Há perfil novo
-        </Button>
-      )}
-      <span className="hidden truncate font-mono text-xs text-muted-foreground xl:inline">{requested.sandboxId}</span>
-      <span className="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline">
+      <span className="hidden shrink-0 font-mono text-xs text-muted-foreground @min-[96rem]/header:inline">
+        {requested.sandboxId}
+      </span>
+      <span className={cn(details, "shrink-0 text-xs whitespace-nowrap text-muted-foreground")}>
         {STATUS_LABEL[session.status]} · {formatRelative(session.lastActivity, now)}
       </span>
+      {/* Por último, para aparecer sem empurrar os vizinhos. */}
+      {outdated && (
+        <span className={cn(details, "shrink-0", name.length <= TINY_TITLE && "@min-[64rem]/header:inline")}>
+          <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
+            Há perfil novo
+          </Button>
+        </span>
+      )}
     </div>
+  )
+}
+
+/** Título que, sem espaço, perde o meio e não o fim. O nome inteiro fica no nome acessível de quem o contém. */
+function CutTitle({ title, others }: { title: string; others: string[] }) {
+  const { head, tail, rest } = cutTitle(title, others)
+  const shrinks = "min-w-[1ch] overflow-hidden text-ellipsis"
+  return (
+    <span className="flex min-w-0 font-mono font-semibold whitespace-pre">
+      <span className={shrinks}>{head}</span>
+      {tail && <span className="shrink-0">{tail}</span>}
+      {rest && <span className={cn(shrinks, "shrink-[9999]")}>{rest}</span>}
+    </span>
   )
 }
 

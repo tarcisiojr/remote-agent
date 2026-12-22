@@ -30,11 +30,11 @@ export function EndSessionButton({
               // Não usa `disabled`, que tiraria o foco do teclado daqui.
               aria-disabled={ending}
               data-session-key={session.key}
-              className="mx-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 max-lg:px-1.5 lg:mx-3 dark:hover:bg-destructive/20 pointer-coarse:h-11 pointer-coarse:min-w-11"
+              className="mx-1 px-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 @min-[60rem]/header:mx-3 @min-[60rem]/header:px-2.5 dark:hover:bg-destructive/20 pointer-coarse:h-11 pointer-coarse:min-w-11"
               onClick={() => !ending && setAsked(session)}
             >
               {ending ? <Spinner aria-hidden data-icon="inline-start" /> : <XIcon data-icon="inline-start" />}
-              <span className="hidden lg:inline">Encerrar</span>
+              <span className="hidden @min-[60rem]/header:inline">Encerrar</span>
             </Button>
           }
         />

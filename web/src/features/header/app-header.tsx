@@ -1,0 +1,213 @@
+import { useRef } from "react"
+import { LayoutListIcon, PaperclipIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { AlertsPopover } from "@/features/alerts/alerts-popover"
+import type { useBrowserNotices } from "@/features/alerts/use-alert-notices"
+import { ChangesSheet } from "@/features/changes/changes-sheet"
+import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
+import { SessionTitle } from "@/features/sessions/session-title"
+import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
+import { EndSessionButton } from "@/features/terminal/end-session-button"
+import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
+import { useIsTouch } from "@/hooks/use-touch"
+import { MAX_UPLOAD_BYTES } from "@/lib/api"
+import { formatBytes } from "@/lib/attachments"
+import { LABELS_FIT, placeActions, PLAIN_FITS, useHeaderSpace, type HeaderAction } from "./header-space"
+import { MoreMenu } from "./more-menu"
+import type { PanelHandle } from "./use-panel"
+
+export type Mode = "overview" | "focus" | "settings"
+
+interface AppHeaderProps {
+  mode: Mode
+  onMode: (mode: "overview" | "focus") => void
+  /** Sessão escolhida, mesmo que ainda não exista na lista. */
+  selection: { sandboxId: string; name: string } | null
+  session: SessionView | null
+  sandbox: SandboxView | null
+  /** Todas as sessões, para o sino e para o título não se confundir com outro. */
+  sessions: SessionView[]
+  now: Date
+  notices: ReturnType<typeof useBrowserNotices>
+  onOpen: (session: SessionView) => void
+  onSecret: (name: string) => void
+  onEnded: (session: SessionView) => void
+  onAttach: () => void
+}
+
+/**
+ * Cabeçalho único da aplicação. No terminal, o título da sessão tem prioridade:
+ * o que não cabe ao lado dele vai para o menu "…", e Encerrar fica sempre à vista.
+ */
+export function AppHeader(props: AppHeaderProps) {
+  const { mode, onMode, selection, session, sandbox, sessions, now, onOpen } = props
+  const header = useRef<HTMLElement>(null)
+  const sidebar = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLButtonElement>(null)
+  const alerts = useRef<PanelHandle>(null)
+  const changes = useRef<PanelHandle>(null)
+  const mergeRequest = useRef<PanelHandle>(null)
+  const shortcuts = useRef<PanelHandle>(null)
+  const space = useHeaderSpace(header)
+  const touch = useIsTouch()
+
+  const focused = mode === "focus" && selection !== null
+  const waiting = sessions.filter((s) => s.alert?.waiting).length
+  const repoUrl = sandbox?.repoUrl ?? ""
+  const available: HeaderAction[] = ["alerts", "overview", "shortcuts"]
+  if (session) {
+    available.push("changes")
+    // No toque, anexar fica junto do campo de mensagem.
+    if (!touch) {
+      available.push("attach")
+    }
+    // O MR ou PR só faz sentido com repositório.
+    if (repoUrl) {
+      available.push("merge-request")
+    }
+  }
+  const hidden = focused ? placeActions(space, available) : []
+  const modes = space >= (focused ? LABELS_FIT : PLAIN_FITS)
+
+  const leave = () => {
+    // O botão usado some com o terminal; o foco fica no cabeçalho.
+    sidebar.current?.focus()
+    onMode("overview")
+  }
+  const run = (action: HeaderAction) => {
+    switch (action) {
+      case "alerts":
+        return alerts.current?.open()
+      case "changes":
+        return changes.current?.open()
+      case "merge-request":
+        return mergeRequest.current?.open()
+      case "shortcuts":
+        return shortcuts.current?.open()
+      case "attach":
+        return props.onAttach()
+      case "overview":
+        return leave()
+    }
+  }
+
+  return (
+    <header
+      ref={header}
+      className="@container/header flex h-11 shrink-0 items-center border-b border-border pointer-coarse:h-14"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1 px-1 @min-[30rem]/header:gap-2 @min-[30rem]/header:px-3">
+        <SidebarTrigger
+          ref={sidebar}
+          aria-label="Mostrar ou esconder a barra lateral"
+          className="shrink-0 pointer-coarse:size-11"
+        />
+        {focused ? (
+          <SessionTitle
+            key={`${selection.sandboxId}/${selection.name}`}
+            session={session}
+            requested={selection}
+            others={sessions.filter((s) => s !== session).map((s) => s.label)}
+            now={now}
+          />
+        ) : (
+          <h1 className="truncate text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
+        )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {focused && session && (
+            <>
+              {available.includes("attach") && !hidden.includes("attach") && <AttachButton onAttach={props.onAttach} />}
+              <ChangesSheet
+                ref={changes}
+                menu={hidden.includes("changes") ? menu : undefined}
+                sandboxId={session.sandboxId}
+                now={now}
+              />
+              {repoUrl && (
+                <MergeRequestPopover
+                  ref={mergeRequest}
+                  menu={hidden.includes("merge-request") ? menu : undefined}
+                  sandboxId={session.sandboxId}
+                  repoUrl={repoUrl}
+                />
+              )}
+              {sandbox && canOpenSessions(sandbox) && <EndSessionButton session={session} onEnded={props.onEnded} />}
+            </>
+          )}
+          <AlertsPopover
+            ref={alerts}
+            menu={hidden.includes("alerts") ? menu : undefined}
+            sessions={sessions}
+            now={now}
+            onOpen={onOpen}
+            onSecret={props.onSecret}
+            notices={props.notices}
+          />
+          {mode !== "overview" && !modes && !hidden.includes("overview") && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Voltar à visão geral"
+              title="Voltar à visão geral"
+              className="pointer-coarse:size-11"
+              onClick={leave}
+            >
+              <LayoutListIcon />
+            </Button>
+          )}
+          {modes && (
+            <ToggleGroup
+              className="ml-1"
+              size="sm"
+              variant="outline"
+              value={[mode]}
+              onValueChange={(value: string[]) => {
+                if (value[0] === "overview" || (value[0] === "focus" && selection)) {
+                  onMode(value[0])
+                }
+              }}
+              aria-label="Modo de exibição"
+            >
+              <ToggleGroupItem value="overview" className="pointer-coarse:h-11">
+                Visão geral
+              </ToggleGroupItem>
+              <ToggleGroupItem value="focus" disabled={!selection} className="pointer-coarse:h-11">
+                Foco
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          {(focused || modes) && (
+            <ShortcutsPopover ref={shortcuts} menu={hidden.includes("shortcuts") ? menu : undefined} />
+          )}
+          {hidden.length > 0 && (
+            <MoreMenu trigger={menu} actions={hidden} waiting={waiting} repoUrl={repoUrl} onAction={run} />
+          )}
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function AttachButton({ onAttach }: { onAttach: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="sm" onClick={onAttach}>
+            <PaperclipIcon data-icon="inline-start" />
+            <span className="sr-only @min-[60rem]/header:not-sr-only">Anexar</span>
+          </Button>
+        }
+      />
+      <TooltipContent>
+        Envia para a sandbox e digita o caminho no terminal. Também dá para colar ou arrastar. Até{" "}
+        {formatBytes(MAX_UPLOAD_BYTES)}.
+      </TooltipContent>
+    </Tooltip>
+  )
+}

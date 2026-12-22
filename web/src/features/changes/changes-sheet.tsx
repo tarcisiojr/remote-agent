@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { LoadError } from "@/features/settings/load-error"
 import { api, type ChangedFile, type WorkspaceChanges } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -48,19 +49,27 @@ const ALERT_KINDS = new Set<TimelineKind>(["failure", "error"])
  * que mudou no repositório, com o diff de cada arquivo. Tudo o que vem da
  * sandbox é exibido como texto.
  */
-export function ChangesSheet({ sandboxId, now }: { sandboxId: string; now: Date }) {
-  const [open, setOpen] = useState(false)
+export function ChangesSheet({ ref, menu, sandboxId, now }: PanelProps & { sandboxId: string; now: Date }) {
+  const [open, setOpen] = usePanel(ref)
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger
-        render={
-          <Button variant="ghost" size="sm" aria-label="Mudanças: o que o agente fez" className="pointer-coarse:h-11">
-            <FileDiffIcon data-icon="inline-start" />
-            <span className="hidden md:inline">Mudanças</span>
-          </Button>
-        }
-      />
-      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
+      {!menu && (
+        <SheetTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Mudanças: o que o agente fez"
+              title="Mudanças: o que o agente fez"
+              className="pointer-coarse:h-11 pointer-coarse:min-w-11"
+            >
+              <FileDiffIcon data-icon="inline-start" />
+              <span className="hidden @min-[60rem]/header:inline">Mudanças</span>
+            </Button>
+          }
+        />
+      )}
+      <SheetContent finalFocus={menu} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
         {open && <ChangesBody sandboxId={sandboxId} now={now} />}
       </SheetContent>
     </Sheet>

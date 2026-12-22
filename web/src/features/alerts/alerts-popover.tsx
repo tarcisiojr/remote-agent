@@ -1,18 +1,18 @@
-import { useState } from "react"
 import { BellIcon, KeyRoundIcon } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
+import { usePanel, type PanelProps } from "@/features/header/use-panel"
+import { WaitingBadge, waitingLabel } from "@/features/header/waiting-badge"
 import { alertedSessions, type SessionView } from "@/features/sessions/model"
 import { ALERT_LABEL, requestedSecret } from "@/lib/session-alert"
 import { formatRelative } from "@/lib/session-status"
 import { AlertIcon } from "./alert-icon"
 import type { useBrowserNotices } from "./use-alert-notices"
 
-interface AlertsPopoverProps {
+interface AlertsPopoverProps extends PanelProps {
   sessions: SessionView[]
   now: Date
   onOpen: (session: SessionView) => void
@@ -22,29 +22,30 @@ interface AlertsPopoverProps {
 }
 
 /** Sino com as sessões que precisam da pessoa, de qualquer sandbox. */
-export function AlertsPopover({ sessions, now, onOpen, onSecret, notices }: AlertsPopoverProps) {
-  const [open, setOpen] = useState(false)
+export function AlertsPopover({ ref, menu, sessions, now, onOpen, onSecret, notices }: AlertsPopoverProps) {
+  const [open, setOpen] = usePanel(ref)
   const alerts = alertedSessions(sessions)
   const waiting = alerts.filter((s) => s.alert?.waiting).length
-  const label =
-    waiting === 0 ? "Alertas" : `Alertas: ${waiting} ${waiting === 1 ? "sessão espera" : "sessões esperam"} você`
+  const label = waiting === 0 ? "Alertas" : `Alertas: ${waitingLabel(waiting)}`
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={label}
-            title={label}
-            className="text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
-          >
-            <BellIcon />
-            {waiting > 0 && <Badge className="h-4 min-w-4 px-1 text-[0.6875rem] tabular-nums">{waiting}</Badge>}
-          </Button>
-        }
-      />
-      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)] gap-0 p-0">
+      {!menu && (
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={label}
+              title={label}
+              className="relative text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+            >
+              <BellIcon />
+              <WaitingBadge count={waiting} />
+            </Button>
+          }
+        />
+      )}
+      <PopoverContent anchor={menu} finalFocus={menu} align="end" className="w-96 max-w-[calc(100vw-1rem)] gap-0 p-0">
         <PopoverHeader className="px-3 py-2.5">
           <PopoverTitle>Precisam de você</PopoverTitle>
         </PopoverHeader>

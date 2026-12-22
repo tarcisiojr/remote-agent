@@ -10,6 +10,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { usePanel, type PanelProps } from "@/features/header/use-panel"
 import { SHORTCUT_HINTS, type ShortcutAction } from "@/lib/shortcuts"
 
 const LABELS: Record<ShortcutAction, string> = {
@@ -23,23 +24,27 @@ const LABELS: Record<ShortcutAction, string> = {
 }
 
 /** Lista de atalhos, aberta por um botão no cabeçalho. */
-export function ShortcutsPopover() {
+export function ShortcutsPopover({ ref, menu }: PanelProps) {
+  const [open, setOpen] = usePanel(ref)
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
-          >
-            <KeyboardIcon data-icon="inline-start" />
-            <span className="hidden lg:inline">Atalhos</span>
-            <span className="sr-only lg:hidden">Atalhos de teclado</span>
-          </Button>
-        }
-      />
-      <PopoverContent align="end" className="w-72">
+    <Popover open={open} onOpenChange={setOpen}>
+      {!menu && (
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Atalhos de teclado"
+              className="text-muted-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
+            >
+              <KeyboardIcon data-icon="inline-start" />
+              <span className="hidden @min-[60rem]/header:inline">Atalhos</span>
+              <span className="sr-only @min-[60rem]/header:hidden">Atalhos de teclado</span>
+            </Button>
+          }
+        />
+      )}
+      <PopoverContent anchor={menu} finalFocus={menu} align="end" className="w-72">
         <PopoverHeader>
           <PopoverTitle>Atalhos de teclado</PopoverTitle>
           <PopoverDescription>Funcionam inclusive com o foco no terminal.</PopoverDescription>

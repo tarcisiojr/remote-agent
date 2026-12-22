@@ -1,0 +1,158 @@
+import { act, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import { SidebarProvider } from "@/components/ui/sidebar"
+import type { SandboxView } from "@/features/sessions/model"
+import { OWNER_CAN, renderWithQuery } from "@/test/render"
+import { makeSession } from "@/test/session"
+import { AppHeader } from "./app-header"
+
+const { api } = vi.hoisted(() => ({ api: {} as Record<string, unknown> }))
+vi.mock("@/lib/api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/api")>()
+  const { createDemoApi } = await import("@/lib/api/demo-api")
+  return { ...original, api: Object.assign(api, createDemoApi({ activityRate: 0 })) }
+})
+
+let width = 0
+let resized = () => {}
+/** Muda a largura do cabeçalho, como abrir a barra lateral ou girar o aparelho. */
+function resize(to: number) {
+  width = to
+  act(() => resized())
+}
+
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => width)
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private callback: () => void
+      constructor(callback: () => void) {
+        this.callback = callback
+      }
+      // Os painéis também observam tamanhos: aqui só interessa o cabeçalho.
+      observe(element: Element) {
+        if (element.tagName === "HEADER") {
+          resized = this.callback
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const now = new Date("2026-12-20T12:00:00Z")
+const session = makeSession({ label: "issue-12-corrigir-login" })
+const waiting = makeSession({
+  key: "sbx-1/outra",
+  name: "outra",
+  label: "outra",
+  alert: { kind: "question", text: "Posso?", at: now, waiting: true },
+} as Parameters<typeof makeSession>[0])
+
+function renderHeader(at: number, repoUrl = "https://github.com/acme/api.git") {
+  width = at
+  const props = { onMode: vi.fn(), onOpen: vi.fn(), onSecret: vi.fn(), onEnded: vi.fn(), onAttach: vi.fn() }
+  const sandbox = {
+    id: "sbx-1",
+    label: "Login",
+    repoUrl,
+    state: "running",
+    connected: true,
+    can: OWNER_CAN.sandbox,
+    sessions: [session, waiting],
+  } as unknown as SandboxView
+  renderWithQuery(
+    <SidebarProvider>
+      <AppHeader
+        mode="focus"
+        selection={{ sandboxId: "sbx-1", name: "fix" }}
+        session={session}
+        sandbox={sandbox}
+        sessions={[session, waiting]}
+        now={now}
+        notices={{ supported: false, enabled: false, blocked: false, setEnabled: vi.fn() }}
+        {...props}
+      />
+    </SidebarProvider>
+  )
+  return props
+}
+
+const more = () => screen.getByRole("button", { name: /^Mais ações/ })
+const choose = async (name: RegExp) => {
+  await userEvent.click(more())
+  await userEvent.click(await screen.findByRole("menuitem", { name }))
+}
+
+it("no espaço mínimo ficam o título, Encerrar e o menu, que avisa quem espera", async () => {
+  renderHeader(320)
+  expect(screen.getByRole("button", { name: /^issue-12-corrigir-login: vínculos/ })).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Encerrar sessão" })).toBeTruthy()
+  expect(more()).toHaveAccessibleName("Mais ações: 1 sessão espera você")
+  expect(screen.queryByRole("button", { name: /^(Alertas|Mudanças|Abrir PR)/ })).toBeNull()
+  await userEvent.click(more())
+  const items = await screen.findAllByRole("menuitem")
+  expect(items.map((i) => i.textContent)).toEqual([
+    "Alertas 1 sessão espera você",
+    "Mudanças",
+    "Voltar à visão geral",
+    "Anexar arquivo",
+    "Abrir PR",
+    "Atalhos de teclado",
+  ])
+})
+
+it("com espaço, tudo fica à vista e o menu some", () => {
+  renderHeader(1200)
+  expect(screen.queryByRole("button", { name: /^Mais ações/ })).toBeNull()
+  for (const name of [/^Alertas/, /^Mudanças/, /^Abrir PR/, /^Anexar/, /^Atalhos/, "Visão geral"]) {
+    expect(screen.getByRole("button", { name })).toBeTruthy()
+  }
+})
+
+it.each([/^Alertas/, /^Mudanças/, /^Abrir PR/, /^Atalhos/])(
+  "%s abre pelo menu, e Esc devolve o foco ao botão dele",
+  async (name) => {
+    renderHeader(320)
+    await choose(name)
+    const panel = await screen.findByRole("dialog")
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true))
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(more()).toHaveFocus())
+  }
+)
+
+it("anexar e voltar à visão geral funcionam pelo menu", async () => {
+  const props = renderHeader(320)
+  await choose(/^Anexar/)
+  expect(props.onAttach).toHaveBeenCalledOnce()
+  await waitFor(() => expect(more()).toHaveFocus())
+  await choose(/visão geral/)
+  expect(props.onMode).toHaveBeenCalledWith("overview")
+  await waitFor(() => expect(screen.getByRole("button", { name: /barra lateral/ })).toHaveFocus())
+})
+
+it("mudar a largura não fecha o painel nem perde o que foi digitado", async () => {
+  renderHeader(1200)
+  await userEvent.click(screen.getByRole("button", { name: /^Abrir PR/ }))
+  await userEvent.type(await screen.findByLabelText("Título"), "Corrige login")
+  resize(320)
+  expect(more()).toBeTruthy()
+  expect(within(screen.getByRole("dialog")).getByLabelText("Título")).toHaveValue("Corrige login")
+})
+
+it("sem repositório, não oferece MR", async () => {
+  renderHeader(320, "")
+  await userEvent.click(more())
+  expect(await screen.findByRole("menuitem", { name: "Mudanças" })).toBeTruthy()
+  expect(screen.queryByRole("menuitem", { name: /Abrir/ })).toBeNull()
+})
