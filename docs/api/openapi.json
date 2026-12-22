@@ -1286,6 +1286,8 @@
                 "blueprints:write",
                 "memories:read",
                 "memories:write",
+                "profile:read",
+                "profile:write",
                 "audit:read"
               ]
             }
@@ -1412,6 +1414,15 @@
           "attempts",
           "createdAt"
         ]
+      },
+      "DismissRequestInput": {
+        "type": "object",
+        "properties": {
+          "dismissed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "ErrorBody": {
         "type": "object",
@@ -1714,6 +1725,18 @@
           "theme",
           "ignored"
         ]
+      },
+      "InstructionsRequestInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
       },
       "Limits": {
         "type": "object",
@@ -2513,6 +2536,496 @@
         },
         "additionalProperties": false
       },
+      "ProfileItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "kind",
+          "name",
+          "description",
+          "enabled",
+          "required",
+          "commands",
+          "version",
+          "hash",
+          "size",
+          "authorId",
+          "savedAt"
+        ]
+      },
+      "ProfileItemView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "authorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "kind",
+          "name",
+          "description",
+          "enabled",
+          "required",
+          "commands",
+          "version",
+          "hash",
+          "size",
+          "authorId",
+          "savedAt",
+          "authorName"
+        ]
+      },
+      "ProfileLayer": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "kind",
+          "itemId",
+          "name",
+          "version",
+          "hash"
+        ]
+      },
+      "ProfilePolicy": {
+        "type": "object",
+        "properties": {
+          "personalSkills": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "maxFileKb": {
+            "type": "integer"
+          },
+          "maxFiles": {
+            "type": "integer"
+          },
+          "maxSkills": {
+            "type": "integer"
+          },
+          "maxLevelKb": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "personalSkills",
+          "commands",
+          "maxFileKb",
+          "maxFiles",
+          "maxSkills",
+          "maxLevelKb"
+        ]
+      },
+      "ProfilePolicyInput": {
+        "type": "object",
+        "properties": {
+          "personalSkills": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "maxFileKb": {
+            "type": "integer"
+          },
+          "maxFiles": {
+            "type": "integer"
+          },
+          "maxSkills": {
+            "type": "integer"
+          },
+          "maxLevelKb": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProfileVersionView": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "name",
+          "hash",
+          "size",
+          "commands",
+          "authorId",
+          "savedAt",
+          "authorName"
+        ]
+      },
+      "ProfileVersions": {
+        "type": "object",
+        "properties": {
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileVersionView"
+            }
+          }
+        },
+        "required": [
+          "versions"
+        ]
+      },
+      "ProfileView": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "dismissed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ProfilePolicy"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileItemView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileItemView"
+            }
+          }
+        },
+        "required": [
+          "level",
+          "canEdit",
+          "dismissed",
+          "policy",
+          "size",
+          "instructions",
+          "skills"
+        ]
+      },
+      "ProfilesLabels": {
+        "type": "object",
+        "properties": {}
+      },
+      "ProfilesPreview": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileItem"
+            }
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfilesSkill"
+            }
+          },
+          "context": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instructions",
+          "skills",
+          "context"
+        ]
+      },
+      "ProfilesSandboxView": {
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "appliedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileLayer"
+            }
+          },
+          "outdated": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "hash",
+          "layers",
+          "outdated",
+          "error"
+        ]
+      },
+      "ProfilesSkill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "authorId": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "type": "string"
+          },
+          "hiddenBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "kind",
+          "name",
+          "description",
+          "enabled",
+          "required",
+          "commands",
+          "version",
+          "hash",
+          "size",
+          "authorId",
+          "savedAt",
+          "state"
+        ]
+      },
+      "ProfilesSkillRequestInput": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProviderBodyInput": {
         "type": "object",
         "properties": {
@@ -2545,6 +3058,15 @@
           },
           "clientSecret": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RestoreRequestInput": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
           }
         },
         "additionalProperties": false
@@ -3161,6 +3683,44 @@
           "preview"
         ]
       },
+      "SkillFiles": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "files"
+        ]
+      },
+      "SkillFilesInput": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SkillStateInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "SortBy": {
         "type": "object",
         "properties": {
@@ -3301,6 +3861,33 @@
           "maintainersEdit"
         ]
       },
+      "TeamProfilePolicy": {
+        "type": "object",
+        "properties": {
+          "personalSkills": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "personalSkills",
+          "commands"
+        ]
+      },
+      "TeamProfilePolicyInput": {
+        "type": "object",
+        "properties": {
+          "personalSkills": {
+            "type": "boolean"
+          },
+          "commands": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "TeamView": {
         "type": "object",
         "properties": {
@@ -3422,6 +4009,8 @@
                 "blueprints:write",
                 "memories:read",
                 "memories:write",
+                "profile:read",
+                "profile:write",
                 "audit:read"
               ]
             }
@@ -3466,6 +4055,8 @@
                 "blueprints:write",
                 "memories:read",
                 "memories:write",
+                "profile:read",
+                "profile:write",
                 "audit:read"
               ]
             }
@@ -8587,6 +9178,775 @@
         ]
       }
     },
+    "/api/v1/profile-items/{id}": {
+      "delete": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "deleteProfileItemsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Apaga as instruções ou uma skill, com as versões",
+        "tags": [
+          "profile-items"
+        ]
+      },
+      "get": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:read`.",
+        "operationId": "getProfileItemsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Uma versão guardada; sem isto, a em vigor",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Mostra as instruções ou uma skill, com o conteúdo",
+        "tags": [
+          "profile-items"
+        ]
+      },
+      "put": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "putProfileItemsById",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ProfilesSkillRequestInput"
+                  },
+                  {
+                    "required": [
+                      "files",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Grava uma versão nova da skill",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-items/{id}/dismissed": {
+      "put": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "putProfileItemsByIdDismissed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DismissRequestInput"
+                  },
+                  {
+                    "required": [
+                      "dismissed"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Dispensa, só para você, uma skill do time ou da organização",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-items/{id}/restore": {
+      "post": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "postProfileItemsByIdRestore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RestoreRequestInput"
+                  },
+                  {
+                    "required": [
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Volta a uma versão guardada, que vira a mais nova",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-items/{id}/state": {
+      "put": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
+        "operationId": "putProfileItemsByIdState",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SkillStateInput"
+                  },
+                  {
+                    "required": [
+                      "enabled",
+                      "required"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Liga, desliga ou torna obrigatória uma skill",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-items/{id}/versions": {
+      "get": {
+        "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:read`.",
+        "operationId": "getProfileItemsByIdVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileVersions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Lista as versões guardadas",
+        "tags": [
+          "profile-items"
+        ]
+      }
+    },
+    "/api/v1/profile-policy": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getProfilePolicy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilePolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra as regras da organização para os perfis",
+        "tags": [
+          "profile-policy"
+        ]
+      },
+      "put": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "putProfilePolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ProfilePolicyInput"
+                  },
+                  {
+                    "required": [
+                      "personalSkills",
+                      "commands",
+                      "maxFileKb",
+                      "maxFiles",
+                      "maxSkills",
+                      "maxLevelKb"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Troca as regras da organização para os perfis",
+        "tags": [
+          "profile-policy"
+        ]
+      }
+    },
+    "/api/v1/profile-preview": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getProfilePreview",
+        "parameters": [
+          {
+            "description": "Time da sandbox; vazio, pessoal",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id do blueprint; vazio, o padrão",
+            "in": "query",
+            "name": "blueprint",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilesPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o que o agente de uma sandbox nova receberia",
+        "tags": [
+          "profile-preview"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}": {
+      "get": {
+        "description": "`level` é `me` (o seu perfil), `organization` ou o id de um time. Um token de API só alcança `me`.\n\nToken de API com `profile:read`.",
+        "operationId": "getProfilesByLevel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Mostra as instruções e as skills de um perfil",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}/imports": {
+      "post": {
+        "description": "`level` é `me` (o seu perfil), `organization` ou o id de um time. Um token de API só alcança `me`.\n\nToken de API com `profile:write`.",
+        "operationId": "postProfilesByLevelImports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Lê uma skill de um .zip ou .tar.gz, sem gravar",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}/instructions": {
+      "put": {
+        "description": "`level` é `me` (o seu perfil), `organization` ou o id de um time. Um token de API só alcança `me`.\n\nToken de API com `profile:write`.",
+        "operationId": "putProfilesByLevelInstructions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/InstructionsRequestInput"
+                  },
+                  {
+                    "required": [
+                      "text",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Grava as instruções de um perfil; vazias, apaga",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/profiles/{level}/skills": {
+      "post": {
+        "description": "`level` é `me` (o seu perfil), `organization` ou o id de um time. Um token de API só alcança `me`.\n\nToken de API com `profile:write`.",
+        "operationId": "postProfilesByLevelSkills",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SkillFilesInput"
+                  },
+                  {
+                    "required": [
+                      "files"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileItemView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "profile:write"
+            ]
+          }
+        ],
+        "summary": "Cria uma skill",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
     "/api/v1/sandboxes": {
       "get": {
         "description": "Token de API com `sandboxes:read`.",
@@ -9508,6 +10868,90 @@
           }
         ],
         "summary": "Endereço fixo de uma porta",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/profile": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdProfile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilesSandboxView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o perfil em vigor na sandbox e se há um novo",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdProfile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilesSandboxView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aplica o perfil de agora na sandbox ligada",
         "tags": [
           "sandboxes"
         ]
@@ -11558,6 +13002,103 @@
           }
         ],
         "summary": "Muda o papel no time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/profile-policy": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdProfilePolicy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamProfilePolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o que o time restringe nos perfis",
+        "tags": [
+          "teams"
+        ]
+      },
+      "put": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "putTeamsByIdProfilePolicy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamProfilePolicyInput"
+                  },
+                  {
+                    "required": [
+                      "personalSkills",
+                      "commands"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Restringe os perfis nas sandboxes do time",
         "tags": [
           "teams"
         ]

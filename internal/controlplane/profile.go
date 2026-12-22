@@ -1,0 +1,180 @@
+package controlplane
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// ProfileLevel é de quem é um perfil: a organização, um time ou uma pessoa.
+type ProfileLevel string
+
+// Níveis, na ordem em que valem: o de cima prevalece.
+const (
+	ProfileOrg    ProfileLevel = "organization"
+	ProfileTeam   ProfileLevel = "team"
+	ProfilePerson ProfileLevel = "person"
+)
+
+// ProfileRef aponta um perfil. TeamID e OwnerID só vêm no nível deles.
+type ProfileRef struct {
+	Level   ProfileLevel `json:"level"`
+	TeamID  string       `json:"teamId,omitempty"`
+	OwnerID string       `json:"-"`
+}
+
+// Resource descreve o perfil para a autorização.
+func (r ProfileRef) Resource() Resource { return Resource{TeamID: r.TeamID, OwnerID: r.OwnerID} }
+
+// ProfileAccess diz o que se quer fazer num perfil; a ação depende do nível.
+type ProfileAccess int
+
+// O que se faz num perfil.
+const (
+	ReadProfile ProfileAccess = iota
+	WriteProfile
+	RemoveFromProfile
+)
+
+// Action é a ação de authz.go para este nível.
+func (r ProfileRef) Action(access ProfileAccess) Action {
+	switch r.Level {
+	case ProfileOrg:
+		return [...]Action{ViewOrgProfile, EditOrgProfile, EditOrgProfile}[access]
+	case ProfileTeam:
+		return [...]Action{ViewTeamProfile, EditTeamProfile, EditTeamProfile}[access]
+	}
+	return [...]Action{ViewProfile, EditProfile, DeleteProfile}[access]
+}
+
+// Tipos de item de um perfil.
+const (
+	ProfileInstructions = "instructions"
+	ProfileSkill        = "skill"
+)
+
+// InstructionsFile é o arquivo único do item de instruções.
+const InstructionsFile = "instructions.md"
+
+// ProfileItem são as instruções ou uma skill de um perfil, na versão em vigor.
+type ProfileItem struct {
+	ID string `json:"id"`
+	ProfileRef
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
+	// Required impede que as pessoas dispensem a skill. Não vale na pessoal.
+	Required bool `json:"required"`
+	// Commands diz que a skill traz script ou comando que roda sozinho.
+	Commands bool              `json:"commands"`
+	Version  int               `json:"version"`
+	Hash     string            `json:"hash"`
+	Size     int               `json:"size"`
+	AuthorID string            `json:"authorId"`
+	SavedAt  time.Time         `json:"savedAt"`
+	Files    map[string]string `json:"files,omitempty"`
+}
+
+// ProfileVersion é uma versão guardada, sem o conteúdo.
+type ProfileVersion struct {
+	Version  int       `json:"version"`
+	Name     string    `json:"name"`
+	Hash     string    `json:"hash"`
+	Size     int       `json:"size"`
+	Commands bool      `json:"commands"`
+	AuthorID string    `json:"authorId"`
+	SavedAt  time.Time `json:"savedAt"`
+}
+
+// ProfilePolicy são as regras da organização para os perfis.
+type ProfilePolicy struct {
+	// PersonalSkills deixa cada pessoa levar as próprias skills às sandboxes dela.
+	PersonalSkills bool `json:"personalSkills"`
+	// Commands aceita skills com scripts ou com comandos que rodam sozinhos.
+	Commands bool `json:"commands"`
+	// MaxFileKB, MaxFiles, MaxSkills e MaxLevelKB limitam cada arquivo, os
+	// arquivos de uma skill e, em cada perfil, as skills e o tamanho total.
+	MaxFileKB  int `json:"maxFileKb"`
+	MaxFiles   int `json:"maxFiles"`
+	MaxSkills  int `json:"maxSkills"`
+	MaxLevelKB int `json:"maxLevelKb"`
+}
+
+// DefaultProfilePolicy vale antes de alguém a configurar. Comandos nascem
+// desligados: rodam com a conta de quem usa a skill.
+var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024}
+
+// TeamProfilePolicy é a escolha do time, que só restringe a da organização.
+type TeamProfilePolicy struct {
+	PersonalSkills bool `json:"personalSkills"`
+	Commands       bool `json:"commands"`
+}
+
+// DefaultTeamProfilePolicy é a do time que só segue a organização.
+var DefaultTeamProfilePolicy = TeamProfilePolicy{PersonalSkills: true, Commands: true}
+
+// Restrict aplica a escolha do time sobre as regras da organização.
+func (p ProfilePolicy) Restrict(team TeamProfilePolicy) ProfilePolicy {
+	p.PersonalSkills = p.PersonalSkills && team.PersonalSkills
+	p.Commands = p.Commands && team.Commands
+	return p
+}
+
+// ProfileLayer registra um item entregue a uma sandbox.
+type ProfileLayer struct {
+	Level   ProfileLevel `json:"level"`
+	Kind    string       `json:"kind"`
+	ItemID  string       `json:"itemId"`
+	Name    string       `json:"name"`
+	Version int          `json:"version"`
+	Hash    string       `json:"hash"`
+}
+
+// SandboxProfile é o que uma sandbox buscou e o que ela disse ter aplicado.
+type SandboxProfile struct {
+	SandboxID string
+	// Offered é o último pacote que ela buscou; Applied, o último em vigor nela.
+	OfferedHash, AppliedHash     string
+	OfferedLayers, AppliedLayers []ProfileLayer
+	// Error é o que falhou na última tentativa.
+	Error     string
+	AppliedAt time.Time
+}
+
+// Recusas da gravação de um item.
+var (
+	ErrProfileStale = fmt.Errorf("%w: alguém salvou outra versão enquanto isso; reveja-a antes de salvar", ErrConflict)
+	ErrProfileFull  = fmt.Errorf("%w: o perfil passaria do limite de tamanho ou de skills", ErrInvalidInput)
+)
+
+// ProfileStore guarda as instruções e as skills dos perfis.
+type ProfileStore interface {
+	ProfilePolicy(ctx context.Context) (ProfilePolicy, error)
+	SetProfilePolicy(ctx context.Context, p ProfilePolicy) error
+	TeamProfilePolicy(ctx context.Context, teamID string) (TeamProfilePolicy, error)
+	SetTeamProfilePolicy(ctx context.Context, teamID string, p TeamProfilePolicy) error
+	// ListProfileItems traz os itens dos perfis, as instruções antes e as skills
+	// por nome. O conteúdo só vem com files.
+	ListProfileItems(ctx context.Context, refs []ProfileRef, files bool) ([]ProfileItem, error)
+	// GetProfileItem traz o conteúdo da versão; zero é a em vigor.
+	GetProfileItem(ctx context.Context, id string, version int) (ProfileItem, error)
+	// ProfileVersions traz as guardadas, a mais recente primeiro.
+	ProfileVersions(ctx context.Context, id string) ([]ProfileVersion, error)
+	// SaveProfileItem grava item.Version e a põe em vigor: 1 cria o item, e as
+	// outras seguem a anterior. Devolve ErrProfileStale se ela não for a seguinte,
+	// ErrConflict se o nome já existir no perfil e ErrProfileFull se ele passar
+	// de limits. A conferência e a gravação são uma coisa só.
+	SaveProfileItem(ctx context.Context, item ProfileItem, limits ProfilePolicy) error
+	SetProfileItemState(ctx context.Context, id string, enabled, required bool) error
+	DeleteProfileItem(ctx context.Context, id string) error
+	// DismissedProfileItems são as skills que a pessoa dispensou.
+	DismissedProfileItems(ctx context.Context, userID string) ([]string, error)
+	DismissProfileItem(ctx context.Context, userID, id string, dismissed bool) error
+	// SandboxProfile devolve ErrNotFound se a sandbox nunca buscou um perfil.
+	SandboxProfile(ctx context.Context, sandboxID string) (SandboxProfile, error)
+	SetSandboxProfile(ctx context.Context, p SandboxProfile) error
+}
+
+// KeptProfileVersions é quantas versões de cada item ficam guardadas.
+const KeptProfileVersions = 20

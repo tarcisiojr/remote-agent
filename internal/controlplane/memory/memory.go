@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -24,9 +23,6 @@ const (
 	// maxMemoryIndex limita quantas notas o agente vê por consulta.
 	maxMemoryIndex = 40
 )
-
-// secretPattern reconhece os formatos de credencial mais comuns.
-var secretPattern = regexp.MustCompile(`rat_[0-9a-f]{20}|whsec_[\w+/]{20}|glpat-[\w-]{10}|gh[pousr]_\w{20}|github_pat_\w{20}|sk-ant-[\w-]{10}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10}|-----BEGIN [A-Z ]*PRIVATE KEY`)
 
 // Service guarda o que os agentes aprendem, por pessoa.
 type Service struct {
@@ -67,7 +63,7 @@ func (r *SaveRequest) validate() error {
 	if strings.ContainsFunc(all, cp.HiddenRune) {
 		return fmt.Errorf("%w: o texto tem caracteres invisíveis ou de controle", cp.ErrInvalidInput)
 	}
-	if secretPattern.MatchString(all) {
+	if cp.LooksLikeSecret(all) {
 		return fmt.Errorf("%w: a nota parece conter uma credencial; guarde-a em Variáveis de ambiente", cp.ErrInvalidInput)
 	}
 	return nil
@@ -281,22 +277,11 @@ func (s *Service) AgentSave(ctx context.Context, sandboxID string, general bool,
 	return s.put(ctx, mem.owner, m)
 }
 
-// minSecretLength evita recusar notas por valores curtos e comuns ("true", "8080").
-const minSecretLength = 8
-
 // refuseSecrets impede que o valor de uma variável da pessoa vá para uma nota.
 func (s *Service) refuseSecrets(ctx context.Context, owner cp.User, req SaveRequest) error {
-	if s.secrets == nil {
-		return nil
+	name, err := cp.SavedValueIn(ctx, s.secrets, owner.ID, req.Title+"\n"+req.Summary+"\n"+req.Content)
+	if err == nil && name != "" {
+		err = fmt.Errorf("%w: a nota contém o valor de %s; cite só o nome da variável", cp.ErrInvalidInput, name)
 	}
-	vars, err := s.secrets.Env(ctx, owner.ID)
-	if err != nil {
-		return fmt.Errorf("lendo as variáveis do usuário: %w", err)
-	}
-	for name, value := range vars {
-		if len(value) >= minSecretLength && strings.Contains(req.Title+"\n"+req.Summary+"\n"+req.Content, value) {
-			return fmt.Errorf("%w: a nota contém o valor de %s; cite só o nome da variável", cp.ErrInvalidInput, name)
-		}
-	}
-	return nil
+	return err
 }

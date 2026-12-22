@@ -19,6 +19,7 @@ import (
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/preview"
+	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
@@ -62,6 +63,7 @@ type Services struct {
 	Sandboxes  *cp.Service
 	Blueprints *blueprints.Service
 	Memories   *memory.Service
+	Profiles   *profiles.Service
 	Sessions   *access.Sessions
 	Themes     *themes.Service
 	Teams      *teams.Service
@@ -75,6 +77,7 @@ type Server struct {
 	svc        *cp.Service
 	blueprints *blueprints.Service
 	memories   *memory.Service
+	profiles   *profiles.Service
 	sessions   *access.Sessions
 	themes     *themes.Service
 	teams      *teams.Service
@@ -99,7 +102,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, profiles: services.Profiles, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -115,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	s.sandboxRoutes(mux)
 	s.blueprintRoutes(mux)
 	s.memoryRoutes(mux)
+	s.profileRoutes(mux)
 	s.limitRoutes(mux)
 	s.teamRoutes(mux)
 	s.agentRoutes(mux)
@@ -421,7 +425,12 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
 
 // DecodeJSON lê o corpo JSON com limite de tamanho e campos desconhecidos recusados.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
+	return decodeLimited(w, r, v, maxBodySize)
+}
+
+// decodeLimited é DecodeJSON para um corpo de outro tamanho.
+func decodeLimited(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeErrorDetails(w, bodyError(err))

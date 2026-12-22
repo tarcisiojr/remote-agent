@@ -147,6 +147,7 @@ func (s *Store) DeleteTeam(_ context.Context, id string) error {
 	delete(s.teams, id)
 	delete(s.members, id)
 	s.leaveTeam(id, "")
+	s.profiles.dropTeam(id)
 	return nil
 }
 

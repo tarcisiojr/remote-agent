@@ -58,6 +58,7 @@ import (
 	"remote-agents/internal/controlplane/notify"
 	"remote-agents/internal/controlplane/pgstore"
 	"remote-agents/internal/controlplane/preview"
+	"remote-agents/internal/controlplane/profiles"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/scm"
@@ -209,9 +210,10 @@ func run(log *slog.Logger) error {
 	}
 	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
 	importAccounts(ctx, accounts, log)
+	profiles := profiles.New(store, svc, library, relay, userSecrets, log)
 	automation := automation.New(automation.Deps{
 		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
-		SCM: cfg.SCM, Log: log, PublicURL: publicURL,
+		SCM: cfg.SCM, Log: log, PublicURL: publicURL, Profiles: profiles,
 	})
 	if err := automation.Reconcile(ctx); err != nil {
 		log.Warn("reconciliação das tarefas falhou", "erro", err)
@@ -228,7 +230,7 @@ func run(log *slog.Logger) error {
 			Key:      cfg.AgentKey,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Profiles: profiles, Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},

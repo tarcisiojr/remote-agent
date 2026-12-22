@@ -73,6 +73,10 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, 1000),
 		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, 1000),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
+		store.SaveProfileItem(ctx, cp.ProfileItem{
+			ID: id("prf"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Kind: cp.ProfileSkill, Name: "deploy", Enabled: true,
+			Version: 1, Files: map[string]string{"SKILL.md": skillText},
+		}, cp.DefaultProfilePolicy),
 	)
 	for _, err := range steps {
 		if err != nil {
@@ -82,7 +86,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
-		"/tokens/": id("tok"), "/webhooks/": id("whk"),
+		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
 	}
 }
 
@@ -141,6 +145,22 @@ var routeAccess = map[string]struct {
 	"POST /teams/{id}/members":                           {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
 	"PUT /teams/{id}/members/{userId}":                   {`{"role":"member"}`, []string{"maintainer", "admin"}},
 	"DELETE /teams/{id}/members/{userId}":                {"", []string{"maintainer", "admin"}},
+	// O perfil do time; o pessoal e o da organização estão em TestPerfisPelaAPI.
+	"GET /profiles/{level}":              {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /profiles/{level}/instructions": {`{"text":"x","version":0}`, []string{"admin"}},
+	"POST /profiles/{level}/skills":      {`{"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
+	"POST /profiles/{level}/imports":     {"x", []string{"admin"}},
+	"GET /profile-items/{id}":            {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /profile-items/{id}/versions":   {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /profile-items/{id}":            {`{"version":1,"files":{"SKILL.md":"---\nname: x\ndescription: d\n---\n"}}`, []string{"admin"}},
+	"PUT /profile-items/{id}/state":      {`{"enabled":true,"required":true}`, []string{"admin"}},
+	"POST /profile-items/{id}/restore":   {`{"version":1}`, []string{"admin"}},
+	"DELETE /profile-items/{id}":         {"", []string{"admin"}},
+	"PUT /profile-items/{id}/dismissed":  {`{"dismissed":true}`, []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /teams/{id}/profile-policy":     {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}/profile-policy":     {`{"personalSkills":true,"commands":false}`, []string{"admin"}},
+	"GET /sandboxes/{id}/profile":        {"", []string{"dona"}},
+	"POST /sandboxes/{id}/profile":       {"", []string{"dona"}},
 }
 
 // editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.
@@ -153,6 +173,13 @@ var editorRoutes = []string{
 	"PUT /memories/{id}",
 	"PUT /blueprints/{id}",
 	"DELETE /blueprints/{id}/versions",
+	"PUT /profiles/{level}/instructions",
+	"POST /profiles/{level}/skills",
+	"POST /profiles/{level}/imports",
+	"PUT /profile-items/{id}",
+	"PUT /profile-items/{id}/state",
+	"POST /profile-items/{id}/restore",
+	"DELETE /profile-items/{id}",
 }
 
 // adminRoutes recebem o id de algo da organização: 403 para quem não administra.
@@ -212,7 +239,7 @@ func checkRoutes(t *testing.T, edit bool) {
 			_, path, _ := strings.Cut(name, " ")
 			for prefix, id := range ids {
 				if strings.HasPrefix(path, prefix) {
-					path = strings.Replace(path, "{id}", id, 1)
+					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
 			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{userId}", s.users["membro"].ID).Replace(path)
@@ -269,8 +296,8 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:share","team:view","team:webhooks"]}]`) ||
-		!strings.Contains(me, `"can":["agents:use"]`) {
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:profile","team:share","team:view","team:webhooks"]}]`) ||
+		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}
 }

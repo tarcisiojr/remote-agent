@@ -153,6 +153,11 @@ func (c *Client) NoteSession(ctx context.Context, sandboxID, session, text, want
 	return c.call(ctx, http.MethodPost, path, map[string]string{"text": text, "want": want}, nil)
 }
 
+// ApplyProfile pede à sandbox que busque e aplique o perfil de agora.
+func (c *Client) ApplyProfile(ctx context.Context, sandboxID string) error {
+	return c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/profile", nil, nil)
+}
+
 // Workspace pergunta à sandbox o que mudou: o resumo (path vazio) ou o diff
 // do arquivo. out recebe o JSON do agentd.
 func (c *Client) Workspace(ctx context.Context, sandboxID, path string, out any) error {

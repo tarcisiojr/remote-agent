@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
@@ -131,5 +132,34 @@ func TestReservaNoLimiteDeSandboxes(t *testing.T) {
 	setWarm(t, a, tr.ID, 2)
 	if err := a.Auto.KeepWarm(ctx); err == nil || len(pooled(t, a, tr.ID)) != 1 {
 		t.Fatalf("no limite, a reposição para e avisa: %v", err)
+	}
+}
+
+type refresher []string
+
+func (r *refresher) Refresh(_ context.Context, id string) { *r = append(*r, id) }
+
+// A reserva partiu antes: o perfil pode ter mudado até a tarefa a pegar.
+func TestReservaRecebeOPerfilDeAgora(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	ctx, seen := context.Background(), &refresher{}
+	a.Auto = automation.New(automation.Deps{
+		Key: cptest.Key, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: a.Store, Sessions: a.Sessions,
+		Accounts: cptest.Accounts{Username: "ana"}, SCM: cptest.SCM(a.Commenter), Log: cptest.QuietLog(), Profiles: seen,
+	})
+	a.Auto.PollInterval, a.Auto.SettleTime = time.Millisecond, 0
+	tr, _ := cptest.NewTrigger(t, a)
+	setWarm(t, a, tr.ID, 1)
+	if err := a.Auto.KeepWarm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	warm := pooled(t, a, tr.ID)
+	tr, _ = a.Store.GetTrigger(ctx, tr.ID)
+	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 9, Author: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Auto.Wait()
+	if len(warm) != 1 || len(*seen) != 1 || (*seen)[0] != warm[0].ID {
+		t.Errorf("reserva %+v, atualizadas %v", warm, *seen)
 	}
 }

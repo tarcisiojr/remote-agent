@@ -15,6 +15,7 @@ var never = []Action{
 	// Os webhooks mandam dados para fora por conta própria: um token vazado
 	// deixaria um canal aberto depois de revogado.
 	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
+	ViewOrgProfile, EditOrgProfile, ViewTeamProfile, EditTeamProfile,
 }
 
 func withScopes(user User, scopes ...Scope) User {

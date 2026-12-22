@@ -26,6 +26,8 @@ var openDetails = []string{
 	"limits.update", "agents.update", "agents.save", "network.allow", "network.block", "notifications.google_chat", "theme.install",
 	"token.create", "token.revoke", "token.policy",
 	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.policy",
+	// As do perfil pessoal (profile.personal_*) ficam de fora.
+	"profile.create", "profile.update", "profile.restore", "profile.state", "profile.delete", "profile.policy", "sandbox.profile",
 }
 
 func openDetail(action string) bool {

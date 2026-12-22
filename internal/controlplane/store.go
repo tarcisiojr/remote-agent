@@ -286,6 +286,7 @@ type Store interface {
 	RepoBaseStore
 	BlueprintStore
 	MemoryStore
+	ProfileStore
 	AuditStore
 	ThemeStore
 	ConnectionStore

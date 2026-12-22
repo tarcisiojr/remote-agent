@@ -57,6 +57,16 @@ var tokenRoutes = map[string][]cp.Scope{
 	"PUT /memories/{id}":                     {cp.MemoriesWrite},
 	"DELETE /memories/{id}":                  {cp.MemoriesWrite},
 	"PUT /memory-settings":                   {cp.MemoriesWrite},
+	"GET /profiles/{level}":                  {cp.ProfileRead},
+	"PUT /profiles/{level}/instructions":     {cp.ProfileWrite},
+	"POST /profiles/{level}/skills":          {cp.ProfileWrite},
+	"POST /profiles/{level}/imports":         {cp.ProfileWrite},
+	"GET /profile-items/{id}":                {cp.ProfileRead},
+	"GET /profile-items/{id}/versions":       {cp.ProfileRead},
+	"PUT /profile-items/{id}":                {cp.ProfileWrite},
+	"PUT /profile-items/{id}/state":          {cp.ProfileWrite},
+	"POST /profile-items/{id}/restore":       {cp.ProfileWrite},
+	"DELETE /profile-items/{id}":             {cp.ProfileWrite},
 	"GET /audit":                             {cp.AuditRead},
 	"GET /openapi.json":                      nil, // qualquer token
 }
@@ -80,6 +90,9 @@ var browserRoutes = []string{
 	"GET /access/people", "POST /access/people", "PUT /access/people/{id}", "POST /access/people/{id}/password",
 	"GET /organization", "PUT /organization", "GET /teams", "POST /teams", "GET /teams/{id}", "PUT /teams/{id}", "DELETE /teams/{id}",
 	"GET /teams/{id}/members", "POST /teams/{id}/members", "PUT /teams/{id}/members/{userId}", "DELETE /teams/{id}/members/{userId}",
+	// O que mostra ou muda o perfil do time e da organização.
+	"PUT /profile-items/{id}/dismissed", "GET /profile-preview", "GET /profile-policy", "PUT /profile-policy",
+	"GET /teams/{id}/profile-policy", "PUT /teams/{id}/profile-policy", "GET /sandboxes/{id}/profile", "POST /sandboxes/{id}/profile",
 	// Configuração da plataforma.
 	"GET /agents", "PUT /agents", "DELETE /agents", "POST /agents/custom", "PUT /agents/custom/{id}", "DELETE /agents/custom/{id}",
 	"GET /limits", "PUT /limits", "DELETE /limits",

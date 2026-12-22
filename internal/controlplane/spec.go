@@ -102,10 +102,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 
 // agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.
 func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) map[string]string {
-	docker, saveWIP := "", ""
-	if bp.Docker {
-		docker = dockerContext
-	}
+	saveWIP := ""
 	if sb.SaveWIP {
 		saveWIP = "true"
 	}
@@ -117,7 +114,8 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp), s.previewContext()),
+		"AGENTD_CONTEXT":      s.AgentContext(bp),
+		"AGENTD_CONTEXT_ORG":  strings.TrimSpace(s.cfg.OrgContext),
 		"AGENTD_RESOURCES":    ResourcesOf(bp).JSON(),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
@@ -128,6 +126,18 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 	maps.Copy(env, s.adapterEnv())
 	return env
 }
+
+// AgentContext são as instruções de toda sandbox do blueprint, sem os perfis.
+func (s *Service) AgentContext(bp Blueprint) string {
+	docker := ""
+	if bp.Docker {
+		docker = dockerContext
+	}
+	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp), s.previewContext())
+}
+
+// OrgContext são as instruções da instalação, que vêm antes de todas.
+func (s *Service) OrgContext() string { return s.cfg.OrgContext }
 
 // adapterEnv são as pastas de cada agente nos volumes da pessoa: só o login é
 // compartilhado entre as sandboxes dela.

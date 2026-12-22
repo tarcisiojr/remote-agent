@@ -62,6 +62,7 @@ type Store struct {
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
+	profiles  profileData
 }
 
 // New cria um Store vazio.
@@ -88,6 +89,7 @@ func New() *Store {
 		tokenPolicy:  cp.DefaultAPITokenPolicy,
 		webhooks:     map[string]cp.Webhook{},
 		lastTeams:    map[string]lastTeam{},
+		profiles:     newProfileData(),
 	}
 }
 
@@ -277,6 +279,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.links, id)
 	s.keepTeam(id, last.TeamID)
 	s.emit(cp.SandboxFacts(&last, nil))
+	delete(s.profiles.sandboxes, id)
 	return nil
 }
 

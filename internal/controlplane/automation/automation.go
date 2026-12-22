@@ -45,6 +45,14 @@ type Deps struct {
 	Log        *slog.Logger
 	// PublicURL é o endereço da interface, para os links que vão às issues.
 	PublicURL string
+	// Profiles atualiza a sandbox que já estava ligada quando a tarefa a pega;
+	// nil deixa o perfil da partida dela.
+	Profiles Refresher
+}
+
+// Refresher leva a uma sandbox ligada o perfil de agora do dono dela.
+type Refresher interface {
+	Refresh(ctx context.Context, sandboxID string)
 }
 
 // Service executa tarefas autônomas disparadas por eventos externos.
@@ -57,6 +65,7 @@ type Service struct {
 	sessions   cp.SessionCommands
 	accounts   cp.GitAccounts
 	scm        scm.Registry
+	profiles   Refresher
 	log        *slog.Logger
 	// PublicURL é o endereço da interface; vazio não publica links.
 	PublicURL string
@@ -72,7 +81,7 @@ type Service struct {
 // New cria o executor de tarefas.
 func New(d Deps) *Service {
 	return &Service{
-		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, log: d.Log, PublicURL: d.PublicURL,
+		key: d.Key, svc: d.Sandboxes, blueprints: d.Blueprints, store: d.Store, sessions: d.Sessions, accounts: d.Accounts, scm: d.SCM, profiles: d.Profiles, log: d.Log, PublicURL: d.PublicURL,
 		ReadyTimeout: 15 * time.Minute, PollInterval: 2 * time.Second, SettleTime: 8 * time.Second,
 	}
 }

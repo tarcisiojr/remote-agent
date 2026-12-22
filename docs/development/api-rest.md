@@ -309,6 +309,32 @@ Endereços relativos a `/api/v1`.
 | `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
 | `GET /audit` | Auditoria (administrador e auditor) |
 
+### Perfis e skills
+
+`level` é `me` (o seu perfil), `organization` ou o id de um time. O que cada
+nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
+
+| Rota | O que faz |
+|---|---|
+| `GET /profiles/{level}` | Instruções, skills (sem o conteúdo) e regras do perfil |
+| `PUT /profiles/{level}/instructions` | Grava as instruções; `text` vazio as apaga. `version` é a que se editava (0 se não havia); se alguém salvou outra, responde 409 |
+| `POST /profiles/{level}/skills` | Cria uma skill com `files`, o conteúdo por caminho |
+| `POST /profiles/{level}/imports` | Lê um `.zip` ou `.tar.gz` (corpo binário, até 8 MB) e devolve `files`, sem gravar |
+| `GET /profile-items/{id}` | Instruções ou skill com o conteúdo; `version` mostra uma guardada |
+| `PUT /profile-items/{id}` | Grava uma versão nova da skill |
+| `PUT /profile-items/{id}/state` | `enabled` liga ou desliga; `required` impede que as pessoas a dispensem |
+| `DELETE /profile-items/{id}` | Apaga, com as versões |
+| `GET /profile-items/{id}/versions` | As últimas 20 versões, com autor, data e hash |
+| `POST /profile-items/{id}/restore` | Volta à `version` guardada, que vira a mais nova |
+| `PUT /profile-items/{id}/dismissed` | Dispensa, só para você, uma skill do time ou da organização |
+| `GET /profile-preview` | O que o agente de uma sandbox nova receberia, com `teamId` e `blueprint` |
+| `GET /profile-policy` | Regras da organização para os perfis |
+| `PUT /profile-policy` | Altera (administrador) |
+| `GET /teams/{id}/profile-policy` | O que o time restringe |
+| `PUT /teams/{id}/profile-policy` | Altera (administrador) |
+| `GET /sandboxes/{id}/profile` | O que a sandbox recebeu e se há perfil novo (`outdated`) |
+| `POST /sandboxes/{id}/profile` | Aplica o perfil de agora na sandbox ligada; vale para as sessões abertas depois |
+
 ## Para criar uma lista
 
 1. Declare os filtros e a ordenação em `internal/controlplane/api/lists.go`.

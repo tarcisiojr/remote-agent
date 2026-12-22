@@ -502,6 +502,23 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 	return sb, owner, err
 }
 
+// StartingSandbox é AgentSandbox para o que o agentd busca ao partir: a sandbox
+// ainda está sendo criada ou retomada.
+func (s *Service) StartingSandbox(ctx context.Context, sandboxID string) (Sandbox, User, error) {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return Sandbox{}, User{}, err
+	}
+	if sb.State != StateRunning && sb.State != StateProvisioning && sb.State != StateResuming {
+		return Sandbox{}, User{}, fmt.Errorf("%w: a sandbox não está rodando", ErrConflict)
+	}
+	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	if err == nil {
+		err = CheckOperator(owner)
+	}
+	return sb, owner, err
+}
+
 // changeState aplica o evento e roda a operação do provider em segundo plano.
 func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, can, id)

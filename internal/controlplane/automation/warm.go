@@ -35,6 +35,9 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		}
 		return cp.Sandbox{}, false
 	}
+	if a.profiles != nil {
+		a.profiles.Refresh(ctx, sb.ID)
+	}
 	return sb, true
 }
 

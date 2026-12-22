@@ -1,0 +1,221 @@
+package profiles
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/protocol"
+)
+
+// composition monta o que uma sandbox da pessoa, neste time, recebe.
+func (s *Service) composition(ctx context.Context, owner cp.User, teamID string, files bool) (Composition, error) {
+	refs := []cp.ProfileRef{{Level: cp.ProfileOrg}}
+	names := labels{person: owner.Name}
+	// Quem saiu do time não recebe mais nada dele.
+	inTeam := teamID != "" && cp.Can(owner, cp.ShareWithTeam, cp.Resource{TeamID: teamID})
+	if inTeam {
+		team, err := s.store.GetTeam(ctx, teamID)
+		if err != nil {
+			return Composition{}, err
+		}
+		names.team = team.Name
+		refs = append(refs, cp.ProfileRef{Level: cp.ProfileTeam, TeamID: teamID})
+	} else {
+		teamID = ""
+	}
+	refs = append(refs, cp.ProfileRef{Level: cp.ProfilePerson, OwnerID: owner.ID})
+	policy, err := s.effectivePolicy(ctx, teamID)
+	if err != nil {
+		return Composition{}, err
+	}
+	items, err := s.store.ListProfileItems(ctx, refs, files)
+	if err != nil {
+		return Composition{}, err
+	}
+	dismissed, err := s.store.DismissedProfileItems(ctx, owner.ID)
+	if err != nil {
+		return Composition{}, err
+	}
+	return compose(items, dismissed, policy, names), nil
+}
+
+// Preview é o que o agente de uma sandbox nova da pessoa receberia.
+type Preview struct {
+	Composition
+	// Context é o texto inteiro, como o agente o lê.
+	Context string `json:"context"`
+}
+
+// Preview compõe o perfil da pessoa num time (vazio: nenhum) e blueprint
+// (vazio: o automático).
+func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint string) (Preview, error) {
+	if err := cp.CheckUse(user, teamID); err != nil {
+		return Preview{}, err
+	}
+	bp, err := s.blueprints.Choose(ctx, user, cmp.Or(blueprint, cp.AutoBlueprint), "")
+	if err != nil {
+		return Preview{}, err
+	}
+	c, err := s.composition(ctx, user, teamID, true)
+	if err != nil {
+		return Preview{}, err
+	}
+	text := protocol.InsertProfile(s.sandboxes.AgentContext(bp), s.sandboxes.OrgContext(), c.Text())
+	for i := range c.Skills {
+		c.Skills[i].Files = nil
+	}
+	return Preview{Composition: c, Context: text}, nil
+}
+
+// ForSandbox monta o pacote da sandbox que o Relay autenticou e registra o que
+// ofereceu. O que ela aplicou chega depois, em Applied.
+func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Profile, error) {
+	sb, owner, err := s.sandboxes.StartingSandbox(ctx, sandboxID)
+	if err != nil {
+		return protocol.Profile{}, err
+	}
+	c, err := s.composition(ctx, owner, sb.TeamID, true)
+	if err != nil {
+		return protocol.Profile{}, err
+	}
+	record, err := s.store.SandboxProfile(ctx, sb.ID)
+	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+		return protocol.Profile{}, err
+	}
+	bundle := c.bundle()
+	record.SandboxID, record.OfferedHash, record.OfferedLayers = sb.ID, bundle.Hash, c.layers()
+	return bundle, s.store.SetSandboxProfile(ctx, record)
+}
+
+// Applied registra o que a sandbox disse ter aplicado. Só vale o último pacote
+// que ela buscou: o resto não diz nada do que está em vigor nela.
+func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol.ProfileResult) error {
+	sb, owner, err := s.sandboxes.StartingSandbox(ctx, sandboxID)
+	if err != nil {
+		return err
+	}
+	record, err := s.store.SandboxProfile(ctx, sb.ID)
+	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+		return err
+	}
+	if result.Hash != "" && (record.OfferedHash == "" || result.Hash != record.OfferedHash) {
+		return fmt.Errorf("%w: este não é o último perfil que a sandbox buscou", cp.ErrConflict)
+	}
+	if !utf8.ValidString(result.Error) || len(result.Error) > protocol.MaxProfileError {
+		return invalid("o motivo da falha é texto de até %d bytes", protocol.MaxProfileError)
+	}
+	before := record
+	record.SandboxID, record.Error = sb.ID, cleanError(result.Error)
+	if record.Error == "" && result.Hash != "" {
+		record.AppliedHash, record.AppliedLayers, record.AppliedAt = record.OfferedHash, record.OfferedLayers, s.now().UTC()
+	}
+	if err := s.store.SetSandboxProfile(ctx, record); err != nil {
+		return err
+	}
+	// A partida que não muda nada não enche a atividade.
+	switch {
+	case record.Error != "" && record.Error != before.Error:
+		s.sandboxes.Audit(ctx, owner, "sandbox.profile_failed", sb.ID, record.Error)
+	case record.Error == "" && record.AppliedHash != before.AppliedHash && (len(record.AppliedLayers) > 0 || len(before.AppliedLayers) > 0):
+		s.sandboxes.Audit(ctx, owner, "sandbox.profile", sb.ID, describe(record))
+	}
+	return nil
+}
+
+// cleanError deixa numa linha o que a sandbox escreveu.
+func cleanError(text string) string {
+	out := []rune{}
+	for _, r := range text {
+		if hidden(r) || r == '\n' || r == '\t' {
+			r = ' '
+		}
+		out = append(out, r)
+	}
+	return string(out)
+}
+
+// describe resume o que está em vigor, sem os nomes: os das skills pessoais são
+// só da pessoa.
+func describe(p cp.SandboxProfile) string {
+	count := map[cp.ProfileLevel]int{}
+	for _, l := range p.AppliedLayers {
+		count[l.Level]++
+	}
+	return fmt.Sprintf("organização: %d, time: %d, pessoa: %d, sha256=%s", count[cp.ProfileOrg], count[cp.ProfileTeam], count[cp.ProfilePerson], p.AppliedHash)
+}
+
+// SandboxView é o perfil em vigor numa sandbox, para o dono dela.
+type SandboxView struct {
+	// Applied é falso enquanto a sandbox não confirmou nenhum perfil.
+	Applied   bool              `json:"applied"`
+	AppliedAt *time.Time        `json:"appliedAt,omitempty"`
+	Hash      string            `json:"hash"`
+	Layers    []cp.ProfileLayer `json:"layers"`
+	// Outdated diz que o perfil mudou desde então.
+	Outdated bool   `json:"outdated"`
+	Error    string `json:"error"`
+}
+
+// SandboxStatus diz o que a sandbox recebeu e se há perfil novo. É só do dono:
+// a lista traz as skills pessoais dele.
+func (s *Service) SandboxStatus(ctx context.Context, user cp.User, id string) (SandboxView, error) {
+	sb, err := s.sandboxes.Get(ctx, user, cp.ReadWorkspace, id)
+	if err != nil {
+		return SandboxView{}, err
+	}
+	record, err := s.store.SandboxProfile(ctx, id)
+	if err != nil && !errors.Is(err, cp.ErrNotFound) {
+		return SandboxView{}, err
+	}
+	c, err := s.composition(ctx, user, sb.TeamID, false)
+	if err != nil {
+		return SandboxView{}, err
+	}
+	out := SandboxView{Applied: record.AppliedHash != "", Hash: record.AppliedHash, Layers: record.AppliedLayers, Error: record.Error}
+	if out.Layers == nil {
+		out.Layers = []cp.ProfileLayer{}
+	}
+	if out.Applied {
+		out.AppliedAt = &record.AppliedAt
+	}
+	out.Outdated = !slices.Equal(out.Layers, c.layers())
+	return out, nil
+}
+
+// Apply pede à sandbox ligada que aplique o perfil de agora. Vale para as
+// sessões abertas depois.
+func (s *Service) Apply(ctx context.Context, user cp.User, id string) (SandboxView, error) {
+	sb, err := s.sandboxes.Get(ctx, user, cp.OpenSandbox, id)
+	if err != nil {
+		return SandboxView{}, err
+	}
+	if sb.State != cp.StateRunning {
+		return SandboxView{}, fmt.Errorf("%w: a sandbox não está rodando; ela recebe o perfil quando for retomada", cp.ErrConflict)
+	}
+	if err := s.refresh(ctx, id); err != nil {
+		return SandboxView{}, err
+	}
+	return s.SandboxStatus(ctx, user, id)
+}
+
+func (s *Service) refresh(ctx context.Context, id string) error {
+	if s.applier == nil {
+		return fmt.Errorf("%w: o Relay não está configurado", cp.ErrConflict)
+	}
+	if err := s.applier.ApplyProfile(ctx, id); err != nil {
+		s.log.WarnContext(ctx, "perfil não aplicado na sandbox", "sandbox", id, "erro", err)
+		return fmt.Errorf("%w: a sandbox não aplicou o perfil; suspenda e retome, ou crie outra se ela for antiga", cp.ErrConflict)
+	}
+	return nil
+}
+
+// Refresh atualiza uma sandbox que já estava ligada antes de o trabalho dela
+// começar, como a reserva que um gatilho entrega a uma tarefa. Uma falha fica
+// no registro: a tarefa não para por isso.
+func (s *Service) Refresh(ctx context.Context, sandboxID string) { _ = s.refresh(ctx, sandboxID) }

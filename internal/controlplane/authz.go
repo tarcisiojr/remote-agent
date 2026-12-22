@@ -32,6 +32,9 @@ const (
 	// ManageWebhooks muda as regras dos webhooks e cria os da organização, que
 	// recebem eventos de todos.
 	ManageWebhooks Action = "webhooks:manage"
+	// ViewOrgProfile lê as instruções e skills da organização; EditOrgProfile as muda.
+	ViewOrgProfile Action = "organization:profile"
+	EditOrgProfile Action = "organization:profile_edit"
 )
 
 // Ações num time.
@@ -45,6 +48,10 @@ const (
 	ShareWithTeam Action = "team:share"
 	// ManageTeamWebhooks cria webhooks que recebem eventos do time.
 	ManageTeamWebhooks Action = "team:webhooks"
+	// ViewTeamProfile lê as instruções e skills do time; EditTeamProfile as muda:
+	// elas rodam com a conta de cada membro.
+	ViewTeamProfile Action = "team:profile"
+	EditTeamProfile Action = "team:profile_edit"
 )
 
 // Ações nos recursos das pessoas.
@@ -92,6 +99,11 @@ const (
 	ViewMemory   Action = "memory:view"
 	EditMemory   Action = "memory:edit"
 	DeleteMemory Action = "memory:delete"
+
+	// As instruções e skills pessoais são só da pessoa, também para quem administra.
+	ViewProfile   Action = "profile:view"
+	EditProfile   Action = "profile:edit"
+	DeleteProfile Action = "profile:delete"
 
 	ViewConnection Action = "connection:view"
 	// EditConnection muda uma conta de código, inclusive o token.
@@ -141,11 +153,16 @@ var rules = map[Action][]Relation{
 	ReadAudit:          {IsOrgAdmin, IsAuditor},
 	UseAgents:          {IsOrgAdmin, IsDev},
 	ManageWebhooks:     {IsOrgAdmin},
+	ViewOrgProfile:     {IsOrgAdmin, IsAuditor, IsDev},
+	EditOrgProfile:     {IsOrgAdmin},
 
 	ViewTeam:      {IsOrgAdmin, IsMember},
 	EditTeam:      {IsOrgAdmin},
 	ManageMembers: {IsOrgAdmin, IsMaintainer},
 	ShareWithTeam: {IsMember},
+	// O administrador já alcança todos pelo perfil da organização.
+	ViewTeamProfile: {IsOrgAdmin, IsMember},
+	EditTeamProfile: {IsOrgAdmin, IsEditor},
 
 	ManageTeamWebhooks: {IsMaintainer},
 
@@ -183,6 +200,10 @@ var rules = map[Action][]Relation{
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},
 	DeleteMemory: {IsOwner, IsFormerOwner, IsMaintainer},
+
+	ViewProfile:   {IsOwner, IsFormerOwner},
+	EditProfile:   {IsOwner},
+	DeleteProfile: {IsOwner, IsFormerOwner},
 
 	// Quem deixou de operar agentes ainda pode apagar os tokens que deixou.
 	ViewConnection:   {IsOwner, IsFormerOwner},

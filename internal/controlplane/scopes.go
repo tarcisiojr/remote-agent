@@ -24,13 +24,15 @@ const (
 	BlueprintsWrite Scope = "blueprints:write"
 	MemoriesRead    Scope = "memories:read"
 	MemoriesWrite   Scope = "memories:write"
+	ProfileRead     Scope = "profile:read"
+	ProfileWrite    Scope = "profile:write"
 	AuditRead       Scope = "audit:read"
 )
 
 // Scopes são todos os escopos, na ordem em que aparecem para a pessoa.
 var Scopes = []Scope{
 	SandboxesRead, SandboxesWrite, TasksRead, TriggersRead, TriggersWrite, SchedulesRead, SchedulesWrite,
-	BlueprintsRead, BlueprintsWrite, MemoriesRead, MemoriesWrite, AuditRead,
+	BlueprintsRead, BlueprintsWrite, MemoriesRead, MemoriesWrite, ProfileRead, ProfileWrite, AuditRead,
 }
 
 // Covers diz se quem tem s pode o que need pede.
@@ -92,6 +94,12 @@ var actionScopes = map[Action][]Scope{
 	ViewMemory:   {MemoriesRead},
 	EditMemory:   {MemoriesWrite},
 	DeleteMemory: {MemoriesWrite},
+
+	// Só o perfil da própria pessoa: os do time e da organização ficam de fora,
+	// porque o que entra neles roda com a conta de outras pessoas.
+	ViewProfile:   {ProfileRead},
+	EditProfile:   {ProfileWrite},
+	DeleteProfile: {ProfileWrite},
 }
 
 // scopesFor são os escopos que liberam a ação no recurso.

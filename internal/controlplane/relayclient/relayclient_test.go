@@ -217,3 +217,16 @@ func TestMudancasDoWorkspace(t *testing.T) {
 		t.Fatalf("recusa: %v", err)
 	}
 }
+
+func TestAplicaPerfil(t *testing.T) {
+	got := ""
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	if err := c.ApplyProfile(context.Background(), "sbx-1"); err != nil || got != "POST /v1/sandboxes/sbx-1/profile" {
+		t.Fatalf("%q %v", got, err)
+	}
+}

@@ -114,15 +114,16 @@ O de escrita inclui a leitura do mesmo recurso. Não existe um escopo "tudo".
 | `schedules:read`, `schedules:write` | Ver; criar, alterar, executar e apagar agendamentos |
 | `blueprints:read`, `blueprints:write` | Ver; editar, duplicar e apagar blueprints. Salvar uma sandbox como blueprint pede também `sandboxes:write` |
 | `memories:read`, `memories:write` | Ver; criar, editar e apagar notas, e ligar a memória |
+| `profile:read`, `profile:write` | Ver; criar, editar e apagar as instruções e as skills **do seu próprio perfil** |
 | `audit:read` | Ler a auditoria, se você é administrador ou auditor |
 
 **Nenhum token alcança**, seja qual for o escopo: o terminal, os anexos e o
 preview; segredos, contas de código, senha e os próprios tokens; pessoas,
-provedores de login, times e organização; agentes homologados, limites, rede,
+provedores de login, times e organização, inclusive os perfis deles; agentes homologados, limites, rede,
 temas e avisos; a aprovação do que um agente propôs para um blueprint.
 
 Dê ao token só o que ele usa. `sandboxes:write`, `triggers:write`,
-`schedules:write` e `blueprints:write` fazem agentes rodarem com as suas contas e
+`schedules:write`, `blueprints:write` e `profile:write` fazem agentes rodarem com as suas contas e
 variáveis: trate um token desses como a sua senha.
 
 ## Recusas
@@ -158,6 +159,8 @@ acionando agentes com as suas contas. Procure na auditoria do token:
 - `schedule.update`, `trigger.instructions` e as outras mudanças: confira as
   instruções, o repositório e o blueprint;
 - `sandbox.create` e `session.create`: apague as sandboxes que não são suas;
+- `profile.personal_create` e `profile.personal_update`: reveja as suas instruções
+  e skills em **Configurações → Perfis e skills**, porque todo agente seu as segue;
 - `blueprint.update`: volte à versão anterior, porque ela vale para as próximas sandboxes.
 
 O mesmo vale se a sua senha vazou. Quando um administrador a redefine, os seus
