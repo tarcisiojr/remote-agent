@@ -45,12 +45,22 @@ type triggerView struct {
 	OwnerName  string      `json:"ownerName"`
 	Can        []cp.Action `json:"can"`
 	WebhookURL string      `json:"webhookUrl"`
+	// ConnectionID é a conta de código do gatilho, só para quem pode trocá-la.
+	ConnectionID string `json:"connectionId,omitempty"`
 	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
 }
 
 func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string) triggerView {
-	return triggerView{Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t)}
+	return triggerView{Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t), ConnectionID: ownConnection(r, t)}
+}
+
+// ownConnection é a conta de código do gatilho, vazia para quem não a escolhe.
+func ownConnection(r *http.Request, t cp.Trigger) string {
+	if cp.Can(UserFrom(r), cp.LendTrigger, t.Resource()) {
+		return t.ConnectionID
+	}
+	return ""
 }
 
 func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) {

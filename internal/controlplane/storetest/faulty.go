@@ -455,6 +455,42 @@ func (f *Faulty) UpdateMemory(ctx context.Context, m cp.Memory) error {
 	return run(f, "UpdateMemory", func() error { return f.Store.UpdateMemory(ctx, m) })
 }
 
+func (f *Faulty) ListConnections(ctx context.Context, ownerID string) ([]cp.Connection, error) {
+	return query(f, "ListConnections", func() ([]cp.Connection, error) { return f.Store.ListConnections(ctx, ownerID) })
+}
+
+func (f *Faulty) GetConnection(ctx context.Context, id string) (cp.Connection, error) {
+	return query(f, "GetConnection", func() (cp.Connection, error) { return f.Store.GetConnection(ctx, id) })
+}
+
+func (f *Faulty) CreateConnection(ctx context.Context, c cp.Connection, limit int) error {
+	return run(f, "CreateConnection", func() error { return f.Store.CreateConnection(ctx, c, limit) })
+}
+
+func (f *Faulty) UpdateConnection(ctx context.Context, old, c cp.Connection) error {
+	return run(f, "UpdateConnection", func() error { return f.Store.UpdateConnection(ctx, old, c) })
+}
+
+func (f *Faulty) DeleteConnection(ctx context.Context, id string) error {
+	return run(f, "DeleteConnection", func() error { return f.Store.DeleteConnection(ctx, id) })
+}
+
+func (f *Faulty) PendingImports(ctx context.Context) ([]string, error) {
+	return query(f, "PendingImports", func() ([]string, error) { return f.Store.PendingImports(ctx) })
+}
+
+func (f *Faulty) FinishImport(ctx context.Context, userID string) error {
+	return run(f, "FinishImport", func() error { return f.Store.FinishImport(ctx, userID) })
+}
+
+func (f *Faulty) SetSandboxConnection(ctx context.Context, id, from, to string) error {
+	return run(f, "SetSandboxConnection", func() error { return f.Store.SetSandboxConnection(ctx, id, from, to) })
+}
+
+func (f *Faulty) SetTriggerConnection(ctx context.Context, id, from, to string) error {
+	return run(f, "SetTriggerConnection", func() error { return f.Store.SetTriggerConnection(ctx, id, from, to) })
+}
+
 func (f *Faulty) ListUsers(ctx context.Context) ([]cp.User, error) {
 	return query(f, "ListUsers", func() ([]cp.User, error) { return f.Store.ListUsers(ctx) })
 }

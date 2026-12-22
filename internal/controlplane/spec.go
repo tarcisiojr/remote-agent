@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"remote-agents/internal/adapter"
 	"remote-agents/internal/agenttoken"
 	"remote-agents/internal/controlplane/provider"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
 )
 
@@ -82,13 +84,18 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 			env[k] = v
 		}
 	}
-	// Só o endereço: o token fica no control plane, que o usa pela sandbox.
-	_, cred, ok, err := s.repoAccount(ctx, user.ID, sb.RepoURL)
-	if err != nil {
+	if sb.RepoURL == "" {
+		return env, nil
+	}
+	// Só o endereço: o token fica no control plane, que o usa pela sandbox. Se
+	// falta escolher a conta, o git passa por lá do mesmo jeito e diz o motivo.
+	var missing *AccountMissingError
+	_, err = s.accounts.Connection(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	if err != nil && !errors.As(err, &missing) {
 		return nil, err
 	}
-	if u, err := url.Parse(cred.BaseURL); ok && err == nil {
-		env["AGENTD_GIT_HOST"] = u.Host
+	if !NoAccount(err) {
+		env["AGENTD_GIT_HOST"] = scm.Host(sb.RepoURL)
 	}
 	return env, nil
 }

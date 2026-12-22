@@ -77,6 +77,9 @@ type SandboxStore interface {
 	// não estiver mais em from: outra operação chegou antes.
 	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
 	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
+	// SetSandboxConnection troca a conta de código de from para to. Devolve
+	// ErrConflict se ela não for mais from.
+	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
 	// blueprint, ligada ou desligada. Duas tarefas nunca pegam a mesma; sem
 	// reserva, devolve ErrNotFound.
@@ -167,6 +170,24 @@ type ThemeStore interface {
 	DeleteTheme(ctx context.Context, id string) error
 }
 
+// ConnectionStore guarda as contas de código das pessoas, sem os tokens.
+type ConnectionStore interface {
+	// ConnectionReader traz as contas por nome.
+	ConnectionReader
+	GetConnection(ctx context.Context, id string) (Connection, error)
+	// CreateConnection devolve ErrConflict se o id ou o nome já existir na
+	// pessoa, ou se ela já tiver limit contas (0 não limita). A primeira de um
+	// servidor nasce como a padrão dele; uma padrão nova tira a anterior.
+	CreateConnection(ctx context.Context, c Connection, limit int) error
+	// UpdateConnection troca old por c. Devolve ErrConflict se a conta mudou
+	// desde que old foi lida. Ao mudar de servidor, só segue padrão se não
+	// houver outra conta lá.
+	UpdateConnection(ctx context.Context, old, c Connection) error
+	DeleteConnection(ctx context.Context, id string) error
+	// FinishImport registra que as contas antigas da pessoa foram importadas.
+	FinishImport(ctx context.Context, userID string) error
+}
+
 // LimitStore guarda os tempos e limites do administrador.
 type LimitStore interface {
 	// Limits devolve nil quando valem os padrões, e SetLimits com nil volta a eles.
@@ -203,13 +224,17 @@ type TriggerStore interface {
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	SetTriggerAgent(ctx context.Context, id, agent string) error
 	SetTriggerWarm(ctx context.Context, id string, warm int) error
+	// SetTriggerConnection troca a conta de código de from para to, junto com as
+	// reservas e as sandboxes das tarefas que a seguiam no mesmo repositório.
+	// Devolve ErrConflict se ela não for mais from.
+	SetTriggerConnection(ctx context.Context, id, from, to string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
 	DeleteTrigger(ctx context.Context, id string) error
-	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada.
-	// UpdateSchedule troca old por t. Devolve ErrConflict se o time, o
-	// repositório, o blueprint ou o modo de permissão não são mais os de old. As
-	// sandboxes das execuções acompanham o time.
+	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada: troca old
+	// por t. Devolve ErrConflict se o time, o repositório, a conta de código, o
+	// blueprint ou o modo de permissão não são mais os de old. As sandboxes das
+	// execuções acompanham o time e a conta, como em SetTriggerConnection.
 	UpdateSchedule(ctx context.Context, old, t Trigger) error
 	// DueSchedules traz as tarefas agendadas vencidas.
 	DueSchedules(ctx context.Context, now time.Time) ([]Trigger, error)
@@ -259,6 +284,7 @@ type Store interface {
 	MemoryStore
 	AuditStore
 	ThemeStore
+	ConnectionStore
 	LimitStore
 	AgentStore
 	NetworkStore

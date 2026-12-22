@@ -21,6 +21,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
@@ -28,23 +29,27 @@ import (
 	"remote-agents/internal/controlplane/secrets"
 )
 
-// fakeGitLabAPI aceita o token "bom" e registra os MRs e comentários.
+// fakeGitLabUsers são as pessoas de cada token que o GitLab simulado aceita.
+var fakeGitLabUsers = map[string]string{"bom": "ana", "bom-pessoal": "ana-pessoal"}
+
+// fakeGitLabAPI registra os MRs e comentários, com o usuário do token.
 type fakeGitLabAPI struct {
 	mu    sync.Mutex
 	calls []string
 }
 
 func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("PRIVATE-TOKEN") != "bom" {
+	username, ok := fakeGitLabUsers[r.Header.Get("PRIVATE-TOKEN")]
+	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	f.mu.Lock()
-	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
+	f.calls = append(f.calls, username+" "+r.Method+" "+r.URL.EscapedPath())
 	f.mu.Unlock()
 	switch {
 	case r.URL.Path == "/api/v4/user":
-		_ = json.NewEncoder(w).Encode(map[string]string{"username": "ana"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"username": username})
 	case strings.HasSuffix(r.URL.Path, "/merge_requests"):
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"iid": 3, "web_url": "https://gitlab/mr/3"})
@@ -129,14 +134,38 @@ type fullHarness struct {
 	sessions *fakeSessionCmds
 	auto     *automation.Service
 	secrets  *secrets.Store
+	lab      *fakeGitLabAPI
+	logs     *strings.Builder
+}
+
+// connect conecta uma conta pela API e devolve o id dela.
+func connect(t *testing.T, h harness, c *http.Client, body string) string {
+	t.Helper()
+	status, got := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/connections", body, csrf)
+	var conn cp.Connection
+	if err := json.Unmarshal([]byte(got), &conn); err != nil || status != http.StatusCreated {
+		t.Fatalf("conectar: %d %s", status, got)
+	}
+	return conn.ID
+}
+
+// putAccount grava uma conta e o token direto no banco e no cofre.
+func (h fullHarness) putAccount(t *testing.T, c cp.Connection, token string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := errors.Join(h.store.CreateConnection(ctx, c, 0), h.secrets.SetConnectionToken(ctx, c, token)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func newFullHarness(t *testing.T) fullHarness {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logs := &strings.Builder{} // slog não escreve em paralelo
+	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	store := memstore.New()
 	sec := secrets.NewStore(secrets.NewMemory())
-	glServer := httptest.NewServer(&fakeGitLabAPI{})
+	lab := &fakeGitLabAPI{}
+	glServer := httptest.NewServer(lab)
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
 	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
@@ -146,19 +175,19 @@ func newFullHarness(t *testing.T) fullHarness {
 	svc := services.Sandboxes
 	sessions := &fakeSessionCmds{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: sec, SCM: registry, Log: log,
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: store, Sessions: sessions, Accounts: svc.Accounts(), SCM: registry, Log: log,
 	})
 	auto.PollInterval = 5 * time.Millisecond
 	authn := auth.NewDev("/api/auth/callback")
 	relay := &fakeRelay{}
 	srv := New(Config{PublicURL: "/", AllowedOrigins: []string{"http://localhost:5173"}}, services, authn, relay, log,
-		&Integrations{Secrets: sec, SCM: registry},
+		&Integrations{Secrets: sec, Connections: connections.New(store, sec, registry, svc, log)},
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken},
 	)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec}
+	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs}
 }
 
 func TestSegredosPelaAPI(t *testing.T) {
@@ -190,30 +219,15 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
 
-	status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/integrations/gitlab", "", nil)
-	if status != 200 || !strings.Contains(body, `"configured":false`) {
-		t.Fatalf("antes: %d %s", status, body)
-	}
-	status, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"ruim"}`, csrf)
-	if status != http.StatusUnprocessableEntity {
-		t.Fatalf("token recusado: %d", status)
-	}
-	status, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"baseUrl":"ftp://x","token":"bom"}`, csrf)
-	if status != http.StatusUnprocessableEntity {
-		t.Fatalf("URL inválida: %d", status)
-	}
-	status, body = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
-	if status != 200 || !strings.Contains(body, `"username":"ana"`) || strings.Contains(body, "bom") {
-		t.Fatalf("conectar: %d %s", status, body)
-	}
+	id := connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
 
 	// Sandbox com repositório do mesmo GitLab → MR.
 	repo := h.gl.URL + "/grupo/api.git"
-	_, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude"}`, csrf)
 	var plain cp.Sandbox
 	_ = json.Unmarshal([]byte(body), &plain)
 	h.svc.Wait()
-	status, _ = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+plain.ID+"/merge-requests",
+	status, _ := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+plain.ID+"/merge-requests",
 		`{"sourceBranch":"a","targetBranch":"main","title":"t"}`, csrf)
 	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("sandbox sem repositório: %d", status)
@@ -233,7 +247,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 		t.Fatalf("MR sem branches: %d", status)
 	}
 
-	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/integrations/gitlab", "", csrf)
+	status, _ = do(t, c, http.MethodDelete, h.ts.URL+"/api/v1/connections/"+id, "", csrf)
 	if status != http.StatusNoContent {
 		t.Fatalf("desconectar: %d", status)
 	}
@@ -247,46 +261,12 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 func TestConexaoComGitHubEPR(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
-	conn := h.ts.URL + "/api/v1/integrations/github"
 	ctx := context.Background()
-
-	status, body := do(t, c, http.MethodGet, conn, "", nil)
-	if status != 200 || !strings.Contains(body, `"configured":false`) || !strings.Contains(body, h.gh.URL) {
-		t.Fatalf("antes: %d %s", status, body)
-	}
-	if status, _ := do(t, c, http.MethodGet, conn+"/permissions", "", nil); status != http.StatusNotFound {
-		t.Fatalf("permissões sem conta: %d", status)
-	}
-	// Um token que o GitHub passou a recusar.
-	_, meBody := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
-	var self struct{ ID string }
-	_ = json.Unmarshal([]byte(meBody), &self)
-	if err := h.secrets.SetCredential(ctx, scm.GitHub, self.ID, cp.GitCredential{BaseURL: h.gh.URL, Token: "vencido"}, "ana-gh"); err != nil {
-		t.Fatal(err)
-	}
-	if status, body := do(t, c, http.MethodGet, conn+"/permissions", "", nil); status != http.StatusBadGateway || !strings.Contains(body, "github_rejected") {
-		t.Fatalf("token recusado: %d %s", status, body)
-	}
-	_ = h.secrets.DeleteCredential(ctx, scm.GitHub, self.ID)
-	for _, bad := range []string{
-		`{"token":"ruim"}`, `{"token":" "}`, `{"baseUrl":"http://github.com","token":"gh-bom"}`,
-		`{"baseUrl":"http://127.0.0.1.evil.com","token":"gh-bom"}`, `{"baseUrl":"https://a:b@github.com","token":"gh-bom"}`,
-	} {
-		if status, body := do(t, c, http.MethodPut, conn, bad, csrf); status != http.StatusUnprocessableEntity || strings.Contains(body, "gh-bom") {
-			t.Errorf("%s: %d %s", bad, status, body)
-		}
-	}
 	// As duas contas ficam conectadas ao mesmo tempo.
-	_, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
-	status, body = do(t, c, http.MethodPut, conn, `{"token":"gh-bom"}`, csrf)
-	if status != 200 || !strings.Contains(body, `"username":"ana-gh"`) || strings.Contains(body, "gh-bom") {
-		t.Fatalf("conectar: %d %s", status, body)
-	}
-	if _, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/integrations/gitlab", "", nil); !strings.Contains(body, `"username":"ana"`) {
-		t.Fatalf("o GitLab deveria continuar conectado: %s", body)
-	}
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
+	conn := h.ts.URL + "/api/v1/connections/" + connect(t, h.harness, c, `{"provider":"github","token":"gh-bom"}`)
 
-	_, body = do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
+	_, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/me", "", nil)
 	var me struct{ ID string }
 	_ = json.Unmarshal([]byte(body), &me)
 	for id, repo := range map[string]string{
@@ -330,7 +310,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 			t.Fatalf("o token vazou na auditoria: %+v", e)
 		}
 	}
-	for _, want := range []string{"integration.github.connect", "integration.github.disconnect", "pull_request.create", "merge_request.create"} {
+	for _, want := range []string{"connection.create", "connection.delete", "pull_request.create", "merge_request.create"} {
 		if !actions[want] {
 			t.Errorf("faltou %s na auditoria: %v", want, actions)
 		}
@@ -353,7 +333,7 @@ func hook(t *testing.T, url, secret, body string) (int, string) {
 func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
-	_, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
 
 	repo := h.gl.URL + "/grupo/api.git"
 	status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers",
@@ -460,14 +440,12 @@ func TestGatilhoEWebhookDePontaAPonta(t *testing.T) {
 func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
-	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"https://github.com/dono/api","blueprint":"linux-claude"}`, csrf)
+	conn := connect(t, h.harness, c, `{"provider":"github","token":"gh-bom"}`)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"`+strings.Replace(h.gh.URL, "http:", "https:", 1)+`/dono/api","blueprint":"linux-claude"}`, csrf)
 	var tr struct{ ID, OwnerID, Provider, Secret, WebhookURL string }
 	_ = json.Unmarshal([]byte(body), &tr)
 	if tr.Provider != "github" || tr.WebhookURL != "https://agents.empresa/api/hooks/github/"+tr.ID {
 		t.Fatalf("gatilho: %s", body)
-	}
-	if err := h.secrets.SetCredential(context.Background(), scm.GitHub, tr.OwnerID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"); err != nil {
-		t.Fatal(err)
 	}
 	send := func(event, body, secret string) (int, string) {
 		mac := hmac.New(sha256.New, []byte(secret))
@@ -558,7 +536,7 @@ func TestWebhookDoGitHubDePontaAPonta(t *testing.T) {
 	if out, failed := callTool(t, tools, "move_issue", map[string]any{"column": "Feito"}); !failed || !strings.Contains(out, "as colunas são: Em revisão") {
 		t.Errorf("coluna que não existe: %s", out)
 	}
-	status, perms := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/integrations/github/permissions", "", nil)
+	status, perms := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/connections/"+conn+"/permissions", "", nil)
 	if status != http.StatusOK || !strings.Contains(perms, `"kind":"fine-grained"`) ||
 		!strings.Contains(perms, `{"key":"issues","state":"granted","detail":"Leitura e escrita em dono/api."}`) ||
 		!strings.Contains(perms, `{"key":"contents","state":"missing","detail":"Falta leitura e escrita em dono/api."}`) {
@@ -600,12 +578,12 @@ func TestPermissoesSoDosProprios(t *testing.T) {
 		h.store.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web", Policy: cp.Unrestricted}),
 		h.store.AddMember(ctx, "web", me.ID, cp.TeamMember), h.store.AddMember(ctx, "web", other.ID, cp.TeamMember),
 		h.store.CreateTrigger(ctx, cp.Trigger{ID: "trg-colega", Provider: scm.GitHub, OwnerID: other.ID, TeamID: "web", RepoURL: h.gh.URL + "/dono/api"}),
-		h.secrets.SetCredential(ctx, scm.GitHub, me.ID, cp.GitCredential{BaseURL: h.gh.URL, Token: "gh-bom"}, "ana-gh"),
 	}
 	if err := errors.Join(steps...); err != nil {
 		t.Fatal(err)
 	}
-	url := h.ts.URL + "/api/v1/integrations/github/permissions"
+	h.putAccount(t, cp.Connection{ID: "con-gh", OwnerID: me.ID, Provider: scm.GitHub, Name: "GitHub", BaseURL: h.gh.URL, Username: "ana-gh"}, "gh-bom")
+	url := h.ts.URL + "/api/v1/connections/con-gh/permissions"
 	if status, perms := do(t, c, http.MethodGet, url, "", nil); status != http.StatusOK || strings.Contains(perms, "dono/api") {
 		t.Errorf("só com o gatilho do colega: %d %s", status, perms)
 	}

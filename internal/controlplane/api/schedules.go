@@ -34,7 +34,7 @@ func viewSchedule(r *http.Request, t cp.Trigger, owner string) scheduleView {
 		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
 			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, Agent: t.Agent, PermissionMode: t.PermissionMode,
-			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID,
+			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID, ConnectionID: ownConnection(r, t),
 		},
 	}
 }

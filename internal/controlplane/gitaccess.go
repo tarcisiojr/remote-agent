@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"remote-agents/internal/controlplane/scm"
@@ -12,12 +11,6 @@ import (
 
 // ErrSecretsUnavailable indica que o cofre de segredos não respondeu.
 var ErrSecretsUnavailable = errors.New("cofre de segredos indisponível")
-
-// AccountMissingError indica que falta conectar a conta do servidor de um
-// repositório. Provider é vazio quando não se sabe qual é o servidor.
-type AccountMissingError struct{ Provider, message string }
-
-func (e *AccountMissingError) Error() string { return e.message }
 
 // SCMError é a recusa de um servidor de código a uma operação.
 type SCMError struct {
@@ -55,48 +48,51 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	p, cred, ok, err := s.repoAccount(ctx, owner.ID, sb.RepoURL)
+	p, account, err := s.repoAccount(ctx, sb)
+	if NoAccount(err) {
+		return GitAccess{}, fmt.Errorf("%w: nenhuma conta conectada é do servidor deste repositório", ErrNotFound)
+	}
 	if err != nil {
 		return GitAccess{}, err
 	}
+	return GitAccess{SandboxID: sb.ID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Username: p.GitUser, Token: account.Token}, nil
+}
+
+// Accounts é a escolha da conta de código das pessoas.
+func (s *Service) Accounts() GitAccounts { return s.accounts }
+
+// repoAccount é a conta do dono que a sandbox usa no repositório dela.
+func (s *Service) repoAccount(ctx context.Context, sb Sandbox) (scm.Provider, GitAccount, error) {
+	account, err := s.accounts.Account(ctx, sb.OwnerID, sb.ConnectionID, sb.RepoURL)
+	if err != nil {
+		return scm.Provider{}, GitAccount{}, err
+	}
+	p, ok := s.cfg.SCM.ByID(account.Provider)
 	if !ok {
-		return GitAccess{}, fmt.Errorf("%w: nenhuma conta conectada é do servidor deste repositório", ErrNotFound)
+		return scm.Provider{}, GitAccount{}, fmt.Errorf("%w: a instalação não conhece mais o servidor %s", ErrConflict, account.Provider)
 	}
-	return GitAccess{SandboxID: sb.ID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: cred.BaseURL, Username: p.GitUser, Token: cred.Token}, nil
+	return p, account, nil
 }
 
-// repoAccount acha a conta da pessoa que fica no mesmo host do repositório. É o
-// único lugar que decide qual credencial um repositório recebe.
-func (s *Service) repoAccount(ctx context.Context, userID, repoURL string) (scm.Provider, GitCredential, bool, error) {
-	if s.secrets == nil || repoURL == "" {
-		return scm.Provider{}, GitCredential{}, false, nil
+// SetSandboxConnection troca a conta que a sandbox usa no repositório. O
+// agente age com ela: só o dono a escolhe, entre as dele.
+func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, connectionID string) error {
+	sb, err := s.Get(ctx, user, ChooseSandboxAccount, id)
+	if err != nil {
+		return err
 	}
-	for _, p := range s.cfg.SCM {
-		cred, _, ok, err := s.secrets.Account(ctx, p.ID, userID)
-		if err != nil {
-			return scm.Provider{}, GitCredential{}, false, fmt.Errorf("%w: lendo a credencial do %s: %w", ErrSecretsUnavailable, p.Name, err)
-		}
-		if ok && scm.SameHost(repoURL, cred.BaseURL) {
-			return p, cred, true, nil
-		}
+	if connectionID == "" || sb.RepoURL == "" {
+		return fmt.Errorf("%w: escolha uma conta para uma sandbox com repositório", ErrInvalidInput)
 	}
-	return scm.Provider{}, GitCredential{}, false, nil
-}
-
-// accountMissing diz qual conta falta conectar para o repositório.
-func (s *Service) accountMissing(repoURL string) error {
-	var names []string
-	for _, p := range s.cfg.SCM {
-		if p.Hosts(repoURL) {
-			return &AccountMissingError{p.ID, "conecte sua conta do " + p.Name + " em Configurações"}
-		}
-		names = append(names, p.Name)
+	c, err := s.accounts.Connection(ctx, sb.OwnerID, connectionID, sb.RepoURL)
+	if err != nil || c.ID == sb.ConnectionID {
+		return err
 	}
-	host := repoURL
-	if u, err := url.Parse(repoURL); err == nil {
-		host = u.Host
+	if err := s.store.SetSandboxConnection(ctx, id, sb.ConnectionID, c.ID); err != nil {
+		return err
 	}
-	return &AccountMissingError{message: "nenhuma conta conectada é de " + host + "; conecte o " + strings.Join(names, " ou o ") + " desse endereço em Configurações"}
+	s.Audit(ctx, user, "sandbox.connection", id, c.Name+" ("+c.ID+")")
+	return nil
 }
 
 // OpenMergeRequest abre, com a conta da pessoa, um MR ou PR no repositório da
@@ -108,12 +104,9 @@ func (s *Service) OpenMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	if sb.RepoURL == "" {
 		return scm.CreatedMR{}, fmt.Errorf("%w: a sandbox não tem repositório", ErrInvalidInput)
 	}
-	p, cred, ok, err := s.repoAccount(ctx, user.ID, sb.RepoURL)
+	p, cred, err := s.repoAccount(ctx, sb)
 	if err != nil {
 		return scm.CreatedMR{}, err
-	}
-	if !ok {
-		return scm.CreatedMR{}, s.accountMissing(sb.RepoURL)
 	}
 	project, err := scm.ProjectPath(sb.RepoURL, cred.BaseURL)
 	if err != nil {

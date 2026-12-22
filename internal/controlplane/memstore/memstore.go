@@ -47,6 +47,8 @@ type Store struct {
 	networkRules   map[string]cp.NetworkRule
 	networkBlocks  map[string]cp.NetworkBlock
 	links          map[string][]cp.Link // por sandbox
+	connections    map[string]cp.Connection
+	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
 	org            cp.Organization
 	teams          map[string]cp.Team
@@ -69,6 +71,8 @@ func New() *Store {
 		memoryOn:     map[string]bool{},
 		passwords:    map[string]string{},
 		links:        map[string][]cp.Link{},
+		connections:  map[string]cp.Connection{},
+		imports:      map[string]bool{},
 		org:          cp.DefaultOrganization,
 		teams:        map[string]cp.Team{},
 		members:      map[string]map[string]cp.TeamRole{},
@@ -487,7 +491,7 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	if !ok {
 		return cp.ErrNotFound
 	}
-	if t.TeamID != old.TeamID || t.RepoURL != old.RepoURL || t.Blueprint != old.Blueprint || t.PermissionMode != old.PermissionMode {
+	if t.TeamID != old.TeamID || t.RepoURL != old.RepoURL || t.ConnectionID != old.ConnectionID || t.Blueprint != old.Blueprint || t.PermissionMode != old.PermissionMode {
 		return cp.ErrConflict
 	}
 	if err := s.checkTeam(next.TeamID, t.OwnerID); err != nil {
@@ -504,7 +508,11 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	t.TeamID = next.TeamID
 	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions
 	t.Cron, t.TimeZone, t.NextRunAt, t.Agent = next.Cron, next.TimeZone, next.NextRunAt, next.Agent
+	t.ConnectionID = next.ConnectionID
 	s.triggers[t.ID] = t
+	if t.ConnectionID != old.ConnectionID {
+		s.followConnection(t, old.ConnectionID)
+	}
 	return nil
 }
 

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"remote-agents/internal/controlplane/storetest"
 )
 
 // connect abre uma conexão direta, sem passar pelas migrações.
@@ -95,7 +97,7 @@ func checkRefused(t *testing.T, url string, conn *pgx.Conn, mentions ...string) 
 }
 
 func TestMigracoesGuardamASoma(t *testing.T) {
-	url := newDatabase(t)
+	url := storetest.NewDatabase(t)
 	open(t, url)
 	conn := connect(t, url)
 	checkMigrated(t, conn)
@@ -119,7 +121,7 @@ func TestBancoSemASomaEhAtualizado(t *testing.T) {
 
 // Quem já tem a coluna não espera por quem está lendo a tabela, como um pg_dump.
 func TestSubirNaoEsperaUmaCopiaEmAndamento(t *testing.T) {
-	url := newDatabase(t)
+	url := storetest.NewDatabase(t)
 	open(t, url)
 	conn := connect(t, url)
 	execSQL(t, conn, "BEGIN")
@@ -135,7 +137,7 @@ func TestBancoMaisNovoEhRecusado(t *testing.T) {
 	checkRefused(t, url, conn, "a última migração dele é migrations/9999_mais_nova.sql", "migrations/9998_futura.sql")
 
 	// O mesmo num banco que já tem as somas.
-	url = newDatabase(t)
+	url = storetest.NewDatabase(t)
 	open(t, url)
 	conn = connect(t, url)
 	execSQL(t, conn, "INSERT INTO schema_migrations (name, sha256) VALUES ('migrations/9999_mais_nova.sql', 'abc')")
@@ -143,7 +145,7 @@ func TestBancoMaisNovoEhRecusado(t *testing.T) {
 }
 
 func TestMigracaoEditadaDepoisDeAplicadaEhRecusada(t *testing.T) {
-	url := newDatabase(t)
+	url := storetest.NewDatabase(t)
 	open(t, url)
 	conn := connect(t, url)
 	execSQL(t, conn, "UPDATE schema_migrations SET sha256 = 'abc' WHERE name = 'migrations/0003_temas.sql'")
@@ -154,7 +156,7 @@ func TestMigracaoEditadaDepoisDeAplicadaEhRecusada(t *testing.T) {
 
 func TestReplicasIniciandoJuntas(t *testing.T) {
 	for name, url := range map[string]string{
-		"banco novo":   newDatabase(t),
+		"banco novo":   storetest.NewDatabase(t),
 		"banco antigo": databaseUntil(t, "migrations/0031_reservas.sql"),
 	} {
 		t.Run(name, func(t *testing.T) {

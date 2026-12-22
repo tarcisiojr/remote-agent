@@ -50,7 +50,7 @@ func TestAtividadeSemOTextoDasSessoes(t *testing.T) {
 // Quem perdeu o acesso não empresta mais a conta de git aos agentes que deixou.
 func TestContaDeGitDeQuemPerdeuOAcesso(t *testing.T) {
 	ctx := context.Background()
-	e := cptest.Setup(t, nil, cptest.Secrets{GitLab: &cp.GitCredential{BaseURL: "https://gitlab.com", Token: "token-da-ana"}})
+	e := cptest.Setup(t, nil, cptest.Secrets{GitLab: &cptest.Credential{BaseURL: "https://gitlab.com", Token: "token-da-ana"}})
 	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p.git"})
 	if err != nil {
 		t.Fatal(err)

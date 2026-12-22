@@ -47,6 +47,9 @@ type ScheduleRequest struct {
 	Paused   bool   `json:"paused"`
 	// TeamID é o time que vê o agendamento; vazio, é pessoal.
 	TeamID string `json:"teamId"`
+	// ConnectionID é a conta de código das execuções. Vazio mantém a atual; num
+	// repositório novo, a plataforma escolhe pelo endereço dele.
+	ConnectionID string `json:"connectionId"`
 }
 
 // parseCron confere a expressão e o intervalo entre as execuções.
@@ -81,7 +84,7 @@ func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
 
 // lends diz se o pedido muda onde a conta do dono é usada.
 func (r ScheduleRequest) lends(t cp.Trigger) bool {
-	return r.RepoURL != t.RepoURL || r.Blueprint != t.Blueprint || r.TeamID != t.TeamID ||
+	return r.RepoURL != t.RepoURL || r.ConnectionID != "" && r.ConnectionID != t.ConnectionID || r.Blueprint != t.Blueprint || r.TeamID != t.TeamID ||
 		cmp.Or(r.PermissionMode, adapter.ModeAutonomous) != t.PermissionMode
 }
 
@@ -113,6 +116,14 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	}
 	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
 		return err
+	}
+	// Quem não mexe no repositório nem na conta segue com a que já tem.
+	if req.RepoURL != t.RepoURL || req.ConnectionID != "" && req.ConnectionID != t.ConnectionID {
+		conn, err := cp.BindConnection(ctx, a.accounts, owner.ID, req.ConnectionID, req.RepoURL)
+		if err != nil {
+			return err
+		}
+		t.ConnectionID = conn.ID
 	}
 	expr := strings.Join(strings.Fields(req.Cron), " ")
 	now := time.Now()
@@ -173,8 +184,8 @@ func (a *Service) schedule(ctx context.Context, user cp.User, action cp.Action, 
 }
 
 // UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Ela segue agindo
-// com a conta do dono: só ele troca o repositório, o blueprint, o modo de
-// permissão e o time.
+// com a conta do dono: só ele troca o repositório, a conta de código, o
+// blueprint, o modo de permissão e o time.
 func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, req ScheduleRequest) (cp.Trigger, error) {
 	t, err := a.schedule(ctx, user, cp.EditTrigger, id)
 	if err != nil {
@@ -205,7 +216,7 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	if err != nil {
 		return cp.Trigger{}, err
 	}
-	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, blueprint=%s", t.Name, t.RepoURL, t.Blueprint))
+	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint))
 	return t, nil
 }
 

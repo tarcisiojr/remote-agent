@@ -68,6 +68,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
+		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona"}, 0),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
 	)
 	for _, err := range steps {
@@ -77,7 +78,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	}
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
-		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"),
+		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 	}
 }
 
@@ -118,6 +119,10 @@ var routeAccess = map[string]struct {
 	"DELETE /blueprints/{id}/versions":             {"", []string{"dona"}},
 	"POST /blueprint-proposals/{id}/approve":       {`{"name":"x"}`, []string{"dona"}},
 	"DELETE /blueprint-proposals/{id}":             {"", []string{"dona"}},
+	"PATCH /connections/{id}":                      {`{"name":"x"}`, []string{"dona"}},
+	"DELETE /connections/{id}":                     {"", []string{"dona"}},
+	"GET /connections/{id}/permissions":            {"", []string{"dona"}},
+	"GET /connections/{id}/usage":                  {"", []string{"dona"}},
 	"GET /teams/{id}":                              {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /teams/{id}":                              {`{"name":"{team}"}`, []string{"admin"}},
 	"DELETE /teams/{id}":                           {"", []string{"admin"}},

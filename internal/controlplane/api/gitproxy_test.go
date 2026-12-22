@@ -86,12 +86,8 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := func(token string) {
-		if err := h.secrets.SetCredential(ctx, scm.GitLab, users.ID, cp.GitCredential{BaseURL: server.URL, Token: token}, "ana"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	connect("bom")
+	account := cp.Connection{ID: "con-1", OwnerID: users.ID, Provider: scm.GitLab, Name: "GitLab", BaseURL: server.URL, Username: "ana"}
+	h.putAccount(t, account, "bom")
 	for id, sb := range map[string]cp.Sandbox{
 		"sbx-git":      {RepoURL: server.URL + "/grupo/api.git", State: cp.StateProvisioning},
 		"sbx-suspensa": {RepoURL: server.URL + "/grupo/api.git", State: cp.StateSuspended},
@@ -150,7 +146,9 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 		t.Errorf("o push deveria ir para a auditoria: %+v", audit)
 	}
 
-	connect("revogado")
+	if err := h.secrets.SetConnectionToken(ctx, account, "revogado"); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := git("sbx-git", work, "fetch", "origin"); err == nil || !strings.Contains(out, "confira o token") {
 		t.Errorf("token revogado: %s", out)
 	}
@@ -190,9 +188,7 @@ func TestRepasseDoGitRecusaOutrasRotas(t *testing.T) {
 func TestAgenteAbreMergeRequest(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
-	if status, body := do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf); status != http.StatusOK {
-		t.Fatalf("conectar: %d %s", status, body)
-	}
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
 	sb := newSandbox(t, h.harness, c)
 	ctx := context.Background()
 	_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-mr", OwnerID: sb.OwnerID, Blueprint: "linux-claude", RepoURL: h.gl.URL + "/grupo/api.git", State: cp.StateRunning}, 0)

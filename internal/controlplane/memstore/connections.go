@@ -1,0 +1,186 @@
+package memstore
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// NeedImport marca a pessoa como alguém cujas contas antigas falta importar,
+// como a migração faz com quem já usava a plataforma.
+func (s *Store) NeedImport(userID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.imports[userID] = true
+}
+
+func (s *Store) PendingImports(context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []string{}
+	for id := range s.imports {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (s *Store) FinishImport(_ context.Context, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[userID]; !ok {
+		return cp.ErrNotFound
+	}
+	delete(s.imports, userID)
+	return nil
+}
+
+func (s *Store) ListConnections(_ context.Context, ownerID string) ([]cp.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connectionsOf(ownerID), nil
+}
+
+func (s *Store) connectionsOf(ownerID string) []cp.Connection {
+	out := []cp.Connection{}
+	for _, c := range s.connections {
+		if c.OwnerID == ownerID {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b cp.Connection) int {
+		if n := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); n != 0 {
+			return n
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+func (s *Store) GetConnection(_ context.Context, id string) (cp.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.connections[id]
+	if !ok {
+		return cp.Connection{}, cp.ErrNotFound
+	}
+	return c, nil
+}
+
+// put grava a conta se o nome não se repete, e tira a padrão anterior do
+// servidor se ela tomou o lugar.
+func (s *Store) putConnection(c cp.Connection) error {
+	for _, o := range s.connectionsOf(c.OwnerID) {
+		if o.ID != c.ID && strings.EqualFold(o.Name, c.Name) {
+			return cp.ErrConflict
+		}
+	}
+	for _, o := range s.connectionsOf(c.OwnerID) {
+		if c.Default && o.ID != c.ID && o.Default && o.BaseURL == c.BaseURL {
+			o.Default, o.UpdatedAt = false, time.Now().UTC()
+			s.connections[o.ID] = o
+		}
+	}
+	if c.Scopes == nil {
+		c.Scopes = []string{}
+	}
+	c.UpdatedAt = time.Now().UTC()
+	s.connections[c.ID] = c
+	return nil
+}
+
+// firstOn diz se a pessoa não tem outra conta no servidor de c.
+func (s *Store) firstOn(c cp.Connection) bool {
+	return !slices.ContainsFunc(s.connectionsOf(c.OwnerID), func(o cp.Connection) bool { return o.ID != c.ID && o.BaseURL == c.BaseURL })
+}
+
+func (s *Store) CreateConnection(_ context.Context, c cp.Connection, limit int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.connections[c.ID]; ok {
+		return cp.ErrConflict
+	}
+	if limit > 0 && len(s.connectionsOf(c.OwnerID)) >= limit {
+		return cp.ConnectionLimitError(limit)
+	}
+	c.Default = c.Default || s.firstOn(c)
+	c.CreatedAt = time.Now().UTC()
+	return s.putConnection(c)
+}
+
+func (s *Store) UpdateConnection(_ context.Context, old, c cp.Connection) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now, ok := s.connections[c.ID]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	if !now.UpdatedAt.Equal(old.UpdatedAt) {
+		return cp.ErrConflict
+	}
+	if c.BaseURL != old.BaseURL {
+		c.Default = s.firstOn(c) || c.Default && !old.Default
+	}
+	return s.putConnection(c)
+}
+
+func (s *Store) DeleteConnection(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.connections[id]; !ok {
+		return cp.ErrNotFound
+	}
+	delete(s.connections, id)
+	return nil
+}
+
+func (s *Store) SetSandboxConnection(_ context.Context, id, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sb, ok := s.sandboxes[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	if sb.ConnectionID != from {
+		return cp.ErrConflict
+	}
+	sb.ConnectionID = to
+	s.sandboxes[id] = sb
+	return nil
+}
+
+func (s *Store) SetTriggerConnection(_ context.Context, id, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	if t.ConnectionID != from {
+		return cp.ErrConflict
+	}
+	t.ConnectionID = to
+	s.triggers[id] = t
+	s.followConnection(t, from)
+	return nil
+}
+
+// followConnection leva à conta do gatilho as reservas dele e as sandboxes das
+// tarefas que usavam from.
+func (s *Store) followConnection(t cp.Trigger, from string) {
+	mine := map[string]bool{}
+	for _, k := range s.tasks {
+		if k.TriggerID == t.ID {
+			mine[k.SandboxID] = true
+		}
+	}
+	for id, sb := range s.sandboxes {
+		if (sb.Pool == t.ID || mine[id] && sb.ConnectionID == from) && sb.OwnerID == t.OwnerID && sb.RepoURL == t.RepoURL {
+			sb.ConnectionID = t.ConnectionID
+			s.sandboxes[id] = sb
+		}
+	}
+}

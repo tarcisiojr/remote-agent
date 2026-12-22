@@ -50,8 +50,8 @@ func (a *Service) CommentIssue(ctx context.Context, sandboxID, text string) (cp.
 	if text == "" || utf8.RuneCountInString(text) > maxIssueComment {
 		return cp.Task{}, fmt.Errorf("%w: o comentário deve ter até %d caracteres", cp.ErrInvalidInput, maxIssueComment)
 	}
-	return a.onIssue(ctx, sandboxID, "task.comment", "", needIssues, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
-		return c.CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
+	return a.onIssue(ctx, sandboxID, "task.comment", "", needIssues, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
+		return c.CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, signed(text))
 	})
 }
 
@@ -69,8 +69,8 @@ func (a *Service) UpdateIssue(ctx context.Context, sandboxID string, change scm.
 		}
 	}
 	detail := fmt.Sprintf(" estado=%s +%v -%v", change.State, change.AddLabels, change.RemoveLabels)
-	return a.onIssue(ctx, sandboxID, "task.issue", detail, needIssues, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
-		return c.UpdateIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, change)
+	return a.onIssue(ctx, sandboxID, "task.issue", detail, needIssues, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
+		return c.UpdateIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, change)
 	})
 }
 
@@ -85,9 +85,9 @@ func (a *Service) MoveIssue(ctx context.Context, sandboxID, column string) (cp.T
 		return cp.Task{}, nil, fmt.Errorf("%w: informe a coluna, com até %d caracteres", cp.ErrInvalidInput, maxColumn)
 	}
 	var moved []string
-	task, err := a.onIssue(ctx, sandboxID, "task.move", " coluna="+column, needBoards, func(c scm.Client, cred cp.GitCredential, task cp.Task) error {
+	task, err := a.onIssue(ctx, sandboxID, "task.move", " coluna="+column, needBoards, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
 		var err error
-		moved, err = c.MoveIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, column)
+		moved, err = c.MoveIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, column)
 		return err
 	})
 	return task, moved, err
@@ -100,8 +100,8 @@ const (
 )
 
 // onIssue age na issue da tarefa com a conta do dono e registra na auditoria.
-func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need string, do func(scm.Client, cp.GitCredential, cp.Task) error) (cp.Task, error) {
-	task, t, cred, _, err := a.issueAccess(ctx, sandboxID)
+func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need string, do func(scm.Client, cp.GitAccount, cp.Task) error) (cp.Task, error) {
+	task, t, account, err := a.issueAccess(ctx, sandboxID)
 	if err != nil {
 		return cp.Task{}, err
 	}
@@ -112,7 +112,7 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need s
 	if !allowed {
 		return cp.Task{}, fmt.Errorf("%w: limite de %d ações na issue por tarefa", cp.ErrConflict, maxIssueActions)
 	}
-	err = do(a.client(t), cred, task)
+	err = do(a.client(t), account, task)
 	if errors.Is(err, scm.ErrUnauthorized) {
 		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite esta ação; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, need)
 	}
@@ -126,8 +126,8 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need s
 }
 
 // issueAccess acha a tarefa de issue da sandbox, o gatilho dela e a conta do
-// dono, com o nome de usuário dele no servidor.
-func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Task, t cp.Trigger, cred cp.GitCredential, username string, err error) {
+// dono.
+func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Task, t cp.Trigger, account cp.GitAccount, err error) {
 	if task, err = a.IssueTask(ctx, sandboxID); err != nil {
 		return
 	}
@@ -137,9 +137,6 @@ func (a *Service) issueAccess(ctx context.Context, sandboxID string) (task cp.Ta
 	if _, err = a.owner(ctx, t); err != nil {
 		return
 	}
-	var ok bool
-	if cred, username, ok, err = a.accounts.Account(ctx, t.Provider, task.OwnerID); err == nil && !ok {
-		err = fmt.Errorf("%w: a conta da pessoa não está mais conectada", cp.ErrConflict)
-	}
+	account, err = a.account(ctx, t)
 	return
 }

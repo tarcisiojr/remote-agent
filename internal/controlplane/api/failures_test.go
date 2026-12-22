@@ -16,6 +16,7 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
+	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/memstore"
@@ -91,12 +92,12 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	svc := services.Sandboxes
 	relay := &brokenSessions{}
 	auto := automation.New(automation.Deps{
-		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: sec, SCM: registry, Log: log,
+		Key: testKey, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: svc.Accounts(), SCM: registry, Log: log,
 	})
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, SCM: registry}, &AutomationRoutes{Automation: auto},
+		&Integrations{Secrets: sec, Connections: connections.New(db, sec, registry, svc, log)}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
 		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
 	ts := httptest.NewServer(srv.Handler())
@@ -126,6 +127,13 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 	if status, body := do(t, c, http.MethodPost, h.ts.URL+members, `{"email":"ops@x.com","role":"member"}`, csrf); status != http.StatusCreated {
 		t.Fatalf("membro: %d %s", status, body)
 	}
+
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
+	_, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude","repoUrl":"`+strings.Replace(h.gl.URL, "http:", "https:", 1)+`/g/p"}`, csrf)
+	var withRepo cp.Sandbox
+	_ = json.Unmarshal([]byte(body), &withRepo)
+	h.svc.Wait()
+	repoSandbox, other := withRepo.ID, connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
 
 	for _, rc := range []struct{ fail, method, path, body string }{
 		{"ListBlueprints", "GET", "/api/v1/blueprints", ""},
@@ -167,6 +175,9 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"PutNetworkRule", "POST", "/api/v1/network/hosts", `{"host":"api.example.com"}`},
 		{"ListNetworkBlocks", "GET", "/api/v1/network/blocks", ""},
 		{"CustomAgents", "GET", "/api/v1/agents", ""},
+		{"ListConnections", "GET", "/api/v1/connections", ""},
+		{"GetConnection", "GET", "/api/v1/connections/con-x/usage", ""},
+		{"SetSandboxConnection", "PATCH", "/api/v1/sandboxes/" + repoSandbox, `{"connectionId":"` + other + `"}`},
 		{"Organization", "GET", "/api/v1/organization", ""},
 		{"SetOrganization", "PUT", "/api/v1/organization", `{"name":"Acme"}`},
 		{"ListTeams", "GET", "/api/v1/teams", ""},
@@ -221,8 +232,8 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 		{"DELETE", "/api/v1/memories/mem-x", "", 404},
 		{"POST", "/api/v1/triggers", `{"repoUrl":"x"}`, 422},
 		{"PUT", "/api/v1/secrets/A", `{`, 400},
-		{"PUT", "/api/v1/integrations/gitlab", `{`, 400},
-		{"PUT", "/api/v1/integrations/github", `{`, 400},
+		{"POST", "/api/v1/connections", `{`, 400},
+		{"PATCH", "/api/v1/connections/x", `{`, 400},
 		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{`, 400},
 		{"POST", "/api/v1/sandboxes/sbx-x/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`, 404},
 		{"POST", "/api/v1/sandboxes/sbx-x/sessions", `{"name":"a"}`, 404},
@@ -245,7 +256,8 @@ func TestCorpoInvalidoERecursoInexistente(t *testing.T) {
 func TestCofreForaDoAr(t *testing.T) {
 	h := newFaultyHarness(t)
 	c := h.login(t, ana)
-	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude","repoUrl":"https://github.com/a/b"}`, csrf)
+	conn := connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes", `{"blueprint":"linux-claude","repoUrl":"`+strings.Replace(h.gl.URL, "http:", "https:", 1)+`/a/b"}`, csrf)
 	var sb cp.Sandbox
 	_ = json.Unmarshal([]byte(body), &sb)
 	h.svc.Wait() // a criação ainda lê o cofre
@@ -253,13 +265,10 @@ func TestCofreForaDoAr(t *testing.T) {
 	for _, rc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/secrets", ""},
 		{"PUT", "/api/v1/secrets/NPM_TOKEN", `{"value":"x"}`},
-		{"GET", "/api/v1/integrations/gitlab", ""},
-		{"PUT", "/api/v1/integrations/gitlab", `{"token":"bom"}`},
-		{"DELETE", "/api/v1/integrations/gitlab", ""},
-		{"GET", "/api/v1/integrations/github", ""},
-		{"PUT", "/api/v1/integrations/github", `{"token":"gh-bom"}`},
-		{"DELETE", "/api/v1/integrations/github", ""},
-		{"GET", "/api/v1/integrations/github/permissions", ""},
+		{"POST", "/api/v1/connections", `{"provider":"gitlab","token":"bom"}`},
+		{"PATCH", "/api/v1/connections/" + conn, `{"token":"bom"}`},
+		{"DELETE", "/api/v1/connections/" + conn, ""},
+		{"GET", "/api/v1/connections/" + conn + "/permissions", ""},
 		{"POST", "/api/v1/sandboxes/" + sb.ID + "/merge-requests", `{"sourceBranch":"a","targetBranch":"b","title":"t"}`},
 	} {
 		if status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf); status != http.StatusBadGateway {
@@ -271,8 +280,8 @@ func TestCofreForaDoAr(t *testing.T) {
 func TestWebhookComFalhas(t *testing.T) {
 	h := newFaultyHarness(t)
 	c := h.login(t, ana)
-	_, _ = do(t, c, http.MethodPut, h.ts.URL+"/api/v1/integrations/gitlab", `{"token":"bom"}`, csrf)
-	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"https://gitlab.com/grupo/api","blueprint":"linux-claude"}`, csrf)
+	connect(t, h.harness, c, `{"provider":"gitlab","token":"bom"}`)
+	_, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/triggers", `{"repoUrl":"`+strings.Replace(h.gl.URL, "http:", "https:", 1)+`/grupo/api","blueprint":"linux-claude"}`, csrf)
 	var tr struct{ ID, Secret string }
 	_ = json.Unmarshal([]byte(body), &tr)
 	url := h.ts.URL + "/api/hooks/gitlab/" + tr.ID

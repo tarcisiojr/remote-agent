@@ -32,17 +32,6 @@ type LiveSource interface {
 	List(ctx context.Context) ([]LiveSandbox, error)
 }
 
-// GitCredential é o acesso de um usuário a um SCM.
-type GitCredential struct {
-	BaseURL string
-	Token   string
-}
-
-// GitAccounts traz a credencial e o usuário de cada pessoa num servidor.
-type GitAccounts interface {
-	Account(ctx context.Context, provider, userID string) (cred GitCredential, username string, ok bool, err error)
-}
-
 // SessionCommands cria sessões e digita nelas (implementado pelo cliente do Relay).
 type SessionCommands interface {
 	CreateSession(ctx context.Context, sandboxID, name, command string) (string, error)
@@ -53,7 +42,7 @@ type SessionCommands interface {
 type UserSecrets interface {
 	// Env devolve as variáveis de ambiente definidas pelo usuário.
 	Env(ctx context.Context, userID string) (map[string]string, error)
-	GitAccounts
+	ConnectionTokens
 }
 
 // Config reúne o que o orquestrador precisa para montar as sandboxes.
@@ -100,6 +89,8 @@ type SandboxView struct {
 	Sessions  []protocol.SessionInfo `json:"sessions"`
 	// Ports são as portas abertas, que o dono pode abrir no preview.
 	Ports []int `json:"ports"`
+	// ConnectionID é a conta de código da sandbox, só para quem pode trocá-la.
+	ConnectionID string `json:"connectionId,omitempty"`
 }
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
@@ -109,6 +100,9 @@ type CreateSandboxRequest struct {
 	RepoURL   string `json:"repoUrl"`
 	Branch    string `json:"branch"`
 	SaveWIP   bool   `json:"saveWip"`
+	// ConnectionID é a conta de código da pessoa que a sandbox usa sempre;
+	// vazio, a plataforma escolhe pelo endereço do repositório.
+	ConnectionID string `json:"connectionId"`
 	// TeamID é o time que vê a sandbox; vazio, ela é pessoal.
 	TeamID string `json:"teamId"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
@@ -125,6 +119,7 @@ type ServiceStore interface {
 	LimitStore
 	AgentStore
 	AuditStore
+	ConnectionReader
 	GetUser(ctx context.Context, id string) (User, error)
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
@@ -147,6 +142,7 @@ type Service struct {
 	prov       provider.Provider
 	live       LiveSource
 	secrets    UserSecrets
+	accounts   *Accounts
 	blueprints BlueprintSource
 	env        EnvCommands
 	workspace  WorkspaceReader
@@ -178,7 +174,7 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 		cfg.MaxPerUser = 5
 	}
 	return &Service{
-		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, blueprints: blueprints, log: log,
+		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
 		now: time.Now, meter: noMeter{},
 	}
 }
@@ -219,8 +215,12 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
+	conn, err := BindConnection(ctx, s.accounts, user.ID, req.ConnectionID, req.RepoURL)
+	if err != nil {
+		return Sandbox{}, err
+	}
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
@@ -336,6 +336,9 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
 		v := SandboxView{Sandbox: sb, OwnerName: names(sb.OwnerID), Can: Allowed(user, "sandbox:", sb.Resource()), Sessions: []protocol.SessionInfo{}, Ports: []int{}}
+		if Can(user, ChooseSandboxAccount, sb.Resource()) {
+			v.ConnectionID = sb.ConnectionID
+		}
 		if l, ok := live[sb.ID]; ok {
 			v.Connected, v.Version = true, l.Version
 			if l.Ports != nil {

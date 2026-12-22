@@ -17,7 +17,7 @@ import (
 func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 	secrets := cptest.Secrets{
 		Vars:   map[string]string{"NPM_TOKEN": "x", "AGENTD_TOKEN": "tentativa", "https_proxy": "y", "minusculo": "z"},
-		GitLab: &cp.GitCredential{BaseURL: "https://gitlab.empresa.com", Token: "glpat"},
+		GitLab: &cptest.Credential{BaseURL: "https://gitlab.empresa.com", Token: "glpat"},
 	}
 	e := cptest.Setup(t, nil, secrets)
 	ctx := context.Background()
@@ -65,9 +65,9 @@ func TestCriarSandboxMontaOAmbiente(t *testing.T) {
 }
 
 func TestSandboxSoRecebeACredencialDoHostDoRepositorio(t *testing.T) {
-	gitlab := &cp.GitCredential{BaseURL: "https://gitlab.com", Token: "tok-gitlab"}
-	github := &cp.GitCredential{BaseURL: "https://github.com", Token: "tok-github"}
-	enterprise := &cp.GitCredential{BaseURL: "https://git.empresa.com:8443", Token: "tok-ghes"}
+	gitlab := &cptest.Credential{BaseURL: "https://gitlab.com", Token: "tok-gitlab"}
+	github := &cptest.Credential{BaseURL: "https://github.com", Token: "tok-github"}
+	enterprise := &cptest.Credential{BaseURL: "https://git.empresa.com:8443", Token: "tok-ghes"}
 	own := map[string]string{"GITHUB_TOKEN": "do-usuario"}
 	for name, c := range map[string]struct {
 		secrets cptest.Secrets

@@ -75,28 +75,38 @@ func New(d Deps) *Service {
 	}
 }
 
+// account é a conta do dono com que o gatilho age. A de um gatilho de
+// repositório é sempre do servidor que manda os eventos: é nela que a
+// plataforma confere quem comanda o agente.
+func (a *Service) account(ctx context.Context, t cp.Trigger) (cp.GitAccount, error) {
+	account, err := a.accounts.Account(ctx, t.OwnerID, t.ConnectionID, t.RepoURL)
+	if err != nil {
+		return cp.GitAccount{}, err
+	}
+	return account, a.checkProvider(t, account.Connection)
+}
+
+// checkProvider recusa, num gatilho de repositório, a conta de outro servidor.
+func (a *Service) checkProvider(t cp.Trigger, c cp.Connection) error {
+	if p, ok := a.scm.ByID(t.Provider); ok && c.Provider != p.ID {
+		return fmt.Errorf("%w: o gatilho recebe eventos do %s, e a conta %q não é de lá", cp.ErrInvalidInput, p.Name, c.Name)
+	}
+	return nil
+}
+
 // authorize devolve a conta do dono do gatilho se author puder acioná-lo: o
 // próprio dono ou alguém que ele liberou. O agente age com a conta do dono, e
 // num repositório público qualquer pessoa abre uma issue já com label.
-func (a *Service) authorize(ctx context.Context, t cp.Trigger, author string) (cp.GitCredential, error) {
-	cred, ok, err := a.commands(ctx, t, author)
+func (a *Service) authorize(ctx context.Context, t cp.Trigger, author string) (cp.GitAccount, error) {
+	account, err := a.account(ctx, t)
 	if err != nil {
-		return cp.GitCredential{}, err
+		return cp.GitAccount{}, err
 	}
-	if !ok {
+	if !canCommand(t, account.Username, author) {
 		a.log.Warn("evento de autor não autorizado ignorado", "autor", author, "gatilho", t.ID)
-		return cp.GitCredential{}, cp.ErrForbidden
+		return cp.GitAccount{}, cp.ErrForbidden
 	}
-	return cred, nil
-}
-
-// commands informa se a conta comanda o agente deste gatilho.
-func (a *Service) commands(ctx context.Context, t cp.Trigger, account string) (cp.GitCredential, bool, error) {
-	cred, username, ok, err := a.accounts.Account(ctx, t.Provider, t.OwnerID)
-	if err != nil {
-		return cp.GitCredential{}, false, err
-	}
-	return cred, ok && canCommand(t, username, account), nil
+	return account, nil
 }
 
 // canCommand diz se a conta comanda o agente: é a do dono (username) ou uma
@@ -134,18 +144,15 @@ func (a *Service) owner(ctx context.Context, t cp.Trigger) (cp.User, error) {
 // sandbox nova do dono do gatilho, sessão com o Claude Code já com a tarefa.
 // Uma issue tem uma tarefa só; pôr a label de novo recomeça a que parou.
 func (a *Service) StartIssueTask(ctx context.Context, t cp.Trigger, in IssueInput) (cp.Task, error) {
-	if _, err := a.authorize(ctx, t, in.Author); err != nil {
+	account, err := a.authorize(ctx, t, in.Author)
+	if err != nil {
 		return cp.Task{}, err
 	}
 	owner, err := a.owner(ctx, t)
 	if err != nil {
 		return cp.Task{}, err
 	}
-	_, trusted, err := a.commands(ctx, t, in.Opener)
-	if err != nil {
-		return cp.Task{}, err
-	}
-	in.Outsider = !trusted
+	in.Outsider = !canCommand(t, account.Username, in.Opener)
 	if old, err := a.store.FindTaskByIssue(ctx, t.ID, in.IID); err == nil {
 		return a.restart(ctx, owner, t, old, in)
 	}
@@ -219,7 +226,7 @@ func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, 
 	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint); ok {
 		return sb, nil
 	}
-	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, TeamID: t.TeamID})
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, ConnectionID: t.ConnectionID, TeamID: t.TeamID})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}

@@ -159,15 +159,15 @@ func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, san
 	if task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
-	cred, _, ok, err := a.accounts.Account(ctx, t.Provider, task.OwnerID)
-	if err != nil || !ok {
+	account, err := a.account(ctx, t)
+	if err != nil {
 		return
 	}
 	text := "Continuei o trabalho numa sandbox com mais recursos. Motivo: " + reason
 	if link := SessionLink(a.PublicURL, sandboxID); link != "" {
 		text += "\n\n" + link
 	}
-	err = a.client(t).CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, signed(text))
+	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, signed(text))
 	a.commentFailed(ctx, t, err)
 }
 

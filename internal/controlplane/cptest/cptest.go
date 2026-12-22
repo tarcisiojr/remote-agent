@@ -47,7 +47,20 @@ func Setup(t *testing.T, live cp.LiveSource, secrets cp.UserSecrets) Env {
 	e.Ana, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "a", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
 	e.Bia, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "b", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev})
 	e.Admin, _ = e.Store.UpsertUser(ctx, cp.User{Subject: "c", Email: "ops@x.com", Name: "Ops", Role: cp.RoleAdmin})
+	e.Connect(t, secrets)
 	return e
+}
+
+// Connect registra, para as três pessoas, as contas de código de secrets.
+func (e *Env) Connect(t *testing.T, secrets cp.UserSecrets) {
+	t.Helper()
+	fake, ok := secrets.(Secrets)
+	if !ok {
+		return
+	}
+	for _, u := range []cp.User{e.Ana, e.Bia, e.Admin} {
+		fake.connect(t, e.Store, u.ID)
+	}
 }
 
 func config() cp.Config {

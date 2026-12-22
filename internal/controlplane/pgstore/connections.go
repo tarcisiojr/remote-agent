@@ -1,0 +1,169 @@
+package pgstore
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+const connectionCols = "id, owner_id::text, provider, name, base_url, username, scopes, is_default, created_at, updated_at"
+
+func scanConnection(row pgx.CollectableRow) (cp.Connection, error) {
+	var c cp.Connection
+	err := row.Scan(&c.ID, &c.OwnerID, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Default, &c.CreatedAt, &c.UpdatedAt)
+	return c, err
+}
+
+func (s *Store) ListConnections(ctx context.Context, ownerID string) ([]cp.Connection, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+connectionCols+" FROM git_connections WHERE owner_id::text = $1 ORDER BY lower(name), id", ownerID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanConnection)
+}
+
+func (s *Store) GetConnection(ctx context.Context, id string) (cp.Connection, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+connectionCols+" FROM git_connections WHERE id = $1", id)
+	if err != nil {
+		return cp.Connection{}, err
+	}
+	c, err := pgx.CollectExactlyOneRow(rows, scanConnection)
+	return c, mapErr(err)
+}
+
+// lockOwner põe em fila as mudanças simultâneas nas contas da pessoa.
+func lockOwner(ctx context.Context, tx pgx.Tx, ownerID string) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id::text = $1 FOR NO KEY UPDATE", ownerID)
+	return err
+}
+
+// others conta as outras contas da pessoa; com base, só as desse servidor.
+func others(ctx context.Context, tx pgx.Tx, c cp.Connection, base string) (n int, err error) {
+	err = tx.QueryRow(ctx, "SELECT count(*) FROM git_connections WHERE owner_id::text = $1 AND id <> $2 AND ($3 = '' OR base_url = $3)", c.OwnerID, c.ID, base).Scan(&n)
+	return n, err
+}
+
+// clearDefault tira a padrão do servidor de c, se c vai tomar o lugar dela.
+func clearDefault(ctx context.Context, tx pgx.Tx, c cp.Connection) error {
+	if !c.Default {
+		return nil
+	}
+	_, err := tx.Exec(ctx, "UPDATE git_connections SET is_default = false, updated_at = now() WHERE owner_id::text = $1 AND base_url = $2 AND id <> $3 AND is_default", c.OwnerID, c.BaseURL, c.ID)
+	return err
+}
+
+func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		c := c // a transação pode recomeçar
+		if err := lockOwner(ctx, tx, c.OwnerID); err != nil {
+			return err
+		}
+		total, err := others(ctx, tx, c, "")
+		if err != nil {
+			return err
+		}
+		if limit > 0 && total >= limit {
+			return cp.ConnectionLimitError(limit)
+		}
+		here, err := others(ctx, tx, c, c.BaseURL)
+		if err != nil {
+			return err
+		}
+		c.Default = c.Default || here == 0
+		if err := clearDefault(ctx, tx, c); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default)
+			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default)
+		return mapErr(err)
+	})
+}
+
+func (s *Store) UpdateConnection(ctx context.Context, old, c cp.Connection) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		c := c
+		if err := lockOwner(ctx, tx, c.OwnerID); err != nil {
+			return err
+		}
+		if c.BaseURL != old.BaseURL {
+			here, err := others(ctx, tx, c, c.BaseURL)
+			if err != nil {
+				return err
+			}
+			c.Default = here == 0 || c.Default && !old.Default
+		}
+		if err := clearDefault(ctx, tx, c); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE git_connections SET name = $2, base_url = $3, username = $4, scopes = COALESCE($5::text[], '{}'), is_default = $6, updated_at = clock_timestamp()
+			WHERE id = $1 AND updated_at = $7`, c.ID, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, old.UpdatedAt)
+		if err != nil {
+			return mapErr(err)
+		}
+		return s.changedFrom(ctx, tx, tag.RowsAffected(), "git_connections", c.ID)
+	})
+}
+
+// changedFrom explica por que uma troca condicionada não mudou nada: o registro
+// não existe ou não é mais o que se leu. table é sempre um texto fixo.
+func (s *Store) changedFrom(ctx context.Context, tx pgx.Tx, changed int64, table, id string) error {
+	if changed > 0 {
+		return nil
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, "SELECT true FROM "+table+" WHERE id = $1", id).Scan(&exists); err != nil {
+		return mapErr(err)
+	}
+	return cp.ErrConflict
+}
+
+func (s *Store) DeleteConnection(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "DELETE FROM git_connections WHERE id = $1", id)
+}
+
+func (s *Store) PendingImports(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, "SELECT id::text FROM users WHERE git_import_pending ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Store) FinishImport(ctx context.Context, userID string) error {
+	return s.changeOne(ctx, "UPDATE users SET git_import_pending = false WHERE id::text = $1", userID)
+}
+
+func (s *Store) SetSandboxConnection(ctx context.Context, id, from, to string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE sandboxes SET connection_id = $3, updated_at = now() WHERE id = $1 AND connection_id = $2", id, from, to)
+		if err != nil {
+			return err
+		}
+		return s.changedFrom(ctx, tx, tag.RowsAffected(), "sandboxes", id)
+	})
+}
+
+func (s *Store) SetTriggerConnection(ctx context.Context, id, from, to string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE triggers SET connection_id = $3 WHERE id = $1 AND connection_id = $2", id, from, to)
+		if err != nil {
+			return err
+		}
+		if err := s.changedFrom(ctx, tx, tag.RowsAffected(), "triggers", id); err != nil {
+			return err
+		}
+		return followConnection(ctx, tx, id, from, to)
+	})
+}
+
+// followConnection leva à conta nova do gatilho as reservas dele e as sandboxes
+// das tarefas que usavam a anterior no mesmo repositório. A da tarefa em que a
+// pessoa trocou a conta à mão fica como está.
+func followConnection(ctx context.Context, tx pgx.Tx, triggerID, from, to string) error {
+	_, err := tx.Exec(ctx, `UPDATE sandboxes s SET connection_id = $3, updated_at = now() FROM triggers t
+		WHERE t.id = $1 AND s.owner_id = t.owner_id AND s.repo_url = t.repo_url
+			AND (s.pool = t.id OR s.connection_id = $2 AND s.id IN (SELECT sandbox_id FROM tasks WHERE trigger_id = $1))`, triggerID, from, to)
+	return err
+}

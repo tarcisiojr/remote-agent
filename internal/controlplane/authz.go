@@ -56,6 +56,8 @@ const (
 	OpenSandbox Action = "sandbox:open"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
+	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
+	ChooseSandboxAccount Action = "sandbox:account"
 
 	ViewTrigger   Action = "trigger:view"
 	EditTrigger   Action = "trigger:edit"
@@ -63,8 +65,8 @@ const (
 	// RunTrigger executa agora um agendamento.
 	RunTrigger Action = "trigger:run"
 	// LendTrigger muda o que decide onde a conta do dono é usada: quem mais
-	// aciona o gatilho e, no agendamento, o repositório, o blueprint, o modo de
-	// permissão e o time.
+	// aciona o gatilho, qual conta de código ele usa e, no agendamento, o
+	// repositório, o blueprint, o modo de permissão e o time.
 	LendTrigger Action = "trigger:lend"
 	// ReadTriggerSecret mostra o segredo com que se assinam os eventos.
 	ReadTriggerSecret Action = "trigger:secret"
@@ -80,6 +82,11 @@ const (
 	ViewMemory   Action = "memory:view"
 	EditMemory   Action = "memory:edit"
 	DeleteMemory Action = "memory:delete"
+
+	ViewConnection Action = "connection:view"
+	// EditConnection muda uma conta de código, inclusive o token.
+	EditConnection   Action = "connection:edit"
+	DeleteConnection Action = "connection:delete"
 )
 
 // Relation é o que liga a pessoa ao recurso; uma ação é liberada por relações.
@@ -133,6 +140,8 @@ var rules = map[Action][]Relation{
 	ReadActivity:   {IsOwner, IsMember},
 	OpenSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
+	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
+	ChooseSandboxAccount: {IsOwner},
 
 	ViewTrigger:       {IsOwner, IsFormerOwner, IsMember},
 	EditTrigger:       {IsOwner, IsEditor},
@@ -151,6 +160,11 @@ var rules = map[Action][]Relation{
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},
 	DeleteMemory: {IsOwner, IsFormerOwner, IsMaintainer},
+
+	// Quem deixou de operar agentes ainda pode apagar os tokens que deixou.
+	ViewConnection:   {IsOwner, IsFormerOwner},
+	EditConnection:   {IsOwner},
+	DeleteConnection: {IsOwner, IsFormerOwner},
 }
 
 // Resource é o que a decisão precisa saber de um recurso. O valor zero é a
@@ -179,6 +193,9 @@ func (t Task) Resource() Resource { return Resource{OwnerID: t.OwnerID} }
 
 // Resource descreve a nota para a autorização.
 func (m Memory) Resource() Resource { return Resource{OwnerID: m.OwnerID, TeamID: m.TeamID} }
+
+// Resource descreve a conta de código para a autorização. Ela é só da pessoa.
+func (c Connection) Resource() Resource { return Resource{OwnerID: c.OwnerID} }
 
 // Resource descreve o blueprint para a autorização. Os do catálogo são da
 // organização: não têm dono.

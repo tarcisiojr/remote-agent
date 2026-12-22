@@ -14,18 +14,20 @@ import (
 
 	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/ids"
 )
 
 // CreateTriggerRequest é o pedido de um novo gatilho.
 type CreateTriggerRequest struct {
 	// Source é a ferramenta que envia os eventos; vazio é o servidor do repositório.
-	Source    string `json:"source"`
-	Name      string `json:"name"`
-	RepoURL   string `json:"repoUrl"`
-	Label     string `json:"label"`
-	Blueprint string `json:"blueprint"`
+	Source  string `json:"source"`
+	Name    string `json:"name"`
+	RepoURL string `json:"repoUrl"`
+	// ConnectionID é a conta de código com que o agente age; vazio, a
+	// plataforma escolhe pelo endereço do repositório.
+	ConnectionID string `json:"connectionId"`
+	Label        string `json:"label"`
+	Blueprint    string `json:"blueprint"`
 	// Agent é o agente homologado das tarefas; vazio, o padrão da sandbox.
 	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
@@ -94,15 +96,15 @@ func (a *Service) hookSecret(triggerID string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// providerOf diz de qual servidor é o repositório. Um servidor próprio só é
-// reconhecido pela conta conectada; na dúvida, vale o primeiro do registro.
-func (a *Service) providerOf(ctx context.Context, userID, repoURL string) (string, error) {
+// providerOf diz de qual servidor é o repositório: o da conta escolhida, que
+// também reconhece um servidor próprio. Sem conta e na dúvida, vale o primeiro
+// do registro.
+func (a *Service) providerOf(c cp.Connection, repoURL string) (string, error) {
+	if c.Provider != "" {
+		return c.Provider, nil
+	}
 	for _, p := range a.scm {
-		cred, _, ok, err := a.accounts.Account(ctx, p.ID, userID)
-		if err != nil {
-			return "", fmt.Errorf("lendo a conta do %s: %w", p.Name, err)
-		}
-		if p.Hosts(repoURL) || ok && scm.SameHost(repoURL, cred.BaseURL) {
+		if p.Hosts(repoURL) {
 			return p.ID, nil
 		}
 	}
@@ -156,16 +158,20 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
+	conn, err := cp.BindConnection(ctx, a.accounts, user.ID, req.ConnectionID, req.RepoURL)
+	if err != nil {
+		return cp.Trigger{}, "", err
+	}
 	provider := req.Source
 	if provider == "" {
-		if provider, err = a.providerOf(ctx, user.ID, req.RepoURL); err != nil {
+		if provider, err = a.providerOf(conn, req.RepoURL); err != nil {
 			return cp.Trigger{}, "", err
 		}
 	}
 	id := ids.New("trg-")
 	secret := a.hookSecret(id)
 	t := cp.Trigger{
-		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, Label: req.Label,
+		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, ConnectionID: conn.ID, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 		Instructions: instructions, Listen: listen, Mention: mention,
 	}
@@ -188,10 +194,12 @@ type TriggerPatch struct {
 	Agent *string `json:"agent"`
 	// Warm é quantas sandboxes de reserva o gatilho mantém prontas (0 a 2).
 	Warm *int `json:"warm"`
+	// ConnectionID troca a conta de código do gatilho e das sandboxes dele.
+	ConnectionID *string `json:"connectionId"`
 }
 
 // UpdateTrigger muda um gatilho. O agente age com a conta do dono: só ele a
-// empresta a outros (AllowedUsers), nem um maintainer nem um administrador.
+// empresta a outros (AllowedUsers) e escolhe qual é (ConnectionID), nem um maintainer nem um administrador.
 // Confere tudo antes de gravar.
 func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p TriggerPatch) (cp.Trigger, error) {
 	t, err := a.trigger(ctx, user, cp.EditTrigger, id)
@@ -210,6 +218,10 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		if t.Instructions, err = cleanInstructions(*p.Instructions); err != nil {
 			return cp.Trigger{}, err
 		}
+	}
+	conn, err := a.newAccount(ctx, user, t, p.ConnectionID)
+	if err != nil {
+		return cp.Trigger{}, err
 	}
 	listens := p.Listen != nil || p.Mention != nil
 	if listens {
@@ -232,6 +244,13 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		}
 		t.Warm = *p.Warm
 		a.svc.Audit(ctx, user, "trigger.warm", id, strconv.Itoa(t.Warm))
+	}
+	if p.ConnectionID != nil && conn.ID != t.ConnectionID {
+		if err := a.store.SetTriggerConnection(ctx, id, t.ConnectionID, conn.ID); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.ConnectionID = conn.ID
+		a.svc.Audit(ctx, user, "trigger.connection", id, conn.Name+" ("+conn.ID+")")
 	}
 	if p.AllowedUsers != nil {
 		if err := a.store.SetTriggerUsers(ctx, id, t.AllowedUsers); err != nil {
@@ -258,6 +277,25 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		a.svc.Audit(ctx, user, "trigger.agent", id, t.Agent)
 	}
 	return t, nil
+}
+
+// newAccount confere a conta que a pessoa escolheu para o gatilho; nil não a
+// troca. Ela é sempre do dono, e só ele a escolhe.
+func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id *string) (cp.Connection, error) {
+	if id == nil {
+		return cp.Connection{}, nil
+	}
+	if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
+		return cp.Connection{}, err
+	}
+	if *id == "" || t.RepoURL == "" {
+		return cp.Connection{}, fmt.Errorf("%w: escolha uma conta para um gatilho com repositório", cp.ErrInvalidInput)
+	}
+	c, err := a.accounts.Connection(ctx, t.OwnerID, *id, t.RepoURL)
+	if err != nil {
+		return cp.Connection{}, err
+	}
+	return c, a.checkProvider(t, c)
 }
 
 // trigger devolve o gatilho se a pessoa puder fazer a ação nele.

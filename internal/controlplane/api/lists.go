@@ -33,6 +33,10 @@ var (
 		filters: map[string]fieldKind{"name": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "paused": boolField, "nextRunAt": timeField},
 		sort:    []string{"name", "nextRunAt"},
 	}
+	connectionList = listSpec{
+		filters: map[string]fieldKind{"name": textField, "provider": textField, "baseUrl": textField, "default": boolField, "createdAt": timeField},
+		sort:    []string{"name", "createdAt"},
+	}
 	secretList = listSpec{
 		filters: map[string]fieldKind{"name": textField},
 		sort:    []string{"name"},

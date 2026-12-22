@@ -22,9 +22,9 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & memory & access & teams & themes & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & access & teams & themes & cp
     automation --> blueprints
-    automation & blueprints & memory & access & teams & themes --> cp
+    automation & blueprints & connections & memory & access & teams & themes --> cp
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
@@ -34,9 +34,10 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 
 | Pacote | Cuida de |
 |---|---|
-| `controlplane` | Tipos, erros, autorização (`authz.go`), máquina de estados, sandboxes, vínculos, limites e auditoria |
+| `controlplane` | Tipos, erros, autorização (`authz.go`), escolha da conta de código (`connections.go`), máquina de estados, sandboxes, vínculos, limites e auditoria |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
+| `connections` | Contas de código: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `memory` | Notas dos agentes |

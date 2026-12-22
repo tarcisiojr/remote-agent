@@ -121,39 +121,38 @@ func TestRetomarSandboxQueNuncaExistiu(t *testing.T) {
 	}
 }
 
-// gitlabError falha só ao ler a credencial do GitLab.
-type gitlabError struct{ cptest.Secrets }
+// lockedVault não consegue ler os tokens.
+type lockedVault struct{ cptest.Secrets }
 
-func (gitlabError) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
-	if provider != cp.ProviderGitLab {
-		return cp.GitCredential{}, "", false, nil
-	}
-	return cp.GitCredential{}, "", false, errors.New("cofre trancado")
+func (lockedVault) ConnectionToken(context.Context, cp.Connection) (string, error) {
+	return "", errors.New("cofre trancado")
 }
 
-func TestCredencialIlegivelNaoCriaSandbox(t *testing.T) {
-	a, _ := cptest.SetupFaulty(t, gitlabError{})
-	sb, _ := a.Svc.CreateSandbox(context.Background(), a.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/a/b"})
-	if got := cptest.WaitState(t, a.Env, sb.ID, cp.StateFailed); !strings.Contains(got.LastError, "cofre trancado") {
-		t.Fatalf("erro: %q", got.LastError)
+// Criar a sandbox não lê o token; quem precisa dele recebe o erro do cofre.
+func TestTokenIlegivelFalhaSoNoUso(t *testing.T) {
+	ctx := context.Background()
+	a, db := cptest.SetupFaulty(t, lockedVault{})
+	c := cp.Connection{ID: "con-1", OwnerID: a.Ana.ID, Provider: cp.ProviderGitLab, Name: "GitLab", BaseURL: "https://gitlab.com", Username: "ana"}
+	if err := a.Store.CreateConnection(ctx, c, 0); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// githubError falha só ao ler a credencial do GitHub.
-type githubError struct{ cptest.Secrets }
-
-func (githubError) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
-	if provider != cp.ProviderGitHub {
-		return cp.GitCredential{}, "", false, nil
+	req := cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://gitlab.com/a/b"}
+	sb, err := a.Svc.CreateSandbox(ctx, a.Ana, req)
+	if err != nil || sb.ConnectionID != "con-1" {
+		t.Fatalf("%+v %v", sb, err)
 	}
-	return cp.GitCredential{}, "", false, errors.New("cofre trancado")
-}
-
-func TestCredencialDoGitHubIlegivelNaoCriaSandbox(t *testing.T) {
-	a, _ := cptest.SetupFaulty(t, githubError{})
-	sb, _ := a.Svc.CreateSandbox(context.Background(), a.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: "https://github.com/a/b"})
-	if got := cptest.WaitState(t, a.Env, sb.ID, cp.StateFailed); !strings.Contains(got.LastError, "credencial do GitHub") {
-		t.Fatalf("erro: %q", got.LastError)
+	cptest.WaitState(t, a.Env, sb.ID, cp.StateRunning)
+	if _, err := a.Svc.AgentGit(ctx, sb.ID); !errors.Is(err, cp.ErrSecretsUnavailable) || !strings.Contains(err.Error(), "cofre trancado") {
+		t.Fatalf("erro: %v", err)
+	}
+	for _, method := range []string{"ListConnections", "PendingImports"} {
+		if method == "PendingImports" { // só é consultado quando não se acha conta
+			req.RepoURL = "https://github.com/a/b"
+		}
+		db.Fail(method)
+		if _, err := a.Svc.CreateSandbox(ctx, a.Ana, req); !errors.Is(err, storetest.ErrInjected) {
+			t.Errorf("%s: %v", method, err)
+		}
 	}
 }
 

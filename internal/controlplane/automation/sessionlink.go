@@ -34,13 +34,13 @@ func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task, sand
 	if link == "" || task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
-	cred, _, ok, err := a.accounts.Account(ctx, t.Provider, task.OwnerID)
-	if err != nil || !ok {
+	account, err := a.account(ctx, t)
+	if err != nil {
 		a.log.Warn("sem conta para avisar o início na issue", "tarefa", task.ID, "erro", err)
 		return
 	}
 	text := signed("Comecei a trabalhar nesta issue.\n\n" + link)
-	err = a.client(t).CommentIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID, text)
+	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text)
 	a.commentFailed(ctx, t, err)
 }
 

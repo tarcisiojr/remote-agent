@@ -187,6 +187,9 @@ type Sandbox struct {
 	// Pool é o gatilho de que a sandbox é reserva: clonada e preparada à
 	// espera de uma tarefa. Reservas não aparecem na lista da pessoa.
 	Pool string `json:"-"`
+	// ConnectionID é a conta de código que a sandbox usa sempre (Connection).
+	// Vazio nas que nasceram sem uma: vale a regra automática.
+	ConnectionID string `json:"-"`
 	// OriginTeam é o time a que o conteúdo do workspace pertence, se veio do
 	// blueprint de um: ver JoinOrigins. Acompanha a sandbox até o fim.
 	OriginTeam  string       `json:"originTeam,omitempty"`
@@ -246,14 +249,17 @@ type AuditEntry struct {
 // Trigger liga eventos de um repositório (ex.: issue com label) a tarefas
 // autônomas executadas nas sandboxes do dono do gatilho.
 type Trigger struct {
-	ID        string `json:"id"`
-	Provider  string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
-	Name      string `json:"name"`     // só nos gatilhos de ferramentas
-	OwnerID   string `json:"ownerId"`
-	TeamID    string `json:"teamId,omitempty"` // time que o vê; vazio, é pessoal
-	RepoURL   string `json:"repoUrl"`
-	Label     string `json:"label"`
-	Blueprint string `json:"blueprint"`
+	ID       string `json:"id"`
+	Provider string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
+	Name     string `json:"name"`     // só nos gatilhos de ferramentas
+	OwnerID  string `json:"ownerId"`
+	TeamID   string `json:"teamId,omitempty"` // time que o vê; vazio, é pessoal
+	RepoURL  string `json:"repoUrl"`
+	// ConnectionID é a conta do dono que o gatilho e as sandboxes dele usam.
+	// Como em Sandbox, vazio é a regra automática.
+	ConnectionID string `json:"-"`
+	Label        string `json:"label"`
+	Blueprint    string `json:"blueprint"`
 	// Agent é o agente homologado que executa as tarefas; vazio, o padrão da
 	// sandbox (o do blueprint ou o da plataforma).
 	Agent          string `json:"agent"`

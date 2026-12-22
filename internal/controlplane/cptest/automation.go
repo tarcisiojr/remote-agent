@@ -53,6 +53,7 @@ func SetupFaulty(t *testing.T, secrets cp.UserSecrets) (AutoEnv, *storetest.Faul
 	db := storetest.NewFaulty(a.Store)
 	// MaxPerUser zerado usa o padrão.
 	a.Build(cp.Config{AgentKey: Key}, db, a.Prov, LiveAll{Store: a.Store}, secrets)
+	a.Connect(t, secrets)
 	a.BuildAuto(db, Accounts{Username: "ana"})
 	a.Auto.PollInterval, a.Auto.ReadyTimeout = time.Millisecond, 50*time.Millisecond
 	return a, db

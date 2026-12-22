@@ -86,15 +86,23 @@ func (s *Server) addLinkTool(srv *mcp.Server, sandboxID string) {
 	})
 }
 
-// handlePatchSandbox muda o título; vazio devolve a escolha ao agente.
+// handlePatchSandbox muda o título (vazio devolve a escolha ao agente) e a
+// conta de código.
 func (s *Server) handlePatchSandbox(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title *string `json:"title"`
+		Title        *string `json:"title"`
+		ConnectionID *string `json:"connectionId"`
 	}
 	if !DecodeJSON(w, r, &body) {
 		return
 	}
 	user, id := UserFrom(r), r.PathValue("id")
+	if body.ConnectionID != nil {
+		if err := s.svc.SetSandboxConnection(r.Context(), user, id, *body.ConnectionID); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+	}
 	if body.Title != nil {
 		if err := s.svc.RenameSandbox(r.Context(), user, id, *body.Title); err != nil {
 			writeDomainError(w, err)

@@ -13,12 +13,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/storetest"
 )
 
 // databaseUntil cria um banco com as migrações até last, inclusive.
 func databaseUntil(t *testing.T, last string) string {
 	t.Helper()
-	ctx, url := context.Background(), newDatabase(t)
+	ctx, url := context.Background(), storetest.NewDatabase(t)
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		t.Fatal(err)

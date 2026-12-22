@@ -7,8 +7,10 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/protocol"
@@ -139,19 +141,40 @@ func (l LiveAll) List(ctx context.Context) ([]cp.LiveSandbox, error) {
 // Secrets é um cofre com as variáveis e as contas de todas as pessoas.
 type Secrets struct {
 	Vars   map[string]string
-	GitLab *cp.GitCredential
-	GitHub *cp.GitCredential
+	GitLab *Credential
+	GitHub *Credential
 	Err    error
+}
+
+// Credential é uma conta de código; o usuário é sempre "ana".
+type Credential struct{ BaseURL, Token string }
+
+func (f Secrets) credentials() map[string]*Credential {
+	return map[string]*Credential{cp.ProviderGitLab: f.GitLab, cp.ProviderGitHub: f.GitHub}
+}
+
+// connect registra as contas para a pessoa.
+func (f Secrets) connect(t *testing.T, db cp.ConnectionStore, ownerID string) {
+	t.Helper()
+	for provider, cred := range f.credentials() {
+		if cred == nil {
+			continue
+		}
+		c := cp.Connection{ID: "con-" + provider + "-" + ownerID, OwnerID: ownerID, Provider: provider, Name: provider, BaseURL: cred.BaseURL, Username: "ana"}
+		if err := db.CreateConnection(context.Background(), c, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (f Secrets) Env(context.Context, string) (map[string]string, error) { return f.Vars, f.Err }
 
-func (f Secrets) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
-	cred := map[string]*cp.GitCredential{cp.ProviderGitLab: f.GitLab, cp.ProviderGitHub: f.GitHub}[provider]
-	if cred == nil {
-		return cp.GitCredential{}, "", false, nil
+// ConnectionToken devolve o token do servidor da conta.
+func (f Secrets) ConnectionToken(_ context.Context, c cp.Connection) (string, error) {
+	if cred := f.credentials()[c.Provider]; cred != nil {
+		return cred.Token, nil
 	}
-	return *cred, "ana", true, nil
+	return "", nil
 }
 
 // Sessions registra as sessões criadas e os textos digitados.
@@ -194,8 +217,24 @@ type Accounts struct {
 	Err      error
 }
 
-func (f Accounts) Account(_ context.Context, provider, _ string) (cp.GitCredential, string, bool, error) {
-	return cp.GitCredential{BaseURL: "https://" + provider + ".com", Token: "tok"}, f.Username, f.Username != "", f.Err
+// Connection devolve uma conta sem id, do servidor do repositório.
+func (f Accounts) Connection(ctx context.Context, ownerID, connectionID, repoURL string) (cp.Connection, error) {
+	if f.Err != nil {
+		return cp.Connection{}, f.Err
+	}
+	if f.Username == "" { // ninguém conectou nada
+		return cp.NewAccounts(memstore.New(), nil, SCM(nil)).Connection(ctx, ownerID, "", repoURL)
+	}
+	c := cp.Connection{ID: connectionID, OwnerID: ownerID, Provider: cp.ProviderGitLab, Name: "Teste", BaseURL: "https://" + scm.Host(repoURL), Username: f.Username}
+	if scm.Host(repoURL) == "github.com" {
+		c.Provider = cp.ProviderGitHub
+	}
+	return c, nil
+}
+
+func (f Accounts) Account(ctx context.Context, ownerID, connectionID, repoURL string) (cp.GitAccount, error) {
+	c, err := f.Connection(ctx, ownerID, connectionID, repoURL)
+	return cp.GitAccount{Connection: c, Token: "tok"}, err
 }
 
 func (f *Commenter) CurrentUser(context.Context, string, string) (string, error) { return "ana", nil }

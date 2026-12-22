@@ -126,16 +126,12 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	if err != nil {
 		return err
 	}
-	cred, err := a.authorize(ctx, t, in.Author)
+	account, err := a.authorize(ctx, t, in.Author)
 	if err != nil {
 		return err
 	}
-	_, trusted, err := a.commands(ctx, t, in.Opener)
-	if err != nil {
-		return err
-	}
-	in.Outsider = !trusted
-	task, err := a.noteTask(ctx, t, cred, in)
+	in.Outsider = !canCommand(t, account.Username, in.Opener)
+	task, err := a.noteTask(ctx, t, account, in)
 	newTask := errors.Is(err, cp.ErrNotFound)
 	if newTask && (in.IssueIID == 0 || t.Listen != cp.ListenMention && t.Listen != cp.ListenAll) {
 		return fmt.Errorf("%w: a conversa não é de uma tarefa deste gatilho", ErrNoteIgnored)
@@ -154,7 +150,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 			return err
 		}
 		// Outro evento da mesma issue abriu a tarefa primeiro: o comentário vai para ela.
-		if task, err = a.noteTask(ctx, t, cred, in); err != nil {
+		if task, err = a.noteTask(ctx, t, account, in); err != nil {
 			return err
 		}
 	}
@@ -164,7 +160,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	// Reabrir a sandbox leva mais do que o servidor espera pela resposta do webhook.
 	a.inBackground(func(ctx context.Context) {
-		a.answer(ctx, t, cred, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
+		a.answer(ctx, t, account, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
 	})
 	return nil
 }
@@ -192,7 +188,7 @@ func (a *Service) lockTask(id string) (unlock func()) {
 }
 
 // answer conta, na mesma conversa, o que aconteceu com o comentário.
-func (a *Service) answer(ctx context.Context, t cp.Trigger, cred cp.GitCredential, in NoteInput, err error) {
+func (a *Service) answer(ctx context.Context, t cp.Trigger, account cp.GitAccount, in NoteInput, err error) {
 	if err != nil {
 		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
 	}
@@ -211,21 +207,21 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, cred cp.GitCredentia
 	if in.IssueIID > 0 {
 		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
-	a.commentFailed(ctx, t, comment(ctx, cred.BaseURL, cred.Token, in.Project, number, signed(reply)))
+	a.commentFailed(ctx, t, comment(ctx, account.BaseURL, account.Token, in.Project, number, signed(reply)))
 }
 
 // signed marca um texto como escrito pelo agente ou pela plataforma.
 func signed(text string) string { return text + "\n\n" + agentMark }
 
 // noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
-func (a *Service) noteTask(ctx context.Context, t cp.Trigger, cred cp.GitCredential, in NoteInput) (cp.Task, error) {
+func (a *Service) noteTask(ctx context.Context, t cp.Trigger, account cp.GitAccount, in NoteInput) (cp.Task, error) {
 	if in.IssueIID > 0 {
 		return a.store.FindTaskByIssue(ctx, t.ID, in.IssueIID)
 	}
 	branch := in.SourceBranch
 	if branch == "" {
 		var err error
-		if branch, err = a.client(t).MergeRequestBranch(ctx, cred.BaseURL, cred.Token, in.Project, in.MRIID); err != nil {
+		if branch, err = a.client(t).MergeRequestBranch(ctx, account.BaseURL, account.Token, in.Project, in.MRIID); err != nil {
 			return cp.Task{}, fmt.Errorf("lendo o branch do MR: %w", err)
 		}
 	}

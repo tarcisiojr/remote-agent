@@ -45,11 +45,11 @@ type TicketComment struct {
 // ReadIssue lê a issue que abriu a sandbox, com a conta do dono. Só lê: não
 // conta no limite de ações na issue nem vai para a auditoria.
 func (a *Service) ReadIssue(ctx context.Context, sandboxID string) (Ticket, error) {
-	task, t, cred, username, err := a.issueAccess(ctx, sandboxID)
+	task, t, account, err := a.issueAccess(ctx, sandboxID)
 	if err != nil {
 		return Ticket{}, err
 	}
-	issue, err := a.client(t).GetIssue(ctx, cred.BaseURL, cred.Token, task.Project, task.IssueIID)
+	issue, err := a.client(t).GetIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID)
 	if errors.Is(err, scm.ErrUnauthorized) {
 		return Ticket{}, fmt.Errorf("%w: o token da pessoa não permite ler a issue; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, needIssues)
 	}
@@ -59,11 +59,11 @@ func (a *Service) ReadIssue(ctx context.Context, sandboxID string) (Ticket, erro
 	out := Ticket{
 		Project: task.Project, Number: task.IssueIID, Title: issue.Title, Body: clip(issue.Body, maxTicketBody),
 		State: issue.State, Labels: issue.Labels, URL: issue.URL, Author: issue.Author,
-		AuthorInstructs: canCommand(t, username, issue.Author), Comments: []TicketComment{},
+		AuthorInstructs: canCommand(t, account.Username, issue.Author), Comments: []TicketComment{},
 	}
 	for _, c := range issue.Comments {
 		out.Comments = append(out.Comments, TicketComment{
-			Author: c.Author, Instructs: canCommand(t, username, c.Author), Body: clip(c.Body, maxTicketComment), CreatedAt: c.CreatedAt,
+			Author: c.Author, Instructs: canCommand(t, account.Username, c.Author), Body: clip(c.Body, maxTicketComment), CreatedAt: c.CreatedAt,
 		})
 	}
 	return out, nil

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/themes"
 )
 
@@ -65,9 +66,18 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var refused *apiError
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
+	var token *connections.RejectedError
 	switch {
 	case errors.As(err, &missing):
-		writeError(w, http.StatusPreconditionFailed, cmp.Or(missing.Provider, "scm")+"_not_connected", err.Error())
+		writeAccountMissing(w, missing)
+	case errors.As(err, &token):
+		status := http.StatusBadGateway
+		if token.BadToken() {
+			status = http.StatusUnprocessableEntity
+		}
+		writeError(w, status, token.Provider.ID+"_rejected", err.Error())
+	case errors.Is(err, connections.ErrIdentityChange):
+		writeError(w, http.StatusConflict, "identity_change", err.Error())
 	case errors.As(err, &rejected):
 		writeError(w, http.StatusBadGateway, rejected.Provider+"_error", err.Error())
 	case errors.Is(err, cp.ErrSecretsUnavailable):
@@ -90,5 +100,18 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		// O motivo fica no registro; quem chamou recebe só o número do pedido.
 		slog.Error("erro interno na API", "pedido", w.Header().Get(requestIDHeader), "erro", err)
 		writeError(w, http.StatusInternalServerError, "internal", "erro interno")
+	}
+}
+
+// writeAccountMissing diz por que falta uma conta de código: conectar, trocar o
+// token ou escolher entre as que servem.
+func writeAccountMissing(w http.ResponseWriter, e *cp.AccountMissingError) {
+	switch e.Reason {
+	case cp.AccountNone:
+		writeError(w, http.StatusPreconditionFailed, cmp.Or(e.Provider, "scm")+"_not_connected", e.Error())
+	case cp.AccountAmbiguous:
+		writeError(w, http.StatusConflict, e.Reason, e.Error())
+	default:
+		writeError(w, http.StatusPreconditionFailed, e.Reason, e.Error())
 	}
 }

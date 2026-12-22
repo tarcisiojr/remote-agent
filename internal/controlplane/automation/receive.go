@@ -118,6 +118,10 @@ func (a *Service) refused(ctx context.Context, triggerID string, err error) erro
 // record executa handle e guarda o resultado para o dono ver.
 func (a *Service) record(ctx context.Context, t cp.Trigger, handle func() (Outcome, error)) (Outcome, error) {
 	out, err := handle()
+	var missing *cp.AccountMissingError
+	if errors.As(err, &missing) { // quem resolve é o dono, escolhendo ou conectando uma conta
+		out, err = done("não tratado: %s", missing)
+	}
 	if err != nil {
 		a.log.Error("evento não tratado", "gatilho", t.ID, "erro", err)
 		return out, err

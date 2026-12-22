@@ -12,7 +12,6 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/scm"
 )
 
 // fakeBao imita o KV v2 do OpenBao.
@@ -94,31 +93,52 @@ func TestStoreDeSegredos(t *testing.T) {
 				t.Fatalf("apagar de novo: %v", err)
 			}
 
-			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {
-				t.Fatal("sem credencial ainda")
+			work := cp.Connection{ID: "con-1", OwnerID: "u1", Provider: cp.ProviderGitLab, BaseURL: "https://gitlab.com", Username: "ana"}
+			personal := work
+			personal.ID = "con-2"
+			token := func(c cp.Connection) string {
+				t.Helper()
+				token, err := s.ConnectionToken(ctx, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return token
 			}
-			if err := s.SetCredential(ctx, scm.GitLab, "u1", cp.GitCredential{BaseURL: "https://gitlab.com", Token: "glpat"}, "ana"); err != nil {
+			if token(work) != "" {
+				t.Fatal("sem token ainda")
+			}
+			if err := errors.Join(s.SetConnectionToken(ctx, work, "glpat"), s.SetConnectionToken(ctx, personal, "outro")); err != nil {
 				t.Fatal(err)
 			}
-			cred, user, ok, err := s.Account(ctx, cp.ProviderGitLab, "u1")
-			if err != nil || !ok || user != "ana" || cred.Token != "glpat" || cred.BaseURL != "https://gitlab.com" {
-				t.Fatalf("Account = %+v %q %v %v", cred, user, ok, err)
+			if token(work) != "glpat" || token(personal) != "outro" {
+				t.Fatal("cada conta tem o próprio token")
 			}
-			// As duas contas convivem: apagar uma não mexe na outra.
-			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitHub, "u1"); ok {
-				t.Fatal("conectar o GitLab não conecta o GitHub")
+			// Um token gravado para outro servidor ou usuário não vale.
+			elsewhere, someone := work, work
+			elsewhere.BaseURL, someone.Username = "https://evil.example.com", "bia"
+			if token(elsewhere) != "" || token(someone) != "" {
+				t.Fatal("o token saiu com a identidade errada")
 			}
-			if err := s.SetCredential(ctx, scm.GitHub, "u1", cp.GitCredential{BaseURL: "https://github.com", Token: "ghp"}, "ana-gh"); err != nil {
+			if err := s.DeleteConnectionToken(ctx, "con-1"); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.DeleteCredential(ctx, scm.GitLab, "u1"); err != nil {
+			if token(work) != "" || token(personal) != "outro" {
+				t.Fatal("apagar um token não mexe no outro")
+			}
+
+			// O formato antigo, de uma conta por servidor.
+			if err := kv.Write(ctx, "users/u1/gitlab", map[string]string{"token": "antigo", "baseUrl": "https://gitlab.com", "username": "ana"}); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, ok, _ := s.Account(ctx, cp.ProviderGitLab, "u1"); ok {
-				t.Fatal("credencial deveria ter sido apagada")
+			old, err := s.LegacyAccount(ctx, "u1", cp.ProviderGitLab)
+			if err != nil || old.Token != "antigo" || old.Username != "ana" || old.BaseURL != "https://gitlab.com" || old.OwnerID != "u1" || old.Provider != cp.ProviderGitLab {
+				t.Fatalf("conta antiga = %+v %v", old, err)
 			}
-			if cred, _, ok, err := s.Account(ctx, cp.ProviderGitHub, "u1"); err != nil || !ok || cred.Token != "ghp" {
-				t.Fatalf("GitHub = %+v %v %v", cred, ok, err)
+			if err := s.DeleteLegacyAccount(ctx, "u1", cp.ProviderGitLab); err != nil {
+				t.Fatal(err)
+			}
+			if old, err := s.LegacyAccount(ctx, "u1", cp.ProviderGitLab); err != nil || old.Token != "" {
+				t.Fatalf("a conta antiga deveria ter saído: %+v %v", old, err)
 			}
 
 			if hook, err := s.ChatWebhook(ctx, "u1"); err != nil || hook != "" {

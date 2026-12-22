@@ -3,12 +3,7 @@ package pgstore
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"testing"
-	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/storetest"
@@ -19,43 +14,12 @@ import (
 // banco novo, criado e apagado ao final.
 func newStore(t *testing.T) cp.Store {
 	t.Helper()
-	s, err := Open(context.Background(), newDatabase(t))
+	s, err := Open(context.Background(), storetest.NewDatabase(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	return s
-}
-
-// newDatabase cria um banco vazio e devolve o endereço dele.
-func newDatabase(t *testing.T) string {
-	t.Helper()
-	base := os.Getenv("RA_TEST_DATABASE_URL")
-	if base == "" {
-		t.Skip("RA_TEST_DATABASE_URL não definida")
-	}
-	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(ctx)
-	name := fmt.Sprintf("ra_test_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		c, err := pgx.Connect(ctx, base)
-		if err == nil {
-			_, _ = c.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
-			c.Close(ctx)
-		}
-	})
-	cfg, err := pgx.ParseConfig(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, name)
 }
 
 func TestContrato(t *testing.T) {
@@ -106,6 +70,15 @@ func TestBancoForaDoAr(t *testing.T) {
 		"ListTriggers":           query(s.ListTriggers(ctx, cp.Everything)),
 		"SetTriggerUsers":        s.SetTriggerUsers(ctx, "x", []string{}),
 		"SetTriggerInstructions": s.SetTriggerInstructions(ctx, "x", ""),
+		"ListConnections":        query(s.ListConnections(ctx, "x")),
+		"GetConnection":          query(s.GetConnection(ctx, "x")),
+		"CreateConnection":       s.CreateConnection(ctx, cp.Connection{}, 0),
+		"UpdateConnection":       s.UpdateConnection(ctx, cp.Connection{}, cp.Connection{}),
+		"DeleteConnection":       s.DeleteConnection(ctx, "x"),
+		"PendingImports":         query(s.PendingImports(ctx)),
+		"FinishImport":           s.FinishImport(ctx, "x"),
+		"SetSandboxConnection":   s.SetSandboxConnection(ctx, "x", "", "y"),
+		"SetTriggerConnection":   s.SetTriggerConnection(ctx, "x", "", "y"),
 		"MemoryEnabled":          query(s.MemoryEnabled(ctx, "x")),
 		"SetMemoryEnabled":       s.SetMemoryEnabled(ctx, "x", true),
 		"CreateMemory":           s.CreateMemory(ctx, cp.Memory{}),

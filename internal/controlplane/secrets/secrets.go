@@ -184,8 +184,6 @@ var _ cp.UserSecrets = (*Store)(nil)
 
 func envPath(userID string) string { return "users/" + userID + "/env" }
 
-func scmPath(userID, provider string) string { return "users/" + userID + "/" + provider }
-
 // Env devolve as variáveis de ambiente do usuário.
 func (s *Store) Env(ctx context.Context, userID string) (map[string]string, error) {
 	return s.kv.Read(ctx, envPath(userID))
@@ -271,23 +269,45 @@ func (s *Store) DeleteLoginSecret(ctx context.Context, providerID string) error 
 	return s.kv.Delete(ctx, loginPath(providerID))
 }
 
-// Account devolve a credencial da pessoa num servidor de código e o nome de usuário dele lá.
-func (s *Store) Account(ctx context.Context, provider, userID string) (cred cp.GitCredential, username string, ok bool, err error) {
-	data, err := s.kv.Read(ctx, scmPath(userID, provider))
-	if err != nil || data["token"] == "" {
-		return cp.GitCredential{}, "", false, err
+func connectionPath(id string) string { return "connections/" + id }
+
+// ConnectionToken devolve o token da conta. Ele é gravado com o servidor e o
+// usuário a que pertence: se não são os da conta, devolve vazio, para um token
+// nunca ir a outro endereço nem agir como outra pessoa.
+func (s *Store) ConnectionToken(ctx context.Context, c cp.Connection) (string, error) {
+	data, err := s.kv.Read(ctx, connectionPath(c.ID))
+	if err != nil || data["baseUrl"] != c.BaseURL || data["username"] != c.Username {
+		return "", err
 	}
-	return cp.GitCredential{BaseURL: data["baseUrl"], Token: data["token"]}, data["username"], true, nil
+	return data["token"], nil
 }
 
-// SetCredential grava a credencial do usuário no SCM.
-func (s *Store) SetCredential(ctx context.Context, provider, userID string, cred cp.GitCredential, username string) error {
-	return s.kv.Write(ctx, scmPath(userID, provider), map[string]string{
-		"baseUrl": cred.BaseURL, "token": cred.Token, "username": username,
-	})
+// SetConnectionToken grava o token da conta.
+func (s *Store) SetConnectionToken(ctx context.Context, c cp.Connection, token string) error {
+	return s.kv.Write(ctx, connectionPath(c.ID), map[string]string{"token": token, "baseUrl": c.BaseURL, "username": c.Username})
 }
 
-// DeleteCredential remove a credencial do usuário no SCM.
-func (s *Store) DeleteCredential(ctx context.Context, provider, userID string) error {
-	return s.kv.Delete(ctx, scmPath(userID, provider))
+// DeleteConnectionToken apaga o token da conta.
+func (s *Store) DeleteConnectionToken(ctx context.Context, id string) error {
+	return s.kv.Delete(ctx, connectionPath(id))
+}
+
+// legacyPath é onde ficava a única conta da pessoa em cada servidor de código.
+func legacyPath(userID, provider string) string { return "users/" + userID + "/" + provider }
+
+// LegacyAccount devolve a conta gravada antes de haver várias por servidor;
+// sem token, não há uma.
+func (s *Store) LegacyAccount(ctx context.Context, userID, provider string) (cp.GitAccount, error) {
+	data, err := s.kv.Read(ctx, legacyPath(userID, provider))
+	if err != nil {
+		return cp.GitAccount{}, err
+	}
+	return cp.GitAccount{Token: data["token"], Connection: cp.Connection{
+		OwnerID: userID, Provider: provider, BaseURL: data["baseUrl"], Username: data["username"],
+	}}, nil
+}
+
+// DeleteLegacyAccount apaga a conta antiga.
+func (s *Store) DeleteLegacyAccount(ctx context.Context, userID, provider string) error {
+	return s.kv.Delete(ctx, legacyPath(userID, provider))
 }

@@ -49,6 +49,8 @@ var matrix = map[Action]struct{ team, personal string }{
 	OpenSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
 
+	ChooseSandboxAccount: {owner, owner},
+
 	ViewTrigger:       {join(owner, former, members), join(owner, former)},
 	EditTrigger:       {join(owner, editors), owner},
 	DeleteTrigger:     {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
@@ -66,6 +68,10 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewMemory:   {join(owner, former, members), join(owner, former)},
 	EditMemory:   {join(owner, editors), owner},
 	DeleteMemory: {join(owner, former, maintainers), join(owner, former)},
+
+	ViewConnection:   {join(owner, former), join(owner, former)},
+	EditConnection:   {owner, owner},
+	DeleteConnection: {join(owner, former), join(owner, former)},
 }
 
 // teamMatrix é quem pode cada ação no próprio time.

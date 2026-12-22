@@ -44,6 +44,7 @@ import (
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/connections"
 	"remote-agents/internal/controlplane/github"
 	"remote-agents/internal/controlplane/gitlab"
 	"remote-agents/internal/controlplane/health"
@@ -191,8 +192,10 @@ func run(log *slog.Logger) error {
 			return fmt.Errorf("criando a conta do administrador: %w", err)
 		}
 	}
+	accounts := connections.New(store, userSecrets, cfg.SCM, svc, log)
+	importAccounts(ctx, accounts, log)
 	automation := automation.New(automation.Deps{
-		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: userSecrets,
+		Key: cfg.AgentKey, Sandboxes: svc, Blueprints: library, Store: measures.AutomationStore(store), Sessions: relay, Accounts: svc.Accounts(),
 		SCM: cfg.SCM, Log: log, PublicURL: publicURL,
 	})
 	if err := automation.Reconcile(ctx); err != nil {
@@ -212,7 +215,7 @@ func run(log *slog.Logger) error {
 		}, relay, previewCheck(svc)),
 	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
-		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
+		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
 		&api.LoginRoutes{Logins: logins, Secret: userSecrets.LoginSecret},
@@ -240,6 +243,18 @@ func run(log *slog.Logger) error {
 	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
 	svc.Wait()
 	return nil
+}
+
+// importAccounts traz as contas de código do formato antigo antes de a
+// plataforma atender. Se o cofre não responder, ela sobe assim mesmo e tenta de
+// novo em segundo plano.
+func importAccounts(ctx context.Context, accounts *connections.Service, log *slog.Logger) {
+	first, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := accounts.Import(first); err != nil {
+		log.Warn("as contas de código antigas não foram importadas; vou tentar de novo em segundo plano", "erro", err)
+		go accounts.KeepImporting(ctx, 30*time.Second)
+	}
 }
 
 // requireRelayTLS recusa endereços do Relay que exporiam tokens e terminais na rede.

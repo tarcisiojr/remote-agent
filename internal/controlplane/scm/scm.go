@@ -158,6 +158,34 @@ func ValidBaseURL(raw string) bool {
 	return u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1"
 }
 
+// NormalizeBaseURL escreve de um jeito só o endereço de um servidor: em
+// minúsculas, sem barra no fim nem a porta padrão. raw já passou por ValidBaseURL.
+func NormalizeBaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return u.Scheme + "://" + host(u)
+}
+
+// Host devolve o host de um endereço, em minúsculas e sem a porta padrão.
+func Host(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return host(u)
+}
+
+// RepoPath é o caminho do repositório no servidor, sem ".git".
+func RepoPath(repoURL string) string {
+	u, err := url.Parse(repoURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+}
+
 // host devolve o host em minúsculas, sem a porta quando ela é a padrão.
 func host(u *url.URL) string {
 	h := strings.ToLower(u.Host)
@@ -185,7 +213,7 @@ func ProjectPath(repoURL, base string) (string, error) {
 	if !SameHost(repoURL, base) {
 		return "", fmt.Errorf("o repositório (%s) não é do servidor configurado (%s)", r.Host, base)
 	}
-	path := strings.TrimSuffix(strings.Trim(r.Path, "/"), ".git")
+	path := RepoPath(repoURL)
 	if strings.Count(path, "/") < 1 {
 		return "", fmt.Errorf("URL de repositório sem grupo/projeto: %q", repoURL)
 	}

@@ -118,6 +118,7 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/schedules` | `name`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |
 | `/memories` | `repo`, `teamId`, `title`, `byAgent`, `createdAt`, `updatedAt` | `title`, `createdAt`, `updatedAt` |
 | `/secrets` | `name` | `name` |
+| `/connections` | `name`, `provider`, `baseUrl`, `default`, `createdAt` | `name`, `createdAt` |
 | `/themes` | `name`, `active`, `createdAt` | `name`, `createdAt` |
 | `/access/people` | `name`, `email`, `role`, `origin`, `disabled`, `createdAt` | `name`, `email`, `createdAt` |
 | `/access/providers` | `name`, `kind`, `enabled` | `name` |
@@ -160,7 +161,9 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 403 | `forbidden`, `csrf`, `origin`, `password_change_required` | Sem permissão |
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
 | 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite |
+| 409 | `connection_ambiguous`, `identity_change` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
+| 412 | `connection_gone`, `connection_token_missing` | A conta escolhida foi apagada, ou está sem token |
 | 413 | `too_large` | Corpo ou arquivo grande demais |
 | 422 | `validation_failed`, `invalid_theme`, `provider_unreachable`, `gitlab_rejected`, `github_rejected` | O pedido foi entendido, mas um valor não serve |
 | 429 | `too_many_attempts` | Tentativas demais |
@@ -183,9 +186,9 @@ Endereços relativos a `/api/v1`.
 | `GET /me` | Quem está logado, com `can` e `teams` (`id`, `name`, `role`, `can`) |
 | `PUT /me/password` | Troca a própria senha |
 | `GET /sandboxes` | Lista |
-| `POST /sandboxes` | Cria (202); `teamId` a põe num time |
+| `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`) |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
-| `PATCH /sandboxes/{id}` | Muda o `title`; vazio devolve a escolha ao agente |
+| `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
@@ -209,13 +212,13 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
 | `GET /triggers` | Lista |
-| `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
-| `PATCH /triggers/{id}` | Muda `allowedUsers` (só o dono: é a conta dele que se empresta), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
+| `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
+| `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas |
-| `POST /schedules` | Cria; aceita `agent` e `teamId`, como os gatilhos |
-| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` |
+| `POST /schedules` | Cria; aceita `agent`, `teamId` e `connectionId`, como os gatilhos |
+| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual) |
 | `POST /schedules/{id}/run` | Executa agora (202) |
 | `DELETE /schedules/{id}` | Apaga |
 | `GET /memories` | Notas, sem o conteúdo |
@@ -231,8 +234,13 @@ Endereços relativos a `/api/v1`.
 | `GET /notifications` | Onde a pessoa recebe os avisos (`{googleChat: bool}`); o webhook não volta |
 | `PUT /notifications/google-chat` | Liga os avisos num espaço do Google Chat (`{url}`, só `https://chat.googleapis.com/v1/spaces/.../messages`). Manda uma mensagem de boas-vindas e só guarda o webhook, no cofre, se o espaço aceitar (422 se recusar) |
 | `DELETE /notifications/google-chat` | Desliga os avisos |
-| `GET`, `PUT`, `DELETE` `/integrations/gitlab` e `/integrations/github` | Conta conectada |
-| `GET /integrations/{gitlab,github}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa com pedidos incompletos, que não criam nada |
+| `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`). O token nunca volta |
+| `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`) e `token`; opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
+| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`), e `candidates`, as contas do servidor dele |
+| `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token`. Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
+| `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
+| `GET /connections/{id}/usage` | O que usa a conta: `sandboxes` e `triggers` (com `schedule` nos agendamentos) |
+| `GET /connections/{id}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa que usam a conta com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos e limites (administrador) |
 | `PUT /limits` | Altera |
 | `DELETE /limits` | Volta ao padrão |
