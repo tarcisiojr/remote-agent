@@ -280,3 +280,94 @@ func TestEtapasSoDasTarefasPedidas(t *testing.T) {
 		t.Fatalf("%+v, %v", none, err)
 	}
 }
+
+// Só quem comanda o agente desfaz a conclusão pedida enquanto a sandbox abre.
+func TestQuemNaoComandaNaoDesfazAConclusao(t *testing.T) {
+	for _, column := range []string{colWorking, colReview, colOther} {
+		t.Run(column, func(t *testing.T) {
+			f, live := opening(t)
+			f.dragWhileOpening(7, colDone)
+			f.Commenter.Drag(7, column, "bia")
+			body := []byte(hookBody(7, colDone, column, "bia"))
+			if _, err := f.Auto.ReceiveRepo(context.Background(), cp.ProviderGitLab, f.trigger.ID, gitlabHeader(f.secret), body); err != nil {
+				t.Fatal(err)
+			}
+			live.open.Store(true)
+			f.settle()
+			if got := f.task(7); got.State != cp.TaskDone {
+				t.Fatalf("a Ana concluiu: %+v", got)
+			}
+		})
+	}
+}
+
+// Falhas seguidas fariam o GitLab desativar o webhook.
+func TestDonoBloqueadoNaoFalhaOWebhook(t *testing.T) {
+	f := gitlabFlow(t)
+	f.block(true)
+	if out := f.drag(7, colQueue, "ana"); !strings.Contains(out, "não tratado") {
+		t.Fatal(out)
+	}
+	if got := f.saved().FlowError; !strings.HasPrefix(got, "O quadro está parado") {
+		t.Fatalf("aviso: %q", got)
+	}
+	f.noTask(7)
+	f.block(false)
+	f.drag(7, colOther, "ana")
+	f.drag(7, colQueue, "ana")
+	f.at(7, colWorking, cp.TaskRunning)
+	if got := f.saved().FlowError; got != "" {
+		t.Fatalf("aviso: %q", got)
+	}
+}
+
+// Quando o cartão chega à coluna de concluir e a issue fecha antes da consulta,
+// uma das duas coisas foi a automação do projeto: a ordem é de quem fez a outra.
+func TestConcluirComAutomacaoDoProjeto(t *testing.T) {
+	for name, tc := range map[string]struct{ mover, closer, state string }{
+		"a pessoa moveu e o robô fechou":      {"ana", "robo", cp.TaskDone},
+		"a pessoa fechou e o robô moveu":      {"", "ana", cp.TaskDone},
+		"quem não comanda moveu":              {"eva", "robo", cp.TaskRunning},
+		"quem não comanda fechou, e ele move": {"", "eva", cp.TaskRunning},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := githubFlow(t)
+			f.drag(7, colQueue, "ana")
+			f.Commenter.Drag(7, colDone, tc.mover)
+			f.Commenter.Close(7, tc.closer)
+			f.poll()
+			f.at(7, colDone, tc.state)
+		})
+	}
+}
+
+// A plataforma pode parar depois de gravar que a tarefa começou e antes de a
+// terminar.
+func TestReinicioTerminaATarefaQueJaComecou(t *testing.T) {
+	ctx := context.Background()
+	both(t, func(t *testing.T, f *flowEnv) {
+		f.drag(7, colQueue, "ana")
+		f.drag(8, colQueue, "ana")
+		card, err := f.Store.FlowCard(ctx, f.trigger.ID, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		card.Stage, card.Paused, card.Ending = cp.StageDone, true, true
+		if err := f.Store.PutFlowCard(ctx, card); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Auto.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.settle()
+		if got := f.task(7); got.State != cp.TaskDone {
+			t.Fatalf("%+v", got)
+		}
+		if got, _ := f.Store.FlowCard(ctx, f.trigger.ID, 7); got.Ending || got.Paused {
+			t.Fatalf("%+v", got)
+		}
+		if got := f.task(8); got.State != cp.TaskRunning {
+			t.Fatalf("a outra segue: %+v", got)
+		}
+	})
+}

@@ -93,7 +93,7 @@ func (a *Service) Reconcile(ctx context.Context) error {
 		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))
 		a.inBackground(func(ctx context.Context) { a.stageFailed(ctx, task) })
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, a.endLeft(ctx))...)
 }
 
 // SweepDone suspende as sandboxes das tarefas concluídas e apaga as que ninguém

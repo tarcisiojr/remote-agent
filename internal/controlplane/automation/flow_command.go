@@ -33,6 +33,12 @@ func (a *Service) receiveCard(ctx context.Context, t cp.Trigger, ev scm.IssueEve
 		return Outcome{}, false, nil
 	}
 	b, err := a.boardAccess(ctx, t)
+	if errors.Is(err, errOwnerStopped) { // não é falha: muitas desativam o webhook no GitLab
+		problem := flowProblem(err, scm.Column{})
+		a.setFlowError(ctx, t, stopped+": "+problem)
+		out, _ := done("não tratado: %s", problem)
+		return out, true, nil
+	}
 	if err != nil {
 		return Outcome{}, true, err
 	}
@@ -83,7 +89,7 @@ func (a *Service) moved(ctx context.Context, b boardAccess, card cp.FlowCard, m 
 	if was.Stage == cp.StageDone && stage == cp.StageDone {
 		return Outcome{quiet: true}, a.store.PutFlowCard(ctx, card)
 	}
-	card.Want, card.Ending = "", false // a pessoa decidiu onde ele fica
+	card.Want = "" // a pessoa decidiu onde ele fica
 	task, err := a.store.FindTaskByIssue(ctx, card.TriggerID, card.IssueIID)
 	if errors.Is(err, cp.ErrNotFound) {
 		if stage == cp.StageQueue {
@@ -182,7 +188,7 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 	if err != nil && !errors.Is(err, cp.ErrConflict) {
 		return Outcome{}, err
 	}
-	card.Stage, card.Paused = cp.StageQueue, false
+	card.Stage, card.Paused, card.Ending = cp.StageQueue, false, false
 	if putErr := a.store.PutFlowCard(ctx, card); putErr != nil {
 		return Outcome{}, putErr
 	}
@@ -280,6 +286,7 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 	}
 	by := cmp.Or(m.by, "alguém")
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, by+" moveu o cartão para "+t.Flow.Stages[t.Flow.StageOf(m.column)].Name)
+	card.Ending = false
 	goTo(&card, *t.Flow, cp.StageWorking)
 	if err := a.store.PutFlowCard(ctx, card); err != nil {
 		return Outcome{}, err
@@ -297,7 +304,10 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 	return done("ok: a tarefa da issue #%d foi retomada pelo quadro", card.IssueIID)
 }
 
+// alreadyOn registra a ordem de seguir numa tarefa que já anda. Ela desfaz uma
+// conclusão pedida enquanto a sandbox abria.
 func (a *Service) alreadyOn(ctx context.Context, card cp.FlowCard) (Outcome, error) {
+	card.Ending = false
 	if err := a.store.PutFlowCard(ctx, card); err != nil {
 		return Outcome{}, err
 	}
@@ -373,4 +383,30 @@ func (a *Service) endAsked(ctx context.Context, task cp.Task) bool {
 		return ""
 	})
 	return true
+}
+
+// endLeft termina as tarefas concluídas pelo quadro que um reinício deixou sem
+// terminar, em qualquer estado.
+func (a *Service) endLeft(ctx context.Context) error {
+	triggers, err := a.store.FlowTriggers(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, t := range triggers {
+		cards, err := a.store.FlowCards(ctx, t.ID)
+		errs = append(errs, err)
+		for _, card := range cards {
+			if !card.Ending {
+				continue
+			}
+			task, err := a.store.FindTaskByIssue(ctx, t.ID, card.IssueIID)
+			if err == nil {
+				a.endAsked(ctx, task)
+			} else if !errors.Is(err, cp.ErrNotFound) { // sem tarefa, não há o que terminar
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

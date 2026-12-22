@@ -154,7 +154,14 @@ func (a *Service) pollCard(ctx context.Context, b boardAccess, at scm.Card, star
 	}
 	name, _ := board.Column(column)
 	// Numa issue que já estava fechada, a ordem é o movimento, e não o fechamento.
-	who, err := b.mover(ctx, at.IID, name, at.Closed && !card.Closed)
+	// Se ela fechou e o cartão chegou à coluna de concluir, um dos dois pode ter sido
+	// a automação do projeto: vale quem o moveu ou, se foi ela, quem fechou.
+	closed := at.Closed && !card.Closed
+	arrived := column != card.Seen && b.trigger.Flow.Stages[cp.StageDone].ID == column
+	who, err := b.mover(ctx, at.IID, name, closed && !arrived)
+	if err == nil && who.Login == "" && closed && arrived {
+		who, err = b.mover(ctx, at.IID, name, true)
+	}
 	if err != nil {
 		return err
 	}
