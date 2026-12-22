@@ -419,6 +419,63 @@ func TestPerfilSomenteLeitura(t *testing.T) {
 	}
 }
 
+// No Linux um nome pode não ser UTF-8, e isso não protege uma skill da retirada.
+func TestPerfilComNomeForaDeUTF8(t *testing.T) {
+	e := newProfiles(t)
+	dir := e.Dirs[0]
+	e.platform.set("", aSkill("deploy"), aSkill("testes"))
+	if err := e.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	plant := func() {
+		t.Helper()
+		for _, name := range []string{"deploy/\xff", "testes/\xff", "\xfe"} {
+			path := filepath.Join(dir, name)
+			if err := os.Mkdir(path, 0o755); errors.Is(err, syscall.EILSEQ) {
+				t.Skip("este sistema de arquivos só aceita nomes em UTF-8")
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.WriteFile(filepath.Join(path, "x.md"), nil, 0o600), os.Chmod(path, 0o555)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	plant()
+	e.platform.set("", aSkill("testes"))
+	if err := e.Apply(t.Context()); err != nil || tree(t, dir) != "testes/SKILL.md" {
+		t.Errorf("%v, sobrou %q", err, tree(t, dir))
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("sobraram pastas: %v", entries)
+	}
+}
+
+// Sem a cópia para uma partida sem rede, o perfil está aplicado do mesmo jeito.
+func TestCopiaDasInstrucoesQueNaoGrava(t *testing.T) {
+	for name, block := range map[string]func(e *profileEnv) error{
+		"virou pasta": func(e *profileEnv) error { return os.Mkdir(e.SavedPath, 0o755) },
+		"pasta somente leitura": func(e *profileEnv) error {
+			e.SavedPath = filepath.Join(e.home, "fechada", "perfil.md")
+			return os.Mkdir(filepath.Dir(e.SavedPath), 0o555)
+		},
+	} {
+		e := newProfiles(t)
+		var log strings.Builder
+		e.Log = slog.New(slog.NewTextHandler(&log, nil))
+		if err := block(&e); err != nil {
+			t.Fatal(err)
+		}
+		e.platform.set("Texto.", aSkill("deploy"))
+		if err := e.Apply(t.Context()); err != nil || e.platform.last().Error != "" || !strings.Contains(log.String(), "cópia das instruções") {
+			t.Errorf("%s: %v %+v %s", name, err, e.platform.last(), log.String())
+		}
+		if !strings.Contains(read(t, e.Context.Path), "Texto.") || tree(t, e.Dirs[0]) != "deploy/SKILL.md" {
+			t.Errorf("%s: o perfil não entrou", name)
+		}
+	}
+}
+
 // O que estiver no lugar da cópia das instruções não prende a partida nem leva
 // a escrita ou a leitura para outro arquivo.
 func TestCopiaDasInstrucoesPlantada(t *testing.T) {

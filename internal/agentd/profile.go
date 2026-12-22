@@ -196,7 +196,10 @@ func (p *Profiles) install(profile protocol.Profile) error {
 	}
 	errs = append(errs, p.Context.SetProfile(text))
 	if p.SavedPath != "" {
-		errs = append(errs, replaceFile(p.SavedPath, []byte(text)))
+		// A cópia só serve a uma partida sem rede: sem ela, o perfil está aplicado.
+		if err := replaceFile(p.SavedPath, []byte(text)); err != nil {
+			p.Log.Warn("cópia das instruções do perfil não gravada", "erro", err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -283,13 +286,15 @@ const ownerAll fs.FileMode = 0o700
 // removeSkill apaga name mesmo que alguém tenha tirado a permissão de escrita
 // das pastas: senão, a skill adulterada resistiria à troca e à retirada.
 func removeSkill(root *os.Root, name string) error {
-	if err := unlock(root, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	unlocked := unlock(root, name)
+	if err := root.RemoveAll(name); err != nil {
+		return errors.Join(err, unlocked)
 	}
-	return root.RemoveAll(name)
+	return nil
 }
 
-// unlock devolve ao dono o acesso às pastas de name. Links não são seguidos.
+// unlock devolve ao dono o acesso às pastas de name. Links não são seguidos. A
+// listagem não passa por fs.FS, que recusa nomes fora de UTF-8.
 func unlock(root *os.Root, name string) error {
 	info, err := root.Lstat(name)
 	if err != nil || !info.IsDir() {
@@ -298,8 +303,12 @@ func unlock(root *os.Root, name string) error {
 	if err := root.Chmod(name, info.Mode().Perm()|ownerAll); err != nil {
 		return err
 	}
-	entries, err := fs.ReadDir(root.FS(), name)
-	errs := []error{err}
+	dir, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	entries, err := dir.ReadDir(-1)
+	errs := []error{err, dir.Close()}
 	for _, e := range entries {
 		if e.IsDir() {
 			errs = append(errs, unlock(root, path.Join(name, e.Name())))
