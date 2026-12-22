@@ -15,7 +15,7 @@ Os comandos do `make` são para o ambiente do Docker Compose, menos o `backup-ve
 | Estado | No pacote | Se perder |
 |---|---|---|
 | Banco: pessoas, sandboxes, sessões, gatilhos, tarefas, blueprints, memória, temas, configurações e auditoria | Sim | — |
-| Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso e segredos dos provedores de login | Sim, só a versão atual de cada um | — |
+| Segredos no cofre: variáveis de ambiente, tokens de Git, webhooks de aviso, segredos dos webhooks de saída e dos provedores de login | Sim, só a versão atual de cada um | — |
 | Chaves e configuração | **Não**: o pacote traz a lista, sem os valores | [Guarde à parte](#o-que-guardar-à-parte) |
 | Workspaces e home das sandboxes | Não | O trabalho deve ir ao Git. Para copiar um, veja [abaixo](#copiar-o-workspace-de-uma-sandbox) |
 | Tokens de API das pessoas | Sim, mas **a restauração os apaga**: um revogado depois da cópia voltaria a valer | Cada pessoa cria outro e troca nos scripts |
@@ -226,6 +226,7 @@ No Kubernetes, os volumes `ra-base-…` que existirem neste momento ficaram sem 
 
 - os agendamentos voltam pausados; cada pessoa retoma os seus em **Configurações > Automação**;
 - as reservas dos gatilhos ficam em zero;
+- os [webhooks de saída](../development/webhooks.md) ficam desligados na organização, para a cópia não avisar programas de verdade; o administrador os religa em **Configurações > Webhooks**;
 - os gatilhos ganham outro endereço, e os webhooks antigos são recusados. Para religar um, configure o endereço e o segredo novos na origem; um do GitLab precisa ser criado de novo.
 
 A opção não para agentes que já estejam rodando nas sandboxes, nem os prazos que suspendem e apagam sandboxes.
@@ -235,6 +236,8 @@ A opção não para agentes que já estejam rodando nas sandboxes, nem os prazos
 Com a plataforma no ar, veja se uma pessoa consegue entrar e se uma sandbox nova clona um repositório privado: isso prova que o cofre voltou.
 
 Avise quem usa **tokens de API**: a restauração apaga todos, porque a cópia não sabe quais foram revogados depois dela. Cada pessoa cria outro em **Configurações > Tokens de API**.
+
+Os **webhooks de saída** voltam ligados, mas o que esperava na fila é descartado: ou já saiu depois da cópia, ou conta o que não vale mais. O segredo volta a ser o do momento da cópia: quem o trocou depois dela precisa trocá-lo de novo.
 
 ## Retenção, envio e teste mensal
 

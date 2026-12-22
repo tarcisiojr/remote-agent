@@ -27,6 +27,9 @@ SEMPRE = [
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
     # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
+    # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
+    ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
+        body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),
 ]
 
 SEM_AUTOMACAO = [
@@ -39,6 +42,8 @@ SEM_AUTOMACAO = [
         WITH trocado AS (UPDATE public.triggers SET id = novo, secret_hash = '' WHERE id = velho)
         UPDATE public.tasks SET trigger_id = novo WHERE trigger_id = velho;
       END LOOP"""),
+    # A cópia para testes avisaria os programas de verdade do que só acontece nela.
+    ("webhook_policy", "enabled", "UPDATE public.webhook_policy SET enabled = false"),
     ("triggers", "last_event", "UPDATE public.triggers SET last_event = 'desligado ao restaurar um backup', last_event_at = now()"),
 ]
 

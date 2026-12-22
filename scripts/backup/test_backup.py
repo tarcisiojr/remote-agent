@@ -280,7 +280,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM sandboxes WHERE id <> 'sbx1'")
+        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM webhooks; DELETE FROM webhook_policy; DELETE FROM sandboxes WHERE id <> 'sbx1'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -294,7 +294,14 @@ class EstadoAntigo(Caso):
               ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running');
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
-              VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days')""")
+              VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
+            INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
+            INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
+              VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
+            INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, status, next_attempt_at, last_attempt_at, created_at) VALUES
+              ('nova', 'whk-1', 'e1', 'task.failed', 'corpo', '{ANA}', '', '', 'pending', {VELHO}, NULL, {VELHO}),
+              ('tentada', 'whk-1', 'e2', 'task.failed', 'corpo', '{ANA}', '', '', 'pending', {VELHO}, {VELHO}, {VELHO}),
+              ('entregue', 'whk-1', 'e3', 'task.failed', 'corpo', '{ANA}', '', '', 'delivered', {VELHO}, {VELHO}, {VELHO})""")
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())
@@ -308,12 +315,16 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
+        # Nenhum evento velho sai de novo; os webhooks continuam ligados.
+        self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
+        self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 
     def test_sem_automacao(self):
         self.assertIn("agendamentos pausados", self.restaurar(self.criar(), "--sem-automacao"))
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE warm > 0 OR next_run_at IS NOT NULL OR secret_hash <> ''"), ["0"])
+        self.assertEqual(sql("destino", "SELECT enabled FROM webhook_policy"), ["f"])
         # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
         self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),
