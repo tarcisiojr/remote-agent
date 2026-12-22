@@ -153,7 +153,9 @@ jobs:
           SIGN: "1"
         run: >-
           sh scripts/release/publish.sh "$RUNNER_TEMP/release" "$VERSION"
-          "ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          "ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+      - if: failure()
+        run: test ! -f "$RUNNER_TEMP/publish.log" || sh scripts/ci-failures.sh Publicação "$RUNNER_TEMP/publish.log"
 
   announce:
     name: Criar a versão no GitHub
