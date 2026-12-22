@@ -78,7 +78,7 @@ export function useAlertNotices(
 }
 
 function noticeId(s: SessionView): string {
-  return `${s.key}@${s.alert?.at.getTime()}`
+  return `${s.key}@${s.alert?.at?.getTime() ?? s.alert?.kind}`
 }
 
 function notify(
@@ -103,7 +103,9 @@ function notify(
     }
   }
   // Quem está olhando a sessão já vê o pedido; "terminou" não interrompe ninguém.
-  if (s.alert.waiting && (document.hidden || s.key !== focusedKey)) {
+  // A sugestão na sessão em foco já tem o aviso do cabeçalho.
+  const away = document.hidden && s.alert.kind !== "suggestion"
+  if (s.alert.waiting && (away || s.key !== focusedKey)) {
     toast(title, {
       id: s.key,
       description: s.alert.text || undefined,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { SandboxInfo } from "@/lib/api"
+import type { SandboxInfo, SessionInfo } from "@/lib/api"
 import {
   alertedSessions,
   baselineSeen,
@@ -163,4 +163,44 @@ it("identifica a sandbox pelo título, pelo repositório ou pelo ID", () => {
   expect(sandboxLabel({ id: "sbx-1", title: "Login", repoUrl: "https://x/g/api.git" })).toBe("Login")
   expect(sandboxLabel({ id: "sbx-1", repoUrl: "https://x/g/api.git" })).toBe("api")
   expect(sandboxLabel({ id: "sbx-1", repoUrl: "" })).toBe("sbx-1")
+})
+
+it("a sugestão marca a sessão, e o que o agente espera vem antes", () => {
+  const at = "2026-12-20T11:00:00Z"
+  const make = (name: string, suggestions?: number, alert?: { kind: string; at: string }): SessionInfo => ({
+    name,
+    createdAt: at,
+    lastActivity: at,
+    attached: 0,
+    preview: [],
+    suggestions,
+    alert,
+  })
+  const [view] = toSandboxViews(
+    [
+      {
+        id: "sbx",
+        can: ["sandbox:open"],
+        sessions: [
+          make("a", 2),
+          make("b", 1, { kind: "question", at }),
+          make("c", 1, { kind: "done", at }),
+          make("d", 0),
+          make("e", 0, { kind: "suggestion", at }), // a sandbox não informa isto
+        ],
+      } as SandboxInfo,
+    ],
+    {},
+    new Date("2026-12-20T12:00:00Z")
+  )
+  expect(view.sessions.map((s) => s.alert?.kind)).toEqual([
+    "suggestion",
+    "question",
+    "suggestion",
+    undefined,
+    undefined,
+  ])
+  expect(view.sessions[0].alert).toMatchObject({ text: "2 sugestões esperam a sua resposta.", waiting: true })
+  expect(view.sessions[2].alert?.text).toBe("Uma sugestão espera a sua resposta.")
+  expect(alertedSessions(view.sessions).map((s) => s.name)).toEqual(["b", "a", "c"])
 })

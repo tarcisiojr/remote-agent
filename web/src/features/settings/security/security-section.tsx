@@ -120,6 +120,7 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
   const { maintainersEdit, webhooks, teamAccounts, boardMovers, sharing } = policy
   const accounts = teamAccounts.anyRepo.value ? "Permitidas, em qualquer repositório" : "Permitidas, com lista"
   const share = `${sharing.outsideTeam.value ? "Com qualquer pessoa" : "Só no time"}, por até ${formatDuration(sharing.maxSeconds.value)}`
+  const invited = sharing.suggest.value ? `${share}. Quem é convidado pode sugerir.` : `${share}. Só para ver.`
   return (
     <SettingsGroupBlock
       title="Times e pessoas"
@@ -155,10 +156,10 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
         </RuleRow>
         <RuleRow
           label="Convidar para acompanhar uma sessão"
-          help="Quem é convidado vê o terminal ao vivo, sem digitar."
+          help="Quem é convidado vê o terminal ao vivo, sem digitar. Uma sugestão só chega ao agente se o dono aceitar."
           origin={sharing.watch.origin}
         >
-          <p className="text-sm">{sharing.watch.value ? share : "Proibido"}</p>
+          <p className="text-sm">{sharing.watch.value ? invited : "Proibido"}</p>
         </RuleRow>
         <RuleRow
           label="Webhooks levam o que é do time"

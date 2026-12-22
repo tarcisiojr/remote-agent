@@ -19,6 +19,7 @@ import {
   type PlatformApi,
   type SandboxInfo,
   type SessionShare,
+  type Suggestion,
   type SandboxLoss,
   type SandboxState,
   type SessionInfo,
@@ -195,6 +196,8 @@ function toPublic(s: DemoSession): SessionInfo {
     preview: [...(s.preview ?? [])],
     alert: s.alert,
     mode: s.mode ?? "assisted",
+    suggestions: s.suggestions,
+    input: s.input ?? (s.alert && s.alert.kind !== "done" ? "waiting" : "ready"),
   }
 }
 
@@ -409,6 +412,53 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     const valid = (shares.get(`${sandboxId}/${session}`) ?? []).filter((s) => Date.parse(s.expiresAt) > now())
     shares.set(`${sandboxId}/${session}`, valid)
     return valid
+  }
+  // As sugestões da demonstração: quem recebe um convite para sugerir manda uma logo
+  // que entra, e a dona da sessão que a pessoa acompanha aceita as dela.
+  const suggestions: (Suggestion & { shareId: string })[] = []
+  const sentence = (name: string, text: string) => `Sugestão de ${name}: ${text.trim().replace(/\s+/g, " ")}`
+  const addSuggestion = (shareId: string, name: string, text: string) => {
+    counter += 1
+    const made: (typeof suggestions)[number] = {
+      id: `sugdemo${counter}`,
+      shareId,
+      name,
+      text: sentence(name, text),
+      digest: `digest${counter}`,
+      state: "pending",
+      createdAt: new Date(now()).toISOString(),
+      expiresAt: new Date(now() + 30 * 60_000).toISOString(),
+    }
+    suggestions.push(made)
+    return made
+  }
+  const answerSuggestion = (id: string, to: Pick<Suggestion, "state" | "delivery">) => {
+    const found = suggestions.find((s) => s.id === id && s.state === "pending")
+    if (!found) {
+      throw new ApiError(409, "suggestion_answered", "esta sugestão já foi respondida")
+    }
+    return Object.assign(found, to, { answeredAt: new Date(now()).toISOString() })
+  }
+  const toSuggestion = (s: Suggestion & { shareId?: string }): Suggestion => {
+    const copy = { ...s }
+    delete copy.shareId
+    return copy
+  }
+  /** As que esperam a pessoa numa sessão dela. */
+  const pendingSuggestions = (sandboxId: string, session: string) => {
+    const list = sessionShares(sandboxId, session).filter((s) => s.level === "suggest")
+    for (const share of list) {
+      if (now() - share.since > 6_000 && !suggestions.some((s) => s.shareId === share.id)) {
+        addSuggestion(
+          share.id,
+          share.name,
+          "rode os testes de integração antes de abrir o MR e confira o caso do token vencido"
+        )
+      }
+    }
+    return suggestions
+      .filter((s) => s.state === "pending" && list.some((share) => share.id === s.shareId))
+      .map(toSuggestion)
   }
   const sharingPolicyOf = (sbx: DemoSandbox) =>
     effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined)
@@ -1440,6 +1490,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           if (t - Date.parse(s.lastActivity) < 60_000 && random() < activityRate) {
             advanceSession(s, t)
           }
+          s.suggestions = pendingSuggestions(sbx.id, s.name).length
         }
         return info(sbx)
       })
@@ -1935,12 +1986,23 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getSessionShares(sandboxId, session) {
       const policy = sharingPolicyOf(find(sandboxId))
-      return { policy, shares: sessionShares(sandboxId, session).map(toShare) }
+      return {
+        policy,
+        shares: sessionShares(sandboxId, session).map(toShare),
+        suggestions: pendingSuggestions(sandboxId, session),
+      }
     },
     async shareSession(sandboxId, session, req) {
       const policy = sharingPolicyOf(find(sandboxId))
       if (!policy.watch.value) {
         throw new ApiError(403, "forbidden", "a organização ou o time não deixa compartilhar sessões")
+      }
+      if (req.level === "suggest" && !policy.suggest.value) {
+        throw new ApiError(
+          403,
+          "suggest_not_allowed",
+          "a organização ou o time não deixa sugerir em sessões compartilhadas"
+        )
       }
       const colleagues = myTeams().flatMap(({ id }) => findTeam(id).members.map((m) => ({ ...m, teamId: id })))
       const guests = colleagues.filter(
@@ -1959,10 +2021,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         let share = current.find((s) => s.userId === userId)
         if (!share) {
           counter += 1
-          share = { id: `shrdemo${counter}`, userId, name, email, teamId, expiresAt, watching: false, since: now() }
+          share = {
+            id: `shrdemo${counter}`,
+            userId,
+            name,
+            email,
+            teamId,
+            level: "watch",
+            expiresAt,
+            watching: false,
+            since: now(),
+          }
           current.push(share)
         }
         share.expiresAt = expiresAt
+        share.level = req.level ?? "watch"
         return toShare(share)
       })
     },
@@ -1987,8 +2060,36 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           session: "relatorio",
           ownerName: "Bia Campos",
           expiresAt: new Date(t0 + 2 * 3_600_000).toISOString(),
+          canSuggest: true,
         },
       ]
+    },
+    async suggest(shareId, text) {
+      if (!text.trim()) {
+        throw new ApiError(422, "validation_failed", "escreva a sugestão")
+      }
+      if (suggestions.filter((s) => s.shareId === shareId && s.state === "pending").length >= 3) {
+        throw new ApiError(429, "too_many_suggestions", "há sugestões demais; espere a resposta das que já enviou")
+      }
+      return toSuggestion(addSuggestion(shareId, "Dev Demonstração", text))
+    },
+    async listSuggestions(shareId) {
+      const mine = suggestions.filter((s) => s.shareId === shareId)
+      for (const s of mine) {
+        if (s.state === "pending" && now() - Date.parse(s.createdAt) > 15_000) {
+          answerSuggestion(s.id, { state: "accepted", delivery: "sent" })
+        }
+      }
+      return mine.map(toSuggestion)
+    },
+    async withdrawSuggestion(_, id) {
+      answerSuggestion(id, { state: "withdrawn" })
+    },
+    async acceptSuggestion(_, id, { copied }) {
+      return toSuggestion(answerSuggestion(id, { state: "accepted", delivery: copied ? "copied" : "sent" }))
+    },
+    async refuseSuggestion(_, id) {
+      answerSuggestion(id, { state: "refused" })
     },
     async openPreview(sandboxId, port) {
       find(sandboxId)

@@ -1,12 +1,13 @@
 import type { SessionInfo } from "@/lib/api"
 
 /** Motivo pelo qual uma sessão precisa da pessoa, informado pelo agente. */
-export type AlertKind = "approval" | "question" | "plan" | "error" | "done"
+export type AlertKind = "approval" | "question" | "plan" | "error" | "done" | "suggestion"
 
 export interface SessionAlertView {
   kind: AlertKind
   text: string
-  at: Date
+  /** Desde quando; de uma sugestão, a lista não conta. */
+  at?: Date
   /** O agente está parado até a pessoa agir; "terminou" só informa. */
   waiting: boolean
 }
@@ -18,6 +19,7 @@ export const ALERT_LABEL: Record<AlertKind, string> = {
   plan: "plano para aprovar",
   error: "parou com erro",
   done: "terminou",
+  suggestion: "sugestão para ler",
 }
 
 /** Erros que o Claude Code informa ao parar, no que a pessoa pode fazer. */
@@ -37,8 +39,8 @@ const ERROR_TEXT: Record<string, string> = {
  * sessão; os que esperam uma ação ficam até ela acontecer.
  */
 export function toAlertView(alert: SessionInfo["alert"], seenAt: Date | undefined): SessionAlertView | undefined {
-  if (!alert || !(alert.kind in ALERT_LABEL)) {
-    return undefined
+  if (!alert || !(alert.kind in ALERT_LABEL) || alert.kind === "suggestion") {
+    return undefined // o último é da plataforma: a sandbox não o informa
   }
   const kind = alert.kind as AlertKind
   const at = new Date(alert.at)
@@ -47,6 +49,15 @@ export function toAlertView(alert: SessionInfo["alert"], seenAt: Date | undefine
   }
   const text = kind === "error" ? (ERROR_TEXT[alert.text ?? ""] ?? alert.text ?? "") : (alert.text ?? "")
   return { kind, text, at, waiting: kind !== "done" }
+}
+
+/** Alerta de que há sugestões de quem acompanha. O que o agente espera vem antes. */
+export function withSuggestions(alert: SessionAlertView | undefined, count = 0): SessionAlertView | undefined {
+  if (count === 0 || alert?.waiting) {
+    return alert
+  }
+  const text = `${count === 1 ? "Uma sugestão espera" : `${count} sugestões esperam`} a sua resposta.`
+  return { kind: "suggestion", text, waiting: true }
 }
 
 const SECRET_REQUEST = /^Pede a variável ([A-Z_][A-Z0-9_]{0,63})(?::|$)/

@@ -1,4 +1,11 @@
-import { CircleCheckIcon, ListChecksIcon, MessageCircleQuestionIcon, OctagonXIcon, ShieldQuestionIcon } from "lucide-react"
+import {
+  CircleCheckIcon,
+  ListChecksIcon,
+  MessageCircleQuestionIcon,
+  MessageSquarePlusIcon,
+  OctagonXIcon,
+  ShieldQuestionIcon,
+} from "lucide-react"
 
 import { ALERT_LABEL, type AlertKind } from "@/lib/session-alert"
 import { cn } from "@/lib/utils"
@@ -9,6 +16,7 @@ const ICONS = {
   plan: ListChecksIcon,
   error: OctagonXIcon,
   done: CircleCheckIcon,
+  suggestion: MessageSquarePlusIcon,
 } satisfies Record<AlertKind, typeof OctagonXIcon>
 
 const COLORS: Partial<Record<AlertKind, string>> = { error: "text-destructive", done: "text-success" }

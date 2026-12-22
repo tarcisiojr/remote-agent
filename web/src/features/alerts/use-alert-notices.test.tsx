@@ -30,8 +30,7 @@ function session(name: string, kind?: AlertKind): SessionView {
 function run(first: SessionView[], browser = false) {
   const onOpen = vi.fn()
   const hook = renderHook(
-    (sessions: SessionView[]) =>
-      useAlertNotices(sessions, { ready: true, focusedKey: "sbx/foco", browser, onOpen }),
+    (sessions: SessionView[]) => useAlertNotices(sessions, { ready: true, focusedKey: "sbx/foco", browser, onOpen }),
     { initialProps: first }
   )
   return { ...hook, onOpen }
@@ -42,6 +41,20 @@ describe("useAlertNotices", () => {
     toast.mockClear()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it("a sugestão avisa uma vez, mesmo com a sessão ativa, e a da sessão em foco fica com o cabeçalho", () => {
+    const suggested = (name: string, minute = 0): SessionView => ({
+      ...session(name),
+      lastActivity: new Date(Date.UTC(2026, 11, 20, 12, minute)),
+      alert: { kind: "suggestion", text: "Uma sugestão espera a sua resposta.", waiting: true },
+    })
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+    const { rerender } = run([])
+    rerender([suggested("foco"), suggested("b")])
+    rerender([suggested("foco", 1), suggested("b", 1)])
+    expect(toast.mock.calls.map(([title]) => title)).toEqual(["b: sugestão para ler"])
+    expect(document.title).toBe("(2) Plataforma")
   })
 
   it("avisa só do que é novo, uma vez", () => {

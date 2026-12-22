@@ -26,6 +26,8 @@ it("a organização começa com acompanhar ligado, só no time e por um dia", as
   expect(onChange).toHaveBeenLastCalledWith({ outsideTeam: true })
   await choose("Prazo máximo do convite", "7 dias")
   expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: 604800 })
+  await userEvent.click(screen.getByRole("switch", { name: "Deixar sugerir" }))
+  expect(onChange).toHaveBeenLastCalledWith({ suggest: false })
   await userEvent.click(screen.getByRole("switch", { name: "Convidar para acompanhar" }))
   expect(onChange).toHaveBeenLastCalledWith({ watch: false })
 })
@@ -51,6 +53,8 @@ it("o time só desliga e encurta, e volta a herdar", async () => {
   expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: undefined })
   await choose("Convidar quem é de fora do time", "Desligado")
   expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: 2400, outsideTeam: false })
+  await choose("Deixar sugerir", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: 2400, suggest: false })
 })
 
 it("desligado no time, só resta religar", async () => {
@@ -58,4 +62,10 @@ it("desligado no time, só resta religar", async () => {
   expect(screen.getAllByRole("combobox")).toHaveLength(1)
   await choose("Convidar para acompanhar", "Da organização (ligado)")
   expect(onChange).toHaveBeenLastCalledWith({ watch: undefined })
+})
+
+it("sem sugerir na organização, o time não escolhe", () => {
+  openTeam({ suggest: false })
+  expect(screen.getByLabelText("Convidar para acompanhar")).toBeTruthy()
+  expect(screen.queryByLabelText("Deixar sugerir")).toBeNull()
 })

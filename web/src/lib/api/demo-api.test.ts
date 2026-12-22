@@ -544,3 +544,45 @@ it("compartilha uma sessão, mostra quem entrou e para", async () => {
     api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
   ).rejects.toMatchObject({ status: 403 })
 })
+
+it("sugere, aceita, copia, recusa e retira", async () => {
+  let t = fixedNow()
+  const api = createDemoApi({ now: () => t, activityRate: 0 })
+  const pending = async () => (await api.getSessionShares("sbx-api", "fix-auth")).suggestions
+  const bia = { email: "bia@example.com", seconds: 3600 }
+  await api.shareSession("sbx-api", "fix-auth", bia)
+  t += 10_000
+  expect(await pending()).toEqual([]) // só para ver
+  await api.shareSession("sbx-api", "fix-auth", { ...bia, level: "suggest" })
+  const [first] = await pending()
+  expect(first.text).toMatch(/^Sugestão de Bia Campos: /)
+  expect(first).not.toHaveProperty("shareId")
+  await expect(api.acceptSuggestion("sbx-api", first.id, { digest: first.digest })).resolves.toMatchObject({
+    state: "accepted",
+    delivery: "sent",
+  })
+  expect(await pending()).toEqual([])
+  await expect(api.refuseSuggestion("sbx-api", first.id)).rejects.toMatchObject({ code: "suggestion_answered" })
+
+  await expect(api.suggest("shrdemo", " ")).rejects.toMatchObject({ status: 422 })
+  const mine = [
+    await api.suggest("shrdemo", "um\ndois"),
+    await api.suggest("shrdemo", "b"),
+    await api.suggest("shrdemo", "c"),
+  ]
+  expect(mine[0].text).toBe("Sugestão de Dev Demonstração: um dois")
+  await expect(api.suggest("shrdemo", "d")).rejects.toMatchObject({ status: 429 })
+  await api.withdrawSuggestion("shrdemo", mine[0].id)
+  await api.acceptSuggestion("x", mine[1].id, { digest: "", copied: true })
+  t += 16_000
+  expect((await api.listSuggestions("shrdemo")).map((s) => s.delivery ?? s.state)).toEqual([
+    "withdrawn",
+    "copied",
+    "sent",
+  ])
+
+  await api.setOrganization({ name: "Acme", policy: { maintainersEdit: false, sharing: { suggest: false } } })
+  await expect(api.shareSession("sbx-api", "fix-auth", { ...bia, level: "suggest" })).rejects.toMatchObject({
+    code: "suggest_not_allowed",
+  })
+})

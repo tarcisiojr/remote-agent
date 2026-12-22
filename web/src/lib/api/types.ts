@@ -30,7 +30,14 @@ export interface SessionInfo {
   alert?: { kind: string; text?: string; at: string }
   /** Quem a abriu: a pessoa ou uma automação. Ausente nas anteriores a este registro. */
   mode?: SessionMode
+  /** O que o agente faria com um texto agora. Ausente, não se sabe. */
+  input?: PromptState
+  /** Sugestões que esperam o dono. */
+  suggestions?: number
 }
+
+/** Parado à espera de uma instrução, trabalhando ou à espera de uma resposta da pessoa. */
+export type PromptState = "ready" | "busy" | "waiting"
 
 /** Quanto a pessoa participou do trabalho do agente. */
 export type SessionMode = "assisted" | "autonomous"
@@ -269,6 +276,8 @@ export interface TeamPolicy {
 export interface Sharing {
   /** O dono pode convidar alguém para ver uma sessão. */
   watch?: boolean
+  /** Quem acompanha pode sugerir, se o convite disser. */
+  suggest?: boolean
   /** Também quem não divide um time com o dono. */
   outsideTeam?: boolean
   /** O maior prazo de um convite. */
@@ -278,9 +287,14 @@ export interface Sharing {
 /** O que vale para compartilhar, com a origem de cada valor. */
 export interface SharingPolicy {
   watch: Setting<boolean>
+  /** Só tem efeito com `watch`. */
+  suggest: Setting<boolean>
   outsideTeam: Setting<boolean>
   maxSeconds: Setting<number>
 }
+
+/** O que a pessoa convidada pode fazer: só ver, ou também sugerir. */
+export type ShareLevel = "watch" | "suggest"
 
 /** Convite para acompanhar uma sessão, como o dono o vê. */
 export interface SessionShare {
@@ -289,6 +303,7 @@ export interface SessionShare {
   name: string
   email: string
   teamId?: string
+  level: ShareLevel
   expiresAt: string
   /** A pessoa está vendo a sessão agora. */
   watching: boolean
@@ -297,10 +312,37 @@ export interface SessionShare {
 export interface SessionShares {
   policy: SharingPolicy
   shares: SessionShare[]
+  /** As que esperam resposta, da mais antiga à mais nova. */
+  suggestions: Suggestion[]
+}
+
+/** Texto que alguém escreveu para o agente. Só chega a ele se o dono da sessão aceitar. */
+export interface Suggestion {
+  id: string
+  /** Quem sugeriu. */
+  name: string
+  /** A linha inteira que o agente recebe. */
+  text: string
+  /** Identifica o texto: quem aceita o devolve. */
+  digest: string
+  state: "pending" | "accepted" | "refused" | "expired" | "withdrawn"
+  /** Se foi aceita, o que houve no terminal. */
+  delivery?: "sending" | "sent" | "unsent" | "unknown" | "copied"
+  createdAt: string
+  expiresAt: string
+  answeredAt?: string
+}
+
+export interface SuggestionAcceptance {
+  digest: string
+  /** A pessoa confirma que a linha do terminal está vazia. */
+  lineEmpty?: boolean
+  /** A pessoa vai colar o texto: nada é digitado. */
+  copied?: boolean
 }
 
 /** Um convite a uma pessoa, pelo e-mail, ou a todos de um time. */
-export type ShareRequest = { seconds: number } & ({ email: string } | { teamId: string })
+export type ShareRequest = { seconds: number; level?: ShareLevel } & ({ email: string } | { teamId: string })
 
 /** Sessão de outra pessoa que se pode acompanhar. */
 export interface SharedSession {
@@ -309,6 +351,8 @@ export interface SharedSession {
   session: string
   ownerName: string
   expiresAt: string
+  /** Quem recebeu pode escrever sugestões. */
+  canSuggest: boolean
 }
 
 /** As partes da autoria que se ligam e desligam. */
@@ -1497,11 +1541,19 @@ export interface PlatformApi {
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
   /** Só para quem é dono da sandbox. */
   getSessionShares(sandboxId: string, session: string): Promise<SessionShares>
-  /** Quem já tem convite fica com o prazo novo. */
+  /** Quem já tem convite fica com o prazo e o nível novos. */
   shareSession(sandboxId: string, session: string, req: ShareRequest): Promise<SessionShare[]>
   stopSharing(sandboxId: string, session: string): Promise<void>
   stopShare(sandboxId: string, shareId: string): Promise<void>
   listSharedSessions(): Promise<SharedSession[]>
+  /** Escreve uma sugestão numa sessão de outra pessoa. */
+  suggest(shareId: string, text: string): Promise<Suggestion>
+  /** As sugestões de quem pede, com as respostas das últimas 24 horas. */
+  listSuggestions(shareId: string): Promise<Suggestion[]>
+  withdrawSuggestion(shareId: string, id: string): Promise<void>
+  /** Só o dono da sandbox. O agente recebe o texto se estiver parado. */
+  acceptSuggestion(sandboxId: string, id: string, req: SuggestionAcceptance): Promise<Suggestion>
+  refuseSuggestion(sandboxId: string, id: string): Promise<void>
   /** Link de um minuto que abre a porta da sandbox no navegador (só o dono). */
   openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }

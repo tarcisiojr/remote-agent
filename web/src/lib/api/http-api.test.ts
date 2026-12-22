@@ -647,3 +647,26 @@ it("pede o uso com o alcance e o período, e baixa o mesmo em CSV", async () => 
   expect(fetcher).toHaveBeenLastCalledWith(`/api/v1/usage/export?scope=me&${query}`, undefined)
   await expect(api.exportUsage({ scope: "me", ...period })).rejects.toThrow("não existe")
 })
+
+it("chama as rotas das sugestões", async () => {
+  const made = { id: "sug1" }
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (init?.method === "DELETE" || String(url).endsWith("/refuse")) return new Response(null, { status: 204 })
+    return init?.method === "POST" ? jsonResponse(201, made) : jsonResponse(200, { suggestions: [made] })
+  })
+  const api = createHttpApi(fetcher)
+  await expect(api.suggest("shr1", "oi")).resolves.toEqual(made)
+  await expect(api.listSuggestions("shr1")).resolves.toEqual([made])
+  await api.withdrawSuggestion("shr1", "sug1")
+  await expect(api.acceptSuggestion("s1", "sug1", { digest: "d", lineEmpty: true })).resolves.toEqual(made)
+  await api.refuseSuggestion("s1", "sug1")
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "POST /api/v1/shared-sessions/shr1/suggestions",
+    "GET /api/v1/shared-sessions/shr1/suggestions",
+    "DELETE /api/v1/shared-sessions/shr1/suggestions/sug1",
+    "POST /api/v1/sandboxes/s1/suggestions/sug1/accept",
+    "POST /api/v1/sandboxes/s1/suggestions/sug1/refuse",
+  ])
+  expect(fetcher.mock.calls[0][1]?.body).toBe('{"text":"oi"}')
+  expect(fetcher.mock.calls[3][1]?.body).toBe('{"digest":"d","lineEmpty":true}')
+})

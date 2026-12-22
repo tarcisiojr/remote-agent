@@ -29,6 +29,7 @@ const share = (p: Partial<SessionShare> = {}): SessionShare => ({
   name: "Duda",
   email: "duda@x.com",
   teamId: TEAM_WEB.id,
+  level: "watch",
   expiresAt: until,
   watching: false,
   ...p,
@@ -42,6 +43,7 @@ const member = (userId: string, name: string): TeamMember => ({
 const overview = (shares: SessionShare[] = [], organization = {}): SessionShares => ({
   policy: effectiveSharing(organization),
   shares,
+  suggestions: [],
 })
 
 beforeEach(() => {
@@ -75,7 +77,7 @@ it("convida uma pessoa do time, por duas horas, e avisa dos segredos", async () 
   await userEvent.click(screen.getByRole("option", { name: "Duda" }))
   api.getSessionShares.mockResolvedValue(overview([share()]))
   await userEvent.click(panel.getByRole("button", { name: "Compartilhar" }))
-  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { email: "duda@x.com", seconds: 7200 })
+  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { email: "duda@x.com", seconds: 7200, level: "watch" })
   expect(await panel.findByText("Até 16:00")).toBeTruthy()
   expect(toast.success).toHaveBeenCalledWith("Duda já pode acompanhar")
 })
@@ -89,7 +91,7 @@ it("convida o time todo com outro prazo e mostra a recusa", async () => {
   expect(panel.getByText(/Quem administra a plataforma fica de fora/)).toBeTruthy()
   await choose(panel, "Por quanto tempo", "30 minutos")
   await userEvent.click(panel.getByRole("button", { name: "Compartilhar" }))
-  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { teamId: "team-web", seconds: 1800 })
+  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { teamId: "team-web", seconds: 1800, level: "watch" })
   await waitFor(() => expect(toast.error).toHaveBeenCalled())
 })
 
@@ -99,7 +101,7 @@ it("o e-mail só aparece quando a política deixa sair do time", async () => {
   const panel = await open([], [])
   await userEvent.type(await panel.findByLabelText("E-mail"), " eva@x.com ")
   await userEvent.click(panel.getByRole("button", { name: "Compartilhar" }))
-  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { email: "eva@x.com", seconds: 7200 })
+  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", { email: "eva@x.com", seconds: 7200, level: "watch" })
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 pessoas já podem acompanhar"))
 })
 
@@ -145,4 +147,54 @@ it("junto do login, diz quem pode ver o código e deixa parar", async () => {
   await userEvent.click(await button("Parar de compartilhar"))
   expect(api.stopSharing).toHaveBeenCalledWith("sbx-1", "fix")
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+})
+
+it("convida para sugerir, dizendo que nada chega ao agente sem aceitar", async () => {
+  api.shareSession.mockResolvedValue([share({ level: "suggest" })])
+  const panel = await open()
+  await choose(panel, "Quem pode acompanhar", "Duda")
+  expect(panel.getByLabelText("O que a pessoa pode fazer")).toHaveTextContent("Só ver")
+  expect(panel.getByText("Vê a tela ao vivo e não digita.")).toBeTruthy()
+  await choose(panel, "O que a pessoa pode fazer", "Ver e sugerir")
+  expect(panel.getByLabelText("O que a pessoa pode fazer")).toHaveAccessibleDescription(
+    "Vê a tela e escreve sugestões. Nada chega ao agente sem você aceitar."
+  )
+  await userEvent.click(panel.getByRole("button", { name: "Compartilhar" }))
+  expect(api.shareSession).toHaveBeenCalledWith("sbx-1", "fix", {
+    email: "duda@x.com",
+    seconds: 7200,
+    level: "suggest",
+  })
+})
+
+it("troca o nível de quem já tem acesso, até o mesmo horário", async () => {
+  api.shareSession.mockResolvedValue([share()])
+  api.getSessionShares.mockResolvedValue(
+    overview([share(), share({ id: "shr2", name: "Bia", email: "bia@x.com", level: "suggest" })])
+  )
+  const panel = await open()
+  expect(await panel.findAllByText("Pode sugerir")).toHaveLength(1)
+  await userEvent.click(panel.getByRole("button", { name: "Deixar Duda sugerir" }))
+  expect(api.shareSession).toHaveBeenLastCalledWith("sbx-1", "fix", {
+    email: "duda@x.com",
+    seconds: 7200,
+    level: "suggest",
+  })
+  await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("Duda agora pode sugerir"))
+  await userEvent.click(panel.getByRole("button", { name: "Deixar Bia só ver" }))
+  expect(api.shareSession).toHaveBeenLastCalledWith("sbx-1", "fix", {
+    email: "bia@x.com",
+    seconds: 7200,
+    level: "watch",
+  })
+  await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("Bia agora só vê a sessão"))
+})
+
+it("com sugerir desligado, não oferece o nível nem a troca", async () => {
+  api.getSessionShares.mockResolvedValue(overview([share({ level: "suggest" })], { suggest: false }))
+  const panel = await open()
+  expect(await panel.findByText(/^Vê a tela ao vivo e não digita. Senhas/)).toBeTruthy()
+  expect(panel.queryByLabelText("O que a pessoa pode fazer")).toBeNull()
+  expect(panel.queryByText("Pode sugerir")).toBeNull()
+  expect(panel.queryByRole("button", { name: /^Deixar/ })).toBeNull()
 })

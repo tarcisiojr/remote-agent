@@ -59,6 +59,7 @@ export const queryKeys = {
   shares: ["shares"],
   sessionShares: (sandboxId: string, session: string) => ["shares", sandboxId, session],
   sharedSessions: ["shared-sessions"],
+  suggestions: (shareId: string) => ["suggestions", shareId],
   themes: ["themes"],
   triggers: ["triggers"],
   triggerBoards: (id: string) => ["trigger-boards", id],

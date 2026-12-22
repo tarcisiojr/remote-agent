@@ -21,6 +21,7 @@ import {
 } from "@/lib/terminal-protocol"
 import type { WatchFactory } from "@/lib/terminal-transport"
 import { fitFont } from "./fit-font"
+import { SuggestField } from "./suggest-field"
 import { useSharedSessions } from "./use-sharing"
 
 type State =
@@ -87,7 +88,7 @@ export function WatchView({ shareId, now, connect, onLeave }: WatchViewProps) {
         <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <p className="min-w-0 flex-1 text-pretty">
           {last
-            ? `Você está acompanhando a sessão de ${last.ownerName}. Só leitura, até ${untilText(last.expiresAt, now)}.`
+            ? `Você está acompanhando a sessão de ${last.ownerName}. ${last.canSuggest ? "Pode ver e sugerir" : "Só leitura"}, até ${untilText(last.expiresAt, now)}.`
             : "Você está acompanhando a sessão de outra pessoa. Só leitura."}
         </p>
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -100,6 +101,7 @@ export function WatchView({ shareId, now, connect, onLeave }: WatchViewProps) {
         </p>
       </div>
       <Screen shareId={shareId} connect={connect} onState={setState} />
+      {last?.canSuggest && <SuggestField shareId={shareId} owner={last.ownerName} now={now} />}
     </div>
   )
 }

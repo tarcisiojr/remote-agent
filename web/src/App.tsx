@@ -59,7 +59,7 @@ export function App() {
   const focused = mode === "focus" && selection !== null
 
   // Enquanto a sessão está em foco, a saída dela conta como vista.
-  const selectedActivity = selected && Math.max(selected.lastActivity.getTime(), selected.alert?.at.getTime() ?? 0)
+  const selectedActivity = selected && Math.max(selected.lastActivity.getTime(), selected.alert?.at?.getTime() ?? 0)
   useEffect(() => {
     if (mode === "focus" && selectedKey && selectedActivity !== null) {
       markSeen(selectedKey, new Date(Math.max(Date.now(), selectedActivity)))
@@ -222,6 +222,7 @@ export function App() {
           onSecret={openSecret}
           onEnded={sessionEnded}
           onAttach={() => focusRef.current?.attach()}
+          onTerminal={() => focusRef.current?.focusTerminal()}
         />
 
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">

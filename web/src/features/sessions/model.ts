@@ -1,6 +1,6 @@
-import type { Lifecycle, SandboxInfo, SandboxLoss, SandboxState, SessionMode } from "@/lib/api"
+import type { Lifecycle, PromptState, SandboxInfo, SandboxLoss, SandboxState, SessionMode } from "@/lib/api"
 import { allows } from "@/lib/permissions"
-import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
+import { toAlertView, withSuggestions, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
 
 /** Sessão pronta para exibição: status calculado e marca de saída não vista. */
@@ -22,6 +22,10 @@ export interface SessionView {
   alert?: SessionAlertView
   /** Se a pessoa ou uma automação a abriu; ausente, não se sabe. */
   mode?: SessionMode
+  /** O que o agente faria com um texto agora; ausente, não se sabe. */
+  input?: PromptState
+  /** Quantas sugestões de quem acompanha esperam resposta. */
+  suggestions?: number
 }
 
 /** Sandbox com suas sessões já preparadas para exibição. */
@@ -128,19 +132,24 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
             preview: s.preview ?? [],
             attached: s.attached,
             mode: s.mode,
+            input: s.input,
+            suggestions: s.suggestions,
             unseen: hasUnseenOutput(lastActivity, seenAt),
-            alert: toAlertView(s.alert, seenAt),
+            alert: withSuggestions(toAlertView(s.alert, seenAt), s.suggestions),
           }
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
     }))
 }
 
+/** Sem o instante, vai para o fim. */
+const since = (alert: SessionAlertView) => alert.at?.getTime() ?? Number.MAX_SAFE_INTEGER
+
 /** Sessões com alerta: as que esperam a pessoa primeiro, da espera mais antiga à mais nova. */
 export function alertedSessions(sessions: SessionView[]): SessionView[] {
   return sessions
     .flatMap((s) => (s.alert ? [{ s, alert: s.alert }] : []))
-    .sort((a, b) => Number(b.alert.waiting) - Number(a.alert.waiting) || a.alert.at.getTime() - b.alert.at.getTime())
+    .sort((a, b) => Number(b.alert.waiting) - Number(a.alert.waiting) || since(a.alert) - since(b.alert))
     .map(({ s }) => s)
 }
 

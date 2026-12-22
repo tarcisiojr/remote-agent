@@ -213,7 +213,7 @@ it("mostra o que se muda em outra tela, e leva até lá", async () => {
   }
   const onOpen = open(admin)
   expect(await screen.findByText("Permitidas, em qualquer repositório")).toBeTruthy()
-  expect(screen.getByText("Com qualquer pessoa, por até 1 hora")).toBeTruthy()
+  expect(screen.getByText("Com qualquer pessoa, por até 1 hora. Quem é convidado pode sugerir.")).toBeTruthy()
   const movers = row("Quem move cartões no quadro comanda o agente")
   expect(movers.getByText("Permitido")).toBeTruthy()
   expect(movers.getByText("Definido pela organização")).toBeTruthy()

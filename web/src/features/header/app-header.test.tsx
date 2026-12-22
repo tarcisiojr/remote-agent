@@ -59,7 +59,14 @@ const waiting = makeSession({
 
 function renderHeader(at: number, repoUrl = "https://github.com/acme/api.git") {
   width = at
-  const props = { onMode: vi.fn(), onOpen: vi.fn(), onSecret: vi.fn(), onEnded: vi.fn(), onAttach: vi.fn() }
+  const props = {
+    onMode: vi.fn(),
+    onOpen: vi.fn(),
+    onSecret: vi.fn(),
+    onEnded: vi.fn(),
+    onAttach: vi.fn(),
+    onTerminal: vi.fn(),
+  }
   const sandbox = {
     id: "sbx-1",
     label: "Login",
@@ -185,12 +192,22 @@ it("mostra a marca só com a barra lateral recolhida, e não no celular", async 
 
 it("compartilhar abre pelo menu e fica à vista quando alguém está vendo", async () => {
   const { effectiveSharing } = await import("@/lib/sharing")
-  const watching = { id: "shr1", userId: "duda", name: "Duda", email: "duda@x.com", expiresAt: now.toISOString() }
+  const watching = {
+    id: "shr1",
+    userId: "duda",
+    name: "Duda",
+    email: "duda@x.com",
+    expiresAt: now.toISOString(),
+    level: "suggest",
+  }
   vi.spyOn(api as { getSessionShares(): Promise<unknown> }, "getSessionShares").mockResolvedValue({
     policy: effectiveSharing({ watch: false }),
     shares: [{ ...watching, watching: true }],
+    suggestions: [{ id: "sug1", name: "Duda", text: "Sugestão de Duda: x", createdAt: now.toISOString() }],
   })
   renderHeader(320)
+  // As sugestões também não vão para o menu.
+  expect(await screen.findByRole("button", { name: "Sugestões (1)" })).toBeTruthy()
   await userEvent.click(await screen.findByRole("button", { name: "Compartilhar: Duda está acompanhando" }))
   expect(await screen.findByRole("dialog", { name: "Compartilhar sessão" })).toBeTruthy()
 })
@@ -200,6 +217,7 @@ it("proibido e sem convites, não oferece compartilhar", async () => {
   vi.spyOn(api as { getSessionShares(): Promise<unknown> }, "getSessionShares").mockResolvedValue({
     policy: effectiveSharing({ watch: false }),
     shares: [],
+    suggestions: [],
   })
   renderHeader(1200)
   await waitFor(() => expect(screen.queryByRole("button", { name: "Compartilhar" })).toBeNull())

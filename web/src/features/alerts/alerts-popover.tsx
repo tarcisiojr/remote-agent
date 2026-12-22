@@ -51,8 +51,8 @@ export function AlertsPopover({ ref, menu, sessions, now, onOpen, onSecret, noti
         </PopoverHeader>
         {alerts.length === 0 ? (
           <p className="px-3 pb-3 text-muted-foreground">
-            Nada por enquanto. Quando um agente pedir permissão, fizer uma pergunta, falhar ou terminar, a sessão
-            aparece aqui.
+            Nada por enquanto. Quando um agente pedir permissão, fizer uma pergunta, falhar ou terminar, ou alguém
+            sugerir algo, a sessão aparece aqui.
           </p>
         ) : (
           <ul className="max-h-[min(24rem,60vh)] divide-y divide-border overflow-y-auto border-t border-border">
@@ -113,7 +113,9 @@ function AlertRow({ session, now, onOpen }: { session: SessionView; now: Date; o
           {ALERT_LABEL[alert.kind]}
         </span>
       </span>
-      <span className="text-xs whitespace-nowrap text-muted-foreground">{formatRelative(alert.at, now)}</span>
+      <span className="text-xs whitespace-nowrap text-muted-foreground">
+        {alert.at && formatRelative(alert.at, now)}
+      </span>
       {alert.text && (
         <span className="col-start-2 col-end-4 line-clamp-2 text-xs break-words text-muted-foreground">
           {alert.text}

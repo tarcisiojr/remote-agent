@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api, type SessionShare } from "@/lib/api"
+import { api, type SessionShare, type Suggestion } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
@@ -11,13 +11,17 @@ import { toastError } from "@/lib/toast-error"
 const PRESENCE_MS = 5_000
 const RECEIVED_MS = 15_000
 
-/** Com quem a sessão está compartilhada, e o que a política deixa oferecer. Só para o dono. */
-export function useSessionShares(sandboxId: string, session: string, enabled = true) {
+/**
+ * Com quem a sessão está compartilhada, e o que a política deixa oferecer. Só para o
+ * dono. waiting é quantas sugestões a lista de sessões conta: o convite pode ter sido
+ * feito em outra aba, que esta não teria por que consultar.
+ */
+export function useSessionShares(sandboxId: string, session: string, { enabled = true, waiting = 0 } = {}) {
   return useQuery({
     queryKey: queryKeys.sessionShares(sandboxId, session),
     queryFn: () => api.getSessionShares(sandboxId, session),
     enabled,
-    refetchInterval: ({ state }) => (state.data?.shares.length ? PRESENCE_MS : false),
+    refetchInterval: ({ state }) => (waiting > 0 || state.data?.shares.length ? PRESENCE_MS : false),
   })
 }
 
@@ -40,6 +44,41 @@ export function useSharedSessions() {
     queryKey: queryKeys.sharedSessions,
     queryFn: () => api.listSharedSessions(),
     refetchInterval: RECEIVED_MS,
+  })
+}
+
+/** As sugestões que a pessoa fez numa sessão de outra, com as respostas. */
+export function useSuggestions(shareId: string) {
+  return useQuery({
+    queryKey: queryKeys.suggestions(shareId),
+    queryFn: () => api.listSuggestions(shareId),
+    refetchInterval: PRESENCE_MS,
+  })
+}
+
+const NOTICE = "suggestions"
+
+/** Avisa de cada sugestão nova, sem tirar o foco de onde está. */
+export function useSuggestionNotice(suggestions: Suggestion[], open: boolean, onSee: () => void) {
+  const seen = useRef(new Set<string>())
+  // No celular, o aviso cobriria os botões do painel; e, sem sugestões, não há o que ver.
+  const settled = open || suggestions.length === 0
+  useEffect(() => {
+    if (settled) {
+      toast.dismiss(NOTICE)
+    }
+  }, [settled])
+  useEffect(() => {
+    const arrived = suggestions.filter((s) => !seen.current.has(s.id))
+    arrived.forEach((s) => seen.current.add(s.id))
+    if (arrived.length > 0 && !open) {
+      const names = [...new Set(arrived.map((s) => s.name))]
+      toast.info(names.length === 1 ? `${names[0]} sugeriu um texto` : `${arrived.length} sugestões novas`, {
+        id: NOTICE,
+        description: "Nada chega ao agente sem você aceitar.",
+        action: { label: "Ver", onClick: onSee },
+      })
+    }
   })
 }
 

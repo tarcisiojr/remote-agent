@@ -142,8 +142,8 @@ function OverviewRow({ session, now, onOpen }: { session: SessionView; now: Date
       <span className="text-xs whitespace-nowrap text-muted-foreground">
         {session.alert ? (
           <>
-            <span className="font-medium text-foreground">{ALERT_LABEL[session.alert.kind]}</span> ·{" "}
-            {formatRelative(session.alert.at, now)}
+            <span className="font-medium text-foreground">{ALERT_LABEL[session.alert.kind]}</span>
+            {session.alert.at && ` · ${formatRelative(session.alert.at, now)}`}
           </>
         ) : (
           `${STATUS_LABEL[session.status]} · ${formatRelative(session.lastActivity, now)}`

@@ -44,6 +44,13 @@ export function OrganizationSharing({
         {policy.watch.value && (
           <>
             <PolicySwitch
+              label="Deixar sugerir"
+              help="O convite pode deixar a pessoa escrever sugestões. Nada chega ao agente sem o dono aceitar. Cada time pode desligar."
+              checked={policy.suggest.value}
+              disabled={disabled}
+              onChange={(suggest) => onChange({ ...sharing, suggest })}
+            />
+            <PolicySwitch
               label="Convidar quem é de fora do time"
               help="Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma. Cada time pode desligar no que é dele."
               checked={policy.outsideTeam.value}
@@ -92,7 +99,7 @@ export function TeamSharing({
     times.push(team.maxSeconds)
     times.sort((a, b) => a - b)
   }
-  const onOff = (key: "watch" | "outsideTeam", label: string, help: string) => (
+  const onOff = (key: "watch" | "suggest" | "outsideTeam", label: string, help: string) => (
     <Field>
       <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
       <div className="max-w-64">
@@ -123,6 +130,8 @@ export function TeamSharing({
           {onOff("watch", "Convidar para acompanhar", "Vale para as sandboxes deste time.")}
           {policy.watch.value && (
             <>
+              {allowed.suggest.value &&
+                onOff("suggest", "Deixar sugerir", "Desligado, quem é convidado só vê as sandboxes deste time.")}
               {allowed.outsideTeam.value &&
                 onOff(
                   "outsideTeam",

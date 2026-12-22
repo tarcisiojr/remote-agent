@@ -1,4 +1,4 @@
-import type { PolicyOrigin, Setting, Sharing, SharingPolicy } from "./api/types"
+import type { PolicyOrigin, SessionShare, Setting, ShareRequest, Sharing, SharingPolicy, Suggestion } from "./api/types"
 import { DAY, formatDuration, HOUR, MINUTE } from "./duration"
 
 /** Prazos oferecidos; o maior de todos é o limite da API. */
@@ -13,10 +13,12 @@ const setting = <T>(value: T, organization?: T): Setting<T> =>
 export function effectiveSharing(organization: Sharing = {}, team: Sharing = {}): SharingPolicy {
   const byTeam = <T>(value: T) => ({ value, origin: "team" as PolicyOrigin })
   const watch = setting(true, organization.watch)
+  const suggest = setting(true, organization.suggest)
   const outsideTeam = setting(false, organization.outsideTeam)
   const maxSeconds = setting(DAY, organization.maxSeconds)
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
+    suggest: suggest.value && team.suggest === false ? byTeam(false) : suggest,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
     maxSeconds:
       team.maxSeconds !== undefined && team.maxSeconds < maxSeconds.value ? byTeam(team.maxSeconds) : maxSeconds,
@@ -29,6 +31,46 @@ export function shareTimes(max: number): { options: { value: string; label: stri
   return {
     options: times.map((s) => ({ value: String(s), label: formatDuration(s) })),
     proposed: Math.min(PROPOSED, max),
+  }
+}
+
+/** O menor prazo que a API aceita num convite. */
+const MIN_SHARE = 5 * MINUTE
+
+/** O pedido que troca o que a pessoa pode fazer, sem mudar até quando. */
+export function changeLevel(share: SessionShare, now: Date): ShareRequest {
+  const left = Math.floor((Date.parse(share.expiresAt) - now.getTime()) / 1000)
+  return {
+    email: share.email,
+    seconds: Math.max(MIN_SHARE, left),
+    level: share.level === "suggest" ? "watch" : "suggest",
+  }
+}
+
+/** O que houve com uma sugestão, para quem a escreveu. */
+export function answerText({ state, delivery }: Suggestion, owner: string): string {
+  switch (state) {
+    case "pending":
+      return `Esperando ${owner}`
+    case "refused":
+      return `${owner} recusou`
+    case "expired":
+      return "Venceu sem resposta"
+    case "withdrawn":
+      return "Retirada"
+    case "accepted":
+      switch (delivery) {
+        case "sending":
+          return `${owner} aceitou. Enviando ao agente…`
+        case "unsent":
+          return `${owner} aceitou. O texto está no terminal, ainda sem enviar`
+        case "unknown":
+          return `${owner} aceitou, mas não deu para confirmar se chegou ao agente`
+        case "copied":
+          return `${owner} copiou o texto`
+        default:
+          return `${owner} aceitou, e o agente recebeu`
+      }
   }
 }
 

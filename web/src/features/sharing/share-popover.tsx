@@ -12,9 +12,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
-import { api, type SessionShare, type SharingPolicy, type ShareRequest } from "@/lib/api"
+import { api, type SessionShare, type ShareLevel, type SharingPolicy, type ShareRequest } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
-import { shareTimes, untilText, watchingText } from "@/lib/sharing"
+import { changeLevel, shareTimes, untilText, watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
 import { useArrivals, useSessionShares, useStopSharing } from "./use-sharing"
 
@@ -83,7 +83,7 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
                 {data.policy.watch.origin === "team" ? "O time" : "A organização"} não deixa compartilhar sessões.
               </p>
             )}
-            {shares.length > 0 && <ShareList {...shared} shares={shares} />}
+            {shares.length > 0 && <ShareList {...shared} shares={shares} policy={data.policy} />}
           </>
         ) : (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -96,6 +96,14 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
 }
 
 const BY_EMAIL = "email"
+const LEVELS: { value: ShareLevel; label: string }[] = [
+  { value: "watch", label: "Só ver" },
+  { value: "suggest", label: "Ver e sugerir" },
+]
+const LEVEL_HELP: Record<ShareLevel, string> = {
+  watch: "Vê a tela ao vivo e não digita.",
+  suggest: "Vê a tela e escreve sugestões. Nada chega ao agente sem você aceitar.",
+}
 
 function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: SharingPolicy }) {
   const id = useId()
@@ -119,6 +127,8 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
   ]
   const [chosen, setChosen] = useState("")
   const [email, setEmail] = useState("")
+  const [wanted, setLevel] = useState<ShareLevel>("watch")
+  const level = policy.suggest.value ? wanted : "watch"
   const times = shareTimes(policy.maxSeconds.value)
   const [seconds, setSeconds] = useState(times.proposed)
   // Uma pessoa só para escolher já vem escolhida.
@@ -138,9 +148,9 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
   })
   const request = (): ShareRequest | null => {
     const until = Math.min(seconds, policy.maxSeconds.value)
-    if (target === BY_EMAIL) return email.trim() ? { email: email.trim(), seconds: until } : null
-    if (target.startsWith("team:")) return { teamId: target.slice(5), seconds: until }
-    return target ? { email: target.slice(7), seconds: until } : null
+    if (target === BY_EMAIL) return email.trim() ? { email: email.trim(), seconds: until, level } : null
+    if (target.startsWith("team:")) return { teamId: target.slice(5), seconds: until, level }
+    return target ? { email: target.slice(7), seconds: until, level } : null
   }
 
   if (members.some((m) => m.isPending)) {
@@ -194,6 +204,19 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
             />
           </Field>
         )}
+        {policy.suggest.value && (
+          <Field>
+            <FieldLabel htmlFor={`${id}-level`}>O que a pessoa pode fazer</FieldLabel>
+            <OptionSelect
+              id={`${id}-level`}
+              describedBy={`${id}-level-help`}
+              options={LEVELS}
+              value={level}
+              onChange={(v) => setLevel(v as ShareLevel)}
+            />
+            <FieldDescription id={`${id}-level-help`}>{LEVEL_HELP[level]}</FieldDescription>
+          </Field>
+        )}
         <Field>
           <FieldLabel htmlFor={`${id}-time`}>Por quanto tempo</FieldLabel>
           <OptionSelect
@@ -203,7 +226,8 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
             onChange={(v) => setSeconds(Number(v))}
           />
           <FieldDescription>
-            Vê a tela ao vivo e não digita. Senhas, códigos de login e chaves que aparecerem nela também são vistos.
+            {!policy.suggest.value && `${LEVEL_HELP.watch} `}
+            Senhas, códigos de login e chaves que aparecerem na tela também são vistos.
           </FieldDescription>
         </Field>
         <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!request() || invite.isPending}>
@@ -215,9 +239,24 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
   )
 }
 
-function ShareList({ sandboxId, session, now, shares }: Shared & { shares: SessionShare[] }) {
+function ShareList({
+  sandboxId,
+  session,
+  now,
+  shares,
+  policy,
+}: Shared & { shares: SessionShare[]; policy: SharingPolicy }) {
   const id = useId()
   const stop = useStopSharing(sandboxId, session)
+  const queryClient = useQueryClient()
+  const change = useMutation({
+    mutationFn: (share: SessionShare) => api.shareSession(sandboxId, session, changeLevel(share, now)),
+    onSuccess: (_, { name, level }) =>
+      toast.success(level === "suggest" ? `${name} agora só vê a sessão` : `${name} agora pode sugerir`),
+    onError: toastError("Não foi possível mudar o convite"),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) }),
+  })
+  const canSuggest = (s: SessionShare) => policy.suggest.value && s.level === "suggest"
   return (
     <section aria-labelledby={id} className="border-t border-border pt-3">
       <div className="flex min-h-8 items-center justify-between gap-2">
@@ -247,7 +286,20 @@ function ShareList({ sandboxId, session, now, shares }: Shared & { shares: Sessi
                 {s.watching && <EyeIcon aria-hidden className="size-3.5 shrink-0" />}
                 {s.watching ? "Acompanhando, até" : "Até"} {untilText(s.expiresAt, now)}
               </p>
+              {canSuggest(s) && <p className="text-xs text-muted-foreground">Pode sugerir</p>}
             </div>
+            {policy.watch.value && policy.suggest.value && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="pointer-coarse:h-11"
+                aria-label={canSuggest(s) ? `Deixar ${s.name} só ver` : `Deixar ${s.name} sugerir`}
+                disabled={change.isPending}
+                onClick={() => change.mutate(s)}
+              >
+                {canSuggest(s) ? "Deixar só ver" : "Deixar sugerir"}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"

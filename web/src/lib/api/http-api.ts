@@ -21,6 +21,7 @@ import {
   type SandboxInfo,
   type SessionShare,
   type SharedSession,
+  type Suggestion,
   type Task,
   type Team,
   type TeamMember,
@@ -127,6 +128,8 @@ const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 
 const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).filter(([, value]) => value))
 
+const received = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(shareId)}/suggestions`
+const suggestion = (sandboxId: string, id: string) => `${sbx(sandboxId)}/suggestions/${encodeURIComponent(id)}`
 const shares = (sandboxId: string, session: string) =>
   `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
 
@@ -371,6 +374,13 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     stopShare: (sandboxId, shareId) =>
       mutate(`${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}`, "DELETE", undefined, fetcher),
     listSharedSessions: () => listAll<SharedSession>("/v1/shared-sessions", fetcher),
+    suggest: (shareId, text) => mutate(received(shareId), "POST", { text }, fetcher),
+    listSuggestions: async (shareId) =>
+      (await request<{ suggestions: Suggestion[] }>(received(shareId), undefined, fetcher)).suggestions,
+    withdrawSuggestion: (shareId, id) =>
+      mutate(`${received(shareId)}/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    acceptSuggestion: (sandboxId, id, req) => mutate(`${suggestion(sandboxId, id)}/accept`, "POST", req, fetcher),
+    refuseSuggestion: (sandboxId, id) => mutate(`${suggestion(sandboxId, id)}/refuse`, "POST", undefined, fetcher),
     openPreview: (sandboxId, port) => mutate(`${sbx(sandboxId)}/previews`, "POST", { port }, fetcher),
     uploadAttachment(sandboxId, file) {
       if (file.size > MAX_UPLOAD_BYTES) {

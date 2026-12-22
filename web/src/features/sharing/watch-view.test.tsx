@@ -9,7 +9,7 @@ import { SharedWithMe } from "./shared-with-me"
 import { WatchView } from "./watch-view"
 
 const { api, terms } = vi.hoisted(() => ({
-  api: { listSharedSessions: vi.fn() },
+  api: { listSharedSessions: vi.fn(), listSuggestions: vi.fn() },
   terms: [] as Record<string, unknown>[],
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
@@ -53,6 +53,7 @@ const received: SharedSession = {
   session: "fix",
   ownerName: "Ana",
   expiresAt: new Date(2026, 11, 22, 16, 0).toISOString(),
+  canSuggest: false,
 }
 let opened: { handlers: WatchHandlers; close: ReturnType<typeof vi.fn> }[] = []
 const connect = vi.fn((_id: string, handlers: WatchHandlers) => {
@@ -109,6 +110,7 @@ it("mostra de quem é, usa o tamanho do dono e não tem por onde digitar", async
   expect(term.write).toHaveBeenCalled()
   expect(screen.queryByText("Conectando…")).toBeNull()
   expect(term.options.disableStdin).toBe(true)
+  expect(screen.queryByRole("textbox", { name: /Sugerir/ })).toBeNull()
   expect(term.keys()).toBe(false)
   expect(term.onData).not.toHaveBeenCalled()
   expect(term.textarea.tabIndex).toBe(-1)
@@ -173,4 +175,12 @@ it("a barra lateral lista o que foi compartilhado, ou nada", async () => {
   renderWithQuery(<SharedWithMe now={now} selected={null} onSelect={onSelect} />)
   await waitFor(() => expect(api.listSharedSessions).toHaveBeenCalledTimes(2))
   expect(screen.queryByText("Compartilhadas comigo")).toBeNull()
+})
+
+it("com um convite para sugerir, diz isso e mostra o campo", async () => {
+  api.listSuggestions.mockResolvedValue([])
+  api.listSharedSessions.mockResolvedValue([{ ...received, canSuggest: true }])
+  await watch()
+  expect(await screen.findByText("Você está acompanhando a sessão de Ana. Pode ver e sugerir, até 16:00.")).toBeTruthy()
+  expect(screen.getByRole("textbox", { name: "Sugerir um texto para o agente" })).toBeTruthy()
 })

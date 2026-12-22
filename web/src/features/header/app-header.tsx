@@ -13,6 +13,7 @@ import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
 import { SharePopover } from "@/features/sharing/share-popover"
+import { SuggestionsPanel } from "@/features/sharing/suggestions-panel"
 import { useSessionShares } from "@/features/sharing/use-sharing"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import { EndSessionButton } from "@/features/terminal/end-session-button"
@@ -49,6 +50,8 @@ interface AppHeaderProps {
   onSecret: (name: string) => void
   onEnded: (session: SessionView) => void
   onAttach: () => void
+  /** Devolve o foco ao terminal. */
+  onTerminal: () => void
 }
 
 /**
@@ -74,7 +77,10 @@ export function AppHeader(props: AppHeaderProps) {
   const waiting = sessions.filter((s) => s.alert?.waiting).length
   const repoUrl = sandbox?.repoUrl ?? ""
   const shareable = focused && session !== null && sandbox !== null && allows(sandbox, "sandbox:share")
-  const sharing = useSessionShares(session?.sandboxId ?? "", session?.name ?? "", shareable).data
+  const sharing = useSessionShares(session?.sandboxId ?? "", session?.name ?? "", {
+    enabled: shareable,
+    waiting: session?.suggestions,
+  }).data
   // Proibido e sem ninguém para tirar, o botão não serve para nada.
   const canShare = shareable && (!sharing || sharing.policy.watch.value || sharing.shares.length > 0)
   const watched = sharing?.shares.some((s) => s.watching) ?? false
@@ -162,6 +168,15 @@ export function AppHeader(props: AppHeaderProps) {
                   menu={hidden.includes("merge-request") ? menu : undefined}
                   sandboxId={session.sandboxId}
                   repoUrl={repoUrl}
+                />
+              )}
+              {sharing && (
+                <SuggestionsPanel
+                  key={`suggestions/${session.key}`}
+                  session={session}
+                  suggestions={sharing.suggestions}
+                  now={now}
+                  onTerminal={props.onTerminal}
                 />
               )}
               {canShare && (
