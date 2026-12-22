@@ -160,6 +160,29 @@ ingress:
   tlsSecret: ""
   annotations: {}
 
+# Registros dos serviços: text ou json; debug, info, warn ou error.
+logs:
+  format: text
+  level: info
+
+# Métricas do Prometheus, numa porta que não é a de nenhum serviço
+# (docs/operations/observabilidade.md). Desligadas, a porta não abre.
+metrics:
+  enabled: false
+  port: 9464
+  # Quem coleta, em seletores de NetworkPolicy. Obrigatório: as sandboxes
+  # alcançam o Relay e o proxy de saída, e só esta lista as separa das métricas.
+  # Ex.: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+  from: []
+  # Chave de existingSecret com um token de 16 caracteres ou mais, exigido a cada
+  # coleta. Use num cluster em que a NetworkPolicy não valha para todos os nós.
+  tokenKey: ""
+  # Exige o Prometheus Operator.
+  serviceMonitor:
+    enabled: false
+    labels: {} # os que o seu Prometheus procura
+    interval: 30s
+
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { memory: 512Mi }

@@ -125,6 +125,13 @@ migrations-check: ## Reprova mudança em migração do banco já presente na mai
 	python3 -m unittest scripts/test_migrations_check.py
 	sh scripts/migrations-check.sh "$(BASE)"
 
+promtool = docker run --rm --network none -v "$(CURDIR)/deploy/observability:/regras:ro" -w /regras --entrypoint promtool $(call tool,prometheus)
+
+.PHONY: observability-check
+observability-check: ## Confere e testa as regras de alerta com o promtool
+	$(promtool) check rules alertas.yml
+	$(promtool) test rules alertas_test.yml
+
 .PHONY: vm-check
 vm-check: ## Testa os scripts da VM de teste (com comandos simulados)
 	sh deploy/vm/test.sh

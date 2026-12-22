@@ -24,3 +24,17 @@ resources: {{- toYaml .Values.resources | nindent 2 }}
 {{- define "ra.secret" -}}
 {{ required "existingSecret é obrigatório" .Values.existingSecret }}
 {{- end }}
+
+{{- /* Registros e métricas. Uso: dict "root" . "prefix" "RELAY". */ -}}
+{{- define "ra.observabilityEnv" -}}
+- { name: LOG_FORMAT, value: {{ .root.Values.logs.format | quote }} }
+- { name: LOG_LEVEL, value: {{ .root.Values.logs.level | quote }} }
+{{- if .root.Values.metrics.enabled }}
+- name: POD_IP
+  valueFrom: { fieldRef: { fieldPath: status.podIP } }
+- { name: {{ .prefix }}_METRICS_ADDR, value: "[$(POD_IP)]:{{ .root.Values.metrics.port }}" }
+{{- with .root.Values.metrics.tokenKey }}
+{{ include "ra.secretEnv" (dict "name" "METRICS_TOKEN" "key" . "secret" (include "ra.secret" $.root)) }}
+{{- end }}
+{{- end }}
+{{- end }}

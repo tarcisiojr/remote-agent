@@ -1,0 +1,76 @@
+# Testes das regras (promtool test rules): cada uma dispara com o problema e
+# fica quieta sem ele.
+rule_files: [alertas.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: tudo bem
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane",version="1"}', values: "1x200" }
+      - { series: 'remote_agents_build_info{component="relay",version="1"}', values: "1x200" }
+      - { series: 'remote_agents_build_info{component="egress",version="1"}', values: "1x200" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="database"}', values: "1x200" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="vault"}', values: "1x200" }
+      - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="2xx"}', values: "0+100x200" }
+      - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="5xx"}', values: "0+1x200" }
+      - { series: 'remote_agents_routine_last_success_timestamp_seconds{component="controlplane",routine="alerts"}', values: "0+60x200" }
+      - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "20x200" }
+      - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "900000x200" }
+      - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0x200" }
+      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="renew",result="error"}', values: "0x200" }
+      - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="ok"}', values: "0+10x200" }
+      - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="error"}', values: "0+1x200" }
+      - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "2x200" }
+      - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
+    promql_expr_test:
+      - expr: count(ALERTS) or vector(0)
+        eval_time: 180m
+        exp_samples: [{ value: 0 }]
+
+  - name: tudo quebrado
+    interval: 1m
+    input_series:
+      - { series: 'remote_agents_build_info{component="controlplane",version="1"}', values: "1x200" }
+      - { series: 'remote_agents_build_info{component="relay",version="1"}', values: "1x50" }
+      - { series: 'remote_agents_build_info{component="egress",version="1"}', values: "1x200" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="database"}', values: "0x200" }
+      - { series: 'remote_agents_dependency_up{component="controlplane",dependency="vault"}', values: "0x200" }
+      - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="2xx"}', values: "0+10x200" }
+      - { series: 'remote_agents_http_requests_total{component="controlplane",route="/a",method="GET",status="5xx"}', values: "0+10x200" }
+      - { series: 'remote_agents_routine_last_success_timestamp_seconds{component="controlplane",routine="alerts"}', values: "0x200" }
+      - { series: 'remote_agents_scheduler_lag_seconds{component="controlplane"}', values: "0+60x200" }
+      - { series: 'remote_agents_vault_token_ttl_seconds{component="controlplane"}', values: "3600x200" }
+      - { series: 'remote_agents_sandbox_operation_failures_total{component="controlplane",operation="create",reason="other"}', values: "0+1x200" }
+      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="renew",result="error"}', values: "0x100 1x100" }
+      - { series: 'remote_agents_vault_requests_total{component="controlplane",operation="read",result="error"}', values: "0+2x200" }
+      - { series: 'remote_agents_provider_requests_total{component="controlplane",operation="start",result="error"}', values: "0+2x200" }
+      - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="ok"}', values: "0+1x200" }
+      - { series: 'remote_agents_scm_requests_total{component="controlplane",provider="gitlab",result="error"}', values: "0+9x200" }
+      - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "10x200" }
+      - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
+    promql_expr_test:
+      # Todas as treze, uma vez cada.
+      - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
+        eval_time: 180m
+        exp_samples: [{ value: 13 }]
+      - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
+        eval_time: 180m
+        exp_samples: [{ labels: '{component="relay"}', value: 1 }]
+      - expr: count by (dependency) (ALERTS{alertname="RemoteAgentsDependenciaForaDoAr",alertstate="firing"})
+        eval_time: 180m
+        exp_samples: [{ labels: '{dependency="vault"}', value: 1 }]
+
+  - name: ninguém responde desde o começo
+    interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing",component="controlplane",severity="critical"}'
+            value: 1
+          - labels: 'ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing",component="relay",severity="critical"}'
+            value: 1
+          - labels: 'ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing",component="egress",severity="critical"}'
+            value: 1

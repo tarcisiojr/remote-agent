@@ -20,6 +20,12 @@ x-no-proxy: &no-proxy
   NO_PROXY: &internal controlplane,relay,egress,keycloak,openbao,postgres,localhost,127.0.0.1
   no_proxy: *internal
 
+# Registros e métricas dos três serviços (docs/operations/observabilidade.md).
+x-observability: &observability
+  LOG_FORMAT: ${LOG_FORMAT:-text}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -88,12 +94,16 @@ services:
       dockerfile: deploy/images/go.Dockerfile
       args: { CMD: relay, GOPROXY: }
     environment:
-      <<: *no-proxy
+      <<: [*no-proxy, *observability]
+      # Este nome só existe na rede platform: a porta não abre no lado das sandboxes.
+      RELAY_METRICS_ADDR: ${METRICS_PORT:+relay-metrics:${METRICS_PORT}}
       RELAY_AGENT_KEY: ${AGENT_KEY}
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
       RELAY_PLATFORM_URL: http://controlplane:8090
       RELAY_ALLOWED_ORIGINS: localhost:${WEB_PORT:-5173},localhost:8090
-    networks: [platform, sandboxes]
+    networks:
+      platform: { aliases: [relay-metrics] }
+      sandboxes:
 
   egress:
     build:
@@ -101,7 +111,9 @@ services:
       dockerfile: deploy/images/go.Dockerfile
       args: { CMD: egress, GOPROXY: }
     environment:
-      <<: *no-proxy
+      <<: [*no-proxy, *observability]
+      # Este nome só existe na rede platform: a porta não abre no lado das sandboxes.
+      EGRESS_METRICS_ADDR: ${METRICS_PORT:+egress-metrics:${METRICS_PORT}}
       EGRESS_ALLOW: >-
         .anthropic.com,.claude.ai,.claude.com,
         gitlab.com,.gitlab.com,github.com,.github.com,.githubusercontent.com,
@@ -114,7 +126,9 @@ services:
       # O administrador libera ou desliga destinos em Configurações > Rede.
       EGRESS_POLICY_URL: http://controlplane:8090
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
-    networks: [platform, sandboxes]
+    networks:
+      platform: { aliases: [egress-metrics] }
+      sandboxes:
 
   controlplane:
     build:
@@ -128,8 +142,9 @@ services:
       keycloak: { condition: service_healthy }
     <<: *secrets
     environment:
-      <<: *no-proxy
+      <<: [*no-proxy, *observability]
       CP_ADDR: ":8090"
+      CP_METRICS_ADDR: ${METRICS_PORT:+controlplane-metrics:${METRICS_PORT}}
       CP_DATABASE_URL: postgres://ra:${PG_PASSWORD}@postgres:5432/remote_agents?sslmode=disable
       CP_RELAY_URL: http://relay:8080
       CP_AGENT_RELAY_URL: ws://relay:8080
@@ -160,7 +175,8 @@ services:
       - ../blueprints:/etc/remote-agents/blueprints:ro
     ports:
       - "127.0.0.1:8090:8090"
-    networks: [platform]
+    networks:
+      platform: { aliases: [controlplane-metrics] }
 
   # Só constrói a imagem das sandboxes (o control plane cria os containers).
   sandbox-image:

@@ -40,6 +40,7 @@ spec:
             {{- include "ra.secretEnv" (dict "name" "OPENBAO_TOKEN" "secret" $secret) | nindent 12 }}
             - { name: CP_OPENBAO_URL, value: {{ . | quote }} }
             {{- end }}
+            {{- include "ra.observabilityEnv" (dict "root" . "prefix" "CP") | nindent 12 }}
             - { name: CP_AUTH_MODE, value: {{ .Values.auth.mode | quote }} }
             {{- if ne .Values.auth.mode "dev" }}
             {{- $_ := required "openbaoURL é obrigatório fora do modo dev" .Values.openbaoURL }}
@@ -89,7 +90,12 @@ spec:
             - { name: CP_KUBE_REGISTRY_IP, value: {{ .Values.registry.clusterIP | quote }} }
             {{- end }}
             - { name: CP_KUBE_IMAGE_PULL_SECRET, value: {{ .Values.images.pullSecret | quote }} }
-          readinessProbe: { httpGet: { path: /api/healthz, port: 8090 } }
+          # A partida espera o provedor de login por alguns minutos antes de atender.
+          startupProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 5, failureThreshold: 120 }
+          # Só o processo travado reinicia: banco, cofre ou Relay fora não entram
+          # aqui, porque reiniciar não os traria de volta.
+          livenessProbe: { httpGet: { path: /api/healthz, port: 8090 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
+          readinessProbe: { httpGet: { path: /api/readyz, port: 8090 }, timeoutSeconds: 5 }
           volumeMounts:
             - { name: catalog, mountPath: /etc/remote-agents, readOnly: true }
             - { name: relay-ca, mountPath: /relay-ca, readOnly: true }

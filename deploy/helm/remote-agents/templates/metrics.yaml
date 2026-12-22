@@ -1,0 +1,48 @@
+{{- if .Values.metrics.enabled }}
+{{- /* Uma lista vazia, na NetworkPolicy, deixaria entrar todo mundo. */ -}}
+{{- if not .Values.metrics.from }}{{ fail "metrics.from é obrigatório com metrics.enabled: diga quem coleta as métricas" }}{{ end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: metrics }
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [controlplane, relay, egress] }] }
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{- toYaml .Values.metrics.from | nindent 8 }}
+      ports: [{ protocol: TCP, port: {{ .Values.metrics.port }} }]
+{{- range $app := list "controlplane" "relay" "egress" }}
+---
+# Serviço à parte: o do {{ $app }} não ganha a porta das métricas.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $app }}-metrics
+  labels: { remote-agents.metrics: "true" }
+spec:
+  clusterIP: None
+  # O control plane fora de prontidão é justamente o que se quer medir.
+  publishNotReadyAddresses: true
+  selector: { app: {{ $app }} }
+  ports: [{ name: metrics, port: {{ $.Values.metrics.port }} }]
+{{- end }}
+{{- if .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: remote-agents
+  {{- with .Values.metrics.serviceMonitor.labels }}
+  labels: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector: { matchLabels: { remote-agents.metrics: "true" } }
+  endpoints:
+    - port: metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      {{- with .Values.metrics.tokenKey }}
+      authorization:
+        type: Bearer
+        credentials: { name: {{ include "ra.secret" $ }}, key: {{ . }} }
+      {{- end }}
+{{- end }}
+{{- end }}

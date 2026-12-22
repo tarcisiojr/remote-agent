@@ -10,4 +10,6 @@ images:
   agents: { claude: remote-agents/agent-claude:dev, opencode: remote-agents/agent-opencode:dev }
 auth: { mode: dev, secureCookies: false }
 relay: { tlsSecret: relay-tls }
+# A interface faz as vezes do Prometheus: a imagem dela tem com que coletar.
+metrics: { enabled: true, from: [{ podSelector: { matchLabels: { app: web } } }] }
 sandboxes: { workspaceSize: 1Gi, homeSize: 1Gi }

@@ -18,10 +18,12 @@ spec:
           env:
             {{- include "ra.secretEnv" (dict "name" "RELAY_AGENT_KEY" "key" "AGENT_KEY" "secret" (include "ra.secret" .)) | nindent 12 }}
             {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
+            {{- include "ra.observabilityEnv" (dict "root" . "prefix" "RELAY") | nindent 12 }}
             - { name: RELAY_PLATFORM_URL, value: "http://controlplane:8090" }
             - { name: RELAY_ALLOWED_ORIGINS, value: {{ (urlParse (required "publicURL é obrigatório" .Values.publicURL)).host | quote }} }
             - { name: RELAY_TLS_CERT_FILE, value: /tls/tls.crt }
             - { name: RELAY_TLS_KEY_FILE, value: /tls/tls.key }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
           readinessProbe: { httpGet: { path: /healthz, port: 8080, scheme: HTTPS } }
           volumeMounts: [{ name: tls, mountPath: /tls, readOnly: true }]
       volumes: [{ name: tls, secret: { secretName: {{ required "relay.tlsSecret é obrigatório" .Values.relay.tlsSecret }} } }]

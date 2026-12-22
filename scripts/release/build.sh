@@ -15,11 +15,12 @@ sbom="$(sh "$here/tool.sh" sbom)"
 revision="$(git rev-parse HEAD)"
 mkdir -p "$out"
 for image in "$@"; do
-  file="$image" args="VERSION=$version"
-  case "$image" in controlplane | relay | egress) file=go args="CMD=$image" ;; esac
+  file="$image" cmd=""
+  case "$image" in controlplane | relay | egress) file=go cmd="$image" ;; esac
   echo "== $image ($arch)"
   rm -rf "${out:?}/$image-$arch"
-  docker buildx build --builder "$builder" --platform "linux/$arch" -f "deploy/images/$file.Dockerfile" --build-arg "$args" \
+  docker buildx build --builder "$builder" --platform "linux/$arch" -f "deploy/images/$file.Dockerfile" --build-arg "VERSION=$version" \
+    ${cmd:+--build-arg "CMD=$cmd"} \
     ${GOPROXY:+--build-arg "GOPROXY=$GOPROXY"} \
     --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$revision" \
     --label "org.opencontainers.image.source=${SOURCE:-}" --label "org.opencontainers.image.url=${SOURCE:-}" \

@@ -71,6 +71,25 @@ if not init or [m["status"] for m in init["mcp_servers"] if m["name"] == "remote
     raise SystemExit(f"ferramentas da plataforma fora do ar: {init and init['mcp_servers']} {out.stderr[-500:]}")
 print("ok: ferramentas da plataforma conectadas ao agente", flush=True)
 
+
+
+def kubectl(*args):
+    return subprocess.run(["kubectl", *args], capture_output=True, text=True)
+
+
+# As métricas respondem a quem o chart liberou e a mais ninguém: a sandbox
+# alcança o Relay e o proxy de saída, mas não esta porta deles.
+for app, port in (("relay", 8080), ("egress", 3128)):
+    ip = kubectl("-n", "ra-control", "get", "pods", "-l", f"app={app}", "-o", "jsonpath={.items[0].status.podIP}").stdout
+    got = kubectl("-n", "ra-control", "exec", "deploy/web", "--", "wget", "-qO-", "-T", "5", f"http://{ip}:9464/metrics").stdout
+    assert "remote_agents_build_info" in got, f"{app}: a coleta liberada falhou"
+    probe = "curl -sk --noproxy '*' -m 5 -o /dev/null {}; echo $?"
+    service, metrics = (kubectl("-n", "ra-exec", "exec", pod, "--", "sh", "-c", probe.format(url)).stdout.strip()
+                        for url in (f"{'https' if app == 'relay' else 'http'}://{ip}:{port}/healthz", f"http://{ip}:9464/metrics"))
+    assert service == "0", f"{app}: a sandbox deveria alcançar o serviço (curl {service})"
+    assert metrics in ("7", "28"), f"{app}: a sandbox alcançou as métricas (curl {metrics})"
+print("ok: métricas fora do alcance da sandbox", flush=True)
+
 call("POST", f"/api/v1/sandboxes/{sid}/suspend", {})
 wait("suspensa", lambda: in_state(sid, "suspended"))
 call("POST", f"/api/v1/sandboxes/{sid}/resume", {})
