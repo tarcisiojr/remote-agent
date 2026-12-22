@@ -248,6 +248,8 @@ type Resource struct {
 	TeamID  string
 	// GuestID é a pessoa de um convite.
 	GuestID string
+	// GuestByName diz que o dono convidou a pessoa, e não o time dela.
+	GuestByName bool
 	// Open marca o que toda a organização usa.
 	Open bool
 	// Schedule separa o agendamento do gatilho, que têm as mesmas regras e
@@ -319,7 +321,7 @@ func relations(user User, res Resource) []Relation {
 	if owns {
 		out = append(out, IsOwner)
 	}
-	if res.GuestID != "" && res.GuestID == user.ID && canBeGuest(user) {
+	if res.GuestID != "" && res.GuestID == user.ID && canBeGuest(user, res.GuestByName) {
 		out = append(out, IsGuest)
 	}
 	if res.Open {
@@ -339,9 +341,9 @@ func relations(user User, res Resource) []Relation {
 	return out
 }
 
-// canBeGuest diz quem pode ser convidado para a sessão de outra pessoa. Quem
-// administra a plataforma não entra em sessão alheia, nem convidado pelo dono.
-func canBeGuest(user User) bool { return user.Role != RoleAdmin }
+// canBeGuest diz a quem serve um convite. Quem administra a plataforma só vê a
+// sessão de outra pessoa se o dono convidar pelo nome: o convite ao time não basta.
+func canBeGuest(user User, byName bool) bool { return byName || user.Role != RoleAdmin }
 
 // Can diz se a pessoa pode fazer a ação no recurso. Se ela chegou com um token
 // de API, a ação também precisa estar nos escopos dele.

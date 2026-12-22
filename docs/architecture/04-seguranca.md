@@ -266,7 +266,8 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 |---|---|
 | Só o dono convida, vê os convites e os encerra | `ShareSession`, em `authz.go` |
 | O convite é de uma sessão. A rota recebe o id dele, e nunca o da sandbox | `api/shares.go`; um teste passa por todas as rotas do servidor e falha se uma nova não disser quem entra |
-| Administrador e auditor não são convidados, e quem vira um deles perde o acesso | `canBeGuest` (administrador) e `relations` (auditor), em `authz.go` |
+| O administrador só vê a sessão se o dono o convidar pelo nome. O convite ao time não o alcança, e quem passa a administrar perde o que veio pelo time | `canBeGuest`, em `authz.go`, e `by_name`, no convite |
+| O auditor não é convidado, e quem vira um perde o acesso | `relations`, em `authz.go` |
 | Quem acompanha não digita nem redimensiona | O control plane não repassa o que recebe, e o canal do Relay só tem um sentido. O cliente só de leitura do tmux é uma camada a mais, dentro da sandbox do dono |
 | O que o agente copia não vai para quem acompanha | O `agentd` anexa com um tipo de terminal sem esse recurso, e a interface não o atende |
 | O convite acaba com o prazo, o time, o bloqueio, a política, a sessão ou a sandbox | O pacote `sharing` fecha as conexões na hora e confere todas a cada 15 segundos. Sair do time apaga o convite no banco, por chave estrangeira |

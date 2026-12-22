@@ -81,6 +81,20 @@ func testShares(t *testing.T, s cp.Store) {
 		t.Errorf("convite guardado: %+v", list)
 	}
 
+	// O convite pelo nome continua sendo, mesmo que o time venha a ser convidado;
+	// numa sessão nova, conta só o convite novo.
+	for _, step := range []struct {
+		byName, want bool
+		born         time.Time
+	}{{false, false, at}, {true, true, at}, {false, true, at}, {false, false, at.Add(time.Second)}} {
+		again.ByName, again.SessionCreatedAt = step.byName, step.born
+		saved, err := s.PutSessionShares(ctx, []cp.SessionShare{again}, 2)
+		must(err)
+		if len(saved) != 1 || saved[0].ByName != step.want {
+			t.Errorf("convidar pelo nome=%v: %+v", step.byName, saved)
+		}
+	}
+
 	// O que não pode ser gravado não deixa nada pela metade.
 	for what, c := range map[string]struct {
 		err    error

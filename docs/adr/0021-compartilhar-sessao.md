@@ -17,7 +17,7 @@ Quem digita num terminal tem um shell: "deixar ajudar" e "emprestar a conta" sã
 - **Só ver é imposto em três camadas.** O control plane não repassa o que o navegador envia; o canal do Relay para quem acompanha só tem um sentido; e o `agentd` anexa ao tmux como cliente só de leitura, que não muda o tamanho da tela. A primeira e a segunda são a barreira: o `agentd` roda na sandbox do dono.
 - **O convite acaba com o motivo dele.** Além do prazo e do botão, encerram o acesso: sair do time ou o time ser apagado, bloquear uma das duas pessoas, a política apertar, a sessão acabar e a sandbox suspender ou ser apagada. A tela aberta fecha na hora. Uma conferência a cada 15 segundos cobre o resto, como o fim do login.
 - **O convite é da conversa, e não do nome da sessão.** O nome se repete quando uma sessão acaba e outra abre. O convite guarda quando a dele nasceu e só abre essa; sem a sandbox conectada para confirmar, não abre.
-- **Quem administra ou audita não é convidado**, nem pelo nome. É a leitura mais restrita da regra de que o administrador não entra no terminal alheio. Para quem administra, ela está numa função só, `canBeGuest`, em `authz.go`; quem audita já não opera sessão nenhuma.
+- **O administrador só vê a sessão se o dono o convidar pelo nome.** O papel não abre nada, e o convite ao time não o alcança, mesmo que ele seja do time: senão, o dono abriria a sessão a quem administra sem perceber. Por isso o convite guarda se foi pelo nome. Quem passa a administrar mantém o convite nominal e perde o que veio pelo time. A regra está numa função só, `canBeGuest`, em `authz.go`. Quem audita não é convidado: já não opera sessão nenhuma.
 - **A política tem três opções:** se dá para convidar (ligado), se dá para convidar quem não divide um time com o dono (desligado) e o prazo máximo (1 dia). A organização define, e o time só restringe o que é dele.
 - **Acompanhar não conta como uso.** Quem está vendo não segura a suspensão por ociosidade nem impede os avisos ao dono, mesmo reconectando.
 
@@ -36,4 +36,4 @@ Quem digita num terminal tem um shell: "deixar ajudar" e "emprestar a conta" sã
 - Quem acompanha vê a sessão no tamanho da tela do dono. Numa tela menor, a letra diminui até um limite, e depois a área rola.
 - A presença e as conexões de quem acompanha ficam na memória do control plane, que roda com uma réplica só. Reiniciá-lo derruba quem está vendo, e a tela reconecta sozinha.
 - Anexos, mudanças e preview continuam só do dono. Cada um seria um canal a mais, com permissão própria.
-- Quem administra e também desenvolve não acompanha a sessão de colegas.
+- Quem administra e também desenvolve precisa ser convidado pelo nome: o convite ao time não basta.

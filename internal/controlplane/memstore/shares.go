@@ -46,7 +46,8 @@ func (s *Store) PutSessionShares(_ context.Context, shares []cp.SessionShare, li
 			next = append(next, n)
 			continue
 		}
-		n.ID = next[same].ID
+		old := next[same]
+		n.ID, n.ByName = old.ID, n.ByName || old.ByName && old.SessionCreatedAt.Equal(n.SessionCreatedAt)
 		next[same], out[i] = n, n
 	}
 	for _, n := range out {

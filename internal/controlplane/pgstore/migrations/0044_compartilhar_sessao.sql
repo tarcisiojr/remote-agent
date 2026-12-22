@@ -16,6 +16,9 @@ CREATE TABLE session_shares (
     -- Quando a sessão nasceu, no relógio da sandbox: o nome se repete, e o
     -- convite não passa para a sessão seguinte.
     session_created_at timestamptz NOT NULL,
+    -- Se o dono convidou a pessoa, e não só o time dela: quem administra a
+    -- plataforma só entra assim.
+    by_name    boolean NOT NULL,
     UNIQUE (sandbox_id, session, user_id),
     CHECK (owner_id <> user_id),
     CONSTRAINT session_shares_convidado_time FOREIGN KEY (team_id, user_id) REFERENCES team_members (team_id, user_id) ON DELETE CASCADE,

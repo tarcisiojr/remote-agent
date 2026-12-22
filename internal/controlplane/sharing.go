@@ -33,10 +33,15 @@ type SessionShare struct {
 	// SessionCreatedAt é quando a sessão nasceu, no relógio da sandbox. O nome se
 	// repete: outra sessão com o mesmo não é a que foi compartilhada.
 	SessionCreatedAt time.Time
+	// ByName diz que o dono convidou esta pessoa, e não só o time dela. O convite
+	// ao time não o desfaz.
+	ByName bool
 }
 
 // Resource descreve o convite para a autorização.
-func (s SessionShare) Resource() Resource { return Resource{OwnerID: s.OwnerID, GuestID: s.UserID} }
+func (s SessionShare) Resource() Resource {
+	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName}
+}
 
 // ShareFilter escolhe convites; campo vazio não filtra.
 type ShareFilter struct {

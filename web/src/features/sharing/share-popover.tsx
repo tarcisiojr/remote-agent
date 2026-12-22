@@ -177,6 +177,9 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
             placeholder="Escolha uma pessoa ou um time"
             onChange={setChosen}
           />
+          {target.startsWith("team:") && (
+            <FieldDescription>Quem administra a plataforma fica de fora: convide pelo nome.</FieldDescription>
+          )}
         </Field>
         {target === BY_EMAIL && (
           <Field>

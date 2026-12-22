@@ -377,3 +377,40 @@ func TestAberturaRegistradaSoComATela(t *testing.T) {
 		t.Errorf("com a tela, %d registros", n)
 	}
 }
+
+// Convidado pelo nome, quem administra vê a tela e só: digitar não chega, e a
+// sandbox continua fechada para ele. Sem convite, a sessão não existe.
+func TestQuemAdministraAcompanhaSeConvidado(t *testing.T) {
+	s := newSharedScene(t)
+	if _, resp, err := s.dial(s.ops, s.invite(), localUI); err == nil || resp.StatusCode != http.StatusNotFound {
+		t.Errorf("sem convite: %v", err)
+	}
+	if err := s.store.AddMember(context.Background(), "web", person(t, s.store, ops).ID, cp.TeamMember); err != nil {
+		t.Fatal(err)
+	}
+	var made sharesBody
+	_ = json.Unmarshal([]byte(s.call(s.ana, http.MethodPost, "/sandboxes/sbx-1/sessions/s1/shares", `{"email":"ops@x.com","seconds":3600}`, http.StatusCreated)), &made)
+	viewer, _, err := s.dial(s.ops, made.Shares[0].ID, localUI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.CloseNow()
+	screen := <-s.screens
+	defer screen.CloseNow()
+	if err := viewer.Write(testContext(t), websocket.MessageBinary, []byte("rm -rf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := screen.Write(testContext(t), websocket.MessageBinary, []byte("oi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := viewer.Read(testContext(t)); err != nil || string(got) != "oi" {
+		t.Errorf("tela: %q %v", got, err)
+	}
+	short, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, got, err := screen.Read(short); err == nil {
+		t.Errorf("o que ele digitou chegou ao Relay: %q", got)
+	}
+	s.call(s.ops, http.MethodGet, "/sandboxes/sbx-1/sessions/s1/terminal", "", http.StatusNotFound)
+	s.call(s.ops, http.MethodGet, "/sandboxes/sbx-1/sessions/s1/shares", "", http.StatusNotFound)
+}

@@ -85,7 +85,7 @@ test("o convite só abre a tela, e só para quem o recebeu", async ({ admin, new
     await newPerson("Bia"),
     await newPerson("Gil", "admin"),
   ]
-  await makeTeam(admin, [ana, duda, gil], [bia])
+  const team = await makeTeam(admin, [ana, duda, gil], [bia])
   const { id } = await ana.createSandbox({ title: "Fechada" })
   const base = `/api/v1/sandboxes/${id}`
   await ana.api.send("POST", `${base}/sessions`, { name: "s1" })
@@ -96,11 +96,6 @@ test("o convite só abre a tela, e só para quem o recebeu", async ({ admin, new
   const share = shares[0].id
   const status = async (person: Person, method: string, path: string, body?: unknown) =>
     (await person.api.fetch(method, path, body)).status()
-
-  // Quem administra não entra nem convidado.
-  const refused = await invite({ email: gil.email })
-  expect(refused.status()).toBe(422)
-  expect(await refused.text()).toContain("administra ou audita")
 
   for (const person of [duda, bia, gil]) {
     for (const [method, path, body] of [
@@ -122,6 +117,14 @@ test("o convite só abre a tela, e só para quem o recebeu", async ({ admin, new
   for (const person of [ana, bia, gil]) {
     expect(await status(person, "GET", watchPath(share)), person.name).toBe(404)
   }
+
+  // Quem administra só entra convidado pelo nome, e o convite só abre a tela.
+  const invited = async (body: object) =>
+    ((await (await invite(body)).json()) as { shares: { id: string; email: string }[] }).shares
+  expect((await invited({ teamId: team.id })).map((s) => s.email)).not.toContain(gil.email)
+  const [own] = await invited({ email: gil.email })
+  expect(await status(gil, "GET", watchPath(own.id))).toBe(426)
+  expect(await status(gil, "GET", `${base}/sessions/s1/terminal`)).toBe(404)
 })
 
 test("tirar a pessoa do time fecha a tela dela", async ({ admin, browser, newPerson }) => {

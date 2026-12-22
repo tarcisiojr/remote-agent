@@ -29,7 +29,7 @@ O acesso também acaba quando:
 | Você ou a pessoa sai do time que os liga, ou ele é apagado | na hora. Voltar ao time não refaz o convite |
 | Um de vocês é bloqueado | na hora |
 | A organização ou o time restringe a regra | na hora |
-| O papel de quem vê passa a `admin` ou `auditor`, ou o login dela vence | em até 15 segundos |
+| Quem vê passa a `auditor`, ou passa a `admin` e o convite foi ao time, ou o login vence | em até 15 segundos |
 
 ## O que a pessoa vê
 
@@ -50,7 +50,7 @@ Alguém vendo não conta como uso: a sandbox suspende por ociosidade como antes,
 
 Por padrão, quem divide um time com você. O que é de um time fica nele: numa sandbox do time Dados, só dá para convidar quem é do Dados. Uma sandbox que juntou arquivos de mais de um time não pode ser compartilhada.
 
-**Administradores e auditores não podem ser convidados.** Eles também não entram por conta própria, nem se forem do seu time.
+**Um administrador só vê a sessão se você o convidar pelo nome.** O papel dele não abre nada, e o convite ao time não o alcança, nem se ele for do time. Convidado, ele segue as mesmas regras: só vê, com prazo e registro. Auditores não podem ser convidados.
 
 ## As regras
 

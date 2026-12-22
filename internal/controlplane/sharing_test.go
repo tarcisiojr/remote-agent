@@ -8,14 +8,21 @@ import (
 
 // Só quem foi convidado entra, e o convite não abre mais nada da sandbox.
 func TestQuemEntraComUmConvite(t *testing.T) {
-	for name, want := range map[string]bool{
-		"membro": true, "de fora": true, "maintainer": true,
-		"admin": false, "auditor": false, "papel desconhecido": false, "ninguém": false,
+	for name, want := range map[string]struct{ byTeam, byName bool }{
+		"membro": {true, true}, "de fora": {true, true}, "maintainer": {true, true},
+		"admin": {false, true}, "auditor": {}, "papel desconhecido": {}, "ninguém": {},
 	} {
 		user := people[name]
 		res := Resource{OwnerID: "eva", TeamID: "time", GuestID: user.ID}
-		if got := Can(user, WatchSession, res); got != want {
-			t.Errorf("%s: %v", name, got)
+		if got := Can(user, WatchSession, res); got != want.byTeam {
+			t.Errorf("%s, pelo time: %v", name, got)
+		}
+		res.GuestByName = true
+		if got := Can(user, WatchSession, res); got != want.byName {
+			t.Errorf("%s, pelo nome: %v", name, got)
+		}
+		if Can(user, WatchSession, Resource{OwnerID: "eva", TeamID: "time", GuestByName: true}) {
+			t.Errorf("%s entrou sem convite", name)
 		}
 		if err := Authorize(people["dona"], WatchSession, res); !errors.Is(err, ErrNotFound) && user.ID != "ana" {
 			t.Errorf("convite de %s usado por outra pessoa: %v", name, err)

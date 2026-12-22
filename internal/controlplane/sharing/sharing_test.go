@@ -225,8 +225,11 @@ func TestQuemNaoPodeSerConvidado(t *testing.T) {
 	if !errors.Is(unknown, cp.ErrInvalidInput) || unknown.Error() != outsider.Error() {
 		t.Errorf("a recusa conta quem tem conta: %v / %v", unknown, outsider)
 	}
-	if err := ask(Request{Email: "ops@x.com", Seconds: 3600}); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "Ops administra") {
-		t.Errorf("administrador do time: %v", err)
+	// Quem só audita não acompanha: do time, a recusa diz por quê; de fora, não.
+	audits := c.Person(t, "aud", cp.RoleAuditor)
+	c.must(c.Store.AddMember(ctx, "web", audits.ID, cp.TeamMember))
+	if err := ask(Request{Email: "aud@x.com", Seconds: 3600}); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "só audita") {
+		t.Errorf("auditor do time: %v", err)
 	}
 	for name, req := range map[string]Request{
 		"si mesma": {Email: "ana@x.com", Seconds: 3600}, "ninguém": {Seconds: 3600}, "os dois": {Email: "bia@x.com", TeamID: "web", Seconds: 3600},
@@ -242,14 +245,20 @@ func TestQuemNaoPodeSerConvidado(t *testing.T) {
 			t.Errorf("sessão %q: %v", session, err)
 		}
 	}
-	// Com a regra ligada, a de fora entra; quem administra, não, nem o e-mail diz.
+	// Quem administra segue a mesma regra de times que qualquer pessoa.
 	c.must(c.Store.RemoveMember(ctx, "web", c.Admin.ID))
+	if err := ask(Request{Email: "ops@x.com", Seconds: 3600}); err == nil || err.Error() != unknown.Error() {
+		t.Errorf("administrador de fora: %v", err)
+	}
+	// Com a regra ligada, quem é de fora entra; quem audita, não, nem o e-mail diz.
+	c.must(c.Store.RemoveMember(ctx, "web", audits.ID))
 	c.policy(cp.Sharing{OutsideTeam: new(true)}, cp.Sharing{})
 	if share := c.invite("duda@x.com"); share.TeamID != "" {
 		t.Errorf("de fora: %+v", share)
 	}
-	if err := ask(Request{Email: "ops@x.com", Seconds: 3600}); err == nil || err.Error() != unknown.Error() {
-		t.Errorf("administrador de fora: %v", err)
+	c.invite("ops@x.com")
+	if err := ask(Request{Email: "aud@x.com", Seconds: 3600}); err == nil || err.Error() != unknown.Error() {
+		t.Errorf("auditor de fora: %v", err)
 	}
 	c.policy(cp.Sharing{}, cp.Sharing{Watch: new(false)})
 	if err := ask(Request{Email: "bia@x.com", Seconds: 3600}); !errors.Is(err, cp.ErrForbidden) {
@@ -298,7 +307,6 @@ func TestOQueEncerraOAcesso(t *testing.T) {
 		do  func(c *scene)
 	}{
 		"bloquear a convidada":  {Lost, func(c *scene) { c.must(c.Store.SetUserAccess(ctx, c.Bia.ID, cp.RoleDev, true)) }},
-		"virar administradora":  {Lost, func(c *scene) { c.must(c.Store.SetUserAccess(ctx, c.Bia.ID, cp.RoleAdmin, false)) }},
 		"virar auditora":        {Lost, func(c *scene) { c.must(c.Store.SetUserAccess(ctx, c.Bia.ID, cp.RoleAuditor, false)) }},
 		"bloquear a dona":       {Lost, func(c *scene) { c.must(c.Store.SetUserAccess(ctx, c.Ana.ID, cp.RoleDev, true)) }},
 		"a organização desliga": {Lost, func(c *scene) { c.policy(cp.Sharing{Watch: new(false)}, cp.Sharing{}) }},
@@ -691,4 +699,50 @@ func TestSairDoTimeRegistraOFim(t *testing.T) {
 	c := newScene(t)
 	c.db.Fail("SessionShares")
 	c.s.Leaving(ctx, "web", "")(ctx) // sem o banco, a saída do time segue
+}
+
+// Quem administra a plataforma só acompanha se o dono o convidar pelo nome.
+func TestQuemAdministraSoEntraPeloNome(t *testing.T) {
+	c := newScene(t)
+	byTeam, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web", Seconds: 3600})
+	if c.must(err); len(byTeam) != 1 || byTeam[0].UserID != c.Bia.ID {
+		t.Fatalf("o convite ao time chegou a quem administra: %+v", byTeam)
+	}
+	if got, err := c.s.Received(ctx, c.Admin); err != nil || len(got) != 0 {
+		t.Errorf("sem convite: %+v %v", got, err)
+	}
+	if _, err := c.s.Open(ctx, c.Admin, byTeam[0].ID, signedIn); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("com o convite de outra pessoa: %v", err)
+	}
+	w := c.open(c.Admin, c.invite("ops@x.com").ID)
+	// Convidar o time depois não desfaz o convite dela.
+	_, err = c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web", Seconds: 3600})
+	c.must(err)
+	c.must(c.s.Refresh(ctx))
+	c.alive(w)
+	c.policy(cp.Sharing{Watch: new(false)}, cp.Sharing{})
+	c.must(c.s.Refresh(ctx))
+	c.ended(w, Lost)
+}
+
+// Quem passa a administrar mantém o convite feito pelo nome e perde o do time.
+func TestPromocaoAAdministrador(t *testing.T) {
+	for name, req := range map[string]Request{"pelo nome": {Email: "bia@x.com", Seconds: 3600}, "pelo time": {TeamID: "web", Seconds: 3600}} {
+		t.Run(name, func(t *testing.T) {
+			c := newScene(t)
+			made, err := c.s.Share(ctx, c.Ana, sbx, "main", req)
+			c.must(err)
+			w := c.open(c.Bia, made[0].ID)
+			c.must(c.Store.SetUserAccess(ctx, c.Bia.ID, cp.RoleAdmin, false))
+			c.must(c.s.Refresh(ctx))
+			if req.TeamID == "" {
+				c.alive(w)
+				return
+			}
+			c.ended(w, Lost)
+			if left, _ := c.Store.SessionShares(ctx, cp.ShareFilter{}); len(left) != 0 {
+				t.Errorf("o convite ficou: %+v", left)
+			}
+		})
+	}
 }

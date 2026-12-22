@@ -129,7 +129,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	for i, g := range guests {
 		shares[i] = cp.SessionShare{
 			ID: ids.New("shr"), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
-			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born,
+			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born, ByName: req.TeamID == "",
 		}
 	}
 	asked := slices.Clone(shares)
@@ -200,9 +200,10 @@ type guest struct {
 	team string
 }
 
-// canWatch diz se a pessoa pode ter um convite do dono, seja qual for a sandbox.
-func canWatch(u cp.User, ownerID string) bool {
-	return u.ID != ownerID && cp.CheckOperator(u) == nil && cp.Can(u, cp.WatchSession, cp.Resource{OwnerID: ownerID, GuestID: u.ID})
+// canWatch diz se a pessoa pode ter um convite do dono, pelo nome ou pelo time,
+// seja qual for a sandbox.
+func canWatch(u cp.User, ownerID string, byName bool) bool {
+	return u.ID != ownerID && cp.CheckOperator(u) == nil && cp.Can(u, cp.WatchSession, cp.Resource{OwnerID: ownerID, GuestID: u.ID, GuestByName: byName})
 }
 
 func (s *Service) guestByEmail(ctx context.Context, look *lookup, sb cp.Sandbox, owner cp.User, policy cp.SharingPolicy, email string) ([]guest, error) {
@@ -225,11 +226,11 @@ func (s *Service) guestByEmail(ctx context.Context, look *lookup, sb cp.Sandbox,
 	if !ok {
 		return nil, notInvitable
 	}
-	if !canWatch(person, owner.ID) {
+	if !canWatch(person, owner.ID, true) {
 		// Quem divide um time com o dono já aparece para ele: a recusa pode dizer
 		// por quê.
 		if team != "" {
-			return nil, fmt.Errorf("%w: %s administra ou audita a plataforma, e não pode ser convidado para a sessão de outra pessoa", cp.ErrInvalidInput, person.Name)
+			return nil, fmt.Errorf("%w: %s só audita a plataforma, e não pode acompanhar a sessão de outra pessoa", cp.ErrInvalidInput, person.Name)
 		}
 		return nil, notInvitable
 	}
@@ -251,12 +252,12 @@ func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, o
 		if err != nil {
 			return nil, err
 		}
-		if team, ok := cp.ShareTeam(sb, owner, person, teamID, false); ok && canWatch(person, owner.ID) {
+		if team, ok := cp.ShareTeam(sb, owner, person, teamID, false); ok && canWatch(person, owner.ID, false) {
 			out = append(out, guest{person, team})
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: ninguém deste time pode acompanhar esta sessão", cp.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: ninguém deste time pode acompanhar esta sessão; quem administra a plataforma só entra se for convidado pelo nome", cp.ErrInvalidInput)
 	}
 	return out, nil
 }
@@ -432,7 +433,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		return access{}, Expired
 	case sb.State != cp.StateRunning:
 		return access{}, SessionEnded
-	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID):
+	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID, o.ByName):
 		return access{}, Lost
 	}
 	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until}
