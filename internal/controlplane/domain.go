@@ -58,6 +58,9 @@ type User struct {
 	// Disabled impede a pessoa de entrar e os agentes dela de iniciar tarefas.
 	Disabled           bool `json:"-"`
 	MustChangePassword bool `json:"-"`
+	// LastLoginAt é a última vez que um provedor de login a reconheceu; zero, se
+	// a plataforma não sabe. Nas contas com senha, fica vazio.
+	LastLoginAt time.Time `json:"-"`
 	// Teams são os times da pessoa.
 	Teams []Membership `json:"-"`
 	// Token é o token de API com que ela fez este pedido; nil, entrou pelo

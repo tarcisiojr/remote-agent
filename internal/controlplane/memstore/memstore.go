@@ -94,6 +94,9 @@ func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 			if u.ExternalRole && (u.Role == cp.RoleAdmin || !s.lastAdmin(id)) {
 				existing.Role = u.Role
 			}
+			if !u.LastLoginAt.IsZero() {
+				existing.LastLoginAt = u.LastLoginAt
+			}
 			s.users[id] = existing
 			return s.withTeams(existing), nil
 		}

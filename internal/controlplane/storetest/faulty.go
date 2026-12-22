@@ -177,8 +177,8 @@ func (f *Faulty) LocalUser(ctx context.Context, subject string) (cp.User, string
 	return f.Store.LocalUser(ctx, subject)
 }
 
-func (f *Faulty) SetPassword(ctx context.Context, id, hash string, mustChange bool) error {
-	return run(f, "SetPassword", func() error { return f.Store.SetPassword(ctx, id, hash, mustChange) })
+func (f *Faulty) SetPassword(ctx context.Context, id, hash string, mustChange, dropTokens bool) (int, error) {
+	return query(f, "SetPassword", func() (int, error) { return f.Store.SetPassword(ctx, id, hash, mustChange, dropTokens) })
 }
 
 func (f *Faulty) SetUserAccess(ctx context.Context, id string, role cp.Role, disabled bool) error {

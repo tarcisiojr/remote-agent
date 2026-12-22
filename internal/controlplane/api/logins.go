@@ -51,7 +51,7 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 			body: newPerson{}, needs: []string{"email", "name", "role"}, status: http.StatusCreated, out: personCreated{},
 		},
 		route{pattern: "PUT /api/v1/access/people/{id}", summary: "Muda o papel e o bloqueio", handler: l.handleSetAccess, action: cp.ManageAccess, body: personAccess{}, needs: []string{"role"}},
-		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
+		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", note: "Encerra os logins e apaga os tokens de API da pessoa.", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
 	)
 }
 
@@ -60,6 +60,8 @@ type (
 	passwordChange struct {
 		Current string `json:"current"`
 		New     string `json:"new"`
+		// RevokeTokens apaga também os tokens de API da pessoa.
+		RevokeTokens bool `json:"revokeTokens"`
 	}
 	accessView struct {
 		Local         bool   `json:"local"`
@@ -190,7 +192,7 @@ func (l *LoginRoutes) handleChangePassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	user := UserFrom(r)
-	err := l.Logins.ChangePassword(r.Context(), user, req.Current, req.New)
+	err := l.Logins.ChangePassword(r.Context(), user, req.Current, req.New, req.RevokeTokens)
 	if err == nil {
 		// A troca encerra as sessões; esta, de quem trocou, continua.
 		err = l.server.startSession(w, r, user)

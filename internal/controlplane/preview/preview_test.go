@@ -161,7 +161,7 @@ func TestSoODonoAbreAPorta(t *testing.T) {
 	// O token de API agiria como a pessoa: não chega à aplicação. O dela, sim.
 	r := httptest.NewRequest(http.MethodGet, base+"/", nil)
 	r.AddCookie(cookie)
-	r.Header["Authorization"] = []string{"Bearer rat_segredo", "Bearer da-aplicacao"}
+	r.Header["Authorization"] = []string{"Bearer rat_segredo", "Bearer da-aplicacao", "Bearer\trat_segredo", "Token rat_segredo"}
 	h.p.ServeHTTP(httptest.NewRecorder(), r)
 	if got := seen.Header.Values("Authorization"); len(got) != 1 || got[0] != "Bearer da-aplicacao" {
 		t.Fatalf("Authorization na aplicação: %q", got)

@@ -349,8 +349,11 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 			if l.Sessions != nil {
 				v.Sessions = l.Sessions
 			}
-			if !Can(user, ReadWorkspace, sb.Resource()) {
+			switch {
+			case !Can(user, ReadWorkspace, sb.Resource()):
 				v.Ports, v.Sessions = []int{}, outsideSessions(v.Sessions)
+			case !Can(user, OpenSandbox, sb.Resource()):
+				v.Sessions = withoutScreen(v.Sessions)
 			}
 		}
 		out = append(out, v)
@@ -367,6 +370,16 @@ func outsideSessions(sessions []protocol.SessionInfo) []protocol.SessionInfo {
 		out = append(out, protocol.SessionInfo{
 			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Preview: []string{},
 		})
+	}
+	return out
+}
+
+// withoutScreen tira das sessões o que o terminal mostrou. Quem só lê, com um
+// token de API, não recebe o fim da tela: pode haver um segredo impresso nela.
+func withoutScreen(sessions []protocol.SessionInfo) []protocol.SessionInfo {
+	out := slices.Clone(sessions)
+	for i := range out {
+		out[i].Preview, out[i].Alert = []string{}, nil
 	}
 	return out
 }

@@ -21,7 +21,8 @@ func (s *Server) tokenRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/token-policy", summary: "Mostra as regras dos tokens de API", handler: s.handleTokenPolicy, out: cp.APITokenPolicy{}},
 		route{
 			pattern: "PUT /api/v1/token-policy", summary: "Muda as regras dos tokens de API", handler: s.handleSetTokenPolicy, action: cp.ManageAccess,
-			body: cp.APITokenPolicy{}, needs: []string{"enabled", "maxDays"},
+			note: "`loginDays` é obrigatório: 0 deixa de exigir login recente de quem entra por um provedor.",
+			body: policyBody{}, needs: []string{"enabled", "maxDays", "loginDays"},
 		},
 		route{pattern: "GET /api/v1/access/tokens", summary: "Lista os tokens de API de todos", handler: s.handleListAllTokens, action: cp.ManageAccess, list: &tokenList, out: tokens.Token{}},
 	)
@@ -31,6 +32,12 @@ func (s *Server) tokenRoutes(mux *http.ServeMux) {
 type createdToken struct {
 	tokens.Token
 	Secret string `json:"secret"`
+}
+
+type policyBody struct {
+	Enabled   bool `json:"enabled"`
+	MaxDays   int  `json:"maxDays"`
+	LoginDays *int `json:"loginDays"`
 }
 
 func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
@@ -73,11 +80,17 @@ func (s *Server) handleTokenPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetTokenPolicy(w http.ResponseWriter, r *http.Request) {
-	var req cp.APITokenPolicy
+	var req policyBody
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.tokens.SetPolicy(r.Context(), UserFrom(r), req); err != nil {
+	// Faltar não pode valer 0, que desliga a exigência.
+	if req.LoginDays == nil {
+		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "informe loginDays; 0 não exige login recente")
+		return
+	}
+	policy := cp.APITokenPolicy{Enabled: req.Enabled, MaxDays: req.MaxDays, LoginDays: *req.LoginDays}
+	if err := s.tokens.SetPolicy(r.Context(), UserFrom(r), policy); err != nil {
 		writeDomainError(w, err)
 		return
 	}

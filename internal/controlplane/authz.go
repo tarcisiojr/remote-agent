@@ -51,8 +51,8 @@ const (
 	DeleteSandbox  Action = "sandbox:delete"
 	// ReadActivity mostra a que a sandbox está ligada e o que aconteceu nela.
 	ReadActivity Action = "sandbox:activity"
-	// ReadWorkspace mostra o que acontece dentro, sem mexer: as sessões, com o
-	// fim da tela de cada uma, as portas e as mudanças.
+	// ReadWorkspace mostra o que acontece dentro, sem mexer: as sessões, as portas
+	// e as mudanças. O fim da tela de cada sessão pede OpenSandbox.
 	ReadWorkspace Action = "sandbox:read"
 	// OpenSandbox mexe no que está dentro: sessões, terminal, anexos e cópia do
 	// workspace.

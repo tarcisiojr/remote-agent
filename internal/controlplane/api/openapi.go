@@ -401,6 +401,11 @@ func (s *schemas) output(rt route) (*jsonschema.Schema, error) {
 	}, err
 }
 
+// partial é o item de uma lista pedida com _fields.
+func partial(l *listSpec) *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "object", Required: []string{l.id()}, Description: "Com `_fields`: só os campos pedidos e o identificador"}
+}
+
 func (s *schemas) answer(rt route) (object, error) {
 	out := object{"description": http.StatusText(rt.success())}
 	if rt.media != "" {
@@ -408,6 +413,10 @@ func (s *schemas) answer(rt route) (object, error) {
 		return out, nil
 	}
 	schema, err := s.output(rt)
+	if schema != nil && rt.list != nil {
+		item := schema.Properties["results"]
+		item.Items = &jsonschema.Schema{AnyOf: []*jsonschema.Schema{item.Items, partial(rt.list)}}
+	}
 	if schema != nil {
 		out["content"] = content(jsonMedia, schema)
 	}

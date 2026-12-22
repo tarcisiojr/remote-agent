@@ -21,7 +21,8 @@ type UserStore interface {
 	// LocalUser devolve a conta própria e o hash da senha.
 	LocalUser(ctx context.Context, subject string) (User, string, error)
 	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
-	SetPassword(ctx context.Context, userID, hash string, mustChange bool) error
+	// dropTokens apaga também os tokens de API; devolve quantos eram.
+	SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (int, error)
 	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões. Devolve
 	// ErrConflict se a plataforma ficaria sem nenhum administrador com acesso.
 	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error

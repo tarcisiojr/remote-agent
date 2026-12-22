@@ -21,7 +21,7 @@ var openDetails = []string{
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox",
-	"person.create", "person.access", "person.last_admin", "login.provider_create", "login.provider_update", "login.provider_delete",
+	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"limits.update", "agents.update", "agents.save", "network.allow", "network.block", "notifications.google_chat", "theme.install",
 	"token.create", "token.revoke", "token.policy",

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -86,6 +87,7 @@ func TestTodaRotaEstaNaTabela(t *testing.T) {
 			t.Errorf("%s: declaração incoerente", rt.pattern)
 		}
 	}
+	registered = known
 	for _, pattern := range sourceRoutes(t) {
 		if !slices.Contains(known, pattern) {
 			t.Errorf("%s está no código e não na tabela", pattern)
@@ -186,6 +188,37 @@ func TestNomesDosComponentes(t *testing.T) {
 	}
 }
 
+// answered são as rotas que responderam com sucesso, sob contrato, em algum teste.
+var answered sync.Map
+
+// unanswered são as que nenhum teste daqui faz responder como de verdade.
+var unanswered = []string{
+	"DELETE /api/v1/sandboxes/{id}/sessions/{name}",       // quem responde é o Relay
+	"GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", // WebSocket
+	"POST /api/v1/sandboxes/{id}/uploads",                 // quem responde é o Relay
+}
+
+// TestMain cobra, com a suíte inteira, que toda rota tenha tido uma resposta
+// conferida com a especificação.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	code := m.Run()
+	filter := flag.Lookup("test.run").Value.String() + flag.Lookup("test.skip").Value.String() + flag.Lookup("test.list").Value.String()
+	if code == 0 && filter == "" {
+		for _, rt := range registered {
+			_, ok := answered.Load(rt)
+			if !ok && !slices.Contains(unanswered, rt) {
+				fmt.Println("nenhum teste confere a resposta de", rt)
+				code = 1
+			}
+		}
+	}
+	os.Exit(code)
+}
+
+// registered são as rotas da tabela completa, anotadas por TestTodaRotaEstaNaTabela.
+var registered []string
+
 // contract confere cada pedido e resposta dos testes da API com o que a
 // especificação diz da rota.
 type contract struct {
@@ -248,9 +281,12 @@ func (c *contract) check(rt route, r *http.Request, sent []byte, rec *httptest.R
 		if len(bytes.TrimSpace(body)) > 0 {
 			c.t.Errorf("%s respondeu um corpo que a especificação não diz: %s", rt.pattern, body)
 		}
-	case rt.out != nil && !r.URL.Query().Has(paramFields): // com _fields, o item vem incompleto
+	case rt.out != nil && r.URL.Query().Has(paramFields):
+		c.valid(rt, "resposta parcial", nil, body)
+	case rt.out != nil:
 		c.valid(rt, "resposta", nil, body)
 	}
+	answered.Store(rt.pattern, true)
 }
 
 // valid confere o JSON com o esquema, recusando até o campo a mais.
@@ -273,6 +309,9 @@ func (c *contract) valid(rt route, what string, fixed any, body []byte) {
 			}
 		default:
 			schema, err = set.output(rt)
+			if what == "resposta parcial" && err == nil {
+				schema.Properties["results"].Items = partial(rt.list)
+			}
 		}
 		if err != nil {
 			c.t.Errorf("%s, %s: %v", rt.pattern, what, err)

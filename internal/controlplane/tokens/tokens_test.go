@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/storetest"
 )
@@ -201,24 +202,109 @@ func TestTokenRecusadoNaHora(t *testing.T) {
 	refused(t, e, secret, "revogado")
 }
 
-// A senha redefinida pelo administrador fecha também os tokens.
-func TestSenhaProvisoriaFechaOToken(t *testing.T) {
+// Quem sai do provedor de login não entra mais, e a plataforma não fica sabendo:
+// sem um login recente, o token para. Entrar de novo o reativa.
+func TestTokenEsperaLoginRecente(t *testing.T) {
 	e := setup(t)
-	bia, err := e.db.CreateLocalUser(ctx, cp.User{Subject: "local|bia@x.com", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev}, "h")
-	if err != nil {
-		t.Fatal(err)
+	enter := func(at time.Time) {
+		t.Helper()
+		if _, err := e.db.UpsertUser(ctx, cp.User{Subject: "kc|ana", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev, LastLoginAt: at}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	days := func(n int) {
+		t.Helper()
+		if err := e.SetPolicy(ctx, e.ops, cp.APITokenPolicy{Enabled: true, MaxDays: 90, LoginDays: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	works := func(what, secret string) {
+		t.Helper()
+		if _, err := e.User(ctx, secret); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	parked := func() bool {
+		t.Helper()
+		list, err := e.List(ctx, e.ana)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		return list[0].NeedsLogin
+	}
+	_, secret := e.create(t, CreateRequest{Name: "CI", ExpiresInDays: 90})
+	works("sem a exigência", secret)
+
+	days(30)
+	refused(t, e, secret, "entre nela para reativar") // ninguém sabe quando a Ana entrou
+	enter(*e.clock)
+	works("acabou de entrar", secret)
+	*e.clock = e.clock.Add(30*24*time.Hour - time.Second)
+	works("no último instante", secret)
+	*e.clock = e.clock.Add(time.Second)
+	refused(t, e, secret, "faz 30 dias ou mais")
+	if !parked() {
+		t.Error("a lista não diz que o token está parado")
+	}
+	days(31)
+	works("com o prazo maior", secret)
+	days(30)
+	enter(*e.clock)
+	works("entrou de novo", secret)
+	if parked() {
+		t.Error("a lista ainda diz que o token está parado")
+	}
+	*e.clock = e.clock.AddDate(0, 0, 40)
+	days(0)
+	works("com a exigência desligada", secret)
+
+	// A conta com senha se bloqueia na própria plataforma.
+	days(1)
+	bia := e.local(t)
 	_, secret, err := e.Create(ctx, bia, CreateRequest{Name: "CI", Scopes: []cp.Scope{cp.TasksRead}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused(t, e, secret, "bloqueado")
-	if err := e.db.SetPassword(ctx, bia.ID, "h2", false); err != nil {
+	works("conta com senha", secret)
+}
+
+// local cria uma conta com senha já escolhida.
+func (e env) local(t *testing.T) cp.User {
+	t.Helper()
+	bia, err := e.db.CreateLocalUser(ctx, cp.User{Subject: "local|bia@x.com", Email: "bia@x.com", Name: "Bia", Role: cp.RoleDev}, "h")
+	if err == nil {
+		_, err = e.db.SetPassword(ctx, bia.ID, "h", false, false)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.User(ctx, secret); err != nil {
-		t.Errorf("com a senha escolhida: %v", err)
+	return bia
+}
+
+// Quem tinha a senha vazada pode ter criado um token: redefini-la apaga todos,
+// e trocar a provisória não os traz de volta.
+func TestSenhaRedefinidaApagaOsTokens(t *testing.T) {
+	e := setup(t)
+	bia := e.local(t)
+	_, secret, err := e.Create(ctx, bia, CreateRequest{Name: "CI", Scopes: []cp.Scope{cp.TasksRead}})
+	if err != nil {
+		t.Fatal(err)
 	}
+	logins := access.New(e.audit, e.db, nil)
+	if _, err := logins.ResetPassword(ctx, e.ops, bia.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, e, secret, "revogado")
+	if trail := strings.Join(e.audit.entries, "\n"); !strings.Contains(trail, "Ops|person.password_reset|bia@x.com|1 token de API apagado") {
+		t.Errorf("auditoria: %s", trail)
+	}
+	if _, _, err := e.Create(ctx, bia, CreateRequest{Name: "Outro", Scopes: []cp.Scope{cp.TasksRead}}); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("token novo com a senha provisória: %v", err)
+	}
+	if _, err := e.db.SetPassword(ctx, bia.ID, "h2", false, false); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, e, secret, "revogado")
 }
 
 func TestQuemRevogaETrocaAsRegras(t *testing.T) {
@@ -255,10 +341,15 @@ func TestQuemRevogaETrocaAsRegras(t *testing.T) {
 			t.Errorf("máximo de %d dias: %v", days, err)
 		}
 	}
+	for _, days := range []int{-1, 366} {
+		if err := e.SetPolicy(ctx, e.ops, cp.APITokenPolicy{Enabled: true, MaxDays: 90, LoginDays: days}); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("login a cada %d dias: %v", days, err)
+		}
+	}
 	if p, err := e.Policy(ctx); err != nil || p != (cp.APITokenPolicy{Enabled: true, MaxDays: 90}) {
 		t.Errorf("as regras não deveriam ter mudado: %+v %v", p, err)
 	}
-	if err := e.SetPolicy(ctx, e.ops, cp.APITokenPolicy{MaxDays: 365}); err != nil {
+	if err := e.SetPolicy(ctx, e.ops, cp.APITokenPolicy{MaxDays: 365, LoginDays: 15}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := e.Create(ctx, e.ana, CreateRequest{Name: "x", Scopes: []cp.Scope{cp.TasksRead}}); !errors.Is(err, cp.ErrConflict) {
@@ -267,7 +358,7 @@ func TestQuemRevogaETrocaAsRegras(t *testing.T) {
 	trail := strings.Join(e.audit.entries, "\n")
 	for _, want := range []string{
 		"Ops|token.revoke|" + a.ID + "|A, de ana@x.com", "Ana|token.revoke|" + b.ID + "|B",
-		"Ops|token.policy||ligados, até 90 dias", "Ops|token.policy||desligados, até 365 dias",
+		"Ops|token.policy||ligados, até 90 dias, sem exigir login recente", "Ops|token.policy||desligados, até 365 dias, com login a cada 15 dias",
 	} {
 		if !strings.Contains(trail, want) {
 			t.Errorf("faltou %q em:\n%s", want, trail)

@@ -47,17 +47,21 @@ func (s *Store) LocalUser(_ context.Context, subject string) (cp.User, string, e
 	return cp.User{}, "", cp.ErrNotFound
 }
 
-func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange bool) error {
+func (s *Store) SetPassword(_ context.Context, userID, hash string, mustChange, dropTokens bool) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.passwords[userID]; !ok {
-		return cp.ErrNotFound
+		return 0, cp.ErrNotFound
 	}
 	u := s.users[userID]
 	u.MustChangePassword = mustChange
 	s.users[userID], s.passwords[userID] = u, hash
 	s.dropSessions(userID)
-	return nil
+	before := len(s.apiTokens)
+	if dropTokens {
+		s.apiTokens = slices.DeleteFunc(s.apiTokens, func(t apiToken) bool { return t.OwnerID == userID })
+	}
+	return before - len(s.apiTokens), nil
 }
 
 // lastAdmin diz se só esta pessoa administra a plataforma com acesso.

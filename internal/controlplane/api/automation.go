@@ -25,7 +25,8 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "GET /api/v1/triggers", summary: "Lista os gatilhos", handler: a.listTriggers, scopes: read, list: &triggerList, out: triggerView{}},
 		route{
 			pattern: "POST /api/v1/triggers", summary: "Cria um gatilho", handler: a.createTrigger, scopes: write,
-			note: "O `secret` do webhook só volta pelo navegador: um token de API não o recebe.",
+			note: "`repoUrl` é obrigatório quando `source` falta: o gatilho é do servidor de código. Com `source` (uma ferramenta), `name` é obrigatório, " +
+				"`repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.",
 			body: automation.CreateTriggerRequest{}, needs: []string{"blueprint"}, status: http.StatusCreated, out: triggerView{},
 		},
 		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},

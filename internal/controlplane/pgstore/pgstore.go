@@ -232,15 +232,19 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password,
+const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password, last_login_at,
 	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
 	 FROM team_members m JOIN teams t ON t.id = m.team_id CROSS JOIN organization o WHERE m.user_id = users.id)`
 
 func scanUser(row pgx.Row) (cp.User, error) {
 	var u cp.User
 	var role string
-	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword, &u.Teams)
+	var login *time.Time
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword, &login, &u.Teams)
 	u.Role = cp.Role(role)
+	if login != nil {
+		u.LastLoginAt = *login
+	}
 	return u, mapErr(err)
 }
 
@@ -256,11 +260,16 @@ func (s *Store) UpsertUser(ctx context.Context, u cp.User) (out cp.User, err err
 				last = admins[0]
 			}
 		}
+		var login *time.Time
+		if !u.LastLoginAt.IsZero() {
+			login = &u.LastLoginAt
+		}
 		out, err = scanUser(tx.QueryRow(ctx, `
-			INSERT INTO users (subject, email, name, role, external_role) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '')
+			INSERT INTO users (subject, email, name, role, external_role, last_login_at) VALUES ($1, $2, $3, CASE WHEN $4 = '' THEN 'dev' ELSE $4 END, $4 <> '', $6)
 			ON CONFLICT (subject) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, external_role = EXCLUDED.external_role,
+				last_login_at = coalesce(EXCLUDED.last_login_at, users.last_login_at),
 				role = CASE WHEN $4 = '' OR users.id::text = $5 THEN users.role ELSE $4 END
-			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last))
+			RETURNING `+userCols, u.Subject, u.Email, u.Name, string(u.Role), last, login))
 		return err
 	})
 	return out, err

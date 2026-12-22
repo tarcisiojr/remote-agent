@@ -54,12 +54,15 @@ func New(store Store, audit cp.Auditor, log *slog.Logger) *Service {
 type Token struct {
 	cp.APIToken
 	Expired bool `json:"expired"`
+	// NeedsLogin diz que o token está parado até o dono entrar na plataforma.
+	NeedsLogin bool `json:"needsLogin"`
 }
 
 // view aplica as regras: a validade mostrada é a que vale.
 func (s *Service) view(p cp.APITokenPolicy, t cp.APIToken) Token {
+	now := s.now()
 	t.ExpiresAt = p.Expiry(t)
-	return Token{APIToken: t, Expired: !s.now().Before(t.ExpiresAt)}
+	return Token{APIToken: t, Expired: !now.Before(t.ExpiresAt), NeedsLogin: p.NeedsLogin(t, now)}
 }
 
 // CreateRequest é o pedido de um token.
@@ -117,6 +120,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req CreateRequest) (
 	now := s.now().UTC()
 	t := cp.APIToken{
 		ID: ids.New("tok-"), OwnerID: user.ID, Owner: user.Name, OwnerEmail: user.Email, Name: req.Name, Scopes: req.Scopes,
+		OwnerLocal: user.IsLocal(), OwnerLogin: user.LastLoginAt,
 		Hint: secret[len(secret)-hintSize:], CreatedAt: now, ExpiresAt: now.AddDate(0, 0, req.ExpiresInDays),
 	}
 	err = s.store.CreateAPIToken(ctx, t, secret, maxPerUser)
@@ -200,6 +204,9 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.APITokenPoli
 	if p.MaxDays < 1 || p.MaxDays > maxDays {
 		return fmt.Errorf("%w: a validade máxima vai de 1 a %d dias", cp.ErrInvalidInput, maxDays)
 	}
+	if p.LoginDays < 0 || p.LoginDays > maxDays {
+		return fmt.Errorf("%w: o prazo para entrar de novo vai de 1 a %d dias, ou 0 para não exigir", cp.ErrInvalidInput, maxDays)
+	}
 	if err := s.store.SetAPITokenPolicy(ctx, p); err != nil {
 		return err
 	}
@@ -207,7 +214,11 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.APITokenPoli
 	if p.Enabled {
 		state = "ligados"
 	}
-	s.audit.Audit(ctx, user, "token.policy", "", fmt.Sprintf("%s, até %d dias", state, p.MaxDays))
+	login := "sem exigir login recente"
+	if p.LoginDays > 0 {
+		login = fmt.Sprintf("com login a cada %d dias", p.LoginDays)
+	}
+	s.audit.Audit(ctx, user, "token.policy", "", fmt.Sprintf("%s, até %d dias, %s", state, p.MaxDays, login))
 	return nil
 }
 
@@ -236,6 +247,8 @@ func (s *Service) User(ctx context.Context, secret string) (cp.User, error) {
 		return cp.User{}, rejected("a organização desligou os tokens de API")
 	case !now.Before(policy.Expiry(t)):
 		return cp.User{}, rejected("o token venceu")
+	case policy.NeedsLogin(t, now):
+		return cp.User{}, rejected(fmt.Sprintf("faz %d dias ou mais que o dono do token não entra na plataforma; entre nela para reativar", policy.LoginDays))
 	}
 	user, err := s.store.GetUser(ctx, t.OwnerID)
 	if err != nil && !errors.Is(err, cp.ErrNotFound) {

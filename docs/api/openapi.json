@@ -50,24 +50,16 @@
           },
           "maxDays": {
             "type": "integer"
+          },
+          "loginDays": {
+            "type": "integer"
           }
         },
         "required": [
           "enabled",
-          "maxDays"
+          "maxDays",
+          "loginDays"
         ]
-      },
-      "APITokenPolicyInput": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "maxDays": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": false
       },
       "AccessView": {
         "type": "object",
@@ -1287,6 +1279,9 @@
           "expired": {
             "type": "boolean"
           },
+          "needsLogin": {
+            "type": "boolean"
+          },
           "secret": {
             "type": "string"
           }
@@ -1302,6 +1297,7 @@
           "createdAt",
           "expiresAt",
           "expired",
+          "needsLogin",
           "secret"
         ]
       },
@@ -2113,6 +2109,9 @@
           },
           "new": {
             "type": "string"
+          },
+          "revokeTokens": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -2193,6 +2192,24 @@
           "disabled",
           "createdAt"
         ]
+      },
+      "PolicyBodyInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "maxDays": {
+            "type": "integer"
+          },
+          "loginDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "PreviewLinkView": {
         "type": "object",
@@ -3093,6 +3110,9 @@
           },
           "expired": {
             "type": "boolean"
+          },
+          "needsLogin": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3105,7 +3125,8 @@
           "hint",
           "createdAt",
           "expiresAt",
-          "expired"
+          "expired",
+          "needsLogin"
         ]
       },
       "TriggerView": {
@@ -3543,7 +3564,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/PersonView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/PersonView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -3683,7 +3715,7 @@
     },
     "/api/v1/access/people/{id}/password": {
       "post": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "Encerra os logins e apaga os tokens de API da pessoa.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postAccessPeopleByIdPassword",
         "parameters": [
           {
@@ -3826,7 +3858,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/LoginProvider"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/LoginProvider"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -4344,7 +4387,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/TokensToken"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/TokensToken"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -4867,7 +4921,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/AuditEntry"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/AuditEntry"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -5056,7 +5121,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/BlueprintProposal"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/BlueprintProposal"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -5427,7 +5503,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/BlueprintView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/BlueprintView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -5894,7 +5981,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Connection"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/Connection"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -6645,7 +6743,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/MemoryView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/MemoryView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -7155,7 +7264,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/NetworkBlock"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/NetworkBlock"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "host"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -7355,7 +7475,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/NetworkHost"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/NetworkHost"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "host"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -8059,7 +8190,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/SandboxView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/SandboxView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -9167,7 +9309,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/ScheduleView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/ScheduleView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -9478,7 +9631,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/SecretName"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/SecretName"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "name"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -9838,7 +10002,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/TaskView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/TaskView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -10051,7 +10226,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/TeamView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/TeamView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -10400,7 +10586,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Member"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/Member"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "userId"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -10736,7 +10933,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Theme"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/Theme"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -10966,7 +11174,7 @@
         ]
       },
       "put": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "`loginDays` é obrigatório: 0 deixa de exigir login recente de quem entra por um provedor.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putTokenPolicy",
         "requestBody": {
           "content": {
@@ -10974,12 +11182,13 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/APITokenPolicyInput"
+                    "$ref": "#/components/schemas/PolicyBodyInput"
                   },
                   {
                     "required": [
                       "enabled",
-                      "maxDays"
+                      "maxDays",
+                      "loginDays"
                     ]
                   }
                 ]
@@ -11347,7 +11556,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/TokensToken"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/TokensToken"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -11705,7 +11925,18 @@
                     "results": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/TriggerView"
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/TriggerView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },
@@ -11741,7 +11972,7 @@
         ]
       },
       "post": {
-        "description": "O `secret` do webhook só volta pelo navegador: um token de API não o recebe.\n\nToken de API com `triggers:write`.",
+        "description": "`repoUrl` é obrigatório quando `source` falta: o gatilho é do servidor de código. Com `source` (uma ferramenta), `name` é obrigatório, `repoUrl` é opcional e, na origem `custom`, `instructions` também é obrigatório.\n\nO `secret` do webhook só volta pelo navegador: um token de API não o recebe.\n\nToken de API com `triggers:write`.",
         "operationId": "postTriggers",
         "requestBody": {
           "content": {

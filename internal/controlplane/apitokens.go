@@ -2,7 +2,7 @@ package controlplane
 
 import (
 	"context"
-	"strings"
+	"regexp"
 	"time"
 )
 
@@ -13,12 +13,15 @@ const APITokenPrefix = "rat_"
 // APIToken é um token pessoal da API. O valor só existe na resposta da criação:
 // aqui ficam o que o descreve e o fim dele, para a pessoa saber qual é.
 type APIToken struct {
-	ID         string    `json:"id"`
-	OwnerID    string    `json:"ownerId"`
-	Owner      string    `json:"owner"`
-	OwnerEmail string    `json:"ownerEmail"`
-	Name       string    `json:"name"`
-	Scopes     []Scope   `json:"scopes"`
+	ID         string  `json:"id"`
+	OwnerID    string  `json:"ownerId"`
+	Owner      string  `json:"owner"`
+	OwnerEmail string  `json:"ownerEmail"`
+	Name       string  `json:"name"`
+	Scopes     []Scope `json:"scopes"`
+	// OwnerLocal e OwnerLogin dizem como e quando o dono entrou (NeedsLogin).
+	OwnerLocal bool      `json:"-"`
+	OwnerLogin time.Time `json:"-"`
 	Hint       string    `json:"hint"` // os 4 últimos caracteres
 	CreatedAt  time.Time `json:"createdAt"`
 	ExpiresAt  time.Time `json:"expiresAt"`
@@ -37,14 +40,25 @@ type APITokenPolicy struct {
 	// MaxDays é a maior validade de um token, em dias, contada da criação. Vale
 	// também para os que já existem.
 	MaxDays int `json:"maxDays"`
+	// LoginDays é de quantos em quantos dias o dono precisa entrar na plataforma
+	// para os tokens dele valerem; 0 não exige. Só conta para quem entra por um
+	// provedor de login: quem saiu dele não entra mais, e a plataforma não fica
+	// sabendo de outro jeito. As contas com senha se bloqueiam aqui mesmo.
+	LoginDays int `json:"loginDays"`
 }
 
 // DefaultAPITokenPolicy vale até o administrador escolher outra: desligados.
-var DefaultAPITokenPolicy = APITokenPolicy{MaxDays: 90}
+var DefaultAPITokenPolicy = APITokenPolicy{MaxDays: 90, LoginDays: 30}
 
-// Expiry é quando o token vence sob estas regras.
+// NeedsLogin diz se o token espera o dono entrar de novo.
+func (p APITokenPolicy) NeedsLogin(t APIToken, now time.Time) bool {
+	return p.LoginDays > 0 && !t.OwnerLocal && !now.Before(t.OwnerLogin.Add(time.Duration(p.LoginDays)*24*time.Hour))
+}
+
+// Expiry é quando o token vence sob estas regras. A conta é em UTC: no fuso de
+// quem lê o banco, a mudança de horário de verão mexeria no fim.
 func (p APITokenPolicy) Expiry(t APIToken) time.Time {
-	if limit := t.CreatedAt.AddDate(0, 0, p.MaxDays); limit.Before(t.ExpiresAt) {
+	if limit := t.CreatedAt.UTC().AddDate(0, 0, p.MaxDays); limit.Before(t.ExpiresAt) {
 		return limit
 	}
 	return t.ExpiresAt
@@ -70,10 +84,17 @@ type APITokenStore interface {
 	DeleteAPIToken(ctx context.Context, id string) error
 }
 
+// apiTokenIn acha o token no cabeçalho. O que vem antes não pode ser parte de
+// outra credencial, como um JWT que tenha "rat_" no meio.
+var apiTokenIn = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.+/-])(` + APITokenPrefix + `\S*)`)
+
 // APITokenFrom tira o token de API de um cabeçalho Authorization; ok é falso se
-// ele traz outra coisa.
+// ele traz outra coisa. O esquema não importa: um token escrito com "Token" ou
+// separado por tabulação continua sendo um token, e nunca a vez do cookie.
 func APITokenFrom(authorization string) (token string, ok bool) {
-	scheme, token, _ := strings.Cut(strings.TrimSpace(authorization), " ")
-	token = strings.TrimSpace(token)
-	return token, strings.EqualFold(scheme, "Bearer") && strings.HasPrefix(token, APITokenPrefix)
+	m := apiTokenIn.FindStringSubmatch(authorization)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }

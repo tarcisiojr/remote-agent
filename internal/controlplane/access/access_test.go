@@ -69,11 +69,19 @@ func TestLoginComSenha(t *testing.T) {
 	if login("lia@x.com", initial, "") == nil || login("lia@x.com", strong, "") != nil {
 		t.Fatal("só a senha nova vale")
 	}
-	if err := l.ChangePassword(ctx, u, "errada", "outra senha comprida"); !errors.Is(err, cp.ErrInvalidInput) {
+	if err := l.ChangePassword(ctx, u, "errada", "outra senha comprida", false); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Fatalf("senha atual errada: %v", err)
 	}
-	if err := l.ChangePassword(ctx, u, strong, "outra senha comprida"); err != nil {
+	token := cp.APIToken{ID: "tok-1", OwnerID: u.ID, Name: "CI", Scopes: []cp.Scope{cp.TasksRead}}
+	tokens := func() int { list, _ := db.ListAPITokens(ctx, u.ID); return len(list) }
+	if err := db.CreateAPIToken(ctx, token, "rat_1", 9); err != nil {
 		t.Fatal(err)
+	}
+	if err := l.ChangePassword(ctx, u, strong, "outra senha comprida", false); err != nil || tokens() != 1 {
+		t.Fatalf("trocar a própria senha deixa os tokens: %d %v", tokens(), err)
+	}
+	if err := l.ChangePassword(ctx, u, "outra senha comprida", strong, true); err != nil || tokens() != 0 {
+		t.Fatalf("trocar e apagar os tokens: %d %v", tokens(), err)
 	}
 	reset, err := l.ResetPassword(ctx, a.Admin, u.ID)
 	if err != nil || !errors.Is(login("lia@x.com", reset, ""), access.ErrMustChangePassword) {
@@ -95,14 +103,14 @@ func TestLoginComSenha(t *testing.T) {
 		}
 	}
 	db.Fail("LocalUser")
-	if err := l.ChangePassword(ctx, u, "a", "b"); !errors.Is(err, storetest.ErrInjected) {
+	if err := l.ChangePassword(ctx, u, "a", "b", false); !errors.Is(err, storetest.ErrInjected) {
 		t.Error(err)
 	}
 	db.Fail("SetPassword")
 	if _, err := l.ResetPassword(ctx, a.Admin, u.ID); !errors.Is(err, storetest.ErrInjected) {
 		t.Error(err)
 	}
-	if err := l.ChangePassword(ctx, u, reset, strong); !errors.Is(err, storetest.ErrInjected) {
+	if err := l.ChangePassword(ctx, u, reset, strong, false); !errors.Is(err, storetest.ErrInjected) {
 		t.Error(err)
 	}
 }
@@ -120,7 +128,7 @@ func TestMuitasTentativasDeSenha(t *testing.T) {
 	if _, err := l.CheckPassword(ctx, "lia@x.com", password, strong); !errors.Is(err, access.ErrTooManyAttempts) {
 		t.Fatalf("nem a senha certa passa: %v", err)
 	}
-	if err := l.ChangePassword(ctx, u, password, strong); !errors.Is(err, access.ErrTooManyAttempts) {
+	if err := l.ChangePassword(ctx, u, password, strong, false); !errors.Is(err, access.ErrTooManyAttempts) {
 		t.Fatal(err)
 	}
 	if _, err := l.CheckPassword(ctx, "outra@x.com", "x", ""); !errors.Is(err, access.ErrWrongPassword) {

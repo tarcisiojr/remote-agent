@@ -134,11 +134,12 @@ func (l *Service) CheckPassword(ctx context.Context, email, password, newPasswor
 	if newPassword == "" {
 		return cp.User{}, ErrMustChangePassword
 	}
-	return user, l.replacePassword(ctx, user, password, newPassword)
+	return user, l.replacePassword(ctx, user, password, newPassword, false)
 }
 
-// ChangePassword troca a senha da própria pessoa e encerra as sessões dela.
-func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, next string) error {
+// ChangePassword troca a senha da própria pessoa e encerra as sessões dela. Os
+// tokens de API ficam, a não ser que ela peça para apagá-los.
+func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, next string, dropTokens bool) error {
 	if !l.attempt(user.Subject) {
 		return ErrTooManyAttempts
 	}
@@ -150,20 +151,21 @@ func (l *Service) ChangePassword(ctx context.Context, user cp.User, current, nex
 		return fmt.Errorf("%w: a senha atual não confere", cp.ErrInvalidInput)
 	}
 	l.forget(user.Subject)
-	return l.replacePassword(ctx, user, current, next)
+	return l.replacePassword(ctx, user, current, next, dropTokens)
 }
 
-func (l *Service) replacePassword(ctx context.Context, user cp.User, current, next string) error {
+func (l *Service) replacePassword(ctx context.Context, user cp.User, current, next string, dropTokens bool) error {
 	if n := len([]rune(next)); n < minPassword || len(next) > maxPassword {
 		return fmt.Errorf("%w: a senha precisa ter de %d a %d caracteres", cp.ErrInvalidInput, minPassword, maxPassword)
 	}
 	if next == current || strings.EqualFold(next, user.Email) {
 		return fmt.Errorf("%w: escolha uma senha diferente da atual e do e-mail", cp.ErrInvalidInput)
 	}
-	if err := l.store.SetPassword(ctx, user.ID, l.hash(next), false); err != nil {
+	dropped, err := l.store.SetPassword(ctx, user.ID, l.hash(next), false, dropTokens)
+	if err != nil {
 		return err
 	}
-	l.audit.Audit(ctx, user, "login.password_change", user.Email, "")
+	l.audit.Audit(ctx, user, "login.password_change", user.Email, droppedTokens(dropped))
 	return nil
 }
 
@@ -272,18 +274,31 @@ func (l *Service) EnsureAdmin(ctx context.Context, email, password string) error
 	return err
 }
 
+// droppedTokens conta na auditoria os tokens de API apagados com a senha.
+func droppedTokens(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 token de API apagado"
+	}
+	return fmt.Sprintf("%d tokens de API apagados", n)
+}
+
 // ResetPassword troca a senha de uma conta própria por outra, mostrada uma vez.
+// Apaga os tokens de API da pessoa: quem tinha a senha antiga pode ter criado um.
 func (l *Service) ResetPassword(ctx context.Context, actor cp.User, userID string) (string, error) {
 	u, err := l.store.GetUser(ctx, userID)
 	if err != nil {
 		return "", err
 	}
 	password := newPassword()
-	if err := l.store.SetPassword(ctx, userID, l.hash(password), true); err != nil {
+	dropped, err := l.store.SetPassword(ctx, userID, l.hash(password), true, true)
+	if err != nil {
 		return "", err
 	}
 	l.forget(u.Subject)
-	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, "")
+	l.audit.Audit(ctx, actor, "person.password_reset", u.Email, droppedTokens(dropped))
 	return password, nil
 }
 

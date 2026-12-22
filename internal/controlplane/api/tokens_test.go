@@ -13,8 +13,10 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/protocol"
 )
 
 // tokenRoutes é o que um token de API alcança, com o escopo que cada rota pede.
@@ -190,13 +192,16 @@ func TestTokenDePontaAPonta(t *testing.T) {
 	if status, body := do(t, c, http.MethodPost, v1+"/tokens", create, csrf); status != http.StatusConflict || !strings.Contains(body, "desligou") {
 		t.Fatalf("de fábrica, desligados: %d %s", status, body)
 	}
-	if status, body := do(t, c, http.MethodPut, v1+"/token-policy", `{"enabled":true,"maxDays":30}`, csrf); status != http.StatusForbidden {
+	if status, body := do(t, c, http.MethodPut, v1+"/token-policy", `{"enabled":true,"maxDays":30,"loginDays":30}`, csrf); status != http.StatusForbidden {
 		t.Fatalf("regras por quem não administra: %d %s", status, body)
 	}
-	if status, body := do(t, admin, http.MethodPut, v1+"/token-policy", `{"enabled":true,"maxDays":30}`, csrf); status != http.StatusNoContent {
+	if status, body := do(t, admin, http.MethodPut, v1+"/token-policy", `{"enabled":true,"maxDays":30}`, csrf); status != http.StatusUnprocessableEntity || !strings.Contains(body, "loginDays") {
+		t.Fatalf("esquecer loginDays não pode desligar a exigência: %d %s", status, body)
+	}
+	if status, body := do(t, admin, http.MethodPut, v1+"/token-policy", `{"enabled":true,"maxDays":30,"loginDays":30}`, csrf); status != http.StatusNoContent {
 		t.Fatalf("ligar: %d %s", status, body)
 	}
-	if status, body := do(t, c, http.MethodGet, v1+"/token-policy", "", nil); status != http.StatusOK || body != `{"enabled":true,"maxDays":30}`+"\n" {
+	if status, body := do(t, c, http.MethodGet, v1+"/token-policy", "", nil); status != http.StatusOK || body != `{"enabled":true,"maxDays":30,"loginDays":30}`+"\n" {
 		t.Fatalf("regras: %d %s", status, body)
 	}
 	if status, _ := do(t, c, http.MethodPost, v1+"/tokens", create, nil); status != http.StatusForbidden {
@@ -277,6 +282,8 @@ func TestTokenNuncaCaiNaSessao(t *testing.T) {
 		"inventado":            {"/sandboxes", "Bearer rat_inventado", 401, "invalid_token"},
 		"inventado, em /me":    {"/me", "Bearer rat_inventado", 401, "invalid_token"},
 		"só o prefixo":         {"/sandboxes", "bearer  rat_", 401, "invalid_token"},
+		"com tabulação":        {"/me", "Bearer\trat_inventado", 401, "invalid_token"},
+		"com outro nome":       {"/me", "Token rat_inventado", 401, "invalid_token"},
 		"sem o escopo":         {"/sandboxes", "Bearer " + reader, 403, "insufficient_scope"},
 		"rota do navegador":    {"/me", "Bearer " + reader, 403, "token_not_allowed"},
 		"recurso não existe":   {"/sandboxes/nao", "Bearer " + reader, 403, "insufficient_scope"},
@@ -426,6 +433,31 @@ func TestTokenNaoTrocaAContaDeCodigo(t *testing.T) {
 	}
 }
 
+// O fim da tela pode ter um segredo impresso: ele vai só com sandboxes:write.
+func TestTokenDeLeituraNaoVeATela(t *testing.T) {
+	live := &cptest.Live{}
+	h := newHarnessLive(t, Config{PublicURL: "/"}, live)
+	user := person(t, h.store, ana)
+	sb, err := h.svc.CreateSandbox(context.Background(), user, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.svc.Wait()
+	live.Connected = []cp.LiveSandbox{{ID: sb.ID, Ports: []int{3000}, Sessions: []protocol.SessionInfo{{
+		Name: "s1", Title: "Corrigir o login", Preview: []string{"SENHA=abc"}, Alert: &protocol.SessionAlert{Kind: protocol.AlertQuestion, Text: "uso SENHA=abc?"},
+	}}}}
+	for scope, screen := range map[cp.Scope]bool{cp.SandboxesRead: false, cp.SandboxesWrite: true} {
+		token := issue(t, h.store, user, scope)
+		for _, path := range []string{"/sandboxes", "/sandboxes/" + sb.ID} {
+			status, body := do(t, http.DefaultClient, http.MethodGet, h.ts.URL+"/api/v1"+path, "", bearer(token))
+			if status != http.StatusOK || !strings.Contains(body, "Corrigir o login") || !strings.Contains(body, "3000") ||
+				strings.Contains(body, "SENHA=abc") != screen || strings.Contains(body, `"alert"`) != screen {
+				t.Errorf("%s em %s: %d %s", scope, path, status, body)
+			}
+		}
+	}
+}
+
 // Um escopo não alcança o recurso do outro pela rota dele.
 func TestAgendamentoEGatilhoNaoSeMisturam(t *testing.T) {
 	s := newTeam(t, false)
@@ -449,7 +481,7 @@ func TestTokensComOBancoForaDoAr(t *testing.T) {
 		{"ListAPITokens", "GET", "/access/tokens", ""},
 		{"CreateAPIToken", "POST", "/tokens", `{"name":"x","scopes":["tasks:read"]}`},
 		{"APITokenPolicy", "GET", "/token-policy", ""},
-		{"SetAPITokenPolicy", "PUT", "/token-policy", `{"enabled":true,"maxDays":9}`},
+		{"SetAPITokenPolicy", "PUT", "/token-policy", `{"enabled":true,"maxDays":9,"loginDays":0}`},
 	} {
 		h.db.Fail(c.fail)
 		if status, body := do(t, admin, c.method, h.ts.URL+"/api/v1"+c.path, c.body, csrf); status != http.StatusInternalServerError || strings.Contains(body, "simulada") {
@@ -459,5 +491,21 @@ func TestTokensComOBancoForaDoAr(t *testing.T) {
 	h.db.Fail("FindAPIToken")
 	if status, body := do(t, admin, http.MethodGet, h.ts.URL+"/api/v1/sandboxes", "", bearer(token)); status != http.StatusInternalServerError {
 		t.Errorf("sem conferir o token, ninguém entra: %d %s", status, body)
+	}
+}
+
+// A pessoa lê a organização; só quem administra a muda, e pelo navegador.
+func TestOrganizacaoPelaAPI(t *testing.T) {
+	h := newHarness(t)
+	path := h.ts.URL + "/api/v1/organization"
+	const acme = `{"name":"Acme","policy":{"maintainersEdit":true}}`
+	if status, body := do(t, h.login(t, ana), http.MethodPut, path, acme, csrf); status != http.StatusForbidden {
+		t.Errorf("mudar sem administrar: %d %s", status, body)
+	}
+	if status, body := do(t, h.login(t, ops), http.MethodPut, path, acme, csrf); status != http.StatusOK || body != acme+"\n" {
+		t.Errorf("mudar: %d %s", status, body)
+	}
+	if status, body := do(t, h.login(t, ana), http.MethodGet, path, "", nil); status != http.StatusOK || body != acme+"\n" {
+		t.Errorf("ler: %d %s", status, body)
 	}
 }

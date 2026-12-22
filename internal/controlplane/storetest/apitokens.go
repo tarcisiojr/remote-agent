@@ -25,7 +25,7 @@ func testAPITokens(t *testing.T, s cp.Store) {
 	}
 	policy, err := s.APITokenPolicy(ctx)
 	check("regras de fábrica", err == nil && policy == cp.DefaultAPITokenPolicy && !policy.Enabled)
-	for _, p := range []cp.APITokenPolicy{{Enabled: true, MaxDays: 10}, {MaxDays: 20}} {
+	for _, p := range []cp.APITokenPolicy{{Enabled: true, MaxDays: 10, LoginDays: 7}, {MaxDays: 20}} {
 		must(s.SetAPITokenPolicy(ctx, p))
 		policy, err = s.APITokenPolicy(ctx)
 		check("regras trocadas", err == nil && policy == p)
@@ -78,6 +78,62 @@ func testAPITokens(t *testing.T, s cp.Store) {
 	check("revogar de novo", errors.Is(s.DeleteAPIToken(ctx, "tok-1"), cp.ErrNotFound))
 	check("uso de um revogado", errors.Is(s.SetAPITokenUsed(ctx, "tok-1", at), cp.ErrNotFound))
 	check("a vaga volta", s.CreateAPIToken(ctx, token("tok-6", ana.ID, "CI", 0), "rat_6", 2) == nil)
+	testTokensAndLogin(t, s, token)
+}
+
+// O token acompanha a conta do dono: quando ele entrou e se a senha foi trocada.
+func testTokensAndLogin(t *testing.T, s cp.Store, token func(id, owner, name string, age time.Duration) cp.APIToken) {
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	gil := cp.User{Subject: "kc|k3", Email: "gil@x.com", Name: "Gil", Role: cp.RoleDev}
+	first, _ := s.UpsertUser(ctx, gil)
+	gil.LastLoginAt = at
+	in, _ := s.UpsertUser(ctx, gil)
+	gil.LastLoginAt = time.Time{}
+	kept, _ := s.UpsertUser(ctx, gil)
+	read, _ := s.GetUser(ctx, first.ID)
+	if !first.LastLoginAt.IsZero() || !in.LastLoginAt.Equal(at) || !kept.LastLoginAt.Equal(at) || !read.LastLoginAt.Equal(at) {
+		t.Errorf("último login: %v %v %v %v", first.LastLoginAt, in.LastLoginAt, kept.LastLoginAt, read.LastLoginAt)
+	}
+	lia, err := s.CreateLocalUser(ctx, cp.User{Subject: "local|lia@x.com", Email: "lia@x.com", Name: "Lia", Role: cp.RoleDev}, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateAPIToken(ctx, token("tok-l0", lia.ID, "CI", 0), "rat_l0", 9); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("token de quem ainda tem a senha provisória: %v", err)
+	}
+	password := func(mustChange, drop bool, want int) {
+		t.Helper()
+		if n, err := s.SetPassword(ctx, lia.ID, "h", mustChange, drop); err != nil || n != want {
+			t.Errorf("senha: %d apagados, esperado %d: %v", n, want, err)
+		}
+	}
+	password(false, false, 0)
+	for _, id := range []string{"tok-l1", "tok-l2"} {
+		if err := s.CreateAPIToken(ctx, token(id, lia.ID, id, 0), "rat_"+id, 9); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateAPIToken(ctx, token("tok-g", first.ID, "CI", 0), "rat_g", 9); err != nil {
+		t.Fatal(err)
+	}
+	local, err1 := s.GetAPIToken(ctx, "tok-l1")
+	external, err2 := s.GetAPIToken(ctx, "tok-g")
+	if err := errors.Join(err1, err2); err != nil || !local.OwnerLocal || !local.OwnerLogin.IsZero() || external.OwnerLocal || !external.OwnerLogin.Equal(at) {
+		t.Errorf("como o dono entrou: %+v %+v %v", local, external, err)
+	}
+	password(false, false, 0)
+	password(true, true, 2)
+	left, _ := s.ListAPITokens(ctx, lia.ID)
+	others, _ := s.ListAPITokens(ctx, first.ID)
+	if len(left) != 0 || len(others) != 1 {
+		t.Errorf("depois da redefinição: %+v %+v", left, others)
+	}
+	if err := s.SetUserAccess(ctx, first.ID, cp.RoleDev, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateAPIToken(ctx, token("tok-g2", first.ID, "Outro", 0), "rat_g2", 9); !errors.Is(err, cp.ErrForbidden) {
+		t.Errorf("token de quem foi bloqueado: %v", err)
+	}
 }
 
 // Falhas dos tokens de API.

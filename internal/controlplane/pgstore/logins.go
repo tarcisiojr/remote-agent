@@ -42,9 +42,22 @@ func (s *Store) LocalUser(ctx context.Context, subject string) (cp.User, string,
 	return u, hash, err
 }
 
-func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange bool) error {
-	return s.changeOne(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1)
-		UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id::text = $1 AND password_hash <> ''`, userID, hash, mustChange)
+func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, dropTokens bool) (dropped int, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE user_id::text = $1)
+			UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id::text = $1 AND password_hash <> ''`, userID, hash, mustChange)
+		if err == nil && tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		if err != nil || !dropTokens {
+			return err
+		}
+		// Depois de travar a pessoa: um token criado ao mesmo tempo já aparece aqui.
+		tag, err = tx.Exec(ctx, "DELETE FROM api_tokens WHERE owner_id::text = $1", userID)
+		dropped = int(tag.RowsAffected())
+		return err
+	})
+	return dropped, mapErr(err)
 }
 
 // lockAdmins trava e devolve os administradores com acesso. Põe em fila as

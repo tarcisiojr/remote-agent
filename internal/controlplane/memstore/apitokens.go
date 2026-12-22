@@ -34,8 +34,12 @@ func (s *Store) SetAPITokenPolicy(_ context.Context, p cp.APITokenPolicy) error 
 func (s *Store) CreateAPIToken(_ context.Context, t cp.APIToken, secret string, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.users[t.OwnerID]; !ok {
+	owner, ok := s.users[t.OwnerID]
+	if !ok {
 		return cp.ErrNotFound
+	}
+	if owner.Disabled || owner.MustChangePassword {
+		return cp.ErrForbidden
 	}
 	mine := 0
 	for _, o := range s.apiTokens {
@@ -61,7 +65,8 @@ func (s *Store) tokensWhere(match func(apiToken) bool) []cp.APIToken {
 	out := []cp.APIToken{}
 	for _, t := range s.apiTokens {
 		if match(t) {
-			t.Owner, t.OwnerEmail = s.users[t.OwnerID].Name, s.users[t.OwnerID].Email
+			owner := s.users[t.OwnerID]
+			t.Owner, t.OwnerEmail, t.OwnerLocal, t.OwnerLogin = owner.Name, owner.Email, owner.IsLocal(), owner.LastLoginAt
 			t.Scopes = slices.Clone(t.Scopes)
 			out = append(out, t.APIToken)
 		}
