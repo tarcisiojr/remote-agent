@@ -47,19 +47,20 @@ test("uma pessoa não alcança a sandbox de outra pela API", async ({ person, ne
   const list = await other.api.send<{ results: unknown[] }>("GET", "/api/v1/sandboxes")
   expect(list.results).toEqual([])
   const base = `/api/v1/sandboxes/${id}`
+  // As que destroem algo ficam no fim: a dona também as chama, nesta ordem.
   const calls: [string, string, unknown?][] = [
     ["GET", base],
     ["PATCH", base, { title: "minha" }],
-    ["DELETE", base],
     ["GET", `${base}/changes`],
+    ["GET", `${base}/sessions/privada/terminal`],
+    ["POST", `${base}/sessions`, { name: "invasora" }],
+    ["POST", `${base}/uploads?name=x.txt`, "x"],
+    ["POST", `${base}/previews`, { port: 8080 }],
+    ["POST", `${base}/blueprints`, { name: "Cópia", description: "" }],
+    ["DELETE", `${base}/sessions/privada`],
     ["POST", `${base}/suspend`],
     ["POST", `${base}/resume`],
-    ["POST", `${base}/sessions`, { name: "invasora" }],
-    ["DELETE", `${base}/sessions/privada`],
-    ["GET", `${base}/sessions/privada/terminal`],
-    ["POST", `${base}/uploads?name=x.txt`, "x"],
-    ["POST", `${base}/blueprints`, { name: "Cópia", description: "" }],
-    ["POST", `${base}/previews`, { port: 8080 }],
+    ["DELETE", base],
   ]
   // 404, e não 403: nem a existência da sandbox é contada.
   for (const [method, path, body] of calls) {
@@ -69,4 +70,9 @@ test("uma pessoa não alcança a sandbox de outra pela API", async ({ person, ne
   const kept = await person.api.sandbox(id)
   expect(kept).toMatchObject({ title: "Só da Ana", state: "running" })
   expect(kept.sessions.map((s) => s.name)).toEqual(["privada"])
+
+  // Rota que não existe também responde 404: para a dona, nenhuma pode responder.
+  for (const [method, path, body] of calls) {
+    expect((await person.api.fetch(method, path, body)).status(), `a dona em ${method} ${path}`).not.toBe(404)
+  }
 })

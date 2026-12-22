@@ -1,3 +1,4 @@
+import { sandboxResources } from "../support/docker.ts"
 import { expect, test } from "../support/test.ts"
 import { createSandbox, expectConnected, openSession, sandboxAction, sandboxHeading, TerminalPage } from "../support/ui.ts"
 
@@ -35,6 +36,9 @@ test("suspende, retoma e o workspace continua", async ({ app }) => {
 test("apaga a sandbox depois de confirmar", async ({ app, person }) => {
   const sandbox = await person.createSandbox({ title: "Descartável" })
   await expectConnected(app, "Descartável")
+  const before = await sandboxResources(sandbox.id)
+  expect(before.containers).toHaveLength(1)
+  expect(before.volumes).not.toHaveLength(0)
 
   await sandboxAction(app, "Descartável", "Apagar sandbox")
   const dialog = app.getByRole("alertdialog", { name: "Apagar Descartável?" })
@@ -45,6 +49,7 @@ test("apaga a sandbox depois de confirmar", async ({ app, person }) => {
   await dialog.getByRole("button", { name: "Apagar sandbox" }).click()
   await expect(sandboxHeading(app, "Descartável")).toHaveCount(0, { timeout: 60_000 })
   expect((await person.api.fetch("GET", `/api/v1/sandboxes/${sandbox.id}`)).status()).toBe(404)
+  await expect.poll(() => sandboxResources(sandbox.id)).toEqual({ containers: [], volumes: [] })
 })
 
 test("anexa um arquivo, que chega inteiro à sandbox", async ({ app, person }) => {
