@@ -113,6 +113,41 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   pinnedPerUser: Setting<number>
   sizes: Setting<SandboxSize[]>
   authorship: AuthorshipPolicy
+  /** Os maintainers agem no que é dos colegas. */
+  maintainersEdit: Setting<boolean>
+  /** O que é do time sai pelos webhooks. */
+  webhooks: Setting<boolean>
+  git: GitPolicy
+  sandbox: Record<keyof SandboxRules, Setting<boolean>>
+  teamAccounts: { enabled: Setting<boolean>; anyRepo: Setting<boolean> }
+  /** Um gatilho pode obedecer a quem só move cartões no quadro. */
+  boardMovers: Setting<boolean>
+  sharing: SharingPolicy
+}
+
+/** Para quais sandboxes uma regra vale: nenhuma, as das tarefas ou todas. */
+export type Level = "off" | "tasks" | "all"
+
+/** Onde se publica código; o que falta herda. O time só fecha mais. */
+export interface GitRules {
+  /** Onde não se publica direto no branch padrão. */
+  protectDefault?: Level
+  /** Outros branches: "release/1.0" ou "release/*". Os do time se somam. */
+  protected?: string[]
+  /** Onde se recusam as opções de "git push -o". */
+  pushOptions?: Level
+}
+
+export interface GitPolicy {
+  protectDefault: Setting<Level>
+  protected: Setting<string[]>
+  pushOptions: Setting<Level>
+}
+
+/** O que uma sandbox pode ter; o que falta herda. O time só desliga. */
+export interface SandboxRules {
+  docker?: boolean
+  preview?: boolean
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -224,6 +259,10 @@ export interface TeamPolicy {
   authorship?: Authorship
   /** Ausente ao salvar, fica como está. */
   sharing?: Sharing
+  /** Ausente ao salvar, fica como está. */
+  git?: GitRules
+  /** Ausente ao salvar, fica como está. */
+  sandbox?: SandboxRules
 }
 
 /** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
@@ -301,12 +340,16 @@ export interface TeamLimits extends Partial<Record<LimitedTime, number>> {
 export interface Organization {
   name: string
   policy: TeamPolicy
+  /** Muda com o nome e as regras. Enviada ao salvar, recusa quem não viu a última mudança. */
+  revision?: string
 }
 
 export interface Team extends Permitted {
   id: string
   name: string
   policy: TeamPolicy
+  /** Como a da organização. */
+  revision?: string
   /** Quantas pessoas. */
   members: number
 }
@@ -1258,7 +1301,7 @@ export interface PlatformApi {
   /** Os times da pessoa; para o administrador, todos. */
   listTeams(): Promise<Team[]>
   createTeam(name: string): Promise<Team>
-  updateTeam(id: string, team: Pick<Team, "name" | "policy">): Promise<Team>
+  updateTeam(id: string, team: Pick<Team, "name" | "policy" | "revision">): Promise<Team>
   /** Os recursos do time voltam a ser só dos donos. */
   deleteTeam(id: string): Promise<void>
   listTeamMembers(teamId: string): Promise<TeamMember[]>

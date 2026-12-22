@@ -15,6 +15,7 @@ vi.mock("./memory-section", () => ({ MemorySection: () => <p>seção memory</p> 
 vi.mock("./password-section", () => ({ PasswordSection: () => <p>seção password</p> }))
 vi.mock("./access-section", () => ({ AccessSection: () => <p>seção access</p> }))
 vi.mock("./teams-section", () => ({ TeamsSection: () => <p>seção teams</p> }))
+vi.mock("./security/security-section", () => ({ SecuritySection: () => <p>seção security</p> }))
 vi.mock("./limits-section", () => ({ LimitsSection: () => <p>seção limits</p> }))
 vi.mock("./network/network-section", () => ({ NetworkSection: () => <p>seção network</p> }))
 vi.mock("./themes-section", () => ({ ThemesSection: () => <p>seção theme</p> }))
@@ -29,6 +30,7 @@ const sections = [
   "password",
   "access",
   "teams",
+  "security",
   "limits",
   "network",
   "theme",

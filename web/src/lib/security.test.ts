@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest"
+
+import { effectiveRules, looserThanFactory } from "./security"
+
+describe("o que vale", () => {
+  it("nasce com o padrão da plataforma, e nada mais aberto do que ele", () => {
+    const rules = effectiveRules()
+    expect(rules.git).toEqual({
+      protectDefault: { value: "all", origin: "installation" },
+      protected: { value: [], origin: "installation" },
+      pushOptions: { value: "tasks", origin: "installation" },
+    })
+    expect(rules.sandbox.docker).toEqual({ value: true, origin: "installation" })
+    expect(looserThanFactory(rules)).toEqual([])
+  })
+
+  it("o time fecha mais, e o que abriria não conta", () => {
+    const org = {
+      maintainersEdit: true,
+      teamAccounts: true,
+      boardMovers: true,
+      git: { protectDefault: "tasks" as const, protected: ["main"] },
+      sandbox: { preview: false },
+    }
+    const team = {
+      maintainersEdit: false,
+      noWebhooks: true,
+      noTeamAccounts: true,
+      noBoardMovers: true,
+      git: { protectDefault: "all" as const, protected: ["main", "release/*"], pushOptions: "off" as const },
+      sandbox: { docker: false, preview: true },
+    }
+    const rules = effectiveRules(org, team)
+    expect(rules.git).toEqual({
+      protectDefault: { value: "all", origin: "team" },
+      protected: { value: ["main", "release/*"], origin: "team" },
+      pushOptions: { value: "tasks", origin: "installation" },
+    })
+    expect(rules.sandbox).toEqual({
+      docker: { value: false, origin: "team" },
+      preview: { value: false, origin: "organization" },
+    })
+    for (const rule of [
+      rules.maintainersEdit,
+      rules.webhooks,
+      rules.teamAccounts.enabled,
+      rules.teamAccounts.anyRepo,
+      rules.boardMovers,
+    ]) {
+      expect(rule).toEqual({ value: false, origin: "team" })
+    }
+    expect(effectiveRules(org).git.protected.origin).toBe("organization")
+  })
+
+  it("aponta cada regra mais aberta do que numa instalação nova", () => {
+    const open = {
+      maintainersEdit: true,
+      teamAccounts: true,
+      teamAccountsAnyRepo: true,
+      boardMovers: true,
+      git: { protectDefault: "off" as const, pushOptions: "off" as const },
+      sharing: { outsideTeam: true, maxSeconds: 7 * 86_400 },
+    }
+    expect(looserThanFactory(effectiveRules(open))).toHaveLength(7)
+    // Um branch protegido já recusa as opções de push.
+    const guarded = { ...open, git: { ...open.git, protected: ["main"] } }
+    expect(looserThanFactory(effectiveRules(guarded))).toHaveLength(6)
+    expect(looserThanFactory(effectiveRules({ git: { protectDefault: "tasks" } }))).toEqual([
+      "Nas sandboxes das pessoas, dá para publicar direto no branch padrão.",
+    ])
+  })
+})

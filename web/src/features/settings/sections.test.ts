@@ -22,7 +22,10 @@ describe("seções das configurações", () => {
 
   it("mostra os times a quem pode ver algum", () => {
     const member = settingsGroups({ ...ANA, teams: [TEAM_WEB] })
-    expect(member[2].items).toEqual([{ id: "teams", label: "Times" }])
+    expect(member[2].items).toEqual([
+      { id: "teams", label: "Times" },
+      { id: "security", label: "Segurança" },
+    ])
     const blocked = settingsGroups({ ...ANA, teams: [{ ...TEAM_WEB, can: [] }] })
     expect(blocked.map((g) => g.label)).not.toContain("Empresa")
   })

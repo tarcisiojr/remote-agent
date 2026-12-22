@@ -22,7 +22,13 @@ describe("ciclo de vida simulado", () => {
   })
 
   it("o time encurta e reduz, nunca amplia", () => {
-    const p = demoPolicy(DEMO_LIMITS, { idleSuspend: 3600, keepOnMax: 0, doneKeep: 90 * DAY, sizes: ["Pequeno"] })
+    const p = demoPolicy(
+      DEMO_LIMITS,
+      {},
+      {
+        limits: { idleSuspend: 3600, keepOnMax: 0, doneKeep: 90 * DAY, sizes: ["Pequeno"] },
+      }
+    )
     expect(p.idleSuspend).toEqual({ value: 3600, origin: "team" })
     expect(p.keepOnMax).toEqual({ value: 0, origin: "team" })
     expect(p.doneKeep.origin).toBe("organization")

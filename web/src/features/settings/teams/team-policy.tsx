@@ -1,11 +1,10 @@
 import { useId, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { api, type Organization, type Team } from "@/lib/api"
-import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { DuplicateButton } from "../duplicate/row-menu"
@@ -39,8 +38,9 @@ export function TeamSettings({
   })
   const save = useMutation({
     mutationFn: (to: Partial<Pick<Team, "name" | "policy">>) =>
-      api.updateTeam(team.id, { name: team.name, policy: team.policy, ...to }),
-    onSuccess: refresh,
+      api.updateTeam(team.id, { name: team.name, policy: team.policy, revision: team.revision, ...to }),
+    // Também na recusa: quem perdeu a vez precisa ver as regras de agora.
+    onSettled: refresh,
     onError: toastError("Não foi possível salvar o time"),
   })
   const allowed = organization.policy.maintainersEdit
@@ -129,10 +129,10 @@ export function TeamSettings({
 
 /** Nome da organização e a regra que vale para todos os times. */
 export function OrganizationBlock({ organization }: { organization: Organization }) {
-  const queryClient = useQueryClient()
+  const refresh = useRefreshTeams()
   const save = useMutation({
     mutationFn: (to: Partial<Organization>) => api.setOrganization({ ...organization, ...to }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.organization }),
+    onSettled: refresh,
     onError: toastError("Não foi possível salvar a organização"),
   })
   return (

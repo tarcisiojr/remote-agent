@@ -1,0 +1,185 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, expect, it, vi } from "vitest"
+
+import type { Organization, Policy, Team } from "@/lib/api"
+import { effectiveRules } from "@/lib/security"
+import { ADMIN_CAN, policy, renderWithQuery, TEAM_WEB } from "@/test/render"
+import { SecuritySection } from "./security-section"
+
+const { api, toast } = vi.hoisted(() => ({
+  api: {
+    listTeams: vi.fn(),
+    getOrganization: vi.fn(),
+    getPolicy: vi.fn(),
+    setOrganization: vi.fn(),
+    updateTeam: vi.fn(),
+  },
+  toast: { error: vi.fn() },
+}))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
+
+let organization: Organization
+let team: Team
+
+const BRANCH = "Proteger o branch padrão"
+const admin = { can: ADMIN_CAN }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  organization = { name: "Acme", revision: "o1", policy: { maintainersEdit: false } }
+  team = {
+    id: "team-web",
+    name: "Web",
+    revision: "t1",
+    members: 2,
+    can: ["team:edit"],
+    policy: { maintainersEdit: true },
+  }
+  api.listTeams.mockImplementation(async () => [team])
+  api.getOrganization.mockImplementation(async () => organization)
+  api.getPolicy.mockImplementation(async (id?: string): Promise<Policy> => ({
+    ...policy(),
+    ...effectiveRules(organization.policy, id ? team.policy : undefined),
+  }))
+  api.setOrganization.mockImplementation(async (o: Organization) => (organization = { ...o, revision: "o2" }))
+  api.updateTeam.mockImplementation(async (_: string, t: Partial<Team>) => (team = { ...team, ...t, revision: "t2" }))
+})
+
+const open = (me = {}) => {
+  const onOpen = vi.fn()
+  renderWithQuery(<SecuritySection onOpen={onOpen} />, me)
+  return onOpen
+}
+const choose = async (field: string, option: string | RegExp) => {
+  await userEvent.click(await screen.findByLabelText(field))
+  await userEvent.click(await screen.findByRole("option", { name: option }))
+}
+const row = (label: string) => within(screen.getByText(label).closest("li")!)
+
+it("a organização fecha na hora, e afrouxa só depois de ler o risco", async () => {
+  open(admin)
+  await screen.findByLabelText(BRANCH)
+  expect(row(BRANCH).getByText("Padrão da plataforma")).toBeTruthy()
+  expect(screen.queryByText("Mais aberto do que numa instalação nova")).toBeNull()
+
+  await choose(BRANCH, "Desligado")
+  expect(await screen.findByText(/Uma issue mal-intencionada/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(api.setOrganization).not.toHaveBeenCalled()
+
+  await choose(BRANCH, "Desligado")
+  await userEvent.click(await screen.findByRole("button", { name: "Deixar mais aberta" }))
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenCalledWith({
+      name: "Acme",
+      revision: "o1",
+      policy: { maintainersEdit: false, git: { protectDefault: "off" } },
+    })
+  )
+  expect(await screen.findByText("Mais aberto do que numa instalação nova")).toBeTruthy()
+  expect(row(BRANCH).getByText("Definido pela organização")).toBeTruthy()
+
+  await choose(BRANCH, "Padrão (em todas as sandboxes)")
+  await waitFor(() => expect(api.setOrganization).toHaveBeenCalledTimes(2))
+  expect(organization.policy.git).toEqual({ protectDefault: undefined })
+})
+
+it("proibir é na hora, e permitir de novo pede confirmação", async () => {
+  open(admin)
+  await choose("Docker", "Proibido")
+  await waitFor(() => expect(organization.policy.sandbox).toEqual({ docker: false }))
+  await waitFor(() => expect(screen.getByLabelText("Docker")).toBeEnabled())
+  await choose("Docker", "Padrão (permitido)")
+  expect(await screen.findByText(/poderão rodar containers/)).toBeTruthy()
+})
+
+it("acrescenta um branch e tira depois de confirmar; recusado, o texto fica", async () => {
+  open(admin)
+  const field = await screen.findByLabelText("Outros branches protegidos")
+  api.setOrganization.mockRejectedValueOnce(new Error("não é um nome de branch"))
+  await userEvent.type(field, "release/*{Enter}")
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível salvar a regra", {
+      description: "não é um nome de branch",
+    })
+  )
+  expect(field).toHaveValue("release/*")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Proteger" })).toBeEnabled())
+  await userEvent.click(screen.getByRole("button", { name: "Proteger" }))
+  await waitFor(() => expect(field).toHaveValue(""))
+  await userEvent.click(await screen.findByRole("button", { name: "Tirar release/*" }))
+  expect(await screen.findByText(/publicar direto em release\/\*/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  await waitFor(() => expect(organization.policy.git?.protected).toEqual([]))
+})
+
+it("o time só fecha mais, e a tela diz o que a escolha guardada não muda", async () => {
+  organization.policy.git = { protectDefault: "tasks", protected: ["main"] }
+  organization.policy.sandbox = { preview: false }
+  team.policy.git = { pushOptions: "off" }
+  open(admin)
+  await choose("Regras de", "Web")
+  await userEvent.click(await screen.findByLabelText(BRANCH))
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Da organização (só nas tarefas)",
+    "Em todas as sandboxes",
+  ])
+  await userEvent.click(screen.getByRole("option", { name: "Em todas as sandboxes" }))
+  await waitFor(() =>
+    expect(api.updateTeam).toHaveBeenCalledWith("team-web", {
+      name: "Web",
+      revision: "t1",
+      policy: { maintainersEdit: true, git: { pushOptions: "off", protectDefault: "all" } },
+    })
+  )
+  expect(await screen.findByText("Definido pelo time")).toBeTruthy()
+  expect(screen.getByText("A escolha guardada, “desligado”, não tem efeito hoje.")).toBeTruthy()
+  // O da organização, só ela tira; e o que ela proibiu, o time não escolhe.
+  expect(screen.getByText("da organização")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Tirar main" })).toBeNull()
+  expect(screen.queryByLabelText("Preview")).toBeNull()
+  expect(row("Preview").getByText("Proibido")).toBeTruthy()
+})
+
+it("quem não administra só lê as regras dos times dele", async () => {
+  team.can = []
+  open({ teams: [TEAM_WEB] })
+  expect(await screen.findByText(BRANCH)).toBeTruthy()
+  expect(screen.getAllByRole("combobox")).toHaveLength(1)
+  expect(screen.queryByRole("button", { name: "Proteger" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Mudar em Times" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "O que não se desliga" }))
+  expect(await screen.findByText("Docker só dentro da microVM")).toBeTruthy()
+})
+
+it("mostra o que se muda em outra tela, e leva até lá", async () => {
+  organization.policy = {
+    maintainersEdit: true,
+    noWebhooks: true,
+    teamAccounts: true,
+    teamAccountsAnyRepo: true,
+    boardMovers: true,
+    sharing: { outsideTeam: true, maxSeconds: 3600 },
+  }
+  const onOpen = open(admin)
+  expect(await screen.findByText("Permitidas, em qualquer repositório")).toBeTruthy()
+  expect(screen.getByText("Com qualquer pessoa, por até 1 hora")).toBeTruthy()
+  const movers = row("Quem move cartões no quadro comanda o agente")
+  expect(movers.getByText("Permitido")).toBeTruthy()
+  expect(movers.getByText("Definido pela organização")).toBeTruthy()
+  expect(row("Webhooks levam o que é do time").getByText("Proibido")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Mudar em Times" }))
+  expect(onOpen).toHaveBeenLastCalledWith("teams")
+  await userEvent.click(screen.getByRole("button", { name: "Rede" }))
+  expect(onOpen).toHaveBeenLastCalledWith("network")
+})
+
+it("diz quando não conseguiu ler as regras, e tenta de novo", async () => {
+  api.getPolicy.mockRejectedValueOnce(new Error("fora do ar"))
+  open(admin)
+  expect(await screen.findByText(/Não foi possível carregar as regras: fora do ar/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+  expect(await screen.findByLabelText(BRANCH)).toBeTruthy()
+})

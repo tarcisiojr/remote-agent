@@ -14,6 +14,7 @@ export type SettingsSectionId =
   | "profiles"
   | "access"
   | "teams"
+  | "security"
   | "agents"
   | "limits"
   | "network"
@@ -48,6 +49,7 @@ const AGENTS: GuardedItem[] = [
 const COMPANY: GuardedItem[] = [
   { id: "access", label: "Acesso", action: "access:manage" },
   { id: "teams", label: "Times", action: "teams:create" },
+  { id: "security", label: "Segurança", action: "organization:manage" },
   { id: "agents", label: "Agentes homologados", action: "agents:manage" },
   { id: "limits", label: "Tempos e limites", action: "limits:manage" },
   { id: "network", label: "Rede", action: "network:manage" },
@@ -59,9 +61,8 @@ const COMPANY: GuardedItem[] = [
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
   const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
   const agents = AGENTS.filter((s) => allows(me, s.action))
-  const company = COMPANY.filter(
-    (s) => allows(me, s.action) || (s.id === "teams" && me.teams.some((t) => allows(t, "team:view")))
-  )
+  const inTeam = me.teams.some((t) => allows(t, "team:view"))
+  const company = COMPANY.filter((s) => allows(me, s.action) || (inTeam && (s.id === "teams" || s.id === "security")))
   return [personal, ...group("Agentes", agents), ...group("Empresa", company)]
 }
 

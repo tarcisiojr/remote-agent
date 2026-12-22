@@ -52,7 +52,6 @@ import {
   demoUsage,
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
-import { effectiveAuthorship } from "../authorship"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
@@ -359,12 +358,23 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   ])
-  let organization: Organization = { name: "Acme", policy: { maintainersEdit: false, teamAccounts: true } }
+  let organization: Organization = {
+    name: "Acme",
+    policy: {
+      maintainersEdit: false,
+      teamAccounts: true,
+      git: { protectDefault: "tasks", protected: ["release/*"] },
+    },
+  }
   const teams = new Map<string, { team: Omit<Team, "members" | "can">; members: TeamMember[] }>([
     [
       "team-pagamentos",
       {
-        team: { id: "team-pagamentos", name: "Pagamentos", policy: { maintainersEdit: true } },
+        team: {
+          id: "team-pagamentos",
+          name: "Pagamentos",
+          policy: { maintainersEdit: true, git: { protectDefault: "all" } },
+        },
         members: [
           { userId: "bia", name: "Bia Campos", email: "bia@example.com", role: "maintainer" },
           { userId: "demo", name: "Dev Demonstração", email: "demo@localhost", role: "member" },
@@ -565,7 +575,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const triggers: Trigger[] = []
   let schedules: Schedule[] = []
   let limits = structuredClone(DEMO_LIMITS)
-  const policyOf = (s: DemoKeeping) => demoPolicy(limits, teams.get(s.teamId ?? "")?.team.policy.limits)
+  const policyOf = (s: DemoKeeping) => demoPolicy(limits, organization.policy, teams.get(s.teamId ?? "")?.team.policy)
   const info = (s: DemoSandbox) => toInfo(s, demoLifecycle(s, policyOf(s), now()))
   /** Recusa ligar mais uma sandbox da pessoa além do limite. */
   const takeSlot = () => {
@@ -960,7 +970,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async getPolicy(teamId) {
       const team = teamId ? findTeam(teamId).team.policy : undefined
-      return demoPolicy(limits, team?.limits, effectiveAuthorship(organization.policy.authorship, team?.authorship))
+      return demoPolicy(limits, organization.policy, team)
     },
     async setLimits(next) {
       limits = structuredClone(next)
@@ -1836,8 +1846,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return demoBoards(findTrigger(id).repoUrl)
     },
     async checkFlow(id) {
-      const polled = findTrigger(id).provider === "github"
-      return { problems: [], warnings: [], queued: 3, polled, moversAllowed: !!organization.policy.boardMovers }
+      const { provider, teamId = "" } = findTrigger(id)
+      const { boardMovers } = demoPolicy(limits, organization.policy, teams.get(teamId)?.team.policy)
+      const polled = provider === "github"
+      return { problems: [], warnings: [], queued: 3, polled, moversAllowed: boardMovers.value }
     },
     async setFlow(id, { boardId, stages, anyMover = false }) {
       const trigger = findTrigger(id)

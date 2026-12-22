@@ -10,8 +10,9 @@ type OrganizationOnly = "teamAccounts" | "teamAccountsAnyRepo" | "boardMovers"
  * de um time restrito nasceria sem a restrição.
  */
 export function teamPolicyCopy(policy: TeamPolicy): TeamPolicy {
-  const { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing } = policy
-  const copy = { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing }
+  const { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing, git, sandbox } =
+    policy
+  const copy = { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing, git, sandbox }
   return copy satisfies Record<Exclude<keyof TeamPolicy, OrganizationOnly>, unknown>
 }
 

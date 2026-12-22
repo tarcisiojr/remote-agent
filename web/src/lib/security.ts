@@ -1,0 +1,86 @@
+import type { Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
+import { effectiveAuthorship } from "./authorship"
+import { effectiveSharing } from "./sharing"
+import { DAY } from "./duration"
+
+/** Do mais aberto ao mais fechado. */
+export const LEVELS: readonly Level[] = ["off", "tasks", "all"]
+const rank = (level: Level) => LEVELS.indexOf(level)
+export const isStricter = (a: Level, b: Level) => rank(a) > rank(b)
+
+/** O que vale numa instalação nova, antes de alguém escolher. */
+export const FACTORY = {
+  protectDefault: "all",
+  pushOptions: "tasks",
+  docker: true,
+  preview: true,
+} as const satisfies Record<string, Level | boolean>
+
+export type Rules = Omit<
+  Policy,
+  | "idleSuspend"
+  | "doneSuspend"
+  | "doneKeep"
+  | "keepSuspended"
+  | "keepOnMax"
+  | "agentTokenTTL"
+  | "sandboxesPerUser"
+  | "runningPerUser"
+  | "pinnedPerUser"
+  | "sizes"
+>
+
+const byTeam = <T>(value: T): Setting<T> => ({ value, origin: "team" })
+
+/** Junta a organização e o time como o control plane, para a demonstração e os testes. */
+export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<TeamPolicy> = {}): Rules {
+  const chosen = <T>(factory: T, value?: T): Setting<T> =>
+    value === undefined ? { value: factory, origin: "installation" } : { value, origin: "organization" }
+  /** Numa opção sem "ausente", o valor igual ao padrão é o padrão. */
+  const flag = (value: boolean, factory: boolean) => chosen(factory, value === factory ? undefined : value)
+  const onlyOff = (from: Setting<boolean>, off?: boolean) => (from.value && off ? byTeam(false) : from)
+  const stricter = (from: Setting<Level>, level?: Level) =>
+    level && isStricter(level, from.value) ? byTeam(level) : from
+  const extra = (team.git?.protected ?? []).filter((b) => !org.git?.protected?.includes(b))
+  const listed = org.git?.protected ?? []
+  const origin: PolicyOrigin = extra.length > 0 ? "team" : listed.length > 0 ? "organization" : "installation"
+  const enabled = onlyOff(flag(!!org.teamAccounts, false), team.noTeamAccounts)
+  return {
+    maintainersEdit: onlyOff(flag(!!org.maintainersEdit, false), team.maintainersEdit === false),
+    webhooks: onlyOff(flag(!org.noWebhooks, true), team.noWebhooks),
+    authorship: effectiveAuthorship(org.authorship, team.authorship),
+    git: {
+      protectDefault: stricter(
+        chosen<Level>(FACTORY.protectDefault, org.git?.protectDefault),
+        team.git?.protectDefault
+      ),
+      protected: { value: [...listed, ...extra], origin },
+      pushOptions: stricter(chosen<Level>(FACTORY.pushOptions, org.git?.pushOptions), team.git?.pushOptions),
+    },
+    sandbox: {
+      docker: onlyOff(chosen<boolean>(FACTORY.docker, org.sandbox?.docker), team.sandbox?.docker === false),
+      preview: onlyOff(chosen<boolean>(FACTORY.preview, org.sandbox?.preview), team.sandbox?.preview === false),
+    },
+    teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
+    boardMovers: onlyOff(flag(!!org.boardMovers, false), team.noBoardMovers),
+    sharing: effectiveSharing(org.sharing, team.sharing),
+  }
+}
+
+/** O que está mais aberto do que numa instalação nova. */
+export function looserThanFactory({ git, sharing, teamAccounts, maintainersEdit, boardMovers }: Rules): string[] {
+  const { protectDefault, pushOptions } = git
+  return [
+    protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
+    protectDefault.value === "tasks" && "Nas sandboxes das pessoas, dá para publicar direto no branch padrão.",
+    pushOptions.value === "off" &&
+      protectDefault.value === "off" &&
+      git.protected.value.length === 0 &&
+      "Nas tarefas, o agente pode abrir um MR por fora da plataforma, sem dizer que foi ele.",
+    maintainersEdit.value && "Os maintainers fazem agentes agirem com a conta dos colegas.",
+    teamAccounts.anyRepo.value && "Uma conta de time pode alcançar todos os repositórios.",
+    boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
+    sharing.outsideTeam.value && "Dá para convidar para uma sessão quem é de fora do time.",
+    sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",
+  ].filter((text) => text !== false)
+}

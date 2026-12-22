@@ -25,6 +25,7 @@ import { ProfilesSection } from "./profiles/profiles-section"
 import { SectionIcon } from "./section-icon"
 import { NotificationsSection } from "./notifications-section"
 import { SecretsSection } from "./secrets-section"
+import { SecuritySection } from "./security/security-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { TeamsSection } from "./teams-section"
 import { ThemesSection } from "./themes-section"
@@ -74,6 +75,7 @@ export function SettingsPage({
         {current === "teams" && (
           <TeamsSection onShowSandbox={onShowSandbox} onOpenAutomation={() => onSectionChange("automation")} />
         )}
+        {current === "security" && <SecuritySection onOpen={onSectionChange} />}
         {current === "agents" && <AgentsSection />}
         {current === "limits" && <LimitsSection />}
         {current === "network" && <NetworkSection />}

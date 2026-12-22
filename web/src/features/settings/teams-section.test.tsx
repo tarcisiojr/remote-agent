@@ -351,6 +351,8 @@ it("duplica um time com as regras dele e sem as pessoas", async () => {
     limits: { idleSuspend: 600 },
     authorship: { commit: false },
     sharing: { watch: false },
+    git: { protectDefault: "all" as const, protected: ["release/*"] },
+    sandbox: { docker: false },
   }
   api.listTeams.mockResolvedValue([web({ policy })])
   api.getTeamRepos.mockResolvedValue({ all: false, only: ["gitlab.com/acme"] })

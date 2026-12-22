@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import type { BoardChoice, FlowCheck, Trigger } from "@/lib/api"
-import { OWNER_CAN, renderWithQuery } from "@/test/render"
+import { OWNER_CAN, policy, renderWithQuery } from "@/test/render"
 import { FlowEditor } from "./flow-editor"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -12,8 +12,7 @@ const { api, toast } = vi.hoisted(() => ({
     checkFlow: vi.fn(),
     setFlow: vi.fn(),
     clearFlow: vi.fn(),
-    getOrganization: vi.fn(),
-    listTeams: vi.fn(),
+    getPolicy: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -59,8 +58,7 @@ beforeEach(() => {
   api.checkFlow.mockResolvedValue(clean)
   api.setFlow.mockResolvedValue(trigger({ flow }))
   api.clearFlow.mockResolvedValue(trigger())
-  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
-  api.listTeams.mockResolvedValue([])
+  api.getPolicy.mockResolvedValue(policy())
 })
 
 async function open(p: Partial<Trigger> = {}) {
@@ -194,10 +192,10 @@ it("só oferece os comandos de quem move cartões quando as regras deixam", asyn
 })
 
 it("aceita os comandos de quem move cartões, com a organização e o time deixando", async () => {
-  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false, boardMovers: true } })
-  api.listTeams.mockResolvedValue([{ id: "team-web", policy: { maintainersEdit: false } }])
+  api.getPolicy.mockResolvedValue({ ...policy(), boardMovers: { value: true, origin: "organization" } })
   const { user, dialog } = await open({ teamId: "team-web" })
   await user.click(await dialog.findByRole("switch", { name: "Quem move cartões também comanda o agente" }))
+  expect(api.getPolicy).toHaveBeenCalledWith("team-web")
   await user.click(dialog.getByRole("button", { name: "Conferir" }))
   await waitFor(() => expect(api.checkFlow).toHaveBeenCalledWith("trg-1", expect.objectContaining({ anyMover: true })))
 })
