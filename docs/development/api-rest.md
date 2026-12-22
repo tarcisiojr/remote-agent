@@ -217,7 +217,7 @@ Endereços relativos a `/api/v1`.
 | `GET /webhook-policy` | Regras dos webhooks: `enabled` e `hosts` (destinos aceitos; vazio aceita qualquer um da internet) |
 | `PUT /webhook-policy` | Altera (administrador); desligar descarta o que esperava na fila |
 | `GET /sandboxes` | Lista |
-| `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`). `size` escolhe um dos tamanhos permitidos (vazio, o do blueprint). 409 `running_limit` se não há vaga entre as ligadas |
+| `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`; um token de API não usa a de um time). `size` escolhe um dos tamanhos permitidos (vazio, o do blueprint). 409 `running_limit` se não há vaga entre as ligadas |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
 | `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador. `size` é um tamanho permitido (vazio, o do blueprint) e vale ao retomar. Só o dono usa `pinned`, que impede a exclusão automática, e `keepOnSeconds`, que a mantém ligada sem uso por esse tempo (0 cancela) |
 | `DELETE /sandboxes/{id}` | Apaga (202) |

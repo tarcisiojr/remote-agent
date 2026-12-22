@@ -622,3 +622,39 @@ func TestRetomarNaoCriaDoBlueprintDoTimeForaDele(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// Um token de API não alcança a conta do time ao criar uma sandbox: sem conta
+// pessoal, vale o mesmo que sem conta nenhuma.
+func TestSandboxPorTokenNaoUsaAContaDoTime(t *testing.T) {
+	ctx := context.Background()
+	e, _, accounts := robotEnv(t)
+	script := e.Ana
+	script.Token = &cp.TokenUse{ID: "tok", Scopes: cp.Scopes}
+	req := cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: "web"}
+	sb, err := e.Svc.CreateSandbox(ctx, script, req)
+	must(t, err)
+	if sb.ConnectionID != "" || sb.AccountTeam != "" {
+		t.Errorf("sem conta pessoal: %+v", sb)
+	}
+	// Um repositório que exige conta diz o que fazer, e o robô não entra depois.
+	if _, err := accounts.SandboxAccount(ctx, sb); missing(err) != cp.AccountNone || !strings.Contains(err.Error(), "conecte sua conta do GitLab") {
+		t.Errorf("git: %v", err)
+	}
+	req.ConnectionID = "bot"
+	if _, err := e.Svc.CreateSandbox(ctx, script, req); missing(err) != cp.AccountGone || !strings.Contains(err.Error(), "um token de API não usa as contas do time") {
+		t.Errorf("robô escolhido: %v", err)
+	}
+	addPersonal(t, e, "minha", cp.AllRepos)
+	for _, id := range []string{"", "minha"} {
+		req.ConnectionID = id
+		if sb, err := e.Svc.CreateSandbox(ctx, script, req); err != nil || sb.ConnectionID != "minha" {
+			t.Errorf("com a pessoal (%q): %q %v", id, sb.ConnectionID, err)
+		}
+	}
+	// Pelo navegador, nada muda.
+	req.ConnectionID = "bot"
+	if sb, err := e.Svc.CreateSandbox(ctx, e.Ana, req); err != nil || sb.ConnectionID != "bot" {
+		t.Errorf("pelo navegador: %q %v", sb.ConnectionID, err)
+	}
+	e.Svc.Wait()
+}

@@ -256,6 +256,9 @@ func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, err
 	case AccountRefused:
 		return Connection{}, &RepoDeniedError{RepoLevelConnection, RepoName(use.RepoURL)}
 	default:
+		if use.ByToken && reason == AccountGone {
+			return Connection{}, &AccountMissingError{"", AccountGone, "a conta de código escolhida não é sua; um token de API não usa as contas do time, só as da própria pessoa"}
+		}
 		return Connection{}, a.missing(reason, use.RepoURL)
 	}
 	if err := a.checkRules(ctx, use, &c); err != nil {

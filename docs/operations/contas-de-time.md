@@ -36,6 +36,8 @@ Ponha a sandbox no time, em **Quem vê**. A conta aparece em **Conta de código*
 
 O MR ou PR diz a pedido de quem foi feito, e os commits levam as [linhas do agente](autoria-no-git.md), nas sessões abertas com ela. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
 
+> **Um [token de API](../development/api-tokens.md) não alcança as contas do time.** A sandbox, o gatilho ou o agendamento criado por ele usa a sua conta pessoal. Sem uma no servidor, só um repositório público funciona.
+
 ## Gatilhos e agendamentos
 
 Num gatilho ou agendamento **novo** do time, a conta do time vem antes da pessoal, se a lista libera o repositório. O formulário mostra qual vai agir, e o dono pode escolher outra. Se há mais de um robô para o repositório, a tela pergunta. O que já existia continua com a conta que usava; para mudar, escolha a do time na lista de gatilhos ou no formulário do agendamento. Só o dono escolhe a conta. Os maintainers continuam podendo pausar e apagar, conforme as regras do time.

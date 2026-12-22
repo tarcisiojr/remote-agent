@@ -735,3 +735,23 @@ func TestAgendamentoComAContaApagadaPedeOutra(t *testing.T) {
 		t.Errorf("escolhendo: %+v %v", got, err)
 	}
 }
+
+// Executar por um token um agendamento que já usa o robô não escolhe conta
+// nenhuma: a tarefa segue com a dele.
+func TestTokenExecutaOAgendamentoComORobo(t *testing.T) {
+	ctx := context.Background()
+	a, _, _ := robotTeam(t)
+	req := cptest.ScheduleRequest()
+	req.RepoURL, req.TeamID = labRepo, "web"
+	s, err := a.Auto.CreateSchedule(ctx, a.Ana, req)
+	ok(t, err)
+	script := a.Ana
+	script.Token = &cp.TokenUse{ID: "tok", Scopes: cp.Scopes}
+	ok(t, a.Auto.RunSchedule(ctx, script, s.ID))
+	a.Auto.Wait()
+	a.Svc.Wait()
+	all, err := a.Store.ListSandboxes(ctx, cp.Everything)
+	if err != nil || len(all) != 1 || all[0].ConnectionID != "bot" {
+		t.Errorf("%+v %v", all, err)
+	}
+}

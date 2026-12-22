@@ -285,7 +285,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.Sandbox.CheckBlueprint(bp); err != nil {
 		return Sandbox{}, err
 	}
-	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto})
+	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto, ByToken: user.Token != nil && !req.Auto})
 	if err != nil {
 		return Sandbox{}, err
 	}
