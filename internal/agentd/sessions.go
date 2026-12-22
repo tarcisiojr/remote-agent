@@ -222,7 +222,8 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 	}
 	// O tmux usa o default-shell (bash, ver tmux.conf) só para interpretar a
 	// linha; quando o agente termina, a janela e a sessão fecham.
-	args = append(args, line)
+	// Por fora de withGitBin: o git que marca os commits fica à frente do PATH.
+	args = append(args, withAgentPath(line, agent))
 	pane, err := t.run(ctx, args...)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate session") { // feita por fora: não aparece na lista

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"remote-agents/internal/protocol"
+	"remote-agents/internal/shell"
 )
 
 // Dois agentes podem ter o mesmo executável e a mesma variável de estado (um de
@@ -27,14 +28,19 @@ func agentLine(line string, agent *protocol.SessionAgent) string {
 
 // agentEnviron são as variáveis que mudam conforme o agente da sessão.
 func agentEnviron(agent *protocol.SessionAgent) []string {
-	if agent == nil {
+	if agent == nil || agent.StateEnv == "" {
 		return nil
 	}
-	env := []string{"PATH=" + agentPath(os.Getenv("PATH"), agent)}
-	if agent.StateEnv != "" {
-		env = append(env, agent.StateEnv+"="+agent.StateDir)
+	return []string{agent.StateEnv + "=" + agent.StateDir}
+}
+
+// withAgentPath faz o que o agente chama pelo nome vir da instalação dele. Vai na
+// linha, e não com as variáveis, porque o tmux ignora um PATH passado com -e.
+func withAgentPath(line string, agent *protocol.SessionAgent) string {
+	if agent == nil {
+		return line
 	}
-	return env
+	return "PATH=" + shell.Quote(agentPath(os.Getenv("PATH"), agent)) + "; " + line
 }
 
 // agentPath põe a pasta do agente, e depois a da base dele, na frente das dos

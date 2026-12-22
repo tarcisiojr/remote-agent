@@ -13,7 +13,7 @@ import (
 )
 
 // mountAgents monta uma instalação por agente, todas com o mesmo executável, que
-// diz de quem é e onde está o login.
+// diz de quem é, onde está o login e de quem é o auxiliar que ele chama pelo nome.
 func mountAgents(t *testing.T, binary string, ids ...string) {
 	t.Helper()
 	root := t.TempDir()
@@ -22,9 +22,11 @@ func mountAgents(t *testing.T, binary string, ids ...string) {
 		if err := os.MkdirAll(bin, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		script := "#!/bin/sh\necho instalacao=" + id + " login=$ACME_HOME opcoes=$*\ncat\n"
-		if err := os.WriteFile(filepath.Join(bin, binary), []byte(script), 0o755); err != nil { //nolint:gosec // executável do teste
-			t.Fatal(err)
+		script := "#!/bin/sh\necho instalacao=" + id + " login=$ACME_HOME opcoes=$* auxiliar=$(auxiliar)\ncat\n"
+		for name, content := range map[string]string{binary: script, "auxiliar": "#!/bin/sh\necho " + id + "\n"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte(content), 0o755); err != nil { //nolint:gosec // executável do teste
+				t.Fatal(err)
+			}
 		}
 	}
 	old := agentsDir
@@ -60,7 +62,7 @@ func TestDoisAgentesComOMesmoExecutavelRodamCadaUmOSeu(t *testing.T) {
 		if _, err := tmux.Create(ctx, id, "acme --modo 'a b'", agent); err != nil {
 			t.Fatal(err)
 		}
-		want := "instalacao=" + id + " login=/login/" + id + " opcoes=--modo a b"
+		want := "instalacao=" + id + " login=/login/" + id + " opcoes=--modo a b auxiliar=" + id
 		waitFor(t, func() bool { return strings.Contains(screenOf(ctx, tmux, id), want) })
 	}
 }

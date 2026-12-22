@@ -436,8 +436,12 @@ func TestTmuxUsaOGitQueMarca(t *testing.T) {
 	}
 	tmux.Prepare = GitMarks{Bin: bin, Dir: "/d"}.Prepare
 	tmux.InitCommand = "git commit > " + out + "; cat"
-	if _, err := tmux.Create(context.Background(), "s1", "", nil); err != nil {
-		t.Fatal(err)
+	// O PATH do agente da sessão não pode tirar o git que marca da frente.
+	for name, agent := range map[string]*protocol.SessionAgent{"s1": nil, "s2": {ID: "acme-homolog", Base: "claude"}} {
+		_ = os.Remove(out)
+		if _, err := tmux.Create(context.Background(), name, "", agent); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool { data, _ := os.ReadFile(out); return string(data) == "marca\n" })
 	}
-	waitFor(t, func() bool { data, _ := os.ReadFile(out); return string(data) == "marca\n" })
 }
