@@ -55,7 +55,7 @@ func receiveUpload(ctx context.Context, conn *websocket.Conn, dir string, msg pr
 			err = cerr
 		}
 		if err != nil {
-			_ = os.Remove(path)
+			_ = os.Remove(f.Name()) // path já foi zerado pelo return do erro
 		}
 	}()
 
