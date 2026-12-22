@@ -36,8 +36,9 @@ O blueprint define o **ambiente**; o agente é escolhido em cada sessão, entre 
 | `Attach` | `claude attach <id>`, para os agentes em segundo plano | não há |
 | `WithTools`, `LauncherOptions` | Platform MCP por `--mcp-config`, também nos launchers | lido da configuração que o `agentd` grava |
 | `Env` | pasta de configuração da sandbox e de login compartilhada | nenhuma |
+| `SkillsDir` | `/etc/claude-code/.claude/skills`, a pasta gerenciada | `/etc/remote-agents/skills`, na chave `skills` da configuração |
 
-Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
+Um agente cadastrado usa o adaptador da base dele (`Base`); sem base, o genérico, que só abre o agente e não conhece skills: recebe um índice delas nas instruções. O que só o Claude Code faz dentro da sandbox (hooks dos alertas, agentes em segundo plano e retomada depois de suspender) continua nos tipos `Claude*` do `agentd`.
 
 ### Destino
 
@@ -130,12 +131,14 @@ Ficam sem alerta os agentes em segundo plano ainda não abertos e as sessões cu
 | Instalação | Binário da release numa imagem própria, com versão fixa (`OPENCODE_VERSION`), montada em `/opt/agents/opencode` |
 | Interativo | `opencode` dentro do `tmux`; a primeira mensagem vai por `--prompt` (o argumento dele é a pasta) |
 | Auth | Os modelos gratuitos do OpenCode Zen dispensam conta; provedores próprios pelo login dele ou por variáveis de ambiente |
-| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa (`instructions`), atualização automática e compartilhamento de sessões desligados |
+| Contexto | `~/.config/opencode/opencode.json`, refeito a cada início do `agentd`, em toda sandbox: Platform MCP (o token vem de `{env:AGENTD_TOKEN}`, não vai para o disco), instruções da empresa e dos perfis (`instructions`), skills dos perfis (`skills`), atualização automática e compartilhamento de sessões desligados |
 | Alertas | Pergunta e pedido de variável, pelas chamadas ao Platform MCP (ver "Alertas da sessão"). Sem hooks, não há alerta de permissão, de plano nem de fim de turno |
 
 O compartilhamento fica desligado porque publica a conversa num link externo, fora da plataforma. Uma variável salva chega à sandbox, e a sessão que a pediu é avisada, como no Claude Code.
 
 ## Injeção de contexto
+
+> **Hoje** existem as instruções da instalação e do blueprint, as do gatilho e os [perfis](#perfis-e-skills). O `ContextBundle` abaixo, com políticas, MCPs e hooks, é o destino.
 
 Quando a sessão sobe, o **Context Composer** monta o contexto em camadas e o adaptador o escreve no formato do client.
 
@@ -174,6 +177,28 @@ Regras:
 - Camadas de cima não podem ser enfraquecidas pelas de baixo: uma política da empresa vale mesmo que o repositório diga o contrário.
 - As instruções do repositório são lidas do próprio repositório, então são tratadas como **dados não confiáveis** para fins de política.
 - Todo bundle é versionado e registrado na sessão, para saber com que contexto o agente trabalhou.
+
+### Perfis e skills
+
+Instruções e skills que a organização, o time e a pessoa escrevem na interface ([ADR 0016](../adr/0016-perfis-e-skills.md), [como usar](../operations/perfis-e-skills.md)).
+
+```mermaid
+sequenceDiagram
+    participant A as agentd
+    participant R as Relay
+    participant C as Control plane
+    A->>R: GET /v1/agent/profile (token da sandbox)
+    R->>C: pedido com a sandbox autenticada
+    C->>C: compõe organização + time da sandbox + dono
+    C-->>A: instruções, skills e hash
+    A->>A: confere o hash e grava nas pastas da plataforma
+    A->>C: aplicado, ou o motivo da falha (pelo Relay)
+```
+
+- **Composição** (`internal/controlplane/profiles`): instalação, organização, time, pessoa e blueprint, nessa ordem, cada parte com a origem. Entre skills de mesmo nome vale a de cima. Sem perfis, o texto é idêntico ao de antes.
+- **Na sandbox:** as instruções entram no mesmo arquivo das outras (`/etc/claude-code/CLAUDE.md`, que o OpenCode também lê). As skills vão para as pastas de `adapter.SkillsDirs()`, que são só da plataforma: o `agentd` troca cada skill de uma vez e apaga o que saiu do perfil. As pastas pertencem ao `root` da imagem, então ninguém as troca por um link, e o que está em `~/.claude` e no repositório não é tocado.
+- **Quando:** antes das primeiras sessões, em toda partida, e quando a pessoa pede. O control plane compara o hash aplicado com o de agora e mostra "Há perfil novo".
+- **Sem resposta da plataforma**, a sandbox abre com o último perfil e tenta de novo em segundo plano.
 
 ## Platform MCP
 
