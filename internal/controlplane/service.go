@@ -479,7 +479,8 @@ func (s *Service) SessionCommand(ctx context.Context, sb Sandbox, name, agent st
 	}
 	if id, ok := protocol.BackgroundID(name); ok {
 		if attach := adapter.Of(launch.Command).Attach(id); attach != "" {
-			launch.Command = attach
+			// Só mostra um agente que já roda: não há outro para confundir.
+			launch.Command, launch.Ambiguous = attach, false
 		}
 	}
 	return launch, nil

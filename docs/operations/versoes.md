@@ -165,7 +165,7 @@ Antes, dois agentes com a mesma variável da pasta de estado (`stateEnv`, como `
 - Confira se cada um tem o próprio comando de login em **Configurações → Agentes homologados**. Sem ele, não há como entrar no que perdeu o login do outro.
 - Cada pessoa entra de novo no agente que ficou com a pasta vazia, por **Nova sessão → "&lt;agente&gt;: entrar"**.
 
-Se dois agentes homologados têm também o mesmo comando, as sandboxes criadas antes da atualização recusam sessões, gatilhos e tarefas agendadas com eles, porque não sabem separá-los. Crie uma sandbox nova. Se ela também recusar, o blueprint usa a imagem base antiga: salve uma versão nova dele.
+Se dois agentes homologados têm também o mesmo comando, as sandboxes criadas antes da atualização recusam sessões, gatilhos e tarefas agendadas com eles, porque não sabem separá-los. Recusam também a cópia quando o original foi desligado, porque ele continua montado nelas. Crie uma sandbox nova. Se ela também recusar, o blueprint usa a imagem base antiga: salve uma versão nova dele.
 
 ### O que acontece com as sandboxes em uso
 

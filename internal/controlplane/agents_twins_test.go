@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/protocol"
@@ -129,5 +130,47 @@ func TestCopiaDeAgenteDaPlataforma(t *testing.T) {
 	launch, err := e.Svc.SessionCommand(ctx, sb, "", "claude-homolog")
 	if err != nil || *launch.Agent != (protocol.SessionAgent{ID: "claude-homolog", Base: "claude"}) {
 		t.Fatalf("a cópia herda a base e, sem instalação, usa a dela: %+v %v", launch.Agent, err)
+	}
+}
+
+// O nome na marca dos commits é o do agente escolhido, não o do primeiro com o
+// mesmo comando.
+func TestMarcaDosCommitsDizOAgenteEscolhido(t *testing.T) {
+	ctx := context.Background()
+	e := twins(t, "claude")
+	sb := cptest.RunningSandbox(t, e)
+	relay := &cptest.Sessions{}
+	for i, c := range []struct{ id, name string }{{"acme", "Acme"}, {"acme-homolog", "Acme (cópia)"}} {
+		launch, err := e.Svc.SessionCommand(ctx, sb, "", c.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Svc.OpenSession(ctx, relay, sb, cp.SessionRequest{Name: c.id, Launch: launch, Mark: authorship.Mark{Mode: authorship.Assisted}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := relay.Trailers[i]; !slices.Contains(got, "Agent: "+c.name) || relay.Agents[i].ID != c.id {
+			t.Errorf("%s: %q, agente %+v", c.id, got, relay.Agents[i])
+		}
+		if mark := e.Svc.SessionMark(ctx, sb, c.id); mark.Agent != c.name {
+			t.Errorf("%s guardado como %q", c.id, mark.Agent)
+		}
+	}
+}
+
+// Ver um agente que já roda em segundo plano não depende de separar os iguais.
+func TestVerAgenteEmSegundoPlanoNaoEAmbiguo(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	if _, err := e.Svc.SaveAgent(ctx, e.Admin, cp.Agent{ID: "claude-homolog", Name: "Cópia", Args: []string{"claude"}, Base: "claude", Prompt: cp.PromptArgument}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"claude", "claude-homolog"}, Default: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	sb := cptest.RunningSandbox(t, e)
+	for name, want := range map[string]bool{"": true, "bg-e7be4f3b": false} {
+		if launch, err := e.Svc.SessionCommand(ctx, sb, name, ""); err != nil || launch.Ambiguous != want {
+			t.Errorf("%q: %+v %v", name, launch, err)
+		}
 	}
 }

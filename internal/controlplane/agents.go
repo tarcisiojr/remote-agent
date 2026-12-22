@@ -283,7 +283,7 @@ func loginAgent(a Agent) Agent {
 	return Agent{
 		ID: a.ID + loginSuffix, Name: a.Name + ": entrar", Args: a.Login, Command: commandLine(a.Login),
 		Prompt: PromptNone, Hosts: []string{}, Env: []string{}, Custom: true, LoginOf: a.ID,
-		UpdatedBy: a.UpdatedBy, UpdatedAt: a.UpdatedAt,
+		UpdatedBy: a.UpdatedBy, UpdatedAt: a.UpdatedAt, CreatedAt: a.CreatedAt,
 	}
 }
 
@@ -340,8 +340,11 @@ type AgentLaunch struct {
 	Command string
 	// Agent é o que o agentd precisa saber para rodar a instalação e o login dele.
 	Agent *protocol.SessionAgent
-	// Ambiguous diz que outro agente homologado tem o mesmo comando: um agentd que
-	// não conhece Agent poderia rodar o outro, e a sessão precisa ser recusada.
+	// Ambiguous diz que outro agente de mesmo comando pode estar na sandbox: um
+	// agentd que não conhece Agent poderia rodar o outro, e a sessão precisa ser
+	// recusada. O outro é um homologado ou um mais antigo que o escolhido, que pode
+	// ter sido desligado depois de a sandbox nascer. Uma cópia mais nova que nunca
+	// foi homologada não está em nenhuma.
 	Ambiguous bool
 
 	agent Agent
@@ -373,7 +376,7 @@ func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent s
 	return AgentLaunch{
 		Command: withBaseOptions(chosen, command), Agent: s.sessionAgent(catalog, chosen), agent: chosen,
 		Ambiguous: slices.ContainsFunc(catalog, func(a Agent) bool {
-			return a.ID != agent && a.Command == chosen.Command && settings.enabled(a)
+			return a.ID != agent && a.Command == chosen.Command && (settings.enabled(a) || a.CreatedAt.Before(chosen.CreatedAt))
 		}),
 	}, nil
 }
