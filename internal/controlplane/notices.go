@@ -227,13 +227,32 @@ func (s *Service) WatchAlerts(ctx context.Context, interval time.Duration) {
 // NotifyShare avisa quem recebeu um convite para acompanhar uma sessão.
 func (s *Service) NotifyShare(guestID string, owner User, sb Sandbox, shareID string) {
 	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* convidou você para acompanhar uma sessão: " + notify.Plain(cmp.Or(sb.Title, sb.ID))
+	s.Notify(guestID, text+s.pageLink("compartilhada", shareID, "Acompanhar"))
+}
+
+// pageLink é a linha com o link de uma página da interface; vazia sem um endereço
+// público.
+func (s *Service) pageLink(page, id, label string) string {
 	s.notices.mu.Lock()
 	base := s.notices.publicURL
 	s.notices.mu.Unlock()
-	if strings.HasPrefix(base, "http") {
-		text += "\n" + notify.Link(strings.TrimRight(base, "/")+"/#/compartilhada/"+url.PathEscape(shareID), "Acompanhar")
+	if !strings.HasPrefix(base, "http") {
+		return ""
 	}
-	s.Notify(guestID, text)
+	return "\n" + notify.Link(strings.TrimRight(base, "/")+"/#/"+page+"/"+url.PathEscape(id), label)
+}
+
+// NotifyHandoff avisa a quem o trabalho foi oferecido. O resumo não vai: ele é para
+// ler onde se decide.
+func (s *Service) NotifyHandoff(h Handoff, owner User) {
+	text := "*" + notify.Plain(cmp.Or(owner.Name, owner.Email)) + "* quer passar um trabalho para você: " + notify.Plain(h.Title)
+	s.Notify(h.UserID, text+s.pageLink("recebida", h.ID, "Ver a oferta"))
+}
+
+// NotifyHandoffAnswer conta a quem ofereceu o que houve: answer completa a frase que
+// começa com o nome da pessoa.
+func (s *Service) NotifyHandoffAnswer(h Handoff, guest User, answer string) {
+	s.Notify(h.OwnerID, "*"+notify.Plain(cmp.Or(guest.Name, guest.Email))+"* "+answer+": "+notify.Plain(h.Title))
 }
 
 // NotifySuggestion avisa o dono de que há uma sugestão numa sessão dele. O texto não

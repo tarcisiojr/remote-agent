@@ -18,6 +18,7 @@ var openDetails = []string{
 	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale", "sandbox.access_repeated",
 	"session.create", "session.create_by_agent", "session.kill",
 	"session.share", "session.unshare", "session.share_end", "session.watch_open", "session.watch_close",
+	"sandbox.handoff", "sandbox.handoff_accept", "sandbox.handoff_refuse", "sandbox.handoff_cancel", "sandbox.handoff_end",
 	"git.push", "merge_request.create", "pull_request.create",
 	"blueprint.create", "blueprint.choose", "blueprint.update", "blueprint.duplicate", "blueprint.delete",
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",

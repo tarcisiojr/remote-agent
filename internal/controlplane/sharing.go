@@ -83,7 +83,10 @@ type Sharing struct {
 	Watch *bool `json:"watch,omitempty"`
 	// Suggest deixa o dono aceitar sugestões de quem acompanha.
 	Suggest *bool `json:"suggest,omitempty"`
-	// OutsideTeam deixa convidar quem não divide um time com o dono.
+	// Handoff deixa o dono passar o trabalho de uma sandbox a outra pessoa.
+	Handoff *bool `json:"handoff,omitempty"`
+	// OutsideTeam deixa convidar, ou passar o trabalho, a quem não divide um time com
+	// o dono.
 	OutsideTeam *bool `json:"outsideTeam,omitempty"`
 	// MaxSeconds é o maior prazo de um convite.
 	MaxSeconds *int64 `json:"maxSeconds,omitempty"`
@@ -101,23 +104,29 @@ func (s Sharing) Check() error {
 type SharingPolicy struct {
 	Watch Toggle `json:"watch"`
 	// Suggest só tem efeito com Watch.
-	Suggest     Toggle  `json:"suggest"`
+	Suggest Toggle `json:"suggest"`
+	// Handoff não depende de Watch, e MaxSeconds não vale para ele.
+	Handoff     Toggle  `json:"handoff"`
 	OutsideTeam Toggle  `json:"outsideTeam"`
 	MaxSeconds  Setting `json:"maxSeconds"`
 }
 
-// EffectiveSharing junta a organização e os times. Acompanhar e sugerir vêm
-// ligados, só entre quem divide um time, por até um dia. O time desliga e encurta; o que
-// ampliaria é ignorado.
+// EffectiveSharing junta a organização e os times. Acompanhar, sugerir e passar
+// adiante vêm ligados, só entre quem divide um time; acompanhar, por até um dia. O time
+// desliga e encurta; o que ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
-		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
+		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, Handoff: Toggle{true, FromInstallation},
+		OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
 	}
 	if org.Watch != nil {
 		p.Watch = Toggle{*org.Watch, FromOrganization}
 	}
 	if org.Suggest != nil {
 		p.Suggest = Toggle{*org.Suggest, FromOrganization}
+	}
+	if org.Handoff != nil {
+		p.Handoff = Toggle{*org.Handoff, FromOrganization}
 	}
 	if org.OutsideTeam != nil {
 		p.OutsideTeam = Toggle{*org.OutsideTeam, FromOrganization}
@@ -126,7 +135,8 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 		p.MaxSeconds = Setting{*org.MaxSeconds, FromOrganization}
 	}
 	for _, team := range teams {
-		p.Watch, p.Suggest, p.OutsideTeam = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest), onlyOff(p.OutsideTeam, team.OutsideTeam)
+		p.Watch, p.Suggest = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest)
+		p.Handoff, p.OutsideTeam = onlyOff(p.Handoff, team.Handoff), onlyOff(p.OutsideTeam, team.OutsideTeam)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
 	}
 	return p

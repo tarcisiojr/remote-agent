@@ -302,6 +302,9 @@ class EstadoAntigo(Caso):
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true);
             INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
               VALUES ('sug-1', 'shr-1', {VELHO}, 'Sugestão de Bia: x', 'd', 'pending', {VELHO}, now() + interval '1 day');
+            INSERT INTO handoffs (id, sandbox_id, owner_id, user_id, title, branch, commit_id, summary, created_at, expires_at)
+              VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
+            INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
@@ -329,6 +332,9 @@ class EstadoAntigo(Caso):
         self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o que a pessoa convidada sugeriu.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_suggestions") for b in ("origem", "destino")], [["1"], ["0"]])
+        # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
+        self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
+        self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
         self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])

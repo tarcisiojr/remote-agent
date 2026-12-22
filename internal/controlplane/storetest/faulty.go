@@ -649,3 +649,23 @@ func (f *Faulty) MoveSuggestion(ctx context.Context, id, digest string, from, to
 func (f *Faulty) SweepSuggestions(ctx context.Context, now, stuck, old time.Time) error {
 	return run(f, "SweepSuggestions", func() error { return f.Store.SweepSuggestions(ctx, now, stuck, old) })
 }
+
+func (f *Faulty) PutHandoff(ctx context.Context, h cp.Handoff) error {
+	return run(f, "PutHandoff", func() error { return f.Store.PutHandoff(ctx, h) })
+}
+
+func (f *Faulty) Handoffs(ctx context.Context, filter cp.HandoffFilter) ([]cp.Handoff, error) {
+	return query(f, "Handoffs", func() ([]cp.Handoff, error) { return f.Store.Handoffs(ctx, filter) })
+}
+
+func (f *Faulty) DeleteHandoffs(ctx context.Context, filter cp.HandoffFilter) ([]cp.Handoff, error) {
+	return query(f, "DeleteHandoffs", func() ([]cp.Handoff, error) { return f.Store.DeleteHandoffs(ctx, filter) })
+}
+
+func (f *Faulty) AcceptHandoff(ctx context.Context, id string, now time.Time, sb cp.Sandbox, brief cp.SandboxBrief, quota cp.Quota) error {
+	return run(f, "AcceptHandoff", func() error { return f.Store.AcceptHandoff(ctx, id, now, sb, brief, quota) })
+}
+
+func (f *Faulty) SandboxBrief(ctx context.Context, sandboxID string) (cp.SandboxBrief, error) {
+	return query(f, "SandboxBrief", func() (cp.SandboxBrief, error) { return f.Store.SandboxBrief(ctx, sandboxID) })
+}

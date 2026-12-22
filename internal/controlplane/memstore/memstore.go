@@ -68,6 +68,8 @@ type Store struct {
 	lastTeams      map[string]lastTeam
 	shares         []cp.SessionShare // na ordem de criação
 	suggestions    []cp.Suggestion   // na ordem de criação
+	handoffs       []cp.Handoff      // na ordem de criação
+	briefs         map[string]cp.SandboxBrief
 	flowCards      map[cardKey]cp.FlowCard
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
@@ -106,6 +108,7 @@ func New() *Store {
 		members:     map[string]map[string]cp.TeamRole{},
 		tokenPolicy: cp.DefaultAPITokenPolicy,
 		webhooks:    map[string]cp.Webhook{},
+		briefs:      map[string]cp.SandboxBrief{},
 		lastTeams:   map[string]lastTeam{},
 		profiles:    newProfileData(),
 		usage:       newUsageData(),
@@ -187,6 +190,11 @@ func (s *Store) DeleteWebSession(_ context.Context, token string) error {
 func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, quota cp.Quota) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createSandbox(sb, quota)
+}
+
+// createSandbox confere a cota e grava a sandbox; quem chama tem a trava.
+func (s *Store) createSandbox(sb cp.Sandbox, quota cp.Quota) error {
 	if _, ok := s.sandboxes[sb.ID]; ok {
 		return cp.ErrConflict
 	}
@@ -280,6 +288,8 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
 	s.dropShares(func(o cp.SessionShare) bool { return o.SandboxID == id })
+	s.dropHandoffs(func(h cp.Handoff) bool { return h.SandboxID == id })
+	delete(s.briefs, id)
 	delete(s.links, id)
 	delete(s.agentAccess, id)
 	delete(s.marks, id)

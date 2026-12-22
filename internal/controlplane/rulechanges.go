@@ -98,6 +98,7 @@ var ruleLoosens = map[string]loosens{
 	"noBoardMovers":   switchesOn(func(p TeamPolicy) bool { return !p.NoBoardMovers }),
 	"sharing.watch":   switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Watch.Value }),
 	"sharing.suggest": switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Suggest.Value }),
+	"sharing.handoff": switchesOn(func(p TeamPolicy) bool { return EffectiveSharing(p.Sharing).Handoff.Value }),
 	"sharing.outsideTeam": func(from, to TeamPolicy, team bool) bool {
 		allows := func(p TeamPolicy) bool {
 			return p.Sharing.OutsideTeam == nil && team || p.Sharing.OutsideTeam != nil && *p.Sharing.OutsideTeam

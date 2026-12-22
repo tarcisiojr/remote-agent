@@ -39,6 +39,7 @@ func (s *Store) checkTeam(teamID, ownerID string) error {
 func (s *Store) leaveTeam(teamID, userID string) {
 	left := func(team, owner string) bool { return team == teamID && (userID == "" || owner == userID) }
 	s.dropShares(func(o cp.SessionShare) bool { return left(o.TeamID, o.UserID) || left(o.TeamID, o.OwnerID) })
+	s.dropHandoffs(func(h cp.Handoff) bool { return left(h.TeamID, h.UserID) || left(h.TeamID, h.OwnerID) })
 	for _, r := range s.sandboxes {
 		if left(r.TeamID, r.OwnerID) {
 			r.TeamID = ""

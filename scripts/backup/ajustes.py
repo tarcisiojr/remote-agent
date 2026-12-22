@@ -36,6 +36,8 @@ SEMPRE = [
     # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
     # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
     ("session_shares", "session", "DELETE FROM public.session_shares"),
+    # E uma oferta de trabalho, que pode ter sido aceita, recusada ou cancelada depois.
+    ("handoffs", "summary", "DELETE FROM public.handoffs"),
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),

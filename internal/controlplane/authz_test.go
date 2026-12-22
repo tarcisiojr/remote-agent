@@ -54,6 +54,9 @@ var matrix = map[Action]struct{ team, personal string }{
 	// Sem convite, ninguém: nem a dona, que tem o terminal dela.
 	WatchSession: {},
 	SuggestInput: {},
+	// O mesmo com a oferta, que é de quem recebe.
+	HandOffSandbox: {owner, owner},
+	AnswerHandoff:  {},
 
 	ChooseSandboxAccount: {owner, owner},
 

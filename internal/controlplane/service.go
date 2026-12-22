@@ -134,6 +134,8 @@ type CreateSandboxRequest struct {
 	Auto bool `json:"-"`
 	// Pool cria a sandbox como reserva do gatilho (só a automação).
 	Pool string `json:"-"`
+	// Handoff é a oferta aceita de que ela nasce (só o pacote sharing).
+	Handoff *AcceptedHandoff `json:"-"`
 }
 
 // ServiceStore é o que o ciclo de vida das sandboxes guarda e consulta.
@@ -161,6 +163,8 @@ type ServiceStore interface {
 	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	EmitEvents(ctx context.Context, facts ...Fact) error
+	AcceptHandoff(ctx context.Context, id string, now time.Time, sb Sandbox, brief SandboxBrief, quota Quota) error
+	SandboxBrief(ctx context.Context, sandboxID string) (SandboxBrief, error)
 	PendingSuggestions(ctx context.Context, sandboxIDs []string, now time.Time) (map[[2]string]int, error)
 }
 
@@ -301,7 +305,13 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	id := ids.New("sbx-")
 	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, Docker: &bp.Docker, State: StateProvisioning}
 	sb.ReadWith(conn.TeamID)
-	if err := s.store.CreateSandbox(ctx, sb, quota); err != nil {
+	save := func() error { return s.store.CreateSandbox(ctx, sb, quota) }
+	if h := req.Handoff; h != nil {
+		sb.OriginTeam, sb.AccountTeam = JoinOrigins(sb.OriginTeam, h.OriginTeam), JoinOrigins(sb.AccountTeam, h.AccountTeam)
+		now := s.now().UTC()
+		save = func() error { return s.store.AcceptHandoff(ctx, h.ID, now, sb, h.brief(id, now), quota) }
+	}
+	if err := save(); err != nil {
 		return Sandbox{}, s.nameRunning(ctx, user, user.ID, err)
 	}
 	s.yieldReserves(ctx, sb)

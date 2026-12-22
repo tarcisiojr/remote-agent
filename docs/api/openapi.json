@@ -1200,6 +1200,12 @@
           "branch": {
             "type": "string"
           },
+          "sent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "base": {
             "type": "string"
           },
@@ -4887,6 +4893,12 @@
               "boolean"
             ]
           },
+          "handoff": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -4926,6 +4938,12 @@
             ]
           },
           "suggest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "handoff": {
             "type": [
               "null",
               "boolean"
@@ -4980,6 +4998,9 @@
           "suggest": {
             "$ref": "#/components/schemas/Toggle"
           },
+          "handoff": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "outsideTeam": {
             "$ref": "#/components/schemas/Toggle"
           },
@@ -4990,6 +5011,7 @@
         "required": [
           "watch",
           "suggest",
+          "handoff",
           "outsideTeam",
           "maxSeconds"
         ]

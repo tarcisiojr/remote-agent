@@ -21,6 +21,8 @@ var never = []Action{
 	ManageBudgets,
 	// Abrir a tela a outra pessoa, vê-la e sugerir é de quem está no navegador.
 	ShareSession, WatchSession, SuggestInput,
+	// Passar um trabalho e recebê-lo, também.
+	HandOffSandbox, AnswerHandoff,
 }
 
 func withScopes(user User, scopes ...Scope) User {

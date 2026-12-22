@@ -94,6 +94,10 @@ const (
 	SuggestInput Action = "shared-session:suggest"
 	// ViewSandboxCost diz quanto a sandbox custou: é o uso de uma pessoa.
 	ViewSandboxCost Action = "sandbox:cost"
+	// HandOffSandbox oferece o trabalho da sandbox a outra pessoa, e cancela a oferta.
+	HandOffSandbox Action = "sandbox:handoff"
+	// AnswerHandoff lê, aceita ou recusa uma oferta. Não alcança a sandbox de origem.
+	AnswerHandoff Action = "handoff:answer"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
@@ -161,7 +165,7 @@ const (
 	IsMaintainer Relation = "maintainer"
 	// IsEditor é o maintainer que a política deixa alterar recursos do time.
 	IsEditor Relation = "editor"
-	// IsGuest é quem o dono convidou para uma sessão.
+	// IsGuest é quem o dono convidou para uma sessão, ou a quem ofereceu o trabalho.
 	IsGuest Relation = "guest"
 	// IsSuggester é o convidado de quem o dono quer ouvir sugestões.
 	IsSuggester Relation = "suggester"
@@ -220,6 +224,8 @@ var rules = map[Action][]Relation{
 	ShareSession:   {IsOwner},
 	WatchSession:   {IsGuest},
 	SuggestInput:   {IsSuggester},
+	HandOffSandbox: {IsOwner},
+	AnswerHandoff:  {IsGuest},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 
@@ -267,7 +273,7 @@ var rules = map[Action][]Relation{
 type Resource struct {
 	OwnerID string
 	TeamID  string
-	// GuestID é a pessoa de um convite.
+	// GuestID é a pessoa de um convite ou de uma oferta.
 	GuestID string
 	// GuestByName diz que o dono convidou a pessoa, e não o time dela.
 	GuestByName bool

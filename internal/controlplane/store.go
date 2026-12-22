@@ -387,6 +387,7 @@ type Store interface {
 	PlatformKeyStore
 	ShareStore
 	SuggestionStore
+	HandoffStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

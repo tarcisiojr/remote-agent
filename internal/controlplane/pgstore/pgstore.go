@@ -313,27 +313,30 @@ func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 }
 
 func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, quota cp.Quota) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if quota != (cp.Quota{}) {
-			if err := lockOwner(ctx, tx, sb.OwnerID); err != nil {
-				return err
-			}
-			if err := checkQuota(ctx, tx, sb.OwnerID, quota); err != nil {
-				return err
-			}
-		}
-		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB)
-		if err != nil {
-			return mapErr(err)
-		}
-		if err := syncRun(ctx, tx, sb); err != nil {
+	return s.inTx(ctx, func(tx pgx.Tx) error { return s.createSandbox(ctx, tx, sb, quota) })
+}
+
+// createSandbox confere a cota e grava a sandbox, na transação de quem chama.
+func (s *Store) createSandbox(ctx context.Context, tx pgx.Tx, sb cp.Sandbox, quota cp.Quota) error {
+	if quota != (cp.Quota{}) {
+		if err := lockOwner(ctx, tx, sb.OwnerID); err != nil {
 			return err
 		}
-		return s.emit(ctx, tx, cp.SandboxFacts(nil, &sb))
-	})
+		if err := checkQuota(ctx, tx, sb.OwnerID, quota); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `
+	INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+		sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB)
+	if err != nil {
+		return mapErr(err)
+	}
+	if err := syncRun(ctx, tx, sb); err != nil {
+		return err
+	}
+	return s.emit(ctx, tx, cp.SandboxFacts(nil, &sb))
 }
 
 func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (sb cp.Sandbox, err error) {

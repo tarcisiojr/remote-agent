@@ -102,11 +102,11 @@ type SuggestionStore interface {
 }
 
 // Tamanhos de uma sugestão: o texto, em caracteres, a linha inteira, em bytes, e o
-// nome de quem sugere.
+// nome de quem o escreveu.
 const (
 	MaxSuggestionLength = 2000
 	maxSuggestionBytes  = 8 << 10
-	maxSuggesterName    = 60
+	maxVisibleName      = 60
 )
 
 // invisible são os caracteres que HiddenRune deixa passar e ainda assim não se
@@ -148,8 +148,9 @@ func VisibleLine(text string) (string, bool) {
 	return line, utf8.ValidString(text) && !hasHidden(line)
 }
 
-// suggesterName é o nome de quem sugere sem nada que não se veja.
-func suggesterName(name string) string {
+// visibleName é o nome de uma pessoa sem nada que não se veja, para um texto que vai
+// ao agente.
+func visibleName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if r != '\r' && (HiddenRune(r) || invisible(r)) {
 			return -1
@@ -157,8 +158,8 @@ func suggesterName(name string) string {
 		return r
 	}, name)
 	name, _ = VisibleLine(name)
-	if r := []rune(name); len(r) > maxSuggesterName {
-		name = strings.TrimSpace(string(r[:maxSuggesterName]))
+	if r := []rune(name); len(r) > maxVisibleName {
+		name = strings.TrimSpace(string(r[:maxVisibleName]))
 	}
 	if name == "" {
 		return "colega"
@@ -170,7 +171,7 @@ func suggesterName(name string) string {
 // impede que ele comece com um sinal de comando do client, como "/" ou "!".
 func SuggestionLine(name, text string) (line, digest string, err error) {
 	text, ok := VisibleLine(text)
-	line = "Sugestão de " + suggesterName(name) + ": " + text
+	line = "Sugestão de " + visibleName(name) + ": " + text
 	switch {
 	case !ok:
 		return "", "", fmt.Errorf("%w: o texto tem caracteres que não aparecem para quem lê, como os que juntam emojis; tire-os e envie de novo", ErrInvalidInput)
