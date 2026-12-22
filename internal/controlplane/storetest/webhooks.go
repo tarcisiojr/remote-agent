@@ -223,7 +223,7 @@ func testEvents(t *testing.T, s cp.Store) {
 		body.Data.Owner == cp.EventPerson{ID: h.ana.ID, Name: "Ana"} && body.Data.Team == cp.EventTeam{ID: "team-w", Name: "Pagamentos"})
 	h.check("o recurso da entrega", first.OwnerID == h.ana.ID && first.TeamID == "team-w" && first.SandboxID == "sbx-e1")
 	for _, d := range h.history("whk-ana") {
-		h.check("sem o erro nem o e-mail: "+d.Body, !strings.Contains(d.Body, "abc") && !strings.Contains(d.Body, "@x.com"))
+		h.check("sem o erro nem o e-mail: "+d.Body, !strings.Contains(d.Body, "senha=") && !strings.Contains(d.Body, "@x.com"))
 	}
 
 	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))

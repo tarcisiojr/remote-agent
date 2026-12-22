@@ -13,6 +13,9 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
+// Um id sorteado pode ter essas letras no meio.
+var tokenBom = regexp.MustCompile(`\bbom\b`)
+
 func TestContasPelaAPI(t *testing.T) {
 	h := newFullHarness(t)
 	c := h.login(t, ana)
@@ -20,7 +23,7 @@ func TestContasPelaAPI(t *testing.T) {
 	call := func(method, path, body string) (int, string) {
 		t.Helper()
 		status, got := do(t, c, method, base+path, body, csrf)
-		if strings.Contains(got, `"token"`) || strings.Contains(got, "bom") {
+		if strings.Contains(got, `"token"`) || tokenBom.MatchString(got) {
 			t.Fatalf("%s %s devolveu o token: %s", method, path, got)
 		}
 		return status, got
@@ -154,12 +157,11 @@ func TestCadaGatilhoAgeComAContaDele(t *testing.T) {
 	}
 
 	// A sandbox não recebe o token, e ele não aparece em lugar nenhum.
-	token := regexp.MustCompile(`\bbom\b`) // um id sorteado pode ter essas letras no meio
 	audit, _ := h.store.PageAudit(ctx, cp.PageQuery{Limit: 200})
 	sandboxes, _ := h.store.ListSandboxes(ctx, cp.Everything)
 	_, listed := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/triggers", "", nil)
 	for name, text := range map[string]string{"auditoria": fmt.Sprintf("%+v", audit), "log": h.logs.String(), "gatilhos": listed, "sandboxes": fmt.Sprintf("%+v", sandboxes)} {
-		if token.MatchString(text) {
+		if tokenBom.MatchString(text) {
 			t.Errorf("o token apareceu em %s: %s", name, text)
 		}
 	}
