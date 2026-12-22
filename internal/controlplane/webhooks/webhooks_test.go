@@ -370,6 +370,37 @@ func TestRegrasDaOrganizacao(t *testing.T) {
 	e.check(trail, strings.Contains(trail, "Ops|webhook.policy||ligados, só para .example.com") && strings.Contains(trail, "Ops|webhook.policy||desligados, qualquer destino"))
 }
 
+func TestTimeQueNaoAceitaWebhooks(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	w := e.hook(e.bia, cp.WebhookTeam)
+	e.must(closeTeam(e))
+	list, err := e.List(ctx, e.bia)
+	e.check("aparece parado", err == nil && list[0].Blocked == BlockTeam)
+	_, err = e.Ping(ctx, e.bia, w.ID)
+	e.check("não se testa", errors.Is(err, cp.ErrConflict))
+	req := CreateRequest{Name: "x", URL: "https://a.example.com", Scope: cp.WebhookTeam, TeamID: "team-1", Events: cp.EventTypes}
+	_, err = e.Create(ctx, e.bia, req)
+	e.check("não se cria outro", errors.Is(err, cp.ErrConflict))
+	// O pessoal continua, para o que é só da pessoa.
+	mine := e.hook(e.ana, cp.WebhookPersonal)
+	e.sandbox("sbx-1", e.ana, "")
+	e.round()
+	e.check("o que é só da ana chega", e.history(mine.ID)[0].Status == cp.DeliveryDelivered)
+
+	// Sem saber o que o time quer, nada muda nem se cria.
+	for _, broken := range []string{"GetTeam", "Organization"} {
+		e.db.Fail(broken)
+		_, list := e.List(ctx, e.bia)
+		_, create := e.Create(ctx, e.bia, req)
+		name := "Outro"
+		_, update := e.Update(ctx, e.bia, w.ID, UpdateRequest{Name: &name})
+		for _, err := range []error{list, create, update} {
+			e.check(broken+" com defeito: "+fmt.Sprint(err), errors.Is(err, storetest.ErrInjected))
+		}
+	}
+}
+
 func TestQuemMexeNoWebhook(t *testing.T) {
 	t.Parallel()
 	e := setup(t)

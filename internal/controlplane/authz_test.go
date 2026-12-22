@@ -192,8 +192,12 @@ func TestErroDaRecusa(t *testing.T) {
 // O time restringe o que a organização permite, e nunca amplia.
 func TestHerancaDaPolitica(t *testing.T) {
 	for _, c := range []struct{ org, team, want bool }{{true, true, true}, {true, false, false}, {false, true, false}, {false, false, false}} {
-		if got := (TeamPolicy{c.org}).Restrict(TeamPolicy{c.team}); got.MaintainersEdit != c.want {
+		if got := (TeamPolicy{MaintainersEdit: c.org}).Restrict(TeamPolicy{MaintainersEdit: c.team}); got.MaintainersEdit != c.want {
 			t.Errorf("organização %v, time %v: %v", c.org, c.team, got)
+		}
+		// NoWebhooks proíbe: basta um dos dois.
+		if got := (TeamPolicy{NoWebhooks: !c.org}).Restrict(TeamPolicy{NoWebhooks: !c.team}); got.NoWebhooks == c.want {
+			t.Errorf("webhooks, organização %v, time %v: %v", c.org, c.team, got)
 		}
 	}
 }

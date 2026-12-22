@@ -78,6 +78,7 @@ const BLOCKED: Record<NonNullable<Webhook["blocked"]>, { text: string; help: str
   policy: { text: "parado pela organização", help: "A organização desligou os webhooks. Nada é enviado nem guardado." },
   host: { text: "destino não aceito", help: "A organização não aceita mais este destino. Troque o endereço." },
   access: { text: "sem acesso", help: "Quem criou este webhook perdeu o acesso ao que ele acompanha." },
+  team: { text: "parado pelo time", help: "O time não deixa sair o que é dele. Um administrador muda isso em Times." },
 }
 
 /** Como o webhook está: o estado, em poucas palavras, e o que fazer. */

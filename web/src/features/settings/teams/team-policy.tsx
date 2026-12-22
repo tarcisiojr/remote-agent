@@ -12,7 +12,9 @@ import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "./use-refresh-teams"
 
-/** Nome, regra e fim do time. */
+const MAINTAINERS = "Maintainers agem no que é dos colegas de time"
+
+/** Nome, regras e fim do time. */
 export function TeamSettings({ team, organization }: { team: Team; organization: Organization }) {
   const refresh = useRefreshTeams()
   const remove = useMutation({
@@ -35,7 +37,8 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
         pending={save.isPending}
         onSave={(name) => save.mutate({ name })}
       />
-      <MaintainersSwitch
+      <PolicySwitch
+        label={MAINTAINERS}
         checked={allowed && team.policy.maintainersEdit}
         disabled={!allowed || save.isPending}
         help={
@@ -43,7 +46,14 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
             ? "Desligado aqui, os maintainers deste time só suspendem e apagam o que é dos colegas."
             : "Desligado para toda a organização, e o time só pode restringir. Os maintainers suspendem e apagam."
         }
-        onChange={(maintainersEdit) => save.mutate({ policy: { maintainersEdit } })}
+        onChange={(maintainersEdit) => save.mutate({ policy: { ...team.policy, maintainersEdit } })}
+      />
+      <PolicySwitch
+        label="Webhooks levam o que é do time"
+        checked={!team.policy.noWebhooks}
+        disabled={save.isPending}
+        help="Desligado aqui, o que é do time não sai pelos webhooks dele nem pelos pessoais. Os da organização continuam."
+        onChange={(on) => save.mutate({ policy: { ...team.policy, noWebhooks: !on } })}
       />
       <ConfirmDeleteButton
         label={`Apagar o time ${team.name}`}
@@ -76,7 +86,8 @@ export function OrganizationBlock({ organization }: { organization: Organization
         pending={save.isPending}
         onSave={(name) => save.mutate({ name })}
       />
-      <MaintainersSwitch
+      <PolicySwitch
+        label={MAINTAINERS}
         checked={organization.policy.maintainersEdit}
         disabled={save.isPending}
         help={
@@ -84,7 +95,7 @@ export function OrganizationBlock({ organization }: { organization: Organization
           "gatilhos e agendamentos. Também editam os blueprints do time, que executam scripts nas sandboxes de quem os " +
           "usa. Desligado, só suspendem e apagam. Cada time pode desligar."
         }
-        onChange={(maintainersEdit) => save.mutate({ policy: { maintainersEdit } })}
+        onChange={(maintainersEdit) => save.mutate({ policy: { ...organization.policy, maintainersEdit } })}
       />
     </SettingsGroupBlock>
   )
@@ -130,12 +141,14 @@ function RenameForm({
   )
 }
 
-function MaintainersSwitch({
+function PolicySwitch({
+  label,
   checked,
   disabled,
   help,
   onChange,
 }: {
+  label: string
   checked: boolean
   disabled: boolean
   help: string
@@ -145,7 +158,7 @@ function MaintainersSwitch({
   return (
     <Field orientation="horizontal" className="max-w-[65ch]">
       <FieldContent>
-        <FieldLabel htmlFor={id}>Maintainers agem no que é dos colegas de time</FieldLabel>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <FieldDescription>{help}</FieldDescription>
       </FieldContent>
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />

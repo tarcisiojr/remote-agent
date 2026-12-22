@@ -278,7 +278,7 @@ Endereços relativos a `/api/v1`.
 | `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /organization` | Nome e regras (`policy`) da organização |
-| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem |
+| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar |
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |

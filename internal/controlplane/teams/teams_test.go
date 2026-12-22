@@ -58,7 +58,7 @@ func TestVidaDeUmTime(t *testing.T) {
 	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", cp.TeamPolicy{}); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("maintainer mudando as regras do time: %v", err)
 	}
-	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", cp.TeamPolicy{}); err != nil || got.Name != "Web" || got.Policy.MaintainersEdit {
+	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", cp.TeamPolicy{NoWebhooks: true}); err != nil || got.Name != "Web" || got.Policy != (cp.TeamPolicy{NoWebhooks: true}) {
 		t.Fatalf("alterar: %+v %v", got, err)
 	}
 	if _, err := s.SetOrganization(ctx, e.Admin, cp.Organization{Name: "Acme"}); err != nil {
@@ -73,7 +73,7 @@ func TestVidaDeUmTime(t *testing.T) {
 		"Ana team.member_add (bia@x.com, member)",
 		"Ana team.member_role (bia@x.com, maintainer)",
 		"Ana team.member_remove (bia@x.com)",
-		"Ops team.update (Web, maintainersEdit=false)",
+		"Ops team.update (Web, maintainersEdit=false, noWebhooks=true)",
 		"Ops organization.update (Acme, maintainersEdit=false)",
 		"Ops team.delete (Web)",
 	}, "\n")

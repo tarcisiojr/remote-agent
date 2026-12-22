@@ -90,6 +90,7 @@ it("resume a saúde do webhook", () => {
     [{ blocked: "policy", failingSince: at }, "blocked"],
     [{ blocked: "host" }, "blocked"],
     [{ blocked: "access" }, "blocked"],
+    [{ blocked: "team" }, "blocked"],
   ] as [Partial<Webhook>, string][]) {
     expect(webhookHealth(hook(w)).health, JSON.stringify(w)).toBe(health)
   }

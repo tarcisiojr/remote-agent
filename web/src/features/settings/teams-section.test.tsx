@@ -112,6 +112,13 @@ it("renomeia, restringe e apaga um time", async () => {
   await waitFor(() =>
     expect(api.updateTeam).toHaveBeenLastCalledWith("team-web", { name: "Web", policy: { maintainersEdit: false } })
   )
+  await userEvent.click(screen.getByRole("switch", { name: "Webhooks levam o que é do time" }))
+  await waitFor(() =>
+    expect(api.updateTeam).toHaveBeenLastCalledWith("team-web", {
+      name: "Web",
+      policy: { maintainersEdit: true, noWebhooks: true },
+    })
+  )
   await confirm("Apagar o time Web", "Apagar time")
   await waitFor(() => expect(api.deleteTeam).toHaveBeenCalledWith("team-web"))
 })

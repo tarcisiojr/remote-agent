@@ -29,6 +29,8 @@ type Store interface {
 	cp.WebhookStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
+	GetTeam(ctx context.Context, id string) (cp.Team, error)
+	Organization(ctx context.Context) (cp.Organization, error)
 }
 
 // Secrets guarda no cofre o segredo de cada webhook.
@@ -94,6 +96,7 @@ const (
 	BlockPolicy Block = "policy" // a organização desligou os webhooks
 	BlockHost   Block = "host"   // o destino saiu da lista da organização
 	BlockAccess Block = "access" // quem o criou perdeu o acesso ao que ele alcança
+	BlockTeam   Block = "team"   // o time não deixa sair o que é dele
 )
 
 // View é um webhook como a pessoa o vê.
@@ -141,16 +144,35 @@ func entitled(owner cp.User, w cp.Webhook) error {
 	return fmt.Errorf("%w: escolha de quem são os eventos: personal, team ou organization", cp.ErrInvalidInput)
 }
 
-func blockOf(p cp.WebhookPolicy, owner cp.User, w cp.Webhook) Block {
+// blockOf diz por que o webhook não recebe nada, se for o caso.
+func (s *Service) blockOf(ctx context.Context, p cp.WebhookPolicy, owner cp.User, w cp.Webhook) (Block, error) {
 	switch {
 	case !p.Enabled:
-		return BlockPolicy
+		return BlockPolicy, nil
 	case entitled(owner, w) != nil:
-		return BlockAccess
+		return BlockAccess, nil
 	case !p.Allows(w.Host):
-		return BlockHost
+		return BlockHost, nil
+	case w.Scope == cp.WebhookTeam:
+		if closed, err := s.teamCloses(ctx, w.TeamID); closed || err != nil {
+			return BlockTeam, err
+		}
 	}
-	return ""
+	return "", nil
+}
+
+// teamCloses diz se o time não deixa sair o que é dele. O que não tem time, ou
+// ficou sem ele, é pessoal.
+func (s *Service) teamCloses(ctx context.Context, teamID string) (bool, error) {
+	if teamID == "" {
+		return false, nil
+	}
+	team, err := s.store.GetTeam(ctx, teamID)
+	if err != nil {
+		return false, ignoreMissing(err)
+	}
+	org, err := s.store.Organization(ctx)
+	return org.Policy.Restrict(team.Policy).NoWebhooks, err
 }
 
 // blocked lê o que decide o bloqueio de um webhook.
@@ -163,7 +185,7 @@ func (s *Service) blocked(ctx context.Context, w cp.Webhook) (Block, error) {
 	if err != nil {
 		return "", err
 	}
-	return blockOf(policy, owner, w), nil
+	return s.blockOf(ctx, policy, owner, w)
 }
 
 // List traz os webhooks da pessoa, os dos times de que ela é maintainer e, para
@@ -187,7 +209,11 @@ func (s *Service) List(ctx context.Context, user cp.User) ([]View, error) {
 			}
 			owners[w.OwnerID] = owner
 		}
-		out[i] = s.view(user, w, blockOf(policy, owner, w))
+		block, err := s.blockOf(ctx, policy, owner, w)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = s.view(user, w, block)
 	}
 	return out, nil
 }
@@ -222,6 +248,11 @@ func (s *Service) Create(ctx context.Context, user cp.User, req CreateRequest) (
 	}
 	if err := entitled(user, w); err != nil {
 		return Created{}, err
+	}
+	if closed, err := s.teamCloses(ctx, w.TeamID); err != nil {
+		return Created{}, err
+	} else if closed {
+		return Created{}, fmt.Errorf("%w: o time não aceita webhooks", cp.ErrConflict)
 	}
 	if err := s.checkTarget(policy, &w); err != nil {
 		return Created{}, err
@@ -337,11 +368,15 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 			return View{}, err
 		}
 	}
+	block, err := s.blockOf(ctx, policy, user, w)
+	if err != nil {
+		return View{}, err
+	}
 	if err := s.store.UpdateWebhook(ctx, w); err != nil {
 		return View{}, err
 	}
 	s.platform.Audit(ctx, user, "webhook.update", w.ID, describe(w)+", "+string(w.State))
-	return s.view(user, w, blockOf(policy, user, w)), nil
+	return s.view(user, w, block), nil
 }
 
 // Delete apaga o webhook, o segredo e o histórico dele.

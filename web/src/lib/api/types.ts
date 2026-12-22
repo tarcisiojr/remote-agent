@@ -147,6 +147,8 @@ export interface MyTeam extends Permitted {
 export interface TeamPolicy {
   /** Os maintainers também mudam e põem para rodar o que é dos colegas, com a conta deles. */
   maintainersEdit: boolean
+  /** O que é do time não sai pelos webhooks dele nem pelos pessoais. */
+  noWebhooks?: boolean
 }
 
 export interface Organization {
@@ -681,7 +683,7 @@ export interface Webhook {
   lastDeliveredAt?: string
   createdAt: string
   /** Por que um webhook ligado não recebe nada. */
-  blocked?: "policy" | "host" | "access"
+  blocked?: "policy" | "host" | "access" | "team"
   can: string[]
 }
 

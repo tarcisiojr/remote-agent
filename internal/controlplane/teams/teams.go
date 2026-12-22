@@ -40,7 +40,11 @@ func cleanName(name string) (string, error) {
 }
 
 func describe(name string, p cp.TeamPolicy) string {
-	return fmt.Sprintf("%s, maintainersEdit=%t", name, p.MaintainersEdit)
+	out := fmt.Sprintf("%s, maintainersEdit=%t", name, p.MaintainersEdit)
+	if p.NoWebhooks {
+		out += ", noWebhooks=true"
+	}
+	return out
 }
 
 // Organization devolve o nome e as regras da organização.

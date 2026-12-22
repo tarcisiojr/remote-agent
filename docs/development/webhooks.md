@@ -19,6 +19,8 @@ Um webhook avisa um programa seu quando algo acontece na plataforma: uma tarefa 
 
 O alcance é conferido de novo **em cada entrega**. Quem sai do time, é bloqueado ou vira auditor para de receber, inclusive o que já esperava para sair.
 
+Um administrador também pode fechar um time, em **Configurações → Times**. O que é dele deixa de sair pelos webhooks do time e pelos pessoais; os da organização continuam.
+
 O destino precisa ser `https`, com um certificado válido, e estar na internet. Para um endereço da rede interna, veja [Destinos internos](#destinos-internos).
 
 ## Receber

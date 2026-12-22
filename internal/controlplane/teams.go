@@ -20,12 +20,16 @@ const (
 func ValidTeamRole(r TeamRole) bool { return r == TeamMaintainer || r == TeamMember }
 
 // TeamPolicy são as regras que a organização define e cada time pode apertar.
-// Todo campo é uma permissão: falso, ou ausente, é o mais restrito.
+// MaintainersEdit é uma permissão: falso, ou ausente, é o mais restrito.
 type TeamPolicy struct {
 	// MaintainersEdit deixa os maintainers alterarem, retomarem e executarem os
 	// recursos dos outros membros. É deixá-los fazer agentes agirem com a conta
 	// do dono: as instruções mudadas rodam com ela.
 	MaintainersEdit bool `json:"maintainersEdit"`
+	// NoWebhooks impede que o que é do time saia pelos webhooks dele e pelos
+	// pessoais. É uma proibição, e não uma permissão, porque quem liga os webhooks
+	// é a organização (WebhookPolicy): sem escolha do time, vale o que ela diz.
+	NoWebhooks bool `json:"noWebhooks,omitempty"`
 }
 
 // Unrestricted é a escolha de um time que só segue a organização.
@@ -34,7 +38,10 @@ var Unrestricted = TeamPolicy{MaintainersEdit: true}
 // Restrict aplica a escolha do time sobre a da organização: o time restringe,
 // nunca amplia.
 func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
-	return TeamPolicy{MaintainersEdit: org.MaintainersEdit && team.MaintainersEdit}
+	return TeamPolicy{
+		MaintainersEdit: org.MaintainersEdit && team.MaintainersEdit,
+		NoWebhooks:      org.NoWebhooks || team.NoWebhooks,
+	}
 }
 
 // Organization é a organização da instalação; há uma só.

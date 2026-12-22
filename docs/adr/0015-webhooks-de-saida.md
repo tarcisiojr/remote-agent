@@ -16,7 +16,7 @@ Só o Google Chat recebia avisos. Ligar outra ferramenta à plataforma exigia co
 - **Assinatura no formato [Standard Webhooks](https://www.standardwebhooks.com).** Já existe biblioteca para várias linguagens, e a conta cabe em poucas linhas sem ela.
 - **O destino é conferido no momento da conexão**, com o IP já resolvido. Só passam endereços da internet. Um nome que muda de IP entre a conferência e a conexão não adianta, e redirecionamentos não são seguidos. A lista de faixas internas liberadas é da instalação (`CP_WEBHOOK_ALLOWED_CIDRS`), e não da interface: quem administra a plataforma não é, necessariamente, quem responde pela rede.
 - **O motivo de uma falha vem de uma lista fixa**, e a resposta do destino não é guardada nem mostrada. Com qualquer dos dois, um webhook serviria para mapear e ler a rede interna.
-- **Desligados até o administrador ligar.** Ele também pode limitar os destinos a uma lista.
+- **Desligados até o administrador ligar.** Ele também pode limitar os destinos a uma lista e fechar um time (`noWebhooks`): o que é dele não sai pelos webhooks do time nem pelos pessoais.
 - **Nenhum token de API os alcança.** Um webhook é um canal que continua aberto depois de o token ser revogado.
 
 ## Alternativas consideradas

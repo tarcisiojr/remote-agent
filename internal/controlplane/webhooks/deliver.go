@@ -214,23 +214,32 @@ func (s *Service) reaches(ctx context.Context, w cp.Webhook, d cp.Delivery) (boo
 	if err != nil || block != "" {
 		return false, ignoreMissing(err)
 	}
-	switch {
-	case d.Type == cp.EventPing || w.Scope == cp.WebhookOrganization:
+	if d.Type == cp.EventPing || w.Scope == cp.WebhookOrganization {
 		return true, nil
-	case w.Scope == cp.WebhookPersonal:
-		return d.OwnerID == w.OwnerID, nil
 	}
-	if d.TeamID != w.TeamID {
-		return false, nil
-	}
+	// O time é o de agora; sem a sandbox, o de quando o evento aconteceu.
+	teamID, gone := d.TeamID, true
 	if d.SandboxID != "" {
 		sb, err := s.store.GetSandbox(ctx, d.SandboxID)
-		if err == nil {
-			return sb.TeamID == w.TeamID, nil
-		}
-		if !errors.Is(err, cp.ErrNotFound) {
+		if ignoreMissing(err) != nil {
 			return false, err
 		}
+		if err == nil {
+			teamID, gone = sb.TeamID, false
+		}
+	}
+	if w.Scope == cp.WebhookPersonal {
+		if d.OwnerID != w.OwnerID {
+			return false, nil
+		}
+		closed, err := s.teamCloses(ctx, teamID)
+		return !closed && err == nil, err
+	}
+	if d.TeamID != w.TeamID || teamID != w.TeamID {
+		return false, nil
+	}
+	if !gone {
+		return true, nil
 	}
 	// Sem a sandbox, vale o dono: o que ele levou ao sair do time não é mais dele.
 	owner, err := s.store.GetUser(ctx, d.OwnerID)

@@ -37,6 +37,10 @@ func (e *env) facts() []cp.Fact {
 
 // Cada evento contra cada pessoa e cada alcance, e o que muda entre o evento e a
 // entrega.
+func closeTeam(e *env) error {
+	return e.db.UpdateTeam(ctx, cp.Team{ID: "team-1", Name: "Pagamentos", Policy: cp.TeamPolicy{NoWebhooks: true}})
+}
+
 func TestQuemRecebeCadaEvento(t *testing.T) {
 	const all, none = true, false
 	for name, c := range map[string]struct {
@@ -72,6 +76,15 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 			change: func(e *env) error { return e.db.DeleteSandbox(ctx, "sbx-1") }, want: all},
 		"o time acabou": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam,
 			change: func(e *env) error { return e.db.DeleteTeam(ctx, "team-1") }},
+		"o time fechou, do time": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam, change: closeTeam},
+		"o time fechou, pessoal": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal, change: closeTeam},
+		"o time fechou, a sandbox acabou": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
+			change: func(e *env) error { return errors.Join(closeTeam(e), e.db.DeleteSandbox(ctx, "sbx-1")) }},
+		"o time fechou, da organização": {owner: func(e *env) cp.User { return e.ops }, scope: cp.WebhookOrganization, change: closeTeam, want: all},
+		"a organização fechou os times": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
+			change: func(e *env) error {
+				return e.db.SetOrganization(ctx, cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{NoWebhooks: true}})
+			}},
 		"deixou de administrar": {owner: func(e *env) cp.User { return e.ops }, scope: cp.WebhookOrganization,
 			change: func(e *env) error {
 				return errors.Join(e.db.SetUserAccess(ctx, e.rui.ID, cp.RoleAdmin, false), e.db.SetUserAccess(ctx, e.ops.ID, cp.RoleDev, false))
