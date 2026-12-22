@@ -1,0 +1,52 @@
+# Atualizações semanais, agrupadas. O cooldown espera uns dias antes de propor
+# uma versão recém-lançada: é quando se descobre a que foi adulterada. As
+# correções de segurança não esperam.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      go: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directories: [/web, /e2e]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      web: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      actions: { patterns: ["*"] }
+
+  # Imagens base e as ferramentas de scripts/release/tools.Dockerfile. O digest
+  # fixo é o que faz uma correção do Debian ou do Alpine virar um pull request.
+  - package-ecosystem: docker
+    directories: [/deploy/images, /scripts/release]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      images: { patterns: ["*"] }
+    ignore:
+      # Trocar a versão maior de uma imagem base é decisão de uma pessoa.
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      compose: { patterns: ["*"] }
+    ignore:
+      # Ex.: outra versão maior do Postgres exige migrar o volume.
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
