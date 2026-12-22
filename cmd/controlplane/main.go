@@ -20,8 +20,9 @@
 // Acesso das sandboxes (ver docs/operations/chave-dos-agentes.md):
 //
 //	AGENT_KEY_PREVIOUS (a chave anterior, durante a troca), CP_AGENT_TOKEN_TTL
-//	(validade padrão do token do agentd, 1h) e CP_AGENT_BOOT_TOKEN_TTL (validade do
-//	token das imagens que não renovam, 720h; 0 deixa de aceitá-las)
+//	(validade padrão do token do agentd, 1h), CP_AGENT_BOOT_TOKEN_TTL (validade do
+//	token das imagens que não renovam, 720h; 0 deixa de aceitá-las) e
+//	CP_AGENT_REPEAT_LIMIT (renovações seguidas com a mesma credencial até avisar, 3)
 //
 // Ritmo das rotinas, que raramente precisa mudar (o make e2e o encurta):
 //
@@ -185,6 +186,10 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	repeats, err := repeatLimit()
+	if err != nil {
+		return err
+	}
 	cfg := cp.Config{
 		// O primeiro vale quando não se sabe de qual servidor é um repositório.
 		SCM: scm.Registry{
@@ -194,6 +199,7 @@ func run(log *slog.Logger) error {
 		AgentKeys:     keys,
 		AgentTokenTTL: tokenTTL,
 		BootTokenTTL:  bootTTL,
+		RepeatLimit:   repeats,
 		AgentRelayURL: relayURL.String(),
 		RelayCA:       relayCA,
 		RelayHost:     relayURL.Hostname(),
@@ -338,6 +344,16 @@ func tokenTTLs() (access, boot time.Duration, err error) {
 		boot = -1
 	}
 	return access, boot, nil
+}
+
+// repeatLimit lê depois de quantas renovações seguidas com a mesma credencial a
+// plataforma avisa. Não há como desligar o aviso.
+func repeatLimit() (int, error) {
+	n, err := strconv.Atoi(env("CP_AGENT_REPEAT_LIMIT", strconv.Itoa(cp.DefaultRepeatLimit)))
+	if err != nil || n < 1 || n > 100 {
+		return 0, errors.New("CP_AGENT_REPEAT_LIMIT precisa ser um número de 1 a 100")
+	}
+	return n, nil
 }
 
 // readOptional lê o arquivo, ou devolve vazio se nenhum foi informado.

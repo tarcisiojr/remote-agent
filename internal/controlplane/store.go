@@ -142,6 +142,13 @@ type AgentCredentialStore interface {
 	AdoptBootTokens(ctx context.Context, keyID string) error
 }
 
+// PlatformKeyStore lembra com que chave a plataforma subiu da última vez.
+type PlatformKeyStore interface {
+	// KeyFingerprint devolve a impressão guardada; vazia se ainda não há uma.
+	KeyFingerprint(ctx context.Context) (string, error)
+	SetKeyFingerprint(ctx context.Context, fingerprint string) error
+}
+
 // Expiry é a sandbox suspensa como estava quando se decidiu apagá-la.
 type Expiry struct {
 	SuspendedAt, DeleteAt *time.Time
@@ -301,8 +308,9 @@ type TriggerStore interface {
 	SetTriggerConnection(ctx context.Context, id, from, to string) error
 	// SetTriggerEvent guarda o resultado do último evento recebido.
 	SetTriggerEvent(ctx context.Context, id, result string) error
-	// SetTriggerSecretHash guarda o hash do segredo que o webhook passou a usar.
-	SetTriggerSecretHash(ctx context.Context, id, hash string) error
+	// MarkSecretDrawn diz que o segredo do gatilho foi sorteado: não sai da chave
+	// da plataforma, e só o hash dele o confere.
+	MarkSecretDrawn(ctx context.Context, id string) error
 	DeleteTrigger(ctx context.Context, id string) error
 	// UpdateSchedule grava o que a pessoa edita numa tarefa agendada: troca old
 	// por t. Devolve ErrConflict se o time, o repositório, a conta de código, o
@@ -365,6 +373,7 @@ type Store interface {
 	APITokenStore
 	SandboxStore
 	AgentCredentialStore
+	PlatformKeyStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

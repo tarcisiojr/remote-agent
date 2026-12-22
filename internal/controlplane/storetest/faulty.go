@@ -526,8 +526,16 @@ func (f *Faulty) AdoptBootTokens(ctx context.Context, keyID string) error {
 	return run(f, "AdoptBootTokens", func() error { return f.Store.AdoptBootTokens(ctx, keyID) })
 }
 
-func (f *Faulty) SetTriggerSecretHash(ctx context.Context, id, hash string) error {
-	return run(f, "SetTriggerSecretHash", func() error { return f.Store.SetTriggerSecretHash(ctx, id, hash) })
+func (f *Faulty) MarkSecretDrawn(ctx context.Context, id string) error {
+	return run(f, "MarkSecretDrawn", func() error { return f.Store.MarkSecretDrawn(ctx, id) })
+}
+
+func (f *Faulty) KeyFingerprint(ctx context.Context) (string, error) {
+	return query(f, "KeyFingerprint", func() (string, error) { return f.Store.KeyFingerprint(ctx) })
+}
+
+func (f *Faulty) SetKeyFingerprint(ctx context.Context, fingerprint string) error {
+	return run(f, "SetKeyFingerprint", func() error { return f.Store.SetKeyFingerprint(ctx, fingerprint) })
 }
 
 func (f *Faulty) PutSessionMark(ctx context.Context, m cp.SessionMark) error {

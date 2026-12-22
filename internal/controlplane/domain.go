@@ -321,6 +321,9 @@ type Trigger struct {
 	Agent          string `json:"agent"`
 	PermissionMode string `json:"permissionMode"`
 	SecretHash     string `json:"-"`
+	// SecretDrawn diz que o segredo foi sorteado, antes de eles saírem da chave da
+	// plataforma. Só nesse caso o hash vale.
+	SecretDrawn bool `json:"-"`
 	// OldSecret diz que o evento de agora chegou com o segredo da chave anterior.
 	OldSecret bool `json:"-"`
 	// AllowedUsers são as contas do servidor que também acionam o gatilho. O

@@ -2,6 +2,10 @@ package automation_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -84,7 +88,85 @@ func TestTrocaDaChaveNaoDerrubaOsWebhooks(t *testing.T) {
 	}
 }
 
-func TestAdotarAChaveNova(t *testing.T) {
+// A chave foi trocada sem a anterior: o hash que ficou no banco não pode manter
+// valendo o segredo dela.
+func TestChaveTrocadaSemAAnteriorRecusaOSegredoAntigo(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	var logs strings.Builder
+	with := func(keys agenttoken.Keys) *automation.Service {
+		return automation.New(automation.Deps{Keys: keys, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: a.Store, Sessions: a.Sessions,
+			Accounts: cptest.Accounts{Username: "ana"}, SCM: cptest.SCM(a.Commenter), Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	}
+	start := func(keys agenttoken.Keys) *automation.Service {
+		t.Helper()
+		auto := with(keys)
+		if err := auto.AdoptKeys(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return auto
+	}
+	changes := func() (out []string) {
+		entries, _ := a.Store.PageAudit(ctx, cp.PageQuery{Limit: 100})
+		for _, e := range entries {
+			if e.Action == "platform.key_changed" {
+				out = append(out, e.Detail)
+			}
+		}
+		return out
+	}
+	start(agenttoken.Keys{Current: cptest.Key})
+	tr, old := cptest.NewTrigger(t, a)
+	send := func(auto *automation.Service, secret string) error {
+		_, err := auto.ReceiveRepo(ctx, cp.ProviderGitLab, tr.ID, gitlabHeader(secret), []byte(`{}`))
+		return err
+	}
+	if len(changes()) != 0 {
+		t.Fatal("a primeira partida não é uma troca")
+	}
+
+	next := []byte(strings.Repeat("n", 32))
+	for range 2 { // a segunda partida não avisa de novo
+		after := start(agenttoken.Keys{Current: next})
+		if err := send(after, old); err == nil {
+			t.Error("o segredo da chave que saiu deveria ser recusado")
+		}
+		_, fresh, err := after.WebhookSecret(ctx, a.Ana, tr.ID)
+		if err != nil || fresh == old {
+			t.Fatalf("a tela precisa mostrar o novo: %v", err)
+		}
+		if err := send(after, fresh); err != nil {
+			t.Errorf("o novo: %v", err)
+		}
+	}
+	if got := changes(); len(got) != 1 || !strings.Contains(got[0], "sem a anterior") {
+		t.Errorf("auditoria: %q", got)
+	}
+	if !strings.Contains(logs.String(), "AGENT_KEY_PREVIOUS") {
+		t.Error("o log diz o que falta ao administrador")
+	}
+	fingerprint, _ := a.Store.KeyFingerprint(ctx)
+	for _, secret := range []string{string(next), string(cptest.Key)} {
+		if strings.Contains(logs.String(), secret) || strings.Contains(fingerprint, secret) {
+			t.Error("a chave não pode aparecer")
+		}
+	}
+
+	// O conserto do guia: a antiga como anterior volta a ser aceita.
+	if err := send(start(agenttoken.Keys{Current: next, Previous: cptest.Key}), old); err != nil {
+		t.Errorf("com a anterior de volta: %v", err)
+	}
+	// E a troca feita como o guia manda também fica registrada.
+	third := []byte(strings.Repeat("t", 32))
+	start(agenttoken.Keys{Current: third, Previous: next})
+	if got := changes(); len(got) != 2 {
+		t.Errorf("auditoria: %q", got)
+	}
+}
+
+// Só os segredos que já não saíam da chave quando a plataforma passou a conferi-la
+// continuam valendo pelo hash.
+func TestSegredoSorteadoSegueAceito(t *testing.T) {
 	ctx := context.Background()
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	db := storetest.NewFaulty(a.Store)
@@ -92,30 +174,47 @@ func TestAdotarAChaveNova(t *testing.T) {
 		return automation.New(automation.Deps{Keys: keys, Sandboxes: a.Svc, Blueprints: a.Blueprints.Library, Store: db, Sessions: a.Sessions,
 			Accounts: cptest.Accounts{Username: "ana"}, SCM: cptest.SCM(a.Commenter), Log: cptest.QuietLog()})
 	}
-	next := []byte(strings.Repeat("n", 32))
 	derived, _ := cptest.NewTrigger(t, a)
-	before, _ := a.Store.GetTrigger(ctx, derived.ID)
-	drawn := before // de antes de os segredos saírem da chave
-	drawn.ID, drawn.SecretHash = "trg-sorteado", "hash-sorteado"
-	if err := a.Store.CreateTrigger(ctx, drawn); err != nil {
-		t.Fatal(err)
+	base, _ := a.Store.GetTrigger(ctx, derived.ID)
+	sum := sha256.Sum256([]byte("sorteado"))
+	for id, change := range map[string]func(*cp.Trigger){
+		"trg-sorteado":   func(tr *cp.Trigger) { tr.SecretHash = hex.EncodeToString(sum[:]) },
+		"trg-restaurado": func(tr *cp.Trigger) { tr.SecretHash = "" },
+		"trg-github":     func(tr *cp.Trigger) { tr.Provider, tr.SecretHash = cp.ProviderGitHub, "outro" },
+	} {
+		tr := base
+		tr.ID = id
+		change(&tr)
+		if err := a.Store.CreateTrigger(ctx, tr); err != nil {
+			t.Fatal(err)
+		}
 	}
-	hash := func(id string) string { tr, _ := a.Store.GetTrigger(ctx, id); return tr.SecretHash }
-	if err := with(agenttoken.Keys{Current: next}).AdoptKeys(ctx); err != nil || hash(derived.ID) != before.SecretHash {
-		t.Errorf("sem troca em andamento, nada muda: %v", err)
-	}
+	next := []byte(strings.Repeat("n", 32))
 	during := with(agenttoken.Keys{Current: next, Previous: cptest.Key})
-	for _, method := range []string{"ListTriggers", "SetTriggerSecretHash"} {
+	for _, method := range []string{"KeyFingerprint", "ListTriggers", "MarkSecretDrawn", "SetKeyFingerprint"} {
 		db.Fail(method)
 		if err := during.AdoptKeys(ctx); err == nil {
 			t.Errorf("%s: a falha precisa impedir a partida", method)
 		}
 	}
 	db.Fail()
-	for range 2 { // e outra partida não muda mais nada
-		if err := during.AdoptKeys(ctx); err != nil || hash(derived.ID) == before.SecretHash || hash(drawn.ID) != "hash-sorteado" {
-			t.Errorf("%v %q %q", err, hash(derived.ID), hash(drawn.ID))
+	if err := during.AdoptKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{derived.ID, "trg-sorteado", "trg-restaurado", "trg-github"} {
+		if tr, _ := a.Store.GetTrigger(ctx, id); tr.SecretDrawn != (id == "trg-sorteado") {
+			t.Errorf("%s: sorteado=%v", id, tr.SecretDrawn)
 		}
+	}
+	after := with(agenttoken.Keys{Current: next})
+	if _, err := after.ReceiveRepo(ctx, cp.ProviderGitLab, "trg-sorteado", gitlabHeader("sorteado"), []byte(`{}`)); err != nil {
+		t.Errorf("o sorteado não depende da chave: %v", err)
+	}
+	if _, _, err := after.WebhookSecret(ctx, a.Ana, "trg-sorteado"); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("só há o hash dele: %v", err)
+	}
+	if _, _, err := after.WebhookSecret(ctx, a.Ana, "trg-restaurado"); err != nil {
+		t.Errorf("sem hash, vale o da chave: %v", err)
 	}
 }
 

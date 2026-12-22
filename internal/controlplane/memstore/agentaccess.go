@@ -36,3 +36,18 @@ func (s *Store) AdoptBootTokens(_ context.Context, keyID string) error {
 	}
 	return nil
 }
+
+// KeyFingerprint devolve a impressão da chave da última partida.
+func (s *Store) KeyFingerprint(context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keyFingerprint, nil
+}
+
+// SetKeyFingerprint guarda a impressão da chave de agora.
+func (s *Store) SetKeyFingerprint(_ context.Context, fingerprint string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyFingerprint = fingerprint
+	return nil
+}

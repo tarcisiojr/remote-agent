@@ -58,7 +58,10 @@ type Config struct {
 	AgentTokenTTL time.Duration
 	// BootTokenTTL é a validade do token que vai no ambiente do container, para
 	// as imagens com um agentd que não sabe renovar; negativo não o emite.
-	BootTokenTTL  time.Duration
+	BootTokenTTL time.Duration
+	// RepeatLimit é depois de quantas renovações seguidas com a mesma credencial
+	// a plataforma avisa.
+	RepeatLimit   int
 	AgentRelayURL string // como o agentd alcança o Relay (ex.: wss://relay:8080)
 	RelayCA       string // CA do Relay em PEM, entregue às sandboxes
 	RelayHost     string // host do Relay, que não passa pelo proxy
@@ -197,6 +200,9 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	}
 	if cfg.BootTokenTTL == 0 {
 		cfg.BootTokenTTL = DefaultBootTokenTTL
+	}
+	if cfg.RepeatLimit == 0 {
+		cfg.RepeatLimit = DefaultRepeatLimit
 	}
 	if cfg.LivePoll == 0 {
 		cfg.LivePoll = 2 * time.Second

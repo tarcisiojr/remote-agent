@@ -113,6 +113,19 @@ func (k Keys) Knows(id string) bool {
 	return id == keyID(k.Current) || len(k.Previous) > 0 && id == keyID(k.Previous)
 }
 
+// Fingerprints são as impressões da chave atual e da anterior (vazia sem ela),
+// para perceber que a chave mudou. Saem de um HMAC com rótulo próprio: quem as lê
+// não ganha nada além do que um token assinado já dá para testar uma chave.
+func (k Keys) Fingerprints() (current, previous string) {
+	current = fingerprint(k.Current)
+	if len(k.Previous) > 0 {
+		previous = fingerprint(k.Previous)
+	}
+	return current, previous
+}
+
+func fingerprint(key []byte) string { return sign(key, "remote-agents key fingerprint v1") }
+
 // Verify confere assinatura e validade e devolve o que o token diz.
 func (k Keys) Verify(token string, now time.Time) (Claims, error) {
 	if err := k.Check(); err != nil {

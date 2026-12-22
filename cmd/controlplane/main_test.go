@@ -68,3 +68,12 @@ func TestRitmoDasRotinas(t *testing.T) {
 		}
 	}
 }
+
+func TestLimiteDeRepeticoes(t *testing.T) {
+	for value, want := range map[string]int{"": 3, "1": 1, "100": 100, "0": 0, "101": 0, "-1": 0, "x": 0} {
+		t.Setenv("CP_AGENT_REPEAT_LIMIT", value)
+		if got, err := repeatLimit(); got != want || (err == nil) != (want > 0) {
+			t.Errorf("%q: %d %v", value, got, err)
+		}
+	}
+}

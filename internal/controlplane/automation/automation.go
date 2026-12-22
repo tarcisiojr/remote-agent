@@ -26,6 +26,7 @@ const AgentCommandPrefix = "/agent"
 type Store interface {
 	cp.TriggerStore
 	cp.TaskStore
+	cp.PlatformKeyStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)

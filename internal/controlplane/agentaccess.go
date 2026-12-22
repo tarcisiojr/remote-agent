@@ -36,6 +36,10 @@ type AgentCredential struct {
 	Revoked bool
 	// RenewedAt é a última renovação deste container; nil se ele nunca renovou.
 	RenewedAt *time.Time
+	// Repeats conta as renovações seguidas com a mesma credencial, e RepeatedAt é
+	// quando foi a última que contou, ou o primeiro uso dela.
+	Repeats    int
+	RepeatedAt *time.Time
 	// BootExpires é até quando vale o token do ambiente (zero se não há um), e
 	// BootKey, o id da chave que o assinou.
 	BootExpires time.Time
@@ -52,6 +56,20 @@ const (
 	// levaria o número ao fim.
 	maxAhead = 10_000_000
 )
+
+// accept troca a credencial usada, de hash used, pela next, que acabou de ser
+// emitida. Repetir a mesma só conta uma vez a cada every: insistir depois de
+// respostas perdidas não é o mesmo que nunca guardar a nova.
+func (c AgentCredential) accept(used, next string, generation int64, now time.Time, every time.Duration) AgentCredential {
+	switch {
+	case !sameHash(used, c.Current):
+		c.Repeats, c.RepeatedAt = 0, &now
+	case c.RepeatedAt == nil || now.Sub(*c.RepeatedAt) >= every:
+		c.Repeats, c.RepeatedAt = c.Repeats+1, &now
+	}
+	c.Current, c.Pending, c.Held, c.Generation, c.RenewedAt = used, next, nil, generation, &now
+	return c
+}
 
 type verdict int
 
@@ -133,6 +151,10 @@ func (s *Service) identify(ctx context.Context, spec provider.Spec, fresh bool) 
 		env["AGENTD_TOKEN"] = token
 	}
 	var issueErr error
+	// O provider pode achar um container e só ligá-lo, com o token de antes. Se não
+	// há nenhum, esse token só estaria na mão de outro.
+	_, findErr := s.prov.Find(ctx, sandboxID)
+	gone := fresh || errors.Is(findErr, provider.ErrNotFound)
 	err := s.store.UpdateAgentCredential(ctx, sandboxID, func(c AgentCredential) AgentCredential {
 		latest := c.Generation + 1
 		credential, err := s.cfg.AgentKeys.NewCredential(sandboxID, latest)
@@ -142,12 +164,12 @@ func (s *Service) identify(ctx context.Context, spec provider.Spec, fresh bool) 
 		}
 		env["AGENTD_CREDENTIAL"] = credential
 		if fresh || c.Revoked {
-			c.Current, c.Held, c.Start, c.Revoked = "", nil, latest, false
+			c.Current, c.Held, c.Start, c.Revoked, c.Repeats = "", nil, latest, false, 0
 		} else if c.Pending != "" {
 			held := append(slices.Clone(c.Held), c.Pending)
 			c.Held = held[max(0, len(held)-maxHeld):]
 		}
-		if fresh || c.RenewedAt != nil { // o token do ambiente de antes já não valia
+		if gone || c.RenewedAt != nil { // o token do ambiente de antes já não valia
 			since := now.Truncate(time.Millisecond) // a precisão do token
 			c.BootSince = &since
 		}
@@ -192,6 +214,7 @@ func (s *Service) RenewAgent(ctx context.Context, sandboxID, credential string) 
 	reply := protocol.RenewReply{Token: token, ExpiresIn: int64(ttl / time.Second)}
 	hash, genuine := agenttoken.HashCredential(credential), s.cfg.AgentKeys.Genuine(credential)
 	var decided verdict
+	var before, after AgentCredential
 	var issueErr error
 	err = s.store.UpdateAgentCredential(ctx, sandboxID, func(c AgentCredential) AgentCredential {
 		decided = c.judge(hash, genuine, generation)
@@ -206,14 +229,16 @@ func (s *Service) RenewAgent(ctx context.Context, sandboxID, credential string) 
 			return c
 		}
 		reply.Credential = next
-		c.Current, c.Pending, c.Held, c.Generation, c.RenewedAt = hash, agenttoken.HashCredential(next), nil, latest, &now
-		return c
+		// O agentd nunca renova antes da metade do prazo.
+		before, after = c, c.accept(hash, agenttoken.HashCredential(next), latest, now, ttl/2)
+		return after
 	})
 	if err = errors.Join(issueErr, err); err != nil {
 		return protocol.RenewReply{}, err
 	}
 	switch decided {
 	case credentialAccepted:
+		s.watchRepeats(ctx, sb, before.Repeats, after.Repeats)
 		return reply, nil
 	case credentialReused:
 		// O corte já está gravado: quem pediu desistir não pode calar o resto.
@@ -226,6 +251,42 @@ func (s *Service) RenewAgent(ctx context.Context, sandboxID, credential string) 
 
 func sameHash(a, b string) bool {
 	return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// DefaultRepeatLimit é o padrão de Config.RepeatLimit: umas duas horas, com o
+// prazo padrão do token.
+const DefaultRepeatLimit = 3
+
+const repeatedNote = "Esta sandbox não está guardando a credencial nova com que se identifica na plataforma, e uma cópia da atual não seria percebida. Veja se o disco está cheio ou se a pasta " + DefaultHomeMount + "/agentd perdeu a permissão de escrita."
+
+// watchRepeats avisa que a sandbox segue com a mesma credencial, de before para
+// after repetições. Ela continua entrando: quase sempre é o disco cheio. O dono é
+// avisado uma vez, e a auditoria e a interface, a cada RepeatLimit repetições.
+func (s *Service) watchRepeats(ctx context.Context, sb Sandbox, before, after int) {
+	limit := s.cfg.RepeatLimit
+	switch {
+	case after > before && after%limit == 0:
+		// A contagem já está gravada: quem pediu desistir não pode calar o aviso.
+		s.async(ctx, func(ctx context.Context) {
+			s.log.WarnContext(ctx, "a sandbox renova sempre com a mesma credencial", "sandbox", sb.ID, "vezes", after)
+			s.Audit(ctx, platformUser, "sandbox.access_repeated", sb.ID, fmt.Sprintf("%d renovações seguidas com a mesma credencial", after))
+			s.noteRunning(ctx, sb, repeatedNote)
+			if after == limit {
+				s.Notify(sb.OwnerID, s.retentionText(sb, "não está guardando a credencial nova com que se identifica, e uma cópia da atual não seria percebida. Veja se o disco dela está cheio"))
+			}
+		})
+	case after == 0 && before >= limit && sb.LastError == repeatedNote: // voltou a guardar
+		s.noteRunning(ctx, sb, "")
+	}
+}
+
+// noteRunning troca o recado da sandbox ligada. Se ela já não está, outra operação
+// decide o que mostrar.
+func (s *Service) noteRunning(ctx context.Context, sb Sandbox, note string) {
+	err := s.store.UpdateSandbox(ctx, sb.ID, StateRunning, StateRunning, "", note)
+	if err != nil && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrNotFound) {
+		s.log.WarnContext(ctx, "o recado da sandbox não foi guardado", "sandbox", sb.ID, "erro", err)
+	}
 }
 
 const reusedNote = "Uma credencial antiga desta sandbox foi usada de novo, o que indica uma cópia. O acesso foi cortado e ela foi suspensa. Ao retomar, o ambiente é recriado com outra credencial: o código e as conversas ficam, e o que foi instalado fora do workspace se perde."

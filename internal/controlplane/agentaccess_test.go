@@ -542,6 +542,106 @@ func TestTokenDoAmbienteDeAntesNaoVoltaAoRecriar(t *testing.T) {
 	}
 }
 
+// A imagem não renova, e o container foi removido por fora: o token inicial dele
+// deixa de valer quando outro é criado, e não só quando vence.
+func TestTokenInicialDoContainerRemovidoPorFora(t *testing.T) {
+	ctx := context.Background()
+	for name, removed := range map[string]bool{"removido": true, "ainda existe": false} {
+		t.Run(name, func(t *testing.T) {
+			a := setupAccess(t)
+			issued := a.now
+			a.suspend(t)
+			a.now = a.now.Add(time.Minute)
+			if removed {
+				a.Prov.Remove(a.sb.ProviderRef)
+			}
+			a.resume(t, cp.StateRunning)
+			if err := a.Svc.CheckBootToken(ctx, a.sb.ID, issued); errors.Is(err, cp.ErrAccessRefused) != removed {
+				t.Errorf("o de antes: %v", err)
+			}
+			if err := a.Svc.CheckBootToken(ctx, a.sb.ID, time.UnixMilli(a.now.UnixMilli())); err != nil {
+				t.Errorf("o de agora: %v", err)
+			}
+		})
+	}
+}
+
+// A sandbox não consegue gravar a credencial nova: ela e uma cópia apresentam
+// sempre a mesma, e só a contagem denuncia.
+func TestCredencialRepetidaSemFimAvisaODono(t *testing.T) {
+	ctx := context.Background()
+	a := setupAccess(t)
+	c := &chat{}
+	a.Svc.UseNotifier(c, "")
+	stuck := a.renew(t, a.env()["AGENTD_CREDENTIAL"]).Credential
+	a.renew(t, stuck)
+	note := func() string {
+		a.Svc.Wait()
+		sb, _ := a.Store.GetSandbox(ctx, a.sb.ID)
+		if sb.State != cp.StateRunning {
+			t.Fatalf("a sandbox legítima não pode ser trancada: %s", sb.State)
+		}
+		return sb.LastError
+	}
+	// Uma rede ruim perde respostas, e o agentd insiste logo: não é repetição.
+	for range 50 {
+		a.now = a.now.Add(20 * time.Second)
+		a.renew(t, stuck)
+	}
+	if note() != "" || a.audited(t, "sandbox.access_repeated") {
+		t.Fatal("insistir em poucos minutos não é nunca guardar a nova")
+	}
+	var last string
+	for i := range 200 { // a sandbox e a cópia, alternadas, a cada meia hora
+		a.now = a.now.Add(15 * time.Minute)
+		last = a.renew(t, stuck).Credential
+		if i == 5 && !a.waitAudited(t, "sandbox.access_repeated") {
+			t.Fatal("em menos de duas horas, já deveria ter avisado")
+		}
+	}
+	if dir := a.env()["AGENTD_STATE_DIR"] + "/agentd"; !strings.Contains(note(), dir) {
+		t.Errorf("o recado aponta a pasta em que o agentd grava, %s: %q", dir, note())
+	}
+	if !strings.Contains(note(), "não está guardando a credencial") || a.audited(t, "sandbox.access_reused") {
+		t.Errorf("recado: %q", note())
+	}
+	if len(c.sent) != 1 || !strings.Contains(c.sent[0], "não está guardando a credencial") {
+		t.Errorf("o dono é avisado uma vez só: %q", c.sent)
+	}
+	if strings.Contains(strings.Join(c.sent, " "), stuck) {
+		t.Error("credencial no aviso")
+	}
+	// O disco voltou: o recado sai, e a contagem recomeça.
+	a.renew(t, last)
+	if got := note(); got != "" {
+		t.Errorf("o recado ficou: %q", got)
+	}
+	if saved, _ := a.Store.AgentCredential(ctx, a.sb.ID); saved.Repeats != 0 {
+		t.Errorf("repetições: %d", saved.Repeats)
+	}
+}
+
+func (a *accessEnv) waitAudited(t *testing.T, action string) bool {
+	t.Helper()
+	a.Svc.Wait()
+	return a.audited(t, action)
+}
+
+// O recado é um extra: sem gravá-lo, a sandbox renova do mesmo jeito.
+func TestRepeticaoSemConseguirGuardarORecado(t *testing.T) {
+	a := setupAccess(t)
+	a.cfg.RepeatLimit = 1
+	a.rebuild(a.Prov)
+	first := a.env()["AGENTD_CREDENTIAL"]
+	a.renew(t, first)
+	a.now = a.now.Add(time.Hour)
+	a.db.Fail("UpdateSandbox")
+	a.renew(t, first)
+	if !a.waitAudited(t, "sandbox.access_repeated") {
+		t.Error("a auditoria não depende do recado")
+	}
+}
+
 // Se o container não sai, o acesso já foi cortado.
 func TestFalhaAoApagarNaoDeixaOAcesso(t *testing.T) {
 	a := setupAccess(t)

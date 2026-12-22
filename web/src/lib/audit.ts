@@ -30,6 +30,8 @@ const ACTIONS: Record<string, string> = {
   "sandbox.suspend_access": "suspendeu, por reutilização da credencial, a sandbox",
   "sandbox.access_reused": "recusou uma credencial reutilizada e cortou o acesso da sandbox",
   "sandbox.access_stale": "recusou uma credencial antiga da sandbox",
+  "sandbox.access_repeated": "percebeu que não guarda a credencial nova a sandbox",
+  "platform.key_changed": "percebeu que mudou a chave da plataforma,",
   "sandbox.resume": "retomou a sandbox",
   "sandbox.lost": "percebeu que foi removido por fora o ambiente da sandbox",
   "sandbox.lost_all": "não achou nenhuma das sandboxes ligadas, e pode estar em outro Docker ou cluster",

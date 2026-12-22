@@ -524,12 +524,12 @@ func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn)
 	return t, mapErr(err)
 }
 
@@ -619,8 +619,8 @@ func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {
 	return s.changeOne(ctx, "UPDATE triggers SET last_event = $2, last_event_at = now() WHERE id = $1", id, result)
 }
 
-func (s *Store) SetTriggerSecretHash(ctx context.Context, id, hash string) error {
-	return s.changeOne(ctx, "UPDATE triggers SET secret_hash = $2 WHERE id = $1", id, hash)
+func (s *Store) MarkSecretDrawn(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "UPDATE triggers SET secret_drawn = true WHERE id = $1", id)
 }
 
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {

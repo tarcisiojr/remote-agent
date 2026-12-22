@@ -51,6 +51,7 @@ type Store struct {
 	links          map[string][]cp.Link                  // por sandbox
 	agentAccess    map[string]cp.AgentCredential         // por sandbox
 	marks          map[string]map[string]authorship.Mark // por sandbox e sessão
+	keyFingerprint string
 	connections    map[string]cp.Connection
 	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
@@ -613,14 +614,14 @@ func (s *Store) SetTriggerListen(_ context.Context, id, listen, mention string) 
 	return nil
 }
 
-func (s *Store) SetTriggerSecretHash(_ context.Context, id, hash string) error {
+func (s *Store) MarkSecretDrawn(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.triggers[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
-	t.SecretHash = hash
+	t.SecretDrawn = true
 	s.triggers[id] = t
 	return nil
 }

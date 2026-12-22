@@ -106,9 +106,7 @@ func (a *Service) verifyRepoHook(ctx context.Context, providerID, triggerID stri
 			return t, p, nil
 		}
 	}
-	// O do GitLab pode ser um sorteado, de antes de os segredos saírem da chave, de
-	// que só há o hash. O derivado de uma chave que saiu não está ali: ver AdoptKeys.
-	if p.VerifyHook(scm.HookSecret{Value: secrets[0], Hash: t.SecretHash}, header, body) {
+	if drawnSecret(t) && p.VerifyHook(scm.HookSecret{Value: secrets[0], Hash: t.SecretHash}, header, body) {
 		return t, p, nil
 	}
 	return cp.Trigger{}, scm.Provider{}, ErrUnauthorizedHook

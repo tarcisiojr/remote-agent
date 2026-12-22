@@ -27,15 +27,15 @@ func testAgentCredential(t *testing.T, s cp.Store) {
 		t.Errorf("sandbox que não existe: %v", err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	want := cp.AgentCredential{Current: "a", Pending: "b", Held: []string{"c", "d"}, Generation: 7, Start: 6, Revoked: true, RenewedAt: &now, BootExpires: now.Add(time.Hour), BootKey: "k1", BootSince: &now}
+	want := cp.AgentCredential{Current: "a", Pending: "b", Held: []string{"c", "d"}, Generation: 7, Start: 6, Revoked: true, RenewedAt: &now, BootExpires: now.Add(time.Hour), BootKey: "k1", BootSince: &now, Repeats: 2, RepeatedAt: &now}
 	if err := s.UpdateAgentCredential(ctx, "sbx-cred", func(cp.AgentCredential) cp.AgentCredential { return want }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.AgentCredential(ctx, "sbx-cred")
-	if err != nil || got.RenewedAt == nil || !got.RenewedAt.Equal(now) || !got.BootExpires.Equal(want.BootExpires) || got.BootSince == nil || !got.BootSince.Equal(now) {
+	if err != nil || got.RenewedAt == nil || !got.RenewedAt.Equal(now) || !got.BootExpires.Equal(want.BootExpires) || got.BootSince == nil || !got.BootSince.Equal(now) || got.RepeatedAt == nil || !got.RepeatedAt.Equal(now) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	got.RenewedAt, got.BootExpires, got.BootSince = want.RenewedAt, want.BootExpires, want.BootSince
+	got.RenewedAt, got.BootExpires, got.BootSince, got.RepeatedAt = want.RenewedAt, want.BootExpires, want.BootSince, want.RepeatedAt
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("guardou %+v", got)
 	}
@@ -78,10 +78,28 @@ func testAgentCredential(t *testing.T, s cp.Store) {
 	if err := s.CreateTrigger(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetTriggerSecretHash(ctx, tr.ID, "novo"); err != nil {
+	if got, _ := s.GetTrigger(ctx, tr.ID); got.SecretDrawn {
+		t.Error("o segredo de um gatilho novo sai da chave")
+	}
+	if err := s.MarkSecretDrawn(ctx, tr.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.GetTrigger(ctx, tr.ID); got.SecretHash != "novo" {
-		t.Errorf("hash do gatilho: %q", got.SecretHash)
+	if got, _ := s.GetTrigger(ctx, tr.ID); !got.SecretDrawn || got.SecretHash != "velho" {
+		t.Errorf("gatilho de segredo sorteado: %+v", got)
+	}
+	if err := s.MarkSecretDrawn(ctx, "trg-nenhum"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("gatilho que não existe: %v", err)
+	}
+
+	if got, err := s.KeyFingerprint(ctx); err != nil || got != "" {
+		t.Errorf("banco novo: %q %v", got, err)
+	}
+	for _, fingerprint := range []string{"f1", "f2"} {
+		if err := s.SetKeyFingerprint(ctx, fingerprint); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.KeyFingerprint(ctx); err != nil || got != fingerprint {
+			t.Errorf("impressão da chave: %q %v", got, err)
+		}
 	}
 }

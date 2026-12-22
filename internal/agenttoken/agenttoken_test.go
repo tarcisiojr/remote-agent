@@ -154,3 +154,14 @@ func TestCredencial(t *testing.T) {
 		t.Errorf("credencial como token: %v", err)
 	}
 }
+
+func TestImpressaoDaChave(t *testing.T) {
+	a, b := []byte(strings.Repeat("a", 32)), []byte(strings.Repeat("b", 32))
+	current, previous := Keys{Current: a}.Fingerprints()
+	if current == "" || previous != "" || strings.Contains(current, string(a)) {
+		t.Errorf("%q %q", current, previous)
+	}
+	if next, old := (Keys{Current: b, Previous: a}).Fingerprints(); old != current || next == current {
+		t.Errorf("a mesma chave tem sempre a mesma impressão: %q %q", next, old)
+	}
+}
