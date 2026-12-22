@@ -390,3 +390,39 @@ func (r *recorder) has(text string) bool {
 	defer r.mu.Unlock()
 	return strings.Contains(r.out.String(), text)
 }
+
+// O tmux que falha ou responde outra coisa não vira uma tela aberta nem uso a menos.
+func TestAcompanharComOTmuxComDefeito(t *testing.T) {
+	tmux, _, _ := visitedTmux(t)
+	ctx := context.Background()
+	visit, err := tmux.Watch(ctx, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer visit.Left()
+	run := tmux.Run
+	broken := func(command string, out string, fail error) {
+		tmux.Run = func(ctx context.Context, args ...string) ([]byte, error) {
+			if args[2] == command {
+				return []byte(out), fail
+			}
+			return run(ctx, args...)
+		}
+	}
+	down := errors.New("tmux travou")
+	broken("list-clients", "", down)
+	if _, err := tmux.List(ctx); !errors.Is(err, down) {
+		t.Errorf("listar: %v", err)
+	}
+	broken("display-message", "", down)
+	if _, err := tmux.Watch(ctx, "s1"); !errors.Is(err, down) {
+		t.Errorf("entrar: %v", err)
+	}
+	if _, _, err := tmux.ScreenSize(ctx, "s1"); !errors.Is(err, down) {
+		t.Errorf("tamanho: %v", err)
+	}
+	broken("display-message", "%99\t0\t120\t40\toff\n", nil)
+	if _, err := tmux.Watch(ctx, "s1"); !errors.Is(err, ErrSessionNotFound) {
+		t.Errorf("outra sessão com o mesmo nome: %v", err)
+	}
+}

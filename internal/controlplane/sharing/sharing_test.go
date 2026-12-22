@@ -422,6 +422,26 @@ func TestFalhasDoBancoNaoLiberam(t *testing.T) {
 			t.Errorf("convidar sem %s: %v", method, err)
 		}
 	}
+	for _, method := range []string{"GetUser", "ListUsers", "ListMembers", "SessionShares", "GetTeam"} {
+		c.db.Fail(method)
+		for what, try := range map[string]func() error{
+			"convidar": func() error {
+				_, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{Email: "bia@x.com", Seconds: 3600})
+				return err
+			},
+			"ao time": func() error {
+				_, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web", Seconds: 3600})
+				return err
+			},
+			"ver convites": func() error { _, err := c.s.Overview(ctx, c.Ana, sbx, "main"); return err },
+			"recebidas":    func() error { _, err := c.s.Received(ctx, c.Bia); return err },
+		} {
+			// A falha aparece; o que não depende do que falhou segue funcionando.
+			if err := try(); err != nil && !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("%s sem %s: %v", what, method, err)
+			}
+		}
+	}
 	c.db.Fail()
 	c.live.err = errors.New("relay fora")
 	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{Email: "bia@x.com", Seconds: 3600}); !errors.Is(err, c.live.err) {

@@ -307,6 +307,7 @@ func TestConvitesComCorpoTortoEBancoForaDoAr(t *testing.T) {
 		s.call(s.ana, http.MethodPost, "/sandboxes/sbx-1/sessions/s1/shares", body, http.StatusUnprocessableEntity)
 	}
 	s.call(s.ana, http.MethodPost, "/sandboxes/sbx-1/sessions/sumiu/shares", `{"email":"bia@x.com","seconds":3600}`, http.StatusConflict)
+	s.call(s.ana, http.MethodDelete, "/sandboxes/sbx-1/shares/shr-nenhum", "", http.StatusNotFound)
 	h := newFaultyHarness(t)
 	c := h.login(t, bia)
 	h.db.Fail("SessionShares")
