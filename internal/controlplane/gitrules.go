@@ -55,11 +55,17 @@ type GitRules struct {
 	// Protected são outros branches: "release/1.0" ou "release/*". O time só
 	// acrescenta.
 	Protected []string `json:"protected,omitempty"`
+	// PushOptions é onde se recusam as opções de "git push -o" com que o servidor
+	// abre e até aceita um MR por fora da plataforma.
+	PushOptions *Level `json:"pushOptions,omitempty"`
 }
 
 // defaultProtect é o padrão de fábrica. A migração 0047 grava "off" nas
 // instalações que já eram usadas: mudar aqui só afeta as novas.
 const defaultProtect = LevelAll
+
+// defaultPushOptions é o padrão das opções de push.
+const defaultPushOptions = LevelTasks
 
 // maxProtected limita a lista de cada nível, e maxBranchPattern, cada nome.
 const (
@@ -69,8 +75,10 @@ const (
 
 // Check confere os valores.
 func (g GitRules) Check() error {
-	if g.ProtectDefault != nil && !slices.Contains(levels, *g.ProtectDefault) {
-		return fmt.Errorf("%w: a proteção do branch padrão deve ser off, tasks ou all", ErrInvalidInput)
+	for _, l := range []*Level{g.ProtectDefault, g.PushOptions} {
+		if l != nil && !slices.Contains(levels, *l) {
+			return fmt.Errorf("%w: as regras de push valem para off, tasks ou all", ErrInvalidInput)
+		}
 	}
 	if len(g.Protected) > maxProtected {
 		return fmt.Errorf("%w: informe até %d branches protegidos", ErrInvalidInput, maxProtected)
@@ -95,18 +103,25 @@ func validPattern(name string) bool {
 type GitPolicy struct {
 	ProtectDefault LevelSetting `json:"protectDefault"`
 	Protected      BranchList   `json:"protected"`
+	// PushOptions é a escolha; onde há branch protegido, elas são recusadas de
+	// qualquer jeito (ver RefusesOptions).
+	PushOptions LevelSetting `json:"pushOptions"`
 }
 
 // EffectiveGit junta a organização e o time, que só fecha mais. team nil é um
 // recurso pessoal.
 func EffectiveGit(org GitRules, team *GitRules) GitPolicy {
-	p := GitPolicy{LevelSetting{defaultProtect, FromInstallation}, BranchList{[]string{}, FromInstallation}}
+	p := GitPolicy{LevelSetting{defaultProtect, FromInstallation}, BranchList{[]string{}, FromInstallation}, LevelSetting{defaultPushOptions, FromInstallation}}
 	if org.ProtectDefault != nil {
 		p.ProtectDefault = LevelSetting{*org.ProtectDefault, FromOrganization}
+	}
+	if org.PushOptions != nil {
+		p.PushOptions = LevelSetting{*org.PushOptions, FromOrganization}
 	}
 	p.Protected = union(p.Protected, org.Protected, FromOrganization)
 	if team != nil {
 		p.ProtectDefault = stricter(p.ProtectDefault, team.ProtectDefault)
+		p.PushOptions = stricter(p.PushOptions, team.PushOptions)
 		p.Protected = union(p.Protected, team.Protected, FromTeam)
 	}
 	return p
@@ -148,6 +163,12 @@ func (p GitPolicy) Guards(task bool) bool {
 	return p.GuardsDefault(task) || len(p.Protected.Value) > 0 && p.listed().Covers(task)
 }
 
+// RefusesOptions diz se as opções de push são recusadas na sandbox. Com um branch
+// protegido são sempre: uma delas manda o servidor aceitar o MR sozinho.
+func (p GitPolicy) RefusesOptions(task bool) bool {
+	return p.PushOptions.Value.Covers(task) || p.Guards(task)
+}
+
 // BranchUpdate é a mudança que um push pede. Creates diz que o branch ainda não
 // existe; o servidor recusa o push se ele existir.
 type BranchUpdate struct {
@@ -166,7 +187,7 @@ func (p GitPolicy) Refused(updates []BranchUpdate, defaultBranch string, task bo
 		if !ok {
 			continue
 		}
-		if name == defaultBranch && !u.Creates && p.GuardsDefault(task) {
+		if strings.EqualFold(name, defaultBranch) && !u.Creates && p.GuardsDefault(task) {
 			return name, p.ProtectDefault.Origin, true
 		}
 		if p.listed().Covers(task) && slices.ContainsFunc(p.Protected.Value, func(pattern string) bool { return matchBranch(pattern, name) }) {
@@ -177,8 +198,10 @@ func (p GitPolicy) Refused(updates []BranchUpdate, defaultBranch string, task bo
 }
 
 // matchBranch compara o nome com o padrão, em que "*" é qualquer trecho, com
-// barras inclusive. Maiúsculas contam: para o servidor, Main e main são dois.
+// barras inclusive. Maiúsculas não contam: num servidor cujo disco as ignora, Main
+// e main são o mesmo branch.
 func matchBranch(pattern, name string) bool {
+	pattern, name = strings.ToLower(pattern), strings.ToLower(name)
 	parts := strings.Split(pattern, "*")
 	if len(parts) == 1 {
 		return pattern == name

@@ -177,6 +177,7 @@ type Service struct {
 	rawLive    LiveSource // com as datas como a sandbox as disse
 	secrets    UserSecrets
 	accounts   *Accounts
+	branches   *scm.DefaultBranches
 	blueprints BlueprintSource
 	env        EnvCommands
 	workspace  WorkspaceReader
@@ -223,6 +224,7 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
 		now: time.Now, meter: noMeter{}, staleAt: map[string]time.Time{},
 	}
+	s.branches = scm.NewDefaultBranches(func() time.Time { return s.now() })
 	if live != nil {
 		s.rawLive = live
 		s.live = pastOnly{live, func() time.Time { return s.now() }}

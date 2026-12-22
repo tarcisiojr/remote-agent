@@ -50,6 +50,8 @@ type TeamPolicy struct {
 	TeamAccounts        bool `json:"teamAccounts,omitempty"`
 	TeamAccountsAnyRepo bool `json:"teamAccountsAnyRepo,omitempty"`
 	NoTeamAccounts      bool `json:"noTeamAccounts,omitempty"`
+	// Git é onde uma sandbox publica código (ver EffectiveGit).
+	Git GitRules `json:"git,omitzero"`
 }
 
 // Unrestricted é a escolha de um time que só segue a organização.

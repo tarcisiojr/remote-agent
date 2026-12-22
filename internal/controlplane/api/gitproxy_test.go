@@ -43,14 +43,16 @@ func mustGit(t *testing.T, dir string, args ...string) {
 }
 
 // gitServer é um servidor git de verdade, em que só "publico/lib" dispensa a
-// credencial. Devolve também as credenciais que recebeu por repositório.
-func gitServer(t *testing.T) (*httptest.Server, func() string) {
+// credencial. Devolve também as credenciais que recebeu por repositório. Como o
+// GitLab, diz pela API o branch padrão de cada um; com o arquivo "api-fora" na
+// pasta deles, a API falha.
+func gitServer(t *testing.T) (ts *httptest.Server, seenBy func() string, root string) {
 	t.Helper()
 	path, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		t.Skip("git indisponível")
 	}
-	root := t.TempDir()
+	root = t.TempDir()
 	for _, repo := range []string{"grupo/api", "grupo/outro", "publico/lib"} {
 		bare := filepath.Join(root, repo+".git")
 		mustGit(t, root, "init", "-q", "--bare", "-b", "main", bare)
@@ -67,7 +69,7 @@ func gitServer(t *testing.T) (*httptest.Server, func() string) {
 	}
 	var mu sync.Mutex
 	var seen []string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
 		mu.Lock()
 		seen = append(seen, user+":"+pass+"@"+r.URL.Path)
@@ -75,9 +77,13 @@ func gitServer(t *testing.T) (*httptest.Server, func() string) {
 		if r.Header.Get(protocol.SandboxHeader) != "" || r.Header.Get("Cookie") != "" {
 			t.Error("cabeçalho interno chegou ao servidor git")
 		}
-		if !strings.HasPrefix(r.URL.Path, "/publico/") && (!ok || pass != "bom") {
+		if !strings.HasPrefix(r.URL.Path, "/publico/") && (!ok || pass != "bom") && r.Header.Get("PRIVATE-TOKEN") != "bom" {
 			w.Header().Set("WWW-Authenticate", "Basic")
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if project, ok := strings.CutPrefix(r.URL.Path, "/api/v4/projects/"); ok {
+			answerProject(w, r, root, project)
 			return
 		}
 		if len(r.TransferEncoding) > 0 { // o CGI do Go não aceita o corpo em pedaços
@@ -87,14 +93,35 @@ func gitServer(t *testing.T) (*httptest.Server, func() string) {
 		backend.ServeHTTP(w, r)
 	}))
 	t.Cleanup(ts.Close)
-	return ts, func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(seen, "\n") }
+	return ts, func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(seen, "\n") }, root
+}
+
+// answerProject é o que a API do GitLab diz de um repositório: o branch padrão é
+// o de verdade, e o vazio não tem nenhum.
+func answerProject(w http.ResponseWriter, r *http.Request, root, project string) {
+	if _, err := os.Stat(filepath.Join(root, "api-fora")); err == nil {
+		http.Error(w, `{"message":"fora do ar"}`, http.StatusBadGateway)
+		return
+	}
+	dir := filepath.Join(root, project+".git")
+	head, err := exec.CommandContext(r.Context(), "git", "-C", dir, "symbolic-ref", "--short", "HEAD").Output()
+	refs, _ := exec.CommandContext(r.Context(), "git", "-C", dir, "for-each-ref").Output()
+	switch {
+	case err != nil:
+		http.NotFound(w, r)
+	case len(refs) == 0:
+		_, _ = io.WriteString(w, `{"default_branch":null,"empty_repo":true}`)
+	default:
+		_, _ = fmt.Fprintf(w, `{"default_branch":%q}`, strings.TrimSpace(string(head)))
+	}
 }
 
 func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 	h := newFullHarness(t)
 	h.login(t, ana)
-	server, seen := gitServer(t)
+	server, seen, _ := gitServer(t)
 	ctx := context.Background()
+	openPush(t, h.store)
 	users, err := h.store.UpsertUser(ctx, cp.User{Subject: ana.Subject, Email: ana.Email, Name: ana.Name, Role: ana.Role})
 	if err != nil {
 		t.Fatal(err)
@@ -298,6 +325,7 @@ func TestGitDaSandboxUsaACredencialSoNoRepositorioDela(t *testing.T) {
 // Na sandbox de uma tarefa ele não segue: poderia ter as opções que abrem um MR.
 func TestPushQueNaoSeLe(t *testing.T) {
 	h := newFullHarness(t)
+	openPush(t, h.store)
 	db := storetest.NewFaulty(h.store)
 	srv := &Server{svc: cp.NewService(cp.Config{}, db, nil, nil, nil, nil, cptest.QuietLog())}
 	ctx := context.Background()

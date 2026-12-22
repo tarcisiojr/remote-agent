@@ -103,6 +103,9 @@ func describe(name string, p cp.TeamPolicy) string {
 	if a, _ := json.Marshal(p.Sharing); string(a) != "{}" {
 		text += ", sharing=" + string(a)
 	}
+	if g, _ := json.Marshal(p.Git); string(g) != "{}" {
+		text += ", git=" + string(g)
+	}
 	return text
 }
 
@@ -128,6 +131,8 @@ type PolicyChange struct {
 	NoTeamAccounts      *bool `json:"noTeamAccounts,omitempty"`
 	// Sharing ausente fica como está; vazio, volta a herdar tudo.
 	Sharing *cp.Sharing `json:"sharing,omitempty"`
+	// Git ausente fica como está; vazio, volta a herdar tudo.
+	Git *cp.GitRules `json:"git,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -158,6 +163,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Sharing = *c.Sharing
+	}
+	if c.Git != nil {
+		if err := c.Git.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Git = *c.Git
 	}
 	return p, nil
 }

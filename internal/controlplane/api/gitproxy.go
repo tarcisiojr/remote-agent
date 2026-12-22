@@ -1,9 +1,7 @@
 package api
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -141,17 +139,8 @@ func explainUnauthorized(resp *http.Response, own bool, c cp.Connection) error {
 	return nil
 }
 
-// optionRefused explica a recusa de uma opção de push, e o que fazer no lugar.
-const optionRefused = "%s, o push não aceita a opção %s (só ci.skip, sem valor); para abrir o MR, use a ferramenta open_merge_request"
-
-// unreadRefused explica a recusa do que não se leu até o fim: poderia ter as opções.
-const unreadRefused = "%s, a plataforma precisa ler o push inteiro: envie menos branches e opções de cada vez, sem assinatura"
-
-// checkPush registra o que o push pede e de onde ele veio. Lê só o começo do
-// pedido, antes dos objetos; se não reconhecer, o push segue igual. As exceções são
-// a sandbox de uma tarefa e a que usa a conta de um time: há opções com que o GitLab
-// abre e até aceita um MR por fora da plataforma, sem dizer quem pediu, e ali só
-// passam as que se sabe que não fazem isso.
+// checkPush registra o que o push pede e de onde ele veio, e o recusa se as regras
+// não o deixam. Lê só o começo do pedido, antes dos objetos.
 func (s *Server) checkPush(r *http.Request, access cp.GitAccess) (refusal func(http.ResponseWriter)) {
 	ctx, body := r.Context(), r.Body
 	push, rest, err := gitpush.Read(body)
@@ -163,30 +152,12 @@ func (s *Server) checkPush(r *http.Request, access cp.GitAccess) (refusal func(h
 		return nil // o git testa a credencial antes de um push grande
 	}
 	what := push.Describe(err)
-	if refused := push.Unsafe(); err != nil || len(refused) > 0 {
-		if where := s.restrictedPush(ctx, access); where != "" {
-			what += " recusado"
-			why := fmt.Sprintf(unreadRefused, where)
-			if err == nil {
-				why = fmt.Sprintf(optionRefused, where, refused[0])
-			}
-			refusal = func(w http.ResponseWriter) { refusePush(w, r, push, why) }
-		}
+	if refused := s.svc.RefusePush(ctx, access, push, err); refused.Why != "" {
+		what += " recusado" + refused.Note
+		refusal = func(w http.ResponseWriter) { refusePush(w, r, push, refused.Why) }
 	}
 	s.svc.AuditPush(ctx, access, r.Header.Get(protocol.SessionHeader), what)
 	return refusal
-}
-
-// restrictedPush diz por que o push da sandbox é restrito; vazio, não é.
-func (s *Server) restrictedPush(ctx context.Context, access cp.GitAccess) string {
-	if access.Connection.TeamID != "" {
-		return "com a conta do time"
-	}
-	// Sem saber a origem, vale a regra mais restrita.
-	if task, err := s.svc.SandboxTask(ctx, access.SandboxID); task != "" || err != nil {
-		return "numa tarefa"
-	}
-	return ""
 }
 
 // refusePush responde como o servidor git, para o motivo aparecer a quem fez o push.

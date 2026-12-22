@@ -75,7 +75,10 @@ func TestMigracaoDosTimesComBancoPopulado(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	if org, err := s.Organization(ctx); err != nil || !reflect.DeepEqual(org, cp.DefaultOrganization) {
+	off := cp.LevelOff // quem já usava segue sem a proteção do branch padrão (0047)
+	want := cp.DefaultOrganization
+	want.Policy.Git.ProtectDefault = &off
+	if org, err := s.Organization(ctx); err != nil || !reflect.DeepEqual(org, want) {
 		t.Errorf("organização: %+v %v", org, err)
 	}
 	owner, err1 := s.GetUser(ctx, ana)

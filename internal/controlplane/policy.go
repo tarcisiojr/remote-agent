@@ -120,6 +120,8 @@ type Policy struct {
 	Sizes SizesSetting `json:"sizes"`
 	// Authorship é o que aparece no git do que o agente faz.
 	Authorship AuthorshipPolicy `json:"authorship"`
+	// Git é onde as sandboxes publicam código.
+	Git GitPolicy `json:"git"`
 }
 
 // EffectivePolicy junta a organização e o time. O time encurta tempos e tira
@@ -257,10 +259,12 @@ func (s *Service) policiesWith(ctx context.Context, limits Limits, origin Policy
 	}
 	personal := EffectivePolicy(limits, origin, nil)
 	personal.Authorship = EffectiveAuthorship(org.Policy.Authorship, nil)
+	personal.Git = EffectiveGit(org.Policy.Git, nil)
 	byTeam := make(map[string]Policy, len(teams))
 	for _, t := range teams {
 		p := EffectivePolicy(limits, origin, &t.Policy.Limits)
 		p.Authorship = EffectiveAuthorship(org.Policy.Authorship, &t.Policy.Authorship)
+		p.Git = EffectiveGit(org.Policy.Git, &t.Policy.Git)
 		byTeam[t.ID] = p
 	}
 	return func(teamID string) Policy {
