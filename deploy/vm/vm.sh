@@ -29,7 +29,7 @@ wait_state() {
   tries=0
   while state="$(vm_state)" && [ "$state" != "$1" ]; do
     tries=$((tries + 1))
-    [ "$tries" -lt 60 ] || die "a VM continua em '$state' (esperado: $1). Confira no provedor: pode haver cobrança"
+    [ "$tries" -lt 60 ] || die "a VM continua em '$state' (esperado: $1; VM_STATUS_CMD precisa escrever running ou stopped). Confira no provedor: pode haver cobrança"
     sleep 5
   done
   [ "$state" = "$1" ] || die "não consegui conferir o estado da VM; veja no provedor"
@@ -64,7 +64,7 @@ cmd_tunnel() {
 }
 
 cmd_keep() {
-  case "${1:-}" in ''|*[!0-9]*) die "uso: vm.sh keep <horas, até 24>" ;; esac
+  case "${1:-}" in ''|*[!0-9]*|0?*) die "uso: vm.sh keep <horas, até 24>" ;; esac
   [ "$1" -le 24 ] || die "o máximo é 24 horas"
   need VM_SSH
   ssh "$VM_SSH" "echo \$((\$(date +%s) + $1 * 3600)) | sudo tee /var/lib/vm-idle/keep-until >/dev/null"

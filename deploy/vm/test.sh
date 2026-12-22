@@ -6,7 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
-export T PATH="$T/bin:$PATH" ACTIVE_FILE="$T/active" KEEP_FILE="$T/keep" UPTIME_FILE="$T/uptime"
+unset VM_PORTS BLOCKED_CIDRS
+export T LOCAL_VALUES="$T/values-local.yaml" PATH="$T/bin:$PATH" ACTIVE_FILE="$T/active" KEEP_FILE="$T/keep" UPTIME_FILE="$T/uptime"
 
 cat > "$T/bin/loginctl" <<'F'
 #!/bin/sh
@@ -81,14 +82,24 @@ fails "falta o comando de ligar" "defina VM_START_CMD" env VM_START_CMD= sh "$HE
 fails "falta o destino do SSH"   "defina VM_SSH" env VM_SSH= sh "$HERE/vm.sh" tunnel
 check "nenhum erro chamou o provedor" "$(cat "$T/calls")" ""
 fails "falha ao desligar não vira sucesso" "VM_STOP_CMD falhou" env VM_STOP_CMD=false sh "$HERE/vm.sh" down
+fails "falha ao ligar não vira sucesso" "VM_START_CMD falhou" env VM_STATUS_CMD='echo stopped' VM_START_CMD=false sh "$HERE/vm.sh" up
+fails "keep recusa zero à esquerda" "uso:" sh "$HERE/vm.sh" keep 08
 fails "keep limita a 24 h" "24 horas" sh "$HERE/vm.sh" keep 25
+
+# O provedor demora a mudar o estado: o vm.sh só responde depois de conferir.
+printf '#!/bin/sh\necho "$FINAL" > "$T/state"\n' > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
+echo stopped > "$T/state"
+check "up espera a VM ligar" "$(FINAL=running VM_START_CMD='echo starting > "$T/state"' vm up; cat "$T/state")" "ligada
+running"
+check "down espera a VM desligar" "$(FINAL=stopped VM_STOP_CMD='echo stopping > "$T/state"' vm down; cat "$T/state")" "desligada
+stopped"
 
 cat > "$T/bin/helm" <<'F'
 #!/bin/sh
 [ ! -f "$T/helm-fora" ] || exit 1
 case "$1" in
   list) [ ! -f "$T/release" ] || echo remote-agents ;;
-  get) cat "$T/release" ;;
+  get) [ ! -f "$T/get-falha" ] || exit 1; cat "$T/release" ;;
 esac
 F
 printf '#!/bin/sh\necho "198.51.100.0/24 dev eth0 src 198.51.100.7"\n' > "$T/bin/ip"
@@ -102,5 +113,15 @@ check "atualizar mantém o que já era bloqueado" "$(cidrs)" "[$usual, \"203.0.1
 echo null > "$T/release"
 check "instalação sem valores próprios" "$(cidrs)" "[$usual]"
 fails "rede inválida é erro" "rede inválida" env BLOCKED_CIDRS=rede sh "$HERE/blocked-cidrs.sh"
+echo '{}' > "$T/release"; : > "$T/get-falha"
+fails "sem ler os valores atuais, não devolve lista menor" "ler os valores" sh "$HERE/blocked-cidrs.sh"
+rm "$T/get-falha"
+echo 'egress: { blockedCIDRs: [203.0.113.0/24] }' > "$LOCAL_VALUES"
+fails "rede no arquivo local não é ignorada em silêncio" "seria ignorado" sh "$HERE/blocked-cidrs.sh"
+rm "$LOCAL_VALUES"
+check "o install.sh entrega a lista ao helm" \
+  "$(grep -c '^helm upgrade --install remote-agents .*"\$@" --set-json "egress.blockedCIDRs=\$BLOCKED"' "$HERE/install.sh")" 1
 : > "$T/helm-fora"
 fails "sem ler a instalação atual, não devolve lista menor" "consultar a instalação" sh "$HERE/blocked-cidrs.sh"
+rm "$T/helm-fora"; printf '#!/bin/sh\nexit 1\n' > "$T/bin/ip"
+fails "sem ler as redes da VM, não devolve lista menor" "listar as redes" sh "$HERE/blocked-cidrs.sh"

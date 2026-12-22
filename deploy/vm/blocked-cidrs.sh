@@ -9,6 +9,11 @@ set -eu
 die() { echo "erro: $*" >&2; exit 1; }
 base="$(sed -n 's/^ *blockedCIDRs: \[\(.*\)\].*/\1/p' "$(dirname "$0")/values.yaml")"
 [ -n "$base" ] || die "blockedCIDRs não encontrado em values.yaml"
+# O install.sh passa esta lista por cima dos arquivos de valores: uma rede
+# declarada ali seria ignorada sem aviso.
+LOCAL_VALUES="${LOCAL_VALUES:-/var/lib/remote-agents/values.yaml}"
+[ ! -f "$LOCAL_VALUES" ] || ! grep -q '^[^#]*blockedCIDRs' "$LOCAL_VALUES" \
+  || die "$LOCAL_VALUES define blockedCIDRs, que seria ignorado; tire de lá e informe as redes em BLOCKED_CIDRS"
 current='{}'
 release="$(helm list -n ra-control -a -q -f '^remote-agents$')" || die "não consegui consultar a instalação atual"
 [ -z "$release" ] || current="$(helm get values remote-agents -n ra-control -o json)" || die "não consegui ler os valores da instalação atual"
