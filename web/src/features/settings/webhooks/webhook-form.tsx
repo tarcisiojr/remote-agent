@@ -103,7 +103,7 @@ export function WebhookForm({ policy, webhook, onCancel, onCreated, onSaved }: W
             <FieldDescription>
               {scope === "personal"
                 ? "Só o que é seu. Os títulos vão junto."
-                : "Os avisos vão sem os títulos, porque o destino costuma ser lido por mais gente."}
+                : "Os avisos mostram que uma tarefa existe, o estado, o projeto e a issue, mesmo das que você não vê na tela. Vão sem títulos nem nomes de sessão, porque o destino costuma ser lido por mais gente."}
             </FieldDescription>
           </Field>
         )}

@@ -93,6 +93,14 @@ function DeliveryRow({ webhook, delivery }: { webhook: Webhook; delivery: Webhoo
   )
 }
 
+/** Por que não há corpo a mostrar. */
+function missingBody({ status, lastAttemptAt }: WebhookDelivery): string {
+  if (status !== "discarded" && lastAttemptAt) {
+    return "O conteúdo só aparece para quem ainda tem acesso ao que este webhook acompanha."
+  }
+  return status === "pending" ? "Ainda não saiu." : "Este aviso não chegou a sair, e o conteúdo dele não foi guardado."
+}
+
 function DeliveryDetails({ webhook, delivery }: { webhook: Webhook; delivery: WebhookDelivery }) {
   const queryClient = useQueryClient()
   const resend = useMutation({
@@ -121,9 +129,7 @@ function DeliveryDetails({ webhook, delivery }: { webhook: Webhook; delivery: We
           {prettyBody(delivery.body)}
         </pre>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {waiting ? "Ainda não saiu." : "Este aviso não chegou a sair, e o conteúdo dele não foi guardado."}
-        </p>
+        <p className="text-sm text-muted-foreground">{missingBody(delivery)}</p>
       )}
       {delivery.body && !waiting && (
         <Button

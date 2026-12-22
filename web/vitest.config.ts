@@ -9,6 +9,8 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "./src"),
     },
   },
+  // Os exemplos de webhook ficam fora daqui, como em vite.config.ts.
+  server: { fs: { allow: [".", "../examples/webhooks"] } },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],

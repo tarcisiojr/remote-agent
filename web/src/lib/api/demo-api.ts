@@ -624,7 +624,6 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           status: "pending",
           attempts: 6,
           error: "tls",
-          durationMs: 88,
           nextAttemptAt: new Date(t0 + 2_400_000).toISOString(),
         },
         18_000_000
@@ -636,7 +635,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ],
     "whk-painel": [
       demoDelivery(
-        { id: "whd-7", type: "task.completed", status: "failed", error: "no_answer", durationMs: 10_000, attempts: 14 },
+        { id: "whd-7", type: "task.completed", status: "failed", error: "no_answer", attempts: 14 },
         345_600_000
       ),
     ],

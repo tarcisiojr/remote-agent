@@ -87,7 +87,7 @@ it("cria um webhook e mostra o segredo uma vez", async () => {
   await userEvent.click(screen.getByRole("checkbox", { name: "Uma tarefa começou" }))
   await userEvent.click(screen.getByRole("combobox", { name: "De quem são os eventos" }))
   await userEvent.click(await screen.findByRole("option", { name: "Time Web" }))
-  expect(screen.getByText(/sem os títulos/)).toBeTruthy()
+  expect(screen.getByText(/mesmo das que você não vê na tela.*sem títulos nem nomes de sessão/)).toBeTruthy()
   await userEvent.click(submit)
   await waitFor(() =>
     expect(api.createWebhook).toHaveBeenCalledWith({
@@ -271,4 +271,24 @@ it("oferece nova tentativa quando não carrega", async () => {
   expect(await screen.findByText(/Não foi possível carregar os webhooks: fora do ar/)).toBeTruthy()
   await click("Tentar de novo")
   expect(await screen.findByText(/Nenhum webhook/)).toBeTruthy()
+})
+
+it("diz por que um aviso está sem o conteúdo", async () => {
+  api.listWebhooks.mockResolvedValue([hook({ blocked: "access" })])
+  const lost = { body: undefined, lastAttemptAt: "2026-12-01T00:00:00Z" }
+  api.listWebhookDeliveries.mockResolvedValue({
+    items: [
+      delivery({ ...lost, id: "whd-1", type: "task.completed" }),
+      delivery({ ...lost, id: "whd-2", type: "task.started", status: "discarded" }),
+      delivery({ body: undefined, id: "whd-3", type: "task.waiting", status: "pending", attempts: 0 }),
+    ],
+    nextCursor: null,
+  })
+  renderWithQuery(<WebhooksSection />)
+  await open()
+  for (const name of [/Uma tarefa terminou/, /Uma tarefa começou/, /Uma tarefa espera/]) await click(name)
+  expect(screen.getByText(/só aparece para quem ainda tem acesso/)).toBeTruthy()
+  expect(screen.getByText(/não chegou a sair/)).toBeTruthy()
+  expect(screen.getByText("Ainda não saiu.")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Reenviar" })).toBeNull()
 })
