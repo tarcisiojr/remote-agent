@@ -1562,10 +1562,7 @@
           "url": {
             "type": "string"
           }
-        },
-        "required": [
-          "name"
-        ]
+        }
       },
       "EventTask": {
         "type": "object",
@@ -2334,18 +2331,6 @@
           "name",
           "policy"
         ]
-      },
-      "OrganizationInput": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "policy": {
-            "$ref": "#/components/schemas/TeamPolicyInput"
-          }
-        },
-        "additionalProperties": false
       },
       "PageInfo": {
         "type": "object",
@@ -3297,7 +3282,7 @@
             "type": "string"
           },
           "policy": {
-            "$ref": "#/components/schemas/TeamPolicyInput"
+            "$ref": "#/components/schemas/TeamsPolicyChangeInput"
           }
         },
         "additionalProperties": false
@@ -3315,18 +3300,6 @@
         "required": [
           "maintainersEdit"
         ]
-      },
-      "TeamPolicyInput": {
-        "type": "object",
-        "properties": {
-          "maintainersEdit": {
-            "type": "boolean"
-          },
-          "noWebhooks": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false
       },
       "TeamView": {
         "type": "object",
@@ -3362,6 +3335,21 @@
           "createdAt",
           "can"
         ]
+      },
+      "TeamsPolicyChangeInput": {
+        "type": "object",
+        "properties": {
+          "maintainersEdit": {
+            "type": "boolean"
+          },
+          "noWebhooks": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Theme": {
         "type": "object",
@@ -8557,7 +8545,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/OrganizationInput"
+                    "$ref": "#/components/schemas/TeamBodyInput"
                   },
                   {
                     "required": [

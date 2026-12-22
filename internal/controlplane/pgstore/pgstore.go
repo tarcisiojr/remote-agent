@@ -406,6 +406,9 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		if err := keepTeam(ctx, tx, id, last.TeamID); err != nil {
+			return err
+		}
 		return s.emit(ctx, tx, cp.SandboxFacts(&last, nil))
 	})
 }
@@ -625,14 +628,13 @@ func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {
 }
 
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM triggers WHERE id = $1", id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var teamID string
+		if err := tx.QueryRow(ctx, "DELETE FROM triggers WHERE id = $1 RETURNING coalesce(team_id, '')", id).Scan(&teamID); err != nil {
+			return mapErr(err)
+		}
+		return keepTeam(ctx, tx, id, teamID)
+	})
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,

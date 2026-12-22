@@ -122,6 +122,27 @@ func TestEnderecosDosCorpos(t *testing.T) {
 	}
 }
 
+// O nome da sessão, como o título, só vai a quem é dono dela, nem no endereço.
+func TestSessaoSoVaiAoDono(t *testing.T) {
+	sb := cp.Sandbox{ID: "sbx-1", Title: "Título"}
+	task := cp.Task{ID: "tsk-1", TriggerID: "trg-1", SandboxID: "sbx-1", Session: "nome-da-sessao", State: cp.TaskRunning}
+	facts := append(cp.AlertFacts(sb, cp.EventSession{Name: "nome-da-sessao"}, "question", "k", time.Now(), &task), cp.TaskFacts("", task)...)
+	if len(facts) != 3 {
+		t.Fatalf("fatos: %+v", facts)
+	}
+	for _, f := range facts {
+		body := f.Body("https://agentes.example.com", cp.EventPerson{}, nil)
+		if n := strings.Count(string(body.For(cp.WebhookPersonal)), "nome-da-sessao"); n != 2 {
+			t.Errorf("%s para o dono: %s", f.Type, body.Full)
+		}
+		for _, scope := range []cp.WebhookScope{cp.WebhookTeam, cp.WebhookOrganization} {
+			if out := string(body.For(scope)); strings.Contains(out, "nome-da-sessao") || !strings.Contains(out, "/#/sandbox/sbx-1\"") {
+				t.Errorf("%s para %s: %s", f.Type, scope, out)
+			}
+		}
+	}
+}
+
 func TestConferirWebhook(t *testing.T) {
 	valid := func() cp.Webhook {
 		return cp.Webhook{Name: " CI  do site ", URL: " https://Hooks.Example.com.:8443/a?b=c ", Events: []cp.EventType{cp.EventTaskFailed, cp.EventTaskStarted, cp.EventTaskFailed}}

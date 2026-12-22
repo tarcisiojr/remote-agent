@@ -100,6 +100,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"PageDeliveries":         query(s.PageDeliveries(ctx, "x", cp.PageQuery{Limit: 1})),
 		"ClaimDeliveries":        query(s.ClaimDeliveries(ctx, time.Now(), time.Minute, cp.DeliveryLimits{})),
 		"FinishDelivery":         query(s.FinishDelivery(ctx, cp.Delivery{}, cp.DeliveryResult{})),
+		"LastTeam":               query(s.LastTeam(ctx, "x")),
 		"PurgeDeliveries":        s.PurgeDeliveries(ctx, time.Now()),
 		"UpdateTask":             s.UpdateTask(ctx, "x", "", "", "", ""),
 		"FindTaskByBranch":       query(s.FindTaskByBranch(ctx, "g/p", "b")),

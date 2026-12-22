@@ -298,10 +298,10 @@ class EstadoAntigo(Caso):
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
-            INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, status, next_attempt_at, last_attempt_at, created_at) VALUES
-              ('nova', 'whk-1', 'e1', 'task.failed', 'corpo', '{ANA}', '', '', 'pending', {VELHO}, NULL, {VELHO}),
-              ('tentada', 'whk-1', 'e2', 'task.failed', 'corpo', '{ANA}', '', '', 'pending', {VELHO}, {VELHO}, {VELHO}),
-              ('entregue', 'whk-1', 'e3', 'task.failed', 'corpo', '{ANA}', '', '', 'delivered', {VELHO}, {VELHO}, {VELHO})""")
+            INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, status, next_attempt_at, last_attempt_at, created_at) VALUES
+              ('nova', 'whk-1', 'e1', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, NULL, {VELHO}),
+              ('tentada', 'whk-1', 'e2', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, {VELHO}, {VELHO}),
+              ('entregue', 'whk-1', 'e3', 'task.failed', 'corpo', '{ANA}', '', '', '', 'delivered', {VELHO}, {VELHO}, {VELHO})""")
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())

@@ -194,15 +194,15 @@ func (s *Store) emitOne(ctx context.Context, tx pgx.Tx, f cp.Fact) error {
 	body := f.Body(s.PublicURL, owner, team)
 	for _, t := range targets {
 		if _, err := tx.Exec(ctx, insertDelivery+" ON CONFLICT (webhook_id, event_id) WHERE NOT manual DO NOTHING",
-			ids.New("whd-"), t.id, body.ID, string(f.Type), string(body.For(t.scope)), f.OwnerID, f.TeamID, f.SandboxID(), false, time.Now().UTC()); err != nil {
+			ids.New("whd-"), t.id, body.ID, string(f.Type), string(body.For(t.scope)), f.OwnerID, f.TeamID, f.SandboxID(), f.TriggerID(), false, time.Now().UTC()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-const insertDelivery = `INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, manual, created_at, next_attempt_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`
+const insertDelivery = `INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, manual, created_at, next_attempt_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`
 
 // AddDelivery põe na fila um ping ou um reenvio.
 func (s *Store) AddDelivery(ctx context.Context, d cp.Delivery, limit int) error {
@@ -218,19 +218,19 @@ func (s *Store) AddDelivery(ctx context.Context, d cp.Delivery, limit int) error
 		if waiting >= limit {
 			return cp.ErrConflict
 		}
-		_, err := tx.Exec(ctx, insertDelivery, d.ID, d.WebhookID, d.EventID, string(d.Type), d.Body, d.OwnerID, d.TeamID, d.SandboxID, true, d.CreatedAt)
+		_, err := tx.Exec(ctx, insertDelivery, d.ID, d.WebhookID, d.EventID, string(d.Type), d.Body, d.OwnerID, d.TeamID, d.SandboxID, d.TriggerID, true, d.CreatedAt)
 		return mapErr(err)
 	})
 }
 
 const deliveryCols = `d.id, d.webhook_id, d.event_id, d.type, d.status, d.manual, d.attempts, d.last_attempt_at, d.status_code, d.duration_ms,
-	d.error, d.next_attempt_at, d.body, d.created_at, d.owner_id, d.team_id, d.sandbox_id`
+	d.error, d.next_attempt_at, d.body, d.created_at, d.owner_id, d.team_id, d.sandbox_id, d.trigger_id`
 
 // deliveryDest são os destinos das colunas de deliveryCols, como em webhookDest.
 func deliveryDest(d *cp.Delivery) (dest []any, done func()) {
 	var last *time.Time
 	dest = []any{&d.ID, &d.WebhookID, &d.EventID, &d.Type, &d.Status, &d.Manual, &d.Attempts, &last, &d.StatusCode, &d.DurationMs,
-		&d.Error, &d.NextAttemptAt, &d.Body, &d.CreatedAt, &d.OwnerID, &d.TeamID, &d.SandboxID}
+		&d.Error, &d.NextAttemptAt, &d.Body, &d.CreatedAt, &d.OwnerID, &d.TeamID, &d.SandboxID, &d.TriggerID}
 	return dest, func() {
 		d.LastAttemptAt = orZero(last)
 		if d.Status != cp.DeliveryPending {
@@ -280,25 +280,32 @@ func (s *Store) PageDeliveries(ctx context.Context, webhookID string, q cp.PageQ
 	return out, mapErr(err)
 }
 
-// ClaimDeliveries pega as entregas vencidas. As cotas por destino e por dono
-// contam as que já estão no ar; dois processos ao mesmo tempo podem passar um
-// pouco delas, e nunca pegam a mesma entrega.
+// ClaimDeliveries pega as entregas vencidas, em rodízio entre os donos: turn é a
+// vez da entrega entre as do dono, contando as que ele já tem no ar. As cotas por
+// destino e por dono também contam essas; dois processos ao mesmo tempo podem
+// passar um pouco delas, e nunca pegam a mesma entrega.
 func (s *Store) ClaimDeliveries(ctx context.Context, now time.Time, lease time.Duration, limits cp.DeliveryLimits) ([]cp.ClaimedDelivery, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH flying AS (
 			SELECT w.host, w.owner_id FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id
 			WHERE d.status = 'pending' AND d.lease_until > $1
-		), due AS (
-			SELECT d.id,
-				row_number() OVER (PARTITION BY w.host ORDER BY d.next_attempt_at, d.id) + (SELECT count(*) FROM flying f WHERE f.host = w.host) AS on_host,
-				row_number() OVER (PARTITION BY w.owner_id ORDER BY d.next_attempt_at, d.id) + (SELECT count(*) FROM flying f WHERE f.owner_id = w.owner_id) AS of_owner
+		), ready AS (
+			SELECT d.id, d.next_attempt_at, w.host, w.owner_id,
+				row_number() OVER (PARTITION BY w.host, w.owner_id ORDER BY d.next_attempt_at, d.id) + (SELECT count(*) FROM flying f WHERE f.owner_id = w.owner_id) AS turn
 			FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id AND w.state = 'active'
 			WHERE d.status = 'pending' AND d.next_attempt_at <= $1 AND (d.lease_until IS NULL OR d.lease_until <= $1)
+		), due AS (
+			-- Num destino que várias pessoas usam, as vagas também se revezam.
+			SELECT d.id, d.next_attempt_at, d.owner_id,
+				row_number() OVER (PARTITION BY d.host ORDER BY d.turn, d.next_attempt_at, d.id) + (SELECT count(*) FROM flying f WHERE f.host = d.host) AS on_host
+			FROM ready d
+		), turns AS (
+			SELECT d.id, row_number() OVER (PARTITION BY d.owner_id ORDER BY d.next_attempt_at, d.id) + (SELECT count(*) FROM flying f WHERE f.owner_id = d.owner_id) AS turn
+			FROM due d WHERE d.on_host <= $3
 		), mine AS (
-			SELECT d.id FROM webhook_deliveries d
-			WHERE d.id IN (SELECT id FROM due WHERE on_host <= $3 AND of_owner <= $4)
-				AND d.status = 'pending' AND (d.lease_until IS NULL OR d.lease_until <= $1)
-			ORDER BY d.next_attempt_at, d.id LIMIT $5 FOR UPDATE SKIP LOCKED
+			SELECT d.id FROM webhook_deliveries d JOIN turns t ON t.id = d.id AND t.turn <= $4
+			WHERE d.status = 'pending' AND (d.lease_until IS NULL OR d.lease_until <= $1)
+			ORDER BY t.turn, d.next_attempt_at, d.id LIMIT $5 FOR UPDATE OF d SKIP LOCKED
 		)
 		UPDATE webhook_deliveries d SET lease_until = $2, attempts = d.attempts + 1
 		FROM mine, webhooks w, users u WHERE d.id = mine.id AND w.id = d.webhook_id AND u.id = w.owner_id
@@ -357,8 +364,25 @@ func (s *Store) FinishDelivery(ctx context.Context, d cp.Delivery, r cp.Delivery
 	return stopped && err == nil, err
 }
 
-// PurgeDeliveries apaga o histórico velho.
+// PurgeDeliveries apaga o que ficou velho.
 func (s *Store) PurgeDeliveries(ctx context.Context, before time.Time) error {
-	_, err := s.pool.Exec(ctx, "DELETE FROM webhook_deliveries WHERE status <> 'pending' AND created_at < $1", before)
+	_, err := s.pool.Exec(ctx, "DELETE FROM webhook_deliveries WHERE created_at < $1", before)
+	if err == nil {
+		_, err = s.pool.Exec(ctx, "DELETE FROM webhook_last_teams WHERE gone_at < $1", before)
+	}
 	return err
+}
+
+// keepTeam guarda o time do que está sendo apagado, se há webhooks para usá-lo.
+func keepTeam(ctx context.Context, tx pgx.Tx, id, teamID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO webhook_last_teams (id, team_id) SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM webhook_policy WHERE enabled)
+		ON CONFLICT (id) DO UPDATE SET team_id = $2, gone_at = now()`, id, teamID)
+	return err
+}
+
+// LastTeam devolve o time que o recurso apagado tinha.
+func (s *Store) LastTeam(ctx context.Context, id string) (string, error) {
+	var teamID string
+	err := s.pool.QueryRow(ctx, "SELECT team_id FROM webhook_last_teams WHERE id = $1", id).Scan(&teamID)
+	return teamID, mapErr(err)
 }

@@ -3,6 +3,7 @@ package memstore
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,12 @@ import (
 type delivery struct {
 	cp.Delivery
 	lease time.Time
+}
+
+// lastTeam é o time que algo apagado tinha.
+type lastTeam struct {
+	id string
+	at time.Time
 }
 
 // WebhookPolicy devolve as regras dos webhooks.
@@ -168,7 +175,7 @@ func (s *Store) emit(facts []cp.Fact) {
 			now := time.Now().UTC()
 			s.deliveries = append(s.deliveries, delivery{Delivery: cp.Delivery{
 				ID: ids.New("whd-"), WebhookID: id, EventID: body.ID, Type: f.Type, Status: cp.DeliveryPending, Body: string(body.For(w.Scope)),
-				CreatedAt: now, NextAttemptAt: now, OwnerID: f.OwnerID, TeamID: f.TeamID, SandboxID: f.SandboxID(),
+				CreatedAt: now, NextAttemptAt: now, OwnerID: f.OwnerID, TeamID: f.TeamID, SandboxID: f.SandboxID(), TriggerID: f.TriggerID(),
 			}})
 		}
 	}
@@ -222,7 +229,8 @@ func (s *Store) PageDeliveries(_ context.Context, webhookID string, q cp.PageQue
 	}, func(d cp.Delivery) cp.Position { return cp.Position{At: d.CreatedAt, ID: d.ID} }, strings.Compare), nil
 }
 
-// ClaimDeliveries pega as entregas vencidas, dentro das cotas.
+// ClaimDeliveries pega as entregas vencidas, dentro das cotas e em rodízio entre
+// os donos.
 func (s *Store) ClaimDeliveries(_ context.Context, now time.Time, lease time.Duration, limits cp.DeliveryLimits) ([]cp.ClaimedDelivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,15 +248,20 @@ func (s *Store) ClaimDeliveries(_ context.Context, now time.Time, lease time.Dur
 			due = append(due, d)
 		}
 	}
-	slices.SortStableFunc(due, func(a, b *delivery) int {
-		return cmp.Or(a.NextAttemptAt.Compare(b.NextAttemptAt), strings.Compare(a.ID, b.ID))
-	})
 	out := []cp.ClaimedDelivery{}
-	for _, d := range due {
-		w, _ := s.webhook(d.WebhookID)
-		if len(out) == limits.Total || hosts[w.Host] >= limits.PerHost || owners[w.OwnerID] >= limits.PerOwner {
-			continue
+	for len(out) < limits.Total {
+		due = slices.DeleteFunc(due, func(d *delivery) bool {
+			w := s.webhooks[d.WebhookID]
+			return d.lease.After(now) || hosts[w.Host] >= limits.PerHost || owners[w.OwnerID] >= limits.PerOwner
+		})
+		if len(due) == 0 {
+			break
 		}
+		d := slices.MinFunc(due, func(a, b *delivery) int {
+			return cmp.Or(owners[s.webhooks[a.WebhookID].OwnerID]-owners[s.webhooks[b.WebhookID].OwnerID],
+				a.NextAttemptAt.Compare(b.NextAttemptAt), strings.Compare(a.ID, b.ID))
+		})
+		w, _ := s.webhook(d.WebhookID)
 		hosts[w.Host]++
 		owners[w.OwnerID]++
 		d.lease = now.Add(lease)
@@ -293,10 +306,29 @@ func (s *Store) FinishDelivery(_ context.Context, done cp.Delivery, r cp.Deliver
 	return stopped, nil
 }
 
-// PurgeDeliveries apaga o histórico velho.
+// PurgeDeliveries apaga o que ficou velho.
 func (s *Store) PurgeDeliveries(_ context.Context, before time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.Status != cp.DeliveryPending && d.CreatedAt.Before(before) })
+	s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.CreatedAt.Before(before) })
+	maps.DeleteFunc(s.lastTeams, func(_ string, t lastTeam) bool { return t.at.Before(before) })
 	return nil
+}
+
+// keepTeam guarda o time do que está sendo apagado, se há webhooks para usá-lo.
+func (s *Store) keepTeam(id, teamID string) {
+	if s.webhookPolicy.Enabled {
+		s.lastTeams[id] = lastTeam{teamID, time.Now()}
+	}
+}
+
+// LastTeam devolve o time que o recurso apagado tinha.
+func (s *Store) LastTeam(_ context.Context, id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.lastTeams[id]
+	if !ok {
+		return "", cp.ErrNotFound
+	}
+	return t.id, nil
 }

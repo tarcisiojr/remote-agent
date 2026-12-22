@@ -113,13 +113,17 @@ func (s *Service) Deliver(ctx context.Context) error {
 
 func (s *Service) deliver(ctx context.Context, c cp.ClaimedDelivery) {
 	result := s.attempt(ctx, c)
+	s.meter.WebhookDelivery(resultOf(result.Status), result.Duration)
+	if result.StatusCode == 0 {
+		// Quanto uma conexão leva para falhar diz se há algo naquele endereço.
+		result.Duration = 0
+	}
 	stopped, err := s.store.FinishDelivery(ctx, c.Delivery, result)
 	if err != nil {
 		// Sem gravar o fim, a entrega volta quando o prazo dela acaba: quem recebe
 		// a reconhece pelo id.
 		s.log.WarnContext(ctx, "resultado da entrega não gravado", "webhook", c.WebhookID, "entrega", c.ID, "erro", err)
 	}
-	s.meter.WebhookDelivery(resultOf(result.Status), result.Duration)
 	if stopped {
 		s.stopped(ctx, c.Webhook, result.StopAs)
 	}
@@ -139,6 +143,11 @@ func resultOf(status cp.DeliveryStatus) string {
 
 // attempt confere de novo se a entrega pode sair, e a faz.
 func (s *Service) attempt(ctx context.Context, c cp.ClaimedDelivery) cp.DeliveryResult {
+	// O que esperou tanto sem sair ficou preso num webhook parado, ou com a
+	// plataforma fora do ar: não é mais notícia.
+	if c.LastAttemptAt.IsZero() && s.now().Sub(c.CreatedAt) > giveUp {
+		return cp.DeliveryResult{Status: cp.DeliveryDiscarded, At: s.now().UTC()}
+	}
 	allowed, err := s.reaches(ctx, c.Webhook, c.Delivery)
 	if err != nil {
 		return s.platformFailed(ctx, c, err)
@@ -217,34 +226,65 @@ func (s *Service) reaches(ctx context.Context, w cp.Webhook, d cp.Delivery) (boo
 	if d.Type == cp.EventPing || w.Scope == cp.WebhookOrganization {
 		return true, nil
 	}
-	// O time é o de agora; sem a sandbox, o de quando o evento aconteceu.
-	teamID, gone := d.TeamID, true
-	if d.SandboxID != "" {
-		sb, err := s.store.GetSandbox(ctx, d.SandboxID)
-		if ignoreMissing(err) != nil {
-			return false, err
-		}
-		if err == nil {
-			teamID, gone = sb.TeamID, false
-		}
+	teams, gone, err := s.teamsOf(ctx, d)
+	if err != nil || len(teams) == 0 {
+		return false, err
 	}
 	if w.Scope == cp.WebhookPersonal {
 		if d.OwnerID != w.OwnerID {
 			return false, nil
 		}
-		closed, err := s.teamCloses(ctx, teamID)
-		return !closed && err == nil, err
+		// O que aconteceu num time fechado também não sai depois de deixá-lo.
+		for _, id := range append(teams, d.TeamID) {
+			if closed, err := s.teamCloses(ctx, id); closed || err != nil {
+				return false, err
+			}
+		}
+		return true, nil
 	}
-	if d.TeamID != w.TeamID || teamID != w.TeamID {
+	if d.TeamID != w.TeamID || slices.ContainsFunc(teams, func(id string) bool { return id != w.TeamID }) {
 		return false, nil
 	}
 	if !gone {
 		return true, nil
 	}
-	// Sem a sandbox, vale o dono: o que ele levou ao sair do time não é mais dele.
+	// Apagado no time, vale o dono: o que ele levou ao sair não é mais dele.
 	owner, err := s.store.GetUser(ctx, d.OwnerID)
 	in := slices.ContainsFunc(owner.Teams, func(m cp.Membership) bool { return m.TeamID == w.TeamID })
 	return in && err == nil, ignoreMissing(err)
+}
+
+// teamsOf são os times de agora do que o evento conta: o do gatilho, nas
+// tarefas, e o da sandbox. Do que foi apagado (gone), é o último. Sem nenhum, não
+// se sabe de quem é, e o evento não sai.
+func (s *Service) teamsOf(ctx context.Context, d cp.Delivery) (teams []string, gone bool, err error) {
+	add := func(id string, team func() (string, error)) error {
+		if id == "" {
+			return nil
+		}
+		now, err := team()
+		if errors.Is(err, cp.ErrNotFound) {
+			gone = true
+			now, err = s.store.LastTeam(ctx, id)
+		}
+		if err == nil {
+			teams = append(teams, now)
+		}
+		return err
+	}
+	err = add(d.TriggerID, func() (string, error) {
+		t, err := s.store.GetTrigger(ctx, d.TriggerID)
+		return t.TeamID, err
+	})
+	if err != nil {
+		return nil, gone, ignoreMissing(err)
+	}
+	// A tarefa é do gatilho: ela pode terminar bem depois da sandbox.
+	err = add(d.SandboxID, func() (string, error) {
+		sb, err := s.store.GetSandbox(ctx, d.SandboxID)
+		return sb.TeamID, err
+	})
+	return teams, gone, ignoreMissing(err)
 }
 
 func ignoreMissing(err error) error {

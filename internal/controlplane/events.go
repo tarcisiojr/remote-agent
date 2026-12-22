@@ -111,8 +111,9 @@ type EventTask struct {
 	IssueNumber int    `json:"issueNumber,omitempty"`
 	IssueURL    string `json:"issueUrl,omitempty"`
 	SandboxID   string `json:"sandboxId,omitempty"`
-	Session     string `json:"session,omitempty"`
-	URL         string `json:"url,omitempty"`
+	// Session é o nome da sessão; só vai ao dono, como em EventSession.
+	Session string `json:"session,omitempty"`
+	URL     string `json:"url,omitempty"`
 }
 
 // TaskEventData é o corpo dos eventos task.*.
@@ -125,7 +126,9 @@ type TaskEventData struct {
 
 // EventSession é a sessão de um evento.
 type EventSession struct {
-	Name string `json:"name"`
+	// Name é o nome da sessão, que como o título só o dono do recurso lê: quem o
+	// escreve é a pessoa, ou o evento de fora.
+	Name string `json:"name,omitempty"`
 	EventTitle
 	URL string `json:"url,omitempty"`
 }
@@ -258,12 +261,12 @@ type EventBody struct {
 	ID   string
 	At   time.Time
 	Full []byte
-	// Hidden não tem os títulos: é o que vai a quem não é o dono do recurso.
+	// Hidden não tem os títulos nem o nome da sessão: é o que vai a quem não é o dono do recurso.
 	Hidden []byte
 }
 
 // For é o corpo que o webhook recebe. Os de time e da organização vão para
-// lugares que outras pessoas leem, então não levam título nem se o recurso for
+// lugares que outras pessoas leem, então não levam título nem sessão, mesmo se o recurso for
 // de quem criou o webhook.
 func (b EventBody) For(scope WebhookScope) []byte {
 	if scope == WebhookPersonal {
@@ -299,6 +302,12 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 		}
 		return EventTitle{TitleHidden: text != ""}
 	}
+	session := func(name string) string {
+		if titles {
+			return name
+		}
+		return ""
+	}
 	sandbox := EventSandbox{
 		ID: f.Sandbox.ID, State: f.Sandbox.State, EventTitle: title(f.Sandbox.Title), Blueprint: f.Sandbox.Blueprint,
 		Repository: outsideURL(f.Sandbox.RepoURL), URL: SessionURL(publicURL, f.Sandbox.ID, ""),
@@ -307,12 +316,12 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 	case EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed:
 		return TaskEventData{EventAbout: about, Reason: f.Reason, Task: EventTask{
 			ID: f.Task.ID, State: f.Task.State, Source: f.Source, EventTitle: title(f.Task.Title), Project: f.Task.Project,
-			IssueNumber: f.Task.IssueIID, IssueURL: outsideURL(f.Task.IssueURL), SandboxID: f.Task.SandboxID, Session: f.Task.Session,
-			URL: SessionURL(publicURL, f.Task.SandboxID, f.Task.Session),
+			IssueNumber: f.Task.IssueIID, IssueURL: outsideURL(f.Task.IssueURL), SandboxID: f.Task.SandboxID, Session: session(f.Task.Session),
+			URL: SessionURL(publicURL, f.Task.SandboxID, session(f.Task.Session)),
 		}}
 	case EventSessionWaiting:
 		return SessionEventData{EventAbout: about, Reason: f.Reason, Sandbox: sandbox, Session: EventSession{
-			Name: f.Session.Name, EventTitle: title(f.Session.Title), URL: SessionURL(publicURL, f.Sandbox.ID, f.Session.Name),
+			Name: session(f.Session.Name), EventTitle: title(f.Session.Title), URL: SessionURL(publicURL, f.Sandbox.ID, session(f.Session.Name)),
 		}}
 	case EventChangeOpened:
 		return ChangeEventData{EventAbout: about, Sandbox: sandbox, Change: EventChange{
@@ -362,6 +371,9 @@ func (f Fact) IsTask() bool { return f.Task.ID != "" }
 
 // SandboxID é a sandbox do fato; vazio se a tarefa ainda não tem uma.
 func (f Fact) SandboxID() string { return cmp.Or(f.Sandbox.ID, f.Task.SandboxID) }
+
+// TriggerID é o gatilho da tarefa do fato; vazio nos outros.
+func (f Fact) TriggerID() string { return f.Task.TriggerID }
 
 // validEvents confere os eventos escolhidos e os devolve sem repetir, na ordem
 // de sempre; nil se algum não existe.

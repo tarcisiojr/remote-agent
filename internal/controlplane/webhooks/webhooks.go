@@ -29,6 +29,7 @@ type Store interface {
 	cp.WebhookStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
+	GetTrigger(ctx context.Context, id string) (cp.Trigger, error)
 	GetTeam(ctx context.Context, id string) (cp.Team, error)
 	Organization(ctx context.Context) (cp.Organization, error)
 }
@@ -417,14 +418,17 @@ func (s *Service) RotateSecret(ctx context.Context, user cp.User, id string) (st
 }
 
 // Deliveries é o histórico do webhook. O corpo só aparece depois que saiu: antes
-// disso, ainda se vai conferir se a pessoa pode recebê-lo.
+// disso, ainda se vai conferir se a pessoa pode recebê-lo. Quem perdeu o acesso
+// ao que o webhook alcança também não lê o que ele já levou.
 func (s *Service) Deliveries(ctx context.Context, user cp.User, id string, q cp.PageQuery) ([]cp.Delivery, error) {
-	if _, err := s.find(ctx, user, cp.EditWebhook, id); err != nil {
+	w, err := s.find(ctx, user, cp.EditWebhook, id)
+	if err != nil {
 		return nil, err
 	}
+	lost := entitled(user, w) != nil
 	list, err := s.store.PageDeliveries(ctx, id, q)
 	for i := range list {
-		if list[i].LastAttemptAt.IsZero() {
+		if lost || list[i].LastAttemptAt.IsZero() {
 			list[i].Body = ""
 		}
 	}
@@ -469,7 +473,7 @@ func (s *Service) request(ctx context.Context, user cp.User, w cp.Webhook, d cp.
 	now := s.now().UTC()
 	next := cp.Delivery{
 		ID: ids.New("whd-"), WebhookID: w.ID, EventID: d.EventID, Type: d.Type, Status: cp.DeliveryPending, Manual: true, Body: d.Body,
-		CreatedAt: now, NextAttemptAt: now, OwnerID: d.OwnerID, TeamID: d.TeamID, SandboxID: d.SandboxID,
+		CreatedAt: now, NextAttemptAt: now, OwnerID: d.OwnerID, TeamID: d.TeamID, SandboxID: d.SandboxID, TriggerID: d.TriggerID,
 	}
 	err = s.store.AddDelivery(ctx, next, maxManual)
 	if errors.Is(err, cp.ErrConflict) {

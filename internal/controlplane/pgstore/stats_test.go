@@ -33,9 +33,9 @@ func TestContagens(t *testing.T) {
 			SELECT 'whk-' || state || n, '00000000-0000-4000-8000-000000000001', 'personal', 'x', 'x', 'x', '{}', state, CASE WHEN n = 2 THEN now() END, now()
 			FROM (VALUES ('active'), ('paused')) v (state), generate_series(1, 2) n`,
 		// Só a primeira conta: as outras são de quem falha, de quem parou ou do futuro.
-		`INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, next_attempt_at, created_at)
-			VALUES ('1', 'whk-active1', 'a', '', '', '', '', '', now() - interval '3 minutes', now()), ('2', 'whk-active2', 'a', '', '', '', '', '', now() - interval '1 hour', now()),
-			('3', 'whk-paused1', 'a', '', '', '', '', '', now() - interval '1 hour', now()), ('4', 'whk-active1', 'b', '', '', '', '', '', now() + interval '1 hour', now())`,
+		`INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, next_attempt_at, created_at)
+			VALUES ('1', 'whk-active1', 'a', '', '', '', '', '', '', now() - interval '3 minutes', now()), ('2', 'whk-active2', 'a', '', '', '', '', '', '', now() - interval '1 hour', now()),
+			('3', 'whk-paused1', 'a', '', '', '', '', '', '', now() - interval '1 hour', now()), ('4', 'whk-active1', 'b', '', '', '', '', '', '', now() + interval '1 hour', now())`,
 	} {
 		if _, err := s.pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)

@@ -38,6 +38,7 @@ CREATE TABLE webhook_deliveries (
     owner_id        text NOT NULL,
     team_id         text NOT NULL,
     sandbox_id      text NOT NULL,
+    trigger_id      text NOT NULL, -- o gatilho da tarefa; vazio nos outros eventos
     manual          boolean NOT NULL DEFAULT false, -- ping ou reenvio
     status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed', 'discarded')),
     attempts        integer NOT NULL DEFAULT 0,
@@ -54,3 +55,11 @@ CREATE TABLE webhook_deliveries (
 CREATE UNIQUE INDEX webhook_deliveries_evento ON webhook_deliveries (webhook_id, event_id) WHERE NOT manual;
 CREATE INDEX webhook_deliveries_fila ON webhook_deliveries (next_attempt_at) WHERE status = 'pending';
 CREATE INDEX webhook_deliveries_historico ON webhook_deliveries (webhook_id, created_at DESC, id DESC);
+
+-- O último time do que foi apagado: sem ele, um evento na fila iria a um time de
+-- que o recurso já tinha saído.
+CREATE TABLE webhook_last_teams (
+    id      text PRIMARY KEY, -- da sandbox ou do gatilho
+    team_id text NOT NULL,    -- vazio se era só da pessoa
+    gone_at timestamptz NOT NULL DEFAULT now()
+);

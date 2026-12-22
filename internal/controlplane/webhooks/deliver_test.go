@@ -20,6 +20,7 @@ func (e *env) facts() []cp.Fact {
 	e.t.Helper()
 	e.sandbox("sbx-1", e.ana, "team-1")
 	e.must(e.db.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", OwnerID: e.ana.ID, TeamID: "team-1", Provider: "gitlab"}))
+	e.must(e.db.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: e.ana.ID, SandboxID: "sbx-1", State: cp.TaskRunning}))
 	sb, err := e.db.GetSandbox(ctx, "sbx-1")
 	e.must(err)
 	out := []cp.Fact{}
@@ -35,12 +36,20 @@ func (e *env) facts() []cp.Fact {
 	return out
 }
 
-// Cada evento contra cada pessoa e cada alcance, e o que muda entre o evento e a
-// entrega.
+// moveTrigger põe o agendamento dos fatos em outro time, com as sandboxes dele.
+func moveTrigger(e *env, teamID string) error {
+	old, err := e.db.GetTrigger(ctx, "trg-1")
+	next := old
+	next.TeamID = teamID
+	return errors.Join(err, e.db.UpdateSchedule(ctx, old, next))
+}
+
 func closeTeam(e *env) error {
 	return e.db.UpdateTeam(ctx, cp.Team{ID: "team-1", Name: "Pagamentos", Policy: cp.TeamPolicy{NoWebhooks: true}})
 }
 
+// Cada evento contra cada pessoa e cada alcance, e o que muda entre o evento e a
+// entrega.
 func TestQuemRecebeCadaEvento(t *testing.T) {
 	const all, none = true, false
 	for name, c := range map[string]struct {
@@ -76,6 +85,22 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 			change: func(e *env) error { return e.db.DeleteSandbox(ctx, "sbx-1") }, want: all},
 		"o time acabou": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam,
 			change: func(e *env) error { return e.db.DeleteTeam(ctx, "team-1") }},
+		"tudo virou pessoal": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam,
+			change: func(e *env) error { return moveTrigger(e, "") }},
+		"virou pessoal e foi apagado": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam,
+			change: func(e *env) error {
+				return errors.Join(moveTrigger(e, ""), e.db.DeleteSandbox(ctx, "sbx-1"), e.db.DeleteTrigger(ctx, "trg-1"))
+			}},
+		"apagado no time, o dono ficou": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam,
+			change: func(e *env) error {
+				return errors.Join(e.db.DeleteSandbox(ctx, "sbx-1"), e.db.DeleteTrigger(ctx, "trg-1"))
+			}, want: all},
+		"ninguém guardou de quem era": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
+			change: func(e *env) error {
+				return errors.Join(e.db.DeleteSandbox(ctx, "sbx-1"), e.db.DeleteTrigger(ctx, "trg-1"), forgetTeams(e))
+			}},
+		"o time fechou, e o dono o deixou": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
+			change: func(e *env) error { return errors.Join(closeTeam(e), moveTrigger(e, "")) }},
 		"o time fechou, do time": {owner: func(e *env) cp.User { return e.bia }, scope: cp.WebhookTeam, change: closeTeam},
 		"o time fechou, pessoal": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal, change: closeTeam},
 		"o time fechou, a sandbox acabou": {owner: func(e *env) cp.User { return e.ana }, scope: cp.WebhookPersonal,
@@ -120,6 +145,150 @@ func TestQuemRecebeCadaEvento(t *testing.T) {
 			}
 		})
 	}
+}
+
+// forgetTeams apaga os times guardados, como a limpeza de dias depois.
+func forgetTeams(e *env) error {
+	list, err := e.db.ListWebhooks(ctx, cp.Everything)
+	if err != nil {
+		return err
+	}
+	if err := e.db.PurgeDeliveries(ctx, time.Now().Add(time.Hour)); err != nil {
+		return err
+	}
+	for _, d := range []cp.Delivery{
+		{ID: "whd-s", EventID: "evt-s", Type: cp.EventSandboxReady, SandboxID: "sbx-1"},
+		{ID: "whd-t", EventID: "evt-t", Type: cp.EventTaskCompleted, SandboxID: "sbx-1", TriggerID: "trg-1"},
+	} {
+		d.WebhookID, d.OwnerID, d.TeamID, d.Body, d.CreatedAt = list[0].ID, e.ana.ID, "team-1", "{}", time.Now().UTC()
+		if err := e.db.AddDelivery(ctx, d, 9); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A tarefa sem sandbox, e o caminho inverso: o que era pessoal entra num time
+// fechado com o evento na fila.
+func TestTarefaMudaDeTime(t *testing.T) {
+	for name, c := range map[string]struct {
+		from, to string
+		closed   bool
+		owner    func(*env) cp.User
+		scope    cp.WebhookScope
+		want     cp.DeliveryStatus
+	}{
+		"saiu do time":                  {"team-1", "", false, func(e *env) cp.User { return e.bia }, cp.WebhookTeam, cp.DeliveryDiscarded},
+		"ficou no time":                 {"team-1", "team-1", false, func(e *env) cp.User { return e.bia }, cp.WebhookTeam, cp.DeliveryDelivered},
+		"entrou num time fechado":       {"", "team-1", true, func(e *env) cp.User { return e.ana }, cp.WebhookPersonal, cp.DeliveryDiscarded},
+		"entrou num time aberto":        {"", "team-1", false, func(e *env) cp.User { return e.ana }, cp.WebhookPersonal, cp.DeliveryDelivered},
+		"entrou no time depois do fato": {"", "team-1", false, func(e *env) cp.User { return e.bia }, cp.WebhookTeam, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := setup(t)
+			e.must(e.db.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", OwnerID: e.ana.ID, TeamID: c.from, Provider: cp.ProviderSchedule}))
+			w := e.hook(c.owner(e), c.scope)
+			e.must(e.db.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: e.ana.ID, State: cp.TaskFailed}))
+			e.must(moveTrigger(e, c.to))
+			if c.closed {
+				e.must(closeTeam(e))
+			}
+			e.round()
+			var got cp.DeliveryStatus
+			if h := e.history(w.ID); len(h) > 0 {
+				got = h[0].Status
+			}
+			e.check("a entrega: "+string(got), got == c.want)
+			if c.want != cp.DeliveryDelivered {
+				return
+			}
+			// O reenvio passa pela mesma conferência.
+			e.must(moveTrigger(e, ""))
+			_, err := e.Resend(ctx, c.owner(e), w.ID, e.history(w.ID)[0].ID)
+			e.must(err)
+			e.round()
+			last := e.history(w.ID)[1]
+			want := cp.DeliveryDiscarded
+			if c.scope == cp.WebhookPersonal {
+				want = cp.DeliveryDelivered
+			}
+			e.check("o reenvio: "+string(last.Status), last.Status == want)
+		})
+	}
+}
+
+// Quem perdeu o acesso não lê o que o webhook já levou.
+func TestHistoricoDeQuemPerdeuOAcesso(t *testing.T) {
+	for name, c := range map[string]struct {
+		owner func(*env) cp.User
+		scope cp.WebhookScope
+		lose  func(*env) error
+	}{
+		"administrador rebaixado": {func(e *env) cp.User { return e.ops }, cp.WebhookOrganization, func(e *env) error {
+			return errors.Join(e.db.SetUserAccess(ctx, e.rui.ID, cp.RoleAdmin, false), e.db.SetUserAccess(ctx, e.ops.ID, cp.RoleDev, false))
+		}},
+		"maintainer que virou membro": {func(e *env) cp.User { return e.bia }, cp.WebhookTeam, func(e *env) error {
+			return e.db.SetMemberRole(ctx, "team-1", e.bia.ID, cp.TeamMember)
+		}},
+		"maintainer que saiu": {func(e *env) cp.User { return e.bia }, cp.WebhookTeam, func(e *env) error { return e.db.RemoveMember(ctx, "team-1", e.bia.ID) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := setup(t)
+			w := e.hook(c.owner(e), c.scope)
+			e.sandbox("sbx-1", e.ana, "team-1")
+			e.round()
+			read := func() cp.Delivery {
+				t.Helper()
+				list, err := e.Deliveries(ctx, e.user(c.owner(e)), w.ID, cp.PageQuery{Limit: 10})
+				e.must(err)
+				return list[0]
+			}
+			e.check("com acesso, lê", read().Body != "")
+			e.must(c.lose(e))
+			e.check("sem acesso, só vê que houve", read().Body == "" && read().Status == cp.DeliveryDelivered)
+			// Nem com os webhooks desligados, que é outro motivo para nada sair.
+			e.must(e.db.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))
+			e.check("com tudo desligado também", read().Body == "")
+		})
+	}
+}
+
+// A entrega presa num webhook pausado, ou com a plataforma fora do ar, não sai
+// dias depois.
+func TestEntregaPresa(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	w := e.hook(e.ana, cp.WebhookPersonal)
+	e.sandbox("sbx-1", e.ana, "")
+	e.pass(giveUp + time.Minute)
+	e.round()
+	d := e.history(w.ID)[0]
+	e.check("descartada: "+string(d.Status), d.Status == cp.DeliveryDiscarded && d.Body == "" && len(e.taken()) == 0)
+}
+
+// Sem resposta, o tempo diria se há algo no endereço.
+func TestDuracaoSoComResposta(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	w := e.hook(e.ana, cp.WebhookPersonal)
+	e.gotMu.Lock()
+	e.answer = func(http.ResponseWriter, *http.Request) {
+		time.Sleep(20 * time.Millisecond)
+		panic(http.ErrAbortHandler)
+	}
+	e.gotMu.Unlock()
+	e.sandbox("sbx-1", e.ana, "")
+	e.round()
+	d := e.history(w.ID)[0]
+	e.check(fmt.Sprintf("sem resposta: %+v", d), d.Error == cp.ErrorNoAnswer && d.StatusCode == 0 && d.DurationMs == 0)
+	e.gotMu.Lock()
+	e.answer = func(http.ResponseWriter, *http.Request) { time.Sleep(20 * time.Millisecond) }
+	e.gotMu.Unlock()
+	e.pass(time.Hour)
+	e.round()
+	e.check("com resposta", e.history(w.ID)[0].DurationMs >= 20)
 }
 
 func TestEntregaETentaDeNovo(t *testing.T) {
@@ -171,6 +340,15 @@ func TestEntregaETentaDeNovo(t *testing.T) {
 	e.check("medidas: "+strings.Join(e.meter.results, " "), e.meter.results[0] == ResultRetry && e.meter.results[attempts-1] == ResultFailed && e.meter.results[attempts] == ResultDelivered)
 }
 
+// late põe na fila um evento da hora do relógio dos testes: o banco marca os que
+// ele grava com a hora de verdade.
+func (e *env) late(webhookID, sandboxID string) {
+	e.t.Helper()
+	e.must(e.db.CreateSandbox(ctx, cp.Sandbox{ID: sandboxID, OwnerID: e.ana.ID, Pool: "reserva"}, 0))
+	e.must(e.db.AddDelivery(ctx, cp.Delivery{ID: "whd-" + sandboxID, EventID: "evt-" + sandboxID, WebhookID: webhookID, Type: cp.EventSandboxReady,
+		OwnerID: e.ana.ID, SandboxID: sandboxID, Body: "{}", CreatedAt: e.now()}, 9))
+}
+
 func (e *env) state(id string) cp.WebhookState {
 	e.t.Helper()
 	w, err := e.db.GetWebhook(ctx, id)
@@ -178,23 +356,30 @@ func (e *env) state(id string) cp.WebhookState {
 	return w.State
 }
 
-// Dias de falha desligam o webhook, com um aviso só; uma entrega boa no meio
-// recomeça a conta.
-func TestDestinoQueFalhaPorDias(t *testing.T) {
-	t.Parallel()
+// failsFor é um webhook cujo destino falha durante todo o tempo.
+func failsFor(t *testing.T, d time.Duration) (*env, Created) {
+	t.Helper()
 	e := setup(t)
 	w := e.hook(e.ana, cp.WebhookPersonal)
 	e.reply(http.StatusInternalServerError)
-	for day := range 6 {
-		if e.state(w.ID) != cp.WebhookActive {
-			break
-		}
-		// memstore marca a criação com o relógio de verdade: a entrega já nasce com
-		// o prazo vencido, e a primeira tentativa é a última.
-		e.sandbox(fmt.Sprintf("sbx-%d", day), e.ana, "")
-		e.pass(giveUp)
-		e.round()
-	}
+	e.sandbox("sbx-1", e.ana, "")
+	e.round()
+	e.pass(d)
+	e.round()
+	e.check("desistiu da entrega", e.history(w.ID)[0].Status == cp.DeliveryFailed)
+	return e, w
+}
+
+func TestDestinoQueFalhaPorUmDia(t *testing.T) {
+	t.Parallel()
+	e, w := failsFor(t, giveUp)
+	e.check("continua ligado", e.state(w.ID) == cp.WebhookActive && len(e.platform.notices) == 0)
+}
+
+// Dias de falha desligam o webhook, com um aviso só.
+func TestDestinoQueFalhaPorDias(t *testing.T) {
+	t.Parallel()
+	e, w := failsFor(t, stopAfter)
 	e.check("desligado", e.state(w.ID) == cp.WebhookFailed)
 	e.check(e.platform.trail(), len(e.platform.notices) == 1 && strings.HasPrefix(e.platform.notices[0], e.ana.ID+"|*Webhook desligado* · Avisos: o destino falha há dias") &&
 		strings.Contains(e.platform.trail(), cp.Platform.Name+"|webhook.stop|"+w.ID+"|Avisos: "))
@@ -366,7 +551,7 @@ func TestRotinaDeEntrega(t *testing.T) {
 	e.db.Fail("ClaimDeliveries")
 	until("limpeza do histórico", func() bool { return len(e.history(w.ID)) == 0 })
 	e.db.Fail()
-	e.sandbox("sbx-nova", e.ana, "")
+	e.late(w.ID, "sbx-nova")
 	until("entrega", func() bool {
 		return slices.ContainsFunc(e.history(w.ID), func(d cp.Delivery) bool { return d.Status == cp.DeliveryDelivered })
 	})

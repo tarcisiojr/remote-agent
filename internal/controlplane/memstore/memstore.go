@@ -58,6 +58,7 @@ type Store struct {
 	webhookPolicy  cp.WebhookPolicy
 	webhooks       map[string]cp.Webhook
 	deliveries     []delivery // na ordem de criação
+	lastTeams      map[string]lastTeam
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -86,6 +87,7 @@ func New() *Store {
 		members:      map[string]map[string]cp.TeamRole{},
 		tokenPolicy:  cp.DefaultAPITokenPolicy,
 		webhooks:     map[string]cp.Webhook{},
+		lastTeams:    map[string]lastTeam{},
 	}
 }
 
@@ -273,6 +275,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
 	delete(s.links, id)
+	s.keepTeam(id, last.TeamID)
 	s.emit(cp.SandboxFacts(&last, nil))
 	return nil
 }
@@ -628,10 +631,12 @@ func (s *Store) SetTriggerEvent(_ context.Context, id, result string) error {
 func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.triggers[id]; !ok {
+	t, ok := s.triggers[id]
+	if !ok {
 		return cp.ErrNotFound
 	}
 	delete(s.triggers, id)
+	s.keepTeam(id, t.TeamID)
 	return nil
 }
 

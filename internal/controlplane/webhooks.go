@@ -199,20 +199,24 @@ type Delivery struct {
 	Manual   bool `json:"manual"`
 	Attempts int  `json:"attempts"`
 	// LastAttemptAt, StatusCode, DurationMs e Error são da última tentativa.
-	LastAttemptAt time.Time     `json:"lastAttemptAt,omitzero"`
-	StatusCode    int           `json:"statusCode,omitempty"`
+	LastAttemptAt time.Time `json:"lastAttemptAt,omitzero"`
+	StatusCode    int       `json:"statusCode,omitempty"`
+	// DurationMs só vem com uma resposta: sem ela, o tempo conta algo da rede.
 	DurationMs    int           `json:"durationMs,omitempty"`
 	Error         DeliveryError `json:"error,omitempty"`
 	NextAttemptAt time.Time     `json:"nextAttemptAt,omitzero"`
-	// Body é o corpo enviado; vazio se ele nunca saiu.
+	// Body é o corpo enviado; vazio se ele nunca saiu, ou se quem criou o webhook
+	// perdeu o acesso ao que ele alcança.
 	Body      string    `json:"body,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	// OwnerID, TeamID e SandboxID são os do recurso, para conferir na hora da
-	// entrega se ele ainda está ao alcance do webhook.
+	// OwnerID, TeamID, SandboxID e TriggerID são os do evento, para conferir na
+	// hora da entrega se ele ainda está ao alcance do webhook: o time pode ter
+	// mudado. TriggerID só vem nos eventos de tarefa, que são do time do gatilho.
 	OwnerID   string `json:"-"`
 	TeamID    string `json:"-"`
 	SandboxID string `json:"-"`
+	TriggerID string `json:"-"`
 }
 
 // ClaimedDelivery é uma entrega que um processo pegou para fazer.
@@ -275,12 +279,18 @@ type WebhookStore interface {
 	PageDeliveries(ctx context.Context, webhookID string, q PageQuery) ([]Delivery, error)
 	// ClaimDeliveries pega as entregas vencidas de webhooks ativos, por lease.
 	// Dois processos nunca pegam a mesma; a de quem morreu volta quando o lease
-	// acaba. Cada pega conta uma tentativa.
+	// acaba. Cada pega conta uma tentativa. A vez é de quem tem menos entregas no
+	// ar: a fila de uma pessoa não atrasa a das outras.
 	ClaimDeliveries(ctx context.Context, now time.Time, lease time.Duration, limits DeliveryLimits) ([]ClaimedDelivery, error)
 	// FinishDelivery grava o fim da tentativa d.Attempts. Se outra já começou ou
 	// a entrega não espera mais, nada muda. stopped diz se esta chamada desligou
 	// o webhook.
 	FinishDelivery(ctx context.Context, d Delivery, r DeliveryResult) (stopped bool, err error)
-	// PurgeDeliveries apaga as que terminaram e nasceram antes de before.
+	// LastTeam é o time que uma sandbox ou um gatilho apagado tinha no fim, vazio
+	// se era só da pessoa. ErrNotFound se ninguém o guardou: com os webhooks
+	// desligados, ou apagado há mais tempo que o histórico.
+	LastTeam(ctx context.Context, id string) (string, error)
+	// PurgeDeliveries apaga as entregas que nasceram antes de before, também as
+	// que ficaram presas num webhook parado, e os times guardados antes disso.
 	PurgeDeliveries(ctx context.Context, before time.Time) error
 }

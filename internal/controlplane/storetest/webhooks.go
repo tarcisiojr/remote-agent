@@ -338,7 +338,74 @@ func testDeliveries(t *testing.T, s cp.Store) {
 	page, err := s.PageDeliveries(ctx, "whk-lento", cp.PageQuery{Limit: 2, Filters: []cp.Filter{{Field: "status", Op: cp.OpEq, Values: []any{"failed"}}}})
 	h.check(fmt.Sprintf("filtro: %d %v", len(page), err), err == nil && len(page) == 2)
 	h.must(s.PurgeDeliveries(ctx, later.Add(time.Hour)))
-	h.check("a limpeza só apaga o que terminou", len(h.history("whk-lento")) == 0 && len(h.history("whk-bom")) == 3)
+	h.check("a limpeza leva também o que ficou preso", len(h.history("whk-lento")) == 0 && len(h.history("whk-bom")) == 0)
+}
+
+// A fila de quatro pessoas, com destinos lentos, não atrasa a quinta: nem com o
+// destino dela, nem num que todas usam.
+func testTurns(t *testing.T, s cp.Store) {
+	h := newHooks(t, s)
+	limits := cp.DeliveryLimits{Total: 32, PerHost: 4, PerOwner: 8}
+	now := time.Now().Add(time.Second)
+	people := []cp.User{}
+	for i := range 5 {
+		u, err := s.UpsertUser(ctx, cp.User{Subject: fmt.Sprint("kc|t", i), Email: fmt.Sprintf("t%d@x.com", i), Name: fmt.Sprint("T", i), Role: cp.RoleDev})
+		h.must(err)
+		people = append(people, u)
+		for n := range 2 {
+			h.add(fmt.Sprintf("whk-%d-%d", i, n), u, cp.WebhookPersonal, fmt.Sprintf("h%d-%d.example.com", i, n))
+		}
+		h.add(fmt.Sprintf("whk-%d-junto", i), u, cp.WebhookPersonal, "junto.example.com")
+	}
+	for i, u := range people[:4] {
+		for n := range 12 {
+			h.sandbox(fmt.Sprintf("sbx-t%d-%d", i, n), u, "")
+		}
+	}
+	h.sandbox("sbx-t4", people[4], "")
+	last := func(list []cp.ClaimedDelivery) (own, shared int) {
+		for _, c := range list {
+			if c.OwnerID == people[4].ID && c.Webhook.Host == "junto.example.com" {
+				shared++
+			} else if c.OwnerID == people[4].ID {
+				own++
+			}
+		}
+		return own, shared
+	}
+	first := h.claim(now, limits)
+	own, shared := last(first)
+	h.check(fmt.Sprintf("na primeira vez: %d de %d", own, len(first)), own == 2 && len(first) == 32)
+	i := slices.IndexFunc(first, func(c cp.ClaimedDelivery) bool { return c.Webhook.Host == "junto.example.com" })
+	_, err := s.FinishDelivery(ctx, first[i].Delivery, cp.DeliveryResult{Status: cp.DeliveryDelivered, At: now})
+	h.must(err)
+	_, later := last(h.claim(now, limits))
+	h.check(fmt.Sprintf("a primeira vaga do destino de todos: %d e %d", shared, later), shared+later == 1)
+}
+
+// O time do que foi apagado, só enquanto há webhooks para usá-lo.
+func testLastTeams(t *testing.T, s cp.Store) {
+	h := newHooks(t, s)
+	want := func(what, id, team string, wantErr error) {
+		t.Helper()
+		got, err := s.LastTeam(ctx, id)
+		h.check(fmt.Sprintf("%s: %q %v", what, got, err), got == team && errors.Is(err, wantErr))
+	}
+	h.sandbox("sbx-1", h.ana, "team-w")
+	h.sandbox("sbx-2", h.ana, "")
+	h.sandbox("sbx-3", h.ana, "team-w")
+	h.must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", OwnerID: h.ana.ID, TeamID: "team-w", Provider: "gitlab"}))
+	want("o que existe", "sbx-1", "", cp.ErrNotFound)
+	h.must(errors.Join(s.DeleteSandbox(ctx, "sbx-1"), s.DeleteSandbox(ctx, "sbx-2"), s.DeleteTrigger(ctx, "trg-1")))
+	h.check("gatilho que não existe", errors.Is(s.DeleteTrigger(ctx, "trg-1"), cp.ErrNotFound))
+	want("do time", "sbx-1", "team-w", nil)
+	want("pessoal", "sbx-2", "", nil)
+	want("gatilho", "trg-1", "team-w", nil)
+	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))
+	h.must(s.DeleteSandbox(ctx, "sbx-3"))
+	want("com os webhooks desligados", "sbx-3", "", cp.ErrNotFound)
+	h.must(s.PurgeDeliveries(ctx, time.Now().Add(time.Hour)))
+	want("depois da limpeza", "sbx-1", "", cp.ErrNotFound)
 }
 
 // Vários processos pegando ao mesmo tempo: cada entrega sai uma vez.
@@ -431,4 +498,8 @@ func (f *Faulty) FinishDelivery(ctx context.Context, d cp.Delivery, r cp.Deliver
 
 func (f *Faulty) PurgeDeliveries(ctx context.Context, before time.Time) error {
 	return run(f, "PurgeDeliveries", func() error { return f.Store.PurgeDeliveries(ctx, before) })
+}
+
+func (f *Faulty) LastTeam(ctx context.Context, id string) (string, error) {
+	return query(f, "LastTeam", func() (string, error) { return f.Store.LastTeam(ctx, id) })
 }
