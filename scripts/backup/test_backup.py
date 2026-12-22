@@ -280,7 +280,7 @@ class EstadoAntigo(Caso):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM sandboxes WHERE id <> 'sbx1'")
+        self.addCleanup(sql, "origem", "DELETE FROM triggers; DELETE FROM repo_bases; DELETE FROM api_tokens; DELETE FROM sandboxes WHERE id <> 'sbx1'")
         sql("origem", f"""
             INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, provider, warm, next_run_at) VALUES
               ('trg-issue', '{ANA}', 'https://git.example.com/acme/api', 'agent', 'linux', 'plan', 'h', 'github', 1, NULL),
@@ -292,7 +292,9 @@ class EstadoAntigo(Caso):
             INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, branch, state) VALUES
               ('abrindo', 'trg-issue', '{ANA}', 'ligada', '', 'acme/api', 1, 'a', 'starting'), ('pronta', 'trg-issue', '{ANA}', 'suspensa', 's', 'acme/api', 2, 'b', 'done'),
               ('agendada', 'trg-agenda', '{ANA}', 'ligada', 's', 'Agendada', 0, 'c', 'running');
-            INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO})""")
+            INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
+            INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
+              VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days')""")
 
     def test_nada_que_o_control_plane_apagaria_ou_reaproveitaria(self):
         self.restaurar(self.criar())
@@ -304,6 +306,8 @@ class EstadoAntigo(Caso):
             "ligada|suspending|c2", "reserva|suspending|c4", "suspensa|suspending|c1"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM sandboxes WHERE pool <> '' OR updated_at < now() - interval '1 hour'"), ["0"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
+        # Um token de API revogado depois da cópia não volta a valer.
+        self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
         # Sem a opção, a automação continua como estava.
         self.assertEqual(sql("destino", "SELECT id, warm, next_run_at IS NULL FROM triggers ORDER BY id"), ["trg-agenda|0|f", "trg-issue|1|t"])
 

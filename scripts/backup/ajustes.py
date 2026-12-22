@@ -24,6 +24,9 @@ SEMPRE = [
         state = CASE state WHEN 'failed' THEN state ELSE 'suspending' END"""),
     # São só cópias para clonar mais rápido, e as trocadas depois não existem mais.
     ("repo_bases", "volume", "DELETE FROM public.repo_bases"),
+    # A cópia traria de volta um token de API revogado depois dela, talvez porque
+    # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
+    ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
 ]
 
 SEM_AUTOMACAO = [
