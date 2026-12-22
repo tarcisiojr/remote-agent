@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/ids"
 )
 
@@ -47,8 +48,9 @@ type Store struct {
 	agentLeftovers map[string]bool
 	networkRules   map[string]cp.NetworkRule
 	networkBlocks  map[string]cp.NetworkBlock
-	links          map[string][]cp.Link          // por sandbox
-	agentAccess    map[string]cp.AgentCredential // por sandbox
+	links          map[string][]cp.Link                  // por sandbox
+	agentAccess    map[string]cp.AgentCredential         // por sandbox
+	marks          map[string]map[string]authorship.Mark // por sandbox e sessão
 	connections    map[string]cp.Connection
 	imports        map[string]bool // pessoas com contas antigas a importar
 	nextUser       int
@@ -86,6 +88,7 @@ func New() *Store {
 		passwords:   map[string]string{},
 		links:       map[string][]cp.Link{},
 		agentAccess: map[string]cp.AgentCredential{},
+		marks:       map[string]map[string]authorship.Mark{},
 		connections: map[string]cp.Connection{},
 		imports:     map[string]bool{},
 		org:         cp.DefaultOrganization,
@@ -268,6 +271,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.proposals, id)
 	delete(s.links, id)
 	delete(s.agentAccess, id)
+	delete(s.marks, id)
 	s.keepTeam(id, last.TeamID)
 	s.emit(cp.SandboxFacts(&last, nil))
 	delete(s.profiles.sandboxes, id)
@@ -642,6 +646,14 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 		return cp.ErrNotFound
 	}
 	delete(s.triggers, id)
+	for _, task := range s.tasks { // saem com ele, como no banco
+		if task.TriggerID == id {
+			delete(s.tasks, task.ID)
+			delete(s.notes, task.ID)
+			delete(s.issueActions, task.ID)
+			delete(s.waiting, task.ID)
+		}
+	}
 	s.keepTeam(id, t.TeamID)
 	return nil
 }
@@ -657,6 +669,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 	now := time.Now().UTC()
 	t.CreatedAt, t.UpdatedAt = now, now
 	s.tasks[t.ID] = t
+	s.linkSandbox(t.SandboxID, t.ID)
 	s.emit(cp.TaskFacts("", t))
 	return nil
 }
@@ -670,6 +683,7 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	}
 	if sandboxID != "" {
 		t.SandboxID = sandboxID
+		s.linkSandbox(sandboxID, id)
 	}
 	if session != "" {
 		t.Session = session
@@ -683,6 +697,14 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	s.tasks[id] = t
 	s.emit(cp.TaskFacts(before, t))
 	return nil
+}
+
+// linkSandbox guarda na sandbox a tarefa que a abriu.
+func (s *Store) linkSandbox(sandboxID, taskID string) {
+	if sb, ok := s.sandboxes[sandboxID]; ok {
+		sb.OriginTask = taskID
+		s.sandboxes[sandboxID] = sb
+	}
 }
 
 func (s *Store) findTask(match func(cp.Task) bool) (cp.Task, error) {

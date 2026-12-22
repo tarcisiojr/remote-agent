@@ -36,7 +36,9 @@ type LiveSource interface {
 
 // SessionCommands cria sessões e digita nelas (implementado pelo cliente do Relay).
 type SessionCommands interface {
-	CreateSession(ctx context.Context, sandboxID, name, command string) (string, error)
+	// CreateSession abre a sessão; trailers são as linhas dos commits dela.
+	// Use Service.OpenSession, que também guarda a autoria.
+	CreateSession(ctx context.Context, sandboxID, name, command string, trailers []string) (string, error)
 	SendInput(ctx context.Context, sandboxID, session, text string) error
 }
 
@@ -131,11 +133,13 @@ type ServiceStore interface {
 	AgentCredentialStore
 	RepoBaseStore
 	LinkStore
+	AuthorshipStore
 	LimitStore
 	AgentStore
 	AuditStore
 	AccountStore
 	GetUser(ctx context.Context, id string) (User, error)
+	Organization(ctx context.Context) (Organization, error)
 	ListTeams(ctx context.Context) ([]Team, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	DoneTasks(ctx context.Context) ([]Task, error)
@@ -375,7 +379,7 @@ func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, 
 }
 
 func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []SandboxView {
-	live, next := s.liveByID(ctx), s.lifecycles(ctx)
+	live, next, modes := s.liveByID(ctx), s.lifecycles(ctx), s.withModes(ctx, sbs)
 	names := s.OwnerNames(ctx)
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
@@ -391,7 +395,7 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 				v.Ports = l.Ports
 			}
 			if l.Sessions != nil {
-				v.Sessions = l.Sessions
+				v.Sessions = modes(sb.ID, l.Sessions)
 			}
 			switch {
 			case !Can(user, ReadWorkspace, sb.Resource()):
@@ -412,7 +416,7 @@ func outsideSessions(sessions []protocol.SessionInfo) []protocol.SessionInfo {
 	out := make([]protocol.SessionInfo, 0, len(sessions))
 	for _, s := range sessions {
 		out = append(out, protocol.SessionInfo{
-			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Busy: s.Busy, Preview: []string{},
+			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Busy: s.Busy, Mode: s.Mode, Preview: []string{},
 		})
 	}
 	return out

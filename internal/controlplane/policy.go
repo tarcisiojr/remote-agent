@@ -118,6 +118,8 @@ type Policy struct {
 	PinnedPerUser    Setting `json:"pinnedPerUser"`
 	// Sizes vazio deixa cada blueprint com os recursos dele.
 	Sizes SizesSetting `json:"sizes"`
+	// Authorship é o que aparece no git do que o agente faz.
+	Authorship AuthorshipPolicy `json:"authorship"`
 }
 
 // EffectivePolicy junta a organização e o time. O time encurta tempos e tira
@@ -249,10 +251,17 @@ func (s *Service) policiesWith(ctx context.Context, limits Limits, origin Policy
 	if err != nil {
 		return nil, err
 	}
+	org, err := s.store.Organization(ctx)
+	if err != nil {
+		return nil, err
+	}
 	personal := EffectivePolicy(limits, origin, nil)
+	personal.Authorship = EffectiveAuthorship(org.Policy.Authorship, nil)
 	byTeam := make(map[string]Policy, len(teams))
 	for _, t := range teams {
-		byTeam[t.ID] = EffectivePolicy(limits, origin, &t.Policy.Limits)
+		p := EffectivePolicy(limits, origin, &t.Policy.Limits)
+		p.Authorship = EffectiveAuthorship(org.Policy.Authorship, &t.Policy.Authorship)
+		byTeam[t.ID] = p
 	}
 	return func(teamID string) Policy {
 		if p, ok := byTeam[teamID]; ok {

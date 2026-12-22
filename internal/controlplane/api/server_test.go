@@ -62,7 +62,7 @@ type fakeRelay struct {
 	created []string
 }
 
-func (f *fakeRelay) CreateSession(_ context.Context, sbx, name, command string) (string, error) {
+func (f *fakeRelay) CreateSession(_ context.Context, sbx, name, command string, _ []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, sbx+"|"+name+"|"+command)

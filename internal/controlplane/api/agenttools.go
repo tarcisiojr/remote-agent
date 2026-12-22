@@ -89,6 +89,8 @@ type openMRInput struct {
 type openMROutput struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
+	// Warning conta o que não deu certo num MR que abriu.
+	Warning string `json:"warning,omitempty"`
 }
 
 type blueprintInfo struct {
@@ -296,7 +298,13 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		if err != nil {
 			return nil, openSessionOutput{}, s.agentError(ctx, sandboxID, err)
 		}
-		name, err := s.relay.CreateSession(ctx, sandboxID, in.Name, cmd)
+		sb, _, err := s.svc.AgentSandbox(ctx, sandboxID)
+		if err != nil {
+			return nil, openSessionOutput{}, s.agentError(ctx, sandboxID, err)
+		}
+		// Quem abre uma sessão pelo agente é a sessão em que ele está.
+		mark := s.svc.SessionMark(ctx, sb, session)
+		name, err := s.svc.OpenSession(ctx, s.relay, sb, cp.SessionRequest{Name: in.Name, Command: cmd, Mark: mark})
 		if err != nil {
 			return nil, openSessionOutput{}, err
 		}
@@ -310,10 +318,10 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	s.addHumanTools(srv, sandboxID, session)
 	s.addPreviewTool(srv, sandboxID)
 	s.addLinkTool(srv, sandboxID)
-	s.addMergeRequestTool(srv, sandboxID)
+	s.addMergeRequestTool(srv, sandboxID, session)
 	if s.automation != nil {
 		if task, err := s.automation.IssueTask(ctx, sandboxID); err == nil {
-			s.addIssueTools(srv, sandboxID, task)
+			s.addIssueTools(srv, sandboxID, session, task)
 		}
 	}
 	return srv
@@ -343,7 +351,7 @@ type moveIssueOutput struct {
 }
 
 // addIssueTools só existem nas sandboxes abertas por uma issue.
-func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) {
+func (s *Server) addIssueTools(srv *mcp.Server, sandboxID, session string, task cp.Task) {
 	additive, readOnly := false, true
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "get_ticket",
@@ -365,7 +373,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 			"Use para responder a perguntas, publicar o resultado ou pedir o que falta.", task.IssueIID),
 		Annotations: &mcp.ToolAnnotations{Title: "Comentar na issue", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, issueOutput, error) {
-		task, err := s.automation.CommentIssue(ctx, sandboxID, in.Text)
+		task, err := s.automation.CommentIssue(ctx, sandboxID, session, in.Text)
 		if err != nil {
 			return nil, issueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
@@ -378,7 +386,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 			"Para mudar o cartão de coluna num quadro, use move_issue.", task.IssueIID),
 		Annotations: &mcp.ToolAnnotations{Title: "Atualizar a issue", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIssueInput) (*mcp.CallToolResult, issueOutput, error) {
-		task, err := s.automation.UpdateIssue(ctx, sandboxID, scm.IssueChange{State: in.State, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels})
+		task, err := s.automation.UpdateIssue(ctx, sandboxID, session, scm.IssueChange{State: in.State, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels})
 		if err != nil {
 			return nil, issueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
@@ -392,7 +400,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 			"Se a coluna não existir, a resposta lista as que existem.", task.IssueIID),
 		Annotations: &mcp.ToolAnnotations{Title: "Mover o cartão da issue", DestructiveHint: &additive},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in moveIssueInput) (*mcp.CallToolResult, moveIssueOutput, error) {
-		task, boards, err := s.automation.MoveIssue(ctx, sandboxID, in.Column)
+		task, boards, err := s.automation.MoveIssue(ctx, sandboxID, session, in.Column)
 		if err != nil {
 			return nil, moveIssueOutput{}, s.agentError(ctx, sandboxID, err)
 		}
@@ -400,7 +408,7 @@ func (s *Server) addIssueTools(srv *mcp.Server, sandboxID string, task cp.Task) 
 	})
 }
 
-func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
+func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID, session string) {
 	additive := false
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "open_merge_request",
@@ -412,18 +420,15 @@ func (s *Server) addMergeRequestTool(srv *mcp.Server, sandboxID string) {
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(ctx, sandboxID, err)
 		}
-		description := in.Description
-		if link := automation.SessionLink(s.cfg.PublicURL, sandboxID); link != "" {
-			description = strings.TrimSpace(description) + "\n\n---\n" + link
-		}
-		mr, err := s.svc.OpenMergeRequest(ctx, owner, sb, scm.MergeRequest{
-			SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: description,
+		mr, warning, err := s.svc.OpenAgentMergeRequest(ctx, owner, sb, cp.AgentMergeRequest{
+			MergeRequest: scm.MergeRequest{SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Title: in.Title, Description: in.Description},
+			Session:      session, Link: automation.SessionLink(s.cfg.PublicURL, sandboxID),
 		})
 		if err != nil {
 			return nil, openMROutput{}, s.agentError(ctx, sandboxID, err)
 		}
 		s.svc.NotifyChange(sb, in.Title, mr.WebURL)
-		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL}, nil
+		return nil, openMROutput{Number: mr.IID, URL: mr.WebURL, Warning: warning}, nil
 	})
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -35,8 +36,22 @@ var fakeGitLabUsers = map[string]string{"bom": "ana", "bom-pessoal": "ana-pessoa
 
 // fakeGitLabAPI registra os MRs e comentários, com o usuário do token.
 type fakeGitLabAPI struct {
-	mu    sync.Mutex
-	calls []string
+	mu     sync.Mutex
+	calls  []string
+	bodies []string // textos de MR e de comentário, também os do GitHub
+}
+
+// record guarda o corpo do pedido e o devolve para ser lido de novo.
+func (f *fakeGitLabAPI) record(r *http.Request) {
+	data, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	var body struct{ Body, Description string }
+	_ = json.Unmarshal(data, &body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if text := body.Body + body.Description; text != "" {
+		f.bodies = append(f.bodies, text)
+	}
 }
 
 func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +60,7 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	f.record(r)
 	f.mu.Lock()
 	f.calls = append(f.calls, username+" "+r.Method+" "+r.URL.EscapedPath())
 	f.mu.Unlock()
@@ -98,15 +114,17 @@ func fakeGitHubAPI(w http.ResponseWriter, r *http.Request) {
 
 // fakeSessionCmds simula o Relay para a automação.
 type fakeSessionCmds struct {
-	mu      sync.Mutex
-	created []string
-	inputs  []string
+	mu       sync.Mutex
+	created  []string
+	inputs   []string
+	trailers [][]string
 }
 
-func (f *fakeSessionCmds) CreateSession(_ context.Context, sbx, name, _ string) (string, error) {
+func (f *fakeSessionCmds) CreateSession(_ context.Context, sbx, name, _ string, trailers []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, sbx+"/"+name)
+	f.trailers = append(f.trailers, trailers)
 	return name, nil
 }
 
@@ -175,7 +193,10 @@ func newFullHarness(t *testing.T) fullHarness {
 	glServer := httptest.NewServer(lab)
 	t.Cleanup(glServer.Close)
 	gl := gitlab.NewWithHTTP(glServer.Client())
-	ghServer := httptest.NewServer(http.HandlerFunc(fakeGitHubAPI))
+	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lab.record(r)
+		fakeGitHubAPI(w, r)
+	}))
 	t.Cleanup(ghServer.Close)
 	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
 	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, SCM: registry}, store, liveStore{store: store}, sec)

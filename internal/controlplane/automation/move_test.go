@@ -194,6 +194,26 @@ func TestTrocaQueFalhaSemSessaoAbreUmaQueContinua(t *testing.T) {
 	}
 }
 
+// Sem o gatilho, a tarefa não segue para a sandbox nova, mas a origem sim.
+func TestTrocaLevaAOrigemMesmoSemOGatilho(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	bigger(t, a)
+	tr, task := runningTask(t, a)
+	if err := a.Store.DeleteTrigger(ctx, tr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Auto.MoveSandbox(ctx, task.SandboxID, "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	list, _ := a.Store.ListSandboxes(ctx, cp.OwnedBy(task.OwnerID))
+	if len(list) != 1 || list[0].ID == task.SandboxID || list[0].OriginTask != task.ID {
+		t.Errorf("%+v", list)
+	}
+}
+
 func TestTrocaQueNaoConsegueSeguirMarcaATarefa(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {

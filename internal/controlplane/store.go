@@ -319,6 +319,7 @@ type TriggerStore interface {
 // TaskStore guarda as tarefas autônomas.
 type TaskStore interface {
 	CreateTask(ctx context.Context, t Task) error
+	// UpdateTask com uma sandbox a liga à tarefa, que vira a origem dela.
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
 	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
 	FindTaskByBranch(ctx context.Context, triggerID, branch string) (Task, error)
@@ -365,6 +366,7 @@ type Store interface {
 	SandboxStore
 	AgentCredentialStore
 	LinkStore
+	AuthorshipStore
 	RepoBaseStore
 	BlueprintStore
 	MemoryStore

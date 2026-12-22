@@ -201,7 +201,10 @@ type Sandbox struct {
 	ConnectionID string `json:"-"`
 	// OriginTeam é o time a que o conteúdo do workspace pertence, se veio do
 	// blueprint de um: ver JoinOrigins. Acompanha a sandbox até o fim.
-	OriginTeam  string       `json:"originTeam,omitempty"`
+	OriginTeam string `json:"originTeam,omitempty"`
+	// OriginTask é a tarefa que abriu a sandbox; vazio, foi a pessoa. Fica quando
+	// a tarefa ou o gatilho dela são apagados.
+	OriginTask  string       `json:"-"`
 	State       SandboxState `json:"state"`
 	ProviderRef string       `json:"-"`
 	// LastError é por que ela falhou. Rodando, é o que se perdeu ao

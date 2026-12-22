@@ -144,7 +144,7 @@ func (a *Service) tellMoveFailed(ctx context.Context, sb cp.Sandbox, prompt stri
 	if err != nil {
 		return err
 	}
-	_, err = a.sessions.CreateSession(ctx, sb.ID, movedSession, cmd)
+	_, err = a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: movedSession, Command: cmd, Mark: a.svc.SessionMark(ctx, sb, movedSession)})
 	return err
 }
 
@@ -159,7 +159,7 @@ func (a *Service) continueTask(ctx context.Context, owner cp.User, task cp.Task,
 	session := sessionName(task)
 	cmd, err := a.taskCommand(ctx, t, task, target, true, prompt)
 	if err == nil {
-		_, err = a.sessions.CreateSession(ctx, target.ID, session, cmd)
+		_, err = a.svc.OpenSession(ctx, a.sessions, target, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)})
 	}
 	if err != nil {
 		_ = a.fail(ctx, task, target.ID, fmt.Errorf("abrindo a sessão na sandbox nova: %w", err))
@@ -170,12 +170,13 @@ func (a *Service) continueTask(ctx context.Context, owner cp.User, task cp.Task,
 	}
 	if moveErr == nil {
 		a.svc.Audit(ctx, owner, "task.move_sandbox", task.ID, "sandbox="+target.ID)
-		a.tellMoved(ctx, t, task, target.ID, reason)
+		task.SandboxID, task.Session = target.ID, session
+		a.tellMoved(ctx, t, task, reason)
 	}
 }
 
 // tellMoved conta na issue por que o trabalho mudou de lugar e onde acompanhar.
-func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, sandboxID, reason string) {
+func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, reason string) {
 	if task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
@@ -184,10 +185,8 @@ func (a *Service) tellMoved(ctx context.Context, t cp.Trigger, task cp.Task, san
 		return
 	}
 	text := "Continuei o trabalho numa sandbox com mais recursos. Motivo: " + reason
-	if link := SessionLink(a.PublicURL, sandboxID); link != "" {
-		text += "\n\n" + link
-	}
-	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, signed(text))
+	text = a.signed(ctx, t, a.noticeMark(ctx, t, task), text, SessionLink(a.PublicURL, task.SandboxID))
+	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text)
 	a.commentFailed(ctx, t, err)
 }
 

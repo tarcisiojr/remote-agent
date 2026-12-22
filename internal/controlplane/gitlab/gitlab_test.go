@@ -34,7 +34,7 @@ func fakeGitLab(t *testing.T) (*httptest.Server, *map[string]any) {
 			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 12, "web_url": "https://gitlab.com/g/p/-/merge_requests/12"})
-		case strings.HasSuffix(r.URL.Path, "/notes"), r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/issues/4"):
+		case strings.HasSuffix(r.URL.Path, "/notes"), r.Method == http.MethodPut && (strings.HasSuffix(r.URL.Path, "/issues/4") || strings.HasSuffix(r.URL.Path, "/merge_requests/12")):
 			_ = json.NewDecoder(r.Body).Decode(&last)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{}`))
@@ -83,6 +83,9 @@ func TestClienteGitLab(t *testing.T) {
 	change := scm.IssueChange{State: scm.IssueClosed, AddLabels: []string{"a", "b"}, RemoveLabels: []string{"c"}}
 	if err := c.UpdateIssue(ctx, ts.URL, "bom", "g/p", 4, change); err != nil || (*last)["state_event"] != "close" || (*last)["add_labels"] != "a,b" || (*last)["remove_labels"] != "c" {
 		t.Fatalf("UpdateIssue: %v %v", err, *last)
+	}
+	if err := c.LabelMergeRequest(ctx, ts.URL, "bom", "g/p", 12, "feito-por-agente"); err != nil || (*last)["add_labels"] != "feito-por-agente" {
+		t.Fatalf("LabelMergeRequest: %v %v", err, *last)
 	}
 	if err := New().CommentMergeRequest(ctx, "http://127.0.0.1:1", "bom", "g/p", 1, "x"); err == nil {
 		t.Fatal("GitLab fora do ar deveria falhar")

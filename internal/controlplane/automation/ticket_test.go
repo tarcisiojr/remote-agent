@@ -16,7 +16,7 @@ func TestAgenteLeAPropriaIssueSabendoQuemInstrui(t *testing.T) {
 	ctx := context.Background()
 	tr := cptest.StartedTask(t, a)
 	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "Comecei"); err != nil {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "Comecei"); err != nil {
 		t.Fatal(err)
 	}
 	ticket, err := a.Auto.ReadIssue(ctx, task.SandboxID)

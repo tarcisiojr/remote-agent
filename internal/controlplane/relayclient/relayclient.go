@@ -122,12 +122,12 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 }
 
 // CreateSession abre uma sessão na sandbox com o comando inicial informado.
-func (c *Client) CreateSession(ctx context.Context, sandboxID, name, command string) (string, error) {
+func (c *Client) CreateSession(ctx context.Context, sandboxID, name, command string, trailers []string) (string, error) {
 	var out struct {
 		Name string `json:"name"`
 	}
 	err := c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/sessions",
-		map[string]string{"name": name, "command": command}, &out)
+		map[string]any{"name": name, "command": command, "trailers": trailers}, &out)
 	return out.Name, err
 }
 

@@ -122,6 +122,9 @@ type SessionInfo struct {
 	Preview []string `json:"preview"`
 	// Alert diz por que a sessão precisa da pessoa; nil se não precisa.
 	Alert *SessionAlert `json:"alert,omitempty"`
+	// Mode diz se a pessoa abriu a sessão (assisted) ou uma automação
+	// (autonomous). Só o control plane preenche: o que a sandbox diz não vale.
+	Mode string `json:"mode,omitempty"`
 }
 
 // Motivos de alerta de uma sessão.

@@ -392,6 +392,114 @@
           "target"
         ]
       },
+      "Authorship": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "mergeRequest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sessionLink": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "teamsChange": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuthorshipInput": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "mergeRequest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sessionLink": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "teamsChange": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuthorshipPolicy": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "mergeRequest": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "comment": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "sessionLink": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Choice"
+          },
+          "teamsChange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit",
+          "mergeRequest",
+          "comment",
+          "sessionLink",
+          "label",
+          "teamsChange"
+        ]
+      },
       "AutomationCreateTriggerRequestInput": {
         "type": "object",
         "properties": {
@@ -980,6 +1088,21 @@
           }
         },
         "additionalProperties": false
+      },
+      "Choice": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
       },
       "Commit": {
         "type": "object",
@@ -2758,6 +2881,9 @@
           },
           "sizes": {
             "$ref": "#/components/schemas/SizesSetting"
+          },
+          "authorship": {
+            "$ref": "#/components/schemas/AuthorshipPolicy"
           }
         },
         "required": [
@@ -2770,7 +2896,8 @@
           "sandboxesPerUser",
           "runningPerUser",
           "pinnedPerUser",
-          "sizes"
+          "sizes",
+          "authorship"
         ]
       },
       "PolicyBodyInput": {
@@ -4115,6 +4242,9 @@
                 "type": "null"
               }
             ]
+          },
+          "mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -4462,6 +4592,9 @@
           },
           "noWebhooks": {
             "type": "boolean"
+          },
+          "authorship": {
+            "$ref": "#/components/schemas/Authorship"
           }
         },
         "required": [
@@ -4551,6 +4684,16 @@
                 "type": "null"
               }
             ]
+          },
+          "authorship": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorshipInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -4622,6 +4765,21 @@
           }
         },
         "additionalProperties": false
+      },
+      "Toggle": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
       },
       "TokensCreateRequestInput": {
         "type": "object",

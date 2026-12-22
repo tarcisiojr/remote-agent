@@ -29,8 +29,8 @@ func SessionLink(publicURL, sandboxID string) string {
 
 // announce conta na issue que o trabalho começou e onde acompanhar. É um aviso:
 // não conseguir publicá-lo não para a tarefa.
-func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task, sandboxID string) {
-	link := SessionLink(a.PublicURL, sandboxID)
+func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task) {
+	link := SessionLink(a.PublicURL, task.SandboxID)
 	if link == "" || task.IssueIID == 0 || a.client(t) == nil {
 		return
 	}
@@ -39,7 +39,7 @@ func (a *Service) announce(ctx context.Context, t cp.Trigger, task cp.Task, sand
 		a.log.Warn("sem conta para avisar o início na issue", "tarefa", task.ID, "erro", err)
 		return
 	}
-	text := signed("Comecei a trabalhar nesta issue.\n\n" + link)
+	text := a.signed(ctx, t, a.noticeMark(ctx, t, task), "Comecei a trabalhar nesta issue.", link)
 	err = a.client(t).CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, text)
 	a.commentFailed(ctx, t, err)
 }

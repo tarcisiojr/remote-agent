@@ -201,6 +201,12 @@ func (c *Client) UpdateIssue(ctx context.Context, base, token, project string, n
 	return c.do(ctx, base, token, http.MethodPatch, issue, map[string]string{"state": change.State}, nil)
 }
 
+// LabelMergeRequest põe uma label no PR, que para isso é uma issue. O GitHub cria
+// a que não existe se a conta puder escrever no repositório.
+func (c *Client) LabelMergeRequest(ctx context.Context, base, token, project string, number int, label string) error {
+	return c.UpdateIssue(ctx, base, token, project, number, scm.IssueChange{AddLabels: []string{label}})
+}
+
 // CommentMergeRequest publica um comentário no PR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, number int, text string) error {
 	repo, err := repoPath(project)

@@ -11,14 +11,10 @@ import (
 	"unicode/utf8"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/authorship"
 )
 
-const (
-	// agentMark não aparece na página. Os comentários do agente saem com a conta
-	// do dono: sem a marca, o agente responderia a si mesmo.
-	agentMark = "<!-- remote-agents -->"
-	maxNote   = 2500
-)
+const maxNote = 2500
 
 // Motivos para um comentário não ir ao agente.
 var (
@@ -96,7 +92,7 @@ func cutMention(body, mention string) (string, bool) {
 // escuta. Fora de ListenAll, quem começa citando outra pessoa não fala com ele.
 func NoteText(t cp.Trigger, body string) (string, error) {
 	body = strings.TrimSpace(body)
-	if strings.HasSuffix(body, agentMark) {
+	if authorship.ByAgent(body) {
 		return "", ErrAgentNote
 	}
 	mention := t.Mention
@@ -160,7 +156,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
 	// Reabrir a sandbox leva mais do que o servidor espera pela resposta do webhook.
 	a.inBackground(func(ctx context.Context) {
-		a.answer(ctx, t, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
+		a.answer(ctx, t, task, in, a.deliver(ctx, owner, t, task, in, a.notePrompt(t, in, task, text)))
 	})
 	return nil
 }
@@ -188,7 +184,7 @@ func (a *Service) lockTask(id string) (unlock func()) {
 }
 
 // answer conta, na mesma conversa, o que aconteceu com o comentário.
-func (a *Service) answer(ctx context.Context, t cp.Trigger, in NoteInput, err error) {
+func (a *Service) answer(ctx context.Context, t cp.Trigger, task cp.Task, in NoteInput, err error) {
 	if err != nil {
 		a.log.Error("não foi possível entregar o comentário ao agente", "gatilho", t.ID, "erro", err)
 	}
@@ -213,11 +209,30 @@ func (a *Service) answer(ctx context.Context, t cp.Trigger, in NoteInput, err er
 	if in.IssueIID > 0 {
 		comment, number = a.client(t).CommentIssue, in.IssueIID
 	}
-	a.commentFailed(ctx, t, comment(ctx, account.BaseURL, account.Token, in.Project, number, signed(reply)))
+	a.commentFailed(ctx, t, comment(ctx, account.BaseURL, account.Token, in.Project, number, a.signed(ctx, t, a.noticeMark(ctx, t, task), reply, "")))
 }
 
-// signed marca um texto como escrito pelo agente ou pela plataforma.
-func signed(text string) string { return text + "\n\n" + agentMark }
+// signed é o único caminho de um comentário para fora: põe a autoria que a
+// política pede e a marca que impede o agente de responder a si mesmo.
+func (a *Service) signed(ctx context.Context, t cp.Trigger, mark authorship.Mark, text, link string) string {
+	policy := a.svc.AuthorshipFor(ctx, t.TeamID)
+	return policy.Compose(policy.Comment, mark, text, link)
+}
+
+// noticeMark é a autoria dos avisos da plataforma sobre uma tarefa: a da sessão
+// dela ou, antes de haver uma, a do gatilho.
+func (a *Service) noticeMark(ctx context.Context, t cp.Trigger, task cp.Task) authorship.Mark {
+	if task.SandboxID != "" && task.Session != "" {
+		if sb, err := a.store.GetSandbox(ctx, task.SandboxID); err == nil {
+			return a.svc.SessionMark(ctx, sb, task.Session)
+		}
+	}
+	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	if err != nil {
+		a.log.Warn("sem o nome de quem autorizou a tarefa", "tarefa", task.ID, "erro", err)
+	}
+	return a.svc.TaskMark(ctx, t, task, owner)
+}
 
 // noteTask acha a tarefa pela issue comentada ou pelo branch do MR.
 func (a *Service) noteTask(ctx context.Context, t cp.Trigger, account cp.GitAccount, in NoteInput) (cp.Task, error) {
@@ -319,7 +334,7 @@ func (a *Service) reopen(ctx context.Context, owner cp.User, t cp.Trigger, task 
 	if err != nil {
 		return err
 	}
-	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
+	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		// Retomar a sandbox pode ter trazido a sessão de volta, e a entrega pode ter
 		// falhado só por um instante: o nome repetido impede uma segunda.
 		if a.settle(ctx); a.sessions.SendInput(ctx, sb.ID, session, strings.Join(strings.Fields(prompt), " ")) != nil {

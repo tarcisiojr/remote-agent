@@ -529,3 +529,11 @@ func (f *Faulty) AdoptBootTokens(ctx context.Context, keyID string) error {
 func (f *Faulty) SetTriggerSecretHash(ctx context.Context, id, hash string) error {
 	return run(f, "SetTriggerSecretHash", func() error { return f.Store.SetTriggerSecretHash(ctx, id, hash) })
 }
+
+func (f *Faulty) PutSessionMark(ctx context.Context, m cp.SessionMark) error {
+	return run(f, "PutSessionMark", func() error { return f.Store.PutSessionMark(ctx, m) })
+}
+
+func (f *Faulty) SessionMarks(ctx context.Context, sandboxIDs []string) ([]cp.SessionMark, error) {
+	return query(f, "SessionMarks", func() ([]cp.SessionMark, error) { return f.Store.SessionMarks(ctx, sandboxIDs) })
+}

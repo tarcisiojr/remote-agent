@@ -59,7 +59,7 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 		return Sandbox{}, err
 	}
 	moved := Sandbox{
-		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), Title: old.Title, TitleByUser: old.TitleByUser,
+		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), OriginTask: old.OriginTask, Title: old.Title, TitleByUser: old.TitleByUser,
 		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), State: StateProvisioning,
 	}
 	if policy.keptUntil(old).After(s.now()) {

@@ -104,6 +104,12 @@ func (c *Client) MergeRequestBranch(ctx context.Context, base, token, project st
 	return mr.SourceBranch, nil
 }
 
+// LabelMergeRequest põe uma label no MR.
+func (c *Client) LabelMergeRequest(ctx context.Context, base, token, project string, iid int, label string) error {
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d", url.PathEscape(project), iid)
+	return c.do(ctx, base, token, http.MethodPut, path, map[string]string{"add_labels": label}, nil)
+}
+
 // CommentMergeRequest publica um comentário no MR.
 func (c *Client) CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error {
 	return c.comment(ctx, base, token, project, "merge_requests", iid, text)

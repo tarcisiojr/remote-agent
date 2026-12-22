@@ -45,6 +45,19 @@ func TestRetomarAPerdidaRefazOAmbiente(t *testing.T) {
 	}
 }
 
+// Recriada, a sandbox de uma tarefa continua marcando os commits como dela.
+func TestRecriadaMantemAMarcaDaTarefa(t *testing.T) {
+	l := setupLost(t)
+	if err := l.Store.CreateTask(context.Background(), cp.Task{ID: "tsk-1", OwnerID: l.Ana.ID, SandboxID: l.sb.ID, State: cp.TaskRunning}); err != nil {
+		t.Fatal(err)
+	}
+	l.lose(t)
+	l.resume(t, cp.StateRunning)
+	if got := l.Prov.Specs[len(l.Prov.Specs)-1].Env["AGENTD_GIT_TRAILERS"]; !strings.Contains(got, "tsk-1") {
+		t.Errorf("marca: %q", got)
+	}
+}
+
 func TestSuspensaQueSumiuTambemEhRecuperada(t *testing.T) {
 	ctx := context.Background()
 	l := setupLost(t)

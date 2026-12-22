@@ -60,7 +60,7 @@ func (f *faultyKV) Write(ctx context.Context, path string, data map[string]strin
 // brokenSessions é um Relay que recusa tudo.
 type brokenSessions struct{ fakeRelay }
 
-func (*brokenSessions) CreateSession(context.Context, string, string, string) (string, error) {
+func (*brokenSessions) CreateSession(context.Context, string, string, string, []string) (string, error) {
 	return "", errors.New("relay fora do ar")
 }
 

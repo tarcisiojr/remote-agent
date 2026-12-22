@@ -205,14 +205,15 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("escolhendo o agente da tarefa: %w", err))
 	}
-	if _, err := a.sessions.CreateSession(ctx, sb.ID, session, cmd); err != nil {
+	if _, err := a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: session, Command: cmd, Mark: a.svc.TaskMark(ctx, t, task, owner)}); err != nil {
 		a.discard(ctx, owner, sb.ID)
 		return a.fail(ctx, task, sb.ID, fmt.Errorf("abrindo a sessão do agente: %w", err))
 	}
 	if err := a.store.UpdateTask(ctx, task.ID, sb.ID, session, cp.TaskRunning, ""); err != nil {
 		return err
 	}
-	a.announce(ctx, t, task, sb.ID)
+	task.SandboxID, task.Session = sb.ID, session
+	a.announce(ctx, t, task)
 	return nil
 }
 

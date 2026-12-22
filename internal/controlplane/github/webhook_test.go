@@ -79,6 +79,12 @@ func TestBranchEComentarioDoPR(t *testing.T) {
 	if err := c.UpdateIssue(ctx, ts.URL, "bom", "dono/api", 4, change); err != nil || strings.Join(calls, " ") != "POST DELETE PATCH" {
 		t.Errorf("issue: %v %v", calls, err)
 	}
+	if err := c.LabelMergeRequest(ctx, ts.URL, "bom", "dono/api", 4, "agente"); err != nil || strings.Join(calls, " ") != "POST DELETE PATCH POST" {
+		t.Errorf("label do PR: %v %v", calls, err)
+	}
+	if c.LabelMergeRequest(ctx, ts.URL, "bom", "dono/api", 5, "agente") == nil {
+		t.Error("label recusada")
+	}
 	for _, bad := range []scm.IssueChange{{AddLabels: []string{"x"}}, {RemoveLabels: []string{"x"}}, {State: scm.IssueOpen}} {
 		if c.UpdateIssue(ctx, ts.URL, "bom", "dono/api", 5, bad) == nil {
 			t.Errorf("%+v deveria falhar", bad)

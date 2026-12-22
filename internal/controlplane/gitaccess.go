@@ -105,28 +105,43 @@ func (s *Service) SetSandboxConnection(ctx context.Context, user User, id, conne
 	return nil
 }
 
-// OpenMergeRequest abre, com a conta da pessoa, um MR ou PR no repositório da
-// sandbox e o liga a ela. Nasce como rascunho.
+// OpenMergeRequest abre o MR ou PR que a pessoa pediu na interface: o texto é
+// dela, e sai como está. O do agente é OpenAgentMergeRequest.
 func (s *Service) OpenMergeRequest(ctx context.Context, user User, sb Sandbox, req scm.MergeRequest) (scm.CreatedMR, error) {
+	opened, err := s.openMergeRequest(ctx, user, sb, req, "")
+	return opened.CreatedMR, err
+}
+
+// openedMR é um MR recém-aberto, com o que falta para mexer nele.
+type openedMR struct {
+	scm.CreatedMR
+	provider scm.Provider
+	account  GitAccount
+	project  string
+}
+
+// openMergeRequest abre, com a conta da pessoa, um MR ou PR no repositório da
+// sandbox e o liga a ela. Nasce como rascunho. note vai na auditoria.
+func (s *Service) openMergeRequest(ctx context.Context, user User, sb Sandbox, req scm.MergeRequest, note string) (openedMR, error) {
 	if req.SourceBranch == "" || req.TargetBranch == "" || strings.TrimSpace(req.Title) == "" {
-		return scm.CreatedMR{}, fmt.Errorf("%w: informe branch de origem, branch de destino e título", ErrInvalidInput)
+		return openedMR{}, fmt.Errorf("%w: informe branch de origem, branch de destino e título", ErrInvalidInput)
 	}
 	if sb.RepoURL == "" {
-		return scm.CreatedMR{}, fmt.Errorf("%w: a sandbox não tem repositório", ErrInvalidInput)
+		return openedMR{}, fmt.Errorf("%w: a sandbox não tem repositório", ErrInvalidInput)
 	}
 	p, cred, err := s.repoAccount(ctx, sb)
 	if err != nil {
-		return scm.CreatedMR{}, err
+		return openedMR{}, err
 	}
 	project, err := scm.ProjectPath(sb.RepoURL, cred.BaseURL)
 	if err != nil {
-		return scm.CreatedMR{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		return openedMR{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	mr, err := p.Client.CreateMergeRequest(ctx, cred.BaseURL, cred.Token, project, req)
 	if err != nil {
-		return scm.CreatedMR{}, &SCMError{p.ID, err}
+		return openedMR{}, &SCMError{p.ID, err}
 	}
-	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL)
+	s.Audit(ctx, user, p.CreateAction, sb.ID, mr.WebURL+note)
 	link := Link{
 		Kind: LinkChange, Source: p.ID, Ref: fmt.Sprintf("%s%d", p.Mark, mr.IID),
 		Title: shorten(req.Title, maxLinkTitle), URL: mr.WebURL, State: LinkOpen,
@@ -135,7 +150,7 @@ func (s *Service) OpenMergeRequest(ctx context.Context, user User, sb Sandbox, r
 	if err := s.AddLink(ctx, sb.ID, link); err != nil {
 		s.log.WarnContext(ctx, "não foi possível ligar o MR à sandbox", "sandbox", sb.ID, "erro", err)
 	}
-	return mr, nil
+	return openedMR{mr, p, cred, project}, nil
 }
 
 // shorten limita um texto a limit caracteres, numa linha só.

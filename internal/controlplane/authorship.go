@@ -1,0 +1,331 @@
+package controlplane
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"remote-agents/internal/controlplane/authorship"
+	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/protocol"
+)
+
+// Este arquivo liga a autoria (pacote authorship) às sessões, à política e ao
+// que sai com a conta da pessoa.
+
+// SessionMark é a autoria do que sai de uma sessão.
+type SessionMark struct {
+	SandboxID string
+	Session   string
+	authorship.Mark
+}
+
+// AuthorshipStore guarda a autoria de cada sessão.
+type AuthorshipStore interface {
+	// PutSessionMark grava a de uma sessão que abriu, no lugar da de uma
+	// anterior com o mesmo nome. ErrNotFound se a sandbox não existe.
+	PutSessionMark(ctx context.Context, m SessionMark) error
+	SessionMarks(ctx context.Context, sandboxIDs []string) ([]SessionMark, error)
+}
+
+const maxLabel = 64
+
+// Authorship é o que a organização ou o time escolhe mostrar no git. Campo
+// ausente herda: no time, da organização; na organização, o padrão, que é ligado.
+type Authorship struct {
+	// Commit põe linhas no fim da mensagem dos commits do agente.
+	Commit *bool `json:"commit,omitempty"`
+	// MergeRequest e Comment põem o rodapé no que o agente publica.
+	MergeRequest *bool `json:"mergeRequest,omitempty"`
+	Comment      *bool `json:"comment,omitempty"`
+	// SessionLink põe o endereço da sessão no MR e nos avisos na issue. O
+	// repositório pode ser público, e o endereço é o da plataforma.
+	SessionLink *bool `json:"sessionLink,omitempty"`
+	// Label é posta nos MRs do agente; vazia, nenhuma.
+	Label *string `json:"label,omitempty"`
+	// TeamsChange deixa cada time escolher as dele. Só vale na organização.
+	TeamsChange bool `json:"teamsChange,omitempty"`
+}
+
+// Check confere a escolha.
+func (a Authorship) Check() error {
+	if a.Label == nil || *a.Label == "" {
+		return nil
+	}
+	l := *a.Label
+	// A vírgula separa labels na API do GitLab.
+	if l != strings.TrimSpace(l) || utf8.RuneCountInString(l) > maxLabel || strings.ContainsRune(l, ',') || strings.ContainsFunc(l, func(r rune) bool { return r < ' ' || HiddenRune(r) }) {
+		return fmt.Errorf("%w: a label tem até %d caracteres, sem vírgula nem espaço nas pontas", ErrInvalidInput, maxLabel)
+	}
+	return nil
+}
+
+// Toggle é uma opção em vigor e de onde ela veio.
+type Toggle struct {
+	Value  bool         `json:"value"`
+	Origin PolicyOrigin `json:"origin"`
+}
+
+// Choice é um texto em vigor e de onde ele veio.
+type Choice struct {
+	Value  string       `json:"value"`
+	Origin PolicyOrigin `json:"origin"`
+}
+
+// AuthorshipPolicy é a autoria em vigor, com a origem de cada valor.
+type AuthorshipPolicy struct {
+	Commit       Toggle `json:"commit"`
+	MergeRequest Toggle `json:"mergeRequest"`
+	Comment      Toggle `json:"comment"`
+	SessionLink  Toggle `json:"sessionLink"`
+	Label        Choice `json:"label"`
+	// TeamsChange diz se a organização deixa os times mudarem.
+	TeamsChange bool `json:"teamsChange"`
+}
+
+// EffectiveAuthorship junta a organização e o time, se ela o deixa mudar. team
+// nil é um recurso pessoal.
+func EffectiveAuthorship(org Authorship, team *Authorship) AuthorshipPolicy {
+	if team == nil || !org.TeamsChange {
+		team = &Authorship{}
+	}
+	toggle := func(org, team *bool) Toggle {
+		value, origin := effective(true, org, team)
+		return Toggle{value, origin}
+	}
+	label, origin := effective("", org.Label, team.Label)
+	return AuthorshipPolicy{
+		Commit: toggle(org.Commit, team.Commit), MergeRequest: toggle(org.MergeRequest, team.MergeRequest),
+		Comment: toggle(org.Comment, team.Comment), SessionLink: toggle(org.SessionLink, team.SessionLink),
+		Label: Choice{label, origin}, TeamsChange: org.TeamsChange,
+	}
+}
+
+// Compose monta o texto publicado: com o rodapé, se a opção (MergeRequest ou
+// Comment) estiver ligada, e com o link da sessão, se a política o deixar sair.
+func (p AuthorshipPolicy) Compose(part Toggle, mark authorship.Mark, text, link string) string {
+	footer := ""
+	if part.Value {
+		footer = mark.Footer()
+	}
+	if !p.SessionLink.Value {
+		link = ""
+	}
+	return authorship.Compose(text, footer, link)
+}
+
+// effective é o valor que vale e de quem ele é. Quem repete o valor que herdaria
+// não mudou nada.
+func effective[T comparable](value T, org, team *T) (T, PolicyOrigin) {
+	origin := FromInstallation
+	if org != nil {
+		value, origin = *org, FromOrganization
+	}
+	if team != nil && *team != value {
+		value, origin = *team, FromTeam
+	}
+	return value, origin
+}
+
+// AuthorshipFor é a autoria em vigor nos recursos do time. Se não der para ler
+// a política, o trabalho segue marcado e sem mostrar o endereço da plataforma.
+func (s *Service) AuthorshipFor(ctx context.Context, teamID string) AuthorshipPolicy {
+	p, err := s.PolicyFor(ctx, teamID)
+	if err != nil {
+		s.log.WarnContext(ctx, "sem a política de autoria; usando a marca padrão", "erro", err)
+		p.Authorship = EffectiveAuthorship(Authorship{SessionLink: new(false)}, nil)
+	}
+	return p.Authorship
+}
+
+// SessionRequest é uma sessão a abrir.
+type SessionRequest struct {
+	Name    string // vazio, o agentd escolhe
+	Command string
+	// Mark é a autoria; Agent vazio é tirado do comando.
+	Mark authorship.Mark
+}
+
+// OpenSession abre a sessão com a marca dos commits e guarda a autoria dela.
+// Toda sessão aberta pela plataforma passa por aqui.
+func (s *Service) OpenSession(ctx context.Context, sessions SessionCommands, sb Sandbox, req SessionRequest) (string, error) {
+	mark := req.Mark
+	mark.Agent = cmp.Or(s.agentNameOf(ctx, req.Command), mark.Agent)
+	var trailers []string
+	if s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
+		trailers = mark.Trailers()
+	}
+	name, err := sessions.CreateSession(ctx, sb.ID, req.Name, req.Command, trailers)
+	if err != nil {
+		return "", err
+	}
+	// A sessão já está aberta: sem o registro, SessionMark deduz a autoria.
+	if err := s.store.PutSessionMark(ctx, SessionMark{SandboxID: sb.ID, Session: name, Mark: mark}); err != nil {
+		s.log.WarnContext(ctx, "não foi possível guardar a autoria da sessão", "sandbox", sb.ID, "sessao", name, "erro", err)
+	}
+	return name, nil
+}
+
+// agentNameOf é o nome, no catálogo, do agente que o comando abre.
+func (s *Service) agentNameOf(ctx context.Context, command string) string {
+	catalog, err := s.agentCatalog(ctx)
+	if err != nil {
+		catalog = builtinAgents
+	}
+	a, _ := agentOfCommand(catalog, command)
+	return a.Name
+}
+
+// TaskMark é a autoria do agente numa tarefa: ele age sozinho, com a
+// autorização do dono do gatilho.
+func (s *Service) TaskMark(ctx context.Context, t Trigger, task Task, owner User) authorship.Mark {
+	trigger := authorship.ByIssue
+	switch {
+	case t.IsSchedule():
+		trigger = authorship.BySchedule
+	case t.IsTool():
+		trigger = authorship.ByEvent
+	}
+	mark := authorship.Mark{Mode: authorship.Autonomous, Trigger: trigger, TaskID: task.ID, AuthorizedBy: owner.Name}
+	if agents, err := s.Agents(ctx); err == nil {
+		if i := slices.IndexFunc(agents, func(a Agent) bool { return a.ID == t.Agent || t.Agent == "" && a.Default }); i >= 0 {
+			mark.Agent = agents[i].Name
+		}
+	}
+	return mark
+}
+
+// SandboxTask é a tarefa que abriu a sandbox; vazio, foi a pessoa. É o que o
+// servidor sabe sozinho, seja qual for a sessão que a sandbox diga ter usado.
+func (s *Service) SandboxTask(ctx context.Context, sandboxID string) (string, error) {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	return sb.OriginTask, err
+}
+
+// SessionMark é a autoria do que a sessão publica. Quem diz a sessão é a sandbox;
+// a tarefa de origem vem sempre do servidor. Sem registro (a sessão que o agentd
+// reabre, as anteriores a esta versão ou um agente que não diz a dele), vale a
+// origem da sandbox: a de uma tarefa é autônoma.
+func (s *Service) SessionMark(ctx context.Context, sb Sandbox, session string) authorship.Mark {
+	marks := s.sessionMarks(ctx, sb.ID)
+	i := slices.IndexFunc(marks, func(m SessionMark) bool { return m.Session == session })
+	if i < 0 {
+		return s.originMark(ctx, sb, marks)
+	}
+	mark := marks[i].Mark
+	if mark.TaskID == "" {
+		mark.TaskID = sb.OriginTask
+	}
+	return mark
+}
+
+func (s *Service) sessionMarks(ctx context.Context, sandboxID string) []SessionMark {
+	marks, err := s.store.SessionMarks(ctx, []string{sandboxID})
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível ler a autoria da sessão", "sandbox", sandboxID, "erro", err)
+	}
+	return marks
+}
+
+func (s *Service) originMark(ctx context.Context, sb Sandbox, marks []SessionMark) authorship.Mark {
+	mark := authorship.Mark{Mode: authorship.Assisted}
+	if command, err := s.AgentCommand(ctx, sb); err == nil {
+		mark.Agent = s.agentNameOf(ctx, command)
+	}
+	if sb.OriginTask == "" {
+		return mark
+	}
+	// A sessão da própria tarefa sabe o que a acionou e quem autorizou.
+	if j := slices.IndexFunc(marks, func(m SessionMark) bool { return m.TaskID == sb.OriginTask }); j >= 0 {
+		return marks[j].Mark
+	}
+	mark.Mode, mark.TaskID = authorship.Autonomous, sb.OriginTask
+	if owner, err := s.store.GetUser(ctx, sb.OwnerID); err == nil {
+		mark.AuthorizedBy = owner.Name
+	}
+	return mark
+}
+
+// AuthorDetail é a autoria como a auditoria a guarda: primeiro a origem da
+// sandbox, que o servidor sabe; depois a sessão, que é a sandbox quem informa.
+func (s *Service) AuthorDetail(ctx context.Context, sandboxID, session string) string {
+	out := "origem=pessoa"
+	task, err := s.SandboxTask(ctx, sandboxID)
+	switch {
+	case err != nil:
+		s.log.WarnContext(ctx, "não foi possível ler a tarefa da sandbox", "sandbox", sandboxID, "erro", err)
+		out = "origem=desconhecida"
+	case task != "":
+		out = "origem=tarefa tarefa=" + task
+	}
+	if !protocol.ValidID(session) {
+		return out + " sessão não informada"
+	}
+	out += " sessão=" + session
+	marks := s.sessionMarks(ctx, sandboxID)
+	i := slices.IndexFunc(marks, func(m SessionMark) bool { return m.Session == session })
+	if i < 0 {
+		return out + " sem registro"
+	}
+	return out + " modo=" + string(marks[i].Mode) + " agente=" + marks[i].Agent
+}
+
+// defaultTrailers marca os commits das sessões que o agentd abre sozinho.
+func (s *Service) defaultTrailers(ctx context.Context, sb Sandbox) []string {
+	if !s.AuthorshipFor(ctx, sb.TeamID).Commit.Value {
+		return nil
+	}
+	return s.originMark(ctx, sb, s.sessionMarks(ctx, sb.ID)).Trailers()
+}
+
+// withModes diz o modo de cada sessão. O que veio da sandbox não vale: quem
+// decide é o control plane.
+func (s *Service) withModes(ctx context.Context, sbs []Sandbox) func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
+	ids := make([]string, len(sbs))
+	for i, sb := range sbs {
+		ids[i] = sb.ID
+	}
+	marks, err := s.store.SessionMarks(ctx, ids)
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível ler a autoria das sessões", "erro", err)
+	}
+	modes := map[[2]string]string{}
+	for _, m := range marks {
+		modes[[2]string{m.SandboxID, m.Session}] = string(m.Mode)
+	}
+	return func(sandboxID string, sessions []protocol.SessionInfo) []protocol.SessionInfo {
+		out := slices.Clone(sessions)
+		for i := range out {
+			out[i].Mode = modes[[2]string{sandboxID, out[i].Name}]
+		}
+		return out
+	}
+}
+
+// AgentMergeRequest é o MR ou PR que o agente pede para abrir.
+type AgentMergeRequest struct {
+	scm.MergeRequest
+	Session string // a que pediu; vazia se o agente não se identifica
+	Link    string // da sessão, em Markdown; sai se a política deixar
+}
+
+// OpenAgentMergeRequest abre o MR do agente, com o rodapé que a política pede.
+// warning conta o que não deu certo num MR que abriu.
+func (s *Service) OpenAgentMergeRequest(ctx context.Context, owner User, sb Sandbox, req AgentMergeRequest) (mr scm.CreatedMR, warning string, err error) {
+	mark, policy := s.SessionMark(ctx, sb, req.Session), s.AuthorshipFor(ctx, sb.TeamID)
+	req.Description = policy.Compose(policy.MergeRequest, mark, req.Description, req.Link)
+	opened, err := s.openMergeRequest(ctx, owner, sb, req.MergeRequest, " "+s.AuthorDetail(ctx, sb.ID, req.Session))
+	if err != nil {
+		return scm.CreatedMR{}, "", err
+	}
+	if label := policy.Label.Value; label != "" {
+		if err := opened.provider.Client.LabelMergeRequest(ctx, opened.account.BaseURL, opened.account.Token, opened.project, opened.IID, label); err != nil {
+			s.log.WarnContext(ctx, "o MR saiu sem a label", "sandbox", sb.ID, "label", label, "erro", err)
+			warning = fmt.Sprintf("O servidor recusou a label %q; o resto deu certo. Não tente pô-la de outro jeito.", label)
+		}
+	}
+	return opened.CreatedMR, warning, nil
+}

@@ -55,6 +55,9 @@ func describe(name string, p cp.TeamPolicy) string {
 	if limits, _ := json.Marshal(p.Limits); string(limits) != "{}" { // só números e nomes: não falha
 		text += ", limits=" + string(limits)
 	}
+	if a, _ := json.Marshal(p.Authorship); string(a) != "{}" {
+		text += ", authorship=" + string(a)
+	}
 	return text
 }
 
@@ -67,6 +70,8 @@ type PolicyChange struct {
 	NoWebhooks *bool `json:"noWebhooks,omitempty"`
 	// Limits é só dos times: ausente, fica como está; vazio, volta a herdar tudo.
 	Limits *cp.TeamLimits `json:"limits,omitempty"`
+	// Authorship ausente fica como está; vazio, volta a herdar tudo.
+	Authorship *cp.Authorship `json:"authorship,omitempty"`
 }
 
 func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
@@ -79,6 +84,12 @@ func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 			return cp.TeamPolicy{}, err
 		}
 		p.Limits = *c.Limits
+	}
+	if c.Authorship != nil {
+		if err := c.Authorship.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Authorship = *c.Authorship
 	}
 	return p, nil
 }

@@ -72,7 +72,7 @@ func (s *Server) addHumanTools(srv *mcp.Server, sandboxID, session string) {
 		if s.automation == nil {
 			return nil, out, nil
 		}
-		task, err := s.automation.CommentIssue(ctx, sandboxID, q.Markdown())
+		task, err := s.automation.CommentIssue(ctx, sandboxID, session, q.Markdown())
 		switch {
 		case err == nil:
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
@@ -108,7 +108,7 @@ func (s *Server) addSecretTool(srv *mcp.Server, sandboxID, session string) {
 			return nil, out, nil
 		}
 		text := fmt.Sprintf("O agente precisa da variável `%s`: %s\n\nSalve o valor na plataforma, em Configurações > Variáveis. Não escreva o valor aqui.", req.Name, req.Reason)
-		if task, err := s.automation.CommentIssue(ctx, sandboxID, text); err == nil {
+		if task, err := s.automation.CommentIssue(ctx, sandboxID, session, text); err == nil {
 			out.Issue = cmp.Or(task.IssueURL, fmt.Sprintf("%s#%d", task.Project, task.IssueIID))
 		} else if !errors.Is(err, cp.ErrNotFound) {
 			s.log.WarnContext(ctx, "pedido de variável fora da issue", "sandbox", sandboxID, "erro", err)

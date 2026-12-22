@@ -191,3 +191,47 @@ func TestSomaIgnoraOFimDeLinha(t *testing.T) {
 		t.Error("um conteúdo diferente deu a mesma soma")
 	}
 }
+
+// As sandboxes de antes da 0041 ganham a tarefa mais recente ligada a elas.
+func TestOrigemDasSandboxesQueJaExistiam(t *testing.T) {
+	url := databaseUntil(t, "migrations/0040")
+	conn := connect(t, url)
+	execSQL(t, conn, `WITH u AS (INSERT INTO users (subject, email, name, role) VALUES ('s', 'a@x.com', 'Ana', 'dev') RETURNING id),
+		g AS (INSERT INTO triggers (id, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) SELECT 'trg', id, 'r', 'l', 'b', 'x', 'h' FROM u RETURNING id)
+		INSERT INTO sandboxes (id, owner_id, blueprint, state) SELECT x, u.id, 'b', 'running' FROM u, g, unnest(ARRAY['sbx-tarefa', 'sbx-pessoa']) x`)
+	execSQL(t, conn, `INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, project, issue_iid, issue_url, title, branch, state, created_at)
+		SELECT 'tsk-' || n, 'trg', owner_id, id, 'a/b', n, '', '', 'b' || n, 'done', now() + n * interval '1 minute' FROM sandboxes, generate_series(1, 2) n WHERE id = 'sbx-tarefa'`)
+	open(t, url)
+	var got string
+	if err := conn.QueryRow(context.Background(), "SELECT string_agg(id || '=' || origin_task, ' ' ORDER BY id) FROM sandboxes").Scan(&got); err != nil || got != "sbx-pessoa= sbx-tarefa=tsk-2" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// Quem já aplicou a 0042, de uma versão intermediária, ganha a 0041 depois e
+// chega ao mesmo banco de quem começou do zero.
+func TestAutoriaEntraDepoisDaCredencialDoAgentd(t *testing.T) {
+	ctx := context.Background()
+	columns := func(url string) (out string) {
+		t.Helper()
+		if err := connect(t, url).QueryRow(ctx, `SELECT string_agg(concat_ws(' ', table_name, column_name, data_type, is_nullable, column_default), E'\n' ORDER BY table_name, column_name)
+			FROM information_schema.columns WHERE table_schema = 'public'`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	late := databaseUntil(t, "migrations/0040")
+	if err := pgx.BeginFunc(ctx, connect(t, late), func(tx pgx.Tx) error {
+		return applyMigration(ctx, tx, "migrations/0042_credencial_do_agentd.sql")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := storetest.NewDatabase(t)
+	for _, url := range []string{late, fresh} {
+		open(t, url)
+		checkMigrated(t, connect(t, url))
+	}
+	if got, want := columns(late), columns(fresh); got != want || !strings.Contains(want, "sandboxes origin_task") {
+		t.Errorf("os bancos diferem:\n%s\n---\n%s", got, want)
+	}
+}

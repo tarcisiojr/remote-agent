@@ -161,13 +161,13 @@ func TestTarefaEmAndamentoPerdeACredencial(t *testing.T) {
 	}
 	before := len(a.Commenter.Comments)
 	setRepos(t, a, "con-1", noRepos)
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "pronto"); !cp.RepoDenied(err) {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "", "pronto"); !cp.RepoDenied(err) {
 		t.Errorf("comentar: %v", err)
 	}
 	if _, err := a.Auto.ReadIssue(ctx, task.SandboxID); !cp.RepoDenied(err) {
 		t.Errorf("ler a issue: %v", err)
 	}
-	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "Feito"); !cp.RepoDenied(err) {
+	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "", "Feito"); !cp.RepoDenied(err) {
 		t.Errorf("mover o cartão: %v", err)
 	}
 	if err := a.Auto.HandleNote(ctx, tr, automation.NoteInput{Project: "grupo/api", IssueIID: 7, Author: "ana", Body: "continue"}); !cp.RepoDenied(err) {

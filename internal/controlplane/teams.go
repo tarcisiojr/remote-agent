@@ -33,6 +33,9 @@ type TeamPolicy struct {
 	// pessoais. É uma proibição, e não uma permissão, porque quem liga os webhooks
 	// é a organização (WebhookPolicy): sem escolha do time, vale o que ela diz.
 	NoWebhooks bool `json:"noWebhooks,omitempty"`
+	// Authorship é o que aparece no git do que o agente faz (ver
+	// EffectiveAuthorship).
+	Authorship Authorship `json:"authorship,omitzero"`
 }
 
 // Unrestricted é a escolha de um time que só segue a organização.

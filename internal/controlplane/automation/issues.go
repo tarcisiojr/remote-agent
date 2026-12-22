@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/scm"
 )
 
@@ -45,18 +46,30 @@ func (a *Service) IssueTask(ctx context.Context, sandboxID string) (cp.Task, err
 
 // CommentIssue publica um comentário do agente na issue que abriu a sandbox, com
 // a conta do dono. O agente não escolhe a issue: só a da própria tarefa.
-func (a *Service) CommentIssue(ctx context.Context, sandboxID, text string) (cp.Task, error) {
+func (a *Service) CommentIssue(ctx context.Context, sandboxID, session, text string) (cp.Task, error) {
 	text = strings.TrimSpace(text)
-	if text == "" || utf8.RuneCountInString(text) > maxIssueComment {
-		return cp.Task{}, fmt.Errorf("%w: o comentário deve ter até %d caracteres", cp.ErrInvalidInput, maxIssueComment)
+	if text == "" {
+		return cp.Task{}, fmt.Errorf("%w: escreva o comentário", cp.ErrInvalidInput)
 	}
-	return a.onIssue(ctx, sandboxID, "task.comment", "", needIssues, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
-		return c.CommentIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, signed(text))
+	if utf8.RuneCountInString(text) > maxIssueComment {
+		return cp.Task{}, commentTooLong(maxIssueComment)
+	}
+	return a.onIssue(ctx, sandboxID, session, "task.comment", "", needIssues, func(c issueCall) error {
+		full := a.signed(ctx, c.trigger, c.mark, text, "")
+		if over := utf8.RuneCountInString(full) - maxIssueComment; over > 0 {
+			return commentTooLong(utf8.RuneCountInString(text) - over)
+		}
+		return c.client.CommentIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, full)
 	})
 }
 
+// commentTooLong diz quanto cabe, já descontado o rodapé.
+func commentTooLong(limit int) error {
+	return fmt.Errorf("%w: o comentário deve ter até %d caracteres", cp.ErrInvalidInput, limit)
+}
+
 // UpdateIssue muda o estado e as labels da issue que abriu a sandbox.
-func (a *Service) UpdateIssue(ctx context.Context, sandboxID string, change scm.IssueChange) (cp.Task, error) {
+func (a *Service) UpdateIssue(ctx context.Context, sandboxID, session string, change scm.IssueChange) (cp.Task, error) {
 	if change.State == "" && len(change.AddLabels)+len(change.RemoveLabels) == 0 {
 		return cp.Task{}, fmt.Errorf("%w: informe o estado ou as labels", cp.ErrInvalidInput)
 	}
@@ -69,8 +82,8 @@ func (a *Service) UpdateIssue(ctx context.Context, sandboxID string, change scm.
 		}
 	}
 	detail := fmt.Sprintf(" estado=%s +%v -%v", change.State, change.AddLabels, change.RemoveLabels)
-	return a.onIssue(ctx, sandboxID, "task.issue", detail, needIssues, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
-		return c.UpdateIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, change)
+	return a.onIssue(ctx, sandboxID, session, "task.issue", detail, needIssues, func(c issueCall) error {
+		return c.client.UpdateIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, change)
 	})
 }
 
@@ -79,15 +92,15 @@ const maxColumn = 100
 
 // MoveIssue põe o cartão da issue que abriu a sandbox na coluna dos quadros do
 // projeto e devolve os quadros onde ele mudou.
-func (a *Service) MoveIssue(ctx context.Context, sandboxID, column string) (cp.Task, []string, error) {
+func (a *Service) MoveIssue(ctx context.Context, sandboxID, session, column string) (cp.Task, []string, error) {
 	column = strings.TrimSpace(column)
 	if column == "" || utf8.RuneCountInString(column) > maxColumn || strings.ContainsFunc(column, unicode.IsControl) {
 		return cp.Task{}, nil, fmt.Errorf("%w: informe a coluna, com até %d caracteres", cp.ErrInvalidInput, maxColumn)
 	}
 	var moved []string
-	task, err := a.onIssue(ctx, sandboxID, "task.move", " coluna="+column, needBoards, func(c scm.Client, account cp.GitAccount, task cp.Task) error {
+	task, err := a.onIssue(ctx, sandboxID, session, "task.move", " coluna="+column, needBoards, func(c issueCall) error {
 		var err error
-		moved, err = c.MoveIssue(ctx, account.BaseURL, account.Token, task.Project, task.IssueIID, column)
+		moved, err = c.client.MoveIssue(ctx, c.account.BaseURL, c.account.Token, c.task.Project, c.task.IssueIID, column)
 		return err
 	})
 	return task, moved, err
@@ -99,8 +112,18 @@ const (
 	needBoards = "acesso aos quadros (no GitHub, o escopo project de um token clássico ou a permissão Projects da organização; no GitLab, o escopo api)"
 )
 
-// onIssue age na issue da tarefa com a conta do dono e registra na auditoria.
-func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need string, do func(scm.Client, cp.GitAccount, cp.Task) error) (cp.Task, error) {
+// issueCall é uma ação do agente na issue da tarefa.
+type issueCall struct {
+	client  scm.Client
+	account cp.GitAccount
+	task    cp.Task
+	trigger cp.Trigger
+	mark    authorship.Mark // da sessão que pediu
+}
+
+// onIssue age na issue da tarefa com a conta do dono e registra na auditoria,
+// com a autoria da sessão que pediu.
+func (a *Service) onIssue(ctx context.Context, sandboxID, session, action, detail, need string, do func(issueCall) error) (cp.Task, error) {
 	task, t, account, err := a.issueAccess(ctx, sandboxID)
 	if err != nil {
 		return cp.Task{}, err
@@ -112,7 +135,15 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need s
 	if !allowed {
 		return cp.Task{}, fmt.Errorf("%w: limite de %d ações na issue por tarefa", cp.ErrConflict, maxIssueActions)
 	}
-	err = do(a.client(t), account, task)
+	sb, err := a.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return cp.Task{}, err
+	}
+	mark := a.svc.SessionMark(ctx, sb, session)
+	err = do(issueCall{a.client(t), account, task, t, mark})
+	if errors.Is(err, cp.ErrInvalidInput) {
+		return cp.Task{}, err
+	}
 	if errors.Is(err, scm.ErrUnauthorized) {
 		return cp.Task{}, fmt.Errorf("%w: o token da pessoa não permite esta ação; peça a ela para incluir %s e conectar de novo em Configurações", cp.ErrConflict, need)
 	}
@@ -120,7 +151,7 @@ func (a *Service) onIssue(ctx context.Context, sandboxID, action, detail, need s
 		return cp.Task{}, fmt.Errorf("%w: %s", cp.ErrConflict, err)
 	}
 	if owner, err := a.store.GetUser(ctx, task.OwnerID); err == nil {
-		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s", task.Project, task.IssueIID, detail))
+		a.svc.Audit(ctx, owner, action, task.ID, fmt.Sprintf("%s#%d%s %s", task.Project, task.IssueIID, detail, a.svc.AuthorDetail(ctx, sandboxID, session)))
 	}
 	return task, nil
 }

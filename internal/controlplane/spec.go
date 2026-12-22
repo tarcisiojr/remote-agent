@@ -54,7 +54,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		return provider.Spec{}, err
 	}
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res), s.authorshipEnv(ctx, sb), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
@@ -127,6 +127,17 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources) m
 		"AGENTD_GIT_EMAIL":    user.Email,
 	}
 	maps.Copy(env, s.adapterEnv())
+	return env
+}
+
+// authorshipEnv diz ao agentd onde guardar a marca de cada sessão, para ela
+// sobreviver a uma sandbox recriada, e a que vale nas que ele abre sozinho.
+func (s *Service) authorshipEnv(ctx context.Context, sb Sandbox) map[string]string {
+	env := map[string]string{"AGENTD_STATE_DIR": s.cfg.HomeMount}
+	if trailers := s.defaultTrailers(ctx, sb); len(trailers) > 0 {
+		data, _ := json.Marshal(trailers) // só textos: não falha
+		env["AGENTD_GIT_TRAILERS"] = string(data)
+	}
 	return env
 }
 

@@ -172,6 +172,41 @@ func testMemories(t *testing.T, s cp.Store) {
 	}
 }
 
+// A sandbox guarda a tarefa que a abriu, também depois de o gatilho sair com ela.
+func testTaskOrigin(t *testing.T, s cp.Store, owner string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	origin := func(id, want string) {
+		t.Helper()
+		if sb, err := s.GetSandbox(ctx, id); err != nil || sb.OriginTask != want {
+			t.Fatalf("origem de %s: %q %v", id, sb.OriginTask, err)
+		}
+	}
+	for _, sb := range []cp.Sandbox{{ID: "sbx-origem"}, {ID: "sbx-direta"}, {ID: "sbx-trocada", OriginTask: "tsk-origem"}} {
+		sb.OwnerID, sb.Blueprint, sb.State = owner, "linux", cp.StateRunning
+		must(s.CreateSandbox(ctx, sb, cp.Quota{}))
+	}
+	must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-origem", Provider: cp.ProviderGitLab, OwnerID: owner, RepoURL: "https://gitlab.com/a/b", Label: "origem", Blueprint: "linux"}))
+	must(s.CreateTask(ctx, cp.Task{ID: "tsk-origem", TriggerID: "trg-origem", OwnerID: owner, Project: "a/b", IssueIID: 70, Branch: "agent/issue-70", State: cp.TaskStarting}))
+	origin("sbx-origem", "")
+	must(s.UpdateTask(ctx, "tsk-origem", "sbx-origem", "", cp.TaskStarting, ""))
+	must(s.UpdateTask(ctx, "tsk-origem", "", "s", cp.TaskRunning, ""))
+	must(s.CreateTask(ctx, cp.Task{ID: "tsk-direta", TriggerID: "trg-origem", OwnerID: owner, SandboxID: "sbx-direta", Project: "a/b", IssueIID: 71, Branch: "agent/issue-71", State: cp.TaskRunning}))
+	must(s.DeleteTrigger(ctx, "trg-origem"))
+	if _, err := s.FindTaskByIssue(ctx, "trg-origem", 70); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("a tarefa sai com o gatilho: %v", err)
+	}
+	for id, want := range map[string]string{"sbx-origem": "tsk-origem", "sbx-direta": "tsk-direta", "sbx-trocada": "tsk-origem"} {
+		origin(id, want)
+		must(s.DeleteSandbox(ctx, id))
+	}
+}
+
 func testAutomation(t *testing.T, s cp.Store) {
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|9", Email: "e@x.com", Name: "Eva", Role: cp.RoleDev})
 	tr := cp.Trigger{ID: "trg-1", Provider: cp.ProviderGitHub, OwnerID: ana.ID, RepoURL: "https://gitlab.com/a/b", Label: "agent", Blueprint: "linux", PermissionMode: "bypassPermissions", SecretHash: "h"}
@@ -220,6 +255,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 		t.Fatalf("ListTasks: %+v", list)
 	}
 	testDoneTasks(t, s, ana.ID)
+	testTaskOrigin(t, s, ana.ID)
 	testLimits(t, s)
 	testAgentSettings(t, s)
 	testCustomAgents(t, s)
@@ -227,6 +263,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	testSchedules(t, s, ana.ID)
 	testPageTasks(t, s, ana.ID)
 	testLinks(t, s, ana.ID)
+	testSessionMarks(t, s, ana.ID)
 	if err := s.SetTriggerUsers(ctx, "trg-1", []string{"bia", "caio"}); err != nil {
 		t.Fatal(err)
 	}

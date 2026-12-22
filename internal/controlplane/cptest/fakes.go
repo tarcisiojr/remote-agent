@@ -280,19 +280,21 @@ func (f Secrets) ConnectionToken(_ context.Context, c cp.Connection) (string, er
 type Sessions struct {
 	mu        sync.Mutex
 	Created   []string
+	Trailers  [][]string // de cada sessão criada
 	Inputs    []string
 	InputErr  error
 	InputErrs int // quantas das próximas entregas falham
 	CreateErr error
 }
 
-func (f *Sessions) CreateSession(_ context.Context, sandboxID, name, command string) (string, error) {
+func (f *Sessions) CreateSession(_ context.Context, sandboxID, name, command string, trailers []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.CreateErr != nil {
 		return "", f.CreateErr
 	}
 	f.Created = append(f.Created, sandboxID+"|"+name+"|"+command)
+	f.Trailers = append(f.Trailers, trailers)
 	return name, nil
 }
 
@@ -360,8 +362,23 @@ func (f *Commenter) SearchRepositories(context.Context, string, string, scm.Repo
 	return scm.RepoPage{Paths: []string{"acme/api", "acme/site"}}, f.Err
 }
 
-func (f *Commenter) CreateMergeRequest(context.Context, string, string, string, scm.MergeRequest) (scm.CreatedMR, error) {
-	return scm.CreatedMR{}, f.Err
+// CreateMergeRequest guarda a descrição junto dos comentários.
+func (f *Commenter) CreateMergeRequest(_ context.Context, _, _, project string, mr scm.MergeRequest) (scm.CreatedMR, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Err != nil {
+		return scm.CreatedMR{}, f.Err
+	}
+	f.Comments = append(f.Comments, project+"!MR "+mr.Description)
+	return scm.CreatedMR{IID: 1, WebURL: "https://" + project + "/mr/1"}, nil
+}
+
+// LabelMergeRequest recusa a label "negada".
+func (f *Commenter) LabelMergeRequest(_ context.Context, _, _, project string, iid int, label string) error {
+	if label == "negada" {
+		return scm.ErrUnauthorized
+	}
+	return f.CommentMergeRequest(context.Background(), "", "", project, iid, "label "+label)
 }
 
 // Commenter é um servidor de código que guarda os comentários.

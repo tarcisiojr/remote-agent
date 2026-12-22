@@ -24,6 +24,8 @@ type Client interface {
 	GetIssue(ctx context.Context, base, token, project string, iid int) (Issue, error)
 	UpdateIssue(ctx context.Context, base, token, project string, iid int, change IssueChange) error
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
+	// LabelMergeRequest põe uma label no MR ou PR.
+	LabelMergeRequest(ctx context.Context, base, token, project string, iid int, label string) error
 	// MergeRequestBranch devolve o branch de origem, ou vazio se ele não é do projeto.
 	MergeRequestBranch(ctx context.Context, base, token, project string, iid int) (string, error)
 	// MoveIssue põe o cartão da issue na coluna dos quadros do projeto e devolve

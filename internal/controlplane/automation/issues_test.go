@@ -17,18 +17,18 @@ func TestAgenteComentaSoNaPropriaIssue(t *testing.T) {
 	ctx := context.Background()
 	tr := cptest.StartedTask(t, a)
 	task, _ := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, " Resposta "); err != nil {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, " Resposta "); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.Commenter.Comments; len(got) != 1 || got[0] != "grupo/api#7!Resposta\n\n<!-- remote-agents -->" {
+	if got := a.Commenter.Comments; len(got) != 1 || got[0] != "grupo/api#7!Resposta\n\n---\nAgente: Claude Code (autônomo), acionado por uma issue, autorizado por Ana.\n\n<!-- remote-agents -->" {
 		t.Fatalf("comentários: %v", got)
 	}
 	for _, text := range []string{"", strings.Repeat("x", 20001)} {
-		if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, text); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, text); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%.20q: %v", text, err)
 		}
 	}
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "recusado"); err == nil {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "recusado"); err == nil {
 		t.Error("a recusa do servidor precisa chegar ao agente")
 	}
 	other, err := a.Svc.CreateSandbox(ctx, a.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"})
@@ -37,40 +37,40 @@ func TestAgenteComentaSoNaPropriaIssue(t *testing.T) {
 	}
 	a.Svc.Wait()
 	for _, id := range []string{other.ID, "sbx-nada"} {
-		if _, err := a.Auto.CommentIssue(ctx, id, "oi"); !errors.Is(err, cp.ErrNotFound) {
+		if _, err := a.Auto.CommentIssue(ctx, id, task.Session, "oi"); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
 	closed := scm.IssueChange{State: scm.IssueClosed, AddLabels: []string{"feito"}}
-	if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, closed); err != nil || a.Commenter.Comments[1] != "grupo/api#7!{State:closed AddLabels:[feito] RemoveLabels:[]}" {
+	if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, task.Session, closed); err != nil || a.Commenter.Comments[1] != "grupo/api#7!{State:closed AddLabels:[feito] RemoveLabels:[]}" {
 		t.Fatalf("%v %v", a.Commenter.Comments, err)
 	}
 	for _, bad := range []scm.IssueChange{{}, {State: "apagada"}, {AddLabels: []string{"<x>"}}} {
-		if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, bad); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, task.Session, bad); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, scm.IssueChange{State: scm.IssueOpen}); err == nil || !strings.Contains(err.Error(), "permissão Issues") {
+	if _, err := a.Auto.UpdateIssue(ctx, task.SandboxID, task.Session, scm.IssueChange{State: scm.IssueOpen}); err == nil || !strings.Contains(err.Error(), "permissão Issues") {
 		t.Errorf("o agente precisa saber que falta permissão: %v", err)
 	}
-	if _, boards, err := a.Auto.MoveIssue(ctx, task.SandboxID, " Em revisão "); err != nil || len(boards) != 1 || a.Commenter.Comments[2] != "grupo/api#7!coluna Em revisão" {
+	if _, boards, err := a.Auto.MoveIssue(ctx, task.SandboxID, task.Session, " Em revisão "); err != nil || len(boards) != 1 || a.Commenter.Comments[2] != "grupo/api#7!coluna Em revisão" {
 		t.Fatalf("mover: %v %v %v", boards, err, a.Commenter.Comments)
 	}
-	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "Feito"); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "as colunas são: Pronto, Em revisão") {
+	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, task.Session, "Feito"); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "as colunas são: Pronto, Em revisão") {
 		t.Errorf("coluna que não existe: %v", err)
 	}
-	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, "negada"); err == nil || !strings.Contains(err.Error(), "escopo project") {
+	if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, task.Session, "negada"); err == nil || !strings.Contains(err.Error(), "escopo project") {
 		t.Errorf("o agente precisa saber que falta acesso aos quadros: %v", err)
 	}
 	for _, bad := range []string{" ", strings.Repeat("x", 101), "a\nb"} {
-		if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, bad); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, _, err := a.Auto.MoveIssue(ctx, task.SandboxID, task.Session, bad); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
 	for range 23 {
-		_, _ = a.Auto.CommentIssue(ctx, task.SandboxID, "oi")
+		_, _ = a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "oi")
 	}
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "demais"); !errors.Is(err, cp.ErrConflict) {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "demais"); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("limite: %v", err)
 	}
 }
@@ -295,7 +295,7 @@ func TestIssueComAContaDeQuemPerdeuOAcesso(t *testing.T) {
 	if err := a.Store.SetUserAccess(ctx, a.Ana.ID, cp.RoleDev, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, "oi"); !errors.Is(err, cp.ErrForbidden) || len(a.Commenter.Comments) != 0 {
+	if _, err := a.Auto.CommentIssue(ctx, task.SandboxID, task.Session, "oi"); !errors.Is(err, cp.ErrForbidden) || len(a.Commenter.Comments) != 0 {
 		t.Errorf("%v %v", a.Commenter.Comments, err)
 	}
 }

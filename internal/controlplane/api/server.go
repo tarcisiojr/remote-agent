@@ -15,6 +15,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
+	"remote-agents/internal/controlplane/authorship"
 	"remote-agents/internal/controlplane/automation"
 	"remote-agents/internal/controlplane/blueprints"
 	"remote-agents/internal/controlplane/memory"
@@ -28,6 +29,7 @@ import (
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/logging"
+	"remote-agents/internal/protocol"
 )
 
 const (
@@ -567,7 +569,13 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	name, err := s.relay.CreateSession(r.Context(), sb.ID, req.Name, cmd)
+	mark := authorship.Mark{Mode: authorship.Assisted}
+	if _, ok := protocol.BackgroundID(req.Name); ok {
+		// A pessoa só abre a tela: o trabalho já corria, e quem o começou foi a
+		// própria sandbox. Vale a origem dela.
+		mark = s.svc.SessionMark(r.Context(), sb, "")
+	}
+	name, err := s.svc.OpenSession(r.Context(), s.relay, sb, cp.SessionRequest{Name: req.Name, Command: cmd, Mark: mark})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "agent_error", err.Error())
 		return
