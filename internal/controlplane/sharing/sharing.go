@@ -1,11 +1,12 @@
-// Package sharing cuida dos convites para acompanhar a sessão de outra pessoa:
-// quem convida, quem entra, quem está vendo, o que se sugere e o que encerra o
-// acesso.
+// Package sharing cuida do que uma pessoa abre a outra: os convites para acompanhar
+// uma sessão (quem convida, quem entra, quem está vendo, o que se sugere e o que
+// encerra o acesso) e o trabalho passado adiante.
 package sharing
 
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,7 @@ const maxShares = 100
 type Store interface {
 	cp.ShareStore
 	cp.SuggestionStore
+	cp.HandoffStore
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
@@ -40,6 +42,15 @@ type Platform interface {
 	NotifyShare(guestID string, owner cp.User, sb cp.Sandbox, shareID string)
 	// NotifySuggestion avisa o dono de que há uma sugestão, sem o texto dela.
 	NotifySuggestion(guest cp.User, sb cp.Sandbox, session string)
+	// NotifyHandoff avisa a quem o trabalho foi oferecido, e NotifyHandoffAnswer, quem
+	// ofereceu. Nenhum leva o resumo.
+	NotifyHandoff(h cp.Handoff, owner cp.User)
+	NotifyHandoffAnswer(h cp.Handoff, guest cp.User, answer string)
+	// Changes é o que mudou na sandbox ligada, como ela conta agora.
+	Changes(ctx context.Context, user cp.User, sandboxID, path string) (json.RawMessage, error)
+	Accounts() cp.GitAccounts
+	CheckHandoffSummary(ctx context.Context, ownerID, text string) (string, error)
+	CreateSandbox(ctx context.Context, user cp.User, req cp.CreateSandboxRequest) (cp.Sandbox, error)
 }
 
 // Service cria e encerra os convites, e sabe quem está vendo cada sessão.
@@ -106,9 +117,31 @@ type Received struct {
 	CanSuggest bool `json:"canSuggest"`
 }
 
-// notInvitable é a mesma resposta para o e-mail que ninguém usa e para o de quem
-// a política não deixa convidar: ela não conta quem tem conta na plataforma.
-var notInvitable = fmt.Errorf("%w: não é possível compartilhar com este e-mail; confira se a pessoa já entrou na plataforma e divide um time com você", cp.ErrInvalidInput)
+// invitation é para que se convida alguém pelo e-mail, e como recusar.
+type invitation struct {
+	action cp.Action
+	// unknown é a mesma resposta para o e-mail que ninguém usa e para o de quem a
+	// política não deixa convidar: ela não conta quem tem conta na plataforma.
+	unknown error
+	own     error
+	// auditor completa a frase que começa com o nome da pessoa.
+	auditor string
+}
+
+var (
+	toWatch = invitation{
+		cp.WatchSession,
+		fmt.Errorf("%w: não é possível compartilhar com este e-mail; confira se a pessoa já entrou na plataforma e divide um time com você", cp.ErrInvalidInput),
+		fmt.Errorf("%w: esta sessão já é sua", cp.ErrInvalidInput),
+		"só audita a plataforma, e não pode acompanhar a sessão de outra pessoa",
+	}
+	toReceive = invitation{
+		cp.AnswerHandoff,
+		fmt.Errorf("%w: não é possível passar o trabalho a este e-mail; confira se a pessoa já entrou na plataforma e divide com você o time desta sandbox", cp.ErrInvalidInput),
+		fmt.Errorf("%w: este trabalho já é seu", cp.ErrInvalidInput),
+		"só audita a plataforma, e não pode receber um trabalho",
+	}
+)
 
 // Share convida alguém para uma sessão da sandbox do próprio user. Devolve os
 // convites feitos.
@@ -138,7 +171,8 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	if req.TeamID != "" {
 		guests, err = s.teamGuests(ctx, look, sb, owner, req.TeamID)
 	} else {
-		guests, err = s.guestByEmail(ctx, look, sb, owner, policy, strings.TrimSpace(req.Email))
+		guests = make([]guest, 1)
+		guests[0], err = s.guestByEmail(ctx, look, sb, owner, policy, strings.TrimSpace(req.Email), toWatch)
 	}
 	if err != nil {
 		return nil, err
@@ -201,7 +235,7 @@ func (s *Service) deadline(ctx context.Context, sandboxID, session, userID strin
 // shareable confere se user pode convidar alguém para a sessão agora, e diz
 // quando ela nasceu.
 func (s *Service) shareable(ctx context.Context, look *lookup, user cp.User, sandboxID, session string) (cp.Sandbox, cp.SharingPolicy, time.Time, error) {
-	sb, policy, err := s.owned(ctx, look, user, sandboxID)
+	sb, policy, err := s.owned(ctx, look, user, cp.ShareSession, sandboxID)
 	if err != nil {
 		return cp.Sandbox{}, cp.SharingPolicy{}, time.Time{}, err
 	}
@@ -219,10 +253,11 @@ func (s *Service) shareable(ctx context.Context, look *lookup, user cp.User, san
 	return sb, policy, born, err
 }
 
-func (s *Service) owned(ctx context.Context, look *lookup, user cp.User, sandboxID string) (cp.Sandbox, cp.SharingPolicy, error) {
+// owned é a sandbox em que user pode fazer a ação, e a política dela.
+func (s *Service) owned(ctx context.Context, look *lookup, user cp.User, action cp.Action, sandboxID string) (cp.Sandbox, cp.SharingPolicy, error) {
 	sb, err := look.sandbox(ctx, sandboxID)
 	if err == nil {
-		err = cp.Authorize(user, cp.ShareSession, sb.Resource())
+		err = cp.Authorize(user, action, sb.Resource())
 	}
 	if err != nil {
 		return cp.Sandbox{}, cp.SharingPolicy{}, err
@@ -246,41 +281,41 @@ type guest struct {
 	team string
 }
 
-// canWatch diz se a pessoa pode ter um convite do dono, pelo nome ou pelo time,
-// seja qual for a sandbox.
-func canWatch(u cp.User, ownerID string, byName bool) bool {
-	return u.ID != ownerID && cp.CheckOperator(u) == nil && cp.Can(u, cp.WatchSession, cp.Resource{OwnerID: ownerID, GuestID: u.ID, GuestByName: byName})
+// canBeInvited diz se a pessoa pode ter um convite do dono para a ação, pelo nome ou
+// pelo time, seja qual for a sandbox.
+func canBeInvited(u cp.User, action cp.Action, ownerID string, byName bool) bool {
+	return u.ID != ownerID && cp.CheckOperator(u) == nil && cp.Can(u, action, cp.Resource{OwnerID: ownerID, GuestID: u.ID, GuestByName: byName})
 }
 
-func (s *Service) guestByEmail(ctx context.Context, look *lookup, sb cp.Sandbox, owner cp.User, policy cp.SharingPolicy, email string) ([]guest, error) {
+func (s *Service) guestByEmail(ctx context.Context, look *lookup, sb cp.Sandbox, owner cp.User, policy cp.SharingPolicy, email string, to invitation) (guest, error) {
 	people, err := s.store.ListUsers(ctx)
 	if err != nil {
-		return nil, err
+		return guest{}, err
 	}
 	people = slices.DeleteFunc(people, func(u cp.User) bool { return u.Disabled || !strings.EqualFold(u.Email, email) })
 	if email == "" || len(people) != 1 { // dois logins com o mesmo e-mail são duas contas: não adivinha
-		return nil, notInvitable
+		return guest{}, to.unknown
 	}
 	person, err := look.user(ctx, people[0].ID)
 	if err != nil {
-		return nil, err
+		return guest{}, err
 	}
 	if person.ID == owner.ID {
-		return nil, fmt.Errorf("%w: esta sessão já é sua", cp.ErrInvalidInput)
+		return guest{}, to.own
 	}
 	team, ok := cp.ShareTeam(sb, owner, person, "", policy.OutsideTeam.Value)
 	if !ok {
-		return nil, notInvitable
+		return guest{}, to.unknown
 	}
-	if !canWatch(person, owner.ID, true) {
+	if !canBeInvited(person, to.action, owner.ID, true) {
 		// Quem divide um time com o dono já aparece para ele: a recusa pode dizer
 		// por quê.
 		if team != "" {
-			return nil, fmt.Errorf("%w: %s só audita a plataforma, e não pode acompanhar a sessão de outra pessoa", cp.ErrInvalidInput, person.Name)
+			return guest{}, fmt.Errorf("%w: %s %s", cp.ErrInvalidInput, person.Name, to.auditor)
 		}
-		return nil, notInvitable
+		return guest{}, to.unknown
 	}
-	return []guest{{person, team}}, nil
+	return guest{person, team}, nil
 }
 
 // teamGuests são as pessoas do time que podem receber o convite.
@@ -298,7 +333,7 @@ func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, o
 		if err != nil {
 			return nil, err
 		}
-		if team, ok := cp.ShareTeam(sb, owner, person, teamID, false); ok && canWatch(person, owner.ID, false) {
+		if team, ok := cp.ShareTeam(sb, owner, person, teamID, false); ok && canBeInvited(person, cp.WatchSession, owner.ID, false) {
 			out = append(out, guest{person, team})
 		}
 	}
@@ -324,7 +359,7 @@ type Overview struct {
 // Overview são a política e os convites em vigor de uma sessão, para o dono.
 func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session string) (Overview, error) {
 	look := s.look()
-	_, policy, err := s.owned(ctx, look, user, sandboxID)
+	_, policy, err := s.owned(ctx, look, user, cp.ShareSession, sandboxID)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -414,29 +449,32 @@ func (s *Service) end(ctx context.Context, actor cp.User, action string, f cp.Sh
 func (s *Service) ended(ctx context.Context, actor cp.User, action string, gone []cp.SessionShare, why Reason) {
 	for _, o := range gone {
 		s.watching.cut(o.ID, why)
-		who := o.UserID
-		if u, err := s.store.GetUser(ctx, o.UserID); err == nil {
-			who = u.Email
-		}
-		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s motivo=%s", o.Session, who, why.code()))
+		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s motivo=%s", o.Session, s.person(ctx, o.UserID).Email, why.code()))
 	}
 }
 
-// Leaving anota os convites que vão acabar com a saída de alguém do time, ou com
-// o time, se userID é vazio: o banco os apaga junto. Depois que a saída valer,
+// Leaving anota os convites e as ofertas que vão acabar com a saída de alguém do time,
+// ou com o time, se userID é vazio: o banco os apaga junto. Depois que a saída valer,
 // left os encerra para quem estava vendo e na auditoria.
 func (s *Service) Leaving(ctx context.Context, teamID, userID string) (left func(context.Context)) {
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{})
 	if err != nil { // a saída não espera por isto: Refresh derruba quem ficou
 		s.log.WarnContext(ctx, "o fim dos convites do time não vai para a auditoria", "time", teamID, "erro", err)
 	}
-	shares = slices.DeleteFunc(shares, func(o cp.SessionShare) bool {
-		return o.TeamID != teamID || userID != "" && userID != o.OwnerID && userID != o.UserID
-	})
+	handoffs, err := s.store.Handoffs(ctx, cp.HandoffFilter{})
+	if err != nil {
+		s.log.WarnContext(ctx, "o fim das ofertas do time não vai para a auditoria", "time", teamID, "erro", err)
+	}
+	stays := func(team, owner, guest string) bool {
+		return team != teamID || userID != "" && userID != owner && userID != guest
+	}
+	shares = slices.DeleteFunc(shares, func(o cp.SessionShare) bool { return stays(o.TeamID, o.OwnerID, o.UserID) })
+	handoffs = slices.DeleteFunc(handoffs, func(h cp.Handoff) bool { return stays(h.TeamID, h.OwnerID, h.UserID) })
 	return func(ctx context.Context) {
 		ctx, done := s.settle(ctx)
 		defer done()
 		s.ended(ctx, cp.Platform, "session.share_end", shares, Lost)
+		s.handoffsEnded(ctx, handoffs, handoffLost)
 	}
 }
 
@@ -484,7 +522,7 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 		return access{}, Expired
 	case sb.State != cp.StateRunning:
 		return access{}, SessionEnded
-	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID, o.ByName):
+	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canBeInvited(person, cp.WatchSession, sb.OwnerID, o.ByName):
 		return access{}, Lost
 	}
 	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until, suggests: policy.Suggest.Value && cp.Can(person, cp.SuggestInput, o.Resource())}
@@ -573,7 +611,7 @@ func (l *lookup) policy(ctx context.Context, sb cp.Sandbox) (cp.SharingPolicy, e
 		choice, err := once(ctx, l.teams, id, func(ctx context.Context, id string) (cp.Sharing, error) {
 			t, err := l.store.GetTeam(ctx, id)
 			if errors.Is(err, cp.ErrNotFound) {
-				return cp.Sharing{Watch: new(false)}, nil
+				return cp.Sharing{Watch: new(false), Handoff: new(false)}, nil
 			}
 			return t.Policy.Sharing, err
 		})

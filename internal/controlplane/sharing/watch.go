@@ -220,16 +220,22 @@ func (s *Service) invited(ctx context.Context, user cp.User, shareID string) (ac
 	return got, err
 }
 
-// Refresh confere todos os convites e todas as conexões: encerra os que deixaram
-// de valer. Quem muda acesso, times ou política o chama; Run, de tempos em tempos.
+// Refresh confere todos os convites, todas as conexões e todas as ofertas: encerra o
+// que deixou de valer. Quem muda acesso, times ou política o chama; Run, de tempos em
+// tempos.
 func (s *Service) Refresh(ctx context.Context) error {
+	look := s.look()
+	return errors.Join(s.refreshShares(ctx, look), s.refreshHandoffs(ctx, look, cp.HandoffFilter{}))
+}
+
+func (s *Service) refreshShares(ctx context.Context, look *lookup) error {
 	open := s.watching.list()
 	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{})
 	if err != nil {
 		s.unconfirmed(open)
 		return err
 	}
-	look, valid, failed := s.look(), map[string]time.Time{}, s.sweepSuggestions(ctx)
+	valid, failed := map[string]time.Time{}, s.sweepSuggestions(ctx)
 	suggestions, err := s.store.Suggestions(ctx, cp.SuggestionFilter{})
 	if err != nil {
 		failed = err

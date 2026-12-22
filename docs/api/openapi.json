@@ -3068,6 +3068,9 @@
           },
           "agent": {
             "type": "string"
+          },
+          "withBrief": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -4101,6 +4104,26 @@
           "updatedAt"
         ]
       },
+      "SandboxBrief": {
+        "type": "object",
+        "properties": {
+          "fromName": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "fromName",
+          "text",
+          "createdAt"
+        ]
+      },
       "SandboxCost": {
         "type": "object",
         "properties": {
@@ -4928,6 +4951,69 @@
         },
         "additionalProperties": false
       },
+      "SharingHandoffAcceptanceInput": {
+        "type": "object",
+        "properties": {
+          "blueprint": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SharingHandoffOverview": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/SharingPolicy"
+          },
+          "blocked": {
+            "type": "string"
+          },
+          "offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharingOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "policy"
+        ]
+      },
+      "SharingHandoffRequestInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "leaveUnsent": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "SharingInput": {
         "type": "object",
         "properties": {
@@ -4963,6 +5049,43 @@
           }
         },
         "additionalProperties": false
+      },
+      "SharingOffer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "branch",
+          "commit",
+          "createdAt",
+          "expiresAt"
+        ]
       },
       "SharingOverview": {
         "type": "object",
@@ -5046,6 +5169,57 @@
           "ownerName",
           "expiresAt",
           "canSuggest"
+        ]
+      },
+      "SharingReceivedHandoff": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "ownerName",
+          "title",
+          "repoUrl",
+          "branch",
+          "commit",
+          "summary",
+          "createdAt",
+          "expiresAt"
         ]
       },
       "SharingRequestInput": {
@@ -10154,6 +10328,349 @@
         ]
       }
     },
+    "/api/v1/handoffs": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getHandoffs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: createdAt, expiresAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "expiresAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "expiresAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "expiresAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "expiresAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "expiresAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "expiresAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "ownerName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "ownerName__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "ownerName__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "title__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "title__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/SharingReceivedHandoff"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os trabalhos que outras pessoas querem passar para você",
+        "tags": [
+          "handoffs"
+        ]
+      }
+    },
+    "/api/v1/handoffs/{id}/accept": {
+      "post": {
+        "description": "A sandbox nasce com as suas contas, as suas variáveis e os seus limites, e não dá acesso à de quem passou. O repositório e o branch vêm da oferta. Uma recusa, como a do limite de sandboxes, mantém a oferta; 404 é a que não vale mais. Responde antes de ela ficar pronta, como em criar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postHandoffsByIdAccept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingHandoffAcceptanceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aceita o trabalho e cria uma sandbox sua no branch dele",
+        "tags": [
+          "handoffs"
+        ]
+      }
+    },
+    "/api/v1/handoffs/{id}/refuse": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postHandoffsByIdRefuse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Recusa o trabalho",
+        "tags": [
+          "handoffs"
+        ]
+      }
+    },
     "/api/v1/limits": {
       "delete": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -13380,6 +13897,49 @@
         ]
       }
     },
+    "/api/v1/sandboxes/{id}/brief": {
+      "get": {
+        "description": "Só para quem é dono dela; 404 se ela não veio de um trabalho recebido.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdBrief",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxBrief"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o resumo com que a sandbox nasceu",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/api/v1/sandboxes/{id}/changes": {
       "get": {
         "description": "Os commits, os arquivos e o diário do agente ou, com `path`, o diff de um arquivo.\n\nToken de API com `sandboxes:read`.",
@@ -13487,6 +14047,146 @@
           }
         ],
         "summary": "Diz ao dono quanto a sandbox custou até agora",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/handoff": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdHandoff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancela a oferta que espera resposta",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "description": "Só para quem é dono da sandbox. `blocked` diz por que esta não pode; `offer` só vem com uma oferta em vigor.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdHandoff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingHandoffOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra se o trabalho pode ser passado adiante e a oferta que espera",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Vão o repositório, o branch e o resumo; nada do disco, das contas nem das variáveis. A sandbox precisa estar ligada. `branch` e `commit` são os que `GET /changes` mostrou em `branch` e `sent`: se mudaram, 409 com `branch_changed`. Branch que o servidor de código não tem é `branch_not_sent`; trabalho que só existe na sandbox é `unsent_work`, até vir `leaveUnsent`; e outra oferta em vigor, `handoff_pending`. A oferta vence em 7 dias.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postSandboxesByIdHandoff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SharingHandoffRequestInput"
+                  },
+                  {
+                    "required": [
+                      "email",
+                      "branch",
+                      "commit",
+                      "summary"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingOffer"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Oferece o trabalho da sandbox a outra pessoa",
         "tags": [
           "sandboxes"
         ]
@@ -13801,7 +14501,7 @@
     },
     "/api/v1/sandboxes/{id}/sessions": {
       "post": {
-        "description": "Token de API com `sandboxes:write`.",
+        "description": "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor.\n\nToken de API com `sandboxes:write`.",
         "operationId": "postSandboxesByIdSessions",
         "parameters": [
           {

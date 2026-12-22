@@ -279,7 +279,7 @@ func (s *Service) Refuse(ctx context.Context, user cp.User, sandboxID, id string
 // ainda valem.
 func (s *Service) answerable(ctx context.Context, user cp.User, sandboxID, id string) (access, cp.Suggestion, error) {
 	look := s.look()
-	if _, _, err := s.owned(ctx, look, user, sandboxID); err != nil {
+	if _, _, err := s.owned(ctx, look, user, cp.ShareSession, sandboxID); err != nil {
 		return access{}, cp.Suggestion{}, err
 	}
 	o, err := s.one(ctx, cp.SuggestionFilter{ID: id, SandboxID: sandboxID})

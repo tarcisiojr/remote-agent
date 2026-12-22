@@ -73,6 +73,10 @@ var (
 		filters: map[string]fieldKind{"ownerName": textField, "sandboxTitle": textField, "expiresAt": timeField},
 		sort:    []string{"expiresAt"},
 	}
+	handoffList = listSpec{
+		filters: map[string]fieldKind{"ownerName": textField, "title": textField, "createdAt": timeField, "expiresAt": timeField},
+		sort:    []string{"createdAt", "expiresAt"},
+	}
 	tokenList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "ownerId": textField, "owner": textField, "ownerEmail": textField, "expired": boolField,

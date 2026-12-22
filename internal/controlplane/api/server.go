@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	s.spec = sync.OnceValues(func() ([]byte, error) { return openAPI(s.table) })
 	s.sandboxRoutes(mux)
 	s.shareRoutes(mux)
+	s.handoffRoutes(mux)
 	s.blueprintRoutes(mux)
 	s.memoryRoutes(mux)
 	s.profileRoutes(mux)
@@ -560,6 +561,8 @@ type newSession struct {
 	Name string `json:"name"`
 	// Agent é o id de um agente homologado; vazio, vale o padrão.
 	Agent string `json:"agent"`
+	// WithBrief começa com o resumo de quem passou o trabalho.
+	WithBrief bool `json:"withBrief,omitempty"`
 }
 
 type createdSession struct {
@@ -582,8 +585,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	_, background := protocol.BackgroundID(req.Name)
+	if req.WithBrief && !background { // um agente que já roda não recebe outra mensagem
+		if cmd, err = s.svc.WithBrief(r.Context(), UserFrom(r), sb.ID, cmd); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+	}
 	mark := authorship.Mark{Mode: authorship.Assisted}
-	if _, ok := protocol.BackgroundID(req.Name); ok {
+	if background {
 		// A pessoa só abre a tela: o trabalho já corria, e quem o começou foi a
 		// própria sandbox. Vale a origem dela.
 		mark = s.svc.SessionMark(r.Context(), sb, "")

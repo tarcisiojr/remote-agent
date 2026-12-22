@@ -63,7 +63,12 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		steps = append(steps, store.AddMember(ctx, id("team"), s.users[name].ID, role))
 	}
 	steps = append(steps,
-		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, cp.Quota{}),
+		// A sandbox da dona veio de um trabalho da convidada, e está oferecida de volta.
+		store.CreateSandbox(ctx, cp.Sandbox{ID: id("src"), OwnerID: s.users["convidada"].ID, Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning}, cp.Quota{}),
+		store.PutHandoff(ctx, handoff(id("old"), id("src"), s.users["convidada"].ID, owner)),
+		store.AcceptHandoff(ctx, id("old"), time.Now(), cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, cp.SandboxBrief{FromName: "Eva", Text: "r"}, cp.Quota{}),
+		store.DeleteSandbox(ctx, id("src")),
+		store.PutHandoff(ctx, handoff(id("hof"), id("sbx"), owner, s.users["convidada"].ID)),
 		invite(ctx, store, cp.SessionShare{ID: id("shr"), SandboxID: id("sbx"), Session: "s1", OwnerID: owner, UserID: s.users["convidada"].ID}),
 		store.PutSuggestion(ctx, cp.Suggestion{ID: id("sug"), ShareID: id("shr"), Text: "x", Digest: "d", State: cp.SuggestionPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}, cp.SuggestionLimits{PendingPerShare: 1, PendingPerSession: 1, PerHour: 1000}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
@@ -90,8 +95,12 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
-		"/shared-sessions/": id("shr"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"),
+		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"),
 	}
+}
+
+func handoff(id, sandboxID, ownerID, userID string) cp.Handoff {
+	return cp.Handoff{ID: id, SandboxID: sandboxID, OwnerID: ownerID, UserID: userID, Title: "t", Branch: "main", Commit: strings.Repeat("a", 40), Summary: "r", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
 }
 
 // invite grava um convite de uma hora, para ver e sugerir.
@@ -128,6 +137,12 @@ var routeAccess = map[string]struct {
 	"DELETE /sandboxes/{id}/sessions/{name}":                  {"", []string{"dona"}},
 	"GET /sandboxes/{id}/sessions/{name}/terminal":            {"", []string{"dona"}},
 	"POST /sandboxes/{id}/uploads":                            {"", []string{"dona"}},
+	"GET /sandboxes/{id}/handoff":                             {"", []string{"dona"}},
+	"POST /sandboxes/{id}/handoff":                            {`{"email":"membro@x.com","branch":"main","commit":"a","summary":"r"}`, []string{"dona"}},
+	"DELETE /sandboxes/{id}/handoff":                          {"", []string{"dona"}},
+	"GET /sandboxes/{id}/brief":                               {"", []string{"dona"}},
+	"POST /handoffs/{id}/accept":                              {`{}`, []string{"convidada"}},
+	"POST /handoffs/{id}/refuse":                              {"", []string{"convidada"}},
 	"GET /sandboxes/{id}/sessions/{name}/shares":              {"", []string{"dona"}},
 	"POST /sandboxes/{id}/sessions/{name}/shares":             {`{"email":"membro@x.com","seconds":3600}`, []string{"dona"}},
 	"DELETE /sandboxes/{id}/sessions/{name}/shares":           {"", []string{"dona"}},
@@ -298,6 +313,7 @@ var openRoutes = map[string]string{
 	"GET /teams":                        "só os que a pessoa alcança; ver TestListasPorPessoa",
 	"GET /tasks":                        "só as que a pessoa alcança; ver TestTarefaDizQuemAAcompanha",
 	"GET /shared-sessions":              "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
+	"GET /handoffs":                     "só as ofertas à pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /blueprints":                   "os da instalação e os que a pessoa alcança",
 	"GET /blueprint-proposals":          "só as das sandboxes da pessoa",
 	"POST /sandboxes":                   "cria para a própria pessoa; ver TestQuemCria",
@@ -435,6 +451,10 @@ func TestConviteSoApareceParaQuemORecebeu(t *testing.T) {
 		_, body := do(t, s.clients[who], http.MethodGet, s.h.ts.URL+"/api/v1/shared-sessions", "", nil)
 		if strings.Contains(body, "shr-1") != (who == "convidada") {
 			t.Errorf("%s: %s", who, body)
+		}
+		_, body = do(t, s.clients[who], http.MethodGet, s.h.ts.URL+"/api/v1/handoffs", "", nil)
+		if strings.Contains(body, "hof-1") != (who == "convidada") || strings.Contains(body, "sbx-1") {
+			t.Errorf("ofertas de %s: %s", who, body)
 		}
 	}
 }

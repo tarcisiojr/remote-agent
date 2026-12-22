@@ -53,6 +53,7 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 		// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/sessions", summary: "Abre uma sessão com um agente", handler: s.handleCreateSession, scopes: write,
+			note: "Com `withBrief`, só pelo navegador, ela começa com o resumo de quem passou o trabalho adiante; o texto vem do servidor.",
 			body: newSession{}, status: http.StatusCreated, out: createdSession{},
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}", summary: "Encerra uma sessão", handler: s.handleKillSession, scopes: write},
