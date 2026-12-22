@@ -2,6 +2,9 @@ package pgstore
 
 import (
 	"context"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -45,8 +48,27 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange
 }
 
 func (s *Store) SetUserAccess(ctx context.Context, userID string, role cp.Role, disabled bool) error {
-	return s.changeOne(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1)
-		UPDATE users SET role = $2, disabled = $3 WHERE id::text = $1`, userID, string(role), disabled)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A trava põe em fila as mudanças simultâneas: duas pessoas não tiram uma
+		// da outra o último acesso de administrador.
+		rows, err := tx.Query(ctx, "SELECT id::text FROM users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE")
+		if err != nil {
+			return err
+		}
+		admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if (role != cp.RoleAdmin || disabled) && slices.Equal(admins, []string{userID}) {
+			return cp.ErrLastAdmin
+		}
+		tag, err := tx.Exec(ctx, `WITH out AS (DELETE FROM web_sessions WHERE $3 AND user_id::text = $1)
+			UPDATE users SET role = $2, disabled = $3 WHERE id::text = $1`, userID, string(role), disabled)
+		if err == nil && tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		return err
+	})
 }
 
 func (s *Store) LocalLogin(ctx context.Context) (bool, error) {

@@ -92,7 +92,9 @@ const (
 // SandboxView é a sandbox como a interface a vê: registro + estado ao vivo.
 type SandboxView struct {
 	Sandbox
-	OwnerName string                 `json:"ownerName"`
+	OwnerName string `json:"ownerName"`
+	// Can são as ações que quem pediu pode fazer nela.
+	Can       []Action               `json:"can"`
 	Connected bool                   `json:"connected"`
 	Version   string                 `json:"version,omitempty"`
 	Sessions  []protocol.SessionInfo `json:"sessions"`
@@ -107,6 +109,8 @@ type CreateSandboxRequest struct {
 	RepoURL   string `json:"repoUrl"`
 	Branch    string `json:"branch"`
 	SaveWIP   bool   `json:"saveWip"`
+	// TeamID é o time que vê a sandbox; vazio, ela é pessoal.
+	TeamID string `json:"teamId"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
 	// Pool cria a sandbox como reserva do gatilho (só a automação).
@@ -191,6 +195,9 @@ func (s *Service) Audit(ctx context.Context, actor User, action, target, detail 
 
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
 func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandboxRequest) (Sandbox, error) {
+	if err := CheckUse(user, req.TeamID); err != nil {
+		return Sandbox{}, err
+	}
 	if err := ValidateRepoURL(req.RepoURL); err != nil {
 		return Sandbox{}, err
 	}
@@ -210,7 +217,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		return Sandbox{}, err
 	}
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
 	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
 		return Sandbox{}, err
 	}
@@ -276,19 +283,28 @@ func (s *Service) Get(ctx context.Context, user User, action Action, id string) 
 	return sb, nil
 }
 
+// GetAs é Get para quem só tem o id da pessoa, como o cookie do preview: o papel
+// e o bloqueio valem os de agora.
+func (s *Service) GetAs(ctx context.Context, userID string, action Action, id string) (Sandbox, error) {
+	user, err := s.store.GetUser(ctx, userID)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	if user.Disabled {
+		return Sandbox{}, ErrNotFound
+	}
+	return s.Get(ctx, user, action, id)
+}
+
 // List devolve as sandboxes visíveis ao usuário, com o estado ao vivo do Relay.
 func (s *Service) List(ctx context.Context, user User) ([]SandboxView, error) {
-	owner := user.ID
-	if ReachesAll(user, ViewSandbox) {
-		owner = ""
-	}
-	sbs, err := s.store.ListSandboxes(ctx, owner)
+	sbs, err := s.store.ListSandboxes(ctx, ReachOf(user, ViewSandbox))
 	if err != nil {
 		return nil, err
 	}
 	// As reservas dos gatilhos aparecem quando uma tarefa as pega.
 	sbs = slices.DeleteFunc(sbs, func(sb Sandbox) bool { return sb.Pool != "" })
-	return s.views(ctx, sbs), nil
+	return s.views(ctx, user, sbs), nil
 }
 
 // View devolve uma sandbox com o estado ao vivo do Relay.
@@ -297,10 +313,10 @@ func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, 
 	if err != nil {
 		return SandboxView{}, err
 	}
-	return s.views(ctx, []Sandbox{sb})[0], nil
+	return s.views(ctx, user, []Sandbox{sb})[0], nil
 }
 
-func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
+func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []SandboxView {
 	live := map[string]LiveSandbox{}
 	if s.live != nil {
 		list, err := s.live.List(ctx)
@@ -311,15 +327,10 @@ func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 			live[l.ID] = l
 		}
 	}
-	names := map[string]string{}
+	names := s.OwnerNames(ctx)
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
-		if _, ok := names[sb.OwnerID]; !ok {
-			if u, err := s.store.GetUser(ctx, sb.OwnerID); err == nil {
-				names[sb.OwnerID] = u.Name
-			}
-		}
-		v := SandboxView{Sandbox: sb, OwnerName: names[sb.OwnerID], Sessions: []protocol.SessionInfo{}, Ports: []int{}}
+		v := SandboxView{Sandbox: sb, OwnerName: names(sb.OwnerID), Can: Allowed(user, "sandbox:", sb.Resource()), Sessions: []protocol.SessionInfo{}, Ports: []int{}}
 		if l, ok := live[sb.ID]; ok {
 			v.Connected, v.Version = true, l.Version
 			if l.Ports != nil {
@@ -328,11 +339,42 @@ func (s *Service) views(ctx context.Context, sbs []Sandbox) []SandboxView {
 			if l.Sessions != nil {
 				v.Sessions = l.Sessions
 			}
+			if !Can(user, OpenSandbox, sb.Resource()) {
+				v.Ports, v.Sessions = []int{}, outsideSessions(v.Sessions)
+			}
 		}
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// outsideSessions é o que quem não abre o terminal vê das sessões: que existem
+// e quando mexeram. O assunto, o aviso e as últimas linhas da tela são conteúdo.
+func outsideSessions(sessions []protocol.SessionInfo) []protocol.SessionInfo {
+	out := make([]protocol.SessionInfo, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, protocol.SessionInfo{
+			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Preview: []string{},
+		})
+	}
+	return out
+}
+
+// OwnerNames devolve uma função que diz o nome de uma pessoa, lembrando os que
+// já leu. Quem não existe mais fica sem nome.
+func (s *Service) OwnerNames(ctx context.Context) func(id string) string {
+	names := map[string]string{}
+	return func(id string) string {
+		if _, ok := names[id]; !ok {
+			u, err := s.store.GetUser(ctx, id)
+			if err != nil {
+				return ""
+			}
+			names[id] = u.Name
+		}
+		return names[id]
+	}
 }
 
 // AgentCommand devolve o agente que as sessões da sandbox executam. Sessões
@@ -430,6 +472,9 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 		return Sandbox{}, User{}, fmt.Errorf("%w: a sandbox não está rodando", ErrConflict)
 	}
 	owner, err := s.store.GetUser(ctx, sb.OwnerID)
+	if err == nil {
+		err = Authorize(owner, UseAgents, OrgWide)
+	}
 	return sb, owner, err
 }
 
@@ -538,7 +583,7 @@ func (s *Service) destroy(ctx context.Context, sb Sandbox) error {
 // Reconcile corrige sandboxes que ficaram em estado intermediário (ex.: o
 // control plane reiniciou no meio de uma operação).
 func (s *Service) Reconcile(ctx context.Context) error {
-	sbs, err := s.store.ListSandboxes(ctx, "")
+	sbs, err := s.store.ListSandboxes(ctx, Everything)
 	if err != nil {
 		return err
 	}

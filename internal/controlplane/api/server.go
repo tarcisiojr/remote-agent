@@ -20,6 +20,7 @@ import (
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/preview"
 	"remote-agents/internal/controlplane/scm"
+	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/ids"
 )
@@ -57,6 +58,7 @@ type Services struct {
 	Memories   *memory.Service
 	Sessions   *access.Sessions
 	Themes     *themes.Service
+	Teams      *teams.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -67,6 +69,7 @@ type Server struct {
 	memories   *memory.Service
 	sessions   *access.Sessions
 	themes     *themes.Service
+	teams      *teams.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
 	relay      Relay
@@ -84,7 +87,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -119,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
+	s.teamRoutes(mux)
 	s.agentRoutes(mux)
 	mux.Handle("GET /api/v1/audit", s.User(s.Allowed(cp.ReadAudit, s.handleAudit)))
 
@@ -225,8 +229,8 @@ func (s *Server) allowedOrigin(origin string) bool {
 // Allowed restringe o handler a quem pode fazer a ação na organização.
 func (s *Server) Allowed(action cp.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !cp.Can(UserFrom(r), action, cp.Organization) {
-			writeError(w, http.StatusForbidden, "forbidden", "apenas administradores")
+		if !cp.Can(UserFrom(r), action, cp.OrgWide) {
+			writeError(w, http.StatusForbidden, "forbidden", "o seu papel não permite esta ação")
 			return
 		}
 		next(w, r)
@@ -342,7 +346,32 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		cp.User
 		Local bool `json:"local"` // conta com senha da própria plataforma
-	}{user, user.IsLocal()})
+		// Can são as ações da organização; as de cada recurso vêm com ele.
+		Can   []cp.Action `json:"can"`
+		Teams []myTeam    `json:"teams"`
+	}{user, user.IsLocal(), cp.OrgActions(user), myTeams(user)})
+}
+
+// myTeam é um time de quem está usando a plataforma.
+type myTeam struct {
+	ID   string      `json:"id"`
+	Name string      `json:"name"`
+	Role cp.TeamRole `json:"role"`
+	Can  []cp.Action `json:"can"`
+}
+
+func myTeams(user cp.User) []myTeam {
+	out := make([]myTeam, 0, len(user.Teams))
+	for _, m := range user.Teams {
+		out = append(out, myTeam{m.TeamID, m.Name, m.Role, cp.Allowed(user, "team:", cp.Resource{TeamID: m.TeamID})})
+	}
+	return out
+}
+
+// blueprintView é o blueprint com o que quem pediu pode fazer nele.
+type blueprintView struct {
+	cp.Blueprint
+	Can []cp.Action `json:"can"`
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
@@ -351,7 +380,11 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeList(w, r, blueprintList, list)
+	items := make([]blueprintView, 0, len(list))
+	for _, b := range list {
+		items = append(items, blueprintView{b, cp.Allowed(UserFrom(r), "blueprint:", b.Resource())})
+	}
+	writeList(w, r, blueprintList, items)
 }
 
 func (s *Server) handleSaveBlueprint(w http.ResponseWriter, r *http.Request) {

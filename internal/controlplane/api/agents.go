@@ -61,7 +61,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	admin := cp.Can(UserFrom(r), cp.ManageAgents, cp.Organization)
+	admin := cp.Can(UserFrom(r), cp.ManageAgents, cp.OrgWide)
 	for i := range agents {
 		agents[i] = publicAgent(agents[i], admin)
 	}

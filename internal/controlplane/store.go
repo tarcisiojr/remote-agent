@@ -21,8 +21,30 @@ type UserStore interface {
 	LocalUser(ctx context.Context, subject string) (User, string, error)
 	// SetPassword troca a senha de uma conta própria e encerra as sessões dela.
 	SetPassword(ctx context.Context, userID, hash string, mustChange bool) error
-	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões.
+	// SetUserAccess muda papel e bloqueio; bloquear encerra as sessões. Devolve
+	// ErrConflict se a plataforma ficaria sem nenhum administrador com acesso.
 	SetUserAccess(ctx context.Context, userID string, role Role, disabled bool) error
+}
+
+// TeamStore guarda a organização, os times e quem faz parte deles.
+type TeamStore interface {
+	Organization(ctx context.Context) (Organization, error)
+	SetOrganization(ctx context.Context, o Organization) error
+	// CreateTeam e UpdateTeam devolvem ErrConflict se o nome já existir.
+	CreateTeam(ctx context.Context, t Team) error
+	UpdateTeam(ctx context.Context, t Team) error
+	GetTeam(ctx context.Context, id string) (Team, error)
+	// ListTeams traz os times por nome.
+	ListTeams(ctx context.Context) ([]Team, error)
+	// DeleteTeam apaga o time; os recursos dele voltam a ser pessoais do dono.
+	DeleteTeam(ctx context.Context, id string) error
+	// ListMembers traz os membros por nome.
+	ListMembers(ctx context.Context, teamID string) ([]Member, error)
+	// PutMember põe a pessoa no time ou muda o papel dela.
+	PutMember(ctx context.Context, teamID, userID string, role TeamRole) error
+	// RemoveMember tira a pessoa do time; os recursos dela que estavam nele
+	// voltam a ser pessoais.
+	RemoveMember(ctx context.Context, teamID, userID string) error
 }
 
 // LoginStore guarda as formas de entrar na plataforma.
@@ -47,8 +69,7 @@ type SandboxStore interface {
 	// conferência e a criação são uma coisa só; limit 0 não limita.
 	CreateSandbox(ctx context.Context, s Sandbox, limit int) error
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
-	// ListSandboxes devolve as sandboxes do dono; ownerID vazio devolve todas.
-	ListSandboxes(ctx context.Context, ownerID string) ([]Sandbox, error)
+	ListSandboxes(ctx context.Context, reach Reach) ([]Sandbox, error)
 	// UpdateSandbox passa a sandbox de from para to. Devolve ErrConflict se ela
 	// não estiver mais em from: outra operação chegou antes.
 	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
@@ -115,7 +136,8 @@ type MemoryStore interface {
 	CreateMemory(ctx context.Context, m Memory) error
 	UpdateMemory(ctx context.Context, m Memory) error
 	// ListMemories agrupa por repositório, com as mais recentes primeiro.
-	ListMemories(ctx context.Context, ownerID string) ([]Memory, error)
+	ListMemories(ctx context.Context, reach Reach) ([]Memory, error)
+	GetMemory(ctx context.Context, id string) (Memory, error)
 	DeleteMemory(ctx context.Context, ownerID, id string) error
 }
 
@@ -172,7 +194,7 @@ type AgentStore interface {
 type TriggerStore interface {
 	CreateTrigger(ctx context.Context, t Trigger) error
 	GetTrigger(ctx context.Context, id string) (Trigger, error)
-	ListTriggers(ctx context.Context, ownerID string) ([]Trigger, error)
+	ListTriggers(ctx context.Context, reach Reach) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	SetTriggerInstructions(ctx context.Context, id, text string) error
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
@@ -210,9 +232,9 @@ type TaskStore interface {
 	CountIssueAction(ctx context.Context, taskID string, limit int) (bool, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	// PageTasks filtra por state, sandboxId, triggerId, project, title e
-	// createdAt; dono vazio traz as de todos. Uma tarefa em andamento cuja
-	// sandbox não existe mais vem como TaskStopped.
-	PageTasks(ctx context.Context, ownerID string, q PageQuery) ([]Task, error)
+	// createdAt. As tarefas não têm time: do alcance, valem o dono e All. Uma
+	// tarefa em andamento cuja sandbox não existe mais vem como TaskStopped.
+	PageTasks(ctx context.Context, reach Reach, q PageQuery) ([]Task, error)
 	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
 	DoneTasks(ctx context.Context) ([]Task, error)
 }
@@ -221,6 +243,7 @@ type TaskStore interface {
 // monta a aplicação e os testes dos stores dependem dela.
 type Store interface {
 	UserStore
+	TeamStore
 	LoginStore
 	WebSessionStore
 	SandboxStore

@@ -15,8 +15,8 @@ import (
 // Store é o que a edição de blueprints guarda e consulta.
 type Store interface {
 	cp.BlueprintStore
-	ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox, error)
-	ListTriggers(ctx context.Context, ownerID string) ([]cp.Trigger, error)
+	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
+	ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error)
 }
 
 // Service cria, edita e apaga blueprints, e cuida das propostas dos agentes.

@@ -37,7 +37,7 @@ Tudo que não serve a essa prova fica para depois. A interface de infraestrutura
 
 | Área | O que entra |
 |---|---|
-| Acesso | Login via SSO corporativo (OIDC). RBAC mínimo: `admin` e `dev` |
+| Acesso | Login via SSO corporativo (OIDC). Papéis `admin`, `auditor` e `dev`, e times com `maintainer` e `member` (ADR 0011) |
 | Sessões | Criar, listar, abrir, encerrar. Várias por usuário. Suspensão por ociosidade e retomada |
 | Ambiente | **Um provider** (`K8sSandboxProvider`), **Linux**, **um ou dois blueprints** construídos no CI, com **blueprint configurado** (repos + setup salvos em snapshot, estilo Devin) |
 | Sessões por sandbox | Várias sessões (tmux) por sandbox, com visão geral de status e preview |

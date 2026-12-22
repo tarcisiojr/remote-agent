@@ -111,7 +111,7 @@ func (f *fakeSessionCmds) SendInput(_ context.Context, sbx, session, text string
 type liveStore struct{ store cp.Store }
 
 func (l liveStore) List(ctx context.Context) ([]cp.LiveSandbox, error) {
-	sbs, _ := l.store.ListSandboxes(ctx, "")
+	sbs, _ := l.store.ListSandboxes(ctx, cp.Everything)
 	out := []cp.LiveSandbox{}
 	for _, s := range sbs {
 		if s.State == cp.StateRunning {
@@ -219,7 +219,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	}
 
 	sb := cp.Sandbox{ID: "sbx-mr", OwnerID: "", Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}
-	me, _ := h.store.ListSandboxes(context.Background(), "")
+	me, _ := h.store.ListSandboxes(context.Background(), cp.Everything)
 	sb.OwnerID = me[0].OwnerID
 	_ = h.store.CreateSandbox(context.Background(), sb, 0)
 	status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/sbx-mr/merge-requests",

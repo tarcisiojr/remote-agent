@@ -115,6 +115,18 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 	var trigger cp.Trigger
 	_ = json.Unmarshal([]byte(body), &trigger)
 
+	_, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/memories", `{"title":"n","summary":"s","content":"c"}`, csrf)
+	var note cp.Memory
+	_ = json.Unmarshal([]byte(body), &note)
+	_, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/teams", `{"name":"Web"}`, csrf)
+	var team cp.Team
+	_ = json.Unmarshal([]byte(body), &team)
+	opsUser, _ := h.store.UpsertUser(context.Background(), cp.User{Subject: ops.Subject, Email: ops.Email, Name: ops.Name, Role: ops.Role})
+	members := "/api/v1/teams/" + team.ID + "/members"
+	if status, body := do(t, c, http.MethodPost, h.ts.URL+members, `{"email":"ops@x.com","role":"member"}`, csrf); status != http.StatusCreated {
+		t.Fatalf("membro: %d %s", status, body)
+	}
+
 	for _, rc := range []struct{ fail, method, path, body string }{
 		{"ListBlueprints", "GET", "/api/v1/blueprints", ""},
 		{"ListSandboxes", "GET", "/api/v1/sandboxes", ""},
@@ -128,12 +140,13 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"SetTriggerUsers", "PATCH", "/api/v1/triggers/" + trigger.ID, `{"allowedUsers":["bia"]}`},
 		{"SetTriggerInstructions", "PATCH", "/api/v1/triggers/" + trigger.ID, `{"instructions":"x"}`},
 		{"ListMemories", "GET", "/api/v1/memories", ""},
-		{"ListMemories", "GET", "/api/v1/memories/mem-1", ""},
+		{"GetMemory", "GET", "/api/v1/memories/" + note.ID, ""},
 		{"ListMemories", "POST", "/api/v1/memories", `{"title":"t","summary":"s","content":"c"}`},
 		{"CreateMemory", "POST", "/api/v1/memories", `{"title":"t","summary":"s","content":"c"}`},
 		{"MemoryEnabled", "GET", "/api/v1/memory-settings", ""},
 		{"SetMemoryEnabled", "PUT", "/api/v1/memory-settings", `{"enabled":true}`},
-		{"DeleteMemory", "DELETE", "/api/v1/memories/mem-1", ""},
+		{"DeleteMemory", "DELETE", "/api/v1/memories/" + note.ID, ""},
+		{"UpdateMemory", "PUT", "/api/v1/memories/" + note.ID, `{"title":"n","summary":"s","content":"c"}`},
 		{"ListTriggers", "GET", "/api/v1/schedules", ""},
 		{"SetSandboxTitle", "PATCH", "/api/v1/sandboxes/" + sb.ID, `{"title":"x"}`},
 		{"ListTasks", "GET", "/api/v1/sandboxes/" + sb.ID + "?_expand=links,activity", ""},
@@ -154,6 +167,19 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 		{"PutNetworkRule", "POST", "/api/v1/network/hosts", `{"host":"api.example.com"}`},
 		{"ListNetworkBlocks", "GET", "/api/v1/network/blocks", ""},
 		{"CustomAgents", "GET", "/api/v1/agents", ""},
+		{"Organization", "GET", "/api/v1/organization", ""},
+		{"SetOrganization", "PUT", "/api/v1/organization", `{"name":"Acme"}`},
+		{"ListTeams", "GET", "/api/v1/teams", ""},
+		{"CreateTeam", "POST", "/api/v1/teams", `{"name":"Dados"}`},
+		{"GetTeam", "GET", "/api/v1/teams/" + team.ID, ""},
+		{"UpdateTeam", "PUT", "/api/v1/teams/" + team.ID, `{"name":"Web"}`},
+		{"DeleteTeam", "DELETE", "/api/v1/teams/" + team.ID, ""},
+		{"ListMembers", "GET", members, ""},
+		{"ListUsers", "POST", members, `{"email":"ops@x.com","role":"member"}`},
+		{"ListMembers", "POST", members, `{"email":"ops@x.com","role":"member"}`},
+		{"ListMembers", "PUT", members + "/" + opsUser.ID, `{"role":"member"}`},
+		{"PutMember", "PUT", members + "/" + opsUser.ID, `{"role":"maintainer"}`},
+		{"RemoveMember", "DELETE", members + "/" + opsUser.ID, ""},
 	} {
 		h.db.Fail(rc.fail)
 		status, body := do(t, c, rc.method, h.ts.URL+rc.path, rc.body, csrf)

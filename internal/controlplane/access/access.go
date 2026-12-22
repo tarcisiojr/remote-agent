@@ -233,8 +233,6 @@ func newPassword() string {
 	return base64.RawURLEncoding.EncodeToString(ids.Bytes(15))
 }
 
-func validRole(r cp.Role) bool { return r == cp.RoleAdmin || r == cp.RoleDev }
-
 // CreatePerson cria uma conta própria e devolve a senha inicial, mostrada uma
 // vez só e trocada no primeiro acesso.
 func (l *Service) CreatePerson(ctx context.Context, actor cp.User, email, name string, role cp.Role) (cp.User, string, error) {
@@ -252,7 +250,7 @@ func (l *Service) createPerson(ctx context.Context, email, name string, role cp.
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 200 {
 		return cp.User{}, fmt.Errorf("%w: e-mail inválido", cp.ErrInvalidInput)
 	}
-	if name == "" || len(name) > 100 || !validRole(role) {
+	if name == "" || len(name) > 100 || !cp.ValidRole(role) {
 		return cp.User{}, fmt.Errorf("%w: informe o nome e o papel", cp.ErrInvalidInput)
 	}
 	u, err := l.store.CreateLocalUser(ctx, cp.User{Subject: localSubject(email), Email: email, Name: name, Role: role}, l.hash(password))
@@ -296,10 +294,10 @@ func (l *Service) SetAccess(ctx context.Context, actor cp.User, userID string, r
 		return err
 	}
 	switch {
-	case !validRole(role):
+	case !cp.ValidRole(role):
 		return fmt.Errorf("%w: papel desconhecido", cp.ErrInvalidInput)
 	case u.ID == actor.ID:
-		// Assim, sempre sobra um administrador com acesso.
+		// Um engano aqui trancaria quem o cometeu para fora.
 		return fmt.Errorf("%w: peça a outro administrador para mudar o seu acesso", cp.ErrConflict)
 	case role != u.Role && u.ExternalRole:
 		return fmt.Errorf("%w: o papel desta pessoa vem do provedor de login", cp.ErrConflict)

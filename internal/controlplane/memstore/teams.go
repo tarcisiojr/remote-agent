@@ -1,0 +1,190 @@
+package memstore
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// withTeams devolve a pessoa com os times dela, por nome.
+func (s *Store) withTeams(u cp.User) cp.User {
+	u.Teams = []cp.Membership{}
+	for id, members := range s.members {
+		if role, ok := members[u.ID]; ok {
+			t := s.teams[id]
+			u.Teams = append(u.Teams, cp.Membership{TeamID: id, Name: t.Name, Role: role, Org: s.org.Policy, Team: t.Policy})
+		}
+	}
+	slices.SortFunc(u.Teams, func(a, b cp.Membership) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return u
+}
+
+// checkTeam confere se o dono faz parte do time do recurso.
+func (s *Store) checkTeam(teamID, ownerID string) error {
+	if _, ok := s.members[teamID][ownerID]; teamID != "" && !ok {
+		return cp.ErrNotInTeam
+	}
+	return nil
+}
+
+// leaveTeam devolve ao dono os recursos do time; userID vazio vale para todos.
+func (s *Store) leaveTeam(teamID, userID string) {
+	left := func(team, owner string) bool { return team == teamID && (userID == "" || owner == userID) }
+	for id, r := range s.sandboxes {
+		if left(r.TeamID, r.OwnerID) {
+			r.TeamID = ""
+			s.sandboxes[id] = r
+		}
+	}
+	for id, r := range s.triggers {
+		if left(r.TeamID, r.OwnerID) {
+			r.TeamID = ""
+			s.triggers[id] = r
+		}
+	}
+	for id, r := range s.memories {
+		if left(r.TeamID, r.OwnerID) {
+			r.TeamID = ""
+			s.memories[id] = r
+		}
+	}
+	for id, r := range s.blueprints {
+		if left(r.TeamID, r.CreatedBy) {
+			r.TeamID = ""
+			s.blueprints[id] = r
+		}
+	}
+}
+
+// Organization devolve a organização da instalação.
+func (s *Store) Organization(context.Context) (cp.Organization, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.org, nil
+}
+
+// SetOrganization troca o nome e as regras.
+func (s *Store) SetOrganization(_ context.Context, o cp.Organization) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.org = o
+	return nil
+}
+
+func (s *Store) teamNameTaken(t cp.Team) bool {
+	for id, o := range s.teams {
+		if id != t.ID && strings.EqualFold(o.Name, t.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateTeam cria um time.
+func (s *Store) CreateTeam(_ context.Context, t cp.Team) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.teamNameTaken(t) {
+		return cp.ErrConflict
+	}
+	t.CreatedAt = time.Now().UTC()
+	s.teams[t.ID], s.members[t.ID] = t, map[string]cp.TeamRole{}
+	return nil
+}
+
+// UpdateTeam troca o nome e as regras do time.
+func (s *Store) UpdateTeam(_ context.Context, t cp.Team) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, ok := s.teams[t.ID]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	if s.teamNameTaken(t) {
+		return cp.ErrConflict
+	}
+	old.Name, old.Policy = t.Name, t.Policy
+	s.teams[t.ID] = old
+	return nil
+}
+
+// GetTeam devolve um time.
+func (s *Store) GetTeam(_ context.Context, id string) (cp.Team, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.teams[id]
+	if !ok {
+		return cp.Team{}, cp.ErrNotFound
+	}
+	t.Members = len(s.members[id])
+	return t, nil
+}
+
+// ListTeams traz os times por nome.
+func (s *Store) ListTeams(context.Context) ([]cp.Team, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.Team{}
+	for id, t := range s.teams {
+		t.Members = len(s.members[id])
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b cp.Team) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out, nil
+}
+
+// DeleteTeam apaga o time; os recursos dele voltam a ser pessoais.
+func (s *Store) DeleteTeam(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.teams[id]; !ok {
+		return cp.ErrNotFound
+	}
+	delete(s.teams, id)
+	delete(s.members, id)
+	s.leaveTeam(id, "")
+	return nil
+}
+
+// ListMembers traz os membros por nome.
+func (s *Store) ListMembers(_ context.Context, teamID string) ([]cp.Member, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []cp.Member{}
+	for id, role := range s.members[teamID] {
+		u := s.users[id]
+		out = append(out, cp.Member{UserID: id, Name: u.Name, Email: u.Email, Role: role})
+	}
+	slices.SortFunc(out, func(a, b cp.Member) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.UserID, b.UserID))
+	})
+	return out, nil
+}
+
+// PutMember põe a pessoa no time ou muda o papel dela.
+func (s *Store) PutMember(_ context.Context, teamID, userID string, role cp.TeamRole) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, team := s.teams[teamID]
+	if _, person := s.users[userID]; !team || !person {
+		return cp.ErrNotFound
+	}
+	s.members[teamID][userID] = role
+	return nil
+}
+
+// RemoveMember tira a pessoa do time e devolve a ela o que era dela.
+func (s *Store) RemoveMember(_ context.Context, teamID, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.members[teamID][userID]; !ok {
+		return cp.ErrNotFound
+	}
+	delete(s.members[teamID], userID)
+	s.leaveTeam(teamID, userID)
+	return nil
+}

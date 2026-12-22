@@ -82,8 +82,8 @@ func (s *Store) PageAudit(ctx context.Context, q cp.PageQuery) ([]cp.AuditEntry,
 
 // PageTasks traz um trecho das tarefas. O estado é calculado antes dos filtros,
 // para que eles vejam o mesmo valor que a pessoa.
-func (s *Store) PageTasks(ctx context.Context, ownerID string, q cp.PageQuery) ([]cp.Task, error) {
-	rest, args, err := taskPages.build(q, []any{ownerID})
+func (s *Store) PageTasks(ctx context.Context, reach cp.Reach, q cp.PageQuery) ([]cp.Task, error) {
+	rest, args, err := taskPages.build(q, []any{reach.All, reach.OwnerID})
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +91,6 @@ func (s *Store) PageTasks(ctx context.Context, ownerID string, q cp.PageQuery) (
 		(SELECT 1 FROM sandboxes s WHERE s.id = sandbox_id) THEN 'stopped' ELSE state END AS state,`, 1)
 	cols = strings.Replace(cols, "owner_id::text", "owner_id::text AS owner_id", 1)
 	out, err := s.collectTasks(ctx, "SELECT "+strings.Replace(taskCols, "owner_id::text", "owner_id", 1)+
-		" FROM (SELECT "+cols+" FROM tasks) t WHERE ($1 = '' OR owner_id = $1) AND "+rest, args...)
+		" FROM (SELECT "+cols+" FROM tasks) t WHERE ($1 OR owner_id = $2) AND "+rest, args...)
 	return out, mapErr(err)
 }

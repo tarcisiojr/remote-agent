@@ -1,0 +1,81 @@
+package controlplane
+
+import (
+	"slices"
+	"time"
+)
+
+// TeamRole é o papel da pessoa num time.
+type TeamRole string
+
+const (
+	// TeamMaintainer gerencia os membros e, se a política deixar, altera e
+	// apaga os recursos do time.
+	TeamMaintainer TeamRole = "maintainer"
+	// TeamMember vê os recursos do time.
+	TeamMember TeamRole = "member"
+)
+
+// ValidTeamRole diz se o papel de time existe.
+func ValidTeamRole(r TeamRole) bool { return r == TeamMaintainer || r == TeamMember }
+
+// TeamPolicy são as regras que a organização define e cada time pode apertar.
+// Todo campo é uma permissão: falso, ou ausente, é o mais restrito.
+type TeamPolicy struct {
+	// MaintainersEdit deixa os maintainers alterarem e apagarem os recursos dos
+	// outros membros. Um gatilho alterado age com a conta do dono dele.
+	MaintainersEdit bool `json:"maintainersEdit"`
+}
+
+// Unrestricted é a escolha de um time que só segue a organização.
+var Unrestricted = TeamPolicy{MaintainersEdit: true}
+
+// Restrict aplica a escolha do time sobre a da organização: o time restringe,
+// nunca amplia.
+func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
+	return TeamPolicy{MaintainersEdit: org.MaintainersEdit && team.MaintainersEdit}
+}
+
+// Organization é a organização da instalação; há uma só.
+type Organization struct {
+	Name   string     `json:"name"`
+	Policy TeamPolicy `json:"policy"`
+}
+
+// DefaultOrganization é a organização antes de alguém a configurar.
+var DefaultOrganization = Organization{Name: "Organização", Policy: TeamPolicy{MaintainersEdit: true}}
+
+// Team é um grupo de pessoas que compartilha recursos.
+type Team struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Policy é a escolha do time; vale junto com a da organização (Restrict).
+	Policy    TeamPolicy `json:"policy"`
+	Members   int        `json:"members"`
+	CreatedAt time.Time  `json:"createdAt"`
+}
+
+// Member é uma pessoa num time.
+type Member struct {
+	UserID string   `json:"userId"`
+	Name   string   `json:"name"`
+	Email  string   `json:"email"`
+	Role   TeamRole `json:"role"`
+}
+
+// Membership é o time visto da pessoa, com o que a autorização precisa saber.
+type Membership struct {
+	TeamID string     `json:"teamId"`
+	Name   string     `json:"name"`
+	Role   TeamRole   `json:"role"`
+	Org    TeamPolicy `json:"org"`
+	Team   TeamPolicy `json:"team"`
+}
+
+func (u User) membership(teamID string) (Membership, bool) {
+	i := slices.IndexFunc(u.Teams, func(m Membership) bool { return m.TeamID == teamID })
+	if teamID == "" || i < 0 {
+		return Membership{}, false
+	}
+	return u.Teams[i], true
+}

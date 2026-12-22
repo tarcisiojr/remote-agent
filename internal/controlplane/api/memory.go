@@ -22,13 +22,24 @@ func (s *Server) memoryRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/memories/{id}", s.User(s.handleDeleteMemory))
 }
 
+// memoryView é a nota com o autor e o que quem pediu pode fazer nela.
+type memoryView struct {
+	cp.Memory
+	OwnerName string      `json:"ownerName"`
+	Can       []cp.Action `json:"can"`
+}
+
 func (s *Server) handleListMemories(w http.ResponseWriter, r *http.Request) {
 	list, err := s.memories.List(r.Context(), UserFrom(r))
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
-	writeList(w, r, memoryList, list)
+	names, items := s.svc.OwnerNames(r.Context()), make([]memoryView, 0, len(list))
+	for _, m := range list {
+		items = append(items, memoryView{m, names(m.OwnerID), cp.Allowed(UserFrom(r), "memory:", m.Resource())})
+	}
+	writeList(w, r, memoryList, items)
 }
 
 func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {

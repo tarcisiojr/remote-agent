@@ -98,12 +98,43 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
   - no Google, a lista de domínios e e-mails é obrigatória, e o domínio vale pela organização da conta (`hd`), não pelo texto do e-mail. Nos demais provedores, a lista só aceita e-mail verificado;
   - contas de provedores diferentes nunca se juntam, mesmo com o mesmo e-mail;
   - bloquear uma pessoa encerra as sessões dela na hora e para os gatilhos de que ela é dona.
-- RBAC por organização, time e projeto. Permissões como `session:create`, `blueprint:manage`, `secret:manage`, `theme:manage`.
+- Papéis da organização e dos times, decididos num lugar só: ver [Papéis e times](#papéis-e-times).
 - Acesso via ZTNA / reverse proxy autenticado, não por VPN aberta.
 - `agentd` conecta ao Relay por TLS e confia só na CA informada pelo control plane (`AGENTD_RELAY_CA`). O Relay reconhece cada sandbox pelo token HMAC dela, que não serve para outra. Certificado de cliente por sandbox (mTLS) fica para depois, se a empresa exigir.
 - As ferramentas da plataforma usadas pelo agente passam pelo Relay, cuja única saída é o control plane. O agente só propõe blueprints: textos com caracteres invisíveis são recusados e o dono da sandbox aprova vendo as instruções completas.
 - Fora do provider Docker, o control plane se recusa a iniciar sem `wss://` e `https://` para o Relay. O ambiente local usa HTTP numa rede interna do Docker.
 - O Relay só liga uma conexão de UI a uma sandbox se o usuário tiver permissão naquela sessão.
+
+### Papéis e times
+
+Uma instalação é uma organização, com times. A pessoa tem um papel na organização e um em cada time de que participa ([ADR 0011](../adr/0011-times-e-autorizacao-central.md)).
+
+| Papel | O que faz |
+|---|---|
+| `admin` | Administra a plataforma, cria e apaga times. Vê que as sandboxes existem, suspende e apaga; **não entra** no terminal, nos anexos, nas mudanças nem no preview de outra pessoa |
+| `auditor` | Só lê a auditoria. Não cria nem opera agentes, nem participa do que é de um time |
+| `dev` | Usa a plataforma |
+| `maintainer` (do time) | Cuida dos membros do time e altera ou apaga o que é dele |
+| `member` (do time) | Vê o que é do time e põe nele o que é seu |
+
+Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser que o dono os ponha num time. O dono continua o mesmo, e a credencial usada é sempre a dele.
+
+| | Dono | Maintainer | Membro | Admin | De fora |
+|---|---|---|---|---|---|
+| Ver a sandbox do time | sim | sim | sim | sim | não |
+| Terminal, anexos, mudanças e preview | sim | não | não | não | não |
+| Suspender e apagar a sandbox | sim | sim | não | sim | não |
+| Renomear e retomar a sandbox | sim | sim | não | não | não |
+| Ver gatilho, agendamento e nota do time | sim | sim | sim | não | não |
+| Alterar gatilho, agendamento e nota | sim | sim | não | não | não |
+| Apagar gatilho e agendamento | sim | sim | não | sim | não |
+| Segredo do gatilho, quem o aciona e troca de time | sim | não | não | não | não |
+
+- O que a pessoa não alcança responde 404, como se não existisse.
+- **Regra ajustável**: `maintainersEdit` (ligada) deixa os maintainers alterarem e apagarem o que é do time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. Ela merece atenção: as instruções de um gatilho rodam com a conta do dono dele.
+- Sair do time, ou o time ser apagado, devolve os recursos ao dono; nada é apagado.
+- A plataforma não deixa rebaixar nem bloquear o último administrador. Isso não cobre o papel que vem do SSO: quem manda nele é o provedor, a cada login.
+- Mudanças na organização, em times, membros e papéis vão para a auditoria.
 
 ### Temas e assets (T9)
 
@@ -137,7 +168,8 @@ Consequências no desenho:
 
 - **Não guardar** o `claude setup-token` dos usuários no cofre da plataforma.
 - **A memória dos agentes persiste entre sandboxes**: uma nota induzida por conteúdo malicioso influenciaria tarefas futuras. Por isso ela é de cada pessoa, o agente a recebe como referência (não como ordem), e cada gravação fica na auditoria. Notas com formato de credencial ou com o valor de uma variável da pessoa são recusadas. Risco que resta: uma nota geral pode levar detalhes de um repositório a sandboxes de outro, da mesma pessoa.
-- **Instruções do gatilho**: só o dono muda, e o prompt diz que valem mais que o texto da issue. É uma orientação ao modelo, não uma barreira: quem limita o estrago continua sendo o isolamento da sandbox.
+- **Notas de time**: chegam aos agentes de todas as sandboxes do time, mas só pessoas as escrevem; o que o agente grava é sempre pessoal.
+- **Instruções do gatilho**: só o dono e, num time, os maintainers mudam, e o prompt diz que valem mais que o texto da issue. É uma orientação ao modelo, não uma barreira: quem limita o estrago continua sendo o isolamento da sandbox.
 - **Contas pessoais são permitidas** (decisão de 2026-12-19). Risco aceito e registrado: com conta pessoal, o código sai por uma conta que a empresa não controla (retenção e termos são os do plano pessoal). A plataforma registra na auditoria qual modo de autenticação cada sessão usou, quando o client permitir identificar.
 - 🔬 Confirmar com o jurídico e com a Anthropic antes de uso em escala: a política mudou várias vezes em 2026.
 

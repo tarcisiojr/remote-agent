@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -100,8 +101,14 @@ func mapErr(err error) error {
 		return cp.ErrNotFound
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch {
+	case pgErr.SQLState() == "23505":
 		return cp.ErrConflict
+	case pgErr.SQLState() == "23503" && strings.HasSuffix(pgErr.ConstraintName, "_time"):
+		return cp.ErrNotInTeam // a pessoa saiu do time enquanto o recurso era criado
 	}
 	return err
 }
@@ -113,12 +120,14 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = "id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password"
+const userCols = `id::text, subject, email, name, role, created_at, external_role, disabled, must_change_password,
+	(SELECT coalesce(jsonb_agg(jsonb_build_object('teamId', t.id, 'name', t.name, 'role', m.role, 'org', o.policy, 'team', t.policy) ORDER BY lower(t.name)), '[]')
+	 FROM team_members m JOIN teams t ON t.id = m.team_id CROSS JOIN organization o WHERE m.user_id = users.id)`
 
 func scanUser(row pgx.Row) (cp.User, error) {
 	var u cp.User
 	var role string
-	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword)
+	err := row.Scan(&u.ID, &u.Subject, &u.Email, &u.Name, &role, &u.CreatedAt, &u.ExternalRole, &u.Disabled, &u.MustChangePassword, &u.Teams)
 	u.Role = cp.Role(role)
 	return u, mapErr(err)
 }
@@ -152,13 +161,13 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 	return err
 }
 
-const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool"
+const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, '')"
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
-		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool)
+		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID)
 	sb.State = cp.SandboxState(state)
 	return sb, mapErr(err)
 }
@@ -179,9 +188,9 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 			}
 		}
 		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''))`,
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID)
 		return mapErr(err)
 	})
 }
@@ -203,9 +212,8 @@ func (s *Store) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {
 	return scanSandbox(s.pool.QueryRow(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE id = $1", id))
 }
 
-func (s *Store) ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+sandboxCols+` FROM sandboxes
-		WHERE $1 = '' OR owner_id::text = $1 ORDER BY created_at, id`, ownerID)
+func (s *Store) ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE "+withinReach+" ORDER BY created_at, id", reachArgs(reach)...)
 	if err != nil {
 		return nil, err
 	}
@@ -248,15 +256,15 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo)
+		INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''))`,
+		b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID)
 	return mapErr(err)
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, '') FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +273,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -346,18 +354,18 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''))`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID)
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, '')"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID)
 	return t, mapErr(err)
 }
 
@@ -365,8 +373,8 @@ func (s *Store) GetTrigger(ctx context.Context, id string) (cp.Trigger, error) {
 	return scanTrigger(s.pool.QueryRow(ctx, "SELECT "+triggerCols+" FROM triggers WHERE id = $1", id))
 }
 
-func (s *Store) ListTriggers(ctx context.Context, ownerID string) ([]cp.Trigger, error) {
-	return s.triggers(ctx, "$1 = '' OR owner_id::text = $1", ownerID)
+func (s *Store) ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error) {
+	return s.triggers(ctx, withinReach, reachArgs(reach)...)
 }
 
 func (s *Store) DueSchedules(ctx context.Context, now time.Time) ([]cp.Trigger, error) {
@@ -380,8 +388,8 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 
 func (s *Store) UpdateSchedule(ctx context.Context, t cp.Trigger) error {
 	return s.changeOne(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
-		cron = $7, time_zone = $8, next_run_at = $9, agent = $10 WHERE id = $1`,
-		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent)
+		cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, '') WHERE id = $1`,
+		t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID)
 }
 
 // triggers lista os gatilhos; where é sempre um texto fixo.

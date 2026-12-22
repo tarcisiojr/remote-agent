@@ -20,9 +20,9 @@ Um processo não importa o pacote de outro. O que eles compartilham fica em paco
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & memory & access & themes & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & memory & access & teams & themes & cp
     automation --> blueprints
-    automation & blueprints & memory & access & themes --> cp
+    automation & blueprints & memory & access & teams & themes --> cp
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
@@ -32,8 +32,9 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 
 | Pacote | Cuida de |
 |---|---|
-| `controlplane` | Tipos, erros, máquina de estados, sandboxes, vínculos, limites e auditoria |
+| `controlplane` | Tipos, erros, autorização (`authz.go`), máquina de estados, sandboxes, vínculos, limites e auditoria |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
+| `teams` | Organização, times e membros |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `memory` | Notas dos agentes |
@@ -47,6 +48,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 ### Regras
 
 - **Regra de negócio não fica em `api`.** O handler lê o pedido, chama o domínio e traduz o resultado. Erros de domínio viram status em `writeDomainError`.
+- **Só `authz.go` decide quem pode o quê.** Pergunte com `Can` ou `Authorize`, e filtre consultas com `ReachOf`; nunca compare papel ou dono. Uma ação nova entra na tabela `rules` e na matriz de `authz_test.go`.
 - **Cada serviço declara a persistência que usa.** As interfaces de `store.go` são divididas por assunto; componha só as necessárias. `cp.Store` inteiro é só para quem monta a aplicação.
 - **Quem muda o estado confere o estado.** `UpdateSandbox` recebe o estado de partida e devolve `ErrConflict` se ele mudou. Limites são conferidos na mesma transação que cria o registro.
 - **Trabalho em segundo plano usa `Background`**, que dá prazo e permite esperar no desligamento. O que um reinício interrompe precisa de um `Reconcile`.

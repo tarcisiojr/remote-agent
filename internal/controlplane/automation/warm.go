@@ -40,11 +40,11 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 // já ficaram prontas (o disco guarda o clone e a preparação) e apaga as que
 // sobraram, as de gatilhos apagados e as de outro blueprint ou repositório.
 func (a *Service) KeepWarm(ctx context.Context) error {
-	triggers, err := a.store.ListTriggers(ctx, "")
+	triggers, err := a.store.ListTriggers(ctx, cp.Everything)
 	if err != nil {
 		return err
 	}
-	sandboxes, err := a.store.ListSandboxes(ctx, "")
+	sandboxes, err := a.store.ListSandboxes(ctx, cp.Everything)
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	var errs []error
 	kept := 0
 	for _, sb := range pool {
-		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.State == cp.StateFailed {
+		if kept >= t.Warm || sb.Blueprint != blueprint || sb.RepoURL != t.RepoURL || sb.TeamID != t.TeamID || sb.State == cp.StateFailed {
 			errs = append(errs, a.dropWarm(ctx, sb))
 			continue
 		}
@@ -91,7 +91,7 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 	}
 	for range t.Warm - kept {
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
-			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, Pool: t.ID,
+			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, TeamID: t.TeamID, Pool: t.ID,
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("criando a reserva do gatilho %s: %w", t.ID, err))

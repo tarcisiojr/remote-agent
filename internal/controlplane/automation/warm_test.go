@@ -15,7 +15,7 @@ import (
 func pooled(t *testing.T, a cptest.AutoEnv, trigger string) []cp.Sandbox {
 	t.Helper()
 	a.Svc.Wait()
-	all, err := a.Store.ListSandboxes(context.Background(), "")
+	all, err := a.Store.ListSandboxes(context.Background(), cp.Everything)
 	if err != nil {
 		t.Fatal(err)
 	}

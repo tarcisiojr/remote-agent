@@ -1,0 +1,193 @@
+package storetest
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+func testTeams(t *testing.T, s cp.Store) {
+	check := func(what string, ok bool) {
+		t.Helper()
+		if !ok {
+			t.Errorf("%s", what)
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	org, err := s.Organization(ctx)
+	check("organização de fábrica", err == nil && org == cp.DefaultOrganization)
+	org = cp.Organization{Name: "Acme"}
+	must(s.SetOrganization(ctx, org))
+
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana", Role: cp.RoleAdmin})
+	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t2", Email: "bia@x.com", Name: "bia", Role: cp.RoleDev})
+	check("sem times", ana.Teams != nil && len(ana.Teams) == 0)
+
+	must(s.CreateTeam(ctx, cp.Team{ID: "team-b", Name: "Web", Policy: cp.Unrestricted}))
+	must(s.CreateTeam(ctx, cp.Team{ID: "team-a", Name: "dados"}))
+	check("nome repetido", errors.Is(s.CreateTeam(ctx, cp.Team{ID: "team-c", Name: "WEB"}), cp.ErrConflict))
+	check("renomear para um que existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "web"}), cp.ErrConflict))
+	check("time que não existe", errors.Is(s.UpdateTeam(ctx, cp.Team{ID: "nao", Name: "x"}), cp.ErrNotFound) && errors.Is(s.DeleteTeam(ctx, "nao"), cp.ErrNotFound))
+	must(s.UpdateTeam(ctx, cp.Team{ID: "team-a", Name: "Dados", Policy: cp.TeamPolicy{}}))
+
+	must(s.PutMember(ctx, "team-b", bia.ID, cp.TeamMember))
+	must(s.PutMember(ctx, "team-b", ana.ID, cp.TeamMember))
+	must(s.PutMember(ctx, "team-b", ana.ID, cp.TeamMaintainer))
+	must(s.PutMember(ctx, "team-a", ana.ID, cp.TeamMember))
+	check("time ou pessoa que não existe", errors.Is(s.PutMember(ctx, "nao", ana.ID, cp.TeamMember), cp.ErrNotFound) &&
+		errors.Is(s.PutMember(ctx, "team-a", "nao", cp.TeamMember), cp.ErrNotFound))
+	members, err := s.ListMembers(ctx, "team-b")
+	check("membros por nome", err == nil && slices.Equal(members, []cp.Member{
+		{UserID: ana.ID, Name: "Ana", Email: "ana@x.com", Role: cp.TeamMaintainer}, {UserID: bia.ID, Name: "bia", Email: "bia@x.com", Role: cp.TeamMember},
+	}))
+	web, err := s.GetTeam(ctx, "team-b")
+	check("time", err == nil && web.Name == "Web" && web.Members == 2 && web.Policy == cp.Unrestricted && !web.CreatedAt.IsZero())
+	_, err = s.GetTeam(ctx, "nao")
+	check("ler um time que não existe", errors.Is(err, cp.ErrNotFound))
+	list, err := s.ListTeams(ctx)
+	check("times por nome", err == nil && len(list) == 2 && list[0].Name == "Dados" && list[1].Members == 2)
+
+	// A pessoa vem com os times por todos os caminhos em que é lida.
+	want := []cp.Membership{
+		{TeamID: "team-a", Name: "Dados", Role: cp.TeamMember},
+		{TeamID: "team-b", Name: "Web", Role: cp.TeamMaintainer, Team: cp.Unrestricted},
+	}
+	must(s.CreateWebSession(ctx, "tk-times", ana.ID, time.Now().Add(time.Hour)))
+	byID, _ := s.GetUser(ctx, ana.ID)
+	bySession, _ := s.WebSessionUser(ctx, "tk-times", time.Now())
+	byLogin, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana", Role: cp.RoleAdmin})
+	for how, u := range map[string]cp.User{"id": byID, "sessão": bySession, "login": byLogin} {
+		check("times da pessoa pelo "+how, slices.Equal(u.Teams, want))
+	}
+
+	testTeamResources(t, s, ana, bia)
+
+	// Nunca sem administrador.
+	check("rebaixar o último admin", errors.Is(s.SetUserAccess(ctx, ana.ID, cp.RoleAuditor, false), cp.ErrConflict))
+	check("bloquear o último admin", errors.Is(s.SetUserAccess(ctx, ana.ID, cp.RoleAdmin, true), cp.ErrConflict))
+	must(s.SetUserAccess(ctx, bia.ID, cp.RoleAdmin, true))
+	check("um admin bloqueado não conta", errors.Is(s.SetUserAccess(ctx, ana.ID, cp.RoleDev, false), cp.ErrConflict))
+	must(s.SetUserAccess(ctx, bia.ID, cp.RoleAdmin, false))
+	must(s.SetUserAccess(ctx, ana.ID, cp.RoleAuditor, false))
+	ana, _ = s.GetUser(ctx, ana.ID)
+	check("auditor", ana.Role == cp.RoleAuditor)
+}
+
+// testTeamResources confere quem alcança os recursos do time e o que acontece
+// com eles quando a pessoa sai ou o time acaba.
+func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
+	add := func(id, owner, team string) []error {
+		return []error{
+			s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner, TeamID: team, Blueprint: "linux", State: cp.StateRunning}, 0),
+			s.CreateTrigger(ctx, cp.Trigger{ID: id, Provider: "gitlab", OwnerID: owner, TeamID: team, AllowedUsers: []string{}}),
+			s.CreateMemory(ctx, cp.Memory{ID: id, OwnerID: owner, TeamID: team, Title: id, Summary: "s", Content: "c"}),
+		}
+	}
+	for _, r := range [][3]string{{"res-ana", ana.ID, "team-b"}, {"res-bia", bia.ID, "team-b"}, {"res-so-bia", bia.ID, ""}, {"res-dados", ana.ID, "team-a"}} {
+		for i, err := range add(r[0], r[1], r[2]) {
+			if err != nil {
+				t.Fatalf("%s, recurso %d: %v", r[0], i, err)
+			}
+		}
+	}
+	for i, err := range add("res-fora", bia.ID, "team-a") {
+		if !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("recurso %d num time de que a dona não faz parte: %v", i, err)
+		}
+	}
+	for _, b := range []cp.Blueprint{
+		{ID: "bp-ana", CreatedBy: ana.ID, TeamID: "team-b", Private: true, Source: cp.BlueprintSnapshot},
+		{ID: "bp-bia", CreatedBy: bia.ID, TeamID: "team-b", Private: true, Source: cp.BlueprintSnapshot},
+	} {
+		if err := s.CreateBlueprint(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	expect := func(when string, reach cp.Reach, want ...string) {
+		t.Helper()
+		sandboxes, err1 := s.ListSandboxes(ctx, reach)
+		triggers, err2 := s.ListTriggers(ctx, reach)
+		memories, err3 := s.ListMemories(ctx, reach)
+		if err := errors.Join(err1, err2, err3); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][]string{"sandboxes": {}, "gatilhos": {}, "notas": {}}
+		for _, r := range sandboxes {
+			got["sandboxes"] = append(got["sandboxes"], r.ID+"="+r.TeamID)
+		}
+		for _, r := range triggers {
+			got["gatilhos"] = append(got["gatilhos"], r.ID+"="+r.TeamID)
+		}
+		for _, r := range memories {
+			got["notas"] = append(got["notas"], r.ID+"="+r.TeamID)
+		}
+		slices.Sort(want)
+		for kind, list := range got {
+			slices.Sort(list)
+			if !slices.Equal(list, want) {
+				t.Errorf("%s, %s: %v, esperado %v", when, kind, list, want)
+			}
+		}
+	}
+	ofBia := cp.Reach{OwnerID: bia.ID, TeamIDs: []string{"team-b"}}
+	expect("a Bia e o time dela", ofBia, "res-ana=team-b", "res-bia=team-b", "res-so-bia=")
+	expect("só os da Bia", cp.OwnedBy(bia.ID), "res-bia=team-b", "res-so-bia=")
+	expect("todos", cp.Everything, "res-ana=team-b", "res-bia=team-b", "res-so-bia=", "res-dados=team-a")
+	expect("ninguém", cp.Reach{})
+
+	if m, err := s.GetMemory(ctx, "res-ana"); err != nil || m.TeamID != "team-b" || m.OwnerID != ana.ID || m.Content != "c" {
+		t.Errorf("GetMemory: %+v %v", m, err)
+	}
+	if _, err := s.GetMemory(ctx, "nao"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("nota que não existe: %v", err)
+	}
+	// O agendamento troca de time, mas só para um do dono.
+	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-ana", TeamID: "team-a"}); err != nil {
+		t.Fatal(err)
+	}
+	if tr, _ := s.GetTrigger(ctx, "res-ana"); tr.TeamID != "team-a" {
+		t.Errorf("time do agendamento: %+v", tr)
+	}
+	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-bia", TeamID: "team-a"}); !errors.Is(err, cp.ErrInvalidInput) {
+		t.Errorf("agendamento num time alheio: %v", err)
+	}
+	if err := s.UpdateSchedule(ctx, cp.Trigger{ID: "res-ana", TeamID: "team-b"}); err != nil {
+		t.Fatal(err)
+	}
+
+	blueprintTeams := func() string {
+		list, _ := s.ListBlueprints(ctx)
+		out := ""
+		for _, b := range list {
+			out += b.ID + "=" + b.TeamID + ";"
+		}
+		return out
+	}
+	// Quem sai leva o que é seu; o dos outros fica.
+	if err := s.RemoveMember(ctx, "team-b", bia.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveMember(ctx, "team-b", bia.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("tirar quem já saiu: %v", err)
+	}
+	expect("depois que a Bia saiu", cp.Everything, "res-ana=team-b", "res-bia=", "res-so-bia=", "res-dados=team-a")
+	if got := blueprintTeams(); got != "bp-ana=team-b;bp-bia=;" {
+		t.Errorf("blueprints depois que a Bia saiu: %s", got)
+	}
+	if err := s.DeleteTeam(ctx, "team-b"); err != nil {
+		t.Fatal(err)
+	}
+	expect("sem o time", cp.Everything, "res-ana=", "res-bia=", "res-so-bia=", "res-dados=team-a")
+	if got := blueprintTeams(); got != "bp-ana=;bp-bia=;" {
+		t.Errorf("blueprints sem o time: %s", got)
+	}
+}

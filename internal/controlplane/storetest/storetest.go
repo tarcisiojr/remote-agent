@@ -17,6 +17,7 @@ import (
 // Run executa o contrato; newStore deve devolver um Store vazio a cada chamada.
 func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("usuarios", func(t *testing.T) { testUsers(t, newStore(t)) })
+	t.Run("times", func(t *testing.T) { testTeams(t, newStore(t)) })
 	t.Run("formas de login", func(t *testing.T) { testLogins(t, newStore(t)) })
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
@@ -132,12 +133,12 @@ func testMemories(t *testing.T, s cp.Store) {
 	if err := s.UpdateMemory(ctx, note); err != nil {
 		t.Fatal(err)
 	}
-	list, err := s.ListMemories(ctx, ana.ID)
+	list, err := s.ListMemories(ctx, cp.OwnedBy(ana.ID))
 	if err != nil || len(list) != 2 || list[0].ID != "mem-2" || list[1].Content != "novo" || list[1].ByAgent ||
 		list[1].Repo != "h/a/b" || list[1].SandboxID != "sbx-1" || list[1].UpdatedAt.Before(list[1].CreatedAt) {
 		t.Fatalf("ListMemories: %+v %v", list, err)
 	}
-	if list, _ := s.ListMemories(ctx, bia.ID); len(list) != 0 {
+	if list, _ := s.ListMemories(ctx, cp.OwnedBy(bia.ID)); len(list) != 0 {
 		t.Fatalf("notas de outra pessoa: %+v", list)
 	}
 	note.OwnerID = bia.ID
@@ -165,7 +166,7 @@ func testAutomation(t *testing.T, s cp.Store) {
 	if err != nil || got.SecretHash != "h" || got.Provider != cp.ProviderGitHub || got.Label != "agent" {
 		t.Fatalf("GetTrigger: %+v %v", got, err)
 	}
-	if list, _ := s.ListTriggers(ctx, ana.ID); len(list) != 1 {
+	if list, _ := s.ListTriggers(ctx, cp.OwnedBy(ana.ID)); len(list) != 1 {
 		t.Fatalf("ListTriggers: %+v", list)
 	}
 
@@ -355,8 +356,8 @@ func testSandboxes(t *testing.T, s cp.Store) {
 	if err := s.DeleteSandbox(ctx, wip.ID); err != nil {
 		t.Fatal(err)
 	}
-	mine, _ := s.ListSandboxes(ctx, ana.ID)
-	all, _ := s.ListSandboxes(ctx, "")
+	mine, _ := s.ListSandboxes(ctx, cp.OwnedBy(ana.ID))
+	all, _ := s.ListSandboxes(ctx, cp.Everything)
 	if len(mine) != 2 || len(all) != 3 {
 		t.Fatalf("listas: minhas=%d todas=%d", len(mine), len(all))
 	}
@@ -648,7 +649,7 @@ func testPageTasks(t *testing.T, s cp.Store, owner string) {
 			q.Limit = 10
 		}
 		q.Filters = append([]cp.Filter{mine}, q.Filters...)
-		list, err := s.PageTasks(ctx, owner, q)
+		list, err := s.PageTasks(ctx, cp.OwnedBy(owner), q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -658,7 +659,7 @@ func testPageTasks(t *testing.T, s cp.Store, owner string) {
 		}
 		return out
 	}
-	all, err := s.PageTasks(ctx, owner, cp.PageQuery{Limit: 10, Filters: []cp.Filter{mine}})
+	all, err := s.PageTasks(ctx, cp.OwnedBy(owner), cp.PageQuery{Limit: 10, Filters: []cp.Filter{mine}})
 	if err != nil || len(all) != 5 {
 		t.Fatalf("PageTasks: %+v %v", all, err)
 	}
@@ -682,7 +683,7 @@ func testPageTasks(t *testing.T, s cp.Store, owner string) {
 			t.Errorf("%s: %q, esperado %q", name, got, c.want)
 		}
 	}
-	if list, _ := s.PageTasks(ctx, "outra-pessoa", cp.PageQuery{Limit: 10}); len(list) != 0 {
+	if list, _ := s.PageTasks(ctx, cp.OwnedBy("outra-pessoa"), cp.PageQuery{Limit: 10}); len(list) != 0 {
 		t.Fatalf("tarefas de outra pessoa: %+v", list)
 	}
 }
@@ -954,7 +955,7 @@ func testConcurrentSandboxes(t *testing.T, s cp.Store, owner string) {
 		t.Errorf("criações aceitas: %d, esperado %d", created, limit-1)
 	}
 	var id string
-	mine, err := s.ListSandboxes(ctx, owner)
+	mine, err := s.ListSandboxes(ctx, cp.OwnedBy(owner))
 	for _, sb := range mine {
 		if sb.State == cp.StateRunning {
 			id = sb.ID

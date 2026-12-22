@@ -50,6 +50,7 @@ import (
 	"remote-agents/internal/controlplane/relayclient"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 )
 
@@ -172,7 +173,7 @@ func run(log *slog.Logger) error {
 			Key:      cfg.AgentKey,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log)}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
 		&api.Integrations{Secrets: userSecrets, SCM: cfg.SCM},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
 		api.Themes{},
@@ -350,7 +351,7 @@ func split(raw string) []string {
 // pessoa e está ligada.
 func previewCheck(svc *cp.Service) preview.Check {
 	return func(ctx context.Context, userID, sandboxID string) error {
-		sb, err := svc.Get(ctx, cp.User{ID: userID}, cp.PreviewSandbox, sandboxID)
+		sb, err := svc.GetAs(ctx, userID, cp.PreviewSandbox, sandboxID)
 		if err != nil {
 			return err
 		}

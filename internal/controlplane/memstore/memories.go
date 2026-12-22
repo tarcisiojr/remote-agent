@@ -44,6 +44,9 @@ func (s *Store) CreateMemory(_ context.Context, m cp.Memory) error {
 	if s.titleTaken(m) {
 		return cp.ErrConflict
 	}
+	if err := s.checkTeam(m.TeamID, m.OwnerID); err != nil {
+		return err
+	}
 	m.CreatedAt = time.Now().UTC()
 	m.UpdatedAt = m.CreatedAt
 	s.memories[m.ID] = m
@@ -57,7 +60,7 @@ func (s *Store) UpdateMemory(_ context.Context, m cp.Memory) error {
 	if !ok || old.OwnerID != m.OwnerID {
 		return cp.ErrNotFound
 	}
-	m.Repo, m.CreatedAt, m.UpdatedAt = old.Repo, old.CreatedAt, time.Now().UTC()
+	m.Repo, m.TeamID, m.CreatedAt, m.UpdatedAt = old.Repo, old.TeamID, old.CreatedAt, time.Now().UTC()
 	if s.titleTaken(m) {
 		return cp.ErrConflict
 	}
@@ -65,12 +68,22 @@ func (s *Store) UpdateMemory(_ context.Context, m cp.Memory) error {
 	return nil
 }
 
-func (s *Store) ListMemories(_ context.Context, ownerID string) ([]cp.Memory, error) {
+func (s *Store) GetMemory(_ context.Context, id string) (cp.Memory, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.memories[id]
+	if !ok {
+		return cp.Memory{}, cp.ErrNotFound
+	}
+	return m, nil
+}
+
+func (s *Store) ListMemories(_ context.Context, reach cp.Reach) ([]cp.Memory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.Memory{}
 	for _, m := range s.memories {
-		if m.OwnerID == ownerID {
+		if reach.Includes(m.Resource()) {
 			out = append(out, m)
 		}
 	}

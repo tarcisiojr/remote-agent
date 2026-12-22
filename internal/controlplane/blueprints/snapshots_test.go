@@ -38,7 +38,7 @@ func TestSalvarEUsarBlueprint(t *testing.T) {
 		t.Fatalf("template = %q", got)
 	}
 
-	if err := e.Blueprints.Delete(ctx, e.Bia, bp.ID); !errors.Is(err, cp.ErrForbidden) {
+	if err := e.Blueprints.Delete(ctx, e.Bia, bp.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("Bia não criou o blueprint: %v", err)
 	}
 	if err := e.Blueprints.Delete(ctx, e.Ana, bp.ID); !errors.Is(err, cp.ErrConflict) {

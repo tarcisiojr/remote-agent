@@ -44,8 +44,9 @@ func TestPreviewSoParaODonoComASandboxLigada(t *testing.T) {
 	if status, _ := do(t, h.login(t, bia), http.MethodPost, path, `{"port":8090}`, csrf); status != http.StatusNotFound {
 		t.Fatalf("outra pessoa: %d", status)
 	}
-	// O administrador vê a sandbox, mas não entra na aplicação dela.
-	if status, _ := do(t, h.login(t, ops), http.MethodPost, path, `{"port":8090}`, csrf); status != http.StatusForbidden {
+	// O administrador vê a sandbox, mas não entra na aplicação dela, e a resposta
+	// é a mesma de quem nem a vê.
+	if status, _ := do(t, h.login(t, ops), http.MethodPost, path, `{"port":8090}`, csrf); status != http.StatusNotFound {
 		t.Fatalf("administrador: %d", status)
 	}
 
@@ -61,7 +62,7 @@ func TestPreviewSoParaODonoComASandboxLigada(t *testing.T) {
 		t.Fatalf("preview: %d %v", resp.StatusCode, resp.Header)
 	}
 
-	if _, err := h.svc.Suspend(context.Background(), cp.User{ID: sb.OwnerID}, sb.ID); err != nil {
+	if _, err := h.svc.Suspend(context.Background(), cp.User{ID: sb.OwnerID, Role: cp.RoleDev}, sb.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.svc.Wait()
@@ -138,7 +139,7 @@ func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 		status int
 	}{
 		"outra pessoa":   {h.login(t, bia), path + "5173", http.StatusNotFound},
-		"administrador":  {h.login(t, ops), path + "5173", http.StatusForbidden},
+		"administrador":  {h.login(t, ops), path + "5173", http.StatusNotFound},
 		"porta torta":    {anaC, path + "x", http.StatusNotFound},
 		"porta inválida": {anaC, path + "0", http.StatusNotFound},
 	} {
@@ -146,7 +147,7 @@ func TestEnderecoFixoPassaPelaPlataforma(t *testing.T) {
 			t.Errorf("%s: %d", name, resp.StatusCode)
 		}
 	}
-	if _, err := h.svc.Suspend(context.Background(), cp.User{ID: sb.OwnerID}, sb.ID); err != nil {
+	if _, err := h.svc.Suspend(context.Background(), cp.User{ID: sb.OwnerID, Role: cp.RoleDev}, sb.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.svc.Wait()

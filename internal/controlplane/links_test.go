@@ -59,7 +59,7 @@ func TestOrigemAgendada(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Auto.Wait()
-	sbs, _ := a.Store.ListSandboxes(ctx, a.Ana.ID)
+	sbs, _ := a.Store.ListSandboxes(ctx, cp.OwnedBy(a.Ana.ID))
 	work, err := a.Svc.Work(ctx, a.Ana, sbs[0].ID)
 	if err != nil || len(work.Links) != 1 || work.Links[0].Kind != cp.LinkSchedule || work.Links[0].Title != "Dependências" || !strings.Contains(fmt.Sprint(work.Activity), "schedule.run") {
 		t.Fatalf("%+v %v", work, err)

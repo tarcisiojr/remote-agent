@@ -8,7 +8,7 @@ import (
 	"remote-agents/internal/controlplane/automation"
 )
 
-// scheduleRoutes expõe as tarefas agendadas, só para o dono delas.
+// scheduleRoutes expõe as tarefas agendadas.
 func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
 	mux.Handle("GET /api/v1/schedules", s.User(a.listSchedules))
 	mux.Handle("POST /api/v1/schedules", s.User(a.createSchedule))
@@ -20,18 +20,21 @@ func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
 type scheduleView struct {
 	ID string `json:"id"`
 	automation.ScheduleRequest
+	OwnerID   string      `json:"ownerId"`
+	OwnerName string      `json:"ownerName"`
+	Can       []cp.Action `json:"can"`
 	// NextRunAt é nulo quando a tarefa está pausada.
 	NextRunAt   *time.Time `json:"nextRunAt"`
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
-func viewSchedule(t cp.Trigger) scheduleView {
+func viewSchedule(r *http.Request, t cp.Trigger, owner string) scheduleView {
 	return scheduleView{
-		ID: t.ID, NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
+		ID: t.ID, OwnerID: t.OwnerID, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), NextRunAt: t.NextRunAt, LastEvent: t.LastEvent, LastEventAt: t.LastEventAt,
 		ScheduleRequest: automation.ScheduleRequest{
 			Name: t.Name, RepoURL: t.RepoURL, Blueprint: t.Blueprint, Agent: t.Agent, PermissionMode: t.PermissionMode,
-			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil,
+			Instructions: t.Instructions, Cron: t.Cron, TimeZone: t.TimeZone, Paused: t.NextRunAt == nil, TeamID: t.TeamID,
 		},
 	}
 }
@@ -42,9 +45,9 @@ func (a *AutomationRoutes) listSchedules(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	items := make([]scheduleView, 0, len(list))
+	names, items := a.server.svc.OwnerNames(r.Context()), make([]scheduleView, 0, len(list))
 	for _, t := range list {
-		items = append(items, viewSchedule(t))
+		items = append(items, viewSchedule(r, t, names(t.OwnerID)))
 	}
 	writeList(w, r, scheduleList, items)
 }
@@ -71,7 +74,7 @@ func (a *AutomationRoutes) saveSchedule(w http.ResponseWriter, r *http.Request, 
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, status, viewSchedule(t))
+	writeJSON(w, status, viewSchedule(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID)))
 }
 
 func (a *AutomationRoutes) runSchedule(w http.ResponseWriter, r *http.Request) {

@@ -171,7 +171,7 @@ func (s *Service) checkVersion(ctx context.Context, user cp.User, req UpdateRequ
 // imagePolicy diz quais imagens a pessoa pode usar: administradores, qualquer
 // uma; os demais, a base e as que já estão em algum blueprint.
 func (s *Service) imagePolicy(ctx context.Context, user cp.User) (func(string) bool, error) {
-	if cp.Can(user, cp.UseAnyImage, cp.Organization) {
+	if cp.Can(user, cp.UseAnyImage, cp.OrgWide) {
 		return func(image string) bool { return !strings.Contains(image, "$") }, nil
 	}
 	all, err := s.All(ctx)
@@ -191,8 +191,8 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
-	if !editable(b, user) {
-		return cp.BlueprintVersion{}, nil, cp.ErrForbidden
+	if err := cp.Authorize(user, cp.EditBlueprint, b.Resource()); err != nil {
+		return cp.BlueprintVersion{}, nil, err
 	}
 	f, warnings, err := s.checkVersion(ctx, user, req)
 	if err != nil {
@@ -356,8 +356,8 @@ func (s *Service) Restore(ctx context.Context, user cp.User, id string) error {
 	if err != nil {
 		return err
 	}
-	if !editable(b, user) {
-		return cp.ErrForbidden
+	if err := cp.Authorize(user, cp.EditBlueprint, b.Resource()); err != nil {
+		return err
 	}
 	if _, err := s.latestVersion(ctx, id); err != nil {
 		return err
@@ -388,13 +388,17 @@ func (s *Service) Duplicate(ctx context.Context, user cp.User, id string) (cp.Bl
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
+	if err := cp.CheckUse(user, b.TeamID); err != nil {
+		return cp.Blueprint{}, err
+	}
 	from := b.TemplateVolume
 	const mark = " (cópia)"
 	name := []rune(b.Name)
 	b.Name = strings.TrimSpace(string(name[:min(len(name), maxBlueprintName-utf8.RuneCountInString(mark))])) + mark
 	b.ID, b.Version, b.Source, b.CreatedBy, b.CreatedAt = ids.New("bp-"), 0, cp.BlueprintSnapshot, user.ID, s.now().UTC()
 	// Duplicar é como a pessoa compartilha o que o agente preparou só para ela.
-	b.Private, b.Repo = false, ""
+	// O que é de um time continua nele: o workspace não é só de quem duplica.
+	b.Private, b.Repo = b.TeamID != "", ""
 	if from != "" {
 		b.TemplateVolume = TemplateVolume(b.ID)
 		if err := s.prov.CopyVolume(ctx, s.cfg.SandboxImage, from, b.TemplateVolume); err != nil {

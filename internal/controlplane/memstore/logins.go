@@ -14,7 +14,7 @@ func (s *Store) ListUsers(context.Context) ([]cp.User, error) {
 	defer s.mu.Unlock()
 	out := []cp.User{}
 	for _, u := range s.users {
-		out = append(out, u)
+		out = append(out, s.withTeams(u))
 	}
 	slices.SortFunc(out, func(a, b cp.User) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
@@ -33,7 +33,7 @@ func (s *Store) CreateLocalUser(_ context.Context, u cp.User, hash string) (cp.U
 	u.ExternalRole, u.MustChangePassword = false, true
 	u = s.addUser(u)
 	s.passwords[u.ID] = hash
-	return u, nil
+	return s.withTeams(u), nil
 }
 
 func (s *Store) LocalUser(_ context.Context, subject string) (cp.User, string, error) {
@@ -41,7 +41,7 @@ func (s *Store) LocalUser(_ context.Context, subject string) (cp.User, string, e
 	defer s.mu.Unlock()
 	for id, hash := range s.passwords {
 		if s.users[id].Subject == subject {
-			return s.users[id], hash, nil
+			return s.withTeams(s.users[id]), hash, nil
 		}
 	}
 	return cp.User{}, "", cp.ErrNotFound
@@ -66,6 +66,13 @@ func (s *Store) SetUserAccess(_ context.Context, userID string, role cp.Role, di
 	u, ok := s.users[userID]
 	if !ok {
 		return cp.ErrNotFound
+	}
+	otherAdmin := false
+	for id, o := range s.users {
+		otherAdmin = otherAdmin || id != userID && o.Role == cp.RoleAdmin && !o.Disabled
+	}
+	if u.Role == cp.RoleAdmin && !u.Disabled && (role != cp.RoleAdmin || disabled) && !otherAdmin {
+		return cp.ErrLastAdmin
 	}
 	u.Role, u.Disabled = role, disabled
 	s.users[userID] = u

@@ -9,6 +9,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -23,6 +24,10 @@ var (
 	ErrForbidden         = errors.New("sem permissão")
 	ErrInvalidInput      = errors.New("entrada inválida")
 	ErrInvalidTransition = errors.New("transição de estado inválida")
+
+	// ErrLastAdmin e ErrNotInTeam detalham os erros acima.
+	ErrLastAdmin = fmt.Errorf("%w: a plataforma ficaria sem nenhum administrador com acesso", ErrConflict)
+	ErrNotInTeam = fmt.Errorf("%w: esse time não existe ou a pessoa não faz parte dele", ErrInvalidInput)
 )
 
 // Role é o papel do usuário na plataforma.
@@ -30,8 +35,13 @@ type Role string
 
 const (
 	RoleAdmin Role = "admin"
-	RoleDev   Role = "dev"
+	// RoleAuditor só lê a auditoria e o uso: não opera agentes.
+	RoleAuditor Role = "auditor"
+	RoleDev     Role = "dev"
 )
+
+// ValidRole diz se o papel existe.
+func ValidRole(r Role) bool { return r == RoleAdmin || r == RoleAuditor || r == RoleDev }
 
 // User é uma pessoa autenticada pelo SSO.
 type User struct {
@@ -47,6 +57,8 @@ type User struct {
 	// Disabled impede a pessoa de entrar e os agentes dela de iniciar tarefas.
 	Disabled           bool `json:"-"`
 	MustChangePassword bool `json:"-"`
+	// Teams são os times da pessoa.
+	Teams []Membership `json:"-"`
 }
 
 // Blueprint descreve como uma sandbox nasce: imagem, comando inicial das
@@ -70,9 +82,10 @@ type Blueprint struct {
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
 	TemplateVolume string `json:"-"`
 	Source         string `json:"source"` // "builtin" ou "snapshot"
-	// Private marca o blueprint que um agente criou sozinho: só o dono o vê, e o
-	// modo automático só o usa em Repo.
+	// Private restringe o blueprint ao dono e, se houver, ao time. Com Repo, um
+	// agente o criou sozinho, e o modo automático só o usa nesse repositório.
 	Private bool   `json:"private,omitempty"`
+	TeamID  string `json:"teamId,omitempty"`
 	Repo    string `json:"repo,omitempty"`
 	// Version é a versão editada em vigor; 0 se nunca foi editado.
 	Version   int       `json:"version,omitempty"`
@@ -139,8 +152,10 @@ type BlueprintProposal struct {
 
 // Sandbox é um ambiente de execução de um usuário.
 type Sandbox struct {
-	ID        string `json:"id"`
-	OwnerID   string `json:"ownerId"`
+	ID      string `json:"id"`
+	OwnerID string `json:"ownerId"`
+	// TeamID é o time que vê a sandbox; vazio, ela é pessoal.
+	TeamID    string `json:"teamId,omitempty"`
 	Title     string `json:"title,omitempty"` // do que se trata, para reconhecer na lista
 	Blueprint string `json:"blueprint"`
 	RepoURL   string `json:"repoUrl,omitempty"`
@@ -160,12 +175,13 @@ type Sandbox struct {
 	UpdatedAt   time.Time    `json:"updatedAt"`
 }
 
-// Memory é uma nota de aprendizado dos agentes. Cada pessoa tem as suas: o que
-// um agente escreve pode vir de conteúdo não confiável, e não deve chegar aos
-// agentes de outra.
+// Memory é uma nota de aprendizado dos agentes. As que um agente escreve são
+// sempre pessoais: podem vir de conteúdo não confiável, e não devem chegar aos
+// agentes de outra pessoa. As de um time são escritas por gente.
 type Memory struct {
 	ID      string `json:"id"`
-	OwnerID string `json:"-"`
+	OwnerID string `json:"ownerId"`
+	TeamID  string `json:"teamId,omitempty"`
 	// Repo é o repositório da nota (servidor/grupo/projeto); vazio vale para todos.
 	Repo    string `json:"repo"`
 	Title   string `json:"title"`
@@ -210,6 +226,7 @@ type Trigger struct {
 	Provider  string `json:"provider"` // ProviderGitLab, ProviderGitHub ou uma ferramenta (toolhook)
 	Name      string `json:"name"`     // só nos gatilhos de ferramentas
 	OwnerID   string `json:"ownerId"`
+	TeamID    string `json:"teamId,omitempty"` // time que o vê; vazio, é pessoal
 	RepoURL   string `json:"repoUrl"`
 	Label     string `json:"label"`
 	Blueprint string `json:"blueprint"`

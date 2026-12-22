@@ -43,12 +43,12 @@ func (s *Store) PageAudit(_ context.Context, q cp.PageQuery) ([]cp.AuditEntry, e
 }
 
 // PageTasks traz um trecho das tarefas.
-func (s *Store) PageTasks(_ context.Context, ownerID string, q cp.PageQuery) ([]cp.Task, error) {
+func (s *Store) PageTasks(_ context.Context, reach cp.Reach, q cp.PageQuery) ([]cp.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	mine := []cp.Task{}
 	for _, t := range s.tasks {
-		if ownerID != "" && t.OwnerID != ownerID {
+		if !reach.Includes(cp.Resource{OwnerID: t.OwnerID}) {
 			continue
 		}
 		if _, alive := s.sandboxes[t.SandboxID]; t.State == cp.TaskRunning && !alive {

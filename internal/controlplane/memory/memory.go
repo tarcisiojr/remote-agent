@@ -1,4 +1,5 @@
-// Package memory guarda o que os agentes aprendem, uma memória por pessoa.
+// Package memory guarda o que os agentes aprendem, uma memória por pessoa, e as
+// notas que as pessoas escrevem para o time.
 package memory
 
 import (
@@ -44,6 +45,7 @@ func New(store cp.MemoryStore, sandboxes *cp.Service, secrets cp.UserSecrets) *S
 type SaveRequest struct {
 	ID      string `json:"-"`
 	RepoURL string `json:"repoUrl"` // só na criação; vazio vale para todos
+	TeamID  string `json:"teamId"`  // só na criação; vazio é pessoal
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	Content string `json:"content"`
@@ -89,26 +91,30 @@ func (s *Service) SetEnabled(ctx context.Context, user cp.User, on bool) error {
 	return nil
 }
 
-// List lista as notas da pessoa, sem o conteúdo.
+// List lista as notas da pessoa e as dos times dela, sem o conteúdo.
 func (s *Service) List(ctx context.Context, user cp.User) ([]cp.Memory, error) {
-	list, err := s.store.ListMemories(ctx, user.ID)
+	list, err := s.store.ListMemories(ctx, cp.ReachOf(user, cp.ViewMemory))
 	for i := range list {
 		list[i].Content = ""
 	}
 	return list, err
 }
 
-// Get devolve uma nota da pessoa, com o conteúdo.
+// Get devolve uma nota que a pessoa vê, com o conteúdo.
 func (s *Service) Get(ctx context.Context, user cp.User, id string) (cp.Memory, error) {
-	list, err := s.store.ListMemories(ctx, user.ID)
+	return s.note(ctx, user, cp.ViewMemory, id)
+}
+
+// note devolve a nota se a pessoa puder fazer a ação nela.
+func (s *Service) note(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Memory, error) {
+	m, err := s.store.GetMemory(ctx, id)
+	if err == nil {
+		err = cp.Authorize(user, action, m.Resource())
+	}
 	if err != nil {
 		return cp.Memory{}, err
 	}
-	i := slices.IndexFunc(list, func(m cp.Memory) bool { return m.ID == id })
-	if i < 0 {
-		return cp.Memory{}, cp.ErrNotFound
-	}
-	return list[i], nil
+	return m, nil
 }
 
 // Save cria ou edita uma nota pela interface.
@@ -116,7 +122,16 @@ func (s *Service) Save(ctx context.Context, user cp.User, req SaveRequest) (cp.M
 	if err := req.validate(); err != nil {
 		return cp.Memory{}, err
 	}
-	m := cp.Memory{ID: req.ID, OwnerID: user.ID, Title: req.Title, Summary: req.Summary, Content: req.Content}
+	m := cp.Memory{ID: req.ID, OwnerID: user.ID, TeamID: req.TeamID, Title: req.Title, Summary: req.Summary, Content: req.Content}
+	if req.ID != "" {
+		old, err := s.note(ctx, user, cp.EditMemory, req.ID)
+		if err != nil {
+			return cp.Memory{}, err
+		}
+		m.OwnerID, m.TeamID = old.OwnerID, old.TeamID
+	} else if err := cp.CheckUse(user, req.TeamID); err != nil {
+		return cp.Memory{}, err
+	}
 	if req.ID == "" && strings.TrimSpace(req.RepoURL) != "" {
 		if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
 			return cp.Memory{}, err
@@ -128,7 +143,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, req SaveRequest) (cp.M
 	return s.put(ctx, user, m)
 }
 
-func (s *Service) put(ctx context.Context, owner cp.User, m cp.Memory) (cp.Memory, error) {
+func (s *Service) put(ctx context.Context, actor cp.User, m cp.Memory) (cp.Memory, error) {
 	action, err := "memory.update", error(nil)
 	if m.ID == "" {
 		action = "memory.create"
@@ -142,12 +157,12 @@ func (s *Service) put(ctx context.Context, owner cp.User, m cp.Memory) (cp.Memor
 	if err != nil {
 		return cp.Memory{}, err
 	}
-	s.sandboxes.Audit(ctx, owner, action, m.ID, m.Title)
-	return s.Get(ctx, owner, m.ID)
+	s.sandboxes.Audit(ctx, actor, action, m.ID, m.Title)
+	return s.Get(ctx, actor, m.ID)
 }
 
 func (s *Service) create(ctx context.Context, m cp.Memory) (cp.Memory, error) {
-	list, err := s.store.ListMemories(ctx, m.OwnerID)
+	list, err := s.store.ListMemories(ctx, cp.OwnedBy(m.OwnerID))
 	if err != nil {
 		return m, err
 	}
@@ -164,9 +179,13 @@ func (s *Service) create(ctx context.Context, m cp.Memory) (cp.Memory, error) {
 	return m, s.store.CreateMemory(ctx, m)
 }
 
-// Delete apaga uma nota da pessoa.
+// Delete apaga uma nota.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
-	if err := s.store.DeleteMemory(ctx, user.ID, id); err != nil {
+	m, err := s.note(ctx, user, cp.DeleteMemory, id)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteMemory(ctx, m.OwnerID, id); err != nil {
 		return err
 	}
 	s.sandboxes.Audit(ctx, user, "memory.delete", id, "")
@@ -174,7 +193,8 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 }
 
 // AgentView é a memória vista de uma sandbox: as notas gerais e as do
-// repositório dela. As de outros repositórios não aparecem.
+// repositório dela, entre as pessoais do dono e as do time da sandbox. As de
+// outros repositórios e as de outros times não aparecem.
 type AgentView struct {
 	Enabled bool
 	Repo    string
@@ -192,9 +212,9 @@ func (s *Service) ForAgent(ctx context.Context, sandboxID string) (AgentView, er
 	if out.Enabled, err = s.store.MemoryEnabled(ctx, owner.ID); err != nil || !out.Enabled {
 		return out, err
 	}
-	list, err := s.store.ListMemories(ctx, owner.ID)
+	list, err := s.store.ListMemories(ctx, cp.ReachOf(owner, cp.ViewMemory))
 	for _, m := range list {
-		if m.Repo == "" || m.Repo == out.Repo {
+		if (m.TeamID == "" || m.TeamID == sb.TeamID) && (m.Repo == "" || m.Repo == out.Repo) {
 			out.Notes = append(out.Notes, m)
 		}
 	}

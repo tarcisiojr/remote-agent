@@ -126,7 +126,7 @@ type LiveAll struct {
 }
 
 func (l LiveAll) List(ctx context.Context) ([]cp.LiveSandbox, error) {
-	sbs, _ := l.Store.ListSandboxes(ctx, "")
+	sbs, _ := l.Store.ListSandboxes(ctx, cp.Everything)
 	out := []cp.LiveSandbox{}
 	for _, s := range sbs {
 		if s.State == cp.StateRunning {

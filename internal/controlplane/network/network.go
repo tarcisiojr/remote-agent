@@ -133,7 +133,7 @@ func (s *Service) Hosts(ctx context.Context) ([]Host, error) {
 
 // Allow libera o destino, ou religa um da instalação.
 func (s *Service) Allow(ctx context.Context, user cp.User, raw string) (Host, error) {
-	if err := cp.Authorize(user, cp.ManageNetwork, cp.Organization); err != nil {
+	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
 		return Host{}, err
 	}
 	host, err := NormalizeHost(raw)
@@ -161,7 +161,7 @@ func (s *Service) Allow(ctx context.Context, user cp.User, raw string) (Host, er
 
 // Remove tira o destino do administrador ou desliga um da instalação.
 func (s *Service) Remove(ctx context.Context, user cp.User, host string) error {
-	if err := cp.Authorize(user, cp.ManageNetwork, cp.Organization); err != nil {
+	if err := cp.Authorize(user, cp.ManageNetwork, cp.OrgWide); err != nil {
 		return err
 	}
 	_, source, err := s.builtin(ctx)

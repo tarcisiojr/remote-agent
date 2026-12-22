@@ -252,7 +252,7 @@ func loginAgent(a Agent) Agent {
 
 // SetAgents muda os agentes homologados; nil volta aos da instalação.
 func (s *Service) SetAgents(ctx context.Context, user User, a *AgentSettings) error {
-	if err := Authorize(user, ManageAgents, Organization); err != nil {
+	if err := Authorize(user, ManageAgents, OrgWide); err != nil {
 		return err
 	}
 	detail := "padrão da instalação"

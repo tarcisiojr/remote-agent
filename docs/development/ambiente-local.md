@@ -115,7 +115,7 @@ Se a porta 5173 estiver ocupada, escolha outra com `WEB_PORT`: na linha de coman
 
 | Usuário | Senha | Papel |
 |---|---|---|
-| `admin` | `admin` | administrador: vê todas as sandboxes, temas e auditoria |
+| `admin` | `admin` | administrador: vê que as sandboxes existem (sem entrar nelas), times, temas e auditoria |
 | `dev` | `dev` | desenvolvedor |
 
 O realm fica em `deploy/compose/keycloak/realm.json` e é recriado quando o container do Keycloak é recriado. Para usar outro IdP, ajuste `CP_OIDC_ISSUER_URL`, `CP_OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET`; o papel de administrador vem da claim `roles` do ID token. `CP_AUTH_MODE=dev` dispensa o SSO e entra direto como administrador: nunca use fora da sua máquina.

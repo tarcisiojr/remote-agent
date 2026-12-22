@@ -1,0 +1,97 @@
+package pgstore
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// withinReach é o alcance de uma consulta por dono e time; os valores são os de
+// reachArgs.
+const withinReach = "($1 OR owner_id::text = $2 OR team_id = ANY($3::text[]))"
+
+func reachArgs(r cp.Reach) []any { return []any{r.All, r.OwnerID, r.TeamIDs} }
+
+// Organization devolve a organização da instalação.
+func (s *Store) Organization(ctx context.Context) (cp.Organization, error) {
+	var o cp.Organization
+	err := s.pool.QueryRow(ctx, "SELECT name, policy FROM organization").Scan(&o.Name, &o.Policy)
+	return o, mapErr(err)
+}
+
+// SetOrganization troca o nome e as regras.
+func (s *Store) SetOrganization(ctx context.Context, o cp.Organization) error {
+	return s.changeOne(ctx, "UPDATE organization SET name = $1, policy = $2", o.Name, o.Policy)
+}
+
+// CreateTeam cria um time.
+func (s *Store) CreateTeam(ctx context.Context, t cp.Team) error {
+	_, err := s.pool.Exec(ctx, "INSERT INTO teams (id, name, policy) VALUES ($1, $2, $3)", t.ID, t.Name, t.Policy)
+	return mapErr(err)
+}
+
+// UpdateTeam troca o nome e as regras do time.
+func (s *Store) UpdateTeam(ctx context.Context, t cp.Team) error {
+	return s.changeOne(ctx, "UPDATE teams SET name = $2, policy = $3 WHERE id = $1", t.ID, t.Name, t.Policy)
+}
+
+const teamCols = "id, name, policy, (SELECT count(*) FROM team_members m WHERE m.team_id = teams.id), created_at"
+
+func scanTeam(row pgx.Row) (cp.Team, error) {
+	var t cp.Team
+	err := row.Scan(&t.ID, &t.Name, &t.Policy, &t.Members, &t.CreatedAt)
+	return t, mapErr(err)
+}
+
+// GetTeam devolve um time.
+func (s *Store) GetTeam(ctx context.Context, id string) (cp.Team, error) {
+	return scanTeam(s.pool.QueryRow(ctx, "SELECT "+teamCols+" FROM teams WHERE id = $1", id))
+}
+
+// ListTeams traz os times por nome.
+func (s *Store) ListTeams(ctx context.Context) ([]cp.Team, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+teamCols+" FROM teams ORDER BY lower(name)")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cp.Team, error) { return scanTeam(row) })
+}
+
+// DeleteTeam apaga o time. As chaves estrangeiras devolvem os recursos ao dono.
+func (s *Store) DeleteTeam(ctx context.Context, id string) error {
+	return s.changeOne(ctx, "DELETE FROM teams WHERE id = $1", id)
+}
+
+// ListMembers traz os membros por nome.
+func (s *Store) ListMembers(ctx context.Context, teamID string) ([]cp.Member, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.name, u.email, m.role FROM team_members m JOIN users u ON u.id = m.user_id
+		WHERE m.team_id = $1 ORDER BY lower(u.name), u.id`, teamID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[cp.Member])
+}
+
+// PutMember põe a pessoa no time ou muda o papel dela.
+func (s *Store) PutMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+	return s.changeOne(ctx, `INSERT INTO team_members (team_id, user_id, role)
+		SELECT t.id, u.id, $3 FROM teams t, users u WHERE t.id = $1 AND u.id::text = $2
+		ON CONFLICT (team_id, user_id) DO UPDATE SET role = $3`, teamID, userID, string(role))
+}
+
+// RemoveMember tira a pessoa do time e devolve a ela o que era dela.
+func (s *Store) RemoveMember(ctx context.Context, teamID, userID string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "DELETE FROM team_members WHERE team_id = $1 AND user_id::text = $2", teamID, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		_, err = tx.Exec(ctx, "UPDATE blueprints SET team_id = NULL WHERE team_id = $1 AND created_by = $2", teamID, userID)
+		return err
+	})
+}

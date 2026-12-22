@@ -48,6 +48,9 @@ type Store struct {
 	networkBlocks  map[string]cp.NetworkBlock
 	links          map[string][]cp.Link // por sandbox
 	nextUser       int
+	org            cp.Organization
+	teams          map[string]cp.Team
+	members        map[string]map[string]cp.TeamRole // time → pessoa
 }
 
 // New cria um Store vazio.
@@ -66,6 +69,9 @@ func New() *Store {
 		memoryOn:     map[string]bool{},
 		passwords:    map[string]string{},
 		links:        map[string][]cp.Link{},
+		org:          cp.DefaultOrganization,
+		teams:        map[string]cp.Team{},
+		members:      map[string]map[string]cp.TeamRole{},
 	}
 }
 
@@ -82,13 +88,13 @@ func (s *Store) UpsertUser(_ context.Context, u cp.User) (cp.User, error) {
 				existing.Role = u.Role
 			}
 			s.users[id] = existing
-			return existing, nil
+			return s.withTeams(existing), nil
 		}
 	}
 	if !u.ExternalRole {
 		u.Role = cp.RoleDev
 	}
-	return s.addUser(u), nil
+	return s.withTeams(s.addUser(u)), nil
 }
 
 func (s *Store) addUser(u cp.User) cp.User {
@@ -106,7 +112,7 @@ func (s *Store) GetUser(_ context.Context, id string) (cp.User, error) {
 	if !ok {
 		return cp.User{}, cp.ErrNotFound
 	}
-	return u, nil
+	return s.withTeams(u), nil
 }
 
 func (s *Store) CreateWebSession(_ context.Context, token, userID string, expires time.Time) error {
@@ -127,7 +133,7 @@ func (s *Store) WebSessionUser(_ context.Context, token string, now time.Time) (
 	if !ok || u.Disabled {
 		return cp.User{}, cp.ErrNotFound
 	}
-	return u, nil
+	return s.withTeams(u), nil
 }
 
 func (s *Store) DeleteWebSession(_ context.Context, token string) error {
@@ -142,6 +148,9 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[sb.ID]; ok {
 		return cp.ErrConflict
+	}
+	if err := s.checkTeam(sb.TeamID, sb.OwnerID); err != nil {
+		return err
 	}
 	owned := 0
 	for _, o := range s.sandboxes {
@@ -201,12 +210,12 @@ func (s *Store) GetSandbox(_ context.Context, id string) (cp.Sandbox, error) {
 	return sb, nil
 }
 
-func (s *Store) ListSandboxes(_ context.Context, ownerID string) ([]cp.Sandbox, error) {
+func (s *Store) ListSandboxes(_ context.Context, reach cp.Reach) ([]cp.Sandbox, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []cp.Sandbox{}
 	for _, sb := range s.sandboxes {
-		if ownerID == "" || sb.OwnerID == ownerID {
+		if reach.Includes(sb.Resource()) {
 			out = append(out, sb)
 		}
 	}
@@ -430,6 +439,9 @@ func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {
 	if _, ok := s.triggers[t.ID]; ok {
 		return cp.ErrConflict
 	}
+	if err := s.checkTeam(t.TeamID, t.OwnerID); err != nil {
+		return err
+	}
 	t.CreatedAt = time.Now().UTC()
 	s.triggers[t.ID] = t
 	return nil
@@ -445,8 +457,8 @@ func (s *Store) GetTrigger(_ context.Context, id string) (cp.Trigger, error) {
 	return t, nil
 }
 
-func (s *Store) ListTriggers(_ context.Context, ownerID string) ([]cp.Trigger, error) {
-	return s.listTriggers(func(t cp.Trigger) bool { return ownerID == "" || t.OwnerID == ownerID })
+func (s *Store) ListTriggers(_ context.Context, reach cp.Reach) ([]cp.Trigger, error) {
+	return s.listTriggers(func(t cp.Trigger) bool { return reach.Includes(t.Resource()) })
 }
 
 func (s *Store) DueSchedules(_ context.Context, now time.Time) ([]cp.Trigger, error) {
@@ -472,6 +484,10 @@ func (s *Store) UpdateSchedule(_ context.Context, next cp.Trigger) error {
 	if !ok {
 		return cp.ErrNotFound
 	}
+	if err := s.checkTeam(next.TeamID, t.OwnerID); err != nil {
+		return err
+	}
+	t.TeamID = next.TeamID
 	t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions = next.Name, next.RepoURL, next.Blueprint, next.PermissionMode, next.Instructions
 	t.Cron, t.TimeZone, t.NextRunAt, t.Agent = next.Cron, next.TimeZone, next.NextRunAt, next.Agent
 	s.triggers[t.ID] = t

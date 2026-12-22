@@ -19,6 +19,17 @@ import (
 // banco novo, criado e apagado ao final.
 func newStore(t *testing.T) cp.Store {
 	t.Helper()
+	s, err := Open(context.Background(), newDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+// newDatabase cria um banco vazio e devolve o endereço dele.
+func newDatabase(t *testing.T) string {
+	t.Helper()
 	base := os.Getenv("RA_TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("RA_TEST_DATABASE_URL não definida")
@@ -33,24 +44,18 @@ func newStore(t *testing.T) cp.Store {
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := pgx.ParseConfig(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	url := fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, name)
-	s, err := Open(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
-		s.Close()
 		c, err := pgx.Connect(ctx, base)
 		if err == nil {
 			_, _ = c.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
 			c.Close(ctx)
 		}
 	})
-	return s
+	cfg, err := pgx.ParseConfig(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, name)
 }
 
 func TestContrato(t *testing.T) {
@@ -86,7 +91,7 @@ func TestBancoForaDoAr(t *testing.T) {
 		"Ping":                   s.Ping(ctx),
 		"UpsertUser":             query(s.UpsertUser(ctx, cp.User{})),
 		"GetSandbox":             query(s.GetSandbox(ctx, "x")),
-		"ListSandboxes":          query(s.ListSandboxes(ctx, "")),
+		"ListSandboxes":          query(s.ListSandboxes(ctx, cp.Everything)),
 		"UpdateSandbox":          s.UpdateSandbox(ctx, "x", cp.StateRunning, cp.StateRunning, "", ""),
 		"DeleteSandbox":          s.DeleteSandbox(ctx, "x"),
 		"CreateBlueprint":        s.CreateBlueprint(ctx, cp.Blueprint{}),
@@ -98,19 +103,28 @@ func TestBancoForaDoAr(t *testing.T) {
 		"ActivateTheme":          s.ActivateTheme(ctx, "x"),
 		"DeleteTheme":            s.DeleteTheme(ctx, "x"),
 		"GetTrigger":             query(s.GetTrigger(ctx, "x")),
-		"ListTriggers":           query(s.ListTriggers(ctx, "")),
+		"ListTriggers":           query(s.ListTriggers(ctx, cp.Everything)),
 		"SetTriggerUsers":        s.SetTriggerUsers(ctx, "x", []string{}),
 		"SetTriggerInstructions": s.SetTriggerInstructions(ctx, "x", ""),
 		"MemoryEnabled":          query(s.MemoryEnabled(ctx, "x")),
 		"SetMemoryEnabled":       s.SetMemoryEnabled(ctx, "x", true),
 		"CreateMemory":           s.CreateMemory(ctx, cp.Memory{}),
 		"UpdateMemory":           s.UpdateMemory(ctx, cp.Memory{}),
-		"ListMemories":           query(s.ListMemories(ctx, "x")),
+		"ListMemories":           query(s.ListMemories(ctx, cp.OwnedBy("x"))),
 		"DeleteMemory":           s.DeleteMemory(ctx, "x", "y"),
 		"DeleteTrigger":          s.DeleteTrigger(ctx, "x"),
 		"UpdateTask":             s.UpdateTask(ctx, "x", "", "", "", ""),
 		"FindTaskByBranch":       query(s.FindTaskByBranch(ctx, "g/p", "b")),
 		"ListTasks":              query(s.ListTasks(ctx, "")),
+		"Organization":           query(s.Organization(ctx)),
+		"SetOrganization":        s.SetOrganization(ctx, cp.Organization{}),
+		"CreateTeam":             s.CreateTeam(ctx, cp.Team{}),
+		"ListTeams":              query(s.ListTeams(ctx)),
+		"DeleteTeam":             s.DeleteTeam(ctx, "x"),
+		"ListMembers":            query(s.ListMembers(ctx, "x")),
+		"RemoveMember":           s.RemoveMember(ctx, "x", "y"),
+		"SetUserAccess":          s.SetUserAccess(ctx, "x", cp.RoleDev, false),
+		"GetMemory":              query(s.GetMemory(ctx, "x")),
 	} {
 		if err == nil || errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s: esperava a falha do banco, veio %v", name, err)

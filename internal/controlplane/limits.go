@@ -76,7 +76,7 @@ func (s *Service) Limits(ctx context.Context) (Limits, error) {
 
 // SetLimits muda os tempos e limites; nil volta aos da instalação.
 func (s *Service) SetLimits(ctx context.Context, user User, l *Limits) error {
-	if err := Authorize(user, ManageLimits, Organization); err != nil {
+	if err := Authorize(user, ManageLimits, OrgWide); err != nil {
 		return err
 	}
 	detail := "padrão da instalação"

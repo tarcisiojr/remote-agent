@@ -1,0 +1,121 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// databaseUntil cria um banco com as migrações até last, inclusive.
+func databaseUntil(t *testing.T, last string) string {
+	t.Helper()
+	ctx, url := context.Background(), newDatabase(t)
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	names, _ := fs.Glob(migrations, "migrations/*.sql")
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
+			return err
+		}
+		for _, name := range names { // fs.Glob já traz em ordem
+			if name > last {
+				break
+			}
+			if err := applyMigration(ctx, tx, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return url
+}
+
+// Um banco em uso na versão 0031 chega à 0032 sem que ninguém alcance mais ou
+// menos do que alcançava.
+func TestMigracaoDosTimesComBancoPopulado(t *testing.T) {
+	ctx := context.Background()
+	url := databaseUntil(t, "migrations/0031_reservas.sql")
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ana, ops = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	_, err = conn.Exec(ctx, `
+		INSERT INTO users (id, subject, email, name, role) VALUES
+			('`+ana+`', 'kc|ana', 'ana@example.com', 'Ana', 'dev'), ('`+ops+`', 'kc|ops', 'ops@example.com', 'Ops', 'admin');
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state) VALUES ('sbx-1', '`+ana+`', 'linux', '', '', false, 'running');
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash) VALUES ('trg-1', 'gitlab', '`+ana+`', '', 'agent', 'linux', 'autonomous', '');
+		INSERT INTO memories (id, owner_id, repo, title, summary, content, by_agent, sandbox_id) VALUES ('mem-1', '`+ana+`', '', 't', 's', 'c', false, '');
+		INSERT INTO blueprints (id, name, description, image, session_init, context, memory_mb, template_volume, source, created_by, private, repo) VALUES
+			('snap-aberto', 'a', '', '', '', '', 0, '', 'snapshot', '`+ana+`', false, ''), ('snap-privado', 'p', '', '', '', '', 0, '', 'snapshot', '`+ana+`', true, 'g/p')`)
+	conn.Close(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if org, err := s.Organization(ctx); err != nil || org != cp.DefaultOrganization {
+		t.Errorf("organização: %+v %v", org, err)
+	}
+	owner, err1 := s.GetUser(ctx, ana)
+	admin, err2 := s.GetUser(ctx, ops)
+	other := cp.User{ID: "33333333-3333-3333-3333-333333333333", Role: cp.RoleDev}
+	if err := errors.Join(err1, err2); err != nil || owner.Role != cp.RoleDev || admin.Role != cp.RoleAdmin || len(owner.Teams) != 0 {
+		t.Fatalf("pessoas: %+v %+v %v", owner, admin, err)
+	}
+	for name, c := range map[string]struct {
+		user                           cp.User
+		sandboxes, triggers, notes, bp int
+	}{"dona": {owner, 1, 1, 1, 2}, "admin": {admin, 1, 0, 0, 1}, "outra pessoa": {other, 0, 0, 0, 1}} {
+		sandboxes, err1 := s.ListSandboxes(ctx, cp.ReachOf(c.user, cp.ViewSandbox))
+		triggers, err2 := s.ListTriggers(ctx, cp.ReachOf(c.user, cp.ViewTrigger))
+		notes, err3 := s.ListMemories(ctx, cp.ReachOf(c.user, cp.ViewMemory))
+		all, err4 := s.ListBlueprints(ctx)
+		seen := 0
+		for _, b := range all {
+			if cp.Can(c.user, cp.ViewBlueprint, b.Resource()) {
+				seen++
+			}
+		}
+		if err := errors.Join(err1, err2, err3, err4); err != nil || len(sandboxes) != c.sandboxes || len(triggers) != c.triggers || len(notes) != c.notes || seen != c.bp {
+			t.Errorf("%s: %d sandboxes, %d gatilhos, %d notas, %d blueprints (%v)", name, len(sandboxes), len(triggers), len(notes), seen, err)
+		}
+	}
+}
+
+// Dois administradores que se rebaixam ao mesmo tempo não deixam a plataforma
+// sem nenhum.
+func TestAdministradoresSeRebaixamAoMesmoTempo(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	for range 10 {
+		a, _ := s.UpsertUser(ctx, cp.User{Subject: "a", Email: "a@x.com", Name: "A", Role: cp.RoleAdmin})
+		b, _ := s.UpsertUser(ctx, cp.User{Subject: "b", Email: "b@x.com", Name: "B", Role: cp.RoleAdmin})
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, id := range []string{a.ID, b.ID} {
+			wg.Go(func() { errs[i] = s.SetUserAccess(ctx, id, cp.RoleDev, false) })
+		}
+		wg.Wait()
+		if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), cp.ErrLastAdmin) {
+			t.Fatalf("só um dos dois podia passar: %v", errs)
+		}
+	}
+}

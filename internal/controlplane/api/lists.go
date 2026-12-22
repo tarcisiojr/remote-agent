@@ -3,7 +3,7 @@ package api
 // O que cada lista da API filtra e ordena. Ver docs/development/api-rest.md.
 var (
 	blueprintList = listSpec{
-		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "private": boolField, "repo": textField, "createdAt": timeField},
+		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "private": boolField, "teamId": textField, "repo": textField, "createdAt": timeField},
 		sort:    []string{"name", "createdAt"},
 	}
 	proposalList = listSpec{
@@ -12,7 +12,7 @@ var (
 	}
 	sandboxList = listSpec{
 		filters: map[string]fieldKind{
-			"id": textField, "title": textField, "ownerId": textField, "blueprint": textField, "repoUrl": textField,
+			"id": textField, "title": textField, "ownerId": textField, "teamId": textField, "blueprint": textField, "repoUrl": textField,
 			"state": textField, "connected": boolField, "createdAt": timeField, "updatedAt": timeField,
 		},
 		sort: []string{"title", "state", "createdAt", "updatedAt"},
@@ -22,15 +22,15 @@ var (
 		sort:    []string{"name", "createdAt"},
 	}
 	memoryList = listSpec{
-		filters: map[string]fieldKind{"repo": textField, "title": textField, "byAgent": boolField, "createdAt": timeField, "updatedAt": timeField},
+		filters: map[string]fieldKind{"repo": textField, "teamId": textField, "title": textField, "byAgent": boolField, "createdAt": timeField, "updatedAt": timeField},
 		sort:    []string{"title", "createdAt", "updatedAt"},
 	}
 	triggerList = listSpec{
-		filters: map[string]fieldKind{"provider": textField, "repoUrl": textField, "blueprint": textField, "createdAt": timeField},
+		filters: map[string]fieldKind{"provider": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
 	scheduleList = listSpec{
-		filters: map[string]fieldKind{"name": textField, "repoUrl": textField, "blueprint": textField, "paused": boolField, "nextRunAt": timeField},
+		filters: map[string]fieldKind{"name": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "paused": boolField, "nextRunAt": timeField},
 		sort:    []string{"name", "nextRunAt"},
 	}
 	secretList = listSpec{
@@ -51,6 +51,15 @@ var (
 		filters: map[string]fieldKind{"host": textField, "count": numberField, "lastAt": timeField},
 		sort:    []string{"host", "count", "lastAt"},
 		key:     "host",
+	}
+	teamList = listSpec{
+		filters: map[string]fieldKind{"name": textField, "members": numberField, "createdAt": timeField},
+		sort:    []string{"name", "createdAt"},
+	}
+	memberList = listSpec{
+		filters: map[string]fieldKind{"name": textField, "email": textField, "role": textField},
+		sort:    []string{"name", "email"},
+		key:     "userId",
 	}
 	personList = listSpec{
 		filters: map[string]fieldKind{

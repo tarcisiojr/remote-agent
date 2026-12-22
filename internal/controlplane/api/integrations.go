@@ -60,7 +60,8 @@ func (in *Integrations) getPermissions(s *Server, c scm.Provider) http.HandlerFu
 	}
 }
 
-// triggerRepos são os repositórios dos gatilhos da pessoa no servidor, sem repetir.
+// triggerRepos são os repositórios dos gatilhos da própria pessoa no servidor,
+// sem repetir: os do time agem com a conta de quem os criou.
 func (s *Server) triggerRepos(r *http.Request, c scm.Provider, base string) ([]string, error) {
 	if s.automation == nil {
 		return nil, nil
@@ -75,7 +76,7 @@ func (s *Server) triggerRepos(r *http.Request, c scm.Provider, base string) ([]s
 		if err != nil {
 			path, err = scm.ProjectPath(t.RepoURL, c.PublicURL)
 		}
-		if t.Provider == c.ID && err == nil && !slices.Contains(repos, path) {
+		if t.OwnerID == UserFrom(r).ID && t.Provider == c.ID && err == nil && !slices.Contains(repos, path) {
 			repos = append(repos, path)
 		}
 	}

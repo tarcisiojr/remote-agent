@@ -1,0 +1,303 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/auth"
+)
+
+// team são as pessoas do cenário: a dona dos recursos, os colegas de time e
+// quem está fora dele.
+type team struct {
+	h       faultyHarness
+	clients map[string]*http.Client
+	users   map[string]cp.User
+	n       int
+}
+
+var everyone = []string{"dona", "membro", "maintainer", "de fora", "admin", "auditor"}
+
+func newTeam(t *testing.T) *team {
+	t.Helper()
+	s := &team{h: newFaultyHarness(t), clients: map[string]*http.Client{}, users: map[string]cp.User{}}
+	for _, name := range everyone {
+		id := auth.Identity{Subject: name, Email: name + "@x.com", Name: name, Role: cp.RoleDev}
+		switch name {
+		case "admin":
+			id.Role = cp.RoleAdmin
+		case "auditor":
+			id.Role = cp.RoleAuditor
+		}
+		s.clients[name] = s.h.login(t, id)
+		s.users[name], _ = s.h.store.UpsertUser(context.Background(), cp.User{Subject: id.Subject, Email: id.Email, Name: id.Name, Role: id.Role})
+	}
+	return s
+}
+
+// fresh cria um time e um recurso de cada tipo da dona nele, e devolve o que
+// trocar no caminho das rotas.
+func (s *team) fresh(t *testing.T) map[string]string {
+	t.Helper()
+	ctx, store := context.Background(), s.h.store
+	s.n++
+	owner := s.users["dona"].ID
+	id := func(kind string) string { return fmt.Sprintf("%s-%d", kind, s.n) }
+	steps := []error{store.CreateTeam(ctx, cp.Team{ID: id("team"), Name: id("team"), Policy: cp.Unrestricted})}
+	for name, role := range map[string]cp.TeamRole{"dona": cp.TeamMember, "membro": cp.TeamMember, "maintainer": cp.TeamMaintainer} {
+		steps = append(steps, store.PutMember(ctx, id("team"), s.users[name].ID, role))
+	}
+	steps = append(steps,
+		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, 0),
+		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
+		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
+		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
+		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
+		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
+	)
+	for _, err := range steps {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return map[string]string{
+		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
+		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"),
+	}
+}
+
+const schedule = `{"name":"n","repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","instructions":"i","cron":"0 9 * * *","timeZone":"UTC","teamId":"{team}"}`
+
+// routeAccess é quem passa em cada rota que recebe um id. Para os demais, o
+// recurso não existe.
+var routeAccess = map[string]struct {
+	body string
+	who  []string
+}{
+	"GET /sandboxes/{id}":                          {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /sandboxes/{id}/changes":                  {"", []string{"dona"}},
+	"PATCH /sandboxes/{id}":                        {`{"title":"x"}`, []string{"dona", "maintainer"}},
+	"POST /sandboxes/{id}/suspend":                 {"", []string{"dona", "maintainer", "admin"}},
+	"POST /sandboxes/{id}/resume":                  {"", []string{"dona", "maintainer"}},
+	"DELETE /sandboxes/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
+	"POST /sandboxes/{id}/blueprints":              {`{"name":"x"}`, []string{"dona"}},
+	"POST /sandboxes/{id}/merge-requests":          {`{"title":"x"}`, []string{"dona"}},
+	"POST /sandboxes/{id}/previews":                {`{"port":3000}`, []string{"dona"}},
+	"POST /sandboxes/{id}/sessions":                {`{"name":"s"}`, []string{"dona"}},
+	"DELETE /sandboxes/{id}/sessions/{name}":       {"", []string{"dona"}},
+	"GET /sandboxes/{id}/sessions/{name}/terminal": {"", []string{"dona"}},
+	"POST /sandboxes/{id}/uploads":                 {"", []string{"dona"}},
+	"GET /triggers/{id}/webhook":                   {"", []string{"dona"}},
+	"PATCH /triggers/{id}":                         {`{"instructions":"x"}`, []string{"dona", "maintainer"}},
+	"DELETE /triggers/{id}":                        {"", []string{"dona", "maintainer", "admin"}},
+	"PUT /schedules/{id}":                          {schedule, []string{"dona", "maintainer"}},
+	"POST /schedules/{id}/run":                     {"", []string{"dona", "maintainer"}},
+	"DELETE /schedules/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
+	"GET /memories/{id}":                           {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /memories/{id}":                           {`{"title":"t","summary":"s","content":"c"}`, []string{"dona", "maintainer"}},
+	"DELETE /memories/{id}":                        {"", []string{"dona", "maintainer"}},
+	"GET /blueprints/{id}":                         {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /blueprints/{id}":                         {`{"devcontainer":"{}"}`, []string{"dona", "maintainer"}},
+	"DELETE /blueprints/{id}":                      {"", []string{"dona", "maintainer", "admin"}},
+	"POST /blueprints/{id}/duplicate":              {"", []string{"dona", "membro", "maintainer"}},
+	"DELETE /blueprints/{id}/versions":             {"", []string{"dona", "maintainer"}},
+	"POST /blueprint-proposals/{id}/approve":       {`{"name":"x"}`, []string{"dona"}},
+	"DELETE /blueprint-proposals/{id}":             {"", []string{"dona"}},
+	"GET /teams/{id}":                              {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}":                              {`{"name":"{team}"}`, []string{"admin"}},
+	"DELETE /teams/{id}":                           {"", []string{"admin"}},
+	"GET /teams/{id}/members":                      {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"POST /teams/{id}/members":                     {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
+	"PUT /teams/{id}/members/{userId}":             {`{"role":"member"}`, []string{"maintainer", "admin"}},
+	"DELETE /teams/{id}/members/{userId}":          {"", []string{"maintainer", "admin"}},
+}
+
+// adminRoutes recebem o id de algo da organização: 403 para quem não administra.
+var adminRoutes = []string{
+	"PUT /agents/custom/{id}", "DELETE /agents/custom/{id}", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
+	"PUT /access/people/{id}", "POST /access/people/{id}/password", "DELETE /network/hosts/{host}", "DELETE /themes/{id}",
+}
+
+// otherRoutes não têm quem as recuse por pessoa, ou são testadas à parte.
+var otherRoutes = map[string]string{
+	"PUT /secrets/{name}":                 "o nome é procurado só entre as variáveis de quem pede",
+	"DELETE /secrets/{name}":              "o nome é procurado só entre as variáveis de quem pede",
+	"GET /themes/{id}/theme.css":          "os temas são de toda a organização",
+	"GET /sandboxes/{id}/previews/{port}": "responde páginas; ver TestEnderecoFixoPassaPelaPlataforma",
+}
+
+// Toda rota com id está numa das tabelas acima: uma nova sem linha aqui falha.
+func TestTodaRotaComIDTemAcessoDefinido(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	route := regexp.MustCompile(`"((?:GET|POST|PUT|PATCH|DELETE) /api/v1/[^"]*\{[^"]+)"`)
+	found := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, _ := os.ReadFile(f)
+		for _, m := range route.FindAllStringSubmatch(string(src), -1) {
+			found++
+			name := strings.Replace(m[1], "/api/v1", "", 1)
+			_, ofPerson := routeAccess[name]
+			_, other := otherRoutes[name]
+			if !ofPerson && !other && !slices.Contains(adminRoutes, name) {
+				t.Errorf("%s não diz quem passa", name)
+			}
+		}
+	}
+	if want := len(routeAccess) + len(otherRoutes) + len(adminRoutes); found != want {
+		t.Errorf("%d rotas com id no código, %d nas tabelas", found, want)
+	}
+}
+
+func TestQuemPassaEmCadaRota(t *testing.T) {
+	s := newTeam(t)
+	call := func(name, path, body string, who string) (int, string) {
+		method, _, _ := strings.Cut(name, " ")
+		return do(t, s.clients[who], method, s.h.ts.URL+"/api/v1"+path, body, csrf)
+	}
+	for name, rule := range routeAccess {
+		for _, who := range everyone {
+			ids := s.fresh(t)
+			_, path, _ := strings.Cut(name, " ")
+			for prefix, id := range ids {
+				if strings.HasPrefix(path, prefix) {
+					path = strings.Replace(path, "{id}", id, 1)
+				}
+			}
+			path = strings.NewReplacer("{name}", "s1", "{userId}", s.users["membro"].ID).Replace(path)
+			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
+			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
+			allowed := slices.Contains(rule.who, who)
+			switch {
+			case allowed && refused:
+				t.Errorf("%s, %s deveria passar: %d %s", name, who, status, body)
+			case !allowed && (status != http.StatusNotFound || !refused):
+				t.Errorf("%s, %s deveria ver 404: %d %s", name, who, status, body)
+			}
+		}
+	}
+	for _, name := range adminRoutes {
+		_, path, _ := strings.Cut(name, " ")
+		path = strings.NewReplacer("{id}", "x", "{host}", "x").Replace(path)
+		for _, who := range everyone {
+			if status, body := call(name, path, `{}`, who); (status == http.StatusForbidden) == (who == "admin") {
+				t.Errorf("%s, %s: %d %s", name, who, status, body)
+			}
+		}
+	}
+	s.h.auto.Wait()
+	s.h.svc.Wait()
+}
+
+// As listas trazem o que cada pessoa alcança, com o que ela pode fazer.
+func TestListasPorPessoa(t *testing.T) {
+	s := newTeam(t)
+	s.fresh(t)
+	for path, who := range map[string][]string{
+		"/sandboxes": {"dona", "membro", "maintainer", "admin"},
+		"/triggers":  {"dona", "membro", "maintainer"},
+		"/schedules": {"dona", "membro", "maintainer"},
+		"/memories":  {"dona", "membro", "maintainer"},
+		"/teams":     {"dona", "membro", "maintainer", "admin"},
+	} {
+		for _, name := range everyone {
+			status, body := do(t, s.clients[name], http.MethodGet, s.h.ts.URL+"/api/v1"+path, "", nil)
+			sees := !strings.Contains(body, `"results":[]`)
+			if status != http.StatusOK || sees != slices.Contains(who, name) || sees && !strings.Contains(body, `"can":["`) {
+				t.Errorf("%s, %s: %d %s", path, name, status, body)
+			}
+		}
+	}
+	if status, _ := do(t, s.clients["auditor"], http.MethodGet, s.h.ts.URL+"/api/v1/audit", "", nil); status != http.StatusOK {
+		t.Errorf("auditor lê a auditoria: %d", status)
+	}
+	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:share","team:view"]}]`) ||
+		!strings.Contains(me, `"can":["agents:use"]`) {
+		t.Errorf("/me: %s", me)
+	}
+}
+
+// Criar é de quem opera agentes, e só num time próprio.
+func TestQuemCria(t *testing.T) {
+	s := newTeam(t)
+	s.fresh(t)
+	for path, body := range map[string]string{
+		"/sandboxes": `{"blueprint":"linux-claude","teamId":"team-1"}`,
+		"/triggers":  `{"repoUrl":"https://gitlab.com/g/p","blueprint":"linux-claude","teamId":"team-1"}`,
+		"/schedules": strings.ReplaceAll(schedule, "{team}", "team-1"),
+		"/memories":  `{"title":"nova","summary":"s","content":"c","teamId":"team-1"}`,
+	} {
+		for who, want := range map[string]int{"de fora": http.StatusUnprocessableEntity, "admin": http.StatusUnprocessableEntity, "auditor": http.StatusForbidden} {
+			if status, got := do(t, s.clients[who], http.MethodPost, s.h.ts.URL+"/api/v1"+path, body, csrf); status != want {
+				t.Errorf("%s, %s: %d %s", path, who, status, got)
+			}
+		}
+		if status, got := do(t, s.clients["membro"], http.MethodPost, s.h.ts.URL+"/api/v1"+path, body, csrf); status >= 300 || !strings.Contains(got, `"teamId":"team-1"`) {
+			t.Errorf("%s, membro: %d %s", path, status, got)
+		}
+	}
+	for _, body := range []string{`{`, `{"nome":"x"}`} {
+		for _, r := range [][2]string{{"PUT", "/organization"}, {"POST", "/teams"}, {"PUT", "/teams/team-1"}, {"POST", "/teams/team-1/members"}, {"PUT", "/teams/team-1/members/x"}} {
+			if status, _ := do(t, s.clients["admin"], r[0], s.h.ts.URL+"/api/v1"+r[1], body, csrf); status != http.StatusBadRequest {
+				t.Errorf("%v com corpo torto: %d", r, status)
+			}
+		}
+	}
+	s.h.svc.Wait()
+}
+
+// As ferramentas do agente alcançam o que o dono da sandbox alcança; as que
+// recebem um id recusam o do time de que ele não faz parte.
+func TestFerramentasDoAgenteEOsTimes(t *testing.T) {
+	s := newTeam(t)
+	s.fresh(t)
+	ctx := context.Background()
+	for who, inside := range map[string]bool{"membro": true, "de fora": false, "admin": false} {
+		owner := s.users[who]
+		sb := cp.Sandbox{ID: "sbx-" + strings.ReplaceAll(who, " ", "-"), OwnerID: owner.ID, Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning}
+		if inside {
+			sb.TeamID = "team-1"
+		}
+		if err := s.h.store.CreateSandbox(ctx, sb, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.h.store.SetMemoryEnabled(ctx, owner.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		tools := connectTools(t, s.h.ts.URL, sb.ID)
+		for tool, args := range map[string]map[string]any{
+			"read_memory":    {"id": "mem-1"},
+			"read_blueprint": {"id": "snap-1"},
+			"use_blueprint":  {"id": "snap-1"},
+		} {
+			if out, failed := callTool(t, tools, tool, args); failed == inside {
+				t.Errorf("%s, %s: %s", who, tool, out)
+			}
+		}
+		// Alterar o que é da dona, nem um membro.
+		for tool, args := range map[string]map[string]any{
+			"save_memory":              {"id": "mem-1", "title": "t", "summary": "s", "content": "c"},
+			"propose_blueprint_change": {"id": "snap-1", "baseVersion": 0, "devcontainer": "{}"},
+		} {
+			if out, failed := callTool(t, tools, tool, args); !failed {
+				t.Errorf("%s, %s: %s", who, tool, out)
+			}
+		}
+		if out, failed := callTool(t, tools, "move_to_blueprint", map[string]any{"blueprint": "snap-1", "reason": "x"}); !inside && !failed {
+			t.Errorf("%s, move_to_blueprint: %s", who, out)
+		}
+	}
+	s.h.auto.Wait()
+	s.h.svc.Wait()
+}

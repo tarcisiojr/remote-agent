@@ -3,6 +3,8 @@ package pgstore
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
 	cp "remote-agents/internal/controlplane"
 )
 
@@ -17,9 +19,9 @@ func (s *Store) SetMemoryEnabled(ctx context.Context, userID string, on bool) er
 }
 
 func (s *Store) CreateMemory(ctx context.Context, m cp.Memory) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO memories (id, owner_id, repo, title, summary, content, by_agent, sandbox_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		m.ID, m.OwnerID, m.Repo, m.Title, m.Summary, m.Content, m.ByAgent, m.SandboxID)
+	_, err := s.pool.Exec(ctx, `INSERT INTO memories (id, owner_id, repo, title, summary, content, by_agent, sandbox_id, team_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''))`,
+		m.ID, m.OwnerID, m.Repo, m.Title, m.Summary, m.Content, m.ByAgent, m.SandboxID, m.TeamID)
 	return mapErr(err)
 }
 
@@ -29,18 +31,29 @@ func (s *Store) UpdateMemory(ctx context.Context, m cp.Memory) error {
 		m.ID, m.OwnerID, m.Title, m.Summary, m.Content, m.ByAgent, m.SandboxID)
 }
 
-func (s *Store) ListMemories(ctx context.Context, ownerID string) ([]cp.Memory, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, owner_id::text, repo, title, summary, content, by_agent, sandbox_id, created_at, updated_at
-		FROM memories WHERE owner_id::text = $1 ORDER BY repo, updated_at DESC, id`, ownerID)
+const memoryCols = "id, owner_id::text, repo, title, summary, content, by_agent, sandbox_id, created_at, updated_at, coalesce(team_id, '')"
+
+func scanMemory(row pgx.Row) (cp.Memory, error) {
+	var m cp.Memory
+	err := row.Scan(&m.ID, &m.OwnerID, &m.Repo, &m.Title, &m.Summary, &m.Content, &m.ByAgent,
+		&m.SandboxID, &m.CreatedAt, &m.UpdatedAt, &m.TeamID)
+	return m, mapErr(err)
+}
+
+func (s *Store) GetMemory(ctx context.Context, id string) (cp.Memory, error) {
+	return scanMemory(s.pool.QueryRow(ctx, "SELECT "+memoryCols+" FROM memories WHERE id = $1", id))
+}
+
+func (s *Store) ListMemories(ctx context.Context, reach cp.Reach) ([]cp.Memory, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+memoryCols+" FROM memories WHERE "+withinReach+" ORDER BY repo, updated_at DESC, id", reachArgs(reach)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []cp.Memory{}
 	for rows.Next() {
-		var m cp.Memory
-		if err := rows.Scan(&m.ID, &m.OwnerID, &m.Repo, &m.Title, &m.Summary, &m.Content, &m.ByAgent,
-			&m.SandboxID, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		m, err := scanMemory(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, m)

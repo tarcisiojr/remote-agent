@@ -1,0 +1,241 @@
+// Package teams cuida da organização, dos times e de quem faz parte deles.
+package teams
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/ids"
+)
+
+const maxName = 60
+
+// Store é o que o serviço guarda e consulta.
+type Store interface {
+	cp.TeamStore
+	GetUser(ctx context.Context, id string) (cp.User, error)
+	ListUsers(ctx context.Context) ([]cp.User, error)
+}
+
+// Service cria os times e muda quem faz parte deles. Tudo vai para a auditoria.
+type Service struct {
+	store Store
+	audit cp.Auditor
+}
+
+// New cria o serviço.
+func New(store Store, audit cp.Auditor) *Service { return &Service{store: store, audit: audit} }
+
+func cleanName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || utf8.RuneCountInString(name) > maxName || strings.ContainsFunc(name, cp.HiddenRune) {
+		return "", fmt.Errorf("%w: dê um nome de até %d caracteres", cp.ErrInvalidInput, maxName)
+	}
+	return name, nil
+}
+
+func describe(name string, p cp.TeamPolicy) string {
+	return fmt.Sprintf("%s, maintainersEdit=%t", name, p.MaintainersEdit)
+}
+
+// Organization devolve o nome e as regras da organização.
+func (s *Service) Organization(ctx context.Context) (cp.Organization, error) {
+	return s.store.Organization(ctx)
+}
+
+// SetOrganization troca o nome e as regras da organização.
+func (s *Service) SetOrganization(ctx context.Context, user cp.User, o cp.Organization) (cp.Organization, error) {
+	if err := cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
+		return cp.Organization{}, err
+	}
+	var err error
+	if o.Name, err = cleanName(o.Name); err != nil {
+		return cp.Organization{}, err
+	}
+	if err := s.store.SetOrganization(ctx, o); err != nil {
+		return cp.Organization{}, err
+	}
+	s.audit.Audit(ctx, user, "organization.update", "", describe(o.Name, o.Policy))
+	return o, nil
+}
+
+// List devolve os times que a pessoa vê: os dela ou, se ela administra, todos.
+func (s *Service) List(ctx context.Context, user cp.User) ([]cp.Team, error) {
+	list, err := s.store.ListTeams(ctx)
+	return slices.DeleteFunc(list, func(t cp.Team) bool { return !cp.Can(user, cp.ViewTeam, t.Resource()) }), err
+}
+
+// Get devolve o time se a pessoa puder fazer a ação nele.
+func (s *Service) Get(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Team, error) {
+	t, err := s.store.GetTeam(ctx, id)
+	if err == nil {
+		err = cp.Authorize(user, action, t.Resource())
+	}
+	if err != nil {
+		return cp.Team{}, err
+	}
+	return t, nil
+}
+
+// Create cria um time vazio, que segue as regras da organização.
+func (s *Service) Create(ctx context.Context, user cp.User, name string) (cp.Team, error) {
+	if err := cp.Authorize(user, cp.CreateTeam, cp.OrgWide); err != nil {
+		return cp.Team{}, err
+	}
+	name, err := cleanName(name)
+	if err != nil {
+		return cp.Team{}, err
+	}
+	t := cp.Team{ID: ids.New("team-"), Name: name, Policy: cp.Unrestricted}
+	if err := s.store.CreateTeam(ctx, t); err != nil {
+		return cp.Team{}, nameTaken(err)
+	}
+	s.audit.Audit(ctx, user, "team.create", t.ID, name)
+	return s.store.GetTeam(ctx, t.ID)
+}
+
+func nameTaken(err error) error {
+	if errors.Is(err, cp.ErrConflict) {
+		return fmt.Errorf("%w: já existe um time com este nome", cp.ErrConflict)
+	}
+	return err
+}
+
+// Update troca o nome e as regras do time.
+func (s *Service) Update(ctx context.Context, user cp.User, id, name string, policy cp.TeamPolicy) (cp.Team, error) {
+	t, err := s.Get(ctx, user, cp.EditTeam, id)
+	if err != nil {
+		return cp.Team{}, err
+	}
+	if t.Name, err = cleanName(name); err != nil {
+		return cp.Team{}, err
+	}
+	t.Policy = policy
+	if err := s.store.UpdateTeam(ctx, t); err != nil {
+		return cp.Team{}, nameTaken(err)
+	}
+	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, policy))
+	return t, nil
+}
+
+// Delete apaga o time. Os recursos dele voltam a ser pessoais de cada dono.
+func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
+	t, err := s.Get(ctx, user, cp.EditTeam, id)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteTeam(ctx, id); err != nil {
+		return err
+	}
+	s.audit.Audit(ctx, user, "team.delete", id, t.Name)
+	return nil
+}
+
+// Members lista quem faz parte do time.
+func (s *Service) Members(ctx context.Context, user cp.User, id string) ([]cp.Member, error) {
+	if _, err := s.Get(ctx, user, cp.ViewTeam, id); err != nil {
+		return nil, err
+	}
+	return s.store.ListMembers(ctx, id)
+}
+
+func checkRole(role cp.TeamRole) error {
+	if !cp.ValidTeamRole(role) {
+		return fmt.Errorf("%w: o papel no time é maintainer ou member", cp.ErrInvalidInput)
+	}
+	return nil
+}
+
+// Add põe no time quem tem este e-mail. É pelo e-mail porque um maintainer não
+// vê a lista de pessoas da organização.
+func (s *Service) Add(ctx context.Context, user cp.User, teamID, email string, role cp.TeamRole) (cp.Member, error) {
+	if _, err := s.Get(ctx, user, cp.ManageMembers, teamID); err != nil {
+		return cp.Member{}, err
+	}
+	if err := checkRole(role); err != nil {
+		return cp.Member{}, err
+	}
+	person, err := s.byEmail(ctx, strings.TrimSpace(email))
+	if err != nil {
+		return cp.Member{}, err
+	}
+	members, err := s.store.ListMembers(ctx, teamID)
+	if err != nil {
+		return cp.Member{}, err
+	}
+	if slices.ContainsFunc(members, func(m cp.Member) bool { return m.UserID == person.ID }) {
+		return cp.Member{}, fmt.Errorf("%w: esta pessoa já está no time", cp.ErrConflict)
+	}
+	if err := s.store.PutMember(ctx, teamID, person.ID, role); err != nil {
+		return cp.Member{}, err
+	}
+	s.audit.Audit(ctx, user, "team.member_add", teamID, person.Email+", "+string(role))
+	return cp.Member{UserID: person.ID, Name: person.Name, Email: person.Email, Role: role}, nil
+}
+
+func (s *Service) byEmail(ctx context.Context, email string) (cp.User, error) {
+	people, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return cp.User{}, err
+	}
+	people = slices.DeleteFunc(people, func(u cp.User) bool { return u.Disabled || !strings.EqualFold(u.Email, email) })
+	switch {
+	case email == "" || len(people) == 0:
+		return cp.User{}, fmt.Errorf("%w: ninguém com este e-mail entrou na plataforma ainda", cp.ErrInvalidInput)
+	case len(people) > 1:
+		// Duas formas de entrar com o mesmo e-mail são duas contas: não adivinha.
+		return cp.User{}, fmt.Errorf("%w: há mais de uma conta com este e-mail; peça a quem administra a plataforma para bloquear a que sobra", cp.ErrConflict)
+	}
+	return people[0], nil
+}
+
+// member devolve um membro do time que a pessoa pode gerenciar.
+func (s *Service) member(ctx context.Context, user cp.User, teamID, userID string) (cp.Member, error) {
+	if _, err := s.Get(ctx, user, cp.ManageMembers, teamID); err != nil {
+		return cp.Member{}, err
+	}
+	members, err := s.store.ListMembers(ctx, teamID)
+	if err != nil {
+		return cp.Member{}, err
+	}
+	i := slices.IndexFunc(members, func(m cp.Member) bool { return m.UserID == userID })
+	if i < 0 {
+		return cp.Member{}, cp.ErrNotFound
+	}
+	return members[i], nil
+}
+
+// SetRole muda o papel de quem já está no time.
+func (s *Service) SetRole(ctx context.Context, user cp.User, teamID, userID string, role cp.TeamRole) (cp.Member, error) {
+	m, err := s.member(ctx, user, teamID, userID)
+	if err != nil {
+		return cp.Member{}, err
+	}
+	if err := checkRole(role); err != nil {
+		return cp.Member{}, err
+	}
+	if err := s.store.PutMember(ctx, teamID, userID, role); err != nil {
+		return cp.Member{}, err
+	}
+	s.audit.Audit(ctx, user, "team.member_role", teamID, m.Email+", "+string(role))
+	m.Role = role
+	return m, nil
+}
+
+// Remove tira a pessoa do time; o que era dela volta a ser pessoal.
+func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID string) error {
+	m, err := s.member(ctx, user, teamID, userID)
+	if err != nil {
+		return err
+	}
+	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
+		return err
+	}
+	s.audit.Audit(ctx, user, "team.member_remove", teamID, m.Email)
+	return nil
+}

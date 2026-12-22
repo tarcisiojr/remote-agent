@@ -36,6 +36,8 @@ type CreateTriggerRequest struct {
 	// Listen e Mention dizem o que aciona o agente; ver Trigger.
 	Listen  string `json:"listen"`
 	Mention string `json:"mention"`
+	// TeamID é o time que vê o gatilho e as sandboxes dele; vazio, é pessoal.
+	TeamID string `json:"teamId"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -112,6 +114,9 @@ func (a *Service) providerOf(ctx context.Context, userID, repoURL string) (strin
 
 // CreateTrigger registra o gatilho e devolve o segredo do webhook (mostrado uma vez só).
 func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTriggerRequest) (cp.Trigger, string, error) {
+	if err := cp.CheckUse(user, req.TeamID); err != nil {
+		return cp.Trigger{}, "", err
+	}
 	if req.Label == "" {
 		req.Label = "agent"
 	}
@@ -160,7 +165,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	id := ids.New("trg-")
 	secret := a.hookSecret(id)
 	t := cp.Trigger{
-		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, RepoURL: req.RepoURL, Label: req.Label,
+		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
 		Instructions: instructions, Listen: listen, Mention: mention,
 	}
@@ -185,14 +190,18 @@ type TriggerPatch struct {
 	Warm *int `json:"warm"`
 }
 
-// UpdateTrigger muda um gatilho. Só o dono pode: o agente age com a conta dele,
-// e nem um administrador a empresta a outros. Confere tudo antes de gravar.
+// UpdateTrigger muda um gatilho. O agente age com a conta do dono: só ele a
+// empresta a outros (AllowedUsers), nem um maintainer nem um administrador.
+// Confere tudo antes de gravar.
 func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p TriggerPatch) (cp.Trigger, error) {
 	t, err := a.trigger(ctx, user, cp.EditTrigger, id)
 	if err != nil {
 		return cp.Trigger{}, err
 	}
 	if p.AllowedUsers != nil {
+		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
+			return cp.Trigger{}, err
+		}
 		if t.AllowedUsers, err = cleanUsers(*p.AllowedUsers); err != nil {
 			return cp.Trigger{}, err
 		}
@@ -263,7 +272,7 @@ func (a *Service) trigger(ctx context.Context, user cp.User, action cp.Action, i
 	return t, nil
 }
 
-// DeleteTrigger remove um gatilho do usuário (ou qualquer um, se admin).
+// DeleteTrigger remove um gatilho.
 func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) error {
 	t, err := a.trigger(ctx, user, cp.DeleteTrigger, id)
 	if err != nil {
@@ -280,8 +289,8 @@ func (a *Service) DeleteTrigger(ctx context.Context, user cp.User, id string) er
 	return nil
 }
 
-// ListTriggers devolve os gatilhos do usuário.
+// ListTriggers devolve os gatilhos da pessoa e os dos times dela.
 func (a *Service) ListTriggers(ctx context.Context, user cp.User) ([]cp.Trigger, error) {
-	all, err := a.store.ListTriggers(ctx, user.ID)
+	all, err := a.store.ListTriggers(ctx, cp.ReachOf(user, cp.ViewTrigger))
 	return slices.DeleteFunc(all, cp.Trigger.IsSchedule), err
 }

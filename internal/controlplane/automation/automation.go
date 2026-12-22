@@ -26,7 +26,7 @@ type Store interface {
 	cp.TaskStore
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
-	ListSandboxes(ctx context.Context, ownerID string) ([]cp.Sandbox, error)
+	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	SetLinkState(ctx context.Context, ownerID, url, state string) error
 }
 
@@ -219,7 +219,7 @@ func (a *Service) openSandbox(ctx context.Context, owner cp.User, t cp.Trigger, 
 	if sb, ok := a.claimWarm(ctx, owner, t, task, blueprint); ok {
 		return sb, nil
 	}
-	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL})
+	sb, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{Title: taskTitle(task.Title), Auto: true, Blueprint: blueprint, RepoURL: t.RepoURL, TeamID: t.TeamID})
 	if err != nil {
 		return cp.Sandbox{}, fmt.Errorf("criando a sandbox: %w", err)
 	}
@@ -282,9 +282,5 @@ func taskConversation(taskID string) string {
 
 // PageTasks devolve um trecho das tarefas do usuário (todas, se admin).
 func (a *Service) PageTasks(ctx context.Context, user cp.User, q cp.PageQuery) ([]cp.Task, error) {
-	owner := user.ID
-	if cp.ReachesAll(user, cp.ViewTask) {
-		owner = ""
-	}
-	return a.store.PageTasks(ctx, owner, q)
+	return a.store.PageTasks(ctx, cp.ReachOf(user, cp.ViewTask), q)
 }

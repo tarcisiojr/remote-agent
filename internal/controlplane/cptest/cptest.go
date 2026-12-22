@@ -71,6 +71,31 @@ func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.
 	e.Memories = memory.New(db, e.Svc, secrets)
 }
 
+// Team cria o time com estes membros, que passam a conhecê-lo.
+func (e *Env) Team(t *testing.T, id string, members map[*cp.User]cp.TeamRole) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.CreateTeam(ctx, cp.Team{ID: id, Name: id, Policy: cp.Unrestricted}); err != nil {
+		t.Fatal(err)
+	}
+	for u, role := range members {
+		if err := e.Store.PutMember(ctx, id, u.ID, role); err != nil {
+			t.Fatal(err)
+		}
+		*u, _ = e.Store.GetUser(ctx, u.ID)
+	}
+}
+
+// Person cria mais uma pessoa.
+func (e *Env) Person(t *testing.T, name string, role cp.Role) cp.User {
+	t.Helper()
+	u, err := e.Store.UpsertUser(context.Background(), cp.User{Subject: name, Email: name + "@x.com", Name: name, Role: role})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 // WaitState espera as operações em andamento e confere o estado da sandbox.
 func WaitState(t *testing.T, e Env, id string, want cp.SandboxState) cp.Sandbox {
 	t.Helper()

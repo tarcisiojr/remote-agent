@@ -22,12 +22,8 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := UserFrom(r)
-	sb, ok := s.runningSandbox(w, r, cp.ViewSandbox)
+	sb, ok := s.runningSandbox(w, r, cp.PreviewSandbox)
 	if !ok {
-		return
-	}
-	if !cp.Can(user, cp.PreviewSandbox, sb.Resource()) {
-		writeError(w, http.StatusForbidden, "forbidden", "só o dono da sandbox abre as portas dela")
 		return
 	}
 	link, err := s.previewLink(r.Context(), user, sb, req.Port)
@@ -51,13 +47,10 @@ func (s *Server) handleOpenPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	port, err := strconv.Atoi(r.PathValue("port"))
-	sb, getErr := s.svc.Get(r.Context(), user, cp.ViewSandbox, r.PathValue("id"))
+	sb, getErr := s.svc.Get(r.Context(), user, cp.PreviewSandbox, r.PathValue("id"))
 	switch {
 	case err != nil || getErr != nil:
 		preview.Page(w, http.StatusNotFound, "Sandbox ou porta não encontrada.")
-		return
-	case !cp.Can(user, cp.PreviewSandbox, sb.Resource()):
-		preview.Page(w, http.StatusForbidden, "Só o dono da sandbox abre as portas dela.")
 		return
 	case sb.State != cp.StateRunning:
 		preview.Page(w, http.StatusConflict, "A sandbox não está ligada. Retome-a pela plataforma e abra de novo.")

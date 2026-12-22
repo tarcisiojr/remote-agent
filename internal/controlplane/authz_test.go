@@ -2,76 +2,209 @@ package controlplane
 
 import (
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// matrix é a tabela de papéis por extenso: quem pode cada ação num recurso da
-// Ana. Uma regra nova só passa a valer se também for escrita aqui.
-var matrix = map[Action]string{
-	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
-	ManageThemes: "admin", ReadAudit: "admin", UseAnyImage: "admin",
-
-	ViewSandbox: "dona admin", RenameSandbox: "dona admin", SuspendSandbox: "dona admin",
-	ResumeSandbox: "dona admin", DeleteSandbox: "dona admin", ReadActivity: "dona admin",
-	OpenSandbox: "dona admin", PreviewSandbox: "dona",
-
-	ViewTrigger: "dona", EditTrigger: "dona", DeleteTrigger: "dona admin", RunTrigger: "dona", ReadTriggerSecret: "dona",
-	ViewTask: "dona admin",
-
-	ViewBlueprint: "dona", EditBlueprint: "dona admin", DeleteBlueprint: "dona admin",
-	ViewMemory: "dona", EditMemory: "dona", DeleteMemory: "dona",
+// As pessoas da matriz, vistas de um recurso da Ana que está no time dela.
+var people = map[string]User{
+	"dona":         {ID: "ana", Role: RoleDev, Teams: inTeam(TeamMember, true, true)},
+	"dona auditor": {ID: "ana", Role: RoleAuditor, Teams: inTeam(TeamMaintainer, true, true)},
+	"membro":       {ID: "bia", Role: RoleDev, Teams: inTeam(TeamMember, true, true)},
+	"maintainer":   {ID: "leo", Role: RoleDev, Teams: inTeam(TeamMaintainer, true, true)},
+	// A organização ou o time tirou dos maintainers a edição dos recursos.
+	"maintainer sem edição pela organização": {ID: "leo", Role: RoleDev, Teams: inTeam(TeamMaintainer, false, true)},
+	"maintainer sem edição pelo time":        {ID: "leo", Role: RoleDev, Teams: inTeam(TeamMaintainer, true, false)},
+	"maintainer de outro time":               {ID: "eva", Role: RoleDev, Teams: []Membership{{TeamID: "outro", Role: TeamMaintainer, Org: Unrestricted, Team: Unrestricted}}},
+	"de fora":                                {ID: "gil", Role: RoleDev},
+	"admin":                                  {ID: "ops", Role: RoleAdmin},
+	"auditor":                                {ID: "aud", Role: RoleAuditor, Teams: inTeam(TeamMaintainer, true, true)},
+	"papel desconhecido":                     {ID: "ana", Role: "root", Teams: inTeam(TeamMaintainer, true, true)},
+	"ninguém":                                {},
 }
 
-// orgActions são as ações que não têm um recurso de alguém.
-var orgActions = []Action{ManageAccess, ManageAgents, ManageLimits, ManageNetwork, ManageThemes, ReadAudit, UseAnyImage}
+func inTeam(role TeamRole, org, team bool) []Membership {
+	return []Membership{{TeamID: "time", Role: role, Org: TeamPolicy{MaintainersEdit: org}, Team: TeamPolicy{MaintainersEdit: team}}}
+}
 
+const (
+	owner       = "dona"
+	former      = "dona auditor"
+	members     = "membro,maintainer,maintainer sem edição pela organização,maintainer sem edição pelo time"
+	maintainers = "maintainer,maintainer sem edição pela organização,maintainer sem edição pelo time"
+	editors     = "maintainer"
+	devs        = "dona," + members + ",maintainer de outro time,de fora"
+)
+
+// matrix é quem pode cada ação: num recurso da Ana em um time, e no mesmo
+// recurso quando ele é pessoal. As da organização não têm recurso.
+var matrix = map[Action]struct{ team, personal string }{
+	ViewSandbox:    {join(owner, former, members, "admin"), join(owner, former, "admin")},
+	RenameSandbox:  {join(owner, editors), owner},
+	SuspendSandbox: {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	ResumeSandbox:  {join(owner, editors), owner},
+	DeleteSandbox:  {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	ReadActivity:   {join(owner, members), owner},
+	OpenSandbox:    {owner, owner},
+	PreviewSandbox: {owner, owner},
+
+	ViewTrigger:       {join(owner, former, members), join(owner, former)},
+	EditTrigger:       {join(owner, editors), owner},
+	DeleteTrigger:     {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+	RunTrigger:        {join(owner, editors), owner},
+	LendTrigger:       {owner, owner},
+	ReadTriggerSecret: {owner, owner},
+
+	ViewTask: {join(owner, former, "admin"), join(owner, former, "admin")},
+
+	ViewBlueprint:   {join(owner, former, members), join(owner, former)},
+	EditBlueprint:   {join(owner, editors, "admin"), join(owner, "admin")},
+	DeleteBlueprint: {join(owner, former, editors, "admin"), join(owner, former, "admin")},
+
+	ViewMemory:   {join(owner, former, members), join(owner, former)},
+	EditMemory:   {join(owner, editors), owner},
+	DeleteMemory: {join(owner, former, editors), join(owner, former)},
+}
+
+// teamMatrix é quem pode cada ação no próprio time.
+var teamMatrix = map[Action]string{
+	ViewTeam:      join(owner, members, "admin"),
+	EditTeam:      "admin",
+	ManageMembers: join(maintainers, "admin"),
+	ShareWithTeam: join(owner, members),
+}
+
+var orgMatrix = map[Action]string{
+	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
+	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin",
+	ReadAudit: join("admin", "auditor", former),
+	UseAgents: join("admin", devs),
+}
+
+func join(who ...string) string { return strings.Join(who, ",") }
+
+func checkRow(t *testing.T, action Action, where string, res Resource, allowed string) {
+	t.Helper()
+	list := strings.Split(allowed, ",")
+	for name, user := range people {
+		want := slices.Contains(list, name)
+		if got := Can(user, action, res); got != want {
+			t.Errorf("%s, %s, %s: %v, esperado %v", action, where, name, got, want)
+		}
+		if (Authorize(user, action, res) == nil) != want {
+			t.Errorf("%s, %s, %s: Authorize discorda de Can", action, where, name)
+		}
+	}
+	for _, name := range list {
+		if _, ok := people[name]; !ok {
+			t.Errorf("%s: %q não está entre as pessoas da matriz", action, name)
+		}
+	}
+}
+
+// Papel x ação x recurso, por inteiro: uma ação nova sem linha aqui falha.
 func TestMatrizDePermissoes(t *testing.T) {
-	people := map[string]User{
-		"dona":    {ID: "ana", Role: RoleDev},
-		"colega":  {ID: "bia", Role: RoleDev},
-		"admin":   {ID: "ops", Role: RoleAdmin},
-		"ninguém": {},
+	for action := range rules {
+		row, resource := matrix[action]
+		team, ofTeam := teamMatrix[action]
+		org, ofOrg := orgMatrix[action]
+		switch {
+		case resource:
+			checkRow(t, action, "no time", Resource{OwnerID: "ana", TeamID: "time"}, row.team)
+			checkRow(t, action, "pessoal", Resource{OwnerID: "ana"}, row.personal)
+		case ofTeam:
+			checkRow(t, action, "time", Resource{TeamID: "time"}, team)
+		case ofOrg:
+			checkRow(t, action, "organização", OrgWide, org)
+		default:
+			t.Errorf("a ação %s não está na matriz", action)
+		}
 	}
-	if got, want := slices.Sorted(maps.Keys(rules)), slices.Sorted(maps.Keys(matrix)); !slices.Equal(got, want) {
-		t.Fatalf("ações das regras e da matriz diferem:\n%v\n%v", got, want)
+	if n := len(matrix) + len(teamMatrix) + len(orgMatrix); n != len(rules) {
+		t.Errorf("a matriz tem %d ações, e as regras, %d", n, len(rules))
 	}
-	for action, allowed := range matrix {
-		for name, user := range people {
-			res := Resource{OwnerID: "ana"}
-			if slices.Contains(orgActions, action) {
-				res = Organization
-			}
-			if got, want := Can(user, action, res), slices.Contains(strings.Fields(allowed), name); got != want {
-				t.Errorf("%s por %s = %v, esperado %v", action, name, got, want)
+}
+
+// O alcance de uma consulta é o mesmo que Can responderia item a item.
+func TestAlcanceSegueAsRegras(t *testing.T) {
+	resources := []Resource{{OwnerID: "ana"}, {OwnerID: "ana", TeamID: "time"}, {OwnerID: "gil"}, {OwnerID: "gil", TeamID: "outro"}, {OwnerID: "zoe", TeamID: "time"}}
+	for name, user := range people {
+		for _, action := range []Action{ViewSandbox, ViewTrigger, ViewMemory, ViewTask} {
+			reach := ReachOf(user, action)
+			for _, res := range resources {
+				if got, want := reach.Includes(res), Can(user, action, res); got != want {
+					t.Errorf("%s, %s em %+v: alcance %v, regra %v", name, action, res, got, want)
+				}
 			}
 		}
 	}
 }
 
 func TestBlueprintAbertoEDoCatalogo(t *testing.T) {
-	dev, admin := User{ID: "bia", Role: RoleDev}, User{ID: "ops", Role: RoleAdmin}
-	catalog := Blueprint{Source: BlueprintBuiltin}.Resource()
-	if !Can(dev, ViewBlueprint, catalog) || Can(dev, EditBlueprint, catalog) || !Can(admin, EditBlueprint, catalog) {
-		t.Error("todos usam o catálogo, e só o administrador o edita")
-	}
-	private := Blueprint{Source: BlueprintSnapshot, CreatedBy: "ana", Private: true}.Resource()
-	if Can(dev, ViewBlueprint, private) || Can(admin, ViewBlueprint, private) {
-		t.Error("o blueprint que o agente criou sozinho é só da dona")
+	builtin := Blueprint{Source: BlueprintBuiltin}.Resource()
+	open := Blueprint{Source: BlueprintSnapshot, CreatedBy: "ana"}.Resource()
+	for name, user := range people {
+		uses := user.Role == RoleDev || user.Role == RoleAdmin
+		if Can(user, ViewBlueprint, builtin) != uses {
+			t.Errorf("%s no catálogo", name)
+		}
+		if want := uses || name == former; Can(user, ViewBlueprint, open) != want {
+			t.Errorf("%s no blueprint aberto da Ana", name)
+		}
+		if want := name == "admin"; Can(user, EditBlueprint, builtin) != want {
+			t.Errorf("%s editando o catálogo", name)
+		}
 	}
 }
 
 func TestErroDaRecusa(t *testing.T) {
-	dev := User{ID: "bia", Role: RoleDev}
-	if err := Authorize(dev, ViewSandbox, Resource{OwnerID: "ana"}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("recurso de outra pessoa: %v", err)
+	dev := people["de fora"]
+	for _, res := range []Resource{{OwnerID: "ana"}, {TeamID: "time"}} {
+		if err := Authorize(dev, ViewSandbox, res); !errors.Is(err, ErrNotFound) {
+			t.Errorf("recurso alheio parece não existir: %v", err)
+		}
 	}
-	if err := Authorize(dev, ManageLimits, Organization); !errors.Is(err, ErrForbidden) {
+	if err := Authorize(dev, ManageAccess, OrgWide); !errors.Is(err, ErrForbidden) {
 		t.Errorf("ação da organização: %v", err)
 	}
-	if err := Authorize(dev, "sandbox:nova", Resource{OwnerID: "bia"}); err == nil {
-		t.Error("ação fora das regras tem de ser negada")
+	if Can(people["admin"], "sandbox:nova", Resource{OwnerID: "ops"}) {
+		t.Error("ação sem regra precisa ser negada")
+	}
+}
+
+// O time restringe o que a organização permite, e nunca amplia.
+func TestHerancaDaPolitica(t *testing.T) {
+	for _, c := range []struct{ org, team, want bool }{{true, true, true}, {true, false, false}, {false, true, false}, {false, false, false}} {
+		if got := (TeamPolicy{c.org}).Restrict(TeamPolicy{c.team}); got.MaintainersEdit != c.want {
+			t.Errorf("organização %v, time %v: %v", c.org, c.team, got)
+		}
+	}
+}
+
+func TestPorRecursoNoTime(t *testing.T) {
+	if err := CheckUse(people["membro"], "time"); err != nil {
+		t.Errorf("membro: %v", err)
+	}
+	if err := CheckUse(people["de fora"], ""); err != nil {
+		t.Errorf("recurso pessoal: %v", err)
+	}
+	for _, name := range []string{"de fora", "admin"} {
+		if err := CheckUse(people[name], "time"); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := CheckUse(people["auditor"], ""); !errors.Is(err, ErrForbidden) {
+		t.Errorf("auditor: %v", err)
+	}
+}
+
+func TestAcoesMostradasNaInterface(t *testing.T) {
+	got := Allowed(people["admin"], "sandbox:", Resource{OwnerID: "ana"})
+	if want := []Action{DeleteSandbox, SuspendSandbox, ViewSandbox}; !slices.Equal(got, want) {
+		t.Errorf("admin na sandbox da Ana: %v", got)
+	}
+	if got := OrgActions(people["auditor"]); !slices.Equal(got, []Action{ReadAudit}) {
+		t.Errorf("auditor: %v", got)
 	}
 }

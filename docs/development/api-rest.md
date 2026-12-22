@@ -10,7 +10,7 @@ formato de erro.
 | Assunto | Padrão |
 |---|---|
 | Endereços | Substantivos no plural, em inglês, com hífen: `/blueprint-proposals`. Até dois níveis de recurso |
-| Campos JSON | `camelCase`. IDs são texto com prefixo do tipo (`sbx-`, `trg-`, `tsk-`) e 128 bits sorteados (`NewID`): não são sequenciais nem dá para adivinhá-los. Trate-os como opacos, porque os antigos são mais curtos. O dono continua conferido em toda rota, e o que é de outra pessoa responde 404 |
+| Campos JSON | `camelCase`. IDs são texto com prefixo do tipo (`sbx-`, `trg-`, `tsk-`) e 128 bits sorteados (`NewID`): não são sequenciais nem dá para adivinhá-los. Trate-os como opacos, porque os antigos são mais curtos. Toda rota confere quem pede ([ADR 0011](../adr/0011-times-e-autorizacao-central.md)), e o que está fora do alcance dessa pessoa responde 404 |
 | Datas | RFC 3339 em UTC: `2026-12-20T14:44:06Z` |
 | Parâmetros de controle | Começam com `_`, para não se confundirem com os campos: `_limit`, `_cursor`, `_sort`, `_fields`, `_expand` |
 | O que a API não conhece | É recusado com 400, na query e no corpo. Um nome digitado errado nunca é ignorado |
@@ -27,6 +27,22 @@ formato de erro.
 | `DELETE` | Apagar, ou voltar ao padrão | 204; 202 quando continua em segundo plano |
 
 Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
+
+### Quem pode o quê
+
+`internal/controlplane/authz.go` decide, e a tabela completa está em
+[Segurança](../architecture/04-seguranca.md#papéis-e-times). Para a API:
+
+- Um recurso com `teamId` é do time; sem ele, é só do dono. Quem cria escolhe o
+  time entre os seus: outro responde 422, exista ou não.
+- `can` traz as ações que quem pediu pode fazer naquele recurso
+  (`sandbox:open`, `trigger:edit`). Em `/me`, são as da organização, e
+  `teams[].can`, as de cada time. Mostre só o que está ali, sem comparar papel
+  nem dono.
+- Ver uma sandbox não é ver o que há nela: quem não tem `sandbox:open` recebe as
+  sessões sem título, prévia da tela nem aviso, e nenhuma porta.
+- Rota nova com um id entra na tabela de `api/authz_test.go`, que diz quem passa.
+  O teste falha se ela ficar de fora.
 
 ## Listas
 
@@ -89,14 +105,14 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 
 | Lista | Filtros | Ordenação |
 |---|---|---|
-| `/sandboxes` | `id`, `title`, `ownerId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
+| `/sandboxes` | `id`, `title`, `ownerId`, `teamId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
 | `/tasks` | `state`, `sandboxId`, `triggerId`, `project`, `title`, `createdAt` | `createdAt` |
 | `/audit` | `actorId`, `actor`, `action`, `target`, `at` | `at` |
-| `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `repo`, `createdAt` | `name`, `createdAt` |
+| `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `teamId`, `repo`, `createdAt` | `name`, `createdAt` |
 | `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
-| `/triggers` | `provider`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
-| `/schedules` | `name`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |
-| `/memories` | `repo`, `title`, `byAgent`, `createdAt`, `updatedAt` | `title`, `createdAt`, `updatedAt` |
+| `/triggers` | `provider`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
+| `/schedules` | `name`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |
+| `/memories` | `repo`, `teamId`, `title`, `byAgent`, `createdAt`, `updatedAt` | `title`, `createdAt`, `updatedAt` |
 | `/secrets` | `name` | `name` |
 | `/themes` | `name`, `active`, `createdAt` | `name`, `createdAt` |
 | `/access/people` | `name`, `email`, `role`, `origin`, `disabled`, `createdAt` | `name`, `email`, `createdAt` |
@@ -156,17 +172,17 @@ Endereços relativos a `/api/v1`.
 
 | Rota | O que faz |
 |---|---|
-| `GET /me` | Quem está logado |
+| `GET /me` | Quem está logado, com `can` e `teams` (`id`, `name`, `role`, `can`) |
 | `PUT /me/password` | Troca a própria senha |
 | `GET /sandboxes` | Lista |
-| `POST /sandboxes` | Cria (202) |
+| `POST /sandboxes` | Cria (202); `teamId` a põe num time |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
 | `PATCH /sandboxes/{id}` | Muda o `title`; vazio devolve a escolha ao agente |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
 | `GET /sandboxes/{id}/changes` | O que mudou no workspace da sandbox ligada: `{repo, branch, base, commits, files, truncated, activity}`. `base` é a branch padrão do remoto (vazia: só o que não foi commitado); `files` traz `status` (`added`, `modified`, `deleted`, `renamed`, `untracked`), `added` e `removed`; `activity` é o diário do agente (instruções, arquivos editados, comandos, ferramentas da plataforma, fim do turno), do Claude Code e dos launchers dele. Com `?path=`, o diff do arquivo: `{path, patch, binary, truncated}` (404 se o arquivo não mudou; 409 com a sandbox desligada) |
-| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint |
+| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint; com `teamId`, só o time o vê |
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
@@ -185,17 +201,17 @@ Endereços relativos a `/api/v1`.
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos |
 | `GET /triggers` | Lista |
-| `POST /triggers` | Cria; a resposta traz o segredo. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
-| `PATCH /triggers/{id}` | Muda `allowedUsers`, `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
+| `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
+| `PATCH /triggers/{id}` | Muda `allowedUsers` (só o dono: é a conta dele que se empresta), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas |
-| `POST /schedules` | Cria; aceita `agent`, como os gatilhos |
-| `PUT /schedules/{id}` | Altera, pausa ou retoma |
+| `POST /schedules` | Cria; aceita `agent` e `teamId`, como os gatilhos |
+| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` |
 | `POST /schedules/{id}/run` | Executa agora (202) |
 | `DELETE /schedules/{id}` | Apaga |
 | `GET /memories` | Notas, sem o conteúdo |
-| `POST /memories` | Cria |
+| `POST /memories` | Cria; com `teamId`, os agentes nas sandboxes do time também a leem |
 | `GET /memories/{id}` | Nota completa |
 | `PUT /memories/{id}` | Altera |
 | `DELETE /memories/{id}` | Apaga |
@@ -218,6 +234,17 @@ Endereços relativos a `/api/v1`.
 | `POST /agents/custom` | Cadastra um agente (administrador): `id`, `name`, `args` (executável e opções), `base`, `prompt` (`argument`, `option` com `promptFlag`, `none`), `hosts`, `env`, `install`, `installHosts` (destinos só da instalação), `login` (comando de login, com o mesmo executável) e `stateEnv` (variável da pasta de estado). Nasce fora da homologação. Com `login`, a lista de agentes ganha a entrada `<id>-login` (`loginOf` diz de quem é), que acompanha a homologação do agente e não é alterada nem homologada sozinha. Com `install`, a instalação roda em segundo plano: `build` vai de `building` a `ready` ou `failed`, com o fim da saída em `buildLog` (só para o administrador); só depois de `ready` o agente pode ser homologado |
 | `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
+| `GET /organization` | Nome e regras (`policy`) da organização |
+| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` diz se os maintainers alteram e apagam o que é dos seus times |
+| `GET /teams` | Times de quem pede; o administrador vê todos |
+| `POST /teams` | Cria (administrador) |
+| `GET /teams/{id}` | Detalhe |
+| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador) |
+| `DELETE /teams/{id}` | Apaga (administrador); os recursos voltam a ser pessoais do dono |
+| `GET /teams/{id}/members` | Membros |
+| `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |
+| `PUT /teams/{id}/members/{userId}` | Muda o papel no time |
+| `DELETE /teams/{id}/members/{userId}` | Tira do time; os recursos dessa pessoa no time voltam a ser só dela |
 | `GET /access` | Como se entra na plataforma (administrador) |
 | `PATCH /access` | Liga ou desliga o login com senha (`local`) |
 | `GET /access/providers` | Provedores de login |
@@ -226,7 +253,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /access/providers/{id}` | Remove |
 | `GET /access/people` | Pessoas |
 | `POST /access/people` | Cria uma conta com senha provisória |
-| `PUT /access/people/{id}` | Papel e bloqueio |
+| `PUT /access/people/{id}` | Papel (`admin`, `auditor` ou `dev`) e bloqueio; 409 se não sobrar nenhum administrador |
 | `POST /access/people/{id}/password` | Gera outra senha provisória |
 | `GET /themes` | Temas instalados (administrador) |
 | `POST /themes` | Instala |
@@ -237,7 +264,7 @@ Endereços relativos a `/api/v1`.
 | `POST /network/hosts` | Libera o `host` (aceita URL e `*.dominio`) ou religa um da instalação |
 | `DELETE /network/hosts/{host}` | Remove o liberado pelo administrador ou desliga um da instalação |
 | `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
-| `GET /audit` | Auditoria (administrador) |
+| `GET /audit` | Auditoria (administrador e auditor) |
 
 ## Para criar uma lista
 

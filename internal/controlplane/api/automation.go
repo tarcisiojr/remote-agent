@@ -13,11 +13,13 @@ type AutomationRoutes struct {
 	Automation *automation.Service
 	// HookBaseURL é a URL pública do control plane, usada para montar a URL do webhook.
 	HookBaseURL string
+
+	server *Server
 }
 
 // Register adiciona as rotas.
 func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
-	s.automation = a.Automation
+	a.server, s.automation = s, a.Automation
 	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
 	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
 	mux.Handle("GET /api/v1/triggers/{id}/webhook", s.User(a.triggerWebhook))
@@ -40,9 +42,15 @@ func (a *AutomationRoutes) hookURL(t cp.Trigger) string {
 
 type triggerView struct {
 	cp.Trigger
-	WebhookURL string `json:"webhookUrl"`
+	OwnerName  string      `json:"ownerName"`
+	Can        []cp.Action `json:"can"`
+	WebhookURL string      `json:"webhookUrl"`
 	// Secret só é preenchido na criação e na consulta do webhook, pelo dono.
 	Secret string `json:"secret,omitempty"`
+}
+
+func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string) triggerView {
+	return triggerView{Trigger: t, OwnerName: owner, Can: cp.Allowed(UserFrom(r), "trigger:", t.Resource()), WebhookURL: a.hookURL(t)}
 }
 
 func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) {
@@ -51,9 +59,9 @@ func (a *AutomationRoutes) listTriggers(w http.ResponseWriter, r *http.Request) 
 		writeDomainError(w, err)
 		return
 	}
-	items := make([]triggerView, 0, len(list))
+	names, items := a.server.svc.OwnerNames(r.Context()), make([]triggerView, 0, len(list))
 	for _, t := range list {
-		items = append(items, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
+		items = append(items, a.view(r, t, names(t.OwnerID)))
 	}
 	writeList(w, r, triggerList, items)
 }
@@ -68,7 +76,9 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
+	view := a.view(r, t, UserFrom(r).Name)
+	view.Secret = secret
+	writeJSON(w, http.StatusCreated, view)
 }
 
 // triggerWebhook mostra ao dono o que configurar no servidor de código.
@@ -79,7 +89,9 @@ func (a *AutomationRoutes) triggerWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t), Secret: secret})
+	view := a.view(r, t, UserFrom(r).Name)
+	view.Secret = secret
+	writeJSON(w, http.StatusOK, view)
 }
 
 // patchTrigger muda só os campos enviados.
@@ -93,7 +105,7 @@ func (a *AutomationRoutes) patchTrigger(w http.ResponseWriter, r *http.Request) 
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, triggerView{Trigger: t, WebhookURL: a.hookURL(t)})
+	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID)))
 }
 
 func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request) {

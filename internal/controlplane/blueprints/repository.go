@@ -34,7 +34,7 @@ func (s *Service) AgentUse(ctx context.Context, sandboxID, id string) (cp.Bluepr
 	if err != nil {
 		return cp.Blueprint{}, err
 	}
-	if b.Private && b.Repo != repo {
+	if b.Repo != "" && b.Repo != repo {
 		return cp.Blueprint{}, fmt.Errorf("%w: %q foi preparado para outro repositório", cp.ErrInvalidInput, b.Name)
 	}
 	if err := s.store.SetRepoBlueprint(ctx, owner.ID, repo, b.ID); err != nil {

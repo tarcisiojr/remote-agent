@@ -126,7 +126,7 @@ func TestExecucoesUsamAMesmaSandboxEConversa(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Auto.Wait()
-	sbs, _ := a.Store.ListSandboxes(ctx, a.Ana.ID)
+	sbs, _ := a.Store.ListSandboxes(ctx, cp.OwnedBy(a.Ana.ID))
 	if len(a.Sessions.Created) != 1 || len(a.Sessions.Inputs) != 1 || len(sbs) != 1 {
 		t.Fatalf("%v %v %d", a.Sessions.Created, a.Sessions.Inputs, len(sbs))
 	}

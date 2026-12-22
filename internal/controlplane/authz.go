@@ -1,6 +1,9 @@
 package controlplane
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Este arquivo é o único lugar que decide se uma pessoa pode fazer uma ação
 // num recurso. As regras são dados (rules): quem precisa decidir pergunta com
@@ -16,9 +19,26 @@ const (
 	ManageLimits  Action = "limits:manage"
 	ManageNetwork Action = "network:manage"
 	ManageThemes  Action = "themes:manage"
-	ReadAudit     Action = "audit:read"
+	// ManageOrganization muda o nome e as regras da organização.
+	ManageOrganization Action = "organization:manage"
+	// CreateTeam cria times; os outros verbos de time são sobre um time.
+	CreateTeam Action = "teams:create"
+	ReadAudit  Action = "audit:read"
+	// UseAgents cria sandboxes, gatilhos, blueprints e notas.
+	UseAgents Action = "agents:use"
 	// UseAnyImage deixa um blueprint usar uma imagem que ninguém liberou ainda.
 	UseAnyImage Action = "images:any"
+)
+
+// Ações num time.
+const (
+	ViewTeam Action = "team:view"
+	// EditTeam muda o nome e as regras do time, e o apaga.
+	EditTeam Action = "team:edit"
+	// ManageMembers põe e tira pessoas do time e muda o papel delas.
+	ManageMembers Action = "team:members"
+	// ShareWithTeam põe um recurso próprio no time.
+	ShareWithTeam Action = "team:share"
 )
 
 // Ações nos recursos das pessoas.
@@ -41,6 +61,9 @@ const (
 	DeleteTrigger Action = "trigger:delete"
 	// RunTrigger executa agora um agendamento.
 	RunTrigger Action = "trigger:run"
+	// LendTrigger muda o time do gatilho e quem mais o aciona: é emprestar a
+	// conta do dono.
+	LendTrigger Action = "trigger:lend"
 	// ReadTriggerSecret mostra o segredo com que se assinam os eventos.
 	ReadTriggerSecret Action = "trigger:secret"
 
@@ -58,74 +81,99 @@ const (
 // Relation é o que liga a pessoa ao recurso; uma ação é liberada por relações.
 type Relation string
 
-// Relações.
+// Relações. Só quem opera agentes (admin ou dev) é dono ou membro de time para
+// a autorização; o auditor tem relações próprias.
 const (
 	IsOrgAdmin Relation = "admin"
+	IsAuditor  Relation = "auditor"
+	IsDev      Relation = "dev"
 	IsOwner    Relation = "owner"
+	// IsFormerOwner é o dono que virou auditor: só encerra o que deixou.
+	IsFormerOwner Relation = "former-owner"
+	// IsMember vale também para os maintainers.
+	IsMember     Relation = "member"
+	IsMaintainer Relation = "maintainer"
+	// IsEditor é o maintainer que a política deixa alterar recursos do time.
+	IsEditor Relation = "editor"
 	// IsAnyone vale para o recurso aberto a toda a organização.
 	IsAnyone Relation = "anyone"
 )
 
 // rules diz quais relações liberam cada ação. Ação fora daqui é negada.
 var rules = map[Action][]Relation{
-	ManageAccess:  {IsOrgAdmin},
-	ManageAgents:  {IsOrgAdmin},
-	ManageLimits:  {IsOrgAdmin},
-	ManageNetwork: {IsOrgAdmin},
-	ManageThemes:  {IsOrgAdmin},
-	ReadAudit:     {IsOrgAdmin},
-	UseAnyImage:   {IsOrgAdmin},
+	ManageAccess:       {IsOrgAdmin},
+	ManageAgents:       {IsOrgAdmin},
+	ManageLimits:       {IsOrgAdmin},
+	ManageNetwork:      {IsOrgAdmin},
+	ManageOrganization: {IsOrgAdmin},
+	ManageThemes:       {IsOrgAdmin},
+	CreateTeam:         {IsOrgAdmin},
+	UseAnyImage:        {IsOrgAdmin},
+	ReadAudit:          {IsOrgAdmin, IsAuditor},
+	UseAgents:          {IsOrgAdmin, IsDev},
 
-	ViewSandbox:    {IsOwner, IsOrgAdmin},
-	RenameSandbox:  {IsOwner, IsOrgAdmin},
-	SuspendSandbox: {IsOwner, IsOrgAdmin},
-	ResumeSandbox:  {IsOwner, IsOrgAdmin},
-	DeleteSandbox:  {IsOwner, IsOrgAdmin},
-	ReadActivity:   {IsOwner, IsOrgAdmin},
-	OpenSandbox:    {IsOwner, IsOrgAdmin},
+	ViewTeam:      {IsOrgAdmin, IsMember},
+	EditTeam:      {IsOrgAdmin},
+	ManageMembers: {IsOrgAdmin, IsMaintainer},
+	ShareWithTeam: {IsMember},
+
+	// O terminal carrega a conta e os segredos do dono: abrir é só dele. O
+	// administrador vê que a sandbox existe, suspende e apaga.
+	ViewSandbox:    {IsOwner, IsFormerOwner, IsMember, IsOrgAdmin},
+	RenameSandbox:  {IsOwner, IsEditor},
+	SuspendSandbox: {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	ResumeSandbox:  {IsOwner, IsEditor},
+	DeleteSandbox:  {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	ReadActivity:   {IsOwner, IsMember},
+	OpenSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
 
-	ViewTrigger:       {IsOwner},
-	EditTrigger:       {IsOwner},
-	DeleteTrigger:     {IsOwner, IsOrgAdmin},
-	RunTrigger:        {IsOwner},
+	ViewTrigger:       {IsOwner, IsFormerOwner, IsMember},
+	EditTrigger:       {IsOwner, IsEditor},
+	DeleteTrigger:     {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
+	RunTrigger:        {IsOwner, IsEditor},
+	LendTrigger:       {IsOwner},
 	ReadTriggerSecret: {IsOwner},
 
-	ViewTask: {IsOwner, IsOrgAdmin},
+	ViewTask: {IsOwner, IsFormerOwner, IsOrgAdmin},
 
-	ViewBlueprint:   {IsOwner, IsAnyone},
-	EditBlueprint:   {IsOwner, IsOrgAdmin},
-	DeleteBlueprint: {IsOwner, IsOrgAdmin},
+	ViewBlueprint:   {IsOwner, IsFormerOwner, IsMember, IsAnyone},
+	EditBlueprint:   {IsOwner, IsEditor, IsOrgAdmin},
+	DeleteBlueprint: {IsOwner, IsFormerOwner, IsEditor, IsOrgAdmin},
 
-	ViewMemory:   {IsOwner},
-	EditMemory:   {IsOwner},
-	DeleteMemory: {IsOwner},
+	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
+	EditMemory:   {IsOwner, IsEditor},
+	DeleteMemory: {IsOwner, IsFormerOwner, IsEditor},
 }
 
 // Resource é o que a decisão precisa saber de um recurso. O valor zero é a
 // própria organização.
 type Resource struct {
 	OwnerID string
+	TeamID  string
 	// Open marca o que toda a organização usa.
 	Open bool
 }
 
-// Organization é o recurso das ações da organização.
-var Organization = Resource{}
+// OrgWide é o recurso das ações da organização.
+var OrgWide = Resource{}
+
+// Resource descreve o time para a autorização.
+func (t Team) Resource() Resource { return Resource{TeamID: t.ID} }
 
 // Resource descreve a sandbox para a autorização.
-func (sb Sandbox) Resource() Resource { return Resource{OwnerID: sb.OwnerID} }
+func (sb Sandbox) Resource() Resource { return Resource{OwnerID: sb.OwnerID, TeamID: sb.TeamID} }
 
 // Resource descreve o gatilho ou agendamento para a autorização.
-func (t Trigger) Resource() Resource { return Resource{OwnerID: t.OwnerID} }
+func (t Trigger) Resource() Resource { return Resource{OwnerID: t.OwnerID, TeamID: t.TeamID} }
 
 // Resource descreve a nota para a autorização.
-func (m Memory) Resource() Resource { return Resource{OwnerID: m.OwnerID} }
+func (m Memory) Resource() Resource { return Resource{OwnerID: m.OwnerID, TeamID: m.TeamID} }
 
 // Resource descreve o blueprint para a autorização. Os do catálogo são da
 // organização: não têm dono.
 func (b Blueprint) Resource() Resource {
-	r := Resource{Open: !b.Private}
+	r := Resource{TeamID: b.TeamID, Open: !b.Private}
 	if b.Source == BlueprintSnapshot {
 		r.OwnerID = b.CreatedBy
 	}
@@ -134,15 +182,37 @@ func (b Blueprint) Resource() Resource {
 
 // relations diz o que liga a pessoa ao recurso.
 func relations(user User, res Resource) []Relation {
-	var out []Relation
-	if user.Role == RoleAdmin {
-		out = append(out, IsOrgAdmin)
+	owns := user.ID != "" && res.OwnerID == user.ID
+	switch user.Role {
+	case RoleAuditor:
+		if owns {
+			return []Relation{IsAuditor, IsFormerOwner}
+		}
+		return []Relation{IsAuditor}
+	case RoleAdmin, RoleDev:
+	default:
+		return nil
 	}
-	if user.ID != "" && res.OwnerID == user.ID {
+	out := []Relation{IsDev}
+	if user.Role == RoleAdmin {
+		out[0] = IsOrgAdmin
+	}
+	if owns {
 		out = append(out, IsOwner)
 	}
 	if res.Open {
 		out = append(out, IsAnyone)
+	}
+	m, ok := user.membership(res.TeamID)
+	if !ok {
+		return out
+	}
+	out = append(out, IsMember)
+	if m.Role == TeamMaintainer {
+		out = append(out, IsMaintainer)
+		if m.Org.Restrict(m.Team).MaintainersEdit {
+			out = append(out, IsEditor)
+		}
 	}
 	return out
 }
@@ -153,17 +223,82 @@ func Can(user User, action Action, res Resource) bool {
 	return slices.ContainsFunc(relations(user, res), func(r Relation) bool { return slices.Contains(allowed, r) })
 }
 
-// Authorize é Can com o erro da recusa. O recurso de outra pessoa responde
-// como se não existisse; as ações da organização dizem que falta permissão.
+// Authorize é Can com o erro da recusa. O recurso de alguém ou de um time
+// responde como se não existisse; as ações da organização dizem que falta
+// permissão.
 func Authorize(user User, action Action, res Resource) error {
 	switch {
 	case Can(user, action, res):
 		return nil
-	case res.OwnerID != "":
+	case res.OwnerID != "" || res.TeamID != "":
 		return ErrNotFound
 	}
 	return ErrForbidden
 }
 
-// ReachesAll diz se a ação vale para os recursos de qualquer pessoa.
-func ReachesAll(user User, action Action) bool { return Can(user, action, Organization) }
+// Allowed são as ações que a pessoa pode fazer no recurso, das que começam com
+// kind (ex.: "sandbox:"). A interface mostra só o que está aqui.
+func Allowed(user User, kind string, res Resource) []Action {
+	out := []Action{}
+	for action := range rules {
+		if strings.HasPrefix(string(action), kind) && Can(user, action, res) {
+			out = append(out, action)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// OrgActions são as ações da organização que a pessoa pode fazer.
+func OrgActions(user User) []Action { return Allowed(user, "", OrgWide) }
+
+// Reach são os recursos que uma consulta alcança. O valor zero não alcança nada.
+type Reach struct {
+	All     bool
+	OwnerID string
+	TeamIDs []string
+}
+
+// Everything alcança os recursos de todos: é o trabalho da própria plataforma.
+var Everything = Reach{All: true}
+
+// OwnedBy alcança só os recursos da pessoa.
+func OwnedBy(userID string) Reach { return Reach{OwnerID: userID} }
+
+// Includes diz se o recurso está ao alcance.
+func (r Reach) Includes(res Resource) bool {
+	return r.All || r.OwnerID != "" && r.OwnerID == res.OwnerID || res.TeamID != "" && slices.Contains(r.TeamIDs, res.TeamID)
+}
+
+// ReachOf são os recursos em que a pessoa pode fazer a ação, pelas mesmas
+// regras de Can.
+func ReachOf(user User, action Action) Reach {
+	const someone = "*" // dono que não é ninguém
+	out := Reach{All: Can(user, action, Resource{OwnerID: someone}), TeamIDs: []string{}}
+	if Can(user, action, Resource{OwnerID: user.ID}) {
+		out.OwnerID = user.ID
+	}
+	for _, m := range user.Teams {
+		if Can(user, action, Resource{OwnerID: someone, TeamID: m.TeamID}) {
+			out.TeamIDs = append(out.TeamIDs, m.TeamID)
+		}
+	}
+	return out
+}
+
+// CheckUse confere se a pessoa pode criar um recurso, e pô-lo no time.
+func CheckUse(user User, teamID string) error {
+	if err := Authorize(user, UseAgents, OrgWide); err != nil {
+		return err
+	}
+	return CheckShare(user, teamID)
+}
+
+// CheckShare confere se a pessoa pode pôr um recurso no time; vazio é pessoal.
+// Um time de que ela não faz parte responde como um que não existe.
+func CheckShare(user User, teamID string) error {
+	if teamID == "" || Can(user, ShareWithTeam, Resource{TeamID: teamID}) {
+		return nil
+	}
+	return ErrNotInTeam
+}

@@ -45,7 +45,7 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 	if s.env == nil || !ValidEnvName(name) {
 		return 0
 	}
-	sbs, err := s.store.ListSandboxes(ctx, user.ID)
+	sbs, err := s.store.ListSandboxes(ctx, OwnedBy(user.ID))
 	if err != nil {
 		s.log.Warn("variável não entregue às sandboxes ligadas", "variavel", name, "erro", err)
 		return 0

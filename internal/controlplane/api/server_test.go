@@ -24,6 +24,7 @@ import (
 	"remote-agents/internal/controlplane/network"
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/secrets"
+	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 )
 
@@ -91,7 +92,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.Use
 	svc := cp.NewService(cfg, db, nopProvider{}, live, secrets, library, log)
 	return Services{
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, secrets, log),
-		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc), Themes: themes.New(db, svc, log),
+		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc),
 	}
 }
 
@@ -376,7 +377,7 @@ func TestBlueprintSalvoPelaAPI(t *testing.T) {
 		t.Fatalf("salvar: %d %s", status, body)
 	}
 	del := h.ts.URL + "/api/v1/blueprints/" + bp.ID
-	if status, _ := do(t, h.login(t, bia), http.MethodDelete, del, "", csrf); status != http.StatusForbidden {
+	if status, _ := do(t, h.login(t, bia), http.MethodDelete, del, "", csrf); status != http.StatusNotFound {
 		t.Fatalf("quem não criou não apaga: %d", status)
 	}
 	if status, _ := do(t, anaC, http.MethodDelete, del, "", csrf); status != http.StatusNoContent {

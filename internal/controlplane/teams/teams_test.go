@@ -1,0 +1,148 @@
+package teams_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/teams"
+)
+
+var ctx = context.Background()
+
+func audited(t *testing.T, e cptest.Env) string {
+	t.Helper()
+	list, err := e.Store.PageAudit(ctx, cp.PageQuery{Limit: 100, Asc: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{}
+	for _, a := range list {
+		out = append(out, a.Actor+" "+a.Action+" ("+a.Detail+")")
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestVidaDeUmTime(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s := teams.New(e.Store, e.Svc)
+	web, err := s.Create(ctx, e.Admin, "  Time   Web ")
+	if err != nil || web.Name != "Time Web" || web.Policy != cp.Unrestricted {
+		t.Fatalf("criar: %+v %v", web, err)
+	}
+	if _, err := s.Create(ctx, e.Admin, "time web"); !errors.Is(err, cp.ErrConflict) {
+		t.Fatalf("nome repetido: %v", err)
+	}
+	if _, err := s.Add(ctx, e.Admin, web.ID, " ANA@x.com ", cp.TeamMaintainer); err != nil {
+		t.Fatal(err)
+	}
+	e.Ana, _ = e.Store.GetUser(ctx, e.Ana.ID)
+
+	// A maintainer cuida dos membros, mas não do time em si.
+	bia, err := s.Add(ctx, e.Ana, web.ID, "bia@x.com", cp.TeamMember)
+	if err != nil || bia.UserID != e.Bia.ID || bia.Name != "Bia" {
+		t.Fatalf("convidar: %+v %v", bia, err)
+	}
+	if m, err := s.SetRole(ctx, e.Ana, web.ID, e.Bia.ID, cp.TeamMaintainer); err != nil || m.Role != cp.TeamMaintainer {
+		t.Fatalf("mudar o papel: %+v %v", m, err)
+	}
+	if list, err := s.Members(ctx, e.Ana, web.ID); err != nil || len(list) != 2 {
+		t.Fatalf("membros: %+v %v", list, err)
+	}
+	if err := s.Remove(ctx, e.Ana, web.ID, e.Bia.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, e.Ana, web.ID, "Outro", cp.TeamPolicy{}); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("maintainer mudando as regras do time: %v", err)
+	}
+	if got, err := s.Update(ctx, e.Admin, web.ID, "Web", cp.TeamPolicy{}); err != nil || got.Name != "Web" || got.Policy.MaintainersEdit {
+		t.Fatalf("alterar: %+v %v", got, err)
+	}
+	if _, err := s.SetOrganization(ctx, e.Admin, cp.Organization{Name: "Acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, e.Admin, web.ID); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		"Ops team.create (Time Web)",
+		"Ops team.member_add (ana@x.com, maintainer)",
+		"Ana team.member_add (bia@x.com, member)",
+		"Ana team.member_role (bia@x.com, maintainer)",
+		"Ana team.member_remove (bia@x.com)",
+		"Ops team.update (Web, maintainersEdit=false)",
+		"Ops organization.update (Acme, maintainersEdit=false)",
+		"Ops team.delete (Web)",
+	}, "\n")
+	if got := audited(t, e); got != want {
+		t.Errorf("auditoria:\n%s\nesperado:\n%s", got, want)
+	}
+}
+
+func TestQuemVeOsTimes(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s := teams.New(e.Store, e.Svc)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
+	e.Team(t, "dados", map[*cp.User]cp.TeamRole{&e.Bia: cp.TeamMember})
+	for name, c := range map[string]struct {
+		user cp.User
+		want string
+	}{"ana": {e.Ana, "web"}, "bia": {e.Bia, "dados"}, "admin": {e.Admin, "dados web"}} {
+		list, err := s.List(ctx, c.user)
+		got := []string{}
+		for _, team := range list {
+			got = append(got, team.ID)
+		}
+		if err != nil || strings.Join(got, " ") != c.want {
+			t.Errorf("%s vê %v (%v)", name, got, err)
+		}
+	}
+}
+
+func TestRecusasDosTimes(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	s := teams.New(e.Store, e.Svc)
+	leo := e.Person(t, "leo", cp.RoleDev)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &leo: cp.TeamMaintainer})
+	eva := e.Person(t, "eva", cp.RoleDev)
+	if err := e.Store.SetUserAccess(ctx, eva.ID, cp.RoleDev, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, subject := range []string{"g|gil", "h|gil"} {
+		_, _ = e.Store.UpsertUser(ctx, cp.User{Subject: subject, Email: "gil@x.com", Name: "Gil", Role: cp.RoleDev})
+	}
+	fail := func(_ any, err error) error { return err }
+	for name, c := range map[string]struct{ err, want error }{
+		"dev cria time":               {fail(s.Create(ctx, e.Ana, "x")), cp.ErrForbidden},
+		"dev muda a organização":      {fail(s.SetOrganization(ctx, e.Ana, cp.Organization{Name: "x"})), cp.ErrForbidden},
+		"time sem nome":               {fail(s.Create(ctx, e.Admin, " ")), cp.ErrInvalidInput},
+		"nome comprido":               {fail(s.Create(ctx, e.Admin, strings.Repeat("a", 61))), cp.ErrInvalidInput},
+		"organização sem nome":        {fail(s.SetOrganization(ctx, e.Admin, cp.Organization{})), cp.ErrInvalidInput},
+		"renomear para vazio":         {fail(s.Update(ctx, e.Admin, "web", "", cp.TeamPolicy{})), cp.ErrInvalidInput},
+		"membro convida":              {fail(s.Add(ctx, e.Ana, "web", "bia@x.com", cp.TeamMember)), cp.ErrNotFound},
+		"membro se promove":           {fail(s.SetRole(ctx, e.Ana, "web", e.Ana.ID, cp.TeamMaintainer)), cp.ErrNotFound},
+		"membro tira outro":           {s.Remove(ctx, e.Ana, "web", leo.ID), cp.ErrNotFound},
+		"de fora lista os membros":    {fail(s.Members(ctx, e.Bia, "web")), cp.ErrNotFound},
+		"maintainer apaga o time":     {s.Delete(ctx, leo, "web"), cp.ErrNotFound},
+		"time que não existe":         {fail(s.Add(ctx, e.Admin, "nao", "bia@x.com", cp.TeamMember)), cp.ErrNotFound},
+		"papel que não existe":        {fail(s.Add(ctx, leo, "web", "bia@x.com", "dono")), cp.ErrInvalidInput},
+		"mudar para papel inválido":   {fail(s.SetRole(ctx, leo, "web", e.Ana.ID, "dono")), cp.ErrInvalidInput},
+		"e-mail desconhecido":         {fail(s.Add(ctx, leo, "web", "nao@x.com", cp.TeamMember)), cp.ErrInvalidInput},
+		"e-mail vazio":                {fail(s.Add(ctx, leo, "web", "", cp.TeamMember)), cp.ErrInvalidInput},
+		"pessoa bloqueada":            {fail(s.Add(ctx, leo, "web", "eva@x.com", cp.TeamMember)), cp.ErrInvalidInput},
+		"duas contas com o e-mail":    {fail(s.Add(ctx, leo, "web", "gil@x.com", cp.TeamMember)), cp.ErrConflict},
+		"quem já está":                {fail(s.Add(ctx, leo, "web", "ana@x.com", cp.TeamMaintainer)), cp.ErrConflict},
+		"papel de quem não é do time": {fail(s.SetRole(ctx, leo, "web", e.Bia.ID, cp.TeamMember)), cp.ErrNotFound},
+		"tirar quem não é do time":    {s.Remove(ctx, leo, "web", e.Bia.ID), cp.ErrNotFound},
+	} {
+		if !errors.Is(c.err, c.want) {
+			t.Errorf("%s: %v, esperado %v", name, c.err, c.want)
+		}
+	}
+	if got := audited(t, e); got != "" {
+		t.Errorf("o que foi recusado não vai para a auditoria como feito:\n%s", got)
+	}
+}

@@ -44,6 +44,8 @@ type ScheduleRequest struct {
 	Cron     string `json:"cron"`
 	TimeZone string `json:"timeZone"`
 	Paused   bool   `json:"paused"`
+	// TeamID é o time que vê o agendamento; vazio, é pessoal.
+	TeamID string `json:"teamId"`
 }
 
 // parseCron confere a expressão e o intervalo entre as execuções.
@@ -76,8 +78,8 @@ func parseCron(expr, zone string, now time.Time) (cron.Schedule, error) {
 	return s, nil
 }
 
-// fill confere o pedido e o passa para t.
-func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) error {
+// fill confere o pedido e o passa para t, que age em nome de owner.
+func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req ScheduleRequest) error {
 	name := strings.TrimSpace(req.Name)
 	if name == "" || utf8.RuneCountInString(name) > maxTriggerName || strings.ContainsFunc(name, cp.HiddenRune) {
 		return fmt.Errorf("%w: dê um nome de até %d caracteres", cp.ErrInvalidInput, maxTriggerName)
@@ -98,7 +100,7 @@ func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) 
 	if err := cp.ValidateRepoURL(req.RepoURL); err != nil {
 		return err
 	}
-	if err := a.blueprints.Check(ctx, cp.User{ID: t.OwnerID}, req.Blueprint); err != nil {
+	if err := a.blueprints.Check(ctx, owner, req.Blueprint); err != nil {
 		return err
 	}
 	if err := a.svc.CheckTaskAgent(ctx, req.Agent); err != nil {
@@ -110,7 +112,7 @@ func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) 
 	if err != nil {
 		return err
 	}
-	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint, t.Agent = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint, req.Agent
+	t.Name, t.Instructions, t.PermissionMode, t.RepoURL, t.Blueprint, t.Agent, t.TeamID = name, instructions, req.PermissionMode, req.RepoURL, req.Blueprint, req.Agent, req.TeamID
 	t.Cron, t.TimeZone, t.NextRunAt = expr, req.TimeZone, nil
 	if !req.Paused {
 		next := schedule.Next(now).UTC()
@@ -119,15 +121,22 @@ func (a *Service) fill(ctx context.Context, t *cp.Trigger, req ScheduleRequest) 
 	return nil
 }
 
-// ListSchedules devolve as tarefas agendadas da pessoa.
+// ListSchedules devolve as tarefas agendadas da pessoa e as dos times dela.
 func (a *Service) ListSchedules(ctx context.Context, user cp.User) ([]cp.Trigger, error) {
-	all, err := a.store.ListTriggers(ctx, user.ID)
+	return a.schedules(ctx, cp.ReachOf(user, cp.ViewTrigger))
+}
+
+func (a *Service) schedules(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error) {
+	all, err := a.store.ListTriggers(ctx, reach)
 	return slices.DeleteFunc(all, func(t cp.Trigger) bool { return !t.IsSchedule() }), err
 }
 
 // CreateSchedule cadastra uma tarefa agendada.
 func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req ScheduleRequest) (cp.Trigger, error) {
-	mine, err := a.ListSchedules(ctx, user)
+	if err := cp.CheckUse(user, req.TeamID); err != nil {
+		return cp.Trigger{}, err
+	}
+	mine, err := a.schedules(ctx, cp.OwnedBy(user.ID))
 	if err != nil {
 		return cp.Trigger{}, err
 	}
@@ -135,7 +144,7 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 		return cp.Trigger{}, fmt.Errorf("%w: limite de %d tarefas agendadas por pessoa", cp.ErrConflict, maxSchedules)
 	}
 	t := cp.Trigger{Provider: cp.ProviderSchedule, OwnerID: user.ID}
-	if err := a.fill(ctx, &t, req); err != nil {
+	if err := a.fill(ctx, user, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
 	t.ID = ids.New("trg-")
@@ -155,13 +164,26 @@ func (a *Service) schedule(ctx context.Context, user cp.User, action cp.Action, 
 	return t, err
 }
 
-// UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Só o dono pode.
+// UpdateSchedule altera, pausa ou retoma uma tarefa agendada. Ela segue agindo
+// com a conta do dono; só ele troca o time.
 func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, req ScheduleRequest) (cp.Trigger, error) {
 	t, err := a.schedule(ctx, user, cp.EditTrigger, id)
 	if err != nil {
 		return cp.Trigger{}, err
 	}
-	if err := a.fill(ctx, &t, req); err != nil {
+	owner, err := a.store.GetUser(ctx, t.OwnerID)
+	if err != nil {
+		return cp.Trigger{}, err
+	}
+	if req.TeamID != t.TeamID {
+		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
+			return cp.Trigger{}, err
+		}
+		if err := cp.CheckShare(user, req.TeamID); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
+	if err := a.fill(ctx, owner, &t, req); err != nil {
 		return cp.Trigger{}, err
 	}
 	if err := a.store.UpdateSchedule(ctx, t); err != nil {

@@ -15,6 +15,8 @@ import (
 type SaveRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// TeamID restringe o blueprint ao time; vazio, toda a organização o usa.
+	TeamID string `json:"teamId"`
 	// Context são instruções extras; só chegam por uma proposta aprovada.
 	Context string `json:"-"`
 	// Setup substitui o script de preparação; vazio mantém o de origem.
@@ -31,12 +33,15 @@ const (
 // TemplateVolume é o volume com o workspace de um blueprint salvo.
 func TemplateVolume(blueprintID string) string { return "ra-tpl-" + blueprintID }
 
-// Save copia o workspace da sandbox para um blueprint novo, visível a
-// todos. Agente, imagem, memória e contexto vêm do blueprint de origem; a home
+// Save copia o workspace da sandbox para um blueprint novo, visível a todos ou,
+// com TeamID, só ao time. Agente, imagem, memória e contexto vêm do blueprint de origem; a home
 // do usuário (login do Claude Code) nunca entra na cópia.
 func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req SaveRequest) (cp.Blueprint, error) {
 	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
 	if err := validateBlueprintText(name, desc, req.Context, req.Setup); err != nil {
+		return cp.Blueprint{}, err
+	}
+	if err := cp.CheckShare(user, req.TeamID); err != nil {
 		return cp.Blueprint{}, err
 	}
 	sb, err := s.sandboxes.Get(ctx, user, cp.OpenSandbox, sandboxID)
@@ -58,7 +63,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 		bp.Setup = req.Setup
 	}
 	bp.Source, bp.CreatedBy = cp.BlueprintSnapshot, user.ID
-	bp.Private, bp.Repo = req.privateRepo != "", req.privateRepo
+	bp.TeamID, bp.Repo, bp.Private = req.TeamID, req.privateRepo, req.TeamID != "" || req.privateRepo != ""
 	bp.TemplateVolume, bp.CreatedAt = TemplateVolume(bp.ID), s.now().UTC()
 	if bp.Image == "" {
 		bp.Image = s.cfg.SandboxImage
@@ -80,7 +85,7 @@ func (s *Service) Save(ctx context.Context, user cp.User, sandboxID string, req 
 	return bp, nil
 }
 
-// Delete remove um blueprint salvo (só quem criou ou um admin). É
+// Delete remove um blueprint salvo (quem criou, um admin ou um maintainer do time). É
 // recusado enquanto houver sandboxes ou gatilhos que dependam dele.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	saved, err := s.store.ListBlueprints(ctx)
@@ -96,13 +101,10 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if bp == nil {
 		return cp.ErrNotFound
 	}
-	if !cp.Can(user, cp.DeleteBlueprint, bp.Resource()) {
-		if bp.Private {
-			return cp.ErrNotFound // nem contar que ele existe
-		}
-		return cp.ErrForbidden
+	if err := cp.Authorize(user, cp.DeleteBlueprint, bp.Resource()); err != nil {
+		return err
 	}
-	sandboxes, err := s.store.ListSandboxes(ctx, "")
+	sandboxes, err := s.store.ListSandboxes(ctx, cp.Everything)
 	if err != nil {
 		return err
 	}
@@ -111,7 +113,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 			return fmt.Errorf("%w: há sandboxes criadas a partir deste blueprint", cp.ErrConflict)
 		}
 	}
-	triggers, err := s.store.ListTriggers(ctx, "")
+	triggers, err := s.store.ListTriggers(ctx, cp.Everything)
 	if err != nil {
 		return err
 	}

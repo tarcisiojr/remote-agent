@@ -221,8 +221,8 @@ func (f *Faulty) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) 
 	return query(f, "GetSandbox", func() (cp.Sandbox, error) { return f.Store.GetSandbox(ctx, id) })
 }
 
-func (f *Faulty) ListSandboxes(ctx context.Context, owner string) ([]cp.Sandbox, error) {
-	return query(f, "ListSandboxes", func() ([]cp.Sandbox, error) { return f.Store.ListSandboxes(ctx, owner) })
+func (f *Faulty) ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error) {
+	return query(f, "ListSandboxes", func() ([]cp.Sandbox, error) { return f.Store.ListSandboxes(ctx, reach) })
 }
 
 func (f *Faulty) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, ref, msg string) error {
@@ -325,8 +325,8 @@ func (f *Faulty) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	return run(f, "CreateTrigger", func() error { return f.Store.CreateTrigger(ctx, t) })
 }
 
-func (f *Faulty) ListTriggers(ctx context.Context, owner string) ([]cp.Trigger, error) {
-	return query(f, "ListTriggers", func() ([]cp.Trigger, error) { return f.Store.ListTriggers(ctx, owner) })
+func (f *Faulty) ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error) {
+	return query(f, "ListTriggers", func() ([]cp.Trigger, error) { return f.Store.ListTriggers(ctx, reach) })
 }
 
 func (f *Faulty) SetTriggerUsers(ctx context.Context, id string, users []string) error {
@@ -367,8 +367,8 @@ func (f *Faulty) CreateMemory(ctx context.Context, m cp.Memory) error {
 	return run(f, "CreateMemory", func() error { return f.Store.CreateMemory(ctx, m) })
 }
 
-func (f *Faulty) ListMemories(ctx context.Context, owner string) ([]cp.Memory, error) {
-	return query(f, "ListMemories", func() ([]cp.Memory, error) { return f.Store.ListMemories(ctx, owner) })
+func (f *Faulty) ListMemories(ctx context.Context, reach cp.Reach) ([]cp.Memory, error) {
+	return query(f, "ListMemories", func() ([]cp.Memory, error) { return f.Store.ListMemories(ctx, reach) })
 }
 
 func (f *Faulty) DeleteMemory(ctx context.Context, owner, id string) error {
@@ -391,8 +391,8 @@ func (f *Faulty) CreateTask(ctx context.Context, t cp.Task) error {
 	return run(f, "CreateTask", func() error { return f.Store.CreateTask(ctx, t) })
 }
 
-func (f *Faulty) PageTasks(ctx context.Context, owner string, q cp.PageQuery) ([]cp.Task, error) {
-	return query(f, "PageTasks", func() ([]cp.Task, error) { return f.Store.PageTasks(ctx, owner, q) })
+func (f *Faulty) PageTasks(ctx context.Context, reach cp.Reach, q cp.PageQuery) ([]cp.Task, error) {
+	return query(f, "PageTasks", func() ([]cp.Task, error) { return f.Store.PageTasks(ctx, reach, q) })
 }
 
 func (f *Faulty) ListTasks(ctx context.Context, owner string) ([]cp.Task, error) {
@@ -401,4 +401,56 @@ func (f *Faulty) ListTasks(ctx context.Context, owner string) ([]cp.Task, error)
 
 func (f *Faulty) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {
 	return query(f, "FindTaskByBranch", func() (cp.Task, error) { return f.Store.FindTaskByBranch(ctx, triggerID, branch) })
+}
+
+func (f *Faulty) GetMemory(ctx context.Context, id string) (cp.Memory, error) {
+	return query(f, "GetMemory", func() (cp.Memory, error) { return f.Store.GetMemory(ctx, id) })
+}
+
+func (f *Faulty) Organization(ctx context.Context) (cp.Organization, error) {
+	return query(f, "Organization", func() (cp.Organization, error) { return f.Store.Organization(ctx) })
+}
+
+func (f *Faulty) SetOrganization(ctx context.Context, o cp.Organization) error {
+	return run(f, "SetOrganization", func() error { return f.Store.SetOrganization(ctx, o) })
+}
+
+func (f *Faulty) CreateTeam(ctx context.Context, t cp.Team) error {
+	return run(f, "CreateTeam", func() error { return f.Store.CreateTeam(ctx, t) })
+}
+
+func (f *Faulty) UpdateTeam(ctx context.Context, t cp.Team) error {
+	return run(f, "UpdateTeam", func() error { return f.Store.UpdateTeam(ctx, t) })
+}
+
+func (f *Faulty) GetTeam(ctx context.Context, id string) (cp.Team, error) {
+	return query(f, "GetTeam", func() (cp.Team, error) { return f.Store.GetTeam(ctx, id) })
+}
+
+func (f *Faulty) ListTeams(ctx context.Context) ([]cp.Team, error) {
+	return query(f, "ListTeams", func() ([]cp.Team, error) { return f.Store.ListTeams(ctx) })
+}
+
+func (f *Faulty) DeleteTeam(ctx context.Context, id string) error {
+	return run(f, "DeleteTeam", func() error { return f.Store.DeleteTeam(ctx, id) })
+}
+
+func (f *Faulty) ListMembers(ctx context.Context, teamID string) ([]cp.Member, error) {
+	return query(f, "ListMembers", func() ([]cp.Member, error) { return f.Store.ListMembers(ctx, teamID) })
+}
+
+func (f *Faulty) PutMember(ctx context.Context, teamID, userID string, role cp.TeamRole) error {
+	return run(f, "PutMember", func() error { return f.Store.PutMember(ctx, teamID, userID, role) })
+}
+
+func (f *Faulty) RemoveMember(ctx context.Context, teamID, userID string) error {
+	return run(f, "RemoveMember", func() error { return f.Store.RemoveMember(ctx, teamID, userID) })
+}
+
+func (f *Faulty) UpdateMemory(ctx context.Context, m cp.Memory) error {
+	return run(f, "UpdateMemory", func() error { return f.Store.UpdateMemory(ctx, m) })
+}
+
+func (f *Faulty) ListUsers(ctx context.Context) ([]cp.User, error) {
+	return query(f, "ListUsers", func() ([]cp.User, error) { return f.Store.ListUsers(ctx) })
 }
