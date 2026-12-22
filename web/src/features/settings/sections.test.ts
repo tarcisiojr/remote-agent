@@ -4,7 +4,7 @@ import { ADMIN_CAN, ANA, TEAM_WEB } from "@/test/render"
 import { settingsGroups, visibleSection } from "./sections"
 
 const admin = { ...ANA, can: ADMIN_CAN }
-const auditor = { ...ANA, can: ["audit:read"] }
+const auditor = { ...ANA, can: ["audit:read", "usage:read"] }
 const labels = (me: typeof ANA) => settingsGroups(me).map((g) => g.label)
 
 describe("seções das configurações", () => {
@@ -12,7 +12,15 @@ describe("seções das configurações", () => {
     expect(labels(admin)).toEqual(["Sua conta", "Agentes", "Empresa"])
     expect(labels(ANA)).toEqual(["Sua conta", "Agentes", "Empresa"])
     expect(labels(auditor)).toEqual(["Sua conta", "Empresa"])
-    expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["security", "audit"])
+    expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["security", "audit", "usage"])
+  })
+
+  it("mostra o uso uma vez: na empresa para quem vê o dela, e na conta para os demais", () => {
+    const where = (me: typeof ANA) =>
+      settingsGroups(me).flatMap((g) => g.items.filter((i) => i.id === "usage").map(() => g.label))
+    expect(where(admin)).toEqual(["Empresa"])
+    expect(where(auditor)).toEqual(["Empresa"])
+    expect(where(ANA)).toEqual(["Sua conta"])
   })
 
   it("mostra os perfis a quem lê o da organização, mesmo sem operar agentes", () => {

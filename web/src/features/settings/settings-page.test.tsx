@@ -20,6 +20,7 @@ vi.mock("./limits-section", () => ({ LimitsSection: () => <p>seção limits</p> 
 vi.mock("./network/network-section", () => ({ NetworkSection: () => <p>seção network</p> }))
 vi.mock("./themes-section", () => ({ ThemesSection: () => <p>seção theme</p> }))
 vi.mock("./audit-section", () => ({ AuditSection: () => <p>seção audit</p> }))
+vi.mock("./usage/usage-section", () => ({ UsageSection: () => <p>seção usage</p> }))
 
 const sections = [
   "connections",
@@ -35,6 +36,7 @@ const sections = [
   "network",
   "theme",
   "audit",
+  "usage",
 ] as const
 
 it("mostra cada seção e troca pelo menu lateral", async () => {

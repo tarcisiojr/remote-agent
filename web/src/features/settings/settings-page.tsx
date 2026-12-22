@@ -29,6 +29,7 @@ import { SecuritySection } from "./security/security-section"
 import { settingsGroups, visibleSection, type SettingsGroup, type SettingsSectionId } from "./sections"
 import { TeamsSection } from "./teams-section"
 import { ThemesSection } from "./themes-section"
+import { UsageSection } from "./usage/usage-section"
 import { WebhooksSection } from "./webhooks/webhooks-section"
 
 interface SettingsPageProps {
@@ -81,6 +82,7 @@ export function SettingsPage({
         {current === "network" && <NetworkSection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
+        {current === "usage" && <UsageSection />}
       </div>
     </div>
   )

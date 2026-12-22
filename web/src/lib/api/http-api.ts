@@ -27,6 +27,7 @@ import {
   type Schedule,
   type Trigger,
   type UploadResult,
+  type UsageQuery,
   type Webhook,
   type WebhookDelivery,
 } from "./types"
@@ -51,7 +52,7 @@ interface ErrorEnvelope {
  * Faz a requisição e converte respostas de erro em ApiError.
  * Falhas de rede viram ApiError com código "network".
  */
-export async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetch = fetch): Promise<T> {
+async function send(path: string, init: RequestInit | undefined, fetcher: typeof fetch): Promise<Response> {
   let res: Response
   try {
     res = await fetcher(`${API_BASE}${path}`, init)
@@ -70,6 +71,12 @@ export async function request<T>(path: string, init?: RequestInit, fetcher: type
       body.error?.sandboxes
     )
   }
+  return res
+}
+
+/** Faz a requisição e lê o JSON da resposta. */
+export async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetch = fetch): Promise<T> {
+  const res = await send(path, init, fetcher)
   // 204 e 202 sem corpo não trazem JSON.
   const text = res.status === 204 ? "" : await res.text()
   return (text ? JSON.parse(text) : undefined) as T
@@ -117,6 +124,8 @@ const connection = (id: string, teamId?: string) => `${connections(teamId)}/${en
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
+
+const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).filter(([, value]) => value))
 
 const shares = (sandboxId: string, session: string) =>
   `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
@@ -229,6 +238,8 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listAudit(cursor) {
       return listPage<AuditEntry>("/v1/audit", cursor, fetcher)
     },
+    getUsage: (query) => request(`/v1/usage?${usage(query)}`, undefined, fetcher),
+    exportUsage: async (query) => (await send(`/v1/usage/export?${usage(query)}`, undefined, fetcher)).blob(),
     saveBlueprint: (sandboxId, req) => mutate(`${sbx(sandboxId)}/blueprints`, "POST", req, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getBlueprint: (id) => request(`/v1/blueprints/${encodeURIComponent(id)}`, undefined, fetcher),

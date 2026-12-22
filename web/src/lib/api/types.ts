@@ -1009,6 +1009,54 @@ export interface AuditEntry {
   detailHidden?: boolean
 }
 
+export interface UsageQuery {
+  scope: "me" | "team" | "organization"
+  teamId?: string
+  /** Primeiro e último dia, os dois incluídos, como AAAA-MM-DD. */
+  from: string
+  to: string
+  timeZone: string
+}
+
+/** O que foi usado, em segundos. Nunca diz de quem. */
+export interface UsageTotals {
+  /** Ausente no próprio uso. */
+  activePeople?: number
+  runSeconds: number
+  /** O reservado enquanto ligada: vCPU × s e MB × s. */
+  cpuSeconds: number
+  memoryMbSeconds: number
+  byKind: { person: number; task: number; reserve: number }
+  sessions: { total: number; assisted: number; autonomous: number; byAgent: { agent: string; count: number }[] }
+  tasks: { total: number; done: number; failed: number; stopped: number; active: number }
+}
+
+export interface UsageDay {
+  date: string
+  runSeconds: number
+  cpuSeconds: number
+  memoryMbSeconds: number
+}
+
+export interface UsageTeam extends UsageTotals {
+  kind: "team" | "personal" | "deleted"
+  /** Só nos times que ainda existem. */
+  teamId?: string
+  name?: string
+}
+
+export interface UsageReport extends UsageQuery {
+  teamName?: string
+  measuredSince: string
+  /** Há tempo ligado sem os recursos: vCPU·h e GB·h estão incompletos. */
+  unknownResources: boolean
+  totals: UsageTotals
+  /** Só no próprio uso e no da organização. */
+  days?: UsageDay[]
+  /** Só no da organização. */
+  teams?: UsageTeam[]
+}
+
 /** Um token de API. O valor só vem na criação; `hint` são os 4 últimos caracteres. */
 export interface ApiToken {
   id: string
@@ -1443,6 +1491,9 @@ export interface PlatformApi {
   /** Endereço do CSS do tema ativo (null) ou de um tema específico, para prévia. */
   themeCssUrl(id: string | null): string
   listAudit(cursor?: string): Promise<Page<AuditEntry>>
+  getUsage(query: UsageQuery): Promise<UsageReport>
+  /** O mesmo em CSV, uma linha por time. */
+  exportUsage(query: UsageQuery): Promise<Blob>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
   /** Só para quem é dono da sandbox. */
   getSessionShares(sandboxId: string, session: string): Promise<SessionShares>

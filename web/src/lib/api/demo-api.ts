@@ -53,6 +53,7 @@ import {
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
+import { demoUsageReport } from "./demo-usage"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
@@ -130,7 +131,7 @@ const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
   "team",
-  "accounts accounts_manage accounts_use edit members profile profile_edit share view webhooks"
+  "accounts accounts_manage accounts_use edit members profile profile_edit share usage view webhooks"
 )
 const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
@@ -972,6 +973,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "organization:profile_edit",
           "teams:create",
           "themes:manage",
+          "usage:read",
           "webhooks:manage",
         ],
         teams: myTeams(),
@@ -1307,6 +1309,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       themes = themes.filter((t) => t.id !== id)
     },
     themeCssUrl: () => "data:text/css,",
+    async getUsage(query) {
+      return demoUsageReport(query, now())
+    },
+    async exportUsage(query) {
+      const { totals, teams = [{ ...totals, name: "Meu uso" }] } = demoUsageReport(query, now())
+      const rows = teams.map((t) => [t.name ?? "Sem time", t.runSeconds / 3600, t.cpuSeconds / 3600].join(","))
+      return new Blob([["grupo,horas_ligada,vcpu_horas", ...rows].join("\n")], { type: "text/csv" })
+    },
     async listAudit() {
       const at = new Date(t0 - 2_400_000).toISOString()
       const items = [

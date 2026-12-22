@@ -68,6 +68,7 @@ export const queryKeys = {
   webhookList: ["webhooks", "list"],
   webhookPolicy: ["webhooks", "policy"],
   webhookDeliveries: (id: string) => ["webhooks", "deliveries", id],
+  usage: (query: unknown) => ["usage", query] as const,
   work: (sandboxId: string) => ["work", sandboxId],
   changes: (sandboxId: string) => ["changes", sandboxId],
   /** Fica sob changes: atualizar as mudanças atualiza os diffs. */

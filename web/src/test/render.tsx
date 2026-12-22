@@ -75,6 +75,7 @@ export const ADMIN_CAN = [
   "organization:profile_edit",
   "teams:create",
   "themes:manage",
+  "usage:read",
   "webhooks:manage",
 ]
 

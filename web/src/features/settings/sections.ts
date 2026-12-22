@@ -20,6 +20,7 @@ export type SettingsSectionId =
   | "network"
   | "theme"
   | "audit"
+  | "usage"
 
 export interface SettingsGroup {
   label: string
@@ -35,6 +36,7 @@ const PERSONAL: SettingsGroup = {
     { id: "tokens", label: "Tokens de API" },
   ],
 }
+const USAGE: SettingsGroup["items"][number] = { id: "usage", label: "Uso" }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
 type GuardedItem = SettingsGroup["items"][number] & { action?: string }
 
@@ -55,11 +57,14 @@ const COMPANY: GuardedItem[] = [
   { id: "network", label: "Rede", action: "network:manage" },
   { id: "theme", label: "Tema", action: "themes:manage" },
   { id: "audit", label: "Auditoria", action: "audit:read" },
+  { ...USAGE, action: "usage:read" },
 ]
 
 /** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
-  const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
+  // Quem vê o uso da organização acha o próprio na mesma tela.
+  const own = allows(me, "usage:read") ? [] : [USAGE]
+  const personal = { ...PERSONAL, items: [...PERSONAL.items, ...own, ...(me.local ? [PASSWORD] : [])] }
   const open = (s: GuardedItem) => !s.action || allows(me, s.action)
   const agents = AGENTS.filter(open)
   const inTeam = me.teams.some((t) => allows(t, "team:view"))

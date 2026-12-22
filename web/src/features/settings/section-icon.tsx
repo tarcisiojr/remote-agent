@@ -4,6 +4,7 @@ import {
   BoxesIcon,
   BookMarkedIcon,
   BracesIcon,
+  ChartNoAxesColumnIcon,
   FolderGit2Icon,
   GlobeLockIcon,
   KeyRoundIcon,
@@ -41,6 +42,7 @@ const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = 
   network: GlobeLockIcon,
   theme: PaletteIcon,
   audit: ScrollTextIcon,
+  usage: ChartNoAxesColumnIcon,
 }
 
 /** Ícone de uma seção, o mesmo no menu, no seletor e no título. */

@@ -631,3 +631,19 @@ it("chama as rotas de compartilhar sessões", async () => {
   ])
   expect(fetcher.mock.calls[1][1]?.body).toBe('{"teamId":"t1","seconds":60}')
 })
+
+it("pede o uso com o alcance e o período, e baixa o mesmo em CSV", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse(200, { scope: "team" }))
+    .mockResolvedValueOnce(new Response("grupo,de"))
+    .mockResolvedValueOnce(jsonResponse(404, { error: { code: "not_found", message: "não existe" } }))
+  const api = createHttpApi(fetcher)
+  const period = { from: "2026-03-01", to: "2026-03-31", timeZone: "America/Sao_Paulo" }
+  const query = "from=2026-03-01&to=2026-03-31&timeZone=America%2FSao_Paulo"
+  await expect(api.getUsage({ scope: "team", teamId: "team-1", ...period })).resolves.toEqual({ scope: "team" })
+  expect(fetcher).toHaveBeenLastCalledWith(`/api/v1/usage?scope=team&teamId=team-1&${query}`, undefined)
+  await expect((await api.exportUsage({ scope: "me", ...period })).text()).resolves.toBe("grupo,de")
+  expect(fetcher).toHaveBeenLastCalledWith(`/api/v1/usage/export?scope=me&${query}`, undefined)
+  await expect(api.exportUsage({ scope: "me", ...period })).rejects.toThrow("não existe")
+})
