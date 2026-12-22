@@ -87,6 +87,8 @@ type TmuxSessions struct {
 	created map[string]string
 	// visits são as entradas de quem só vê, por sessão; ver watch.go.
 	visits map[string]*visits
+	// typing tem um lugar por sessão, de quem está digitando nela.
+	typing map[string]chan struct{}
 }
 
 // paneFormat identifica o terminal de uma sessão. O pid entra porque o tmux
@@ -274,8 +276,34 @@ func (t *TmuxSessions) installed(binary string) bool {
 // enterDelay separa o texto digitado do Enter.
 const enterDelay = 400 * time.Millisecond
 
+// startTyping espera a vez de digitar na sessão: dois textos ao mesmo tempo se
+// misturariam na linha. Quem recebe done nil não a teve.
+func (t *TmuxSessions) startTyping(ctx context.Context, name string) (done func(), err error) {
+	t.mu.Lock()
+	if t.typing == nil {
+		t.typing = map[string]chan struct{}{}
+	}
+	turn := t.typing[name]
+	if turn == nil {
+		turn = make(chan struct{}, 1)
+		t.typing[name] = turn
+	}
+	t.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // SendInput digita o texto literal (sem interpretar nomes de teclas) e tecla Enter.
 func (t *TmuxSessions) SendInput(ctx context.Context, name, text string) error {
+	done, err := t.startTyping(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer done()
 	sessions, err := t.List(ctx)
 	if err != nil {
 		return err

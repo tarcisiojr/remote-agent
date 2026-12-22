@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeTmux responde como o tmux, para as regras das sessões valerem também
@@ -159,5 +160,48 @@ func TestSessoesQuandoOTmuxFalha(t *testing.T) {
 	fake.fail["list-sessions"] = "error connecting to /tmp/x"
 	if list, err := tmux.List(ctx); err != nil || len(list) != 0 {
 		t.Errorf("sem servidor, não há sessões: %v %v", list, err)
+	}
+}
+
+// Dois textos ao mesmo tempo, da automação e da plataforma, não se misturam.
+func TestUmTextoPorVezEmCadaSessao(t *testing.T) {
+	fake, tmux := newFakeTmux()
+	ctx := context.Background()
+	for _, name := range []string{"a", "b"} {
+		if _, err := tmux.Create(ctx, name, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, text := range []string{"um", "dois", "três"} {
+		wg.Go(func() {
+			if err := tmux.SendInput(ctx, "a", text); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	var keys []string
+	for _, call := range fake.calls {
+		if call[0] == "send-keys" {
+			keys = append(keys, call[len(call)-1])
+		}
+	}
+	if len(keys) != 6 || keys[1] != "Enter" || keys[3] != "Enter" || keys[5] != "Enter" {
+		t.Errorf("os textos se misturaram: %q", keys)
+	}
+	// Quem desiste de esperar não digita, e a outra sessão não espera.
+	done, err := tmux.startTyping(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := tmux.SendInput(short, "a", "quatro"); !errors.Is(err, context.DeadlineExceeded) || strings.Contains(fake.log(), "quatro") {
+		t.Errorf("sem a vez: %v", err)
+	}
+	if err := tmux.SendInput(ctx, "b", "x"); err != nil {
+		t.Errorf("outra sessão: %v", err)
 	}
 }
