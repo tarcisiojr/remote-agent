@@ -23,6 +23,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | Documento | Conteúdo |
 |---|---|
 | [Ambiente local](development/ambiente-local.md) | Ferramentas, Docker Compose, usuários de teste, GitLab, GitHub e automação |
+| [Testes e2e](development/testes-e2e.md) | `make e2e`: rodar, investigar uma falha, escrever um cenário e o isolamento |
 | [Organização do código](development/organizacao-do-codigo.md) | Pacotes, regras de dependência, testes e onde acrescentar cada coisa |
 | [API REST](development/api-rest.md) | Paginação, filtros, ordenação, expansão, erros e todas as rotas |
 

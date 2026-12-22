@@ -97,6 +97,7 @@ make logs          # logs dos serviços
 make down          # para os serviços (os volumes são mantidos)
 make sandboxes-rm  # remove os containers de sandbox
 make web-demo      # só a interface, com dados fictícios (pare o web-dev antes)
+make e2e           # testes de ponta a ponta, numa plataforma descartável à parte (ver testes-e2e.md)
 ```
 
 Se a porta 5173 estiver ocupada, escolha outra com `WEB_PORT`: na linha de comando (`WEB_PORT=5273 make up` e `WEB_PORT=5273 make web-dev`) ou numa linha `WEB_PORT=5273` em `deploy/compose/.env`. O `make up` libera a origem nova no control plane e no Relay e recria o Keycloak com o endereço de retorno do login.

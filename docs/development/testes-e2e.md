@@ -1,0 +1,67 @@
+# Testes e2e
+
+`make e2e` sobe uma plataforma descartável, roda os cenários de `e2e/tests` num Chromium e apaga tudo no fim, também em falha e em Ctrl+C. Os cenários passam por interface, API, Relay, sandbox e terminal de verdade. Não usam LLM nem token de ninguém, e a plataforma só fala com o que ela mesma subiu; a internet é usada apenas para baixar dependências, imagens e o navegador.
+
+Requer Docker, Go, pnpm e Node.js 22.18+ (ou 24). A primeira execução constrói a base da imagem da sandbox e leva alguns minutos; as seguintes, cerca de um.
+
+```bash
+make e2e                          # tudo
+make e2e ARGS="-g anexa"          # só os cenários com "anexa" no nome
+make e2e ARGS="tests/login.spec.ts"
+E2E_KEEP=1 make e2e               # deixa a plataforma no ar até o Ctrl+C
+```
+
+## Quando falha
+
+O endereço da pasta aparece no fim: `e2e/.run/<execução>/report`, ignorada pelo git. Ela tem o relatório (`html/`), o print e o trace de cada falha (`testes/`), os logs dos serviços e das sandboxes (`logs/`) e os das construções. No CI, a pasta é o artefato `e2e`. Para ver um trace:
+
+```bash
+pnpm --dir e2e exec playwright show-trace <caminho do trace.zip>
+```
+
+Um teste não é repetido quando falha: uma falha intermitente é um defeito, do teste ou da plataforma.
+
+## O que é simulado
+
+| Peça | No lugar de | Onde |
+|---|---|---|
+| Agente `eco` | Claude Code e os outros | `e2e/platform/eco.sh`, cadastrado e instalado pela API como qualquer agente |
+| `git.example.com` | GitLab | `e2e/platform/scm.py`: a parte da API que os cenários usam e um repositório git |
+| Login com senha | Keycloak | é o login da própria plataforma (`CP_AUTH_MODE=local`) |
+
+O resto é o ambiente local (`deploy/compose/docker-compose.yml`) com os ajustes de `e2e/platform/compose.yml`. Os binários e a interface são compilados na sua máquina e montados em imagens prontas, então os Dockerfiles `go` e `web` **não** são exercitados aqui.
+
+## Para escrever um cenário
+
+Importe `test` de `support/test.ts`. Cada teste ganha uma pessoa só dele, então um não vê as sandboxes do outro e todos rodam em paralelo.
+
+| Ajudante | O que faz |
+|---|---|
+| `person`, `newPerson("Bia", "admin")` | cria uma conta, com a API já logada em `person.api` |
+| `app` | a página, com `person` já dentro da plataforma |
+| `signIn(page, person)` | entra pela tela de login |
+| `createSandbox(page, título)`, `person.createSandbox({ title })` | cria a sandbox e espera conectar, pela interface ou pela API |
+| `openSession(page, sandbox, nome)` | abre a sessão e devolve o terminal: `type(linha)`, `expectText(texto)` |
+| `sandboxAction(page, sandbox, ação)` | escolhe uma ação no menu da sandbox |
+
+- Prepare pela API o que não é o assunto do teste, e faça pela interface o que é.
+- Espere por um estado, nunca por um tempo: `expect` e `expect.poll` já tentam de novo.
+- Procure pelo papel e pelo nome acessível (`getByRole`, `getByLabel`), como a pessoa.
+
+## Isolamento
+
+Outras plataformas podem usar o mesmo Docker: o seu `make up` e outros `make e2e`. Cada execução tem um nome próprio, `ra-e2e-<máquina>-<processo>-<aleatório>`, e a limpeza só procura por ele.
+
+| Recurso | Como não se mistura |
+|---|---|
+| Serviços, volumes e redes | projeto do compose com o nome da execução |
+| Porta | só a da interface, em `127.0.0.1`, escolhida livre |
+| Sandboxes, volumes e imagens que o control plane cria | rótulo `remote-agents.instance` |
+| Imagem da sandbox | tag com o nome da execução |
+| Segredos | gerados em `e2e/.run`; o `.env` do ambiente local não é lido |
+
+A única sobra é proposital: `remote-agents-e2e/sandbox-base`, a base da imagem da sandbox, que acelera as próximas execuções. Quando o Dockerfile muda, nasce outra; apague as antigas com `docker rmi`. Se uma execução for morta à força (`kill -9`), a próxima na mesma máquina recolhe o que ela deixou.
+
+### Vários control planes no mesmo Docker
+
+O rótulo vem da variável `CP_INSTANCE_ID` do control plane (letras minúsculas, números e hífens). O control plane só mexe em containers, volumes e imagens que estão no banco dele, com uma exceção: depois de instalar um agente, ele limpa as etapas de construção que sobraram, achadas por rótulo. Com `CP_INSTANCE_ID`, ele limpa só as da própria instância. Sem a variável, nada muda nos recursos que já existem.

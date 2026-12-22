@@ -113,9 +113,10 @@ Issues e pull requests são bem-vindos. Para mudanças maiores, abra antes uma i
 
    | Comando | O que verifica |
    |---|---|
-   | `make go-check` | Formatação, vet e testes do Go com o race detector (requer Go, na versão do [`go.mod`](go.mod), e um compilador C) |
+   | `make go-check` | Formatação, vet, testes do Go com o race detector e o mínimo de 95% de cobertura (requer Go, na versão do [`go.mod`](go.mod), e um compilador C) |
    | `make web-check` | Lint, tipos, testes com cobertura e build do frontend |
    | `make check` | Os dois anteriores |
+   | `make e2e` | A plataforma de ponta a ponta, numa cópia descartável e com um navegador de verdade (requer Docker, Go, Node.js 22.18+ e pnpm) |
    | `make kube-check` | O chart Helm, num cluster kind descartável |
    | `make vm-check` | Os scripts da VM de teste, com comandos simulados |
 
