@@ -75,6 +75,10 @@ var matrix = map[Action]struct{ team, personal string }{
 	EditConnection:   {owner, owner},
 	DeleteConnection: {join(owner, former), join(owner, former)},
 	RevokeToken:      {join(owner, former, "admin"), join(owner, former, "admin")},
+
+	ViewWebhook:   {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
+	EditWebhook:   {owner, owner},
+	DeleteWebhook: {join(owner, former, maintainers, "admin"), join(owner, former, "admin")},
 }
 
 // teamMatrix é quem pode cada ação no próprio time.
@@ -83,11 +87,13 @@ var teamMatrix = map[Action]string{
 	EditTeam:      "admin",
 	ManageMembers: join(maintainers, "admin"),
 	ShareWithTeam: join(owner, members),
+
+	ManageTeamWebhooks: maintainers,
 }
 
 var orgMatrix = map[Action]string{
 	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
-	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin",
+	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", ManageWebhooks: "admin",
 	ReadAudit: join("admin", "auditor", former),
 	UseAgents: join("admin", devs),
 }

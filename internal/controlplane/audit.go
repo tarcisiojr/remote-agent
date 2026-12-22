@@ -25,6 +25,7 @@ var openDetails = []string{
 	"organization.update", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"limits.update", "agents.update", "agents.save", "network.allow", "network.block", "notifications.google_chat", "theme.install",
 	"token.create", "token.revoke", "token.policy",
+	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.policy",
 }
 
 func openDetail(action string) bool {

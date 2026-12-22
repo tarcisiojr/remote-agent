@@ -294,4 +294,5 @@ type Store interface {
 	NetworkStore
 	TriggerStore
 	TaskStore
+	WebhookStore
 }

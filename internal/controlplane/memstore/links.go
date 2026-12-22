@@ -30,6 +30,7 @@ func (s *Store) PutLink(_ context.Context, sandboxID string, l cp.Link) error {
 		return nil
 	}
 	s.links[sandboxID] = append(links, l)
+	s.emit(cp.ChangeFacts(s.sandboxes[sandboxID], l))
 	return nil
 }
 

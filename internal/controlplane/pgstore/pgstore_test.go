@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/storetest"
@@ -86,6 +87,20 @@ func TestBancoForaDoAr(t *testing.T) {
 		"ListMemories":           query(s.ListMemories(ctx, cp.OwnedBy("x"))),
 		"DeleteMemory":           s.DeleteMemory(ctx, "x", "y"),
 		"DeleteTrigger":          s.DeleteTrigger(ctx, "x"),
+		"WebhookPolicy":          query(s.WebhookPolicy(ctx)),
+		"SetWebhookPolicy":       s.SetWebhookPolicy(ctx, cp.WebhookPolicy{}),
+		"CreateWebhook":          s.CreateWebhook(ctx, cp.Webhook{}, 1),
+		"GetWebhook":             query(s.GetWebhook(ctx, "x")),
+		"ListWebhooks":           query(s.ListWebhooks(ctx, cp.Everything)),
+		"UpdateWebhook":          s.UpdateWebhook(ctx, cp.Webhook{}),
+		"DeleteWebhook":          s.DeleteWebhook(ctx, "x"),
+		"EmitEvents":             s.EmitEvents(ctx, cp.Fact{}),
+		"AddDelivery":            s.AddDelivery(ctx, cp.Delivery{}, 1),
+		"GetDelivery":            query(s.GetDelivery(ctx, "x", "y")),
+		"PageDeliveries":         query(s.PageDeliveries(ctx, "x", cp.PageQuery{Limit: 1})),
+		"ClaimDeliveries":        query(s.ClaimDeliveries(ctx, time.Now(), time.Minute, cp.DeliveryLimits{})),
+		"FinishDelivery":         query(s.FinishDelivery(ctx, cp.Delivery{}, cp.DeliveryResult{})),
+		"PurgeDeliveries":        s.PurgeDeliveries(ctx, time.Now()),
 		"UpdateTask":             s.UpdateTask(ctx, "x", "", "", "", ""),
 		"FindTaskByBranch":       query(s.FindTaskByBranch(ctx, "g/p", "b")),
 		"ListTasks":              query(s.ListTasks(ctx, "")),

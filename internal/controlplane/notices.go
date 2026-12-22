@@ -3,7 +3,8 @@ package controlplane
 import (
 	"cmp"
 	"context"
-	"net/url"
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ type notices struct {
 	to        Notifier
 	publicURL string
 	since     time.Time       // alertas de antes não são avisados (reinício)
-	sent      map[string]bool // alertas já avisados, enquanto estão de pé
+	sent      map[string]bool // alertas já contados, enquanto estão de pé
 }
 
 // noticeLimit é o prazo de cada aviso: o Google Chat fora do ar não segura nada.
@@ -62,14 +63,7 @@ func (s *Service) SessionURL(sandboxID, session string) string {
 	s.notices.mu.Lock()
 	base := s.notices.publicURL
 	s.notices.mu.Unlock()
-	if !strings.HasPrefix(base, "http") || sandboxID == "" {
-		return ""
-	}
-	link := strings.TrimRight(base, "/") + "/#/sandbox/" + url.PathEscape(sandboxID)
-	if session != "" {
-		link += "/" + url.PathEscape(session)
-	}
-	return link
+	return SessionURL(base, sandboxID, session)
 }
 
 // alertNotice diz o que cada alerta pede da pessoa; os de fora (como "done",
@@ -81,49 +75,100 @@ var alertNotice = map[string]string{
 	protocol.AlertError:    "parou com um erro",
 }
 
-// NotifyAlerts avisa o dono de cada sessão que passou a precisar dele. Cada
-// alerta é avisado uma vez; a sessão que a pessoa já está olhando, nenhuma.
+// NotifyAlerts conta que uma sessão passou a precisar do dono: vira evento para
+// os webhooks e aviso para ele. Cada alerta conta uma vez; a sessão que a pessoa
+// já está olhando não vira aviso.
 func (s *Service) NotifyAlerts(ctx context.Context) error {
-	s.notices.mu.Lock()
-	ready := s.notices.to != nil
-	s.notices.mu.Unlock()
-	if !ready || s.live == nil {
+	if s.live == nil {
 		return nil
 	}
 	live, err := s.live.List(ctx)
 	if err != nil {
 		return err
 	}
+	var failed error
 	standing, seen := map[string]bool{}, map[string]bool{}
 	for _, l := range live {
 		seen[l.ID] = true
 		for _, session := range l.Sessions {
-			key, fresh := s.newAlert(l.ID, session)
-			standing[key] = key != ""
-			if fresh {
-				s.notifyAlert(ctx, l.ID, session)
+			key := alertKey(l.ID, session)
+			if key == "" {
+				continue
 			}
+			standing[key] = true
+			if s.alertSent(key) {
+				continue
+			}
+			// Sem marcar, a próxima passada tenta de novo.
+			if err := s.newAlert(ctx, l.ID, session, key); err != nil {
+				failed = err
+				continue
+			}
+			s.markAlert(key)
 		}
 	}
 	s.forgetAlerts(standing, seen)
-	return nil
+	return failed
 }
 
-// newAlert marca o alerta da sessão como avisado e diz se ele é novo e deve
-// virar aviso. A chave muda a cada alerta, também do mesmo tipo.
-func (s *Service) newAlert(sandboxID string, session protocol.SessionInfo) (string, bool) {
+// alertKey identifica o alerta da sessão; vazia, ele não pede nada da pessoa. A
+// chave muda a cada alerta, também do mesmo tipo.
+func alertKey(sandboxID string, session protocol.SessionInfo) string {
 	a := session.Alert
 	if a == nil || alertNotice[a.Kind] == "" {
-		return "", false
+		return ""
 	}
-	key := sandboxID + "|" + session.Name + "|" + a.Kind + "|" + strconv.FormatInt(a.At.UnixNano(), 10)
+	return sandboxID + "|" + session.Name + "|" + a.Kind + "|" + strconv.FormatInt(a.At.UnixNano(), 10)
+}
+
+func (s *Service) alertSent(key string) bool {
 	s.notices.mu.Lock()
 	defer s.notices.mu.Unlock()
-	if s.notices.sent[key] {
-		return key, false
+	return s.notices.sent[key]
+}
+
+func (s *Service) markAlert(key string) {
+	s.notices.mu.Lock()
+	defer s.notices.mu.Unlock()
+	if s.notices.sent == nil {
+		s.notices.sent = map[string]bool{}
 	}
 	s.notices.sent[key] = true
-	return key, a.At.After(s.notices.since) && session.Attached == 0
+}
+
+// eventMaxAge é até quando um alerta ainda vira evento: depois de um reinício,
+// quem recebe não quer saber do que ficou de pé desde ontem.
+const eventMaxAge = 24 * time.Hour
+
+func (s *Service) newAlert(ctx context.Context, sandboxID string, session protocol.SessionInfo, key string) error {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if errors.Is(err, ErrNotFound) {
+		return nil // apagada enquanto isso
+	}
+	if err != nil {
+		return err
+	}
+	if s.now().Sub(session.Alert.At) < eventMaxAge {
+		tasks, err := s.store.ListTasks(ctx, sb.OwnerID)
+		if err != nil {
+			return err
+		}
+		var task *Task
+		if i := slices.IndexFunc(tasks, func(t Task) bool { return t.SandboxID == sb.ID && t.Session == session.Name }); i >= 0 {
+			task = &tasks[i]
+		}
+		about := EventSession{Name: session.Name, EventTitle: EventTitle{Title: session.Title}}
+		if err := s.store.EmitEvents(ctx, AlertFacts(sb, about, session.Alert.Kind, key, session.Alert.At, task)...); err != nil {
+			return err
+		}
+	}
+	s.notices.mu.Lock()
+	since := s.notices.since
+	s.notices.mu.Unlock()
+	if session.Alert.At.After(since) && session.Attached == 0 {
+		s.notifyAlert(sb, session)
+	}
+	return nil
 }
 
 // forgetAlerts esquece os alertas resolvidos. A sandbox que sumiu da lista
@@ -139,11 +184,7 @@ func (s *Service) forgetAlerts(standing, seen map[string]bool) {
 	}
 }
 
-func (s *Service) notifyAlert(ctx context.Context, sandboxID string, session protocol.SessionInfo) {
-	sb, err := s.store.GetSandbox(ctx, sandboxID)
-	if err != nil {
-		return // apagada enquanto isso
-	}
+func (s *Service) notifyAlert(sb Sandbox, session protocol.SessionInfo) {
 	text := "*" + notify.Plain(cmp.Or(sb.Title, sb.ID)+" · "+cmp.Or(session.Title, session.Name)) + "* " + alertNotice[session.Alert.Kind]
 	if detail := notify.Plain(session.Alert.Text); detail != "" {
 		text += ": " + detail

@@ -32,6 +32,11 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("contas de código", func(t *testing.T) { testConnections(t, newStore(t)) })
 	t.Run("conta dos recursos", func(t *testing.T) { testBoundConnections(t, newStore(t)) })
 	t.Run("reservas", func(t *testing.T) { testWarmSandboxes(t, newStore(t)) })
+	t.Run("webhooks", func(t *testing.T) { testWebhooks(t, newStore(t)) })
+	t.Run("eventos das sandboxes", func(t *testing.T) { testEvents(t, newStore(t)) })
+	t.Run("eventos das tarefas", func(t *testing.T) { testTaskEvents(t, newStore(t)) })
+	t.Run("fila de entregas", func(t *testing.T) { testDeliveries(t, newStore(t)) })
+	t.Run("entregas ao mesmo tempo", func(t *testing.T) { testClaimRace(t, newStore(t)) })
 }
 
 func testLogins(t *testing.T, s cp.Store) {

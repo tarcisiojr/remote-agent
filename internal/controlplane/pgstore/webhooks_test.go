@@ -1,0 +1,78 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// A mudança e o evento valem juntos: se o evento não se grava, a mudança também
+// não, e ninguém recebe a notícia do que não aconteceu.
+func TestEventoNaTransacaoDaMudanca(t *testing.T) {
+	s := newStore(t).(*Store)
+	s.PublicURL = "https://agentes.example.com"
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ana, err := s.UpsertUser(ctx, cp.User{Subject: "kc|ana", Email: "ana@x.com", Name: "Ana", Role: cp.RoleDev})
+	must(err)
+	must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true}))
+	must(s.CreateWebhook(ctx, cp.Webhook{ID: "whk-1", OwnerID: ana.ID, Scope: cp.WebhookPersonal, State: cp.WebhookActive, Events: cp.EventTypes, CreatedAt: time.Now()}, 1))
+	must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", OwnerID: ana.ID, Provider: "gitlab"}))
+	sandbox := func(id, pool string) cp.Sandbox {
+		return cp.Sandbox{ID: id, OwnerID: ana.ID, Blueprint: "b", Pool: pool, State: cp.StateRunning}
+	}
+	must(s.CreateSandbox(ctx, sandbox("sbx-1", ""), 0))
+	must(s.CreateSandbox(ctx, sandbox("sbx-r", "trg-1"), 0))
+	must(s.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: ana.ID, IssueIID: 1, State: cp.TaskStarting}))
+	list, err := s.PageDeliveries(ctx, "whk-1", cp.PageQuery{Limit: 9})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("a sandbox criada e pronta: %+v %v", list, err)
+	}
+
+	_, err = s.pool.Exec(ctx, "ALTER TABLE webhook_deliveries ADD CONSTRAINT quebrada CHECK (false) NOT VALID")
+	must(err)
+	link := cp.Link{Kind: cp.LinkChange, URL: "https://git.example.com/1", State: cp.LinkOpen}
+	_, claimed := s.ClaimWarmSandbox(ctx, "trg-1", "b", "")
+	for what, err := range map[string]error{
+		"criar sandbox": s.CreateSandbox(ctx, sandbox("sbx-2", ""), 0),
+		"mudar sandbox": s.UpdateSandbox(ctx, "sbx-1", cp.StateRunning, cp.StateFailed, "", ""),
+		"apagar":        s.DeleteSandbox(ctx, "sbx-1"),
+		"pegar reserva": claimed,
+		"criar tarefa":  s.CreateTask(ctx, cp.Task{ID: "tsk-2", TriggerID: "trg-1", OwnerID: ana.ID, IssueIID: 2, State: cp.TaskRunning}),
+		"mudar tarefa":  s.UpdateTask(ctx, "tsk-1", "", "", cp.TaskRunning, ""),
+		"abrir MR":      s.PutLink(ctx, "sbx-1", link),
+	} {
+		if err == nil {
+			t.Errorf("%s: valeu sem o evento", what)
+		}
+	}
+	sb, err := s.GetSandbox(ctx, "sbx-1")
+	if err != nil || sb.State != cp.StateRunning {
+		t.Errorf("sandbox: %+v %v", sb, err)
+	}
+	if _, err := s.GetSandbox(ctx, "sbx-2"); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("a sandbox que não foi criada: %v", err)
+	}
+	if reserve, _ := s.GetSandbox(ctx, "sbx-r"); reserve.Pool != "trg-1" {
+		t.Errorf("a reserva: %+v", reserve)
+	}
+	if tasks, _ := s.ListTasks(ctx, ana.ID); len(tasks) != 1 || tasks[0].State != cp.TaskStarting {
+		t.Errorf("tarefas: %+v", tasks)
+	}
+	if links, _ := s.ListLinks(ctx, "sbx-1"); len(links) != 0 {
+		t.Errorf("vínculos: %+v", links)
+	}
+
+	// Com os webhooks desligados, a fila nem é tocada.
+	_, err = s.pool.Exec(ctx, "DELETE FROM webhook_policy")
+	must(err)
+	must(s.UpdateSandbox(ctx, "sbx-1", cp.StateRunning, cp.StateSuspending, "", ""))
+}

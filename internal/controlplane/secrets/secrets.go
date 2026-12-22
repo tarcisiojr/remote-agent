@@ -338,3 +338,30 @@ func (s *Store) LegacyAccount(ctx context.Context, userID, provider string) (cp.
 func (s *Store) DeleteLegacyAccount(ctx context.Context, userID, provider string) error {
 	return s.kv.Delete(ctx, legacyPath(userID, provider))
 }
+
+func webhookPath(webhookID string) string { return "webhooks/" + webhookID }
+
+// WebhookSecret devolve o segredo que assina as entregas do webhook; vazio se
+// ele não tem um.
+func (s *Store) WebhookSecret(ctx context.Context, webhookID string) (cp.WebhookSecret, error) {
+	data, err := s.kv.Read(ctx, webhookPath(webhookID))
+	if err != nil {
+		return cp.WebhookSecret{}, err
+	}
+	until, _ := time.Parse(time.RFC3339, data["previousUntil"])
+	return cp.WebhookSecret{Current: data["current"], Previous: data["previous"], PreviousUntil: until}, nil
+}
+
+// SetWebhookSecret grava o segredo do webhook.
+func (s *Store) SetWebhookSecret(ctx context.Context, webhookID string, secret cp.WebhookSecret) error {
+	data := map[string]string{"current": secret.Current}
+	if secret.Previous != "" {
+		data["previous"], data["previousUntil"] = secret.Previous, secret.PreviousUntil.UTC().Format(time.RFC3339)
+	}
+	return s.kv.Write(ctx, webhookPath(webhookID), data)
+}
+
+// DeleteWebhookSecret apaga o segredo do webhook.
+func (s *Store) DeleteWebhookSecret(ctx context.Context, webhookID string) error {
+	return s.kv.Delete(ctx, webhookPath(webhookID))
+}

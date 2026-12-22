@@ -9,6 +9,9 @@ type Stats struct {
 	// SchedulerLag é o atraso da tarefa agendada que mais espera; zero se
 	// nenhuma venceu.
 	SchedulerLag time.Duration
+	// WebhookLag é o mesmo para as entregas dos webhooks, sem contar os destinos
+	// que estão falhando: esses esperam por culpa deles.
+	WebhookLag time.Duration
 }
 
 // TaskGroup junta as tarefas de um estado vindas da mesma origem.

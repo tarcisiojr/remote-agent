@@ -29,6 +29,9 @@ const (
 	UseAgents Action = "agents:use"
 	// UseAnyImage deixa um blueprint usar uma imagem que ninguém liberou ainda.
 	UseAnyImage Action = "images:any"
+	// ManageWebhooks muda as regras dos webhooks e cria os da organização, que
+	// recebem eventos de todos.
+	ManageWebhooks Action = "webhooks:manage"
 )
 
 // Ações num time.
@@ -40,6 +43,8 @@ const (
 	ManageMembers Action = "team:members"
 	// ShareWithTeam põe um recurso próprio no time.
 	ShareWithTeam Action = "team:share"
+	// ManageTeamWebhooks cria webhooks que recebem eventos do time.
+	ManageTeamWebhooks Action = "team:webhooks"
 )
 
 // Ações nos recursos das pessoas.
@@ -94,6 +99,12 @@ const (
 	DeleteConnection Action = "connection:delete"
 	// RevokeToken apaga um token de API.
 	RevokeToken Action = "token:revoke"
+
+	ViewWebhook Action = "webhook:view"
+	// EditWebhook muda o webhook, lê o endereço inteiro e o histórico, troca o
+	// segredo e pede envios.
+	EditWebhook   Action = "webhook:edit"
+	DeleteWebhook Action = "webhook:delete"
 )
 
 // Relation é o que liga a pessoa ao recurso; uma ação é liberada por relações.
@@ -129,11 +140,14 @@ var rules = map[Action][]Relation{
 	UseAnyImage:        {IsOrgAdmin},
 	ReadAudit:          {IsOrgAdmin, IsAuditor},
 	UseAgents:          {IsOrgAdmin, IsDev},
+	ManageWebhooks:     {IsOrgAdmin},
 
 	ViewTeam:      {IsOrgAdmin, IsMember},
 	EditTeam:      {IsOrgAdmin},
 	ManageMembers: {IsOrgAdmin, IsMaintainer},
 	ShareWithTeam: {IsMember},
+
+	ManageTeamWebhooks: {IsMaintainer},
 
 	// O terminal carrega a conta e os segredos do dono: abrir é só dele. O
 	// administrador vê que a sandbox existe, suspende e apaga. O maintainer
@@ -175,6 +189,12 @@ var rules = map[Action][]Relation{
 	EditConnection:   {IsOwner},
 	DeleteConnection: {IsOwner, IsFormerOwner},
 	RevokeToken:      {IsOwner, IsFormerOwner, IsOrgAdmin},
+
+	// O endereço e os corpos enviados são de quem criou. Quem responde pelo time
+	// ou pela organização vê para onde os dados vão, e pode cortar.
+	ViewWebhook:   {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
+	EditWebhook:   {IsOwner},
+	DeleteWebhook: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 }
 
 // Resource é o que a decisão precisa saber de um recurso. O valor zero é a

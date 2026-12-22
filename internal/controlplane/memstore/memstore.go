@@ -55,6 +55,12 @@ type Store struct {
 	members        map[string]map[string]cp.TeamRole // time → pessoa
 	apiTokens      []apiToken
 	tokenPolicy    cp.APITokenPolicy
+	webhookPolicy  cp.WebhookPolicy
+	webhooks       map[string]cp.Webhook
+	deliveries     []delivery // na ordem de criação
+
+	// PublicURL é o endereço da interface, para os links dos eventos.
+	PublicURL string
 }
 
 // New cria um Store vazio.
@@ -79,6 +85,7 @@ func New() *Store {
 		teams:        map[string]cp.Team{},
 		members:      map[string]map[string]cp.TeamRole{},
 		tokenPolicy:  cp.DefaultAPITokenPolicy,
+		webhooks:     map[string]cp.Webhook{},
 	}
 }
 
@@ -174,6 +181,7 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
 	s.sandboxes[sb.ID] = sb
+	s.emit(cp.SandboxFacts(nil, &sb))
 	return nil
 }
 
@@ -193,8 +201,10 @@ func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionI
 	if found == nil {
 		return cp.Sandbox{}, cp.ErrNotFound
 	}
+	reserve := *found
 	found.Pool, found.UpdatedAt = "", time.Now().UTC()
 	s.sandboxes[found.ID] = *found
+	s.emit(cp.SandboxFacts(&reserve, found))
 	return *found, nil
 }
 
@@ -243,23 +253,27 @@ func (s *Store) UpdateSandbox(_ context.Context, id string, from, to cp.SandboxS
 	if sb.State != from {
 		return cp.StaleStateError(from)
 	}
+	before := sb
 	sb.State, sb.LastError, sb.UpdatedAt = to, lastError, time.Now().UTC()
 	if providerRef != "" {
 		sb.ProviderRef = providerRef
 	}
 	s.sandboxes[id] = sb
+	s.emit(cp.SandboxFacts(&before, &sb))
 	return nil
 }
 
 func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.sandboxes[id]; !ok {
+	last, ok := s.sandboxes[id]
+	if !ok {
 		return cp.ErrNotFound
 	}
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
 	delete(s.links, id)
+	s.emit(cp.SandboxFacts(&last, nil))
 	return nil
 }
 
@@ -632,6 +646,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 	now := time.Now().UTC()
 	t.CreatedAt, t.UpdatedAt = now, now
 	s.tasks[t.ID] = t
+	s.emit(cp.TaskFacts("", t))
 	return nil
 }
 
@@ -648,8 +663,10 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	if session != "" {
 		t.Session = session
 	}
+	before := t.State
 	t.State, t.Detail, t.UpdatedAt = state, detail, time.Now().UTC()
 	s.tasks[id] = t
+	s.emit(cp.TaskFacts(before, t))
 	return nil
 }
 

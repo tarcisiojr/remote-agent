@@ -9,7 +9,7 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-// Stats conta sandboxes e tarefas e mede o atraso do agendador.
+// Stats conta sandboxes e tarefas e mede o atraso do agendador e dos webhooks.
 func (s *Store) Stats(ctx context.Context) (cp.Stats, error) {
 	out := cp.Stats{Sandboxes: map[cp.SandboxState]int{}, Tasks: map[cp.TaskGroup]int{}}
 	var state, source string
@@ -34,9 +34,15 @@ func (s *Store) Stats(ctx context.Context) (cp.Stats, error) {
 	}); err != nil {
 		return cp.Stats{}, err
 	}
-	var lag float64
+	var lag, hooks float64
 	err = s.pool.QueryRow(ctx, "SELECT coalesce(extract(epoch FROM now() - min(next_run_at)), 0)::float8 FROM triggers WHERE next_run_at <= now()").Scan(&lag)
-	out.SchedulerLag = time.Duration(lag * float64(time.Second))
+	if err != nil {
+		return cp.Stats{}, err
+	}
+	err = s.pool.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(d.next_attempt_at)), 0)::float8
+		FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id AND w.state = 'active' AND w.failing_since IS NULL
+		WHERE d.status = 'pending' AND d.next_attempt_at <= now()`).Scan(&hooks)
+	out.SchedulerLag, out.WebhookLag = time.Duration(lag*float64(time.Second)), time.Duration(hooks*float64(time.Second))
 	return out, err
 }
 

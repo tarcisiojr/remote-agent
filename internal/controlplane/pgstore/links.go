@@ -24,12 +24,24 @@ func (s *Store) ListLinks(ctx context.Context, sandboxID string) ([]cp.Link, err
 
 // PutLink cria ou atualiza o vínculo; sem estado novo, mantém o atual.
 func (s *Store) PutLink(ctx context.Context, sandboxID string, l cp.Link) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO sandbox_links (sandbox_id, url, kind, source, ref, title, state)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (sandbox_id, url) DO UPDATE SET kind = $3, source = $4, ref = $5, title = $6,
-			state = COALESCE(NULLIF($7, ''), sandbox_links.state), updated_at = now()`,
-		sandboxID, l.URL, l.Kind, l.Source, l.Ref, l.Title, l.State)
-	return mapErr(err)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var created bool
+		// Só a linha nova nasce sem xmax.
+		err := tx.QueryRow(ctx, `INSERT INTO sandbox_links (sandbox_id, url, kind, source, ref, title, state)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (sandbox_id, url) DO UPDATE SET kind = $3, source = $4, ref = $5, title = $6,
+				state = COALESCE(NULLIF($7, ''), sandbox_links.state), updated_at = now()
+			RETURNING xmax = 0`,
+			sandboxID, l.URL, l.Kind, l.Source, l.Ref, l.Title, l.State).Scan(&created)
+		if err != nil || !created {
+			return mapErr(err)
+		}
+		sb, err := scanSandbox(tx.QueryRow(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE id = $1", sandboxID))
+		if err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, cp.ChangeFacts(sb, l))
+	})
 }
 
 // SetLinkState muda o estado do endereço em todas as sandboxes da pessoa.

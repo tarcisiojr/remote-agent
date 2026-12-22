@@ -12,6 +12,9 @@ var never = []Action{
 	ManageAccess, ManageAgents, ManageLimits, ManageNetwork, ManageThemes, ManageOrganization, CreateTeam, UseAnyImage,
 	ViewTeam, EditTeam, ManageMembers, PreviewSandbox, ReadTriggerSecret, FollowTask, RevokeToken,
 	ViewConnection, EditConnection, DeleteConnection, ChooseSandboxAccount, ChooseTriggerAccount,
+	// Os webhooks mandam dados para fora por conta própria: um token vazado
+	// deixaria um canal aberto depois de revogado.
+	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
 }
 
 func withScopes(user User, scopes ...Scope) User {

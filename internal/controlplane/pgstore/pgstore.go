@@ -32,6 +32,9 @@ const migrationLock = 7_266_100
 // Store é a implementação Postgres.
 type Store struct {
 	pool *pgxpool.Pool
+	// PublicURL é o endereço da interface, para os links dos eventos. Defina-o
+	// antes de começar a atender.
+	PublicURL string
 }
 
 var _ cp.Store = (*Store)(nil)
@@ -326,17 +329,29 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15)`,
 			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID)
-		return mapErr(err)
+		if err != nil {
+			return mapErr(err)
+		}
+		return s.emit(ctx, tx, cp.SandboxFacts(nil, &sb))
 	})
 }
 
-func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
-	// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
-	return scanSandbox(s.pool.QueryRow(ctx, `
-		UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
-			SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND connection_id = $3 AND state IN ('running', 'suspended')
-			ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING `+sandboxCols, pool, blueprint, connectionID))
+func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (sb cp.Sandbox, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
+		sb, err = scanSandbox(tx.QueryRow(ctx, `
+			UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
+				SELECT id FROM sandboxes WHERE pool = $1 AND pool <> '' AND blueprint = $2 AND connection_id = $3 AND state IN ('running', 'suspended')
+				ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING `+sandboxCols, pool, blueprint, connectionID))
+		if err != nil {
+			return err
+		}
+		reserve := sb
+		reserve.Pool = pool
+		return s.emit(ctx, tx, cp.SandboxFacts(&reserve, &sb))
+	})
+	return sb, err
 }
 
 func (s *Store) SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error {
@@ -365,28 +380,34 @@ func (s *Store) ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox
 }
 
 func (s *Store) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
-		       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END
-		WHERE id = $1 AND state = $5`, id, string(to), providerRef, lastError, string(from))
-	if err != nil || tag.RowsAffected() > 0 {
-		return err
-	}
-	if _, err := s.GetSandbox(ctx, id); err != nil {
-		return err
-	}
-	return cp.StaleStateError(from)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		after, err := scanSandbox(tx.QueryRow(ctx, `
+			UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
+			       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END
+			WHERE id = $1 AND state = $5 RETURNING `+sandboxCols, id, string(to), providerRef, lastError, string(from)))
+		if errors.Is(err, cp.ErrNotFound) {
+			if err := tx.QueryRow(ctx, "SELECT id FROM sandboxes WHERE id = $1", id).Scan(&id); err != nil {
+				return mapErr(err)
+			}
+			return cp.StaleStateError(from)
+		}
+		if err != nil {
+			return err
+		}
+		before := after
+		before.State = from
+		return s.emit(ctx, tx, cp.SandboxFacts(&before, &after))
+	})
 }
 
 func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM sandboxes WHERE id = $1", id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		last, err := scanSandbox(tx.QueryRow(ctx, "DELETE FROM sandboxes WHERE id = $1 RETURNING "+sandboxCols, id))
+		if err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, cp.SandboxFacts(&last, nil))
+	})
 }
 
 func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
@@ -625,26 +646,34 @@ func scanTask(row pgx.Row) (cp.Task, error) {
 }
 
 func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey)
-	return mapErr(err)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey)
+		if err != nil {
+			return mapErr(err)
+		}
+		return s.emit(ctx, tx, cp.TaskFacts("", t))
+	})
 }
 
 func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE tasks SET state = $4, detail = $5, updated_at = now(),
-		       sandbox_id = CASE WHEN $2 = '' THEN sandbox_id ELSE $2 END,
-		       session = CASE WHEN $3 = '' THEN session ELSE $3 END
-		WHERE id = $1`, id, sandboxID, session, state, detail)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return cp.ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var before string
+		if err := tx.QueryRow(ctx, "SELECT state FROM tasks WHERE id = $1 FOR UPDATE", id).Scan(&before); err != nil {
+			return mapErr(err)
+		}
+		t, err := scanTask(tx.QueryRow(ctx, `
+			UPDATE tasks SET state = $4, detail = $5, updated_at = now(),
+			       sandbox_id = CASE WHEN $2 = '' THEN sandbox_id ELSE $2 END,
+			       session = CASE WHEN $3 = '' THEN session ELSE $3 END
+			WHERE id = $1 RETURNING `+taskCols, id, sandboxID, session, state, detail))
+		if err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, cp.TaskFacts(before, t))
+	})
 }
 
 func (s *Store) FindTaskByBranch(ctx context.Context, triggerID, branch string) (cp.Task, error) {
