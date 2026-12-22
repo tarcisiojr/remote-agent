@@ -296,6 +296,8 @@ class EstadoAntigo(Caso):
             INSERT INTO repo_bases VALUES ('ra-base-1', '{ANA}', 'git.example.com/acme/api', 'linux', {VELHO}, {VELHO});
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
+            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at)
+              SELECT 'shr-1', 'ligada', 's', '{ANA}', id, 'watch', {VELHO}, now() + interval '1 day' FROM users WHERE id <> '{ANA}' LIMIT 1;
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
@@ -319,6 +321,8 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM repo_bases"), ["0"])
         # Um token de API revogado depois da cópia não volta a valer.
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
+        # Nem o convite para uma sessão, que existia na origem.
+        self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
         self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])

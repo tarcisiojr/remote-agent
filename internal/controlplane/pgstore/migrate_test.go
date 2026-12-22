@@ -3,6 +3,8 @@ package pgstore
 import (
 	"bytes"
 	"context"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -152,6 +154,26 @@ func TestMigracaoEditadaDepoisDeAplicadaEhRecusada(t *testing.T) {
 	// Uma pendente não é aplicada antes da recusa.
 	execSQL(t, conn, "DELETE FROM schema_migrations WHERE name = 'migrations/0032_times.sql'")
 	checkRefused(t, url, conn, "migrations/0003_temas.sql")
+}
+
+// Duas mudanças prontas em paralelo podem chegar fora da ordem dos números: quem
+// já tem as seguintes recebe a que falta, sem perder o que há no banco.
+func TestMigracaoQueChegaDepoisDasSeguintes(t *testing.T) {
+	url := storetest.NewDatabase(t)
+	open(t, url)
+	conn := connect(t, url)
+	execSQL(t, conn, `INSERT INTO teams (id, name, policy) VALUES ('team-1', 'Web', '{"maintainersEdit": true}')`)
+	before := contents(t, conn)
+	execSQL(t, conn, "DROP TABLE session_shares")
+	execSQL(t, conn, "DELETE FROM schema_migrations WHERE name = 'migrations/0044_compartilhar_sessao.sql'")
+	open(t, url)
+	checkMigrated(t, conn)
+	// Só a data em que ela foi aplicada muda.
+	date := regexp.MustCompile("<applied_at>[^<]*</applied_at>")
+	rows := func(s string) []string { return slices.Sorted(strings.Lines(date.ReplaceAllString(s, ""))) }
+	if !slices.Equal(rows(before), rows(contents(t, conn))) {
+		t.Error("o banco ficou diferente do que recebeu tudo em ordem")
+	}
 }
 
 func TestReplicasIniciandoJuntas(t *testing.T) {

@@ -77,6 +77,11 @@ const (
 	OpenSandbox Action = "sandbox:open"
 	// KeepSandbox fixa a sandbox e a mantém ligada: gasta o limite do dono.
 	KeepSandbox Action = "sandbox:keep"
+	// ShareSession convida outra pessoa para uma sessão da sandbox, e encerra o
+	// convite. Quem recebe não alcança a sandbox: só WatchSession, no convite.
+	ShareSession Action = "sandbox:share"
+	// WatchSession mostra a tela da sessão, sem mexer nela.
+	WatchSession Action = "shared-session:watch"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
@@ -144,6 +149,8 @@ const (
 	IsMaintainer Relation = "maintainer"
 	// IsEditor é o maintainer que a política deixa alterar recursos do time.
 	IsEditor Relation = "editor"
+	// IsGuest é quem o dono convidou para uma sessão.
+	IsGuest Relation = "guest"
 	// IsAnyone vale para o recurso aberto a toda a organização.
 	IsAnyone Relation = "anyone"
 )
@@ -193,6 +200,8 @@ var rules = map[Action][]Relation{
 	OpenSandbox:    {IsOwner},
 	KeepSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
+	ShareSession:   {IsOwner},
+	WatchSession:   {IsGuest},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 
@@ -237,6 +246,8 @@ var rules = map[Action][]Relation{
 type Resource struct {
 	OwnerID string
 	TeamID  string
+	// GuestID é a pessoa de um convite.
+	GuestID string
 	// Open marca o que toda a organização usa.
 	Open bool
 	// Schedule separa o agendamento do gatilho, que têm as mesmas regras e
@@ -308,6 +319,9 @@ func relations(user User, res Resource) []Relation {
 	if owns {
 		out = append(out, IsOwner)
 	}
+	if res.GuestID != "" && res.GuestID == user.ID && canBeGuest(user) {
+		out = append(out, IsGuest)
+	}
 	if res.Open {
 		out = append(out, IsAnyone)
 	}
@@ -324,6 +338,10 @@ func relations(user User, res Resource) []Relation {
 	}
 	return out
 }
+
+// canBeGuest diz quem pode ser convidado para a sessão de outra pessoa. Quem
+// administra a plataforma não entra em sessão alheia, nem convidado pelo dono.
+func canBeGuest(user User) bool { return user.Role != RoleAdmin }
 
 // Can diz se a pessoa pode fazer a ação no recurso. Se ela chegou com um token
 // de API, a ação também precisa estar nos escopos dele.

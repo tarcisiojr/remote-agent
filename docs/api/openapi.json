@@ -4372,6 +4372,29 @@
           "origin"
         ]
       },
+      "Sharing": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "outsideTeam": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
       "Size": {
         "type": "object",
         "properties": {
@@ -4703,6 +4726,9 @@
         "properties": {
           "maintainersEdit": {
             "type": "boolean"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/Sharing"
           },
           "limits": {
             "$ref": "#/components/schemas/TeamLimits"

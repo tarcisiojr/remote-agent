@@ -553,3 +553,15 @@ func (f *Faulty) PutSessionMark(ctx context.Context, m cp.SessionMark) error {
 func (f *Faulty) SessionMarks(ctx context.Context, sandboxIDs []string) ([]cp.SessionMark, error) {
 	return query(f, "SessionMarks", func() ([]cp.SessionMark, error) { return f.Store.SessionMarks(ctx, sandboxIDs) })
 }
+
+func (f *Faulty) PutSessionShares(ctx context.Context, shares []cp.SessionShare, limit int) ([]cp.SessionShare, error) {
+	return query(f, "PutSessionShares", func() ([]cp.SessionShare, error) { return f.Store.PutSessionShares(ctx, shares, limit) })
+}
+
+func (f *Faulty) SessionShares(ctx context.Context, filter cp.ShareFilter) ([]cp.SessionShare, error) {
+	return query(f, "SessionShares", func() ([]cp.SessionShare, error) { return f.Store.SessionShares(ctx, filter) })
+}
+
+func (f *Faulty) DeleteSessionShares(ctx context.Context, filter cp.ShareFilter) ([]cp.SessionShare, error) {
+	return query(f, "DeleteSessionShares", func() ([]cp.SessionShare, error) { return f.Store.DeleteSessionShares(ctx, filter) })
+}

@@ -33,6 +33,9 @@ SEMPRE = [
     # A cópia traria de volta um token de API revogado depois dela, talvez porque
     # vazou, e nada no banco diria isso. Quem ainda usa um cria outro.
     ("api_tokens", "token_hash", "DELETE FROM public.api_tokens"),
+    # Pela mesma razão, um convite para acompanhar uma sessão, que pode ter sido
+    # revogado. E a sessão de agora pode não ser a que o dono compartilhou.
+    ("session_shares", "session", "DELETE FROM public.session_shares"),
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),

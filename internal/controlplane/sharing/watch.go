@@ -1,0 +1,278 @@
+package sharing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// Quantos veem uma sessão ao mesmo tempo, e quantas janelas cada pessoa abre.
+const (
+	maxWatching = 10
+	maxWindows  = 3
+)
+
+// checkEvery é de quanto em quanto tempo todo convite é conferido, também sem
+// ninguém avisar que algo mudou. grace é quanto uma conexão dura sem que o banco
+// responda.
+const (
+	checkEvery = 15 * time.Second
+	grace      = time.Minute
+)
+
+// Reason é por que um acesso acabou, como quem acompanhava o lê.
+type Reason string
+
+// Motivos.
+const (
+	Revoked      Reason = "O dono parou de compartilhar a sessão."
+	Expired      Reason = "O prazo para acompanhar a sessão acabou."
+	SessionEnded Reason = "A sessão foi encerrada."
+	Lost         Reason = "Você não pode mais acompanhar esta sessão."
+	SignedOut    Reason = "Seu login terminou."
+	Unavailable  Reason = "Não foi possível confirmar o seu acesso. Tente de novo."
+)
+
+// Error faz do motivo a causa do fim de uma conexão.
+func (r Reason) Error() string { return string(r) }
+
+// code é o motivo na auditoria.
+func (r Reason) code() string {
+	return map[Reason]string{
+		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
+	}[r]
+}
+
+// Watch é uma conexão de quem acompanha. O contexto dela acaba quando o acesso
+// acaba, e a causa é o Reason.
+type Watch struct {
+	context.Context
+	Received
+	SandboxID string
+	Close     func()
+
+	cancel   context.CancelCauseFunc
+	person   cp.User
+	signedIn func(context.Context) error
+	timer    *time.Timer
+	checked  time.Time
+}
+
+// watchers são as conexões abertas. O valor zero está pronto para uso.
+type watchers struct {
+	mu   sync.Mutex
+	open []*Watch
+}
+
+func (w *watchers) add(n *Watch) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	people, windows := map[string]bool{}, 0
+	for _, o := range w.open {
+		if o.SandboxID != n.SandboxID || o.Session != n.Session {
+			continue
+		}
+		if o.person.ID == n.person.ID {
+			windows++
+		} else {
+			people[o.person.ID] = true
+		}
+	}
+	switch {
+	case windows >= maxWindows:
+		return fmt.Errorf("%w: você já acompanha esta sessão em %d janelas; feche uma", cp.ErrConflict, windows)
+	case len(people) >= maxWatching:
+		return fmt.Errorf("%w: já há %d pessoas acompanhando esta sessão", cp.ErrConflict, len(people))
+	}
+	w.open = append(w.open, n)
+	return nil
+}
+
+func (w *watchers) remove(n *Watch) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.open = slices.DeleteFunc(w.open, func(o *Watch) bool { return o == n })
+	n.timer.Stop()
+}
+
+func (w *watchers) list() []*Watch {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.open)
+}
+
+func (w *watchers) has(shareID string) bool {
+	return slices.ContainsFunc(w.list(), func(o *Watch) bool { return o.ID == shareID })
+}
+
+// cut derruba as conexões de um convite.
+func (w *watchers) cut(shareID string, why Reason) {
+	for _, o := range w.list() {
+		if o.ID == shareID {
+			o.cancel(why)
+		}
+	}
+}
+
+// extend troca o prazo das conexões de um convite.
+func (w *watchers) extend(shareID string, until, now time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, o := range w.open {
+		if o.ID == shareID {
+			o.timer.Reset(until.Sub(now))
+		}
+	}
+}
+
+// Open começa a acompanhar uma sessão. signedIn diz se o login do navegador ainda
+// vale. Quem chama usa o contexto devolvido na conexão toda, e chama Close no fim.
+func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signedIn func(context.Context) error) (*Watch, error) {
+	got, err := s.usable(ctx, user, shareID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	w := &Watch{Received: got.received(), SandboxID: got.sandbox.ID, person: got.guest, signedIn: signedIn, checked: now}
+	w.Context, w.cancel = context.WithCancelCause(ctx)
+	w.timer = time.AfterFunc(got.until.Sub(now), func() { w.cancel(Expired) })
+	if err := s.watching.add(w); err != nil {
+		w.timer.Stop()
+		w.cancel(err)
+		return nil, err
+	}
+	// Quem revogou entre a conferência e o registro não achou esta conexão.
+	if _, err := s.usable(ctx, user, shareID); err != nil {
+		s.watching.remove(w)
+		w.cancel(err)
+		return nil, err
+	}
+	detail := "sessão=" + w.Session + " dono=" + got.owner.Email
+	s.audit.Audit(ctx, user, "session.watch_open", w.SandboxID, detail)
+	var closed sync.Once
+	w.Close = func() {
+		closed.Do(func() {
+			s.watching.remove(w)
+			w.cancel(context.Canceled)
+			why := "saiu"
+			if r, ok := errors.AsType[Reason](context.Cause(w)); ok {
+				why = r.code()
+			}
+			s.audit.Audit(context.WithoutCancel(ctx), user, "session.watch_close", w.SandboxID,
+				fmt.Sprintf("%s duração=%s motivo=%s", detail, s.now().Sub(now).Round(time.Second), why))
+		})
+	}
+	return w, nil
+}
+
+// usable acha o convite e confere que a pessoa pode usá-lo. Para qualquer outra,
+// ele não existe.
+func (s *Service) usable(ctx context.Context, user cp.User, shareID string) (access, error) {
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{ID: shareID, UserID: user.ID})
+	if err != nil {
+		return access{}, err
+	}
+	if shareID == "" || user.ID == "" || len(shares) != 1 {
+		return access{}, cp.ErrNotFound
+	}
+	if err := cp.Authorize(user, cp.WatchSession, shares[0].Resource()); err != nil {
+		return access{}, err
+	}
+	got, err := s.check(ctx, s.look(), shares[0])
+	if _, refused := errors.AsType[Reason](err); refused {
+		return access{}, cp.ErrNotFound
+	}
+	return got, err
+}
+
+// Refresh confere todos os convites e todas as conexões: encerra os que deixaram
+// de valer. Quem muda acesso, times ou política o chama; Run, de tempos em tempos.
+func (s *Service) Refresh(ctx context.Context) error {
+	open := s.watching.list()
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{})
+	if err != nil {
+		s.unconfirmed(open)
+		return err
+	}
+	look, valid, failed := s.look(), map[string]time.Time{}, error(nil)
+	unknown := map[string]bool{}
+	for _, o := range shares {
+		got, err := s.check(ctx, look, o)
+		why, refused := errors.AsType[Reason](err)
+		switch {
+		case refused:
+			if _, err := s.end(ctx, cp.Platform, "session.share_end", cp.ShareFilter{ID: o.ID}, why); err != nil {
+				failed = err
+			}
+			// Sem apagar o convite, quem estava vendo sai do mesmo jeito.
+			s.watching.cut(o.ID, why)
+		case err != nil:
+			failed, unknown[o.ID] = err, true
+		default:
+			valid[o.ID] = got.until
+		}
+	}
+	for _, w := range open {
+		until, ok := valid[w.ID]
+		switch {
+		case unknown[w.ID]:
+			s.unconfirmed([]*Watch{w})
+			continue
+		case !ok: // o convite não existe mais; se já foi cortada, a causa é a primeira
+			w.cancel(Revoked)
+			continue
+		}
+		switch err := w.signedIn(ctx); {
+		case errors.Is(err, cp.ErrNotFound):
+			w.cancel(SignedOut)
+		case err != nil:
+			failed = err
+			s.unconfirmed([]*Watch{w})
+		default:
+			s.watching.confirm(w, until, s.now())
+		}
+	}
+	return failed
+}
+
+func (w *watchers) confirm(o *Watch, until, now time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	o.checked = now
+	if slices.Contains(w.open, o) {
+		o.timer.Reset(until.Sub(now))
+	}
+}
+
+// unconfirmed fecha as conexões que ficaram tempo demais sem confirmação.
+func (s *Service) unconfirmed(open []*Watch) {
+	for _, w := range open {
+		s.watching.mu.Lock()
+		late := s.now().Sub(w.checked) > grace
+		s.watching.mu.Unlock()
+		if late {
+			w.cancel(Unavailable)
+		}
+	}
+}
+
+// Run confere os convites até ctx acabar.
+func (s *Service) Run(ctx context.Context) {
+	tick := time.NewTicker(checkEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := s.Refresh(ctx); err != nil {
+				s.log.WarnContext(ctx, "não foi possível conferir quem acompanha as sessões", "erro", err)
+			}
+		}
+	}
+}

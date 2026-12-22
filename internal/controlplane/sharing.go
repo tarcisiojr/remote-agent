@@ -1,0 +1,166 @@
+package controlplane
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Este arquivo diz o que é um convite para acompanhar uma sessão, a política
+// deles e quem pode receber um. O pacote sharing os cria e encerra.
+
+// ShareLevel é o que o convidado pode fazer na sessão.
+type ShareLevel string
+
+// ShareWatch só vê a tela.
+const ShareWatch ShareLevel = "watch"
+
+// SessionShare é o convite de uma pessoa para uma sessão. O convite a um time é
+// um para cada pessoa que está nele na hora: quem entra depois não vê.
+type SessionShare struct {
+	ID        string
+	SandboxID string
+	Session   string
+	OwnerID   string
+	UserID    string
+	// TeamID é o time que liga o dono ao convidado; vazio só se a organização
+	// deixa convidar quem é de fora. O convite acaba se um dos dois sair dele.
+	TeamID    string
+	Level     ShareLevel
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// Resource descreve o convite para a autorização.
+func (s SessionShare) Resource() Resource { return Resource{OwnerID: s.OwnerID, GuestID: s.UserID} }
+
+// ShareFilter escolhe convites; campo vazio não filtra.
+type ShareFilter struct {
+	ID        string
+	SandboxID string
+	Session   string
+	UserID    string
+}
+
+// ShareStore guarda os convites.
+type ShareStore interface {
+	// PutSessionShares grava os convites de uma sessão, todos ou nenhum. O de quem
+	// já tem um troca o time e o prazo e mantém o id. Devolve ErrConflict se a
+	// sessão passaria de limit convites, ErrNotFound se a sandbox não existe e
+	// ErrNotInTeam se alguém saiu do time.
+	PutSessionShares(ctx context.Context, shares []SessionShare, limit int) ([]SessionShare, error)
+	// SessionShares traz os convites, do mais antigo para o mais novo.
+	SessionShares(ctx context.Context, f ShareFilter) ([]SessionShare, error)
+	// DeleteSessionShares apaga e devolve os convites; um filtro vazio não apaga nada.
+	DeleteSessionShares(ctx context.Context, f ShareFilter) ([]SessionShare, error)
+}
+
+// Prazos de um convite, em segundos.
+const (
+	MinShareSeconds     = 5 * 60
+	MaxShareSeconds     = 7 * 24 * 3600
+	defaultShareSeconds = 24 * 3600
+)
+
+// Sharing é o que a organização ou o time escolhe sobre compartilhar sessões.
+// Campo ausente herda: no time, da organização; na organização, o padrão.
+type Sharing struct {
+	// Watch deixa o dono convidar alguém para acompanhar uma sessão.
+	Watch *bool `json:"watch,omitempty"`
+	// OutsideTeam deixa convidar quem não divide um time com o dono.
+	OutsideTeam *bool `json:"outsideTeam,omitempty"`
+	// MaxSeconds é o maior prazo de um convite.
+	MaxSeconds *int64 `json:"maxSeconds,omitempty"`
+}
+
+// Check confere os valores.
+func (s Sharing) Check() error {
+	if s.MaxSeconds != nil && (*s.MaxSeconds < MinShareSeconds || *s.MaxSeconds > MaxShareSeconds) {
+		return fmt.Errorf("%w: o prazo máximo para compartilhar vai de 5 minutos a 7 dias", ErrInvalidInput)
+	}
+	return nil
+}
+
+// SharingPolicy é o que vale para compartilhar, com a origem de cada valor.
+type SharingPolicy struct {
+	Watch       Toggle  `json:"watch"`
+	OutsideTeam Toggle  `json:"outsideTeam"`
+	MaxSeconds  Setting `json:"maxSeconds"`
+}
+
+// EffectiveSharing junta a organização e os times. Acompanhar vem ligado, só
+// entre quem divide um time, por até um dia. O time desliga e encurta; o que
+// ampliaria é ignorado.
+func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
+	p := SharingPolicy{
+		Watch: Toggle{true, FromInstallation}, OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
+	}
+	if org.Watch != nil {
+		p.Watch = Toggle{*org.Watch, FromOrganization}
+	}
+	if org.OutsideTeam != nil {
+		p.OutsideTeam = Toggle{*org.OutsideTeam, FromOrganization}
+	}
+	if org.MaxSeconds != nil {
+		p.MaxSeconds = Setting{*org.MaxSeconds, FromOrganization}
+	}
+	for _, team := range teams {
+		p.Watch, p.OutsideTeam = onlyOff(p.Watch, team.Watch), onlyOff(p.OutsideTeam, team.OutsideTeam)
+		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
+	}
+	return p
+}
+
+// onlyOff aplica a escolha de um time que só pode desligar.
+func onlyOff(org Toggle, team *bool) Toggle {
+	if org.Value && team != nil && !*team {
+		return Toggle{false, FromTeam}
+	}
+	return org
+}
+
+// ShareTeams são os times que mandam nos convites da sandbox: o dela e o de onde
+// veio o que há no workspace.
+func (sb Sandbox) ShareTeams() []string {
+	return slices.Compact(slices.DeleteFunc([]string{sb.TeamID, sb.OriginTeam}, func(id string) bool { return id == "" }))
+}
+
+// ShareTeam é o time que liga o dono ao convidado na sandbox; vazio, com true, é
+// quem está fora dele, se outside deixar. want exige um time. O que é de um time
+// fica nele: outro time em comum não basta, e o que juntou vários (ManyTeams) não
+// se compartilha.
+func ShareTeam(sb Sandbox, owner, guest User, want string, outside bool) (string, bool) {
+	both := func(team string) bool {
+		_, o := owner.membership(team)
+		_, g := guest.membership(team)
+		return o && g
+	}
+	if want != "" && !both(want) {
+		return "", false
+	}
+	ofTeam := sb.ShareTeams()
+	for _, team := range ofTeam {
+		if team == ManyTeams || !outside && !both(team) {
+			return "", false
+		}
+	}
+	candidates := append([]string{want}, ofTeam...)
+	for _, m := range owner.Teams {
+		candidates = append(candidates, m.TeamID)
+	}
+	if i := slices.IndexFunc(candidates, both); i >= 0 {
+		return candidates[i], true
+	}
+	return "", outside
+}
+
+// Until é até quando o convite vale: o prazo dele ou, se for antes, o máximo da
+// política de agora.
+func (s SessionShare) Until(p SharingPolicy) time.Time {
+	limit := s.CreatedAt.Add(time.Duration(p.MaxSeconds.Value) * time.Second)
+	if limit.Before(s.ExpiresAt) {
+		return limit
+	}
+	return s.ExpiresAt
+}

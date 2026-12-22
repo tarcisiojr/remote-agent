@@ -1,0 +1,84 @@
+package memstore
+
+import (
+	"context"
+	"slices"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+func matchShare(f cp.ShareFilter) func(cp.SessionShare) bool {
+	is := func(want, got string) bool { return want == "" || want == got }
+	return func(o cp.SessionShare) bool {
+		return is(f.ID, o.ID) && is(f.SandboxID, o.SandboxID) && is(f.Session, o.Session) && is(f.UserID, o.UserID)
+	}
+}
+
+// dropShares apaga e devolve os convites escolhidos.
+func (s *Store) dropShares(match func(cp.SessionShare) bool) []cp.SessionShare {
+	dropped := []cp.SessionShare{}
+	s.shares = slices.DeleteFunc(s.shares, func(o cp.SessionShare) bool {
+		if !match(o) {
+			return false
+		}
+		dropped = append(dropped, o)
+		return true
+	})
+	return dropped
+}
+
+// PutSessionShares grava os convites de uma sessão.
+func (s *Store) PutSessionShares(_ context.Context, shares []cp.SessionShare, limit int) ([]cp.SessionShare, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, out := slices.Clone(s.shares), slices.Clone(shares)
+	for i, n := range out {
+		if _, ok := s.sandboxes[n.SandboxID]; !ok {
+			return nil, cp.ErrNotFound
+		}
+		for _, person := range []string{n.OwnerID, n.UserID} {
+			if err := s.checkTeam(n.TeamID, person); err != nil {
+				return nil, err
+			}
+		}
+		same := slices.IndexFunc(next, matchShare(cp.ShareFilter{SandboxID: n.SandboxID, Session: n.Session, UserID: n.UserID}))
+		if same < 0 {
+			next = append(next, n)
+			continue
+		}
+		n.ID = next[same].ID
+		next[same], out[i] = n, n
+	}
+	for _, n := range out {
+		of := matchShare(cp.ShareFilter{SandboxID: n.SandboxID, Session: n.Session})
+		if len(slices.DeleteFunc(slices.Clone(next), func(o cp.SessionShare) bool { return !of(o) })) > limit {
+			return nil, cp.ErrConflict
+		}
+	}
+	s.shares = next
+	return out, nil
+}
+
+// SessionShares traz os convites.
+func (s *Store) SessionShares(_ context.Context, f cp.ShareFilter) ([]cp.SessionShare, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	match, out := matchShare(f), []cp.SessionShare{}
+	for _, o := range s.shares {
+		if match(o) {
+			out = append(out, o)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b cp.SessionShare) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out, nil
+}
+
+// DeleteSessionShares apaga e devolve os convites.
+func (s *Store) DeleteSessionShares(_ context.Context, f cp.ShareFilter) ([]cp.SessionShare, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f == (cp.ShareFilter{}) {
+		return []cp.SessionShare{}, nil
+	}
+	return s.dropShares(matchShare(f)), nil
+}

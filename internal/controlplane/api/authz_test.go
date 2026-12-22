@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/adapter"
 	cp "remote-agents/internal/controlplane"
@@ -18,7 +19,8 @@ import (
 )
 
 // team são as pessoas do cenário: a dona dos recursos, os colegas de time e
-// quem está fora dele.
+// quem está fora dele. A convidada também está fora: só acompanha uma sessão da
+// sandbox, e por isso nenhuma rota de hoje a deixa passar.
 type team struct {
 	h       faultyHarness
 	clients map[string]*http.Client
@@ -26,7 +28,7 @@ type team struct {
 	n       int
 }
 
-var everyone = []string{"dona", "membro", "maintainer", "de fora", "admin", "auditor"}
+var everyone = []string{"dona", "membro", "maintainer", "de fora", "convidada", "admin", "auditor"}
 
 // newTeam monta o cenário; edit liga maintainersEdit na organização.
 func newTeam(t *testing.T, edit bool) *team {
@@ -64,6 +66,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	}
 	steps = append(steps,
 		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, cp.Quota{}),
+		invite(ctx, store, cp.SessionShare{ID: id("shr"), SandboxID: id("sbx"), Session: "s1", OwnerID: owner, UserID: s.users["convidada"].ID}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
@@ -89,6 +92,14 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
 	}
+}
+
+// invite grava um convite de uma hora.
+func invite(ctx context.Context, store cp.ShareStore, o cp.SessionShare) error {
+	o.Level, o.CreatedAt = cp.ShareWatch, time.Now()
+	o.ExpiresAt = o.CreatedAt.Add(time.Hour)
+	_, err := store.PutSessionShares(ctx, []cp.SessionShare{o}, 10)
+	return err
 }
 
 const (

@@ -66,6 +66,7 @@ type Store struct {
 	webhooks       map[string]cp.Webhook
 	deliveries     []delivery // na ordem de criação
 	lastTeams      map[string]lastTeam
+	shares         []cp.SessionShare // na ordem de criação
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -270,6 +271,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	}
 	delete(s.sandboxes, id)
 	delete(s.proposals, id)
+	s.dropShares(func(o cp.SessionShare) bool { return o.SandboxID == id })
 	delete(s.links, id)
 	delete(s.agentAccess, id)
 	delete(s.marks, id)

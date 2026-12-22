@@ -1,0 +1,443 @@
+// Package sharing cuida dos convites para acompanhar a sessão de outra pessoa:
+// quem convida, quem entra, quem está vendo e o que encerra o acesso.
+package sharing
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/ids"
+	"remote-agents/internal/protocol"
+)
+
+// maxShares é quantas pessoas uma sessão pode ter convidadas.
+const maxShares = 100
+
+// Store é o que o serviço guarda e consulta.
+type Store interface {
+	cp.ShareStore
+	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
+	GetUser(ctx context.Context, id string) (cp.User, error)
+	ListUsers(ctx context.Context) ([]cp.User, error)
+	Organization(ctx context.Context) (cp.Organization, error)
+	GetTeam(ctx context.Context, id string) (cp.Team, error)
+	ListMembers(ctx context.Context, teamID string) ([]cp.Member, error)
+}
+
+// Service cria e encerra os convites, e sabe quem está vendo cada sessão.
+type Service struct {
+	store Store
+	audit cp.Auditor
+	live  cp.LiveSource
+	log   *slog.Logger
+	now   func() time.Time
+	// watching são as conexões abertas; ver watch.go.
+	watching watchers
+}
+
+// New cria o serviço. live diz quais sessões existem.
+func New(store Store, audit cp.Auditor, live cp.LiveSource, log *slog.Logger) *Service {
+	return &Service{store: store, audit: audit, live: live, log: log, now: time.Now}
+}
+
+// Request é um convite: a uma pessoa, pelo e-mail, ou a um time.
+type Request struct {
+	Email   string `json:"email,omitempty"`
+	TeamID  string `json:"teamId,omitempty"`
+	Seconds int64  `json:"seconds"`
+}
+
+// Share é o convite como o dono o vê.
+type Share struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"userId"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	TeamID    string    `json:"teamId,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Watching diz se a pessoa está vendo a sessão agora.
+	Watching bool `json:"watching"`
+}
+
+// Received é o convite como quem recebeu o vê.
+type Received struct {
+	ID           string    `json:"id"`
+	SandboxTitle string    `json:"sandboxTitle"`
+	Session      string    `json:"session"`
+	OwnerName    string    `json:"ownerName"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+}
+
+// notInvitable é a mesma resposta para o e-mail que ninguém usa e para o de quem
+// a política não deixa convidar: ela não conta quem tem conta na plataforma.
+var notInvitable = fmt.Errorf("%w: não é possível compartilhar com este e-mail; confira se a pessoa já entrou na plataforma e divide um time com você", cp.ErrInvalidInput)
+
+// Share convida alguém para uma sessão da sandbox do próprio user. Devolve os
+// convites feitos.
+func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session string, req Request) ([]Share, error) {
+	look := s.look()
+	sb, policy, err := s.shareable(ctx, look, user, sandboxID, session)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case (req.Email == "") == (req.TeamID == ""):
+		return nil, fmt.Errorf("%w: escolha uma pessoa ou um time", cp.ErrInvalidInput)
+	case req.Seconds < cp.MinShareSeconds || req.Seconds > policy.MaxSeconds.Value:
+		return nil, fmt.Errorf("%w: o prazo vai de 5 minutos a %s", cp.ErrInvalidInput, time.Duration(policy.MaxSeconds.Value)*time.Second)
+	}
+	// O dono como está no banco: os times dele podem ter mudado.
+	owner, err := look.user(ctx, sb.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	var guests []guest
+	if req.TeamID != "" {
+		guests, err = s.teamGuests(ctx, look, sb, owner, req.TeamID)
+	} else {
+		guests, err = s.guestByEmail(ctx, look, sb, owner, policy, strings.TrimSpace(req.Email))
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC().Truncate(time.Microsecond) // como o banco guarda
+	until := now.Add(time.Duration(req.Seconds) * time.Second)
+	shares := make([]cp.SessionShare, len(guests))
+	for i, g := range guests {
+		shares[i] = cp.SessionShare{
+			ID: ids.New("shr"), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
+			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until,
+		}
+	}
+	shares, err = s.store.PutSessionShares(ctx, shares, maxShares)
+	if errors.Is(err, cp.ErrConflict) {
+		return nil, fmt.Errorf("%w: uma sessão pode ser compartilhada com até %d pessoas", cp.ErrConflict, maxShares)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Share, len(shares))
+	for i, o := range shares {
+		out[i] = s.view(o, guests[i].User, o.ExpiresAt)
+		s.audit.Audit(ctx, user, "session.share", sb.ID, fmt.Sprintf("sessão=%s com=%s até=%s", session, guests[i].Email, until.Format(time.RFC3339)))
+		s.watching.extend(o.ID, until, s.now())
+	}
+	return out, nil
+}
+
+// shareable confere se user pode convidar alguém para a sessão agora.
+func (s *Service) shareable(ctx context.Context, look *lookup, user cp.User, sandboxID, session string) (cp.Sandbox, cp.SharingPolicy, error) {
+	sb, policy, err := s.owned(ctx, look, user, sandboxID)
+	if err != nil {
+		return cp.Sandbox{}, cp.SharingPolicy{}, err
+	}
+	if !policy.Watch.Value {
+		return cp.Sandbox{}, cp.SharingPolicy{}, fmt.Errorf("%w: a organização ou o time não deixa compartilhar sessões", cp.ErrForbidden)
+	}
+	exists, err := s.sessionExists(ctx, sb.ID, session)
+	if err == nil && (sb.State != cp.StateRunning || !exists) {
+		err = fmt.Errorf("%w: a sessão %q não está aberta", cp.ErrConflict, session)
+	}
+	return sb, policy, err
+}
+
+func (s *Service) owned(ctx context.Context, look *lookup, user cp.User, sandboxID string) (cp.Sandbox, cp.SharingPolicy, error) {
+	sb, err := look.sandbox(ctx, sandboxID)
+	if err == nil {
+		err = cp.Authorize(user, cp.ShareSession, sb.Resource())
+	}
+	if err != nil {
+		return cp.Sandbox{}, cp.SharingPolicy{}, err
+	}
+	policy, err := look.policy(ctx, sb)
+	return sb, policy, err
+}
+
+func (s *Service) sessionExists(ctx context.Context, sandboxID, name string) (bool, error) {
+	live, err := s.live.List(ctx)
+	i := slices.IndexFunc(live, func(l cp.LiveSandbox) bool { return l.ID == sandboxID })
+	if err != nil || i < 0 {
+		return false, err
+	}
+	return slices.ContainsFunc(live[i].Sessions, func(o protocol.SessionInfo) bool { return o.Name == name }), nil
+}
+
+// guest é quem vai receber o convite, e o time que o liga ao dono.
+type guest struct {
+	cp.User
+	team string
+}
+
+// canWatch diz se a pessoa pode ter um convite do dono, seja qual for a sandbox.
+func canWatch(u cp.User, ownerID string) bool {
+	return u.ID != ownerID && cp.CheckOperator(u) == nil && cp.Can(u, cp.WatchSession, cp.Resource{OwnerID: ownerID, GuestID: u.ID})
+}
+
+func (s *Service) guestByEmail(ctx context.Context, look *lookup, sb cp.Sandbox, owner cp.User, policy cp.SharingPolicy, email string) ([]guest, error) {
+	people, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	people = slices.DeleteFunc(people, func(u cp.User) bool { return u.Disabled || !strings.EqualFold(u.Email, email) })
+	if email == "" || len(people) != 1 { // dois logins com o mesmo e-mail são duas contas: não adivinha
+		return nil, notInvitable
+	}
+	person, err := look.user(ctx, people[0].ID)
+	if err != nil {
+		return nil, err
+	}
+	if person.ID == owner.ID {
+		return nil, fmt.Errorf("%w: esta sessão já é sua", cp.ErrInvalidInput)
+	}
+	team, ok := cp.ShareTeam(sb, owner, person, "", policy.OutsideTeam.Value)
+	if !ok {
+		return nil, notInvitable
+	}
+	if !canWatch(person, owner.ID) {
+		// Quem divide um time com o dono já aparece para ele: a recusa pode dizer
+		// por quê.
+		if team != "" {
+			return nil, fmt.Errorf("%w: %s administra ou audita a plataforma, e não pode ser convidado para a sessão de outra pessoa", cp.ErrInvalidInput, person.Name)
+		}
+		return nil, notInvitable
+	}
+	return []guest{{person, team}}, nil
+}
+
+// teamGuests são as pessoas do time que podem receber o convite.
+func (s *Service) teamGuests(ctx context.Context, look *lookup, sb cp.Sandbox, owner cp.User, teamID string) ([]guest, error) {
+	if err := cp.CheckShare(owner, teamID); err != nil {
+		return nil, err
+	}
+	members, err := s.store.ListMembers(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+	out := []guest{}
+	for _, m := range members {
+		person, err := look.user(ctx, m.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if team, ok := cp.ShareTeam(sb, owner, person, teamID, false); ok && canWatch(person, owner.ID) {
+			out = append(out, guest{person, team})
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: ninguém deste time pode acompanhar esta sessão", cp.ErrInvalidInput)
+	}
+	return out, nil
+}
+
+func (s *Service) view(o cp.SessionShare, u cp.User, until time.Time) Share {
+	return Share{ID: o.ID, UserID: u.ID, Name: u.Name, Email: u.Email, TeamID: o.TeamID, ExpiresAt: until, Watching: s.watching.has(o.ID)}
+}
+
+// List são os convites em vigor de uma sessão, para o dono.
+func (s *Service) List(ctx context.Context, user cp.User, sandboxID, session string) ([]Share, error) {
+	look := s.look()
+	if _, _, err := s.owned(ctx, look, user, sandboxID); err != nil {
+		return nil, err
+	}
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{SandboxID: sandboxID, Session: session})
+	if err != nil {
+		return nil, err
+	}
+	out := []Share{}
+	for _, o := range shares {
+		access, err := s.check(ctx, look, o)
+		if _, refused := errors.AsType[Reason](err); refused {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s.view(o, access.guest, access.until))
+	}
+	return out, nil
+}
+
+// Received são os convites que a pessoa pode usar agora.
+func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error) {
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{UserID: user.ID})
+	if err != nil || user.ID == "" {
+		return nil, err
+	}
+	look, out := s.look(), []Received{}
+	for _, o := range shares {
+		access, err := s.check(ctx, look, o)
+		if _, refused := errors.AsType[Reason](err); refused || err == nil && !cp.Can(user, cp.WatchSession, o.Resource()) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, access.received())
+	}
+	return out, nil
+}
+
+// Stop encerra os convites da sandbox que o filtro escolhe, a pedido do dono, e
+// derruba quem estava vendo. ErrNotFound se um convite pedido pelo id não existe.
+func (s *Service) Stop(ctx context.Context, user cp.User, sandboxID string, f cp.ShareFilter) error {
+	sb, err := s.look().sandbox(ctx, sandboxID)
+	if err == nil {
+		err = cp.Authorize(user, cp.ShareSession, sb.Resource())
+	}
+	if err != nil {
+		return err
+	}
+	f.SandboxID = sb.ID
+	gone, err := s.end(ctx, user, "session.unshare", f, Revoked)
+	if err == nil && f.ID != "" && gone == 0 {
+		return cp.ErrNotFound
+	}
+	return err
+}
+
+// EndSession encerra os convites de uma sessão que acabou, ou de outra com o
+// mesmo nome que vai abrir; session vazia é a sandbox toda.
+func (s *Service) EndSession(ctx context.Context, sandboxID, session string) error {
+	if sandboxID == "" {
+		return nil
+	}
+	_, err := s.end(ctx, cp.Platform, "session.share_end", cp.ShareFilter{SandboxID: sandboxID, Session: session}, SessionEnded)
+	return err
+}
+
+// end apaga os convites e só então derruba as conexões: quem abrir no meio
+// confere de novo e não acha o convite.
+func (s *Service) end(ctx context.Context, actor cp.User, action string, f cp.ShareFilter, why Reason) (int, error) {
+	gone, err := s.store.DeleteSessionShares(ctx, f)
+	if err != nil {
+		return 0, err
+	}
+	for _, o := range gone {
+		s.watching.cut(o.ID, why)
+		who := o.UserID
+		if u, err := s.store.GetUser(ctx, o.UserID); err == nil {
+			who = u.Email
+		}
+		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s motivo=%s", o.Session, who, why.code()))
+	}
+	return len(gone), nil
+}
+
+// access é um convite que vale agora.
+type access struct {
+	share   cp.SessionShare
+	sandbox cp.Sandbox
+	owner   cp.User
+	guest   cp.User
+	until   time.Time
+}
+
+func (a access) received() Received {
+	return Received{ID: a.share.ID, SandboxTitle: cmp.Or(a.sandbox.Title, a.sandbox.ID), Session: a.share.Session, OwnerName: a.owner.Name, ExpiresAt: a.until}
+}
+
+// check diz se o convite ainda vale. Um erro do tipo Reason é a recusa; outro,
+// não deu para saber.
+func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (access, error) {
+	sb, err := look.sandbox(ctx, o.SandboxID)
+	if err != nil {
+		return access{}, refusal(err, SessionEnded)
+	}
+	owner, err := look.user(ctx, sb.OwnerID)
+	if err != nil {
+		return access{}, refusal(err, Lost)
+	}
+	person, err := look.user(ctx, o.UserID)
+	if err != nil {
+		return access{}, refusal(err, Lost)
+	}
+	policy, err := look.policy(ctx, sb)
+	if err != nil {
+		return access{}, err
+	}
+	until := o.Until(policy)
+	_, teams := cp.ShareTeam(sb, owner, person, o.TeamID, policy.OutsideTeam.Value)
+	switch {
+	case !s.now().Before(until):
+		return access{}, Expired
+	case sb.State != cp.StateRunning:
+		return access{}, SessionEnded
+	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID):
+		return access{}, Lost
+	}
+	return access{share: o, sandbox: sb, owner: owner, guest: person, until: until}, nil
+}
+
+// refusal troca "não existe" pela recusa.
+func refusal(err error, why Reason) error {
+	if errors.Is(err, cp.ErrNotFound) {
+		return why
+	}
+	return err
+}
+
+// lookup lê cada pessoa, sandbox e time uma vez só: vale para uma passada.
+type lookup struct {
+	store     Store
+	users     map[string]cp.User
+	sandboxes map[string]cp.Sandbox
+	teams     map[string]cp.Sharing
+	org       *cp.Organization
+}
+
+func (s *Service) look() *lookup {
+	return &lookup{store: s.store, users: map[string]cp.User{}, sandboxes: map[string]cp.Sandbox{}, teams: map[string]cp.Sharing{}}
+}
+
+func once[T any](ctx context.Context, seen map[string]T, id string, read func(context.Context, string) (T, error)) (T, error) {
+	if v, ok := seen[id]; ok {
+		return v, nil
+	}
+	v, err := read(ctx, id)
+	if err == nil {
+		seen[id] = v
+	}
+	return v, err
+}
+
+func (l *lookup) user(ctx context.Context, id string) (cp.User, error) {
+	return once(ctx, l.users, id, l.store.GetUser)
+}
+
+func (l *lookup) sandbox(ctx context.Context, id string) (cp.Sandbox, error) {
+	return once(ctx, l.sandboxes, id, l.store.GetSandbox)
+}
+
+// policy é a política da sandbox. Um time que não existe mais, ou vários, não
+// têm como dizer o que deixam: nada se compartilha.
+func (l *lookup) policy(ctx context.Context, sb cp.Sandbox) (cp.SharingPolicy, error) {
+	if l.org == nil {
+		org, err := l.store.Organization(ctx)
+		if err != nil {
+			return cp.SharingPolicy{}, err
+		}
+		l.org = &org
+	}
+	teams := []cp.Sharing{}
+	for _, id := range sb.ShareTeams() {
+		choice, err := once(ctx, l.teams, id, func(ctx context.Context, id string) (cp.Sharing, error) {
+			t, err := l.store.GetTeam(ctx, id)
+			if errors.Is(err, cp.ErrNotFound) {
+				return cp.Sharing{Watch: new(false)}, nil
+			}
+			return t.Policy.Sharing, err
+		})
+		if err != nil {
+			return cp.SharingPolicy{}, err
+		}
+		teams = append(teams, choice)
+	}
+	return cp.EffectiveSharing(l.org.Policy.Sharing, teams...), nil
+}

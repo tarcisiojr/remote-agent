@@ -379,6 +379,7 @@ type Store interface {
 	SandboxStore
 	AgentCredentialStore
 	PlatformKeyStore
+	ShareStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

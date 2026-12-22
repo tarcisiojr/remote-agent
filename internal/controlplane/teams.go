@@ -26,6 +26,8 @@ type TeamPolicy struct {
 	// recursos dos outros membros. É deixá-los fazer agentes agirem com a conta
 	// do dono: as instruções mudadas rodam com ela.
 	MaintainersEdit bool `json:"maintainersEdit"`
+	// Sharing são as regras para compartilhar sessões (ver EffectiveSharing).
+	Sharing Sharing `json:"sharing,omitzero"`
 	// Limits aperta os tempos e tamanhos da organização, que ficam em Limits: na
 	// política da organização, é vazio (ver EffectivePolicy).
 	Limits TeamLimits `json:"limits,omitzero"`

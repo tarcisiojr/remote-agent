@@ -50,6 +50,9 @@ var matrix = map[Action]struct{ team, personal string }{
 	OpenSandbox:    {owner, owner},
 	KeepSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
+	ShareSession:   {owner, owner},
+	// Sem convite, ninguém: nem a dona, que tem o terminal dela.
+	WatchSession: {},
 
 	ChooseSandboxAccount: {owner, owner},
 
@@ -115,7 +118,7 @@ func join(who ...string) string { return strings.Join(who, ",") }
 
 func checkRow(t *testing.T, action Action, where string, res Resource, allowed string) {
 	t.Helper()
-	list := strings.Split(allowed, ",")
+	list := slices.DeleteFunc(strings.Split(allowed, ","), func(name string) bool { return name == "" })
 	for name, user := range people {
 		want := slices.Contains(list, name)
 		if got := Can(user, action, res); got != want {

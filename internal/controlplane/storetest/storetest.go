@@ -23,6 +23,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("sessoes web", func(t *testing.T) { testWebSessions(t, newStore(t)) })
 	t.Run("tokens de api", func(t *testing.T) { testAPITokens(t, newStore(t)) })
 	t.Run("sandboxes", func(t *testing.T) { testSandboxes(t, newStore(t)) })
+	t.Run("convites das sessões", func(t *testing.T) { testShares(t, newStore(t)) })
 	t.Run("blueprints", func(t *testing.T) { testBlueprints(t, newStore(t)) })
 	t.Run("versoes", func(t *testing.T) { testVersions(t, newStore(t)) })
 	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })

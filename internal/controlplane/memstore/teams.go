@@ -35,6 +35,7 @@ func (s *Store) checkTeam(teamID, ownerID string) error {
 // leaveTeam devolve ao dono os recursos do time; userID vazio vale para todos.
 func (s *Store) leaveTeam(teamID, userID string) {
 	left := func(team, owner string) bool { return team == teamID && (userID == "" || owner == userID) }
+	s.dropShares(func(o cp.SessionShare) bool { return left(o.TeamID, o.UserID) || left(o.TeamID, o.OwnerID) })
 	for id, r := range s.sandboxes {
 		if left(r.TeamID, r.OwnerID) {
 			r.TeamID = ""
