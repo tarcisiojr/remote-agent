@@ -117,6 +117,8 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 |---|---|---|
 | `/sandboxes` | `id`, `title`, `ownerId`, `teamId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
 | `/tasks` | `state`, `sandboxId`, `triggerId`, `project`, `title`, `createdAt` | `createdAt` |
+| `/webhooks` | `name`, `scope`, `ownerId`, `teamId`, `host`, `state`, `createdAt` | `createdAt`, `name` |
+| `/webhooks/{id}/deliveries` | `status`, `type`, `eventId`, `createdAt` | `createdAt` |
 | `/tokens`, `/access/tokens` | `name`, `ownerId`, `ownerEmail`, `createdAt`, `expiresAt` | `name`, `createdAt`, `expiresAt` |
 | `/audit` | `actorId`, `actor`, `tokenId`, `action`, `target`, `at` | `at` |
 | `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `teamId`, `repo`, `createdAt` | `name`, `createdAt` |
@@ -199,6 +201,16 @@ Endereços relativos a `/api/v1`.
 | `GET /token-policy` | Regras dos tokens: `enabled`, `maxDays` e `loginDays` (de quantos em quantos dias quem entra por um provedor precisa entrar; 0 não exige) |
 | `PUT /token-policy` | Altera (administrador), com os três campos; vale na hora para os que já existem |
 | `GET /access/tokens` | Tokens de todos (administrador) |
+| `GET /webhooks` | [Webhooks de saída](webhooks.md) da pessoa, dos times de que é maintainer e, para o administrador, de todos. O `url` só aparece para quem criou; os outros veem o `host`. `blocked` diz por que um webhook ligado não recebe nada: `policy`, `host` ou `access` |
+| `POST /webhooks` | Cria: `name`, `url` (`https`), `scope` (`personal`; `team`, com `teamId`, por um maintainer; `organization`, pelo administrador) e `events`. O segredo vem só aqui, em `secret`. 409 se a organização desligou os webhooks ou no limite de 20 por pessoa |
+| `PATCH /webhooks/{id}` | Muda `name`, `url`, `events` ou `state` (`active`, `paused`); só quem criou |
+| `DELETE /webhooks/{id}` | Apaga o webhook, a fila e o histórico; quem criou, o maintainer do time ou o administrador |
+| `POST /webhooks/{id}/secret` | Troca o segredo e devolve o novo; o antigo também assina por mais 24 horas |
+| `POST /webhooks/{id}/ping` | Pede uma entrega de teste (202) |
+| `GET /webhooks/{id}/deliveries` | Entregas dos últimos 7 dias, com o corpo enviado; nunca traz o que o destino respondeu |
+| `POST /webhooks/{id}/deliveries/{deliveryId}/resend` | Envia de novo uma entrega que terminou, com o mesmo `id` e o mesmo corpo (202) |
+| `GET /webhook-policy` | Regras dos webhooks: `enabled` e `hosts` (destinos aceitos; vazio aceita qualquer um da internet) |
+| `PUT /webhook-policy` | Altera (administrador); desligar descarta o que esperava na fila |
 | `GET /sandboxes` | Lista |
 | `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`) |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |

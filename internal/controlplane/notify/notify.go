@@ -18,8 +18,8 @@ import (
 // ErrInvalidWebhook indica um endereço que não é um webhook do Google Chat.
 var ErrInvalidWebhook = errors.New("use o endereço do webhook de um espaço do Google Chat (https://chat.googleapis.com/v1/spaces/...)")
 
-// chatHost é o único destino aceito: o control plane não faz pedidos a
-// endereços escolhidos por quem usa a plataforma.
+// chatHost é o único destino aceito aqui. Os endereços escolhidos por quem usa a
+// plataforma passam pelo pacote webhooks, que confere cada conexão.
 const chatHost = "chat.googleapis.com"
 
 // ValidWebhook confere o endereço de um webhook de entrada do Google Chat.

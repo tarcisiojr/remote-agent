@@ -30,6 +30,7 @@ func (t *Telemetry) Collect(src Sources, log *slog.Logger) {
 		{Name: "sandboxes", Help: "Sandboxes por estado.", Labels: []metrics.Label{state(sandboxStates)}},
 		{Name: "tasks", Help: "Tarefas autônomas por estado e origem.", Labels: []metrics.Label{state(taskStates), {Name: "source", Values: taskSources}}},
 		{Name: "scheduler_lag_seconds", Help: "Atraso da tarefa agendada que mais espera; zero se nenhuma venceu."},
+		{Name: "webhook_queue_lag_seconds", Help: "Atraso da entrega de webhook que mais espera, sem contar os destinos que estão falhando; zero se nenhuma venceu."},
 	}, func() []metrics.Sample {
 		now, err := stats.get()
 		if err != nil {
@@ -111,7 +112,9 @@ func countSamples(s cp.Stats) []metrics.Sample {
 	for group, n := range s.Tasks {
 		out = append(out, metrics.Sample{Name: "tasks", Value: float64(n), Labels: []string{group.State, group.Source}})
 	}
-	return append(out, metrics.Sample{Name: "scheduler_lag_seconds", Value: s.SchedulerLag.Seconds()})
+	return append(out,
+		metrics.Sample{Name: "scheduler_lag_seconds", Value: s.SchedulerLag.Seconds()},
+		metrics.Sample{Name: "webhook_queue_lag_seconds", Value: s.WebhookLag.Seconds()})
 }
 
 // cached guarda uma leitura por ttl, também a que falhou: uma dependência fora

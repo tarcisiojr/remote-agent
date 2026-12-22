@@ -17,6 +17,11 @@
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_SNAPSHOT_CLASS, CP_KUBE_*_SIZE,
 //	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
 //
+// Webhooks de saída (ver docs/development/webhooks.md), os dois opcionais:
+//
+//	CP_WEBHOOK_ALLOWED_CIDRS (faixas da rede interna que os webhooks alcançam,
+//	separadas por vírgula) e CP_WEBHOOK_PROXY (proxy de saída das entregas)
+//
 // Observação da plataforma (ver docs/operations/observabilidade.md):
 //
 //	LOG_FORMAT (text|json), LOG_LEVEL (debug|info|warn|error),
@@ -61,6 +66,7 @@ import (
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/metrics"
 )
@@ -93,6 +99,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer store.Close()
+	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
+	store.PublicURL = publicURL
 
 	reg := metrics.New("controlplane", version)
 	measures := telemetry.New(reg)
@@ -178,7 +186,13 @@ func run(log *slog.Logger) error {
 
 	go svc.WatchIdle(ctx, time.Minute)
 
-	publicURL := env("CP_PUBLIC_URL", "http://localhost:5173")
+	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
+	if err != nil {
+		return err
+	}
+	hooks := webhooks.New(store, userSecrets, svc, sender, measures, log)
+	go hooks.Watch(ctx, 2*time.Second)
+
 	chat := notify.New(userSecrets)
 	svc.UseNotifier(chat, publicURL)
 	go svc.WatchAlerts(ctx, 15*time.Second)
@@ -214,7 +228,7 @@ func run(log *slog.Logger) error {
 			Key:      cfg.AgentKey,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log)}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log), Webhooks: hooks}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},
@@ -242,6 +256,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	automation.Wait() // antes do serviço: as tarefas abrem trabalho nele
+	hooks.Wait()
 	svc.Wait()
 	return nil
 }

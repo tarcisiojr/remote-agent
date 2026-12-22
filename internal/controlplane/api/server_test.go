@@ -27,6 +27,7 @@ import (
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/webhooks"
 )
 
 type nopProvider struct{}
@@ -87,13 +88,15 @@ type harness struct {
 var testKey = []byte(strings.Repeat("k", agenttoken.MinKeySize))
 
 // testServices monta os serviços do domínio com um blueprint no catálogo.
-func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.UserSecrets) Services {
+func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserSecrets) Services {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	library := blueprints.NewLibrary(db, []cp.Blueprint{{ID: "linux-claude", Name: "Linux", SessionInit: "claude", Source: cp.BlueprintBuiltin}}, log)
-	svc := cp.NewService(cfg, db, nopProvider{}, live, secrets, library, log)
+	svc := cp.NewService(cfg, db, nopProvider{}, live, users, library, log)
+	sender, _ := webhooks.NewSender("", "")
 	return Services{
-		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, secrets, log),
-		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc), Tokens: tokens.New(db, svc, log),
+		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, users, log),
+		Memories: memory.New(db, svc, users), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc), Tokens: tokens.New(db, svc, log),
+		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
 }
 

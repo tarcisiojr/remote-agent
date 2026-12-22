@@ -78,6 +78,7 @@ func TestCredenciaisNaoVaoParaOsRegistros(t *testing.T) {
 		"Basic " + secret,
 		"token glpat-" + secret + " recusado",
 		"token rat_" + secret + " recusado",
+		"segredo whsec_" + secret,
 		"ghp_" + strings.ReplaceAll(secret, "-", ""),
 	} {
 		var out bytes.Buffer

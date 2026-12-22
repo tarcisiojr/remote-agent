@@ -72,6 +72,9 @@ var browserRoutes = []string{
 	"PATCH /connections/{id}", "DELETE /connections/{id}", "GET /connections/{id}/permissions", "GET /connections/{id}/usage",
 	"GET /me", "PUT /me/password", "GET /triggers/{id}/webhook",
 	"GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "GET /token-policy", "PUT /token-policy", "GET /access/tokens",
+	// Os webhooks de saída abrem um canal que sobrevive ao token.
+	"GET /webhooks", "POST /webhooks", "PATCH /webhooks/{id}", "DELETE /webhooks/{id}", "POST /webhooks/{id}/secret", "POST /webhooks/{id}/ping",
+	"GET /webhooks/{id}/deliveries", "POST /webhooks/{id}/deliveries/{deliveryId}/resend", "GET /webhook-policy", "PUT /webhook-policy",
 	// Pessoas, provedores, times e organização.
 	"GET /access", "PATCH /access", "GET /access/providers", "POST /access/providers", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
 	"GET /access/people", "POST /access/people", "PUT /access/people/{id}", "POST /access/people/{id}/password",

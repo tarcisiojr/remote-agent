@@ -70,6 +70,8 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
 		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona"}, 0),
 		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
+		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, 1000),
+		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, 1000),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
 	)
 	for _, err := range steps {
@@ -80,7 +82,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
-		"/tokens/": id("tok"),
+		"/tokens/": id("tok"), "/webhooks/": id("whk"),
 	}
 }
 
@@ -92,47 +94,53 @@ var routeAccess = map[string]struct {
 	body string
 	who  []string
 }{
-	"GET /sandboxes/{id}":                          {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"GET /sandboxes/{id}/changes":                  {"", []string{"dona"}},
-	"PATCH /sandboxes/{id}":                        {`{"title":"x"}`, []string{"dona"}},
-	"POST /sandboxes/{id}/suspend":                 {"", []string{"dona", "maintainer", "admin"}},
-	"POST /sandboxes/{id}/resume":                  {"", []string{"dona"}},
-	"DELETE /sandboxes/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
-	"POST /sandboxes/{id}/blueprints":              {`{"name":"x"}`, []string{"dona"}},
-	"POST /sandboxes/{id}/merge-requests":          {`{"title":"x"}`, []string{"dona"}},
-	"POST /sandboxes/{id}/previews":                {`{"port":3000}`, []string{"dona"}},
-	"POST /sandboxes/{id}/sessions":                {`{"name":"s"}`, []string{"dona"}},
-	"DELETE /sandboxes/{id}/sessions/{name}":       {"", []string{"dona"}},
-	"GET /sandboxes/{id}/sessions/{name}/terminal": {"", []string{"dona"}},
-	"POST /sandboxes/{id}/uploads":                 {"", []string{"dona"}},
-	"GET /triggers/{id}/webhook":                   {"", []string{"dona"}},
-	"PATCH /triggers/{id}":                         {`{"instructions":"x"}`, []string{"dona"}},
-	"DELETE /triggers/{id}":                        {"", []string{"dona", "maintainer", "admin"}},
-	"PUT /schedules/{id}":                          {schedule, []string{"dona"}},
-	"POST /schedules/{id}/run":                     {"", []string{"dona"}},
-	"DELETE /schedules/{id}":                       {"", []string{"dona", "maintainer", "admin"}},
-	"GET /memories/{id}":                           {"", []string{"dona", "membro", "maintainer"}},
-	"PUT /memories/{id}":                           {`{"title":"t","summary":"s","content":"c"}`, []string{"dona"}},
-	"DELETE /memories/{id}":                        {"", []string{"dona", "maintainer"}},
-	"GET /blueprints/{id}":                         {"", []string{"dona", "membro", "maintainer"}},
-	"PUT /blueprints/{id}":                         {`{"devcontainer":"{}"}`, []string{"dona"}},
-	"DELETE /blueprints/{id}":                      {"", []string{"dona", "maintainer", "admin"}},
-	"POST /blueprints/{id}/duplicate":              {"", []string{"dona", "membro", "maintainer"}},
-	"DELETE /blueprints/{id}/versions":             {"", []string{"dona"}},
-	"POST /blueprint-proposals/{id}/approve":       {`{"name":"x"}`, []string{"dona"}},
-	"DELETE /blueprint-proposals/{id}":             {"", []string{"dona"}},
-	"PATCH /connections/{id}":                      {`{"name":"x"}`, []string{"dona"}},
-	"DELETE /connections/{id}":                     {"", []string{"dona"}},
-	"GET /connections/{id}/permissions":            {"", []string{"dona"}},
-	"GET /connections/{id}/usage":                  {"", []string{"dona"}},
-	"DELETE /tokens/{id}":                          {"", []string{"dona", "admin"}},
-	"GET /teams/{id}":                              {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"PUT /teams/{id}":                              {`{"name":"{team}"}`, []string{"admin"}},
-	"DELETE /teams/{id}":                           {"", []string{"admin"}},
-	"GET /teams/{id}/members":                      {"", []string{"dona", "membro", "maintainer", "admin"}},
-	"POST /teams/{id}/members":                     {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
-	"PUT /teams/{id}/members/{userId}":             {`{"role":"member"}`, []string{"maintainer", "admin"}},
-	"DELETE /teams/{id}/members/{userId}":          {"", []string{"maintainer", "admin"}},
+	"GET /sandboxes/{id}":                                {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"GET /sandboxes/{id}/changes":                        {"", []string{"dona"}},
+	"PATCH /sandboxes/{id}":                              {`{"title":"x"}`, []string{"dona"}},
+	"POST /sandboxes/{id}/suspend":                       {"", []string{"dona", "maintainer", "admin"}},
+	"POST /sandboxes/{id}/resume":                        {"", []string{"dona"}},
+	"DELETE /sandboxes/{id}":                             {"", []string{"dona", "maintainer", "admin"}},
+	"POST /sandboxes/{id}/blueprints":                    {`{"name":"x"}`, []string{"dona"}},
+	"POST /sandboxes/{id}/merge-requests":                {`{"title":"x"}`, []string{"dona"}},
+	"POST /sandboxes/{id}/previews":                      {`{"port":3000}`, []string{"dona"}},
+	"POST /sandboxes/{id}/sessions":                      {`{"name":"s"}`, []string{"dona"}},
+	"DELETE /sandboxes/{id}/sessions/{name}":             {"", []string{"dona"}},
+	"GET /sandboxes/{id}/sessions/{name}/terminal":       {"", []string{"dona"}},
+	"POST /sandboxes/{id}/uploads":                       {"", []string{"dona"}},
+	"GET /triggers/{id}/webhook":                         {"", []string{"dona"}},
+	"PATCH /triggers/{id}":                               {`{"instructions":"x"}`, []string{"dona"}},
+	"DELETE /triggers/{id}":                              {"", []string{"dona", "maintainer", "admin"}},
+	"PUT /schedules/{id}":                                {schedule, []string{"dona"}},
+	"POST /schedules/{id}/run":                           {"", []string{"dona"}},
+	"DELETE /schedules/{id}":                             {"", []string{"dona", "maintainer", "admin"}},
+	"GET /memories/{id}":                                 {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /memories/{id}":                                 {`{"title":"t","summary":"s","content":"c"}`, []string{"dona"}},
+	"DELETE /memories/{id}":                              {"", []string{"dona", "maintainer"}},
+	"GET /blueprints/{id}":                               {"", []string{"dona", "membro", "maintainer"}},
+	"PUT /blueprints/{id}":                               {`{"devcontainer":"{}"}`, []string{"dona"}},
+	"DELETE /blueprints/{id}":                            {"", []string{"dona", "maintainer", "admin"}},
+	"POST /blueprints/{id}/duplicate":                    {"", []string{"dona", "membro", "maintainer"}},
+	"DELETE /blueprints/{id}/versions":                   {"", []string{"dona"}},
+	"POST /blueprint-proposals/{id}/approve":             {`{"name":"x"}`, []string{"dona"}},
+	"DELETE /blueprint-proposals/{id}":                   {"", []string{"dona"}},
+	"PATCH /connections/{id}":                            {`{"name":"x"}`, []string{"dona"}},
+	"DELETE /connections/{id}":                           {"", []string{"dona"}},
+	"GET /connections/{id}/permissions":                  {"", []string{"dona"}},
+	"GET /connections/{id}/usage":                        {"", []string{"dona"}},
+	"DELETE /tokens/{id}":                                {"", []string{"dona", "admin"}},
+	"PATCH /webhooks/{id}":                               {`{"name":"x"}`, []string{"dona"}},
+	"DELETE /webhooks/{id}":                              {"", []string{"dona", "maintainer", "admin"}},
+	"POST /webhooks/{id}/secret":                         {"", []string{"dona"}},
+	"POST /webhooks/{id}/ping":                           {"", []string{"dona"}},
+	"GET /webhooks/{id}/deliveries":                      {"", []string{"dona"}},
+	"POST /webhooks/{id}/deliveries/{deliveryId}/resend": {"", []string{"dona"}},
+	"GET /teams/{id}":                                    {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"PUT /teams/{id}":                                    {`{"name":"{team}"}`, []string{"admin"}},
+	"DELETE /teams/{id}":                                 {"", []string{"admin"}},
+	"GET /teams/{id}/members":                            {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"POST /teams/{id}/members":                           {`{"email":"de fora@x.com","role":"member"}`, []string{"maintainer", "admin"}},
+	"PUT /teams/{id}/members/{userId}":                   {`{"role":"member"}`, []string{"maintainer", "admin"}},
+	"DELETE /teams/{id}/members/{userId}":                {"", []string{"maintainer", "admin"}},
 }
 
 // editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.
@@ -207,7 +215,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.Replace(path, "{id}", id, 1)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
@@ -261,7 +269,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:share","team:view"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:share","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use"]`) {
 		t.Errorf("/me: %s", me)
 	}

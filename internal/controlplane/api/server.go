@@ -23,6 +23,7 @@ import (
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
 	"remote-agents/internal/controlplane/tokens"
+	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/logging"
@@ -65,6 +66,7 @@ type Services struct {
 	Themes     *themes.Service
 	Teams      *teams.Service
 	Tokens     *tokens.Service
+	Webhooks   *webhooks.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -77,6 +79,7 @@ type Server struct {
 	themes     *themes.Service
 	teams      *teams.Service
 	tokens     *tokens.Service
+	webhooks   *webhooks.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
 	relay      Relay
@@ -96,7 +99,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, webhooks: services.Webhooks, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -116,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	s.teamRoutes(mux)
 	s.agentRoutes(mux)
 	s.tokenRoutes(mux)
+	s.eventHookRoutes(mux)
 	s.routes(mux,
 		route{pattern: "GET /api/v1/me", summary: "Quem está usando a plataforma", handler: s.handleMe, out: meView{}},
 		route{

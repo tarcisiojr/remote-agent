@@ -79,7 +79,14 @@ var (
 		sort: []string{"name", "email", "createdAt"},
 	}
 
-	// As duas abaixo crescem sem limite e são paginadas no banco: um filtro novo
+	webhookList = listSpec{
+		filters: map[string]fieldKind{
+			"name": textField, "scope": textField, "ownerId": textField, "teamId": textField, "host": textField, "state": textField, "createdAt": timeField,
+		},
+		sort: []string{"createdAt", "name"},
+	}
+
+	// As três abaixo crescem sem limite e são paginadas no banco: um filtro novo
 	// aqui precisa da coluna correspondente em pgstore.
 	taskList = listSpec{
 		filters: map[string]fieldKind{
@@ -90,5 +97,9 @@ var (
 	auditList = listSpec{
 		filters: map[string]fieldKind{"actorId": textField, "actor": textField, "action": textField, "target": textField, "tokenId": textField, "at": timeField},
 		sort:    []string{"at"},
+	}
+	deliveryList = listSpec{
+		filters: map[string]fieldKind{"status": textField, "type": textField, "eventId": textField, "createdAt": timeField},
+		sort:    []string{"createdAt"},
 	}
 )

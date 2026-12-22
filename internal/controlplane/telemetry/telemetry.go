@@ -16,6 +16,7 @@ import (
 	"remote-agents/internal/controlplane/provider"
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/toolhook"
+	"remote-agents/internal/controlplane/webhooks"
 	"remote-agents/internal/metrics"
 )
 
@@ -53,6 +54,8 @@ const (
 var (
 	operationBuckets = []float64{.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600}
 
+	deliveryBuckets = []float64{.05, .1, .25, .5, 1, 2.5, 5, 10}
+
 	sandboxStates = []string{
 		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),
 		string(cp.StateResuming), string(cp.StateDeleting), string(cp.StateFailed),
@@ -70,6 +73,8 @@ type Telemetry struct {
 	vault     *metrics.Counter
 	providers *metrics.Counter
 	servers   *metrics.Counter
+	hooks     *metrics.Counter
+	hooksTook *metrics.Durations
 	renewed   atomic.Pointer[bool] // a última renovação do token do cofre; nil antes da primeira
 }
 
@@ -80,7 +85,7 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
@@ -91,6 +96,9 @@ func New(reg *metrics.Registry) *Telemetry {
 			metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
 		servers: reg.Counter("scm_requests_total", "Chamadas à API dos servidores de código.",
 			metrics.Label{Name: "provider", Values: []string{scm.GitLab, scm.GitHub}}, metrics.Label{Name: "result", Values: []string{resultOK, resultRefused, resultError}}),
+		hooks: reg.Counter("webhook_deliveries_total", "Tentativas de entrega dos webhooks de saída.",
+			metrics.Label{Name: "result", Values: []string{webhooks.ResultDelivered, webhooks.ResultRetry, webhooks.ResultFailed, webhooks.ResultDiscarded}}),
+		hooksTook: reg.Durations("webhook_delivery_duration_seconds", "Duração das tentativas de entrega dos webhooks que chegaram a ser feitas.", deliveryBuckets),
 	}
 	reg.Read([]metrics.Family{
 		{Name: "vault_token_renewed", Help: "1 se a última renovação do token do cofre deu certo, 0 se falhou; ausente antes da primeira."},
@@ -119,6 +127,15 @@ func (t *Telemetry) SandboxOperation(operation string, took time.Duration, err e
 
 // Routine implementa cp.Meter.
 func (t *Telemetry) Routine(name string, err error) { t.routines.Done(name, err) }
+
+// WebhookDelivery implementa webhooks.Meter. O destino não vira rótulo: seriam
+// tantas séries quantos webhooks.
+func (t *Telemetry) WebhookDelivery(result string, took time.Duration) {
+	t.hooks.Inc(result)
+	if took > 0 {
+		t.hooksTook.Observe(took)
+	}
+}
 
 // VaultRenewed registra o resultado de uma renovação do token do cofre. O estado
 // fica à parte do contador: a primeira renovação é na partida, antes da primeira

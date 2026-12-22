@@ -16,6 +16,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/webhooks"
 )
 
 // Este arquivo escreve a especificação OpenAPI 3.1 a partir da tabela de rotas
@@ -55,6 +56,10 @@ func openAPI(table []route) ([]byte, error) {
 		}
 		paths[rt.path()][strings.ToLower(rt.method())] = op
 	}
+	events, err := eventDocs(schemas)
+	if err != nil {
+		return nil, err
+	}
 	failure, err := schemas.of(errorBody{}, false)
 	if err != nil {
 		return nil, err
@@ -67,6 +72,8 @@ func openAPI(table []route) ([]byte, error) {
 		},
 		"servers": []object{{"url": "/", "description": "Esta instalação"}},
 		"paths":   paths,
+		// O que a plataforma envia aos webhooks de saída.
+		"webhooks": events,
 		"components": object{
 			"schemas":   schemas.defs,
 			"responses": object{"Error": object{"description": "Recusa ou falha", "content": content(jsonMedia, failure)}},
@@ -219,11 +226,17 @@ func newSchemas(ref string) *schemas {
 
 // known são os tipos que não viram objeto.
 var known = map[reflect.Type]*jsonschema.Schema{
-	reflect.TypeFor[time.Time]():       {Type: "string", Format: "date-time"},
-	reflect.TypeFor[cp.Scope]():        enum(cp.Scopes...),
-	reflect.TypeFor[cp.Role]():         enum(cp.RoleAdmin, cp.RoleAuditor, cp.RoleDev),
-	reflect.TypeFor[cp.TeamRole]():     enum(cp.TeamMaintainer, cp.TeamMember),
-	reflect.TypeFor[cp.SandboxState](): enum(cp.StateProvisioning, cp.StateRunning, cp.StateSuspending, cp.StateSuspended, cp.StateResuming, cp.StateDeleting, cp.StateFailed),
+	reflect.TypeFor[time.Time]():         {Type: "string", Format: "date-time"},
+	reflect.TypeFor[cp.Scope]():          enum(cp.Scopes...),
+	reflect.TypeFor[cp.Role]():           enum(cp.RoleAdmin, cp.RoleAuditor, cp.RoleDev),
+	reflect.TypeFor[cp.TeamRole]():       enum(cp.TeamMaintainer, cp.TeamMember),
+	reflect.TypeFor[cp.EventType]():      enum(append(slices.Clone(cp.EventTypes), cp.EventPing)...),
+	reflect.TypeFor[cp.WebhookScope]():   enum(cp.WebhookPersonal, cp.WebhookTeam, cp.WebhookOrganization),
+	reflect.TypeFor[cp.WebhookState]():   enum(cp.WebhookActive, cp.WebhookPaused, cp.WebhookFailed, cp.WebhookGone),
+	reflect.TypeFor[webhooks.Block]():    enum(webhooks.BlockPolicy, webhooks.BlockHost, webhooks.BlockAccess),
+	reflect.TypeFor[cp.DeliveryStatus](): enum(cp.DeliveryPending, cp.DeliveryDelivered, cp.DeliveryFailed, cp.DeliveryDiscarded),
+	reflect.TypeFor[cp.DeliveryError]():  enum(cp.ErrorAddress, cp.ErrorNoAnswer, cp.ErrorTLS, cp.ErrorRejected, cp.ErrorPlatform),
+	reflect.TypeFor[cp.SandboxState]():   enum(cp.StateProvisioning, cp.StateRunning, cp.StateSuspending, cp.StateSuspended, cp.StateResuming, cp.StateDeleting, cp.StateFailed),
 }
 
 func enum[T ~string](values ...T) *jsonschema.Schema {
