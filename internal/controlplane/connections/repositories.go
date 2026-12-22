@@ -46,13 +46,24 @@ type RepoResults struct {
 }
 
 // Repositories procura no servidor, com o token da conta, os repositórios que
-// ela alcança. Só o dono procura, e o que volta não vai para os registros.
+// ela alcança. Só o dono procura ou, na conta de um time, quem cuida dele; os
+// membros recebem só os liberados (memberRepositories). O que volta não vai
+// para os registros.
 func (s *Service) Repositories(ctx context.Context, user cp.User, id string, q RepoSearch) (RepoResults, error) {
-	c, err := s.get(ctx, user, cp.EditConnection, id)
+	action := cp.EditConnection
+	if s.teamID != "" {
+		action = cp.ViewTeamAccounts
+	}
+	c, err := s.get(ctx, user, action, id)
 	if err != nil {
 		return RepoResults{}, err
 	}
-	if err := cp.CheckShare(user, q.TeamID); err != nil {
+	if c.TeamID != "" {
+		if c, err = s.effective(ctx, c); err != nil {
+			return RepoResults{}, err
+		}
+		q.TeamID = c.TeamID
+	} else if err := cp.CheckShare(user, q.TeamID); err != nil {
 		return RepoResults{}, err
 	}
 	q.Term = strings.TrimSpace(q.Term)
@@ -68,6 +79,9 @@ func (s *Service) Repositories(ctx context.Context, user cp.User, id string, q R
 	}
 	searching, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
+	if c.TeamID != "" && !cp.Can(user, cp.ManageTeamAccounts, c.Resource()) {
+		return s.memberRepositories(searching, p, c, token, q)
+	}
 	page, err := p.Client.SearchRepositories(searching, c.BaseURL, token, scm.RepoQuery{Term: q.Term, Page: q.Page})
 	if errors.Is(searching.Err(), context.DeadlineExceeded) {
 		err = errors.New("a busca demorou demais")
@@ -75,27 +89,47 @@ func (s *Service) Repositories(ctx context.Context, user cp.User, id string, q R
 	if err != nil {
 		return RepoResults{}, &RejectedError{p, err}
 	}
+	out, err := s.found(ctx, c, q.TeamID, page.Paths)
+	if err != nil {
+		return RepoResults{}, err
+	}
+	if page.Next > 0 {
+		out.NextPage = &page.Next
+	}
+	return out, nil
+}
+
+// found são os repositórios que o servidor devolveu, com o que as listas dizem de cada um.
+func (s *Service) found(ctx context.Context, c cp.Connection, teamID string, paths []string) (RepoResults, error) {
 	out := RepoResults{Items: []RepoFound{}}
 	uses := []cp.RepoUse{}
-	for _, path := range page.Paths {
+	for _, path := range paths {
 		if !scm.CleanPath(path) {
 			continue // o caminho vem do servidor: só passa o que é um repositório
 		}
 		url := c.BaseURL + "/" + path
 		out.Items = append(out.Items, RepoFound{Name: cp.RepoName(url), URL: url})
-		uses = append(uses, cp.RepoUse{OwnerID: c.OwnerID, TeamID: q.TeamID, ConnectionID: c.ID, RepoURL: url})
+		uses = append(uses, cp.RepoUse{OwnerID: c.OwnerID, TeamID: teamID, ConnectionID: c.ID, RepoURL: url})
 	}
-	refusals, err := s.accounts.Refusals(ctx, uses)
+	refusals, err := s.searchRefusals(ctx, c, uses)
 	if err != nil {
 		return RepoResults{}, err
 	}
 	for i, why := range refusals {
 		out.Items[i].Allowed = why == ""
 	}
-	if page.Next > 0 {
-		out.NextPage = &page.Next
-	}
 	return out, nil
+}
+
+func (s *Service) searchRefusals(ctx context.Context, c cp.Connection, uses []cp.RepoUse) ([]string, error) {
+	if c.TeamID == "" {
+		return s.accounts.Refusals(ctx, uses)
+	}
+	urls := make([]string, len(uses))
+	for i, use := range uses {
+		urls[i] = use.RepoURL
+	}
+	return s.accounts.TeamRefusals(ctx, c, urls)
 }
 
 // Impact diz o que usa a conta e perderia o repositório se a lista dela passasse

@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	cp "remote-agents/internal/controlplane"
-	"remote-agents/internal/controlplane/scm"
 )
 
 // Usage é o que usa uma conta e deixaria de funcionar sem ela.
@@ -20,6 +19,8 @@ type SandboxUse struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	RepoURL string `json:"repoUrl"`
+	// Owner é de quem ela é, na conta de um time.
+	Owner string `json:"owner,omitempty"`
 }
 
 // TriggerUse é um gatilho ou agendamento que usa a conta.
@@ -40,35 +41,43 @@ type Match struct {
 	Reason       string `json:"reason"`
 	// Blocked diz quem não deixa trabalhar neste repositório; vazio, pode.
 	Blocked string `json:"blocked"`
-	// Candidates são todas as contas da pessoa no servidor do repositório.
+	// Candidates são as contas da pessoa no servidor do repositório e as do time
+	// liberadas para ele.
 	Candidates []cp.Connection `json:"candidates"`
 }
 
-// Match escolhe, entre as contas da pessoa, a do repositório. teamID e
-// connectionID são o time e a conta que ela já escolheu; podem ser vazios.
-func (s *Service) Match(ctx context.Context, user cp.User, repoURL, teamID, connectionID string) (Match, error) {
-	if err := cp.ValidateRepoURL(repoURL); err != nil {
+// MatchQuery é o recurso que a pessoa está criando ou mudando.
+type MatchQuery struct {
+	RepoURL string
+	// TeamID e ConnectionID são o time e a conta que ela já escolheu; podem ser vazios.
+	TeamID, ConnectionID string
+	// Unattended é um gatilho ou agendamento, que não usa as contas de um time.
+	Unattended bool
+}
+
+// Match escolhe, entre as contas da pessoa e as do time, a do repositório.
+func (s *Service) Match(ctx context.Context, user cp.User, q MatchQuery) (Match, error) {
+	if err := cp.ValidateRepoURL(q.RepoURL); err != nil {
 		return Match{}, err
 	}
-	if err := cp.CheckShare(user, teamID); err != nil {
+	if err := cp.CheckShare(user, q.TeamID); err != nil {
 		return Match{}, err
 	}
 	blocked := ""
-	err := s.accounts.CheckRepo(ctx, cp.RepoUse{OwnerID: user.ID, TeamID: teamID, ConnectionID: connectionID, RepoURL: repoURL})
+	use := cp.RepoUse{OwnerID: user.ID, TeamID: q.TeamID, ConnectionID: q.ConnectionID, RepoURL: q.RepoURL, New: !q.Unattended, Unattended: q.Unattended}
+	err := s.accounts.CheckRepo(ctx, use)
 	switch {
 	case cp.RepoDenied(err):
 		blocked = err.Error()
 	case err != nil && !errors.Is(err, cp.ErrSecretsUnavailable): // contas ainda sendo importadas: criar diz isso
 		return Match{}, err
 	}
-	conns, err := s.store.ListConnections(ctx, user.ID)
+	use.ConnectionID = ""
+	chosen, reason, candidates, err := s.accounts.Candidates(ctx, use)
 	if err != nil {
 		return Match{}, err
 	}
-	chosen, reason := cp.PickConnection(conns, "", repoURL)
-	return Match{ConnectionID: chosen.ID, Reason: reason, Blocked: blocked, Candidates: slices.DeleteFunc(conns, func(c cp.Connection) bool {
-		return !scm.SameHost(repoURL, c.BaseURL)
-	})}, nil
+	return Match{ConnectionID: chosen.ID, Reason: reason, Blocked: blocked, Candidates: candidates}, nil
 }
 
 // Usage diz o que usa a conta, inclusive o que chega a ela pela regra automática.
@@ -81,6 +90,9 @@ func (s *Service) Usage(ctx context.Context, user cp.User, id string) (Usage, er
 }
 
 func (s *Service) usage(ctx context.Context, c cp.Connection) (Usage, error) {
+	if c.TeamID != "" {
+		return s.teamUsage(ctx, c)
+	}
 	conns, err := s.store.ListConnections(ctx, c.OwnerID)
 	if err != nil {
 		return Usage{}, err
@@ -103,6 +115,30 @@ func (s *Service) usage(ctx context.Context, c cp.Connection) (Usage, error) {
 	for _, t := range triggers {
 		if uses(t.ConnectionID, t.RepoURL) {
 			out.Triggers = append(out.Triggers, TriggerUse{ID: t.ID, Name: t.Name, RepoURL: t.RepoURL, Schedule: t.IsSchedule(), provider: t.Provider, teamID: t.TeamID})
+		}
+	}
+	return out, nil
+}
+
+// teamUsage são as sandboxes do time que usam a conta dele. Ela nunca chega a um
+// recurso que já existia sem ser escolhida: basta olhar a gravada.
+func (s *Service) teamUsage(ctx context.Context, c cp.Connection) (Usage, error) {
+	sandboxes, err := s.store.ListSandboxes(ctx, cp.Reach{TeamIDs: []string{c.TeamID}})
+	if err != nil {
+		return Usage{}, err
+	}
+	members, err := s.store.ListMembers(ctx, c.TeamID)
+	if err != nil {
+		return Usage{}, err
+	}
+	names := map[string]string{}
+	for _, m := range members {
+		names[m.UserID] = m.Name
+	}
+	out := Usage{Sandboxes: []SandboxUse{}, Triggers: []TriggerUse{}}
+	for _, sb := range sandboxes {
+		if sb.ConnectionID == c.ID && sb.State != cp.StateDeleting {
+			out.Sandboxes = append(out.Sandboxes, SandboxUse{ID: sb.ID, Title: sb.Title, RepoURL: sb.RepoURL, Owner: names[sb.OwnerID]})
 		}
 	}
 	return out, nil

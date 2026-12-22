@@ -13,7 +13,7 @@ import (
 
 func TestListasDaOrganizacaoEDoTime(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMaintainer, &e.Bia: cp.TeamMember})
 	rule := cp.RepoRule{Only: []string{"https://GitLab.com/acme/", "gitlab.com/acme"}}
 	open := cp.RepoRuleChange{Only: rule.Only, Previous: cp.AllRepos}
@@ -79,7 +79,7 @@ func TestListasDaOrganizacaoEDoTime(t *testing.T) {
 func TestImpactoSoContaQuantidades(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	db := storetest.NewFaulty(e.Store)
-	s := teams.New(db, e.Svc)
+	s := teams.New(db, e.Svc, cptest.NoAccounts{})
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
 	sandbox := func(id, team, repo, pool string, state cp.SandboxState) error {
 		return e.Store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.Ana.ID, TeamID: team, RepoURL: repo, Pool: pool, State: state}, cp.Quota{})

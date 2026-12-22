@@ -461,7 +461,7 @@ func (s *Store) SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID
 
 // ListRepoBases devolve as bases de repositório, da mais nova para a mais antiga.
 func (s *Store) ListRepoBases(ctx context.Context) ([]cp.RepoBase, error) {
-	rows, err := s.pool.Query(ctx, "SELECT volume, owner_id::text, repo, blueprint_id, created_at, used_at FROM repo_bases ORDER BY created_at DESC, volume")
+	rows, err := s.pool.Query(ctx, "SELECT volume, owner_id::text, repo, blueprint_id, created_at, used_at, team_connection_id FROM repo_bases ORDER BY created_at DESC, volume")
 	if err != nil {
 		return nil, err
 	}
@@ -470,8 +470,8 @@ func (s *Store) ListRepoBases(ctx context.Context) ([]cp.RepoBase, error) {
 
 // SaveRepoBase cria a base ou atualiza o uso dela.
 func (s *Store) SaveRepoBase(ctx context.Context, b cp.RepoBase) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO repo_bases (volume, owner_id, repo, blueprint_id, created_at, used_at) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (volume) DO UPDATE SET used_at = $6`, b.Volume, b.OwnerID, b.Repo, b.BlueprintID, b.CreatedAt, b.UsedAt)
+	_, err := s.pool.Exec(ctx, `INSERT INTO repo_bases (volume, owner_id, repo, blueprint_id, created_at, used_at, team_connection_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (volume) DO UPDATE SET used_at = $6`, b.Volume, b.OwnerID, b.Repo, b.BlueprintID, b.CreatedAt, b.UsedAt, b.TeamConnectionID)
 	return mapErr(err)
 }
 

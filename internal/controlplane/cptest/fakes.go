@@ -464,3 +464,9 @@ func (f *Commenter) MergeRequestBranch(_ context.Context, _, _, _ string, iid in
 	}
 	return fmt.Sprintf("agent/issue-%d", iid), nil
 }
+
+// NoAccounts são times sem contas de código: apagar um não mexe no cofre.
+type NoAccounts struct{}
+
+// DropTeam apaga o time.
+func (NoAccounts) DropTeam(_ context.Context, _ string, then func() error) error { return then() }

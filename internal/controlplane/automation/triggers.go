@@ -166,7 +166,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
-	conn, err := cp.BindConnection(ctx, a.accounts, cp.RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL})
+	conn, err := cp.BindConnection(ctx, a.accounts, cp.RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, Unattended: true})
 	if err != nil {
 		return cp.Trigger{}, "", err
 	}
@@ -299,7 +299,7 @@ func (a *Service) newAccount(ctx context.Context, user cp.User, t cp.Trigger, id
 	if *id == "" || t.RepoURL == "" {
 		return cp.Connection{}, fmt.Errorf("%w: escolha uma conta para um gatilho com repositório", cp.ErrInvalidInput)
 	}
-	c, err := a.accounts.Connection(ctx, cp.RepoUse{OwnerID: t.OwnerID, TeamID: t.TeamID, ConnectionID: *id, RepoURL: t.RepoURL})
+	c, err := a.accounts.Connection(ctx, cp.RepoUse{OwnerID: t.OwnerID, TeamID: t.TeamID, ConnectionID: *id, RepoURL: t.RepoURL, Unattended: true})
 	if err != nil {
 		return cp.Connection{}, err
 	}

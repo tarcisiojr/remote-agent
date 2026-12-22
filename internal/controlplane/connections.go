@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,15 +15,20 @@ import (
 // MaxConnections é quantas contas de código cada pessoa conecta.
 const MaxConnections = 20
 
-// Connection é uma conta de uma pessoa num servidor de código. O token fica só
-// no cofre, em um caminho do ID, e nunca sai do control plane.
+// Connection é uma conta num servidor de código, de uma pessoa ou de um time
+// (um robô). O token fica só no cofre, em um caminho do ID, e nunca sai do
+// control plane.
 type Connection struct {
-	ID       string `json:"id"`
-	OwnerID  string `json:"-"`
-	Provider string `json:"provider"`
-	Name     string `json:"name"` // escolhido pela pessoa, sem repetir
-	BaseURL  string `json:"baseUrl"`
-	Username string `json:"username"` // o dono do token no servidor
+	ID      string `json:"id"`
+	OwnerID string `json:"-"` // vazio na conta de um time
+	// TeamID é o time dono da conta; vazio, ela é da pessoa.
+	TeamID string `json:"teamId,omitempty"`
+	// CreatedBy é quem cadastrou a conta do time.
+	CreatedBy string `json:"-"`
+	Provider  string `json:"provider"`
+	Name      string `json:"name"` // escolhido pela pessoa, sem repetir
+	BaseURL   string `json:"baseUrl"`
+	Username  string `json:"username"` // o dono do token no servidor
 	// Scopes são os grupos ou organizações para os quais a conta é a preferida,
 	// como "acme" ou "acme/plataforma". Não limitam onde ela é usada: isso é de
 	// Repositories.
@@ -36,8 +42,14 @@ type Connection struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// ConnectionLimitError é a recusa de uma conta além de limit.
-func ConnectionLimitError(limit int) error {
+// Holder é de quem é a conta: o ID do time ou o da pessoa.
+func (c Connection) Holder() string { return cmp.Or(c.TeamID, c.OwnerID) }
+
+// ConnectionLimitError é a recusa da conta c, além de limit.
+func ConnectionLimitError(c Connection, limit int) error {
+	if c.TeamID != "" {
+		return fmt.Errorf("%w: limite de %d contas de código por time", ErrConflict, limit)
+	}
 	return fmt.Errorf("%w: limite de %d contas conectadas por pessoa", ErrConflict, limit)
 }
 
@@ -92,8 +104,8 @@ func NoAccount(err error) bool {
 	return errors.As(err, &missing) && missing.Reason == AccountNone
 }
 
-// PickConnection escolhe, entre as contas da pessoa, a do repositório. É o
-// único lugar com essa regra: 1) a do recurso (boundID); 2) a de alcance mais
+// PickConnection escolhe, entre as contas dadas, a do repositório. É o único
+// lugar com essa regra: 1) a do recurso (boundID); 2) a de alcance mais
 // específico; 3) a padrão do servidor, ou a única. As regras 2 e 3 só olham as
 // contas liberadas para o repositório; a do recurso é conferida depois, por
 // Accounts. Na dúvida, recusa. reason é vazio quando houve escolha.
@@ -159,6 +171,8 @@ func prefixReach(prefixes []string, name string) int {
 // ConnectionReader é o que a escolha da conta consulta.
 type ConnectionReader interface {
 	ListConnections(ctx context.Context, ownerID string) ([]Connection, error)
+	// TeamConnections são as contas de um time.
+	TeamConnections(ctx context.Context, teamID string) ([]Connection, error)
 	// PendingImports são as pessoas cujas contas antigas ainda não foram importadas.
 	PendingImports(ctx context.Context) ([]string, error)
 }
@@ -166,6 +180,7 @@ type ConnectionReader interface {
 // AccountStore é o que a escolha consulta e onde ela fica guardada.
 type AccountStore interface {
 	ConnectionReader
+	GetUser(ctx context.Context, id string) (User, error)
 	OrganizationRepos(ctx context.Context) (RepoRule, error)
 	TeamRepos(ctx context.Context, id string) (RepoRule, error)
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
@@ -218,7 +233,13 @@ func (a *Accounts) Connection(ctx context.Context, use RepoUse) (Connection, err
 	if err != nil {
 		return Connection{}, err
 	}
-	c, reason := PickConnection(conns, use.ConnectionID, use.RepoURL)
+	c, reason, err := a.pick(ctx, conns, use)
+	if err != nil {
+		return Connection{}, err
+	}
+	if c.TeamID != "" && use.Unattended {
+		return Connection{}, fmt.Errorf("%w: gatilhos e agendamentos ainda não usam a conta de um time; escolha uma das suas", ErrInvalidInput)
+	}
 	switch reason {
 	case "":
 	case AccountRefused:
@@ -321,7 +342,11 @@ func (a *Accounts) withToken(ctx context.Context, c Connection) (GitAccount, err
 // TokenMissing é o erro de uma conta sem token no cofre. Não diz o nome da
 // conta: a mensagem chega ao time pelo último evento do gatilho.
 func TokenMissing(c Connection) error {
-	return &AccountMissingError{c.Provider, AccountTokenMissing, "a conta de código usada aqui está sem um token válido para " + scm.Host(c.BaseURL) + "; troque o token em Configurações"}
+	who := "troque o token em Configurações"
+	if c.TeamID != "" {
+		who = "quem cuida do time pode trocá-lo em Times"
+	}
+	return &AccountMissingError{c.Provider, AccountTokenMissing, "a conta de código usada aqui está sem um token válido para " + scm.Host(c.BaseURL) + "; " + who}
 }
 
 // missing explica à pessoa por que o repositório está sem conta.
@@ -329,7 +354,7 @@ func (a *Accounts) missing(reason, repoURL string) error {
 	host := scm.Host(repoURL)
 	switch reason {
 	case AccountGone:
-		return &AccountMissingError{"", reason, "a conta de código escolhida aqui foi apagada ou não é de " + host + "; conecte ou escolha outra conta"}
+		return &AccountMissingError{"", reason, "a conta de código escolhida aqui foi apagada, é de um time de que o dono saiu ou não é de " + host + "; conecte ou escolha outra conta"}
 	case AccountAmbiguous:
 		return &AccountMissingError{"", reason, "você tem mais de uma conta de " + host + "; escolha qual usar neste repositório"}
 	}

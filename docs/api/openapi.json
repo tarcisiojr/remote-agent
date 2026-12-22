@@ -1138,6 +1138,9 @@
           "id": {
             "type": "string"
           },
+          "teamId": {
+            "type": "string"
+          },
           "provider": {
             "type": "string"
           },
@@ -1346,6 +1349,9 @@
                 "type": "null"
               }
             ]
+          },
+          "confirm": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -1360,6 +1366,9 @@
             "type": "string"
           },
           "repoUrl": {
+            "type": "string"
+          },
+          "owner": {
             "type": "string"
           }
         },
@@ -1386,6 +1395,82 @@
           "provider",
           "name",
           "baseUrl"
+        ]
+      },
+      "ConnectionsTeamAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "repositories": {
+            "$ref": "#/components/schemas/RepoRule"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "name",
+          "baseUrl",
+          "username",
+          "scopes",
+          "repositories",
+          "default",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ConnectionsTeamAccounts": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/TeamAccountRules"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionsTeamAccount"
+            }
+          }
+        },
+        "required": [
+          "rules",
+          "items"
         ]
       },
       "ConnectionsTriggerUse": {
@@ -4482,6 +4567,21 @@
           "can"
         ]
       },
+      "TeamAccountRules": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "anyRepo": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "anyRepo"
+        ]
+      },
       "TeamBodyInput": {
         "type": "object",
         "properties": {
@@ -4603,6 +4703,15 @@
           },
           "authorship": {
             "$ref": "#/components/schemas/Authorship"
+          },
+          "teamAccounts": {
+            "type": "boolean"
+          },
+          "teamAccountsAnyRepo": {
+            "type": "boolean"
+          },
+          "noTeamAccounts": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8317,6 +8426,15 @@
             "description": "Conta já escolhida, para conferir a lista dela",
             "in": "query",
             "name": "connectionId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` para um gatilho ou agendamento, que não usa as contas de um time",
+            "in": "query",
+            "name": "unattended",
             "required": false,
             "schema": {
               "type": "string"
@@ -13895,6 +14013,456 @@
           }
         ],
         "summary": "Muda o nome e as regras do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections": {
+      "get": {
+        "description": "`rules` diz se o time pode ter contas e se a lista de uma pode ser \"todos\". Só quem cuida das contas recebe `createdBy`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdConnections",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsTeamAccounts"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista as contas de código do time",
+        "tags": [
+          "teams"
+        ]
+      },
+      "post": {
+        "description": "Se alguém já usa a conta como pessoal, a resposta é 409 (`personal_account`) até vir `confirm`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postTeamsByIdConnections",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionsRequestInput"
+                  },
+                  {
+                    "required": [
+                      "provider",
+                      "token",
+                      "repositories"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cadastra uma conta de código no time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections/{connectionId}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteTeamsByIdConnectionsByConnectionId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga uma conta de código do time",
+        "tags": [
+          "teams"
+        ]
+      },
+      "patch": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "patchTeamsByIdConnectionsByConnectionId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionsPatchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Muda uma conta de código do time",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections/{connectionId}/permissions": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdConnectionsByConnectionIdPermissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScmTokenReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confere o que o token da conta do time permite",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections/{connectionId}/repositories": {
+      "get": {
+        "description": "Os membros recebem só os liberados, sem aviso do que ficou de fora.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdConnectionsByConnectionIdRepositories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Parte do caminho",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Página, a partir de 1",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsRepoResults"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Procura repositórios que a conta do time alcança",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections/{connectionId}/repositories/impact": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postTeamsByIdConnectionsByConnectionIdRepositoriesImpact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RepoRuleInput"
+                  },
+                  {
+                    "required": [
+                      "all",
+                      "only"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o que uma lista nova da conta do time pararia",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{id}/connections/{connectionId}/usage": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getTeamsByIdConnectionsByConnectionIdUsage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra o que usa a conta do time",
         "tags": [
           "teams"
         ]

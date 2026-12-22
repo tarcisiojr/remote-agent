@@ -81,7 +81,9 @@ func (in *Integrations) connectionUsage(w http.ResponseWriter, r *http.Request) 
 // matchConnection diz qual conta o repositório de repoUrl usaria.
 func (in *Integrations) matchConnection(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	match, err := in.Connections.Match(r.Context(), UserFrom(r), query.Get("repoUrl"), query.Get("teamId"), query.Get("connectionId"))
+	match, err := in.Connections.Match(r.Context(), UserFrom(r), connections.MatchQuery{
+		RepoURL: query.Get("repoUrl"), TeamID: query.Get("teamId"), ConnectionID: query.Get("connectionId"), Unattended: query.Get("unattended") == "true",
+	})
 	if err != nil {
 		writeDomainError(w, err)
 		return

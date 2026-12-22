@@ -36,6 +36,12 @@ type TeamPolicy struct {
 	// Authorship é o que aparece no git do que o agente faz (ver
 	// EffectiveAuthorship).
 	Authorship Authorship `json:"authorship,omitzero"`
+	// TeamAccounts deixa os times terem contas de código, e TeamAccountsAnyRepo,
+	// que a lista delas seja "todos". São permissões e só valem na organização:
+	// ausentes, não deixam. NoTeamAccounts é como o time as recusa.
+	TeamAccounts        bool `json:"teamAccounts,omitempty"`
+	TeamAccountsAnyRepo bool `json:"teamAccountsAnyRepo,omitempty"`
+	NoTeamAccounts      bool `json:"noTeamAccounts,omitempty"`
 }
 
 // Unrestricted é a escolha de um time que só segue a organização.

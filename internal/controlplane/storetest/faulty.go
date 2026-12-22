@@ -478,6 +478,14 @@ func (f *Faulty) ListConnections(ctx context.Context, ownerID string) ([]cp.Conn
 	return query(f, "ListConnections", func() ([]cp.Connection, error) { return f.Store.ListConnections(ctx, ownerID) })
 }
 
+func (f *Faulty) TeamConnections(ctx context.Context, teamID string) ([]cp.Connection, error) {
+	return query(f, "TeamConnections", func() ([]cp.Connection, error) { return f.Store.TeamConnections(ctx, teamID) })
+}
+
+func (f *Faulty) PersonalConnectionExists(ctx context.Context, baseURL, username string) (bool, error) {
+	return query(f, "PersonalConnectionExists", func() (bool, error) { return f.Store.PersonalConnectionExists(ctx, baseURL, username) })
+}
+
 func (f *Faulty) GetConnection(ctx context.Context, id string) (cp.Connection, error) {
 	return query(f, "GetConnection", func() (cp.Connection, error) { return f.Store.GetConnection(ctx, id) })
 }

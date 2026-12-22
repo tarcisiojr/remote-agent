@@ -402,7 +402,7 @@ func TestPrazoDoTimeQueVaiEVoltaAvisa(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDone(t)
-			s := teams.New(d.Store, d.Svc)
+			s := teams.New(d.Store, d.Svc, cptest.NoAccounts{})
 			d.Team(t, "web", map[*cp.User]cp.TeamRole{&d.Ana: cp.TeamMember})
 			l := d.Svc.DefaultLimits()
 			l.DoneKeep = 30 * 86400

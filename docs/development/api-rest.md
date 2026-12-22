@@ -172,7 +172,7 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
 | 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite, ou mudou desde que se leu |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
-| 409 | `connection_ambiguous`, `identity_change` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra |
+| 409 | `connection_ambiguous`, `identity_change`, `personal_account` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra ou que é a pessoal de alguém |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
 | 412 | `connection_gone`, `connection_token_missing` | A conta escolhida foi apagada, ou está sem token |
 | 413 | `too_large` | Corpo ou arquivo grande demais |
@@ -264,7 +264,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /notifications/google-chat` | Desliga os avisos |
 | `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`, `repositories`). O token nunca volta |
 | `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`), `token` e `repositories` (a [lista de repositórios](#listas-de-repositórios) em que ela pode ser usada); opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
-| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`, `repository_not_allowed`), e `candidates`, as contas do servidor dele. `blocked` diz qual lista não libera o repositório (vazio, todas liberam), contando o time de `teamId` e a conta de `connectionId`, se vierem |
+| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`, `repository_not_allowed`), e `candidates`, as contas do servidor dele. `blocked` diz qual lista não libera o repositório (vazio, todas liberam), contando o time de `teamId` e a conta de `connectionId`, se vierem. Com `teamId`, entram as contas do time liberadas para o repositório (com `teamId` em cada uma), menos com `unattended=true`: gatilhos e agendamentos ainda não as usam |
 | `GET /connections/servers` | Servidores em que dá para conectar uma conta (`provider`, `name` e `baseUrl`, o endereço sugerido) |
 | `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token` e, se a conta tem uma lista de repositórios, a lista nova. `repositories` ausente mantém a atual; para trocá-la, leva também [`previous`](#listas-de-repositórios). Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
 | `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
@@ -292,11 +292,19 @@ Endereços relativos a `/api/v1`.
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |
 | `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization`. `policy.limits` encurta tempos (`idleSuspend`, `doneSuspend`, `doneKeep`, `keepSuspended`, `keepOnMax`) e escolhe entre os tamanhos (`sizes`, os nomes): dentro dele, o campo ausente herda, e o que ampliaria não tem efeito. Sem `policy.limits`, os limites do time ficam como estão. `policy.authorship` segue as mesmas regras da organização, com o campo ausente herdando dela, e só vale se ela ligou `teamsChange` |
-| `DELETE /teams/{id}` | Apaga (administrador); os recursos voltam a ser pessoais do dono |
+| `DELETE /teams/{id}` | Apaga (administrador), com as contas de código dele; os recursos voltam a ser pessoais do dono. Se o cofre não responder, nada é apagado (502) |
 | `GET /teams/{id}/members` | Membros |
 | `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |
 | `PUT /teams/{id}/members/{userId}` | Muda o papel no time |
 | `DELETE /teams/{id}/members/{userId}` | Tira do time; os recursos dessa pessoa no time voltam a ser só dela |
+| `GET /teams/{id}/connections` | [Contas de código do time](../operations/contas-de-time.md), sem o token (quem é dele e o administrador). `rules` diz se ele pode ter contas (`enabled`) e se a lista de uma pode ser "todos" (`anyRepo`); `createdBy` só vem para quem cuida das contas |
+| `POST /teams/{id}/connections` | Cadastra (maintainer e administrador), com o corpo de `POST /connections`. 409 `personal_account` se alguém usa a conta como pessoal, até vir `confirm`; 409 `conflict` com as contas de time desligadas ou no limite de 10 |
+| `PATCH /teams/{id}/connections/{connectionId}` | Muda o nome, a lista ou o token, como `PATCH /connections/{id}` |
+| `DELETE /teams/{id}/connections/{connectionId}` | Apaga a conta e o token dela no cofre; o que a usava pede outra |
+| `GET /teams/{id}/connections/{connectionId}/permissions` | O que o token permite (maintainer e administrador) |
+| `GET /teams/{id}/connections/{connectionId}/usage` | Sandboxes que usam a conta, com `owner` (maintainer e administrador) |
+| `GET /teams/{id}/connections/{connectionId}/repositories` | Procura repositórios (`search`, `page`). Quem só é membro recebe apenas os liberados, em uma página, sem aviso do que ficou de fora |
+| `POST /teams/{id}/connections/{connectionId}/repositories/impact` | O que uma lista nova pararia (maintainer e administrador) |
 | `GET /teams/{id}/repositories` | Lista de repositórios do time (quem é dele e o administrador) |
 | `PUT /teams/{id}/repositories` | Troca a lista inteira (administrador); vale junto com a da organização |
 | `POST /teams/{id}/repositories/impact` | Como o da organização, só com o que está no time |

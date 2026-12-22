@@ -8,11 +8,11 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-const connectionCols = "id, owner_id::text, provider, name, base_url, username, scopes, repositories, is_default, created_at, updated_at"
+const connectionCols = "id, coalesce(owner_id::text, ''), coalesce(team_id, ''), coalesce(created_by::text, ''), provider, name, base_url, username, scopes, repositories, is_default, created_at, updated_at"
 
 func scanConnection(row pgx.CollectableRow) (cp.Connection, error) {
 	var c cp.Connection
-	err := row.Scan(&c.ID, &c.OwnerID, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Repositories, &c.Default, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.OwnerID, &c.TeamID, &c.CreatedBy, &c.Provider, &c.Name, &c.BaseURL, &c.Username, &c.Scopes, &c.Repositories, &c.Default, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
@@ -22,6 +22,19 @@ func (s *Store) ListConnections(ctx context.Context, ownerID string) ([]cp.Conne
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanConnection)
+}
+
+func (s *Store) TeamConnections(ctx context.Context, teamID string) ([]cp.Connection, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+connectionCols+" FROM git_connections WHERE team_id = $1 ORDER BY lower(name), id", teamID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanConnection)
+}
+
+func (s *Store) PersonalConnectionExists(ctx context.Context, baseURL, username string) (found bool, err error) {
+	err = s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM git_connections WHERE owner_id IS NOT NULL AND base_url = $1 AND lower(username) = lower($2))", baseURL, username).Scan(&found)
+	return found, err
 }
 
 func (s *Store) GetConnection(ctx context.Context, id string) (cp.Connection, error) {
@@ -40,9 +53,21 @@ func lockOwner(ctx context.Context, tx pgx.Tx, ownerID string) error {
 	return err
 }
 
-// others conta as outras contas da pessoa; com base, só as desse servidor.
+// lockHolder põe em fila as mudanças nas contas da pessoa ou do time.
+func lockHolder(ctx context.Context, tx pgx.Tx, c cp.Connection) error {
+	if c.TeamID == "" {
+		return lockOwner(ctx, tx, c.OwnerID)
+	}
+	tag, err := tx.Exec(ctx, "SELECT 1 FROM teams WHERE id = $1 FOR NO KEY UPDATE", c.TeamID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return cp.ErrNotFound
+	}
+	return err
+}
+
+// others conta as outras contas de quem é titular de c; com base, só as desse servidor.
 func others(ctx context.Context, tx pgx.Tx, c cp.Connection, base string) (n int, err error) {
-	err = tx.QueryRow(ctx, "SELECT count(*) FROM git_connections WHERE owner_id::text = $1 AND id <> $2 AND ($3 = '' OR base_url = $3)", c.OwnerID, c.ID, base).Scan(&n)
+	err = tx.QueryRow(ctx, "SELECT count(*) FROM git_connections WHERE coalesce(team_id, owner_id::text) = $1 AND id <> $2 AND ($3 = '' OR base_url = $3)", c.Holder(), c.ID, base).Scan(&n)
 	return n, err
 }
 
@@ -51,14 +76,14 @@ func clearDefault(ctx context.Context, tx pgx.Tx, c cp.Connection) error {
 	if !c.Default {
 		return nil
 	}
-	_, err := tx.Exec(ctx, "UPDATE git_connections SET is_default = false, updated_at = now() WHERE owner_id::text = $1 AND base_url = $2 AND id <> $3 AND is_default", c.OwnerID, c.BaseURL, c.ID)
+	_, err := tx.Exec(ctx, "UPDATE git_connections SET is_default = false, updated_at = now() WHERE coalesce(team_id, owner_id::text) = $1 AND base_url = $2 AND id <> $3 AND is_default", c.Holder(), c.BaseURL, c.ID)
 	return err
 }
 
 func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		c := c // a transação pode recomeçar
-		if err := lockOwner(ctx, tx, c.OwnerID); err != nil {
+		if err := lockHolder(ctx, tx, c); err != nil {
 			return err
 		}
 		total, err := others(ctx, tx, c, "")
@@ -66,7 +91,7 @@ func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int
 			return err
 		}
 		if limit > 0 && total >= limit {
-			return cp.ConnectionLimitError(limit)
+			return cp.ConnectionLimitError(c, limit)
 		}
 		here, err := others(ctx, tx, c, c.BaseURL)
 		if err != nil {
@@ -76,8 +101,8 @@ func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int
 		if err := clearDefault(ctx, tx, c); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default, repositories)
-			VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8, $9)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, c.Repositories)
+		_, err = tx.Exec(ctx, `INSERT INTO git_connections (id, owner_id, provider, name, base_url, username, scopes, is_default, repositories, team_id, created_by)
+			VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, COALESCE($7::text[], '{}'), $8, $9, NULLIF($10, ''), NULLIF($11, '')::uuid)`, c.ID, c.OwnerID, c.Provider, c.Name, c.BaseURL, c.Username, c.Scopes, c.Default, c.Repositories, c.TeamID, c.CreatedBy)
 		return mapErr(err)
 	})
 }
@@ -85,7 +110,7 @@ func (s *Store) CreateConnection(ctx context.Context, c cp.Connection, limit int
 func (s *Store) UpdateConnection(ctx context.Context, old, c cp.Connection) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		c := c
-		if err := lockOwner(ctx, tx, c.OwnerID); err != nil {
+		if err := lockHolder(ctx, tx, c); err != nil {
 			return err
 		}
 		if c.BaseURL != old.BaseURL {

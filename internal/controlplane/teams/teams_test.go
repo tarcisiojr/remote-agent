@@ -29,7 +29,7 @@ func audited(t *testing.T, e cptest.Env) string {
 
 func TestVidaDeUmTime(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	web, err := s.Create(ctx, e.Admin, "  Time   Web ")
 	if err != nil || web.Name != "Time Web" || !reflect.DeepEqual(web.Policy, cp.Unrestricted) {
 		t.Fatalf("criar: %+v %v", web, err)
@@ -87,7 +87,7 @@ func TestVidaDeUmTime(t *testing.T) {
 // fechado; o que ele não diz de maintainersEdit fica no mais restrito.
 func TestRegraAusenteNaoReabre(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	web, err := s.Create(ctx, e.Admin, "Web")
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRegraAusenteNaoReabre(t *testing.T) {
 
 func TestQuemVeOsTimes(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
 	e.Team(t, "dados", map[*cp.User]cp.TeamRole{&e.Bia: cp.TeamMember})
 	for name, c := range map[string]struct {
@@ -131,7 +131,7 @@ func TestQuemVeOsTimes(t *testing.T) {
 
 func TestRecusasDosTimes(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	leo := e.Person(t, "leo", cp.RoleDev)
 	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &leo: cp.TeamMaintainer})
 	eva := e.Person(t, "eva", cp.RoleDev)
@@ -177,7 +177,7 @@ func TestRecusasDosTimes(t *testing.T) {
 
 func TestLimitesDoTimeSoMudamSeVierem(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
-	s := teams.New(e.Store, e.Svc)
+	s := teams.New(e.Store, e.Svc, cptest.NoAccounts{})
 	web, err := s.Create(ctx, e.Admin, "Web")
 	if err != nil {
 		t.Fatal(err)

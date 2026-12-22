@@ -16,6 +16,7 @@ var never = []Action{
 	// deixaria um canal aberto depois de revogado.
 	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
 	ViewOrgProfile, EditOrgProfile, ViewTeamProfile, EditTeamProfile,
+	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
 }
 
 func withScopes(user User, scopes ...Scope) User {

@@ -27,6 +27,8 @@ func (s *server) SearchRepositories(ctx context.Context, _, token string, q scm.
 	case !strings.HasPrefix(token, "tok-"):
 		return scm.RepoPage{}, scm.ErrUnauthorized
 	}
+	s.mu.Lock() // a busca de um membro faz várias perguntas juntas
+	defer s.mu.Unlock()
 	s.queries = append(s.queries, q)
 	return s.found, nil
 }
@@ -271,16 +273,16 @@ func TestCorrespondenciaDizQuemRecusa(t *testing.T) {
 		"conta escolhida": {lab + "/outro/x", "", c.ID, "a conta de código não está liberada", cp.AccountRefused},
 		"sem conta":       {"https://github.com/a/b", "", "", "", cp.AccountNone},
 	} {
-		got, err := e.conns.Match(ctx, e.Ana, tt.repo, tt.team, tt.conn)
+		got, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: tt.repo, TeamID: tt.team, ConnectionID: tt.conn})
 		if err != nil || got.Reason != tt.reason || !strings.HasPrefix(got.Blocked, tt.blocked) || (got.Blocked == "") != (tt.blocked == "") {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
-	if _, err := e.conns.Match(ctx, e.Ana, lab+"/acme/api", "alheio", ""); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api", TeamID: "alheio"}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("time alheio: %v", err)
 	}
 	e.db.Fail("OrganizationRepos")
-	if _, err := e.conns.Match(ctx, e.Ana, lab+"/acme/api", "", ""); !errors.Is(err, storetest.ErrInjected) {
+	if _, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: lab + "/acme/api"}); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("sem ler a lista: %v", err)
 	}
 }

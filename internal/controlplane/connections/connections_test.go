@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +28,7 @@ type server struct {
 	repos []string // repositórios da última conferência de permissões
 	// A busca de repositórios: o que ela acha, o que foi pedido e se nunca responde.
 	found   scm.RepoPage
+	mu      sync.Mutex
 	queries []scm.RepoQuery
 	slow    bool
 }
@@ -56,6 +59,26 @@ type vault struct {
 	mu   sync.Mutex
 	fail string // "read", "write" ou "delete"
 	at   int    // quantas dessa operação ainda passam
+	kept map[string]bool
+}
+
+// keep registra que o cofre tem (ou não) algo em path.
+func (v *vault) keep(path string, has bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.kept == nil {
+		v.kept = map[string]bool{}
+	}
+	if v.kept[path] = has; !has {
+		delete(v.kept, path)
+	}
+}
+
+// paths são os caminhos que têm algo.
+func (v *vault) paths() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Collect(maps.Keys(v.kept))
 }
 
 func (v *vault) check(op string) error {
@@ -87,6 +110,7 @@ func (v *vault) Write(ctx context.Context, path string, data map[string]string) 
 	if err := v.check("write"); err != nil {
 		return err
 	}
+	v.keep(path, true)
 	return v.KV.Write(ctx, path, data)
 }
 
@@ -94,6 +118,7 @@ func (v *vault) Delete(ctx context.Context, path string) error {
 	if err := v.check("delete"); err != nil {
 		return err
 	}
+	v.keep(path, false)
 	return v.KV.Delete(ctx, path)
 }
 
@@ -482,16 +507,16 @@ func TestContaDeUmRepositorio(t *testing.T) {
 		"https://github.com/acme/api": {"", cp.AccountNone, 0},
 		"":                            {"", cp.AccountNone, 0},
 	} {
-		got, err := e.conns.Match(ctx, e.Ana, repo, "", "")
+		got, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: repo})
 		if err != nil || got.ConnectionID != want.id || got.Reason != want.reason || got.Candidates == nil || len(got.Candidates) != want.candidates {
 			t.Errorf("%q: %+v %v", repo, got, err)
 		}
 	}
-	if _, err := e.conns.Match(ctx, e.Ana, "x", "", ""); !errors.Is(err, cp.ErrInvalidInput) {
+	if _, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: "x"}); !errors.Is(err, cp.ErrInvalidInput) {
 		t.Errorf("endereço inválido: %v", err)
 	}
 	e.db.Fail("ListConnections")
-	if _, err := e.conns.Match(ctx, e.Ana, "https://gitlab.com/a/b", "", ""); !errors.Is(err, storetest.ErrInjected) {
+	if _, err := e.conns.Match(ctx, e.Ana, connections.MatchQuery{RepoURL: "https://gitlab.com/a/b"}); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("banco fora do ar: %v", err)
 	}
 }

@@ -198,6 +198,10 @@ const (
 	RepoLevelOrganization = "organization"
 	RepoLevelTeam         = "team"
 	RepoLevelConnection   = "connection"
+	// RepoLevelTeamConnection é a lista da conta de um time.
+	RepoLevelTeamConnection = "team_connection"
+	// RepoLevelTeamAccounts é a regra que desliga as contas de time.
+	RepoLevelTeamAccounts = "team_accounts"
 )
 
 // RepoDeniedError é a recusa de um repositório fora da lista de um dos níveis.
@@ -214,6 +218,10 @@ func (e *RepoDeniedError) Error() string {
 		return "a organização não deixa os agentes trabalharem em " + e.Repo + "; quem administra a plataforma pode liberá-lo"
 	case RepoLevelTeam:
 		return "o time não deixa os agentes trabalharem em " + e.Repo + "; quem administra a plataforma pode liberá-lo"
+	case RepoLevelTeamConnection:
+		return "a conta de código do time não está liberada para " + e.Repo + "; quem cuida do time pode liberá-lo em Times"
+	case RepoLevelTeamAccounts:
+		return teamAccountsOff
 	}
 	return "a conta de código não está liberada para " + e.Repo + "; quem é dono dela pode liberá-lo em Configurações, em Contas de código"
 }
@@ -226,7 +234,14 @@ func RepoDenied(err error) bool {
 
 // RepoUse é o trabalho de um recurso num repositório: de quem, em que time e com
 // que conta. ConnectionID vazio é a regra automática; TeamID vazio, pessoal.
-type RepoUse struct{ OwnerID, TeamID, ConnectionID, RepoURL string }
+type RepoUse struct {
+	OwnerID, TeamID, ConnectionID, RepoURL string
+	// New é o recurso que a pessoa está criando agora: só ele começa com uma
+	// conta do time sem que alguém a escolha. O que já existe não muda de conta.
+	New bool
+	// Unattended é o trabalho de um gatilho ou agendamento.
+	Unattended bool
+}
 
 // RepoUse é o repositório em que a sandbox trabalha.
 func (sb Sandbox) RepoUse() RepoUse {
@@ -235,7 +250,7 @@ func (sb Sandbox) RepoUse() RepoUse {
 
 // RepoUse é o repositório em que o gatilho trabalha.
 func (t Trigger) RepoUse() RepoUse {
-	return RepoUse{OwnerID: t.OwnerID, TeamID: t.TeamID, ConnectionID: t.ConnectionID, RepoURL: t.RepoURL}
+	return RepoUse{OwnerID: t.OwnerID, TeamID: t.TeamID, ConnectionID: t.ConnectionID, RepoURL: t.RepoURL, Unattended: true}
 }
 
 // checkRules decide se a organização, o time e a conta deixam trabalhar no
@@ -261,7 +276,11 @@ func (a *Accounts) checkRules(ctx context.Context, use RepoUse, c *Connection) e
 		}
 	}
 	if c != nil && !c.Repositories.Allows(use.RepoURL) {
-		return &RepoDeniedError{RepoLevelConnection, RepoName(use.RepoURL)}
+		level := RepoLevelConnection
+		if c.TeamID != "" {
+			level = RepoLevelTeamConnection
+		}
+		return &RepoDeniedError{level, RepoName(use.RepoURL)}
 	}
 	return nil
 }
@@ -286,8 +305,7 @@ func (a *Accounts) CheckShared(ctx context.Context, teamID, repoURL string) erro
 // Refusals é CheckRepo para uma lista: o motivo de cada recusa, ou vazio.
 // Enquanto as contas antigas de alguém são importadas, não há recusa conhecida.
 func (a *Accounts) Refusals(ctx context.Context, uses []RepoUse) ([]string, error) {
-	once := *a
-	once.store = &readOnce{AccountStore: a.store, teams: map[string]RepoRule{}, conns: map[string][]Connection{}}
+	once := a.once()
 	out := make([]string, len(uses))
 	for i, use := range uses {
 		if use.RepoURL == "" {
@@ -304,12 +322,21 @@ func (a *Accounts) Refusals(ctx context.Context, uses []RepoUse) ([]string, erro
 	return out, nil
 }
 
+// once é a mesma escolha, que lê uma vez só o que se repete.
+func (a *Accounts) once() *Accounts {
+	once := *a
+	once.store = &readOnce{AccountStore: a.store, teams: map[string]RepoRule{}, conns: map[string][]Connection{}, ofTeam: map[string][]Connection{}, users: map[string]User{}}
+	return &once
+}
+
 // readOnce lê uma vez só o que se repete numa lista de recursos.
 type readOnce struct {
 	AccountStore
 	org     *RepoRule
 	teams   map[string]RepoRule
 	conns   map[string][]Connection
+	ofTeam  map[string][]Connection
+	users   map[string]User
 	pending []string
 }
 
@@ -330,6 +357,14 @@ func (r *readOnce) TeamRepos(ctx context.Context, id string) (RepoRule, error) {
 
 func (r *readOnce) ListConnections(ctx context.Context, ownerID string) ([]Connection, error) {
 	return remember(r.conns, ownerID, func() ([]Connection, error) { return r.AccountStore.ListConnections(ctx, ownerID) })
+}
+
+func (r *readOnce) TeamConnections(ctx context.Context, teamID string) ([]Connection, error) {
+	return remember(r.ofTeam, teamID, func() ([]Connection, error) { return r.AccountStore.TeamConnections(ctx, teamID) })
+}
+
+func (r *readOnce) GetUser(ctx context.Context, id string) (User, error) {
+	return remember(r.users, id, func() (User, error) { return r.AccountStore.GetUser(ctx, id) })
 }
 
 func (r *readOnce) PendingImports(ctx context.Context) ([]string, error) {

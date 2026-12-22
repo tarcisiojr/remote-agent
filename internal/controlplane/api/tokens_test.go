@@ -83,6 +83,10 @@ var browserRoutes = []string{
 	// As listas de repositórios: um token não muda o que o limita, nem procura com a conta.
 	"GET /connections/{id}/repositories", "POST /connections/{id}/repositories/impact",
 	"GET /organization/repositories", "PUT /organization/repositories", "POST /organization/repositories/impact",
+	"GET /teams/{id}/connections", "POST /teams/{id}/connections",
+	"PATCH /teams/{id}/connections/{connectionId}", "DELETE /teams/{id}/connections/{connectionId}",
+	"GET /teams/{id}/connections/{connectionId}/permissions", "GET /teams/{id}/connections/{connectionId}/usage",
+	"GET /teams/{id}/connections/{connectionId}/repositories", "POST /teams/{id}/connections/{connectionId}/repositories/impact",
 	"GET /teams/{id}/repositories", "PUT /teams/{id}/repositories", "POST /teams/{id}/repositories/impact",
 	"GET /me", "PUT /me/password", "GET /triggers/{id}/webhook",
 	"GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "GET /token-policy", "PUT /token-policy", "GET /access/tokens",

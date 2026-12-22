@@ -30,6 +30,9 @@ type RepoBase struct {
 	BlueprintID string
 	CreatedAt   time.Time
 	UsedAt      time.Time
+	// TeamConnectionID é a conta do time que leu o repositório; vazio, foi a da
+	// pessoa. Só serve a quem usa a mesma: quem sai do time perde a cópia.
+	TeamConnectionID string
 }
 
 // repoBaseKey separa também as portas: são servidores diferentes nas listas de
@@ -37,7 +40,7 @@ type RepoBase struct {
 func repoBaseKey(repoURL string) string { return strings.ToLower(RepoName(repoURL)) }
 
 func (b RepoBase) serves(o RepoBase) bool {
-	return b.OwnerID == o.OwnerID && b.Repo == o.Repo && b.BlueprintID == o.BlueprintID
+	return b.OwnerID == o.OwnerID && b.Repo == o.Repo && b.BlueprintID == o.BlueprintID && b.TeamConnectionID == o.TeamConnectionID
 }
 
 // wantsRepoBase: sem cópia instantânea, a base gastaria o disco que se quer
@@ -53,7 +56,11 @@ func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 		s.log.WarnContext(ctx, "bases de repositório indisponíveis", "erro", err)
 		return RepoBase{}, false
 	}
-	want := RepoBase{OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint}
+	teamAccount, err := s.teamAccountOf(ctx, sb)
+	if err != nil {
+		return RepoBase{}, false
+	}
+	want := RepoBase{OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint, TeamConnectionID: teamAccount}
 	for _, b := range all { // da mais nova para a mais antiga
 		if b.serves(want) {
 			b.UsedAt = s.now().UTC()
@@ -66,6 +73,20 @@ func (s *Service) repoBase(ctx context.Context, sb Sandbox) (RepoBase, bool) {
 	return RepoBase{}, false
 }
 
+// teamAccountOf é a conta de time com que a sandbox lê o repositório; vazio, é a
+// da pessoa ou nenhuma. A do time está sempre gravada na sandbox. O erro é de uma
+// conta que não vale mais.
+func (s *Service) teamAccountOf(ctx context.Context, sb Sandbox) (string, error) {
+	if sb.ConnectionID == "" {
+		return "", nil
+	}
+	c, err := s.accounts.Connection(ctx, sb.RepoUse())
+	if err != nil || c.TeamID == "" {
+		return "", err
+	}
+	return c.ID, nil
+}
+
 // saveRepoBase guarda o workspace da sandbox recém-criada. O agentd só se
 // conecta depois de clonar e preparar, então é isso que se espera. Se uma sessão
 // começar no meio, a próxima sandbox desfaz o que veio a mais.
@@ -73,9 +94,13 @@ func (s *Service) saveRepoBase(ctx context.Context, sb Sandbox) {
 	if !s.waitConnected(ctx, sb.ID) || s.accounts.CheckRepo(ctx, sb.RepoUse()) != nil {
 		return
 	}
+	teamAccount, err := s.teamAccountOf(ctx, sb)
+	if err != nil {
+		return
+	}
 	now := s.now().UTC()
-	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now}
-	err := s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
+	base := RepoBase{Volume: ids.New("ra-base-"), OwnerID: sb.OwnerID, Repo: repoBaseKey(sb.RepoURL), BlueprintID: sb.Blueprint, CreatedAt: now, UsedAt: now, TeamConnectionID: teamAccount}
+	err = s.prov.SnapshotVolume(ctx, s.cfg.SandboxImage, WorkspaceVolume(sb.ID), base.Volume)
 	if errors.Is(err, provider.ErrCredentialsFound) {
 		s.log.InfoContext(ctx, "repositório com credenciais: sem base para as próximas sandboxes", "sandbox", sb.ID)
 		return
@@ -149,5 +174,23 @@ func (s *Service) PruneRepoBases(ctx context.Context) error {
 // refusedBase diz se o repositório da base saiu das listas. A usada há pouco
 // fica até a próxima limpeza: uma sandbox pode estar copiando dela.
 func (s *Service) refusedBase(ctx context.Context, b RepoBase, now time.Time) bool {
-	return now.Sub(b.UsedAt) > repoBaseGrace && RepoDenied(s.accounts.CheckRepo(ctx, RepoUse{OwnerID: b.OwnerID, RepoURL: "https://" + b.Repo}))
+	if now.Sub(b.UsedAt) <= repoBaseGrace {
+		return false
+	}
+	use := RepoUse{OwnerID: b.OwnerID, RepoURL: "https://" + b.Repo}
+	if b.TeamConnectionID == "" {
+		return RepoDenied(s.accounts.CheckRepo(ctx, use))
+	}
+	c, err := s.store.GetConnection(ctx, b.TeamConnectionID)
+	if errors.Is(err, ErrNotFound) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	// Quem saiu do time também perde a cópia: a conta some para ele.
+	use.TeamID, use.ConnectionID = c.TeamID, c.ID
+	_, err = s.accounts.Connection(ctx, use)
+	var missing *AccountMissingError
+	return RepoDenied(err) || errors.As(err, &missing)
 }

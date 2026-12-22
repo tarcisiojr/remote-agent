@@ -1,5 +1,5 @@
-// Package connections cuida das contas de código das pessoas: conectar, trocar
-// o token, apagar, dizer onde cada uma é usada e importar as do formato antigo.
+// Package connections cuida das contas de código das pessoas e dos times:
+// conectar, trocar o token, apagar, dizer onde cada uma é usada e importar as do formato antigo.
 // Qual conta um repositório usa é decidido por cp.PickConnection.
 package connections
 
@@ -23,6 +23,9 @@ import (
 type Store interface {
 	cp.ConnectionStore
 	cp.AccountStore
+	Organization(ctx context.Context) (cp.Organization, error)
+	GetTeam(ctx context.Context, id string) (cp.Team, error)
+	ListMembers(ctx context.Context, teamID string) ([]cp.Member, error)
 	ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox, error)
 	ListTriggers(ctx context.Context, reach cp.Reach) ([]cp.Trigger, error)
 }
@@ -62,25 +65,26 @@ func (e *RejectedError) Unwrap() error { return e.Err }
 // BadToken diz se o problema é o token, e não o servidor.
 func (e *RejectedError) BadToken() bool { return errors.Is(e.Err, scm.ErrUnauthorized) }
 
-// Service cuida das contas de código.
+// Service cuida das contas de código da pessoa que pede ou, com Team, das de um time.
 type Service struct {
 	store Store
 	vault Vault
 	scm   scm.Registry
 	// accounts decide em quais repositórios cada conta trabalha.
-	accounts cp.GitAccounts
+	accounts *cp.Accounts
 	audit    cp.Auditor
 	log      *slog.Logger
-	owners   sync.Map // por pessoa: uma mudança de cada vez, no banco e no cofre
+	holders  *sync.Map // por titular: uma mudança de cada vez, no banco e no cofre
+	teamID   string    // vazio, as contas são de quem pede
 }
 
 // New cria o serviço.
 func New(store Store, vault Vault, registry scm.Registry, audit cp.Auditor, log *slog.Logger) *Service {
-	return &Service{store: store, vault: vault, scm: registry, accounts: cp.NewAccounts(store, vault, registry), audit: audit, log: log}
+	return &Service{store: store, vault: vault, scm: registry, accounts: cp.NewAccounts(store, vault, registry), audit: audit, log: log, holders: &sync.Map{}}
 }
 
-func (s *Service) lock(ownerID string) (unlock func()) {
-	v, _ := s.owners.LoadOrStore(ownerID, &sync.Mutex{})
+func (s *Service) lock(holder string) (unlock func()) {
+	v, _ := s.holders.LoadOrStore(holder, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
 	mu.Lock()
 	return mu.Unlock
@@ -99,6 +103,8 @@ type Request struct {
 	// Repositories são os repositórios em que a conta pode ser usada. É preciso
 	// dizer: faltar não é o mesmo que todos.
 	Repositories *cp.RepoRule `json:"repositories"`
+	// Confirm aceita pôr no time uma conta que alguém usa como pessoal.
+	Confirm bool `json:"confirm"`
 }
 
 // Patch traz só o que muda numa conta.
@@ -111,7 +117,8 @@ type Patch struct {
 	Default *bool     `json:"default"`
 	// Repositories troca a lista inteira; sem ele, ela fica como está.
 	Repositories *cp.RepoRuleChange `json:"repositories"`
-	// Confirm aceita que a conta passe a ser de outro usuário ou servidor.
+	// Confirm aceita que a conta passe a ser de outro usuário ou servidor e, no
+	// time, que ela seja a pessoal de alguém.
 	Confirm bool `json:"confirm"`
 }
 
@@ -132,14 +139,38 @@ func (s *Service) Servers() []Server {
 	return out
 }
 
-// List são as contas da pessoa, por nome.
+// List são as contas da pessoa ou do time, por nome.
 func (s *Service) List(ctx context.Context, user cp.User) ([]cp.Connection, error) {
+	if s.teamID != "" {
+		if err := cp.Authorize(user, cp.ViewTeamAccounts, cp.Resource{TeamID: s.teamID}); err != nil {
+			return nil, err
+		}
+		return s.store.TeamConnections(ctx, s.teamID)
+	}
 	return s.store.ListConnections(ctx, user.ID)
+}
+
+// blank é a conta nova de quem pede ou do time, e quantas ele pode ter.
+func (s *Service) blank(ctx context.Context, user cp.User) (c cp.Connection, limit int, err error) {
+	c = cp.Connection{ID: ids.New("con-"), OwnerID: user.ID}
+	if s.teamID == "" {
+		return c, cp.MaxConnections, cp.CheckOperator(user)
+	}
+	c.OwnerID, c.TeamID, c.CreatedBy = "", s.teamID, user.ID
+	if err := cp.Authorize(user, cp.ManageTeamAccounts, c.Resource()); err != nil {
+		return cp.Connection{}, 0, err
+	}
+	rules, err := s.rules(ctx)
+	if err == nil && !rules.Enabled {
+		err = cp.ErrTeamAccountsOff
+	}
+	return c, cp.MaxTeamConnections, err
 }
 
 // Create confere o token no servidor e conecta a conta.
 func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Connection, error) {
-	if err := cp.CheckOperator(user); err != nil {
+	c, limit, err := s.blank(ctx, user)
+	if err != nil {
 		return cp.Connection{}, err
 	}
 	p, ok := s.scm.ByID(req.Provider)
@@ -149,8 +180,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 	if req.BaseURL == "" {
 		req.BaseURL = p.BaseURL
 	}
-	c := cp.Connection{ID: ids.New("con-"), OwnerID: user.ID, Provider: p.ID}
-	var err error
+	c.Provider = p.ID
 	if c.BaseURL, err = cleanBase(req.BaseURL); err != nil {
 		return cp.Connection{}, err
 	}
@@ -163,15 +193,23 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 	if c.Repositories, err = req.Repositories.Clean(c.BaseURL); err != nil {
 		return cp.Connection{}, err
 	}
+	if err := s.checkRepos(ctx, c.Repositories); err != nil {
+		return cp.Connection{}, err
+	}
 	token := strings.TrimSpace(req.Token)
 	if c.Username, err = s.checkToken(ctx, p, c.BaseURL, token); err != nil {
 		return cp.Connection{}, err
 	}
-	defer s.lock(user.ID)()
+	if !req.Confirm {
+		if err := s.checkShared(ctx, c); err != nil {
+			return cp.Connection{}, err
+		}
+	}
+	defer s.lock(c.Holder())()
 	if c.Name, err = s.name(ctx, c, req.Name); err != nil {
 		return cp.Connection{}, err
 	}
-	if err := s.save(ctx, c, token, cp.MaxConnections); err != nil {
+	if err := s.save(ctx, c, token, limit); err != nil {
 		return cp.Connection{}, err
 	}
 	created, err := s.finish(ctx, c.ID, req.Default)
@@ -181,7 +219,7 @@ func (s *Service) Create(ctx context.Context, user cp.User, req Request) (cp.Con
 		}
 		return cp.Connection{}, err
 	}
-	s.audit.Audit(ctx, user, "connection.create", c.ID, describe(created)+", repositórios="+describeRepos(created.Repositories))
+	s.audit.Audit(ctx, user, s.auditName("create"), c.ID, describe(created)+", repositórios="+describeList(created))
 	return created, nil
 }
 
@@ -226,13 +264,17 @@ func (s *Service) drop(ctx context.Context, c cp.Connection) error {
 	return s.store.DeleteConnection(ctx, c.ID)
 }
 
-// get devolve a conta se a pessoa puder fazer a ação nela.
+// get devolve a conta se a pessoa puder fazer a ação nela. A conta de um time só
+// é achada por ele, e a pessoal, só fora de um: as regras são outras.
 func (s *Service) get(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Connection, error) {
 	c, err := s.store.GetConnection(ctx, id)
 	if err != nil {
 		return cp.Connection{}, err
 	}
-	if err := cp.Authorize(user, action, c.Resource()); err != nil {
+	if c.TeamID != s.teamID {
+		return cp.Connection{}, cp.ErrNotFound
+	}
+	if err := cp.Authorize(user, s.action(action), c.Resource()); err != nil {
 		return cp.Connection{}, err
 	}
 	return c, nil
@@ -241,10 +283,11 @@ func (s *Service) get(ctx context.Context, user cp.User, action cp.Action, id st
 // Update muda a conta e, com Token, o troca. O id não muda: quem usa a conta
 // segue com ela.
 func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) (cp.Connection, error) {
-	if _, err := s.get(ctx, user, cp.EditConnection, id); err != nil {
+	seen, err := s.get(ctx, user, cp.EditConnection, id)
+	if err != nil {
 		return cp.Connection{}, err
 	}
-	defer s.lock(user.ID)()
+	defer s.lock(seen.Holder())()
 	old, err := s.get(ctx, user, cp.EditConnection, id) // o que vale depois de esperar a vez
 	if err != nil {
 		return cp.Connection{}, err
@@ -267,6 +310,9 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 		if c.Repositories, err = p.Repositories.Rule().Clean(c.BaseURL); err != nil {
 			return cp.Connection{}, err
 		}
+		if err := s.checkRepos(ctx, c.Repositories); err != nil {
+			return cp.Connection{}, err
+		}
 	} else if !c.Repositories.All && !scm.SameHost(c.BaseURL, old.BaseURL) {
 		return cp.Connection{}, fmt.Errorf("%w: a lista de repositórios é do endereço antigo; mande a do novo", cp.ErrInvalidInput)
 	}
@@ -287,6 +333,11 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 		return cp.Connection{}, fmt.Errorf("%w: para mudar o endereço, informe também um token do servidor novo", cp.ErrInvalidInput)
 	}
 	if !p.Confirm && (c.BaseURL != old.BaseURL || !strings.EqualFold(c.Username, old.Username)) {
+		// Antes da troca: a mesma confirmação vale para as duas, e o aviso de que
+		// a conta é de alguém não pode passar em silêncio.
+		if err := s.checkShared(ctx, c); err != nil {
+			return cp.Connection{}, err
+		}
 		return cp.Connection{}, fmt.Errorf("%w: ela era %s em %s e seria %s em %s; confirme para trocar",
 			ErrIdentityChange, old.Username, scm.Host(old.BaseURL), c.Username, scm.Host(c.BaseURL))
 	}
@@ -298,7 +349,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, p Patch) 
 	if err := s.replace(ctx, old, c, token); err != nil {
 		return cp.Connection{}, err
 	}
-	s.audit.Audit(ctx, user, "connection.update", c.ID, describe(c)+changes(old, c, token != ""))
+	s.audit.Audit(ctx, user, s.auditName("update"), c.ID, describe(c)+changes(old, c, token != ""))
 	return s.store.GetConnection(ctx, id)
 }
 
@@ -334,8 +385,8 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err != nil {
 		return err
 	}
-	defer s.lock(user.ID)()
-	if id == importedID(c.OwnerID, c.Provider) {
+	defer s.lock(c.Holder())()
+	if c.TeamID == "" && id == importedID(c.OwnerID, c.Provider) {
 		if err := s.dropLegacy(ctx, c); err != nil {
 			return err
 		}
@@ -346,7 +397,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err := s.store.DeleteConnection(ctx, id); err != nil {
 		return err
 	}
-	s.audit.Audit(ctx, user, "connection.delete", id, describe(c))
+	s.audit.Audit(ctx, user, s.auditName("delete"), id, describe(c))
 	return nil
 }
 
@@ -365,6 +416,13 @@ func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm
 	if err != nil {
 		return scm.TokenReport{}, err
 	}
+	if c.TeamID != "" {
+		repos, err := s.sandboxRepos(ctx, c, usage)
+		if err != nil {
+			return scm.TokenReport{}, err
+		}
+		return s.report(ctx, p, c, token, repos)
+	}
 	uses := make([]cp.RepoUse, len(usage.Triggers))
 	for i, t := range usage.Triggers {
 		uses[i] = cp.RepoUse{OwnerID: c.OwnerID, TeamID: t.teamID, ConnectionID: c.ID, RepoURL: t.RepoURL}
@@ -379,6 +437,30 @@ func (s *Service) Permissions(ctx context.Context, user cp.User, id string) (scm
 			repos = append(repos, path)
 		}
 	}
+	return s.report(ctx, p, c, token, repos)
+}
+
+// sandboxRepos são os repositórios das sandboxes que usam a conta do time e
+// ainda podem trabalhar neles.
+func (s *Service) sandboxRepos(ctx context.Context, c cp.Connection, usage Usage) ([]string, error) {
+	urls := make([]string, len(usage.Sandboxes))
+	for i, sb := range usage.Sandboxes {
+		urls[i] = sb.RepoURL
+	}
+	refusals, err := s.accounts.TeamRefusals(ctx, c, urls)
+	if err != nil {
+		return nil, err
+	}
+	repos := []string{}
+	for i, url := range urls {
+		if path := scm.RepoPath(url); refusals[i] == "" && !slices.Contains(repos, path) {
+			repos = append(repos, path)
+		}
+	}
+	return repos, nil
+}
+
+func (s *Service) report(ctx context.Context, p scm.Provider, c cp.Connection, token string, repos []string) (scm.TokenReport, error) {
 	report, err := p.Client.Permissions(ctx, c.BaseURL, token, repos)
 	if err != nil {
 		return scm.TokenReport{}, &RejectedError{p, err}
@@ -438,7 +520,11 @@ func (s *Service) name(ctx context.Context, c cp.Connection, name string) (strin
 	if utf8.RuneCountInString(name) > maxName || strings.ContainsFunc(name, cp.HiddenRune) {
 		return "", fmt.Errorf("%w: o nome da conta aceita até %d caracteres", cp.ErrInvalidInput, maxName)
 	}
-	conns, err := s.store.ListConnections(ctx, c.OwnerID)
+	list, whose := s.store.ListConnections, "você já tem"
+	if c.TeamID != "" {
+		list, whose = s.store.TeamConnections, "o time já tem"
+	}
+	conns, err := list(ctx, c.Holder())
 	if err != nil {
 		return "", err
 	}
@@ -447,7 +533,7 @@ func (s *Service) name(ctx context.Context, c cp.Connection, name string) (strin
 	}
 	if name != "" {
 		if taken(name) {
-			return "", fmt.Errorf("%w: você já tem uma conta chamada %q", cp.ErrConflict, name)
+			return "", fmt.Errorf("%w: %s uma conta chamada %q", cp.ErrConflict, whose, name)
 		}
 		return name, nil
 	}
@@ -477,7 +563,7 @@ func changes(old, c cp.Connection, token bool) string {
 		out += ", alcance " + strings.Join(c.Scopes, " ")
 	}
 	if !c.Repositories.Equal(old.Repositories) {
-		out += fmt.Sprintf(", repositórios=%s (era %s)", describeRepos(c.Repositories), describeRepos(old.Repositories))
+		out += fmt.Sprintf(", repositórios=%s (era %s)", describeList(c), describeList(old))
 	}
 	if c.Default != old.Default {
 		out += fmt.Sprintf(", padrão=%t", c.Default)

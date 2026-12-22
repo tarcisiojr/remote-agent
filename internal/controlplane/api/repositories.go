@@ -69,6 +69,10 @@ func (s *Server) handleTeamImpact(w http.ResponseWriter, r *http.Request) {
 
 // connectionRepositories procura repositórios com o token da conta.
 func (in *Integrations) connectionRepositories(w http.ResponseWriter, r *http.Request) {
+	searchRepositories(w, r, in.Connections, r.PathValue("id"))
+}
+
+func searchRepositories(w http.ResponseWriter, r *http.Request, accounts *connections.Service, id string) {
 	query := r.URL.Query()
 	page, err := strconv.Atoi(cmp.Or(query.Get("page"), "1"))
 	if err != nil {
@@ -76,7 +80,7 @@ func (in *Integrations) connectionRepositories(w http.ResponseWriter, r *http.Re
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond(w, http.StatusOK)(in.Connections.Repositories(r.Context(), UserFrom(r), r.PathValue("id"), connections.RepoSearch{
+	respond(w, http.StatusOK)(accounts.Repositories(r.Context(), UserFrom(r), id, connections.RepoSearch{
 		Term: query.Get("search"), Page: page, TeamID: query.Get("teamId"),
 	}))
 }

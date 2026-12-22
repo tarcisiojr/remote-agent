@@ -44,10 +44,11 @@ func (s *Store) ListConnections(_ context.Context, ownerID string) ([]cp.Connect
 	return s.connectionsOf(ownerID), nil
 }
 
-func (s *Store) connectionsOf(ownerID string) []cp.Connection {
+// connectionsOf são as contas da pessoa ou do time, por nome.
+func (s *Store) connectionsOf(holder string) []cp.Connection {
 	out := []cp.Connection{}
 	for _, c := range s.connections {
-		if c.OwnerID == ownerID {
+		if c.Holder() == holder {
 			out = append(out, c)
 		}
 	}
@@ -58,6 +59,23 @@ func (s *Store) connectionsOf(ownerID string) []cp.Connection {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out
+}
+
+func (s *Store) TeamConnections(_ context.Context, teamID string) ([]cp.Connection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connectionsOf(teamID), nil
+}
+
+func (s *Store) PersonalConnectionExists(_ context.Context, baseURL, username string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.connections {
+		if c.OwnerID != "" && c.BaseURL == baseURL && strings.EqualFold(c.Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *Store) GetConnection(_ context.Context, id string) (cp.Connection, error) {
@@ -73,12 +91,12 @@ func (s *Store) GetConnection(_ context.Context, id string) (cp.Connection, erro
 // put grava a conta se o nome não se repete, e tira a padrão anterior do
 // servidor se ela tomou o lugar.
 func (s *Store) putConnection(c cp.Connection) error {
-	for _, o := range s.connectionsOf(c.OwnerID) {
+	for _, o := range s.connectionsOf(c.Holder()) {
 		if o.ID != c.ID && strings.EqualFold(o.Name, c.Name) {
 			return cp.ErrConflict
 		}
 	}
-	for _, o := range s.connectionsOf(c.OwnerID) {
+	for _, o := range s.connectionsOf(c.Holder()) {
 		if c.Default && o.ID != c.ID && o.Default && o.BaseURL == c.BaseURL {
 			o.Default, o.UpdatedAt = false, time.Now().UTC()
 			s.connections[o.ID] = o
@@ -94,7 +112,7 @@ func (s *Store) putConnection(c cp.Connection) error {
 
 // firstOn diz se a pessoa não tem outra conta no servidor de c.
 func (s *Store) firstOn(c cp.Connection) bool {
-	return !slices.ContainsFunc(s.connectionsOf(c.OwnerID), func(o cp.Connection) bool { return o.ID != c.ID && o.BaseURL == c.BaseURL })
+	return !slices.ContainsFunc(s.connectionsOf(c.Holder()), func(o cp.Connection) bool { return o.ID != c.ID && o.BaseURL == c.BaseURL })
 }
 
 func (s *Store) CreateConnection(_ context.Context, c cp.Connection, limit int) error {
@@ -103,8 +121,11 @@ func (s *Store) CreateConnection(_ context.Context, c cp.Connection, limit int) 
 	if _, ok := s.connections[c.ID]; ok {
 		return cp.ErrConflict
 	}
-	if limit > 0 && len(s.connectionsOf(c.OwnerID)) >= limit {
-		return cp.ConnectionLimitError(limit)
+	if _, ok := s.teams[c.TeamID]; c.TeamID != "" && !ok {
+		return cp.ErrNotFound
+	}
+	if limit > 0 && len(s.connectionsOf(c.Holder())) >= limit {
+		return cp.ConnectionLimitError(c, limit)
 	}
 	c.Default = c.Default || s.firstOn(c)
 	c.CreatedAt = time.Now().UTC()

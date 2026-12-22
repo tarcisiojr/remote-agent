@@ -95,6 +95,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, status, token.Provider.ID+"_rejected", err.Error())
 	case errors.Is(err, connections.ErrIdentityChange):
 		writeError(w, http.StatusConflict, "identity_change", err.Error())
+	case errors.Is(err, connections.ErrPersonalAccount):
+		writeError(w, http.StatusConflict, "personal_account", err.Error())
 	case errors.As(err, &rejected):
 		writeError(w, http.StatusBadGateway, rejected.Provider+"_error", err.Error())
 	case errors.Is(err, cp.ErrSecretsUnavailable):

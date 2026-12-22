@@ -32,7 +32,7 @@ var everyone = []string{"dona", "membro", "maintainer", "de fora", "admin", "aud
 func newTeam(t *testing.T, edit bool) *team {
 	t.Helper()
 	s := &team{h: newFaultyHarness(t), clients: map[string]*http.Client{}, users: map[string]cp.User{}}
-	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit}}
+	org := cp.Organization{Name: "Acme", Policy: cp.TeamPolicy{MaintainersEdit: edit, TeamAccounts: true}}
 	if err := s.h.store.SetOrganization(context.Background(), org); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +69,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
 		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona", Repositories: cp.AllRepos}, 0),
+		store.CreateConnection(ctx, cp.Connection{ID: id("bot"), TeamID: id("team"), CreatedBy: owner, Provider: "gitlab", Name: id("bot"), BaseURL: "https://gitlab.com", Username: "acme-bot", Repositories: cp.RepoRule{Only: []string{"gitlab.com/g/p"}}}, 0),
 		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
 		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, 1000),
 		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, 1000),
@@ -171,6 +172,15 @@ var routeAccess = map[string]struct {
 	"GET /teams/{id}/repositories":               {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /teams/{id}/repositories":               {sameRepos, []string{"admin"}},
 	"POST /teams/{id}/repositories/impact":       {allRepos, []string{"admin"}},
+	// As contas de código do time: os membros veem e procuram, sem mudar nada.
+	"GET /teams/{id}/connections":                                     {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"POST /teams/{id}/connections":                                    {`{"provider":"gitlab","token":"t","repositories":{"all":false,"only":["g/p"]}}`, []string{"maintainer", "admin"}},
+	"PATCH /teams/{id}/connections/{connectionId}":                    {`{"name":"x"}`, []string{"maintainer", "admin"}},
+	"DELETE /teams/{id}/connections/{connectionId}":                   {"", []string{"maintainer", "admin"}},
+	"GET /teams/{id}/connections/{connectionId}/permissions":          {"", []string{"maintainer", "admin"}},
+	"GET /teams/{id}/connections/{connectionId}/usage":                {"", []string{"maintainer", "admin"}},
+	"GET /teams/{id}/connections/{connectionId}/repositories":         {"", []string{"dona", "membro", "maintainer", "admin"}},
+	"POST /teams/{id}/connections/{connectionId}/repositories/impact": {`{"all":false,"only":[]}`, []string{"maintainer", "admin"}},
 }
 
 // editorRoutes são as que o maintainer também passa quando maintainersEdit está ligada.
@@ -252,7 +262,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			refused := status == http.StatusForbidden || strings.Contains(body, `"code":"not_found"`)
 			allowed := slices.Contains(rule.who, who) || edit && who == "maintainer" && slices.Contains(editorRoutes, name)
@@ -306,7 +316,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:members","team:profile","team:share","team:view","team:webhooks"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:profile","team:share","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}

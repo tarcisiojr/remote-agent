@@ -19,6 +19,7 @@ import (
 	"remote-agents/internal/controlplane/access"
 	"remote-agents/internal/controlplane/auth"
 	"remote-agents/internal/controlplane/blueprints"
+	"remote-agents/internal/controlplane/cptest"
 	"remote-agents/internal/controlplane/memory"
 	"remote-agents/internal/controlplane/memstore"
 	"remote-agents/internal/controlplane/network"
@@ -102,7 +103,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserS
 	sender, _ := webhooks.NewSender("", "")
 	return Services{
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, users, log),
-		Memories: memory.New(db, svc, users), Profiles: profiles.New(db, svc, library, nopApplier{}, users, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc), Tokens: tokens.New(db, svc, log),
+		Memories: memory.New(db, svc, users), Profiles: profiles.New(db, svc, library, nopApplier{}, users, log), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc, cptest.NoAccounts{}), Tokens: tokens.New(db, svc, log),
 		Webhooks: webhooks.New(db, secrets.NewStore(secrets.NewMemory()), svc, sender, nil, log),
 	}
 }

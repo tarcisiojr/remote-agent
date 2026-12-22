@@ -247,14 +247,19 @@ type ThemeStore interface {
 	DeleteTheme(ctx context.Context, id string) error
 }
 
-// ConnectionStore guarda as contas de código das pessoas, sem os tokens.
+// ConnectionStore guarda as contas de código das pessoas e dos times, sem os
+// tokens. O titular de cada uma é a pessoa (OwnerID) ou o time (TeamID).
 type ConnectionStore interface {
 	// ConnectionReader traz as contas por nome.
 	ConnectionReader
 	GetConnection(ctx context.Context, id string) (Connection, error)
-	// CreateConnection devolve ErrConflict se o id ou o nome já existir na
-	// pessoa, ou se ela já tiver limit contas (0 não limita). A primeira de um
-	// servidor nasce como a padrão dele; uma padrão nova tira a anterior.
+	// PersonalConnectionExists diz se alguém conectou como pessoal a conta deste
+	// usuário no servidor.
+	PersonalConnectionExists(ctx context.Context, baseURL, username string) (bool, error)
+	// CreateConnection devolve ErrConflict se o id ou o nome já existir no
+	// titular, ou se ele já tiver limit contas (0 não limita), e ErrNotFound se o
+	// time não existe. A primeira de um servidor nasce como a padrão dele; uma
+	// padrão nova tira a anterior.
 	CreateConnection(ctx context.Context, c Connection, limit int) error
 	// UpdateConnection troca old por c. Devolve ErrConflict se a conta mudou
 	// desde que old foi lida. Ao mudar de servidor, só segue padrão se não

@@ -33,14 +33,23 @@ type Sandboxes interface {
 	FollowPolicies(ctx context.Context)
 }
 
+// Accounts são as contas de código dos times.
+type Accounts interface {
+	// DropTeam apaga os tokens delas e chama then, que apaga o time.
+	DropTeam(ctx context.Context, teamID string, then func() error) error
+}
+
 // Service cria os times e muda quem faz parte deles. Tudo vai para a auditoria.
 type Service struct {
-	store Store
-	audit Sandboxes
+	store    Store
+	audit    Sandboxes
+	accounts Accounts
 }
 
 // New cria o serviço.
-func New(store Store, audit Sandboxes) *Service { return &Service{store: store, audit: audit} }
+func New(store Store, audit Sandboxes, accounts Accounts) *Service {
+	return &Service{store: store, audit: audit, accounts: accounts}
+}
 
 func cleanName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
@@ -186,13 +195,13 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	return t, nil
 }
 
-// Delete apaga o time. Os recursos dele voltam a ser pessoais de cada dono.
+// Delete apaga o time e as contas de código dele. Os recursos dele voltam a ser pessoais de cada dono.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	t, err := s.Get(ctx, user, cp.EditTeam, id)
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteTeam(ctx, id); err != nil {
+	if err := s.accounts.DropTeam(ctx, id, func() error { return s.store.DeleteTeam(ctx, id) }); err != nil {
 		return err
 	}
 	s.audit.FollowPolicies(ctx)

@@ -124,7 +124,7 @@ func (a *Service) fill(ctx context.Context, owner cp.User, t *cp.Trigger, req Sc
 	}
 	// Quem não mexe no repositório nem na conta segue com a que já tem, mas o time
 	// novo também precisa deixar trabalhar nele.
-	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL}
+	use := cp.RepoUse{OwnerID: owner.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, Unattended: true}
 	if req.RepoURL != t.RepoURL || req.changesAccount(*t) {
 		conn, err := cp.BindConnection(ctx, a.accounts, use)
 		if err != nil {

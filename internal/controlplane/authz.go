@@ -52,6 +52,12 @@ const (
 	// elas rodam com a conta de cada membro.
 	ViewTeamProfile Action = "team:profile"
 	EditTeamProfile Action = "team:profile_edit"
+	// ViewTeamAccounts lista as contas de código do time, UseTeamAccount trabalha
+	// com uma, e ManageTeamAccounts as cadastra, troca e apaga: é dar a todos do
+	// time o que o token alcança.
+	ViewTeamAccounts   Action = "team:accounts"
+	UseTeamAccount     Action = "team:accounts_use"
+	ManageTeamAccounts Action = "team:accounts_manage"
 )
 
 // Ações nos recursos das pessoas.
@@ -168,6 +174,11 @@ var rules = map[Action][]Relation{
 
 	ManageTeamWebhooks: {IsMaintainer},
 
+	// O administrador cuida das contas de qualquer time, mas só usa as dos dele.
+	ViewTeamAccounts:   {IsOrgAdmin, IsMember},
+	UseTeamAccount:     {IsMember},
+	ManageTeamAccounts: {IsOrgAdmin, IsMaintainer},
+
 	// O terminal carrega a conta e os segredos do dono: abrir é só dele. O
 	// administrador vê que a sandbox existe, suspende e apaga. O maintainer
 	// também para e apaga o que é do time; alterar ou pôr para rodar é agir com
@@ -253,8 +264,9 @@ func (t Task) Resource() Resource { return Resource{OwnerID: t.OwnerID} }
 // Resource descreve a nota para a autorização.
 func (m Memory) Resource() Resource { return Resource{OwnerID: m.OwnerID, TeamID: m.TeamID} }
 
-// Resource descreve a conta de código para a autorização. Ela é só da pessoa.
-func (c Connection) Resource() Resource { return Resource{OwnerID: c.OwnerID} }
+// Resource descreve a conta de código para a autorização: só da pessoa ou
+// do time. As ações são outras: connection:* na pessoal, team:accounts* na do time.
+func (c Connection) Resource() Resource { return Resource{OwnerID: c.OwnerID, TeamID: c.TeamID} }
 
 // Resource descreve o blueprint para a autorização. Os do catálogo são da
 // organização: não têm dono.

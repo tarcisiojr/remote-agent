@@ -3,6 +3,7 @@ package memstore
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -147,6 +148,7 @@ func (s *Store) DeleteTeam(_ context.Context, id string) error {
 	delete(s.teams, id)
 	delete(s.members, id)
 	delete(s.teamRepos, id)
+	maps.DeleteFunc(s.connections, func(_ string, c cp.Connection) bool { return c.TeamID == id })
 	s.leaveTeam(id, "")
 	s.profiles.dropTeam(id)
 	return nil

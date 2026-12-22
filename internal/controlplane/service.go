@@ -146,6 +146,7 @@ type ServiceStore interface {
 	AccountStore
 	GetUser(ctx context.Context, id string) (User, error)
 	Organization(ctx context.Context) (Organization, error)
+	GetConnection(ctx context.Context, id string) (Connection, error)
 	ListTeams(ctx context.Context) ([]Team, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
 	DoneTasks(ctx context.Context) ([]Task, error)
@@ -273,7 +274,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err := policy.CheckSize(req.Size); err != nil {
 		return Sandbox{}, err
 	}
-	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL})
+	conn, err := BindConnection(ctx, s.accounts, RepoUse{OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: req.ConnectionID, RepoURL: req.RepoURL, New: !req.Auto})
 	if err != nil {
 		return Sandbox{}, err
 	}

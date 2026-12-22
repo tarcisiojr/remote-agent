@@ -35,6 +35,7 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 			query: []param{
 				{name: "repoUrl", about: "Endereço do repositório", required: true}, {name: "teamId", about: "Time do recurso"},
 				{name: "connectionId", about: "Conta já escolhida, para conferir a lista dela"},
+				{name: "unattended", about: "`true` para um gatilho ou agendamento, que não usa as contas de um time"},
 			}, out: connections.Match{},
 		},
 		route{pattern: "GET /api/v1/connections/servers", summary: "Lista os servidores de código da instalação", handler: in.connectionServers, out: connectionServers{}},
@@ -52,6 +53,7 @@ func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
 			body: cp.RepoRule{}, needs: []string{"all", "only"}, out: connections.Usage{},
 		},
 	)
+	in.teamAccountRoutes(s, mux)
 }
 
 type (

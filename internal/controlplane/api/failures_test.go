@@ -26,6 +26,7 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/storetest"
+	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/protocol"
 )
 
@@ -97,6 +98,8 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	registry := scm.Registry{gitlab.Provider(glServer.URL, gl), github.Provider(ghServer.URL, github.NewWithHTTP(ghServer.Client()))}
 	services := testServices(cp.Config{AgentKeys: agenttoken.Keys{Current: testKey}, MaxPerUser: 50, SCM: registry}, db, liveStore{store: store}, sec)
 	svc := services.Sandboxes
+	accounts := connections.New(db, sec, registry, svc, log)
+	services.Teams = teams.New(db, svc, accounts)
 	relay := &brokenSessions{}
 	auto := automation.New(automation.Deps{
 		Keys: agenttoken.Keys{Current: testKey}, Sandboxes: svc, Blueprints: services.Blueprints.Library, Store: db, Sessions: relay, Accounts: svc.Accounts(), SCM: registry, Log: log,
@@ -104,7 +107,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 	auto.PollInterval, auto.ReadyTimeout = time.Millisecond, time.Second
 	authn := auth.NewDev("/api/auth/callback")
 	srv := New(Config{PublicURL: "/"}, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken},
-		&Integrations{Secrets: sec, Connections: connections.New(db, sec, registry, svc, log)}, &AutomationRoutes{Automation: auto},
+		&Integrations{Secrets: sec, Connections: accounts}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
 		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
 	ts := httptest.NewServer(handler(t, srv))

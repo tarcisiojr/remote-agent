@@ -1,0 +1,334 @@
+package controlplane_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"remote-agents/internal/agenttoken"
+	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/storetest"
+)
+
+const teamRepo = "https://gitlab.com/acme/api"
+
+var teamAccountsOn = cp.TeamPolicy{TeamAccounts: true}
+
+// robotEnv tem a Ana nos times web e dados, sem conta pessoal, e o robô "bot" no
+// web, liberado para gitlab.com/acme.
+func robotEnv(t *testing.T) (cptest.Env, *storetest.Faulty, *cp.Accounts) {
+	t.Helper()
+	secrets := cptest.Secrets{GitLab: &cptest.Credential{BaseURL: "https://gitlab.com", Token: "tok"}}
+	e := cptest.Setup(t, nil, secrets)
+	db := storetest.NewFaulty(e.Store)
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20}, db, e.Prov, nil, secrets)
+	setOrgPolicy(t, e, teamAccountsOn)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Bia: cp.TeamMaintainer})
+	e.Team(t, "dados", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember})
+	must(t, e.Store.DeleteConnection(context.Background(), "con-gitlab-"+e.Ana.ID))
+	addRobot(t, e, "bot", "web", only("gitlab.com/acme"))
+	return e, db, cp.NewAccounts(db, secrets, cptest.SCM(nil))
+}
+
+func setOrgPolicy(t *testing.T, e cptest.Env, p cp.TeamPolicy) {
+	t.Helper()
+	must(t, e.Store.SetOrganization(context.Background(), cp.Organization{Name: "Acme", Policy: p}))
+}
+
+func addRobot(t *testing.T, e cptest.Env, id, team string, repos cp.RepoRule) {
+	t.Helper()
+	must(t, e.Store.CreateConnection(context.Background(), cp.Connection{
+		ID: id, TeamID: team, Provider: cp.ProviderGitLab, Name: id, BaseURL: "https://gitlab.com", Username: "acme-bot", Repositories: repos,
+	}, 0))
+}
+
+func addPersonal(t *testing.T, e cptest.Env, id string, repos cp.RepoRule) {
+	t.Helper()
+	must(t, e.Store.CreateConnection(context.Background(), cp.Connection{
+		ID: id, OwnerID: e.Ana.ID, Provider: cp.ProviderGitLab, Name: id, BaseURL: "https://gitlab.com", Username: "ana", Repositories: repos,
+	}, 0))
+}
+
+// outcome é a conta escolhida ou, sem uma, o motivo.
+func outcome(c cp.Connection, err error) string {
+	switch {
+	case err == nil:
+		return c.ID
+	case level(err) != "":
+		return level(err)
+	case missing(err) != "":
+		return missing(err)
+	case errors.Is(err, cp.ErrInvalidInput):
+		return "inválido"
+	}
+	return "erro: " + err.Error()
+}
+
+// Uma linha para cada regra de qual conta vence.
+func TestQualContaVence(t *testing.T) {
+	personal := func(repos cp.RepoRule, ids ...string) func(*testing.T, cptest.Env) {
+		return func(t *testing.T, e cptest.Env) {
+			for _, id := range ids {
+				addPersonal(t, e, id, repos)
+			}
+			if len(ids) > 1 { // sem uma padrão, a escolha é da pessoa
+				old, err := e.Store.GetConnection(context.Background(), ids[0])
+				next := old
+				next.Default = false
+				must(t, err, e.Store.UpdateConnection(context.Background(), old, next))
+			}
+		}
+	}
+	policy := func(p cp.TeamPolicy) func(*testing.T, cptest.Env) {
+		return func(t *testing.T, e cptest.Env) { setOrgPolicy(t, e, p) }
+	}
+	for name, c := range map[string]struct {
+		before func(*testing.T, cptest.Env)
+		use    cp.RepoUse
+		want   string
+	}{
+		"nova, sem pessoal: o robô":            {nil, cp.RepoUse{TeamID: "web", New: true}, "bot"},
+		"nova, com pessoal: a pessoal":         {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", New: true}, "minha"},
+		"pessoal recusada não cai para o robô": {personal(only("gitlab.com/outro"), "minha"), cp.RepoUse{TeamID: "web", New: true}, cp.RepoLevelConnection},
+		"pessoal ambígua não cai para o robô":  {personal(cp.AllRepos, "a", "b"), cp.RepoUse{TeamID: "web", New: true}, cp.AccountAmbiguous},
+		"o robô escolhido vence a pessoal":     {personal(cp.AllRepos, "minha"), cp.RepoUse{TeamID: "web", ConnectionID: "bot", New: true}, "bot"},
+		"já existia sem conta: nunca o robô":   {nil, cp.RepoUse{TeamID: "web"}, cp.AccountNone},
+		"já existia com o robô":                {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, "bot"},
+		"pessoal, sem time: nunca o robô":      {nil, cp.RepoUse{New: true}, cp.AccountNone},
+		"pessoal, com o robô escolhido":        {nil, cp.RepoUse{ConnectionID: "bot", New: true}, cp.AccountGone},
+		"o robô de outro time":                 {nil, cp.RepoUse{TeamID: "dados", ConnectionID: "bot", New: true}, cp.AccountGone},
+		"outro time, sem robô":                 {nil, cp.RepoUse{TeamID: "dados", New: true}, cp.AccountNone},
+		"gatilho com o robô":                   {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", Unattended: true}, "inválido"},
+		"gatilho sem conta":                    {nil, cp.RepoUse{TeamID: "web", Unattended: true}, cp.AccountNone},
+		"dois robôs iguais: a pessoa escolhe":  {func(t *testing.T, e cptest.Env) { addRobot(t, e, "bot-2", "web", only("gitlab.com/acme")) }, cp.RepoUse{TeamID: "web", New: true}, "bot"},
+		"fora da lista: segue sem conta":       {nil, cp.RepoUse{TeamID: "web", New: true, RepoURL: "https://gitlab.com/outro/x"}, cp.AccountNone},
+		"fora da lista, com o robô escolhido":  {nil, cp.RepoUse{TeamID: "web", ConnectionID: "bot", RepoURL: "https://gitlab.com/outro/x"}, cp.RepoLevelTeamConnection},
+		"desligado: segue sem conta":           {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", New: true}, cp.AccountNone},
+		"desligado, com o robô já gravado":     {policy(cp.TeamPolicy{}), cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, cp.RepoLevelTeamAccounts},
+		"a lista do time também vale": {func(t *testing.T, e cptest.Env) {
+			must(t, cptest.SetTeamRepos(context.Background(), e.Store, "web", only("gitlab.com/outro")))
+		}, cp.RepoUse{TeamID: "web", ConnectionID: "bot"}, cp.RepoLevelTeam},
+		"\"todos\" sem permissão não libera nada": {func(t *testing.T, e cptest.Env) { addRobot(t, e, "aberto", "web", cp.AllRepos) }, cp.RepoUse{TeamID: "web", ConnectionID: "aberto"}, cp.RepoLevelTeamConnection},
+		"\"todos\" com permissão": {func(t *testing.T, e cptest.Env) {
+			addRobot(t, e, "aberto", "web", cp.AllRepos)
+			setOrgPolicy(t, e, cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true})
+		}, cp.RepoUse{TeamID: "web", ConnectionID: "aberto"}, "aberto"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _, accounts := robotEnv(t)
+			if c.before != nil {
+				c.before(t, e)
+			}
+			c.use.OwnerID = e.Ana.ID
+			if c.use.RepoURL == "" {
+				c.use.RepoURL = teamRepo
+			}
+			if got := outcome(accounts.Connection(context.Background(), c.use)); got != c.want {
+				t.Errorf("%s, esperado %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A mesma sandbox, ligada o tempo todo, perde o robô no próximo uso.
+func TestCorteDoRobo(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		cut  func(e cptest.Env) error
+		want string
+	}{
+		"saiu do time":         {func(e cptest.Env) error { return e.Store.RemoveMember(ctx, "web", e.Ana.ID) }, cp.AccountGone},
+		"time apagado":         {func(e cptest.Env) error { return e.Store.DeleteTeam(ctx, "web") }, cp.AccountGone},
+		"conta apagada":        {func(e cptest.Env) error { return e.Store.DeleteConnection(ctx, "bot") }, cp.AccountGone},
+		"virou auditora":       {func(e cptest.Env) error { return e.Store.SetUserAccess(ctx, e.Ana.ID, cp.RoleAuditor, false) }, cp.AccountGone},
+		"bloqueada":            {func(e cptest.Env) error { return e.Store.SetUserAccess(ctx, e.Ana.ID, cp.RoleDev, true) }, cp.AccountGone},
+		"organização desligou": {func(e cptest.Env) error { return e.Store.SetOrganization(ctx, cp.Organization{Name: "Acme"}) }, cp.RepoLevelTeamAccounts},
+		"time desligou": {func(e cptest.Env) error {
+			return e.Store.UpdateTeam(ctx, cp.Team{ID: "web", Name: "web", Policy: cp.TeamPolicy{NoTeamAccounts: true}})
+		}, cp.RepoLevelTeamAccounts},
+		"saiu da lista do robô": {func(e cptest.Env) error {
+			old, err := e.Store.GetConnection(ctx, "bot")
+			next := old
+			next.Repositories = only("gitlab.com/outro")
+			return errors.Join(err, e.Store.UpdateConnection(ctx, old, next))
+		}, cp.RepoLevelTeamConnection},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _, accounts := robotEnv(t)
+			sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: "web"})
+			if err != nil || sb.ConnectionID != "bot" {
+				t.Fatalf("a sandbox deveria nascer com o robô: %+v %v", sb, err)
+			}
+			e.Svc.Wait()
+			use := func() string {
+				now, err := e.Store.GetSandbox(ctx, sb.ID)
+				must(t, err)
+				got, err := accounts.SandboxAccount(ctx, now)
+				if err != nil && got.Token != "" {
+					t.Error("a recusa trouxe o token")
+				}
+				return outcome(got.Connection, err)
+			}
+			if got := use(); got != "bot" {
+				t.Fatalf("antes: %s", got)
+			}
+			must(t, c.cut(e))
+			if got := use(); got != c.want {
+				t.Errorf("depois: %s, esperado %s", got, c.want)
+			}
+		})
+	}
+}
+
+// Voltar ao time não religa sozinho: a sandbox ficou pessoal ao sair.
+func TestVoltarAoTimeNaoReligaORobo(t *testing.T) {
+	ctx := context.Background()
+	e, _, accounts := robotEnv(t)
+	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: "web"})
+	must(t, err)
+	e.Svc.Wait()
+	must(t, e.Store.RemoveMember(ctx, "web", e.Ana.ID), e.Store.AddMember(ctx, "web", e.Ana.ID, cp.TeamMember))
+	now, err := e.Store.GetSandbox(ctx, sb.ID)
+	must(t, err)
+	if got := outcome(accounts.SandboxConnection(ctx, now)); got != cp.AccountGone {
+		t.Errorf("%s", got)
+	}
+}
+
+// Cadastrar um robô não muda a conta de nada que já existia.
+func TestCadastrarORoboNaoMudaOQueExiste(t *testing.T) {
+	ctx := context.Background()
+	e, _, accounts := robotEnv(t)
+	must(t, e.Store.DeleteConnection(ctx, "bot"),
+		e.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-1", OwnerID: e.Ana.ID, TeamID: "web", Blueprint: "linux-claude", RepoURL: teamRepo, State: cp.StateRunning}, cp.Quota{}),
+		e.Store.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", Provider: cp.ProviderGitLab, OwnerID: e.Ana.ID, TeamID: "web", RepoURL: teamRepo}))
+	addRobot(t, e, "bot", "web", only("gitlab.com/acme"))
+	sb, err1 := e.Store.GetSandbox(ctx, "sbx-1")
+	tr, err2 := e.Store.GetTrigger(ctx, "trg-1")
+	must(t, err1, err2)
+	if got := outcome(accounts.SandboxConnection(ctx, sb)); got != cp.AccountNone {
+		t.Errorf("sandbox: %s", got)
+	}
+	if got := outcome(accounts.TriggerConnection(ctx, tr)); got != cp.AccountNone {
+		t.Errorf("gatilho: %s", got)
+	}
+}
+
+// Na dúvida, recusa: uma leitura que falha não vira "sem conta" nem "liberado".
+func TestFalhaAoLerOTimeNaoLiberaORobo(t *testing.T) {
+	ctx := context.Background()
+	e, db, accounts := robotEnv(t)
+	for _, op := range []string{"GetUser", "TeamConnections"} {
+		db.Fail(op)
+		for _, use := range []cp.RepoUse{{ConnectionID: "bot"}, {New: true}} {
+			use.OwnerID, use.TeamID, use.RepoURL = e.Ana.ID, "web", teamRepo
+			if _, err := accounts.Connection(ctx, use); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("%s: %v", op, err)
+			}
+			if _, _, _, err := accounts.Candidates(ctx, use); !errors.Is(err, storetest.ErrInjected) {
+				t.Errorf("%s, candidatas: %v", op, err)
+			}
+		}
+		db.Fail()
+	}
+	db.Fail("ListConnections")
+	if _, _, _, err := accounts.Candidates(ctx, cp.RepoUse{OwnerID: e.Ana.ID, RepoURL: teamRepo}); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("candidatas: %v", err)
+	}
+	db.Fail("OrganizationRepos")
+	if _, err := accounts.TeamRefusals(ctx, cp.Connection{TeamID: "web"}, []string{teamRepo}); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("recusas: %v", err)
+	}
+	db.Fail()
+	if got := outcome(accounts.Connection(ctx, cp.RepoUse{OwnerID: "ninguém", TeamID: "web", RepoURL: teamRepo, New: true})); got != cp.AccountNone {
+		t.Errorf("pessoa que não existe: %s", got)
+	}
+}
+
+// O time só restringe, e sem escolha da organização tudo fica fechado.
+func TestRegrasDasContasDeTime(t *testing.T) {
+	for _, c := range []struct {
+		org, team cp.TeamPolicy
+		want      cp.TeamAccountRules
+	}{
+		{want: cp.TeamAccountRules{}},
+		{org: cp.TeamPolicy{TeamAccountsAnyRepo: true}, want: cp.TeamAccountRules{}},
+		{team: cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}, want: cp.TeamAccountRules{}},
+		{org: teamAccountsOn, team: cp.TeamPolicy{TeamAccountsAnyRepo: true}, want: cp.TeamAccountRules{Enabled: true}},
+		{org: cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}, want: cp.TeamAccountRules{Enabled: true, AnyRepo: true}},
+		{org: cp.TeamPolicy{TeamAccounts: true, TeamAccountsAnyRepo: true}, team: cp.TeamPolicy{NoTeamAccounts: true}, want: cp.TeamAccountRules{}},
+	} {
+		if got := c.org.TeamAccountRules(c.team); got != c.want {
+			t.Errorf("%+v com %+v: %+v", c.org, c.team, got)
+		}
+	}
+	err := &cp.RepoDeniedError{Level: cp.RepoLevelTeamConnection, Repo: "gitlab.com/acme/api"}
+	if !strings.Contains(err.Error(), "quem cuida do time") {
+		t.Error(err)
+	}
+	if err := cp.TokenMissing(cp.Connection{TeamID: "web", BaseURL: "https://gitlab.com"}); !strings.Contains(err.Error(), "quem cuida do time") {
+		t.Error(err)
+	}
+}
+
+// A cópia do clone lida pelo robô só serve a quem ainda o usa.
+func TestCopiaDoCloneNaoSobreviveASaidaDoTime(t *testing.T) {
+	ctx := context.Background()
+	e, db, _ := robotEnv(t)
+	e.Prov.Instant = true
+	e.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 20, LivePoll: time.Millisecond}, db, e.Prov, cptest.LiveAll{Store: e.Store}, cptest.Secrets{GitLab: &cptest.Credential{BaseURL: "https://gitlab.com", Token: "tok"}})
+	create := func(team string) string {
+		t.Helper()
+		sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", RepoURL: teamRepo, TeamID: team})
+		must(t, err)
+		cptest.WaitState(t, e, sb.ID, cp.StateRunning)
+		return e.Prov.Specs[len(e.Prov.Specs)-1].TemplateVolume
+	}
+	if create("web") != "" {
+		t.Fatal("a primeira não tem de onde copiar")
+	}
+	all := bases(t, e)
+	if len(all) != 1 || all[0].TeamConnectionID != "bot" {
+		t.Fatalf("cópia: %+v", all)
+	}
+	if create("web") != all[0].Volume {
+		t.Error("a do mesmo robô deveria partir da cópia")
+	}
+	if got := create(""); got == all[0].Volume {
+		t.Error("uma sandbox pessoal partiu do que só o robô leu")
+	}
+	must(t, e.Store.RemoveMember(ctx, "web", e.Ana.ID))
+	if got := create(""); got == all[0].Volume {
+		t.Error("fora do time, partiu do que só o robô leu")
+	}
+
+	// Na limpeza, sai a cópia de quem não usa mais o robô; na dúvida, fica.
+	robotBase := all[0]
+	robotBase.UsedAt = time.Now().Add(-2 * time.Hour)
+	has := func() bool {
+		for _, b := range bases(t, e) {
+			if b.Volume == robotBase.Volume {
+				return true
+			}
+		}
+		return false
+	}
+	must(t, e.Store.DeleteRepoBase(ctx, robotBase.Volume), e.Store.SaveRepoBase(ctx, robotBase))
+	db.Fail("GetConnection")
+	must(t, e.Svc.PruneRepoBases(ctx))
+	if !has() {
+		t.Error("com o banco fora, a cópia deveria ficar")
+	}
+	db.Fail()
+	must(t, e.Svc.PruneRepoBases(ctx))
+	if has() {
+		t.Error("a cópia de quem saiu do time deveria sair")
+	}
+	must(t, e.Store.SaveRepoBase(ctx, robotBase), e.Store.DeleteConnection(ctx, "bot"), e.Svc.PruneRepoBases(ctx))
+	if has() {
+		t.Error("a cópia da conta apagada deveria sair")
+	}
+}

@@ -151,6 +151,100 @@ func testConnections(t *testing.T, s cp.Store) {
 	}
 }
 
+func testTeamConnections(t *testing.T, s cp.Store) {
+	const lab, hub = "https://gitlab.com", "https://github.com"
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "ana", Email: "ana@x.com", Name: "Ana"})
+	robot := func(id, team, base string) cp.Connection {
+		c := account(id, "", base)
+		c.TeamID, c.CreatedBy, c.Username = team, ana.ID, "Acme-Bot"
+		return c
+	}
+	err := errors.Join(
+		s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web", Policy: cp.Unrestricted}), s.CreateTeam(ctx, cp.Team{ID: "dados", Name: "Dados", Policy: cp.Unrestricted}),
+		s.CreateConnection(ctx, account("minha", ana.ID, lab), 0),
+		s.CreateConnection(ctx, robot("a", "web", lab), 3), s.CreateConnection(ctx, robot("b", "web", lab), 3), s.CreateConnection(ctx, robot("c", "web", hub), 3),
+		s.CreateConnection(ctx, robot("d", "dados", lab), 3),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ids são as contas do time, por nome; as padrões com um asterisco.
+	ids := func(team string) string {
+		t.Helper()
+		list, err := s.TeamConnections(ctx, team)
+		if err != nil || list == nil {
+			t.Fatalf("%v %v", list, err)
+		}
+		out := []string{}
+		for _, c := range list {
+			mark := ""
+			if c.Default {
+				mark = "*"
+			}
+			out = append(out, c.ID+mark)
+		}
+		return strings.Join(out, " ")
+	}
+	if ids("web") != "a* b c*" || ids("dados") != "d*" || ids("outro") != "" {
+		t.Errorf("contas: %q %q %q", ids("web"), ids("dados"), ids("outro"))
+	}
+	got, err := s.GetConnection(ctx, "a")
+	if err != nil || got.TeamID != "web" || got.OwnerID != "" || got.CreatedBy != ana.ID {
+		t.Errorf("%+v %v", got, err)
+	}
+	if list, err := s.ListConnections(ctx, ana.ID); err != nil || len(list) != 1 || list[0].ID != "minha" || list[0].TeamID != "" || !list[0].Default {
+		t.Errorf("a pessoal não se mistura: %+v %v", list, err)
+	}
+	taken := robot("e", "web", lab)
+	taken.Name = "CONTA A"
+	for name, c := range map[string]struct{ got, want error }{
+		"limite do time":      {s.CreateConnection(ctx, robot("e", "web", lab), 3), cp.ErrConflict},
+		"nome repetido":       {s.CreateConnection(ctx, taken, 0), cp.ErrConflict},
+		"time que não existe": {s.CreateConnection(ctx, robot("e", "outro", lab), 3), cp.ErrNotFound},
+	} {
+		if !errors.Is(c.got, c.want) {
+			t.Errorf("%s: %v", name, c.got)
+		}
+	}
+	old, err := s.GetConnection(ctx, "b")
+	next := old
+	next.Default = true
+	if err := errors.Join(err, s.UpdateConnection(ctx, old, next)); err != nil || ids("web") != "a b* c*" || ids("dados") != "d*" {
+		t.Errorf("a padrão nova: %q %q %v", ids("web"), ids("dados"), err)
+	}
+	for username, want := range map[string]bool{"ANA": true, "acme-bot": false} {
+		if found, err := s.PersonalConnectionExists(ctx, lab, username); err != nil || found != want {
+			t.Errorf("%s como pessoal: %v %v", username, found, err)
+		}
+	}
+	if found, err := s.PersonalConnectionExists(ctx, hub, "ana"); err != nil || found {
+		t.Errorf("em outro servidor: %v %v", found, err)
+	}
+
+	// Criadas ao mesmo tempo, não passam do limite.
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Go(func() { _ = s.CreateConnection(ctx, robot(fmt.Sprintf("n%d", i), "dados", hub), 4) })
+	}
+	wg.Wait()
+	if list, err := s.TeamConnections(ctx, "dados"); err != nil || len(list) != 4 {
+		t.Errorf("%d contas: %v", len(list), err)
+	}
+	if err := s.DeleteTeam(ctx, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetConnection(ctx, "a"); !errors.Is(err, cp.ErrNotFound) || ids("dados") == "" {
+		t.Errorf("a conta sai com o time: %v", err)
+	}
+	base := cp.RepoBase{Volume: "v", OwnerID: ana.ID, Repo: "g/p", BlueprintID: "x", CreatedAt: time.Now(), UsedAt: time.Now(), TeamConnectionID: "d"}
+	if err := s.SaveRepoBase(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.ListRepoBases(ctx); err != nil || len(list) != 1 || list[0].TeamConnectionID != "d" {
+		t.Errorf("cópia do repositório: %+v %v", list, err)
+	}
+}
+
 func testBoundConnections(t *testing.T, s cp.Store) {
 	const repo = "https://gitlab.com/acme/api"
 	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "ana", Email: "ana@x.com", Name: "Ana"})
