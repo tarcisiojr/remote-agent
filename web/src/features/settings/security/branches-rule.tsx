@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -24,9 +24,11 @@ export function BranchesRule({
   disabled: boolean
   /** Diz se foi gravado: só então o campo esvazia. */
   onAdd: (branch: string) => Promise<boolean>
-  onRemove: (branch: string) => void
+  /** field é o campo que recebe o foco: o botão some com o branch. */
+  onRemove: (branch: string, field: HTMLElement | null) => void
 }) {
   const id = useId()
+  const field = useRef<HTMLInputElement>(null)
   const [text, setText] = useState("")
   const branch = text.trim()
   const known = setting.value.includes(branch)
@@ -51,7 +53,7 @@ export function BranchesRule({
                   aria-label={`Tirar ${b}`}
                   title="Tirar"
                   disabled={disabled}
-                  onClick={() => onRemove(b)}
+                  onClick={() => onRemove(b, field.current)}
                 >
                   <XIcon />
                 </Button>
@@ -73,6 +75,7 @@ export function BranchesRule({
         >
           <Input
             id={id}
+            ref={field}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

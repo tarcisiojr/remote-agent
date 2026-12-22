@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
 
 import {
   AlertDialog,
@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { api, type Level, type Organization, type Policy, type Team, type TeamPolicy } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import { FACTORY, isStricter, LEVELS } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
@@ -46,6 +47,13 @@ const SANDBOX_RISK = {
   preview: "Quem é dono de uma sandbox poderá abrir no navegador o que o agente publicar numa porta dela.",
 }
 
+/** Quantas sandboxes têm Docker: proibi-lo não o tira delas. */
+function inUse(count: number | undefined, allowed: boolean): string | undefined {
+  if (!count) return undefined
+  const [has, keep] = count === 1 ? ["1 sandbox", "continua"] : [`${count} sandboxes`, "continuam"]
+  return allowed ? `${has} com Docker hoje.` : `${has} de antes ${keep} com Docker.`
+}
+
 /** As regras que se mudam aqui: as da organização ou, com `team`, as do time. */
 export function EditableRules({
   organization,
@@ -53,6 +61,7 @@ export function EditableRules({
   base,
   policy,
   editable,
+  counts,
 }: {
   organization: Organization
   team?: Team
@@ -60,9 +69,13 @@ export function EditableRules({
   base: Policy
   policy: Policy
   editable: boolean
+  /** Quem administra vê quantas sandboxes têm Docker. */
+  counts: boolean
 }) {
   const refresh = useRefreshTeams()
-  const [risk, setRisk] = useState<{ text: string; to: Partial<TeamPolicy> }>()
+  const [risk, setRisk] = useState<{ text: string; to: Partial<TeamPolicy>; focus?: HTMLElement | null }>()
+  /** Para onde vai o foco ao confirmar, quando o botão que abriu o aviso some. */
+  const focusNext = useRef<HTMLElement>(null)
   const { name, policy: chosen, revision } = team ?? organization
   const save = useMutation({
     mutationFn: async (to: Partial<TeamPolicy>) => {
@@ -74,8 +87,20 @@ export function EditableRules({
     onError: toastError("Não foi possível salvar a regra"),
   })
   /** Salva na hora; o que afrouxa espera a pessoa ler o risco. */
-  const change = (to: Partial<TeamPolicy>, text?: string) => (text ? setRisk({ text, to }) : save.mutate(to))
+  const change = (to: Partial<TeamPolicy>, text?: string, focus?: HTMLElement | null) =>
+    text ? setRisk({ text, to, focus }) : save.mutate(to)
+  /** Vale uma vez: cancelar o próximo aviso volta ao botão que o abriu. */
+  const takeFocus = () => {
+    const next = focusNext.current
+    focusNext.current = null
+    return next ?? true
+  }
   const disabled = save.isPending
+  const docker = useQuery({
+    queryKey: queryKeys.dockerSandboxes(team?.id ?? ""),
+    queryFn: () => api.countDockerSandboxes(team?.id),
+    enabled: counts,
+  })
   const { git = {}, sandbox = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
@@ -113,6 +138,7 @@ export function EditableRules({
         change({ sandbox: { ...sandbox, [key]: value } }, value === undefined ? SANDBOX_RISK[key] : undefined),
     }
   }
+  const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
   return (
@@ -139,10 +165,11 @@ export function EditableRules({
                 () => false
               )
             }
-            onRemove={(branch) =>
+            onRemove={(branch, field) =>
               change(
                 { git: { ...git, protected: own.filter((b) => b !== branch) } },
-                `Os agentes poderão publicar direto em ${branch}, sem revisão, se outra regra não o proteger.`
+                `Os agentes poderão publicar direto em ${branch}, sem revisão, se outra regra não o proteger.`,
+                field
               )
             }
           />
@@ -159,6 +186,7 @@ export function EditableRules({
             label="Docker"
             help="Criar sandboxes de blueprints com Docker. As que já existem continuam com o delas."
             {...allowed("docker")}
+            note={docker.isError ? "Não foi possível contar as sandboxes com Docker." : inUse(docker.data, dockerOn)}
           />
           <ChoiceRule
             label="Preview"
@@ -168,7 +196,7 @@ export function EditableRules({
         </RuleList>
       </SettingsGroupBlock>
       <AlertDialog open={!!risk} onOpenChange={(open) => !open && setRisk(undefined)}>
-        <AlertDialogContent>
+        <AlertDialogContent finalFocus={takeFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Deixar esta regra mais aberta?</AlertDialogTitle>
             <AlertDialogDescription>{risk?.text} A mudança fica na auditoria.</AlertDialogDescription>
@@ -178,6 +206,7 @@ export function EditableRules({
             <AlertDialogAction
               onClick={() => {
                 if (risk) save.mutate(risk.to)
+                focusNext.current = risk?.focus ?? null
                 setRisk(undefined)
               }}
             >

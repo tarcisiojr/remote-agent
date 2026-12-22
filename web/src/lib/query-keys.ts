@@ -27,6 +27,7 @@ export const queryKeys = {
   /** Todas as políticas em vigor; a de cada time vem depois. */
   policy: ["policy"],
   policyOf: (teamId: string) => ["policy", teamId],
+  dockerSandboxes: (teamId: string) => ["policy", teamId, "docker"],
   organization: ["organization"],
   organizationRepos: ["organization", "repositories"],
   networkHosts: ["network", "hosts"],

@@ -73,5 +73,6 @@ describe("API de demonstração", () => {
     ).rejects.toMatchObject({ code: "validation_failed" })
     await expect(api.getPolicy("team-pagamentos")).resolves.toMatchObject({ idleSuspend: { origin: "organization" } })
     await expect(api.getPolicy()).resolves.toMatchObject({ runningPerUser: { value: 3 } })
+    await expect(api.countDockerSandboxes()).resolves.toBe(0)
   })
 })

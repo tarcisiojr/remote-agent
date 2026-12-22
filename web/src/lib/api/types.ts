@@ -1242,6 +1242,8 @@ export interface PlatformApi {
   previewLimits(limits: Limits): Promise<LimitsEffect>
   /** O que vale para um time; sem ele, para o que é pessoal. */
   getPolicy(teamId?: string): Promise<Policy>
+  /** Quantas sandboxes têm Docker, e continuam com ele se for proibido. */
+  countDockerSandboxes(teamId?: string): Promise<number>
   setLimits(limits: Limits): Promise<void>
   /** Volta aos padrões da instalação. */
   resetLimits(): Promise<void>

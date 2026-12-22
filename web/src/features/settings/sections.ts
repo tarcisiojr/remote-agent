@@ -36,9 +36,9 @@ const PERSONAL: SettingsGroup = {
   ],
 }
 const PASSWORD: SettingsGroup["items"][number] = { id: "password", label: "Senha" }
-type GuardedItem = SettingsGroup["items"][number] & { action: string }
+type GuardedItem = SettingsGroup["items"][number] & { action?: string }
 
-/** Cada seção aparece para quem pode a ação dela. */
+/** Cada seção aparece para quem pode a ação dela; sem ação, para todos. */
 const AGENTS: GuardedItem[] = [
   { id: "blueprints", label: "Blueprints", action: "agents:use" },
   { id: "profiles", label: "Perfis e skills", action: "organization:profile" },
@@ -49,7 +49,7 @@ const AGENTS: GuardedItem[] = [
 const COMPANY: GuardedItem[] = [
   { id: "access", label: "Acesso", action: "access:manage" },
   { id: "teams", label: "Times", action: "teams:create" },
-  { id: "security", label: "Segurança", action: "organization:manage" },
+  { id: "security", label: "Segurança" },
   { id: "agents", label: "Agentes homologados", action: "agents:manage" },
   { id: "limits", label: "Tempos e limites", action: "limits:manage" },
   { id: "network", label: "Rede", action: "network:manage" },
@@ -60,9 +60,10 @@ const COMPANY: GuardedItem[] = [
 /** Seções visíveis, agrupadas por quem é afetado pela mudança. A senha só existe nas contas da plataforma. */
 export function settingsGroups(me: Pick<Me, "can" | "teams" | "local">): SettingsGroup[] {
   const personal = me.local ? { ...PERSONAL, items: [...PERSONAL.items, PASSWORD] } : PERSONAL
-  const agents = AGENTS.filter((s) => allows(me, s.action))
+  const open = (s: GuardedItem) => !s.action || allows(me, s.action)
+  const agents = AGENTS.filter(open)
   const inTeam = me.teams.some((t) => allows(t, "team:view"))
-  const company = COMPANY.filter((s) => allows(me, s.action) || (inTeam && (s.id === "teams" || s.id === "security")))
+  const company = COMPANY.filter((s) => open(s) || (inTeam && s.id === "teams"))
   return [personal, ...group("Agentes", agents), ...group("Empresa", company)]
 }
 

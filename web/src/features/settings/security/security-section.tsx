@@ -5,7 +5,7 @@ import { TriangleAlertIcon } from "lucide-react"
 import { OptionSelect } from "@/components/option-select"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type Policy } from "@/lib/api"
@@ -31,7 +31,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
   const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization() })
   const base = useQuery({ queryKey: queryKeys.policyOf(""), queryFn: () => api.getPolicy() })
   const [picked, setPicked] = useState<string>()
-  const scope = picked ?? (manages ? ORGANIZATION : teams.data?.[0]?.id)
+  const scope = picked ?? (manages ? ORGANIZATION : teams.data && (teams.data[0]?.id ?? ORGANIZATION))
   const team = teams.data?.find((t) => t.id === scope)
   const ofTeam = useQuery({
     queryKey: queryKeys.policyOf(team?.id ?? ""),
@@ -41,7 +41,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
   const all = [teams, organization, base, ofTeam]
   const failed = all.find((q) => q.error)?.error
   const policy = scope === ORGANIZATION ? base.data : ofTeam.data
-  const looser = scope === ORGANIZATION && policy ? looserThanFactory(policy) : []
+  const looser = manages && scope === ORGANIZATION && policy ? looserThanFactory(policy) : []
   return (
     <SettingsSection
       id="security"
@@ -63,12 +63,15 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
             <OptionSelect
               id={id}
               options={[
-                ...(manages ? [{ value: ORGANIZATION, label: `${organization.data.name} (organização)` }] : []),
+                { value: ORGANIZATION, label: `${organization.data.name} (organização)` },
                 ...teams.data.map((t) => ({ value: t.id, label: t.name, group: "Times" })),
               ]}
               value={scope}
               onChange={setPicked}
             />
+            {!manages && scope === ORGANIZATION && (
+              <FieldDescription>Valem para o que é só seu. Num time, valem as regras dele.</FieldDescription>
+            )}
           </Field>
           {looser.length > 0 && (
             <Alert role="note" className="max-w-3xl">
@@ -93,6 +96,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
                 base={base.data}
                 policy={policy}
                 editable={team ? allows(team, "team:edit") : manages}
+                counts={manages}
               />
               <OtherRules policy={policy} onOpen={manages ? onOpen : undefined} />
             </>

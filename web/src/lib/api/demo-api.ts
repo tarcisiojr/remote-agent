@@ -972,6 +972,9 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const team = teamId ? findTeam(teamId).team.policy : undefined
       return demoPolicy(limits, organization.policy, team)
     },
+    async countDockerSandboxes() {
+      return 0 // nenhum blueprint da demonstração tem Docker
+    },
     async setLimits(next) {
       limits = structuredClone(next)
     },

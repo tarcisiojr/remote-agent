@@ -17,6 +17,7 @@ export function ChoiceRule<T extends string | boolean>({
   options,
   chosen,
   disabled,
+  note,
   onChoose,
 }: {
   label: string
@@ -32,12 +33,13 @@ export function ChoiceRule<T extends string | boolean>({
   options?: readonly T[]
   chosen?: T
   disabled?: boolean
+  note?: string
   onChoose: (value: T | undefined) => void
 }) {
   const id = useId()
   if (!options) {
     return (
-      <RuleRow label={label} help={help} origin={setting.origin}>
+      <RuleRow label={label} help={help} origin={setting.origin} note={note}>
         <p className="text-sm">{names(setting.value)}</p>
       </RuleRow>
     )
@@ -50,7 +52,7 @@ export function ChoiceRule<T extends string | boolean>({
       htmlFor={id}
       help={help}
       origin={setting.origin}
-      note={idle ? `A escolha guardada, “${names(chosen).toLowerCase()}”, não tem efeito hoje.` : undefined}
+      note={idle ? `A escolha guardada, “${names(chosen).toLowerCase()}”, não tem efeito hoje.` : note}
     >
       <OptionSelect
         id={id}

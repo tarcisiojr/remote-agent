@@ -12,6 +12,7 @@ const { api, toast } = vi.hoisted(() => ({
     listTeams: vi.fn(),
     getOrganization: vi.fn(),
     getPolicy: vi.fn(),
+    countDockerSandboxes: vi.fn(),
     setOrganization: vi.fn(),
     updateTeam: vi.fn(),
   },
@@ -43,6 +44,7 @@ beforeEach(() => {
     ...policy(),
     ...effectiveRules(organization.policy, id ? team.policy : undefined),
   }))
+  api.countDockerSandboxes.mockResolvedValue(0)
   api.setOrganization.mockImplementation(async (o: Organization) => (organization = { ...o, revision: "o2" }))
   api.updateTeam.mockImplementation(async (_: string, t: Partial<Team>) => (team = { ...team, ...t, revision: "t2" }))
 })
@@ -87,8 +89,11 @@ it("a organização fecha na hora, e afrouxa só depois de ler o risco", async (
 })
 
 it("proibir é na hora, e permitir de novo pede confirmação", async () => {
+  api.countDockerSandboxes.mockResolvedValue(3)
   open(admin)
+  expect(await screen.findByText("3 sandboxes com Docker hoje.")).toBeTruthy()
   await choose("Docker", "Proibido")
+  expect(await screen.findByText("3 sandboxes de antes continuam com Docker.")).toBeTruthy()
   await waitFor(() => expect(organization.policy.sandbox).toEqual({ docker: false }))
   await waitFor(() => expect(screen.getByLabelText("Docker")).toBeEnabled())
   await choose("Docker", "Padrão (permitido)")
@@ -111,8 +116,21 @@ it("acrescenta um branch e tira depois de confirmar; recusado, o texto fica", as
   await waitFor(() => expect(field).toHaveValue(""))
   await userEvent.click(await screen.findByRole("button", { name: "Tirar release/*" }))
   expect(await screen.findByText(/publicar direto em release\/\*/)).toBeTruthy()
-  await userEvent.click(screen.getByRole("button", { name: "Deixar mais aberta" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Tirar release/*" })).toHaveFocus())
+  await userEvent.click(screen.getByRole("button", { name: "Tirar release/*" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Deixar mais aberta" }))
   await waitFor(() => expect(organization.policy.git?.protected).toEqual([]))
+  // O botão sumiu com o branch: o foco segue no campo, e não no começo da página.
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Tirar release/*" })).toBeNull())
+  expect(field).toHaveFocus()
+  // E o próximo aviso, cancelado, volta ao botão que o abriu.
+  await waitFor(() => expect(screen.getByLabelText("Docker")).toBeEnabled())
+  await userEvent.type(field, "prod{Enter}")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Tirar prod" })).toBeEnabled())
+  await userEvent.click(screen.getByRole("button", { name: "Tirar prod" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Cancelar" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Tirar prod" })).toHaveFocus())
 })
 
 it("o time só fecha mais, e a tela diz o que a escolha guardada não muda", async () => {
@@ -152,6 +170,36 @@ it("quem não administra só lê as regras dos times dele", async () => {
   expect(screen.queryByRole("button", { name: "Mudar em Times" })).toBeNull()
   await userEvent.click(screen.getByRole("button", { name: "O que não se desliga" }))
   expect(await screen.findByText("Docker só dentro da microVM")).toBeTruthy()
+})
+
+it("quem não está em time nenhum lê as regras da organização, e nada mais", async () => {
+  organization.policy = { maintainersEdit: true, sandbox: { docker: false } }
+  api.listTeams.mockResolvedValue([])
+  open()
+  expect(await screen.findByText(BRANCH)).toBeTruthy()
+  expect(screen.getByLabelText("Regras de")).toHaveTextContent("Acme (organização)")
+  expect(screen.getByText("Valem para o que é só seu. Num time, valem as regras dele.")).toBeTruthy()
+  expect(row("Docker").getByText("Proibido")).toBeTruthy()
+  expect(row("Docker").getByText("Definido pela organização")).toBeTruthy()
+  // Só leitura: nenhum campo, nem o que é assunto de quem administra.
+  expect(screen.getAllByRole("combobox")).toHaveLength(1)
+  expect(screen.queryByRole("textbox")).toBeNull()
+  expect(screen.queryByText("Mais aberto do que numa instalação nova")).toBeNull()
+  expect(screen.queryByRole("button", { name: "Mudar em Times" })).toBeNull()
+  expect(api.countDockerSandboxes).not.toHaveBeenCalled()
+})
+
+it("num time, conta só as sandboxes dele, e diz quando não conseguiu", async () => {
+  organization.policy.sandbox = { docker: false }
+  api.countDockerSandboxes.mockImplementation(async (id?: string) => {
+    if (!id) throw new Error("fora do ar")
+    return 1
+  })
+  open(admin)
+  expect(await screen.findByText("Não foi possível contar as sandboxes com Docker.")).toBeTruthy()
+  await choose("Regras de", "Web")
+  expect(await screen.findByText("1 sandbox de antes continua com Docker.")).toBeTruthy()
+  expect(api.countDockerSandboxes).toHaveBeenLastCalledWith("team-web")
 })
 
 it("mostra o que se muda em outra tela, e leva até lá", async () => {

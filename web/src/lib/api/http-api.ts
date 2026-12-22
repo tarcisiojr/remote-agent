@@ -145,6 +145,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     previewLimits: (limits) => mutate("/v1/limits/preview", "POST", limits, fetcher),
     getPolicy: (teamId) =>
       request(`/v1/policy${teamId ? `?${new URLSearchParams({ teamId })}` : ""}`, undefined, fetcher),
+    async countDockerSandboxes(teamId) {
+      const query = teamId ? `?${new URLSearchParams({ teamId })}` : ""
+      const { sandboxes } = await request<{ sandboxes: number }>(`/v1/policy/docker${query}`, undefined, fetcher)
+      return sandboxes
+    },
     setLimits: (limits) => mutate("/v1/limits", "PUT", limits, fetcher),
     resetLimits: () => mutate("/v1/limits", "DELETE", undefined, fetcher),
     async getAccess() {

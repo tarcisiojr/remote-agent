@@ -10,9 +10,9 @@ const labels = (me: typeof ANA) => settingsGroups(me).map((g) => g.label)
 describe("seções das configurações", () => {
   it("mostra o grupo da empresa conforme o que a pessoa pode", () => {
     expect(labels(admin)).toEqual(["Sua conta", "Agentes", "Empresa"])
-    expect(labels(ANA)).toEqual(["Sua conta", "Agentes"])
+    expect(labels(ANA)).toEqual(["Sua conta", "Agentes", "Empresa"])
     expect(labels(auditor)).toEqual(["Sua conta", "Empresa"])
-    expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["audit"])
+    expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["security", "audit"])
   })
 
   it("mostra os perfis a quem lê o da organização, mesmo sem operar agentes", () => {
@@ -20,14 +20,14 @@ describe("seções das configurações", () => {
     expect(groups[1]).toEqual({ label: "Agentes", items: [{ id: "profiles", label: "Perfis e skills" }] })
   })
 
-  it("mostra os times a quem pode ver algum", () => {
+  it("mostra os times a quem pode ver algum, e a segurança a todos", () => {
     const member = settingsGroups({ ...ANA, teams: [TEAM_WEB] })
     expect(member[2].items).toEqual([
       { id: "teams", label: "Times" },
       { id: "security", label: "Segurança" },
     ])
     const blocked = settingsGroups({ ...ANA, teams: [{ ...TEAM_WEB, can: [] }] })
-    expect(blocked.map((g) => g.label)).not.toContain("Empresa")
+    expect(blocked[2].items).toEqual([{ id: "security", label: "Segurança" }])
   })
 
   it("mostra a senha só para contas da plataforma", () => {

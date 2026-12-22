@@ -439,6 +439,8 @@ it("chama as rotas de acesso e de login", async () => {
   await api.previewLimits({} as never)
   await api.getPolicy()
   await api.getPolicy("time/1")
+  await api.countDockerSandboxes()
+  await api.countDockerSandboxes("time/1")
   await api.keepSandbox("sbx-1", { pinned: true })
   await api.listNetworkHosts()
   await api.allowNetworkHost("pypi.org")
@@ -469,6 +471,8 @@ it("chama as rotas de acesso e de login", async () => {
     "POST /api/v1/limits/preview",
     "GET /api/v1/policy",
     "GET /api/v1/policy?teamId=time%2F1",
+    "GET /api/v1/policy/docker",
+    "GET /api/v1/policy/docker?teamId=time%2F1",
     "PATCH /api/v1/sandboxes/sbx-1",
     "GET /api/v1/network/hosts?_limit=200",
     "POST /api/v1/network/hosts",
