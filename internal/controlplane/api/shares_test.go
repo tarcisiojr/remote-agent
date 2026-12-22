@@ -296,10 +296,15 @@ func TestTelaRecusada(t *testing.T) {
 	viewer, _ := s.open(id)
 	_ = viewer.Write(testContext(t), websocket.MessageBinary, make([]byte, viewerReadLimit+1))
 	s.closed(viewer, websocket.StatusMessageTooBig, "")
-	// Quem saiu, de um jeito ou de outro, não conta como quem está vendo.
-	if got := s.call(s.ana, http.MethodGet, "/sandboxes/sbx-1/sessions/s1/shares", "", http.StatusOK); !strings.Contains(got, `"watching":false`) {
-		t.Errorf("presença: %s", got)
+	// Quem saiu, de um jeito ou de outro, não conta como quem está vendo. O servidor
+	// registra a saída logo depois de fechar a conexão, e não antes.
+	var got string
+	for limit := time.Now().Add(10 * time.Second); time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+		if got = s.call(s.ana, http.MethodGet, "/sandboxes/sbx-1/sessions/s1/shares", "", http.StatusOK); strings.Contains(got, `"watching":false`) {
+			return
+		}
 	}
+	t.Errorf("presença: %s", got)
 }
 
 type conflict struct{}
