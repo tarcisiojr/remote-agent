@@ -30,7 +30,7 @@ updates:
   # Imagens base e as ferramentas de scripts/release/tools.Dockerfile. O digest
   # fixo é o que faz uma correção do Debian ou do Alpine virar um pull request.
   - package-ecosystem: docker
-    directories: [/deploy/images, /scripts/release]
+    directories: [/deploy/images, /scripts/release, /scripts/backup]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     commit-message: { prefix: build, include: scope }

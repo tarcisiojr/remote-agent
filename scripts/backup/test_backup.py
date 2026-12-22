@@ -1,0 +1,483 @@
+"""Testes do backup dentro da própria imagem: um Postgres e o age de verdade, e um
+cofre simulado que falha na hora escolhida. Uso: make backup-check.
+"""
+import contextlib
+import http.server
+import json
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+import backup
+import banco
+import cofre
+import pacote
+from erros import Falha
+
+SENHA = "senha-do-banco-c4f1"
+TOKEN = "token-do-cofre-9a2e"
+SEGREDOS = {
+    "users/ana/env": {"REGIAO": "valor que só o cofre guarda"},
+    "users/ana/gitlab": {"baseUrl": "https://git.example.com", "token": "token-ana-5b1c", "username": "ana"},
+    "login/google": {"clientSecret": "segredo-do-google-ç-31ee"},
+}
+SIGILOSOS = [SENHA, TOKEN, "valor que só o cofre guarda", "token-ana-5b1c", "segredo-do-google", "titulo-da-sandbox-e0d9"]
+
+
+class CofreSimulado(http.server.ThreadingHTTPServer):
+    """A parte da API KV v2 que o backup usa."""
+
+    daemon_threads = True
+
+    def __init__(self, dados=None):
+        super().__init__(("127.0.0.1", 0), Pedido)
+        self.dados = dict(dados or {})
+        self.renovado = False
+        self.antes = lambda metodo, caminho: None  # devolve um status para falhar
+        threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.server_port}"
+
+    def falhar(self, metodo, depois_de, vezes=10**6, acao=lambda: None):
+        """A partir do pedido seguinte a depois_de, tudo falha, por algumas vezes."""
+        conta = {"certos": 0, "falhas": 0}
+
+        def antes(recebido, _caminho):
+            if conta["certos"] < depois_de:
+                conta["certos"] += recebido == metodo
+                return None
+            if conta["falhas"] >= vezes or (conta["falhas"] == 0 and recebido != metodo):
+                return None
+            conta["falhas"] += 1
+            acao()
+            return 503
+
+        self.antes = antes
+
+
+class Pedido(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def responder(self, status, corpo):
+        corpo = json.dumps(corpo, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(corpo)
+
+    def atender(self):
+        corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        dados = self.server.dados
+        if self.headers.get("X-Vault-Token") != TOKEN:
+            return self.responder(403, {"errors": ["permission denied"]})
+        if self.path == "/v1/auth/token/renew-self":
+            self.server.renovado = True
+            return self.responder(200, {"auth": {}})
+        tipo, _, caminho = self.path.removeprefix("/v1/secret/").partition("/remote-agents/")
+        if status := self.server.antes(self.command, caminho):
+            return self.responder(status, {"errors": ["fora do ar"]})
+        if self.command == "LIST" and tipo == "metadata":
+            filhos = {c[len(caminho):].partition("/") for c in dados if c.startswith(caminho)}
+            nomes = sorted({nome + barra for nome, barra, _ in filhos})
+            return self.responder(200, {"data": {"keys": nomes}}) if nomes else self.responder(404, {"errors": []})
+        if self.command == "GET" and tipo == "data":
+            return self.responder(200, {"data": {"data": dados[caminho]}}) if caminho in dados else self.responder(404, {"errors": []})
+        if self.command == "POST" and tipo == "data":
+            dados[caminho] = json.loads(corpo)["data"]
+            return self.responder(200, {"data": {"version": 1}})
+        if self.command == "DELETE" and tipo == "metadata":
+            dados.pop(caminho, None)
+            return self.responder(200, {"data": None})
+        self.responder(404, {"errors": ["no handler for route"]})
+
+    do_GET = do_POST = do_DELETE = do_LIST = atender
+
+
+def comando(*args, **opcoes):
+    return subprocess.run(args, check=True, capture_output=True, text=True, **opcoes).stdout
+
+
+def setUpModule():
+    global BASE, CHAVES
+    BASE = pathlib.Path(tempfile.mkdtemp())
+    (BASE / "senha").write_text(SENHA)
+    comando("initdb", "-D", BASE / "pg", "-U", "ra", "--pwfile", BASE / "senha", "--auth-host=scram-sha-256", "--no-sync")
+    comando("pg_ctl", "-D", BASE / "pg", "-w", "-l", BASE / "pg.log", "-o", f"-k {BASE} -c fsync=off -c max_connections=30", "start")
+    CHAVES = []
+    for nome in ("chave", "outra"):
+        comando("age-keygen", "-o", BASE / nome)
+        CHAVES.append(comando("age-keygen", "-y", BASE / nome).strip())
+    sql("postgres", "CREATE DATABASE origem")
+    for migracao in sorted((pathlib.Path(backup.__file__).parent / "migrations").glob("*.sql")):
+        sql("origem", migracao.read_text())
+    sql("origem", """
+        CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO users (id, subject, email, name, role) VALUES ('00000000-0000-0000-0000-000000000001', 'ana', 'ana@example.com', 'Ana', 'dev');
+        INSERT INTO sandboxes (id, owner_id, blueprint, state, title)
+        VALUES ('sbx1', '00000000-0000-0000-0000-000000000001', 'linux', 'running', 'titulo-da-sandbox-e0d9');
+        INSERT INTO audit_log (actor_id, actor, action, target) SELECT 'ana', 'Ana', 'teste', n::text FROM generate_series(1, 200) n;""")
+    for nome in backup.migracoes_do_codigo():
+        sql("origem", f"INSERT INTO schema_migrations (name) VALUES ('{nome}')")
+
+
+def tearDownModule():
+    comando("pg_ctl", "-D", BASE / "pg", "-m", "immediate", "stop")
+    shutil.rmtree(BASE)
+
+
+def sql(nome, texto):
+    return comando("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-h", BASE, "-U", "ra", nome, input=texto).splitlines()
+
+
+def url(nome):
+    return f"postgres://ra:{SENHA}@127.0.0.1:5432/{nome}?sslmode=disable&pool_max_conns=4"
+
+
+def retrato(nome):
+    """O conteúdo do banco, para comparar."""
+    texto = comando("pg_dump", "-h", BASE, "-U", "ra", "--no-owner", nome)
+    return [linha for linha in texto.splitlines() if not linha.startswith(("\\restrict", "\\unrestrict"))]
+
+
+class Caso(unittest.TestCase):
+    maxDiff = 2000
+
+    def setUp(self):
+        self.pasta = pathlib.Path(tempfile.mkdtemp(dir=BASE))
+        self.origem = self.novo_cofre(SEGREDOS)
+        self.destino = self.novo_cofre()
+        sql("postgres", "DROP DATABASE IF EXISTS destino")
+        sql("postgres", "CREATE DATABASE destino")
+
+    def novo_cofre(self, dados=None):
+        servidor = CofreSimulado(dados)
+        self.addCleanup(servidor.server_close)
+        self.addCleanup(servidor.shutdown)
+        return servidor
+
+    def abrir(self, args, nome, servidor):
+        env = {**os.environ, "CP_DATABASE_URL": url(nome), "CP_OPENBAO_URL": servidor.url, "OPENBAO_TOKEN": TOKEN, "BACKUP_RECIPIENT": CHAVES[0]}
+        return subprocess.Popen([sys.executable, backup.__file__, *map(str, args)], env=env, text=True, cwd=self.pasta,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def rodar(self, *args, nome="destino", servidor=None, codigo=0, entrada=""):
+        processo = self.abrir(args, nome, servidor or self.destino)
+        saida, _ = processo.communicate(entrada, timeout=90)
+        self.assertEqual(processo.returncode, codigo, saida)
+        self.assertNotIn("Traceback", saida)
+        for sigilo in SIGILOSOS:
+            self.assertNotIn(sigilo, saida)
+        return saida
+
+    def criar(self, nome="origem", **opcoes):
+        self.rodar("criar", "--pasta", self.pasta, nome=nome, servidor=opcoes.pop("servidor", self.origem), **opcoes)
+        return next(self.pasta.glob("*.tar.age"))
+
+    def restaurar(self, arquivo, *args, chave="chave", **opcoes):
+        return self.rodar("restaurar", arquivo, "--identidade", BASE / chave, *args, **opcoes)
+
+    def assert_vazio(self):
+        self.assertEqual(self.destino.dados, {})
+        self.assertEqual(banco.Banco(url("destino")).objetos(), 0)
+
+    def assert_nada_em_claro(self):
+        """Nem no pacote, nem em arquivo que o teste não tenha escrito."""
+        for raiz in {BASE, pathlib.Path(tempfile.gettempdir())}:
+            for arquivo in raiz.rglob("*"):
+                if BASE / "pg" in arquivo.parents or arquivo == BASE / "senha" or not arquivo.is_file():
+                    continue
+                conteudo = arquivo.read_bytes()
+                for sigilo in SIGILOSOS:
+                    self.assertNotIn(sigilo.encode(), conteudo, arquivo)
+
+
+class IdaEVolta(Caso):
+    def test_restaura_tudo_num_destino_vazio(self):
+        arquivo = self.criar()
+        self.assertTrue(self.origem.renovado)
+        self.assertEqual(arquivo.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([f.name for f in self.pasta.iterdir()], [arquivo.name])
+        saida = self.rodar("verificar", arquivo, "--identidade", BASE / "chave")
+        self.assertIn("3 segredos", saida)
+        self.assertIn("AGENT_KEY", saida)
+        self.assert_vazio()  # verificar não restaura
+
+        self.restaurar(arquivo)
+        self.assertEqual(self.destino.dados, SEGREDOS)
+        self.assertEqual(retrato("destino"), retrato("origem"))
+        self.assert_nada_em_claro()
+
+    def test_o_pacote_abre_sem_esta_ferramenta(self):
+        arquivo = self.criar()
+        self.addCleanup(shutil.rmtree, self.pasta)  # aqui, os dados ficam em claro
+        roteiro = 'age -d -i "$1" "$2" | tar -x -C "$3" && cat "$3"/banco/* | pg_restore --list'
+        saida = comando("sh", "-c", roteiro, "sh", BASE / "chave", arquivo, self.pasta)
+        self.assertIn("TABLE DATA public sandboxes", saida)
+        self.assertEqual(json.loads((self.pasta / "cofre.json").read_text()), SEGREDOS)
+
+    def test_copia_o_banco_antes_do_cofre(self):
+        # O provedor de login nasce quando o backup já lê o cofre: sobra o segredo,
+        # e nunca o registro sem ele.
+        def nascer(metodo, _caminho):
+            self.origem.dados["login/novo"] = {"clientSecret": "x"}
+            if not sql("origem", "SELECT 1 FROM login_providers"):
+                sql("origem", "INSERT INTO login_providers (id, name, kind, issuer_url, client_id, enabled) VALUES ('novo', 'N', 'oidc', 'https://sso.example.com', 'c', true)")
+
+        self.addCleanup(sql, "origem", "DELETE FROM login_providers")
+        self.origem.antes = nascer
+        self.restaurar(self.criar())
+        self.assertIn("login/novo", self.destino.dados)
+        self.assertEqual(sql("destino", "SELECT count(*) FROM login_providers"), ["0"])
+
+    def test_nenhum_segredo_na_linha_de_comando(self):
+        vistos = []
+
+        def espiar(_metodo, _caminho):
+            for processo in pathlib.Path("/proc").glob("[0-9]*/cmdline"):
+                with contextlib.suppress(OSError):
+                    vistos.append(processo.read_bytes().decode(errors="replace").replace("\0", " "))
+
+        self.origem.antes = self.destino.antes = espiar
+        self.restaurar(self.criar())
+        self.assertTrue(any("age" in v for v in vistos) and any("psql" in v for v in vistos), "a espiada não viu os processos")
+        for sigilo in SIGILOSOS:
+            self.assertFalse([v for v in vistos if sigilo in v], sigilo)
+
+    def test_substituir_troca_tudo_e_apaga_o_que_sobra(self):
+        arquivo = self.criar()
+        sql("destino", "CREATE TABLE antiga (id bigserial); CREATE TABLE users (id int); CREATE VIEW v AS SELECT * FROM users; CREATE SEQUENCE solta")
+        self.destino.dados = {"users/velho/env": {"A": "1"}, "users/ana/env": {"REGIAO": "outra"}}
+        self.restaurar(arquivo, "--substituir")
+        self.assertEqual(self.destino.dados, SEGREDOS)
+        self.assertEqual(retrato("destino"), retrato("origem"))
+
+    def test_lista_as_sandboxes_sem_par(self):
+        saida = self.rodar("sandboxes", nome="origem", entrada="sbx2\n")
+        self.assertRegex(saida, r"só no banco.*: 1\n  sbx1\n")
+        self.assertRegex(saida, r"só no Docker.*: 1\n  sbx2\n")
+
+
+class Recusas(Caso):
+    """Em todas, o destino fica como estava e nada em claro sobra."""
+
+    def tearDown(self):
+        self.assert_nada_em_claro()
+
+    def test_pacote_corrompido_ou_cortado(self):
+        arquivo = self.criar()
+        inteiro = arquivo.read_bytes()
+        meio = len(inteiro) // 2
+        trocado = inteiro[:meio] + bytes([inteiro[meio] ^ 1]) + inteiro[meio + 1:]
+        for dados in (trocado, inteiro[:meio], inteiro[:-20], b"", b"nada disso"):
+            with self.subTest(tamanho=len(dados)):
+                arquivo.write_bytes(dados)
+                self.assertIn("não abriu o pacote", self.restaurar(arquivo, codigo=1))
+                self.rodar("verificar", arquivo, "--identidade", BASE / "chave", codigo=1)
+                self.assert_vazio()
+
+    def test_chave_errada_ou_ausente(self):
+        arquivo = self.criar()
+        self.assertIn("não é a deste pacote", self.restaurar(arquivo, chave="outra", codigo=1))
+        self.assertIn("chave privada", self.restaurar(arquivo, chave="nenhuma", codigo=1))
+        self.assertIn("não consigo ler", self.restaurar(self.pasta / "nenhum", codigo=1))
+        self.assert_vazio()
+
+    def test_destino_que_nao_esta_vazio(self):
+        arquivo = self.criar()
+        with self.subTest("banco"):
+            sql("destino", "CREATE TABLE minha (id int)")
+            self.assertIn("banco de destino não está vazio", self.restaurar(arquivo, codigo=1))
+            self.assertEqual(banco.Banco(url("destino")).objetos(), 1)
+            self.assertEqual(self.destino.dados, {})
+            sql("destino", "DROP TABLE minha")
+        with self.subTest("cofre"):
+            self.destino.dados = {"users/bia/env": {"A": "1"}}
+            self.assertIn("cofre de destino já tem segredos", self.restaurar(arquivo, codigo=1))
+            self.assertEqual(self.destino.dados, {"users/bia/env": {"A": "1"}})
+            self.assertEqual(banco.Banco(url("destino")).objetos(), 0)
+
+    def test_control_plane_ainda_ligado(self):
+        arquivo = self.criar()
+        env = {**os.environ, "PGPASSWORD": SENHA}
+        outro = subprocess.Popen(["psql", "-XqAt", "-h", "127.0.0.1", "-U", "ra", "destino"], env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(outro.communicate)
+        outro.stdin.write("SELECT 1;\n")
+        outro.stdin.flush()
+        outro.stdout.readline()
+        self.assertIn("pare o control plane", self.restaurar(arquivo, "--substituir", codigo=1))
+        self.assert_vazio()
+
+    def test_pacote_de_versao_mais_nova(self):
+        sql("origem", "INSERT INTO schema_migrations (name) VALUES ('migrations/9999_futura.sql')")
+        self.addCleanup(sql, "origem", "DELETE FROM schema_migrations WHERE name = 'migrations/9999_futura.sql'")
+        arquivo = self.criar()  # copiar é sempre possível; avisa
+        self.assertIn("versão mais nova", self.restaurar(arquivo, codigo=1))
+        self.assertIn("versão mais nova", self.rodar("verificar", arquivo, "--identidade", BASE / "chave", codigo=1))
+        self.assert_vazio()
+
+    def test_cofre_cai_no_meio_do_backup(self):
+        self.origem.falhar("GET", depois_de=1)
+        self.assertIn("respondeu 503", self.rodar("criar", "--pasta", self.pasta, nome="origem", servidor=self.origem, codigo=1))
+        self.assertEqual(list(self.pasta.iterdir()), [])
+
+    def test_cofre_cai_no_meio_da_restauracao(self):
+        arquivo = self.criar()
+        self.destino.falhar("POST", depois_de=2, vezes=2)
+        self.assertIn("desfazendo", self.restaurar(arquivo, codigo=1))
+        self.assert_vazio()
+
+    def test_cofre_cai_no_meio_e_o_destino_tinha_dados(self):
+        arquivo = self.criar()
+        sql("destino", "CREATE TABLE antiga (id int)")
+        antes = {"users/velho/env": {"A": "1"}, "users/ana/env": {"REGIAO": "outra"}}
+        self.destino.dados = dict(antes)
+        self.destino.falhar("POST", depois_de=2, vezes=2)
+        self.restaurar(arquivo, "--substituir", codigo=1)
+        self.assertEqual(self.destino.dados, antes)
+        self.assertEqual(sql("destino", "SELECT count(*) FROM antiga"), ["0"])
+
+    def test_banco_cai_antes_de_confirmar_e_rodar_de_novo_resolve(self):
+        arquivo = self.criar()
+
+        def derrubar(metodo, _caminho):
+            if metodo == "POST":
+                sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'destino'")
+
+        self.destino.antes = derrubar
+        self.assertIn("rode de novo", self.restaurar(arquivo, codigo=1))
+        self.assertEqual(banco.Banco(url("destino")).objetos(), 0)
+        self.destino.antes = lambda *_: None
+        self.restaurar(arquivo)
+        self.assertEqual(retrato("destino"), retrato("origem"))
+
+    def test_interrompido_no_meio(self):
+        arquivo = self.criar()
+        casos = [(["criar", "--pasta", self.pasta], "origem", self.origem, "GET"),
+                 (["restaurar", arquivo, "--identidade", BASE / "chave"], "destino", self.destino, "POST")]
+        for args, nome, servidor, metodo in casos:
+            for sinal in (signal.SIGINT, signal.SIGTERM):
+                with self.subTest(args[0], sinal=sinal):
+                    chegou, solta = threading.Event(), threading.Event()
+                    conta = []
+
+                    def antes(recebido, _caminho):
+                        conta.append(recebido)
+                        if conta.count(metodo) == 2 and not chegou.is_set():
+                            chegou.set()
+                            solta.wait(30)
+
+                    servidor.antes = antes
+                    processo = self.abrir(args, nome, servidor)
+                    self.assertTrue(chegou.wait(60))
+                    processo.send_signal(sinal)
+                    saida, _ = processo.communicate(timeout=60)
+                    solta.set()
+                    servidor.antes = lambda *_: None
+                    self.assertEqual(processo.returncode, 130, saida)
+                    self.assertEqual([f.name for f in self.pasta.iterdir()], [arquivo.name])
+                    self.assertEqual(banco.Banco(url("destino")).objetos(), 0)
+
+    def test_erros_de_configuracao(self):
+        errada = url("origem").replace(SENHA, "x")
+        for nome, valor, mensagem in (("BACKUP_RECIPIENT", "", "falta a chave pública"), ("BACKUP_RECIPIENT", "age1errada", "não cifrou"),
+                                      ("OPENBAO_TOKEN", "", "OPENBAO_TOKEN"), ("OPENBAO_TOKEN", "outro", "política"),
+                                      ("CP_OPENBAO_URL", "http://127.0.0.1:1", "fora do ar"), ("CP_DATABASE_URL", errada, "o banco recusou"),
+                                      ("CP_DATABASE_URL", url("destino"), "não aponta para um banco da plataforma")):
+            env = {**os.environ, "CP_DATABASE_URL": url("origem"), "CP_OPENBAO_URL": self.origem.url, "OPENBAO_TOKEN": TOKEN,
+                   "BACKUP_RECIPIENT": CHAVES[0], nome: valor}
+            with self.subTest(nome, valor=valor):
+                r = subprocess.run([sys.executable, backup.__file__, "criar", "--pasta", self.pasta], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(mensagem, r.stderr)
+                self.assertNotIn(SENHA, r.stderr)
+                self.assertEqual(list(self.pasta.iterdir()), [])
+
+
+class Desfazer(unittest.TestCase):
+    def test_cofre_que_nao_volta(self):
+        servidor = CofreSimulado({"a": {"x": "1"}})
+        self.addCleanup(servidor.server_close)
+        self.addCleanup(servidor.shutdown)
+        alvo = cofre.Cofre(servidor.url, TOKEN)
+        gravacao = cofre.Gravacao(alvo, {"a": {"x": "1"}, "b": {"x": "2"}, "c": {"x": "3"}}, alvo.tudo())
+        servidor.falhar("POST", depois_de=1)
+        with self.assertRaises(Falha):
+            gravacao.gravar()
+        # "a" já era igual: não foi tocado, e não pode ser apagado.
+        self.assertEqual(gravacao.desfazer(tentativas=2, pausa=0), ["b", "c"])
+        servidor.antes = lambda *_: None
+        self.assertEqual(gravacao.desfazer(), [])
+        self.assertEqual(servidor.dados, {"a": {"x": "1"}})
+
+
+class Pacote(unittest.TestCase):
+    """O age prova que o pacote está inteiro, e não quem o fez."""
+
+    def montar(self, mexer):
+        arquivo = tempfile.TemporaryFile()
+        self.addCleanup(arquivo.close)
+        with pacote.Escrita(arquivo, [CHAVES[0]]) as escrita:
+            mexer(escrita)
+        return arquivo
+
+    def recusar(self, arquivo, mensagem):
+        with self.assertRaisesRegex(Falha, mensagem):
+            pacote.ler(arquivo, str(BASE / "chave"))
+
+    def test_conteudo_que_nao_confere(self):
+        def com(*passos):
+            def mexer(escrita):
+                for passo in passos:
+                    passo(escrita)
+            return self.montar(mexer)
+
+        def dump(e): e._juntar("banco/000001", b"dump")
+        def segredos(e): e.cofre({})
+        def fim(e): e.terminar({"migracoes": ["m"]})
+        def soma_errada(e): e.somas["cofre.json"]["sha256"] = "0"
+
+        manifesto, lidos = pacote.ler(com(dump, segredos, fim), str(BASE / "chave"))
+        self.assertEqual((manifesto["migracoes"], lidos), (["m"], {}))
+        self.recusar(com(dump, segredos, soma_errada, fim), "somas")
+        self.recusar(com(segredos, fim), "incompleto")
+        self.recusar(com(dump, fim), "incompleto")
+        self.recusar(com(dump, segredos, lambda e: e._juntar("../fora", b""), fim), "inesperada")
+        self.recusar(com(dump, lambda e: e._juntar("banco/000003", b""), segredos, fim), "inesperada")
+
+    def test_formato_mais_novo(self):
+        atual, pacote.FORMATO = pacote.FORMATO, 2
+        try:
+            arquivo = self.montar(lambda e: e.terminar({}))
+        finally:
+            pacote.FORMATO = atual
+        self.recusar(arquivo, "só lê o 1")
+
+
+class Endereco(unittest.TestCase):
+    def test_url_do_banco(self):
+        for texto, esperado in {
+            "postgres://ra:a%40b%2Fc@db.example.com:6432/remote_agents?sslmode=verify-full&sslrootcert=/ca.crt&pool_max_conns=4":
+                {"PGHOST": "db.example.com", "PGPORT": "6432", "PGUSER": "ra", "PGPASSWORD": "a@b/c", "PGDATABASE": "remote_agents",
+                 "PGSSLMODE": "verify-full", "PGSSLROOTCERT": "/ca.crt"},
+            "postgresql://ra@a.example.com,b.example.com:5433/x?target_session_attrs=read-write":
+                {"PGHOST": "a.example.com,b.example.com", "PGPORT": "5432,5433", "PGTARGETSESSIONATTRS": "read-write"},
+            "postgres://ra:s@[fd00::1]:5432/x": {"PGHOST": "fd00::1", "PGPORT": "5432"},
+        }.items():
+            env = banco.ambiente(texto)
+            self.assertEqual({k: env.get(k) for k in esperado}, esperado)
+        with self.assertRaisesRegex(Falha, "formato"):
+            banco.ambiente("host=db user=ra password=segredo")
+
+
+if __name__ == "__main__":
+    unittest.main()

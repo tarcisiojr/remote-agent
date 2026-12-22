@@ -1,0 +1,43 @@
+# Receita: restaura um pacote do PVC do backup. Copie, ajuste o que está marcado
+# com AJUSTE e siga docs/operations/backup.md, que cria os dois Secrets e diz o
+# que parar antes. A política de rede é a de cronjob.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: remote-agents-restore }
+spec:
+  backoffLimit: 0
+  template:
+    metadata: { labels: { app: remote-agents-backup } }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: restore
+          image: registry.example.com/remote-agents/backup:0.1.0 # AJUSTE: a mesma do backup
+          # AJUSTE: o pacote. Troque "restaurar" por "verificar" para só conferir.
+          # Num destino com dados, "--substituir" no fim da lista os apaga.
+          args: [restaurar, /pacotes/remote-agents-AAAAMMDD-HHMMSS.tar.age, --identidade, /segredo/chave]
+          # As credenciais do destino, que precisam de escrita.
+          envFrom: [{ secretRef: { name: remote-agents-restore } }]
+          env:
+            - { name: CP_OPENBAO_URL, value: "https://openbao.example.com:8200" } # AJUSTE
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: pacotes, mountPath: /pacotes, readOnly: true }
+            - { name: chave, mountPath: /segredo, readOnly: true }
+      volumes:
+        - { name: pacotes, persistentVolumeClaim: { claimName: remote-agents-backup } }
+        - { name: chave, secret: { secretName: remote-agents-restore-key, defaultMode: 0440 } }

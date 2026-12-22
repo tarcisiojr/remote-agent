@@ -1,0 +1,67 @@
+# Receita: um backup por dia num PVC. Copie, ajuste o que está marcado com
+# AJUSTE e aplique no namespace da plataforma (docs/operations/backup.md).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: remote-agents-backup }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 10Gi } } # AJUSTE
+---
+# Só o banco, o cofre e o DNS. Se eles tiverem políticas próprias, libere neles
+# a entrada dos pods com app=remote-agents-backup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: remote-agents-backup }
+spec:
+  podSelector: { matchLabels: { app: remote-agents-backup } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    # AJUSTE: as portas dos seus serviços; se puder, limite também o destino (to).
+    - ports: [{ protocol: TCP, port: 5432 }, { protocol: TCP, port: 8200 }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: remote-agents-backup }
+spec:
+  schedule: "17 3 * * *" # AJUSTE
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: { labels: { app: remote-agents-backup } }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: registry.example.com/remote-agents/backup:0.1.0 # AJUSTE: a sua, de preferência por digest
+              args: [criar]
+              # CP_DATABASE_URL e OPENBAO_TOKEN, só de leitura.
+              envFrom: [{ secretRef: { name: remote-agents-backup } }]
+              env:
+                - { name: CP_OPENBAO_URL, value: "https://openbao.example.com:8200" } # AJUSTE
+                - { name: BACKUP_RECIPIENT, value: "age1…" } # AJUSTE: a chave pública
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 512Mi }
+              volumeMounts: [{ name: pacotes, mountPath: /pacotes }]
+          volumes: [{ name: pacotes, persistentVolumeClaim: { claimName: remote-agents-backup } }]

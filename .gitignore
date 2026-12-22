@@ -9,6 +9,9 @@ coverage/
 /e2e/node_modules/
 /e2e/.run/
 
+# Pacotes de backup (make backup)
+/backups/
+
 # Artefatos de ferramentas locais
 .pnpm-store/
 .playwright-mcp/

@@ -54,6 +54,35 @@ web-dev: ## Interface ligada ao control plane local (http://localhost:5173, ou W
 web-demo: ## Interface com dados de demonstração, sem backend
 	$(WEB) dev:demo
 
+# ---------------------------------------------------------------- backup (docs/operations/backup.md)
+
+BACKUP_DIR ?= backups
+backup_run = mkdir -p -m 700 "$(BACKUP_DIR)" && BACKUP_DIR="$(abspath $(BACKUP_DIR))" BACKUP_USER="$$(id -u):$$(id -g)" \
+	BACKUP_IDENTITY="$(abspath $(IDENTITY))" $(BACKUP_COMPOSE) run --rm --build
+BACKUP_COMPOSE = docker compose -f deploy/compose/docker-compose.yml -f scripts/backup/compose.yml --env-file deploy/compose/.env
+
+.PHONY: backup
+backup: ## Copia o banco e o cofre para backups/ (BACKUP_RECIPIENT=age1…)
+	@$(backup_run) backup criar
+
+.PHONY: backup-verify
+backup-verify: ## Abre um pacote e confere, sem restaurar (FILE=… IDENTITY=chave privada)
+	@test -f "$(FILE)" && test -f "$(IDENTITY)" || { echo "uso: make backup-verify FILE=pacote IDENTITY=chave"; exit 2; }
+	@docker build -q -t remote-agents/backup:dev -f scripts/backup/Dockerfile . >/dev/null
+	@docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$$(id -u):$$(id -g)" \
+	  -v "$(abspath $(FILE)):/pacote:ro" -v "$(abspath $(IDENTITY)):/chave:ro" remote-agents/backup:dev verificar /pacote
+
+.PHONY: restore
+restore: env ## Restaura num ambiente vazio (FILE=… IDENTITY=chave privada ARGS=--substituir)
+	@test -f "$(FILE)" && test -f "$(IDENTITY)" || { echo "uso: make restore FILE=pacote IDENTITY=chave"; exit 2; }
+	$(COMPOSE) up -d --wait postgres openbao
+	@$(backup_run) -v "$(abspath $(FILE)):/pacote:ro" backup restaurar /pacote $(ARGS)
+
+.PHONY: backup-sandboxes
+backup-sandboxes: ## Compara as sandboxes do banco com as do Docker, depois de restaurar
+	@docker ps -a --filter label=remote-agents.sandbox --filter network=remote-agents-sandboxes --format '{{.Label "remote-agents.sandbox"}}' \
+	  | { $(backup_run) -T backup sandboxes; }
+
 # ---------------------------------------------------------------- validação
 
 .PHONY: go-check
@@ -72,6 +101,13 @@ e2e: ## Sobe uma plataforma descartável, roda os cenários no navegador e apaga
 	test -d web/node_modules || $(WEB) install --frozen-lockfile
 	pnpm --dir e2e typecheck
 	@node e2e/run.ts $(ARGS)
+
+.PHONY: backup-check
+backup-check: ## Faz backup de uma plataforma descartável, restaura em outra e testa as falhas
+	pnpm --dir e2e install --frozen-lockfile
+	test -d web/node_modules || $(WEB) install --frozen-lockfile
+	pnpm --dir e2e typecheck
+	@node e2e/run.ts --config backup.config.ts
 
 .PHONY: kube-check
 kube-check: ## Instala o chart num cluster kind descartável e testa tudo

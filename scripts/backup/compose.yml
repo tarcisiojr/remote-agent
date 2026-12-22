@@ -1,0 +1,24 @@
+# A ferramenta de backup ligada ao ambiente local. Some a
+# deploy/compose/docker-compose.yml (é o que o make backup faz); os caminhos
+# relativos partem da pasta dele.
+services:
+  backup:
+    image: ${BACKUP_IMAGE:-remote-agents/backup:dev}
+    build: { context: ../.., dockerfile: scripts/backup/Dockerfile }
+    profiles: [backup]
+    environment:
+      CP_DATABASE_URL: postgres://ra:${PG_PASSWORD}@postgres:5432/remote_agents?sslmode=disable
+      CP_OPENBAO_URL: http://openbao:8200
+      OPENBAO_TOKEN: ${OPENBAO_TOKEN}
+      BACKUP_RECIPIENT: ${BACKUP_RECIPIENT:-}
+      NO_PROXY: openbao,postgres
+      no_proxy: openbao,postgres
+    # O dono do pacote e da chave privada é quem roda o comando.
+    user: ${BACKUP_USER:-70:70}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${BACKUP_DIR:-../../backups}:/pacotes
+      - ${BACKUP_IDENTITY:-/dev/null}:/chave:ro
+    networks: [platform]
