@@ -377,3 +377,14 @@ it("desiste de retomar no limite, e avisa se não pôde suspender a outra", asyn
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
+
+it("sem o ambiente, retomar pelo menu também confirma, e apagar não promete enviar o trabalho", async () => {
+  await open(sandbox({ state: "failed", connected: false, loss: "container", saveWip: true }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Retomar" }))
+  await userEvent.click(await screen.findByRole("button", { name: "Recriar e retomar" }))
+  await waitFor(() => expect(api.resumeSandbox).toHaveBeenCalledWith("sbx-abc"))
+
+  await userEvent.click(await screen.findByRole("button", { name: "Ações" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Apagar sandbox" }))
+  expect(within(await screen.findByRole("alertdialog")).getByText(/serão perdidos/)).toBeTruthy()
+})

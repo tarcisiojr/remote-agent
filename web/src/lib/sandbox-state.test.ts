@@ -21,5 +21,8 @@ describe("sandbox-state", () => {
     expect(sandboxStatusText("running", true)).toBeNull()
     expect(sandboxStatusText("running", false)).toBe("conectando")
     expect(sandboxStatusText("suspended", false)).toBe(SANDBOX_STATE_LABEL.suspended)
+    expect(sandboxStatusText("failed", false)).toBe("falhou")
+    expect(sandboxStatusText("failed", false, "home")).toBe("sem ambiente")
+    expect(sandboxStatusText("failed", false, "workspace")).toBe("perdida")
   })
 })

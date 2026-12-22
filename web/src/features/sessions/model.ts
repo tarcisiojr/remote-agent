@@ -1,4 +1,4 @@
-import type { Lifecycle, SandboxInfo, SandboxState } from "@/lib/api"
+import type { Lifecycle, SandboxInfo, SandboxLoss, SandboxState } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { toAlertView, type SessionAlertView } from "@/lib/session-alert"
 import { hasUnseenOutput, sessionKey, sessionStatus, type SessionStatus } from "@/lib/session-status"
@@ -39,6 +39,8 @@ export interface SandboxView {
   /** Conta de código que ela usa; só o dono sabe. */
   connectionId?: string
   lastError?: string
+  /** O que se perdeu, se o ambiente dela foi removido por fora. */
+  loss?: SandboxLoss
   /** Vazia quando a pessoa vê a sandbox sem poder abri-la. */
   sessions: SessionView[]
   /** Dono da sandbox; ausente quando a API não informa. */
@@ -94,6 +96,7 @@ export function toSandboxViews(sandboxes: SandboxInfo[], seen: SeenMap, now: Dat
       saveWip: sbx.saveWip ?? false,
       connectionId: sbx.connectionId,
       lastError: sbx.lastError,
+      loss: sbx.loss,
       ownerId: sbx.ownerId,
       ownerName: sbx.ownerName,
       teamId: sbx.teamId,

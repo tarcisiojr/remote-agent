@@ -17,6 +17,7 @@ import {
   type RepoRuleChange,
   type PlatformApi,
   type SandboxInfo,
+  type SandboxLoss,
   type SandboxState,
   type SessionInfo,
   type Agent,
@@ -82,6 +83,8 @@ interface DemoSandbox extends DemoKeeping {
   saveWip?: boolean
   connectionId?: string
   state: SandboxState
+  lastError?: string
+  loss?: SandboxLoss
   sessions: DemoSession[]
   ports?: number[]
   teamId?: string
@@ -171,6 +174,8 @@ function toInfo(sbx: DemoSandbox, lifecycle: Lifecycle): SandboxInfo {
     saveWip: sbx.saveWip,
     connectionId: sbx.connectionId,
     state: sbx.state,
+    lastError: sbx.lastError,
+    loss: sbx.state === "failed" ? sbx.loss : undefined,
     connected: running,
     ownerId: sbx.owner?.id ?? "demo",
     ownerName: sbx.owner?.name ?? "Dev Demonstração",
@@ -283,6 +288,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         state: "suspended",
         size: "Grande",
         suspendedAt: t0 - 26 * 86_400_000,
+        sessions: [],
+      },
+    ],
+    [
+      "sbx-importacao",
+      {
+        id: "sbx-importacao",
+        title: "Importar notas fiscais",
+        blueprint: "linux-claude",
+        repoUrl: "https://gitlab.com/empresa/notas.git",
+        branch: "main",
+        state: "failed",
+        loss: "container",
+        lastError:
+          "O ambiente desta sandbox foi removido por fora da plataforma. O código e as conversas ficam guardados à parte: retome-a para recriar o ambiente.",
         sessions: [],
       },
     ],
@@ -1309,7 +1329,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async resumeSandbox(id) {
       takeSlot()
-      return transition(id, ["suspended", "failed"], "resuming")
+      const resuming = transition(id, ["suspended", "failed"], "resuming")
+      const sbx = find(id)
+      sbx.lastError = sbx.loss && "O ambiente foi recriado: o que estava instalado fora do workspace se perdeu."
+      sbx.loss = undefined
+      return resuming
     },
     async deleteSandbox(id) {
       find(id)

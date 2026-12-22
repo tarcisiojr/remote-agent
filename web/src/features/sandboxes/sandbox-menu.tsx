@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import {
   CopyPlusIcon,
   ExternalLinkIcon,
@@ -10,16 +10,6 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,15 +25,12 @@ import { api } from "@/lib/api"
 import { lifecycleText } from "@/lib/lifecycle"
 import { allows } from "@/lib/permissions"
 import { openPreview } from "@/lib/preview"
-import { runningLimit } from "@/lib/running-limit"
-import { availableActions } from "@/lib/sandbox-state"
 import { canOpenSessions, type SandboxView } from "../sessions/model"
 import { AccountDialog } from "./account-dialog"
 import { KeepingItems } from "./keeping-items"
 import { RenameDialog } from "./rename-dialog"
-import { RunningLimitDialog } from "./running-limit"
 import { SaveBlueprintDialog } from "./save-blueprint-dialog"
-import { queryKeys } from "@/lib/query-keys"
+import { useSandboxActions } from "./use-sandbox-actions"
 import { toastError } from "@/lib/toast-error"
 
 /**
@@ -51,13 +38,10 @@ import { toastError } from "@/lib/toast-error"
  * como blueprint, decidir quanto ela dura, abrir as portas no navegador e apagar.
  */
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
-  const queryClient = useQueryClient()
-  const possible = availableActions(sandbox.state)
-  const actions = possible.filter((a) => allows(sandbox, `sandbox:${a}`))
+  const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
   const renames = allows(sandbox, "sandbox:rename")
   const connections = useConnections()
   const choosesAccount =
@@ -66,23 +50,6 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const origin = useOrigin()(sandbox)
   const next = lifecycleText(sandbox.lifecycle, new Date())
 
-  const run = useMutation({
-    mutationFn: async (action: "suspend" | "resume" | "delete") => {
-      if (action === "suspend") {
-        await api.suspendSandbox(sandbox.id)
-      } else if (action === "resume") {
-        await api.resumeSandbox(sandbox.id)
-      } else {
-        await api.deleteSandbox(sandbox.id)
-      }
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes }),
-    onError: (err: Error) => {
-      if (!runningLimit(err)) {
-        toastError("Não foi possível concluir a ação")(err)
-      }
-    },
-  })
   const preview = useMutation({
     mutationFn: (port: number) => openPreview(() => api.openPreview(sandbox.id, port).then((r) => r.url)),
     onError: toastError("Não foi possível abrir a porta"),
@@ -115,13 +82,13 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             {actions.includes("suspend") && (
-              <DropdownMenuItem onClick={() => run.mutate("suspend")}>
+              <DropdownMenuItem onClick={suspend}>
                 <PauseIcon />
                 Suspender
               </DropdownMenuItem>
             )}
             {actions.includes("resume") && (
-              <DropdownMenuItem onClick={() => run.mutate("resume")}>
+              <DropdownMenuItem onClick={resume}>
                 <PlayIcon />
                 Retomar
               </DropdownMenuItem>
@@ -145,7 +112,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
               </DropdownMenuItem>
             )}
             {actions.includes("delete") && (
-              <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+              <DropdownMenuItem variant="destructive" onClick={askDelete}>
                 <Trash2Icon />
                 Apagar sandbox
               </DropdownMenuItem>
@@ -185,34 +152,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
         onOpenChange={setSaving}
       />
 
-      <RunningLimitDialog
-        label={sandbox.label}
-        sandboxes={runningLimit(run.error)}
-        pending={run.isPending}
-        onFreed={() => run.mutate("resume")}
-        onClose={run.reset}
-      />
-
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Apagar {sandbox.label}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              As sessões e o workspace desta sandbox serão apagados.{" "}
-              {sandbox.saveWip
-                ? "As mudanças não commitadas são enviadas antes a um branch do repositório."
-                : "Commits e mudanças que você não enviou ao repositório (git push) serão perdidos."}{" "}
-              Seu login no Claude Code continua valendo nas outras sandboxes.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => run.mutate("delete")}>
-              Apagar sandbox
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {dialogs}
     </>
   )
 }

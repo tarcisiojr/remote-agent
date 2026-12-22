@@ -201,7 +201,7 @@ function Option({
   onPoint: () => void
   onChoose: () => void
 }) {
-  const status = sandboxStatusText(sandbox.state, sandbox.connected)
+  const status = sandboxStatusText(sandbox.state, sandbox.connected, sandbox.loss)
   return (
     <div
       id={id}

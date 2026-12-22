@@ -33,6 +33,12 @@ export interface SessionInfo {
 /** Estado do ciclo de vida de uma sandbox. */
 export type SandboxState = "provisioning" | "running" | "suspending" | "suspended" | "resuming" | "deleting" | "failed"
 
+/**
+ * O que se perdeu com o ambiente removido por fora da plataforma. Só com
+ * "workspace" não há o que recuperar.
+ */
+export type SandboxLoss = "container" | "home" | "workspace"
+
 /** Sandbox como o control plane a descreve: registro + estado ao vivo. */
 export interface SandboxInfo extends Owned, Permitted {
   id: string
@@ -51,7 +57,9 @@ export interface SandboxInfo extends Owned, Permitted {
   /** Conta de código que ela usa; só vem para o dono, e vazia se nunca teve uma. */
   connectionId?: string
   connected?: boolean
+  /** Por que ela falhou; rodando, o que se perdeu quando o ambiente foi recriado. */
   lastError?: string
+  loss?: SandboxLoss
   /** Portas TCP abertas na sandbox, que o dono abre no navegador. */
   ports?: number[]
   /** Tamanho do catálogo; ausente, o do blueprint. */

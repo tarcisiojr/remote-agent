@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { AlertIcon } from "@/features/alerts/alert-icon"
+import { LossNotice } from "@/features/sandboxes/loss-notice"
 import { SandboxMenu } from "@/features/sandboxes/sandbox-menu"
 import { lifecycleText } from "@/lib/lifecycle"
 import { allows } from "@/lib/permissions"
@@ -66,7 +67,7 @@ export function SandboxGroup({
   const { sandbox, sessions, reason, sessionReasons } = match
   const opens = allows(sandbox, "sandbox:open")
   const owner = sandbox.ownerName || "outra pessoa"
-  const status = sandboxStatusText(sandbox.state, sandbox.connected)
+  const status = sandboxStatusText(sandbox.state, sandbox.connected, sandbox.loss)
   const accepts = canOpenSessions(sandbox)
   const next = lifecycleText(sandbox.lifecycle, now)
   const NextIcon = sandbox.lifecycle?.hold ? GitCommitVerticalIcon : TimerIcon
@@ -155,7 +156,11 @@ export function SandboxGroup({
         <CollapsibleContent>
           <SidebarGroupContent>
             <SidebarMenu>
-              {sandbox.state === "failed" && sandbox.lastError && (
+              {sandbox.loss && <LossNotice sandbox={sandbox} header={headerRef} />}
+              {sandbox.state === "running" && sandbox.lastError && (
+                <p className="px-2 py-1 text-xs text-pretty break-words text-muted-foreground">{sandbox.lastError}</p>
+              )}
+              {sandbox.state === "failed" && !sandbox.loss && sandbox.lastError && (
                 <p className="px-2 py-1 text-xs break-words text-destructive">{sandbox.lastError}</p>
               )}
               {!opens && (

@@ -1,4 +1,4 @@
-import type { SandboxState } from "./api"
+import type { SandboxLoss, SandboxState } from "./api"
 
 /** Rótulos em português para os estados de sandbox. */
 export const SANDBOX_STATE_LABEL: Record<SandboxState, string> = {
@@ -31,7 +31,10 @@ export function availableActions(state: SandboxState): Array<"suspend" | "resume
 }
 
 /** Texto de status de uma sandbox na lista, considerando a conexão do agentd. */
-export function sandboxStatusText(state: SandboxState, connected: boolean): string | null {
+export function sandboxStatusText(state: SandboxState, connected: boolean, loss?: SandboxLoss): string | null {
+  if (loss) {
+    return loss === "workspace" ? "perdida" : "sem ambiente"
+  }
   if (state === "running") {
     return connected ? null : "conectando"
   }

@@ -368,3 +368,12 @@ it.each([
   expect(screen.getByRole("button", { name: /^ativa\s?fix/ })).toBeTruthy()
   expect(endButton("fix")).toBeNull()
 })
+
+it("conta o que houve com a sandbox sem ambiente, e o que se perdeu com a recriada", () => {
+  const lost = sandbox({ state: "failed", connected: false, loss: "container", lastError: "Removido por fora." })
+  const back = sandbox({ id: "sbx-2", label: "Volta", lastError: "O ambiente foi recriado." })
+  renderWithQuery(ui({ sandboxes: [lost, back] }))
+  expect(screen.getByText("sem ambiente")).toBeTruthy()
+  expect(screen.getAllByText("Removido por fora.")).toHaveLength(1)
+  expect(screen.getByText("O ambiente foi recriado.")).toBeTruthy()
+})

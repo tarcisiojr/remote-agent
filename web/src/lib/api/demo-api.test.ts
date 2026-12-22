@@ -7,11 +7,21 @@ import { ApiError } from "./types"
 const fixedNow = () => Date.parse("2026-12-19T12:00:00Z")
 
 describe("createDemoApi", () => {
-  it("começa com duas sandboxes ligadas, uma suspensa, a de uma colega e quatro sessões", async () => {
+  it("começa com duas sandboxes ligadas, uma suspensa, uma sem ambiente, a de uma colega e quatro sessões", async () => {
     const api = createDemoApi({ now: fixedNow, activityRate: 0 })
     const list = await api.listSandboxes()
-    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web", "sbx-antiga", "sbx-relatorio"])
+    expect(list.map((s) => s.id)).toEqual(["sbx-api", "sbx-web", "sbx-antiga", "sbx-importacao", "sbx-relatorio"])
     expect(list.flatMap((s) => s.sessions ?? []).length).toBe(4)
+  })
+
+  it("recria o ambiente da sandbox que o perdeu", async () => {
+    const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+    const lost = async () => (await api.listSandboxes()).find((s) => s.id === "sbx-importacao")
+    expect(await lost()).toMatchObject({ state: "failed", loss: "container" })
+    await api.resumeSandbox("sbx-importacao")
+    const back = await lost()
+    expect(back).toMatchObject({ state: "running", lastError: expect.stringContaining("recriado") })
+    expect(back?.loss).toBeUndefined()
   })
 
   it("simula nova saída nas sessões ativas", async () => {
@@ -179,12 +189,12 @@ describe("contas de código na demonstração", () => {
     await api.saveSchedule(null, { ...request, teamId: "" } as never)
     expect((await api.getConnectionImpact(conn.id, only("gitlab.com/outro"))).triggers).toHaveLength(2)
 
-    await expect(api.getOrganizationReposImpact(only())).resolves.toEqual({ sandboxes: 4, triggers: 1, schedules: 1 })
+    await expect(api.getOrganizationReposImpact(only())).resolves.toEqual({ sandboxes: 5, triggers: 1, schedules: 1 })
     await api.setOrganizationRepos({ ...only("gitlab.com/empresa/web"), previous: ALL_REPOS })
     await expect(api.setOrganizationRepos({ ...ALL_REPOS, previous: ALL_REPOS })).rejects.toMatchObject({ status: 409 })
     expect((await api.listTriggers())[0].blocked).toMatch(/^a organização/)
     expect((await api.listSchedules())[0].blocked).toMatch(/^a organização/)
-    expect(await api.listSandboxes()).toHaveLength(4)
+    expect(await api.listSandboxes()).toHaveLength(5)
     await api.setOrganizationRepos({ ...ALL_REPOS, previous: only("gitlab.com/empresa/web") })
 
     await expect(api.getTeamReposImpact("team-pagamentos", only())).resolves.toMatchObject({ sandboxes: 1 })
