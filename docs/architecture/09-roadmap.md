@@ -18,15 +18,46 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Segredos | 🟡 OpenBao persistente num nó, com política mínima e token renovado pelo control plane | TLS, alta disponibilidade e unseal por KMS/HSM; segredos por projeto |
 | Observabilidade | ✅ Métricas do Prometheus em porta própria, prontidão, alertas, painel e registros em JSON com o número do pedido: [como ligar](../operations/observabilidade.md) | Ajustar os limites dos alertas com o piloto; rastreamento, se surgirem mais serviços |
 | Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
-| GitLab | 🟡 Token pessoal do usuário | OAuth e tokens de curta duração; testar com projeto real |
-| GitHub | 🟡 Token pessoal do usuário: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
+| GitLab | 🟡 Tokens pessoais: cada pessoa conecta quantas contas usar, e a plataforma escolhe a do repositório | OAuth e tokens de curta duração; testar com projeto real |
+| GitHub | 🟡 Tokens pessoais, com várias contas como no GitLab: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |
+| Webhooks de saída | ✅ Eventos de tarefas, sandboxes, sessões e pedidos de revisão enviados a um programa da pessoa ou do time, assinados, com novas tentativas e histórico | Ver o uso com integrações reais |
+| API | ✅ Tokens pessoais com escopos e validade, e especificação OpenAPI: [tokens](../development/api-tokens.md) | Ver o uso com scripts e CI reais |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
 | Perfis e skills | ✅ Instruções e skills da organização, do time e da pessoa, com versões, importação e regras, entregues a qualquer agente ([uso](../operations/perfis-e-skills.md)); leitura conferida com o Claude Code 2.1.352 e o OpenCode 2.6.6 | Catálogo de MCPs; importar de um repositório, com aprovação |
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface | Exportação para o SIEM, gravação de sessões |
 | Quotas | 🟡 Limite de sandboxes por usuário (`CP_MAX_SANDBOXES_PER_USER`, padrão 5) e CPU, memória e disco por blueprint | Limites por time; disco no Docker local |
+
+## Próximas entregas
+
+Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [CHANGELOG](../../CHANGELOG.md); quem entrega um item o tira daqui.
+
+**Primeiro**
+
+1. Economia de recursos: hibernação, limpeza das sandboxes esquecidas e tamanhos por política.
+2. Escolher quais repositórios a plataforma pode usar, por organização, time e conta.
+3. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
+4. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+5. Políticas de segurança customizáveis por organização e por time.
+6. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+7. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+8. Painel de uso e, a partir dele, quotas e orçamento por time.
+
+**Depois**
+
+- Agente revisor de MRs e PRs, e correção automática do CI que falhou no próprio MR ou PR.
+- Navegador da sandbox, para ver e testar a aplicação com prints do agente.
+- GitHub App e OAuth do GitLab no lugar do token pessoal.
+- Mais de uma réplica do control plane e do Relay.
+- Segundo fator, SCIM e grupos do SSO ligados a times.
+- Auditoria exportável, gravação de sessões e retenção de dados.
+- Conversar com a sessão pelo chat.
+- Roteiros reutilizáveis de tarefa, catálogo de servidores MCP e segredos por repositório e por time.
+- Editor no navegador, conexão pelo editor local e tarefas divididas entre agentes paralelos.
+
+**Adiado:** Jira e Linear como origem de tarefas, interface em inglês e site de documentação.
 
 ## Princípio do MVP
 
