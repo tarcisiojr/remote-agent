@@ -25,6 +25,7 @@ const { api, toast } = vi.hoisted(() => ({
     matchConnection: vi.fn(),
     setSandboxConnection: vi.fn(),
     getSandboxCost: vi.fn(),
+    getHandoff: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -58,6 +59,7 @@ beforeEach(() => {
   for (const list of [api.listBlueprints, api.listTeams, api.listConnections]) list.mockResolvedValue([])
   api.getPolicy.mockResolvedValue(policy())
   api.getSandboxCost.mockResolvedValue({})
+  api.getHandoff.mockResolvedValue({ policy: { handoff: { value: true } } })
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
 })
 
@@ -466,4 +468,35 @@ it("não fala em custo sem preço, nem a quem não é dono", async () => {
   await open(sandbox({ can: ["sandbox:view", "sandbox:suspend"] }))
   await screen.findByRole("menuitem", { name: "Suspender" })
   expect(api.getSandboxCost).toHaveBeenCalledTimes(1)
+})
+
+it("passar adiante só some quando a política não deixa, e desligada diz o motivo", async () => {
+  api.getHandoff.mockResolvedValue({ policy: { handoff: { value: true } } })
+  await open(sandbox())
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Passar adiante" }))
+  expect(await screen.findByRole("dialog", { name: "Passar adiante" })).toBeTruthy()
+  cleanup()
+
+  await open(sandbox({ state: "suspended" }))
+  expect(await screen.findByRole("menuitem", { name: /Passar adiante\s*Retome a sandbox/ })).toHaveAttribute(
+    "aria-disabled",
+    "true"
+  )
+  cleanup()
+
+  await open(sandbox({ repoUrl: "" }))
+  expect(screen.queryByRole("menuitem", { name: /Passar adiante/ })).toBeNull()
+  cleanup()
+
+  api.getHandoff.mockResolvedValue({ policy: { handoff: { value: false } } })
+  await open(sandbox())
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: /Passar adiante/ })).toBeNull())
+})
+
+it("com uma oferta esperando, a desligada ainda deixa cancelar, e apagar avisa", async () => {
+  api.getHandoff.mockResolvedValue({ policy: { handoff: { value: true } }, offer: { name: "Bia" } })
+  await open(sandbox({ state: "suspended" }))
+  expect(await screen.findByRole("menuitem", { name: /Esperando Bia/ })).not.toHaveAttribute("aria-disabled", "true")
+  await userEvent.click(screen.getByRole("menuitem", { name: "Apagar sandbox" }))
+  expect(await screen.findByText(/A oferta do trabalho a Bia é cancelada/)).toBeTruthy()
 })

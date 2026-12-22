@@ -10,6 +10,7 @@ const toast = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
 
 const onWatch = vi.fn()
+const onReceive = vi.fn()
 const session = (name: string) => ({ name, lastActivity: "2026-01-01T00:00:00Z", attached: 0 })
 const sandboxes = toSandboxViews(
   [
@@ -30,7 +31,7 @@ beforeEach(() => {
 function open(hash: string) {
   rememberLink(hash)
   const onOpen = vi.fn()
-  const props = { sandboxes, focused: null, onOpen, onWatch }
+  const props = { sandboxes, focused: null, onOpen, onWatch, onReceive }
   const view = renderHook((p: { ready: boolean }) => useSessionLink({ ...props, ...p }), {
     initialProps: { ready: false },
   })
@@ -65,7 +66,7 @@ it("segue um endereço novo e mostra o da sessão em foco", () => {
   expect(onOpen).toHaveBeenCalledOnce()
   const { rerender } = renderHook(
     ({ focused }: { focused: { sandboxId: string; name: string } | null }) =>
-      useSessionLink({ ready: true, sandboxes, focused, onOpen, onWatch }),
+      useSessionLink({ ready: true, sandboxes, focused, onOpen, onWatch, onReceive }),
     { initialProps: { focused: { sandboxId: "sbx-1", name: "a" } as { sandboxId: string; name: string } | null } }
   )
   expect(window.location.hash).toBe("#/sandbox/sbx-1/a")
@@ -76,5 +77,11 @@ it("segue um endereço novo e mostra o da sessão em foco", () => {
 it("abre o convite do endereço, mesmo sem nenhuma sandbox", () => {
   expect(open("#/compartilhada/shrabc123")).not.toHaveBeenCalled()
   expect(onWatch).toHaveBeenCalledExactlyOnceWith("shrabc123")
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it("abre o trabalho oferecido do endereço", () => {
+  expect(open("#/recebida/hof-abc123")).not.toHaveBeenCalled()
+  expect(onReceive).toHaveBeenCalledExactlyOnceWith("hof-abc123")
   expect(toast.error).not.toHaveBeenCalled()
 })

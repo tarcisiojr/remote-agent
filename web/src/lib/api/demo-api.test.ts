@@ -590,3 +590,25 @@ it("sugere, aceita, copia, recusa e retira", async () => {
     code: "suggest_not_allowed",
   })
 })
+
+it("passa um trabalho adiante e aceita o que recebeu, com o resumo", async () => {
+  const api = createDemoApi({ now: fixedNow, activityRate: 0 })
+  const offer = { email: "bia@example.com", branch: "fix/login-timeout", commit: "3f2a7c1", summary: "Falta o teste" }
+  await expect(api.offerHandoff("sbx-api", offer)).rejects.toMatchObject({ code: "unsent_work" })
+  await expect(api.offerHandoff("sbx-api", { ...offer, email: "x@example.com" })).rejects.toMatchObject({ status: 422 })
+  await api.offerHandoff("sbx-api", { ...offer, leaveUnsent: true })
+  expect((await api.getHandoff("sbx-api")).offer?.name).toBe("Bia Campos")
+  await api.cancelHandoff("sbx-api")
+  expect((await api.getHandoff("sbx-api")).offer).toBeUndefined()
+
+  const [received] = await api.listHandoffs()
+  const made = await api.acceptHandoff(received.id, { teamId: received.teams?.[0] })
+  expect(made).toMatchObject({ title: received.title, branch: received.branch, teamId: "team-pagamentos" })
+  expect((await api.getSandboxBrief(made.id))?.text).toBe(received.summary)
+  expect(await api.getSandboxBrief("sbx-api")).toBeNull()
+  expect(await api.listHandoffs()).toEqual([])
+  await expect(api.refuseHandoff(received.id)).rejects.toMatchObject({ status: 404 })
+
+  await api.setOrganization({ name: "Acme", policy: { maintainersEdit: false, sharing: { handoff: false } } })
+  expect((await api.getHandoff("sbx-api")).blocked).toBe("A organização não deixa passar o trabalho adiante.")
+})

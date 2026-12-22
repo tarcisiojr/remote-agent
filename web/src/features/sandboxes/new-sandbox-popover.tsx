@@ -1,9 +1,8 @@
 import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
-import { OptionSelect } from "@/components/option-select"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -15,12 +14,13 @@ import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useMyTeamAccounts } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
-import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
+import { AUTO_BLUEPRINT } from "@/lib/blueprint-choice"
 import { validateRepoUrl } from "@/lib/repo-url"
-import { BLUEPRINT_SIZE, sizeOptions } from "@/lib/lifecycle"
+import { BLUEPRINT_SIZE } from "@/lib/lifecycle"
 import { queryKeys } from "@/lib/query-keys"
 import { runningLimit } from "@/lib/running-limit"
 import { toastError } from "@/lib/toast-error"
+import { BlueprintField, SizeField, useSizeChoice } from "./creation-fields"
 import { RunningLimitNote } from "./running-limit"
 
 /**
@@ -36,18 +36,8 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   const [branch, setBranch] = useState("")
   const [saveWip, setSaveWip] = useState(false)
   const [teamId, setTeamId] = useState("")
-  const [chosenSize, setSize] = useState(BLUEPRINT_SIZE)
   const queryClient = useQueryClient()
-  const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints(), enabled: open })
-  const policy = useQuery({
-    queryKey: queryKeys.policyOf(teamId),
-    queryFn: () => api.getPolicy(teamId),
-    enabled: open,
-    staleTime: 60_000,
-  })
-  const sizes = policy.data?.sizes.value ?? []
-  // Trocar de time pode tirar da lista o que já estava escolhido.
-  const size = sizes.some((s) => s.name === chosenSize) ? chosenSize : BLUEPRINT_SIZE
+  const size = useSizeChoice(teamId, open)
   const repoError = validateRepoUrl(repoUrl.trim())
   const account = useAccountChoice(repoUrl.trim(), "", teamId)
   // A do time só vale na sandbox posta nele, e esse campo vem depois do repositório.
@@ -64,7 +54,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         saveWip: (repoUrl.trim() !== "" && saveWip) || undefined,
         connectionId: account.picked,
         teamId: teamId || undefined,
-        size: size === BLUEPRINT_SIZE ? undefined : size,
+        size: size.requested,
       }),
     onSuccess: async (sbx) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
@@ -75,7 +65,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
       setRepoTouched(false)
       setBranch("")
       setSaveWip(false)
-      setSize(BLUEPRINT_SIZE)
+      size.setSize(BLUEPRINT_SIZE)
       onCreated?.(sbx.id)
     },
     onError: (err: Error) => {
@@ -85,9 +75,6 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
     },
   })
   const running = runningLimit(create.error)
-
-  const items = blueprintItems(blueprints.data)
-  const description = describeBlueprint(blueprint, blueprints.data)
 
   return (
     <Popover
@@ -128,20 +115,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
                 Opcional. Em branco, o agente dá um título quando entender o trabalho.
               </FieldDescription>
             </Field>
-            <Field>
-              <FieldLabel htmlFor="new-sandbox-blueprint">Blueprint</FieldLabel>
-              <OptionSelect
-                id="new-sandbox-blueprint"
-                options={items}
-                value={blueprint}
-                onChange={setBlueprint}
-                placeholder={blueprints.isPending ? "Carregando…" : "Escolha um blueprint"}
-              />
-              {blueprints.isError && (
-                <FieldError>Não foi possível carregar os blueprints: {blueprints.error.message}</FieldError>
-              )}
-              {description && <FieldDescription>{description}</FieldDescription>}
-            </Field>
+            <BlueprintField id="new-sandbox-blueprint" value={blueprint} onChange={setBlueprint} />
             <Field data-invalid={shownRepoError ? true : undefined}>
               <FieldLabel htmlFor="new-sandbox-repo">Repositório</FieldLabel>
               <RepoUrlInput
@@ -203,12 +177,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               value={teamId}
               onChange={setTeamId}
             />
-            {sizes.length > 0 && (
-              <Field>
-                <FieldLabel htmlFor="new-sandbox-size">Tamanho</FieldLabel>
-                <OptionSelect id="new-sandbox-size" options={sizeOptions(sizes)} value={size} onChange={setSize} />
-              </Field>
-            )}
+            <SizeField id="new-sandbox-size" choice={size} />
             {running && (
               <RunningLimitNote sandboxes={running} pending={create.isPending} onFreed={() => create.mutate()} />
             )}

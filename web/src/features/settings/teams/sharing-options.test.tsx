@@ -34,9 +34,11 @@ it("a organização começa com acompanhar ligado, só no time e por um dia", as
 
 it("desligado na organização, nem ela nem o time têm o que escolher", () => {
   render(<OrganizationSharing sharing={{ watch: false }} disabled={false} onChange={vi.fn()} />)
-  expect(screen.getAllByRole("switch")).toHaveLength(1)
-  openTeam({ watch: false }, { watch: true })
-  expect(screen.getByText("A organização não deixa compartilhar sessões.")).toBeTruthy()
+  expect(screen.queryByRole("switch", { name: "Deixar sugerir" })).toBeNull()
+  // Passar adiante não depende de compartilhar.
+  expect(screen.getByRole("switch", { name: "Deixar passar o trabalho adiante" })).toBeChecked()
+  openTeam({ watch: false, handoff: false }, { watch: true })
+  expect(screen.getByText(/A organização não deixa compartilhar sessões\..*não deixa passar o trabalho/)).toBeTruthy()
   expect(screen.queryByRole("combobox")).toBeNull()
 })
 
@@ -59,7 +61,7 @@ it("o time só desliga e encurta, e volta a herdar", async () => {
 
 it("desligado no time, só resta religar", async () => {
   const onChange = openTeam({}, { watch: false })
-  expect(screen.getAllByRole("combobox")).toHaveLength(1)
+  expect(screen.queryByLabelText("Prazo máximo do convite")).toBeNull()
   await choose("Convidar para acompanhar", "Da organização (ligado)")
   expect(onChange).toHaveBeenLastCalledWith({ watch: undefined })
 })
@@ -68,4 +70,18 @@ it("sem sugerir na organização, o time não escolhe", () => {
   openTeam({ suggest: false })
   expect(screen.getByLabelText("Convidar para acompanhar")).toBeTruthy()
   expect(screen.queryByLabelText("Deixar sugerir")).toBeNull()
+})
+
+it("passar adiante tem a escolha dele, na organização e no time", async () => {
+  const onOrganization = vi.fn()
+  const { unmount } = render(
+    <OrganizationSharing sharing={{ watch: false }} disabled={false} onChange={onOrganization} />
+  )
+  await userEvent.click(screen.getByRole("switch", { name: "Deixar passar o trabalho adiante" }))
+  expect(onOrganization).toHaveBeenLastCalledWith({ watch: false, handoff: false })
+  unmount()
+  const onChange = openTeam({ watch: false, outsideTeam: true })
+  expect(screen.getByLabelText("Convidar quem é de fora do time")).toBeTruthy()
+  await choose("Deixar passar o trabalho adiante", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ handoff: false })
 })

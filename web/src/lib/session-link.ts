@@ -9,14 +9,24 @@ export interface SharedLink {
   shareId: string
 }
 
+/** Trabalho oferecido à pessoa, que um endereço da interface abre. */
+export interface HandoffLink {
+  handoffId: string
+}
+
+export type AppLink = SessionLink | SharedLink | HandoffLink
+
 const PENDING = "remote-agents:link"
 const PATTERN = /^#\/sandbox\/([a-z0-9-]{1,64})(?:\/([^/]{1,200}))?$/
 
 const SHARED = /^#\/compartilhada\/([a-z0-9]{1,64})$/
+const RECEIVED = /^#\/recebida\/([a-z0-9-]{1,64})$/
 
-export function parseSessionLink(hash: string): SessionLink | SharedLink | null {
+export function parseSessionLink(hash: string): AppLink | null {
   const shared = SHARED.exec(hash)
   if (shared) return { shareId: shared[1] }
+  const received = RECEIVED.exec(hash)
+  if (received) return { handoffId: received[1] }
   const match = PATTERN.exec(hash)
   if (!match) return null
   try {
@@ -26,7 +36,8 @@ export function parseSessionLink(hash: string): SessionLink | SharedLink | null 
   }
 }
 
-export function sessionHash(link: SessionLink | SharedLink): string {
+export function sessionHash(link: AppLink): string {
+  if ("handoffId" in link) return `#/recebida/${link.handoffId}`
   if ("shareId" in link) return `#/compartilhada/${link.shareId}`
   return `#/sandbox/${link.sandboxId}${link.name ? `/${encodeURIComponent(link.name)}` : ""}`
 }
@@ -37,7 +48,7 @@ export function rememberLink(hash: string, storage: Storage = sessionStorage) {
 }
 
 /** Devolve o endereço guardado, uma vez só. */
-export function takeLink(storage: Storage = sessionStorage): SessionLink | SharedLink | null {
+export function takeLink(storage: Storage = sessionStorage): AppLink | null {
   const hash = storage.getItem(PENDING)
   storage.removeItem(PENDING)
   return hash ? parseSessionLink(hash) : null

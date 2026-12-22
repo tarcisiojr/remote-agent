@@ -4,6 +4,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAlertNotices, useBrowserNotices } from "@/features/alerts/use-alert-notices"
 import { AppHeader, type Mode } from "@/features/header/app-header"
+import { AcceptDialog } from "@/features/handoff/accept-dialog"
 import { AppSidebar } from "@/features/sessions/app-sidebar"
 import { useVisibleHeight } from "@/hooks/use-touch"
 import { GoToPalette } from "@/features/sessions/go-to-palette"
@@ -45,6 +46,8 @@ export function App() {
   // Convite da sessão de outra pessoa que está na tela.
   const [watching, setWatching] = useState<string | null>(null)
   const watched = mode === "watch" ? watching : null
+  // Trabalho que outra pessoa quer passar, aberto por cima da tela.
+  const [receiving, setReceiving] = useState<string | null>(null)
   const focusRef = useRef<FocusHandle>(null)
   const [goTo, setGoTo] = useState(false)
   // Onde estava o foco ao abrir a paleta, para quando o destino não abre.
@@ -88,9 +91,10 @@ export function App() {
   useSessionLink({
     ready: query.isSuccess,
     sandboxes,
-    focused: watched ? { shareId: watched } : focused ? selection : null,
+    focused: receiving ? { handoffId: receiving } : watched ? { shareId: watched } : focused ? selection : null,
     onOpen: (s) => void open(s),
     onWatch: watch,
+    onReceive: setReceiving,
   })
 
   const notices = useBrowserNotices()
@@ -198,9 +202,11 @@ export function App() {
         settingsActive={mode === "settings"}
         watching={watched}
         onWatch={watch}
+        onReceive={setReceiving}
         reveal={reveal}
         onRevealed={clearReveal}
       />
+      <AcceptDialog handoffId={receiving} onClose={() => setReceiving(null)} />
       <GoToPalette
         open={goTo}
         onOpenChange={setGoTo}

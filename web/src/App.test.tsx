@@ -211,10 +211,21 @@ it("não oferece encerrar enquanto a sandbox está sem conexão", async () => {
 
 it("abre a sessão compartilhada pela barra lateral e pelo endereço", async () => {
   await openTerminal()
-  await userEvent.click(screen.getByRole("button", { name: /Bia Campos, até/ }))
+  await userEvent.click(screen.getByRole("button", { name: /Relatório mensal em CSV.*Bia Campos, até/ }))
   expect(await screen.findByText("tela de shrdemo")).toBeTruthy()
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sessão compartilhada")
   await waitFor(() => expect(window.location.hash).toBe("#/compartilhada/shrdemo"))
   await userEvent.click(screen.getByRole("button", { name: "sair" }))
   await waitFor(() => expect(window.location.hash).toBe(""))
+})
+
+it("abre o trabalho recebido por cima da tela, com endereço próprio", async () => {
+  const terminal = await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: /Exportar o relatório em planilha/ }))
+  expect(await screen.findByRole("dialog", { name: /Bia Campos quer passar este trabalho/ })).toBeTruthy()
+  await waitFor(() => expect(window.location.hash).toBe("#/recebida/hof-demo"))
+  await userEvent.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(window.location.hash).toMatch(/^#\/sandbox\//)
+  expect(terminal).toBeInTheDocument()
 })

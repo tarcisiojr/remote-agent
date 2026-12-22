@@ -18,6 +18,9 @@ import {
   type RepoRuleChange,
   type PlatformApi,
   type SandboxInfo,
+  type HandoffOffer,
+  type ReceivedHandoff,
+  type SandboxBrief,
   type SessionShare,
   type Suggestion,
   type SandboxLoss,
@@ -104,7 +107,10 @@ interface DemoSandbox extends DemoKeeping {
 }
 
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
-const SANDBOX_CAN = verbs("sandbox", "account activity cost delete keep open preview rename resume share suspend view")
+const SANDBOX_CAN = verbs(
+  "sandbox",
+  "account activity cost delete handoff keep open preview rename resume share suspend view"
+)
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
   const columns = ["Ideias", "Fila", "Fazendo", "Aguardando", "Em revisão", "Pronto"].map((name) => ({
@@ -459,6 +465,30 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return suggestions
       .filter((s) => s.state === "pending" && list.some((share) => share.id === s.shareId))
       .map(toSuggestion)
+  }
+  // O trabalho que a pessoa ofereceu, por sandbox, o que ofereceram a ela e o resumo
+  // das que nasceram assim.
+  const handoffs = new Map<string, HandoffOffer>()
+  const briefs = new Map<string, SandboxBrief>()
+  let offered: ReceivedHandoff[] = [
+    {
+      id: "hof-demo",
+      ownerName: "Bia Campos",
+      title: "Exportar o relatório em planilha",
+      repoUrl: "https://gitlab.com/empresa/relatorios.git",
+      branch: "feat/planilha",
+      commit: "9c1d7e2ab4f05c6d8e9f0a1b2c3d4e5f60718293",
+      summary:
+        "Exportar o relatório em planilha\n\nFeito:\n- Gera o arquivo com as colunas do CSV\n- Testes da ordem das colunas\n\nFalta:\n- Formatar as datas no fuso da pessoa\n- Trocar o botão da tela de relatórios",
+      createdAt: new Date(t0 - 3_600_000).toISOString(),
+      expiresAt: new Date(t0 + 6 * 86_400_000).toISOString(),
+      teams: ["team-pagamentos"],
+    },
+  ]
+  const takeOffer = (id: string) => {
+    const found = offered.find((h) => h.id === id)
+    if (!found) throw new ApiError(404, "not_found", "não encontrado")
+    return found
   }
   const sharingPolicyOf = (sbx: DemoSandbox) =>
     effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined)
@@ -1002,7 +1032,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     return info(sbx)
   }
 
-  return {
+  const api: PlatformApi = {
     ...demoProfiles(now),
     ...demoBudgets(now),
     async me() {
@@ -1838,6 +1868,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return {
         repo: true,
         branch: "fix/login-timeout",
+        sent: "3f2a7c1e9b04d5f6a7b8c9d0e1f2a3b4c5d6e7f8",
         base: "origin/main",
         commits: [{ hash: "3f2a7c1e9b", at: ago(12), subject: "Aumenta o tempo limite do login" }],
         files: [
@@ -1861,6 +1892,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           { at: ago(20), session: "principal", kind: "command", tool: "Bash", detail: "npm test -- login" },
           { at: ago(10), session: "principal", kind: "done", detail: "Ajustei o tempo limite e os testes passam." },
         ],
+        unsent: { commits: 0, files: 1, stashes: 0 },
       }
     },
     async getFileDiff(sandboxId, path) {
@@ -2066,6 +2098,57 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         },
       ]
     },
+    async getHandoff(sandboxId) {
+      const policy = sharingPolicyOf(find(sandboxId))
+      return {
+        policy,
+        blocked: policy.handoff.value
+          ? undefined
+          : `${policy.handoff.origin === "team" ? "O time" : "A organização"} não deixa passar o trabalho adiante.`,
+        offer: structuredClone(handoffs.get(sandboxId)),
+      }
+    },
+    async offerHandoff(sandboxId, req) {
+      const to = [...teams.values()].flatMap((t) => t.members).find((m) => m.email === req.email && m.userId !== "demo")
+      if (!to) {
+        throw new ApiError(422, "validation_failed", "não é possível passar o trabalho a este e-mail")
+      }
+      if (!req.leaveUnsent) {
+        throw new ApiError(409, "unsent_work", "há trabalho que só existe nesta sandbox e não vai")
+      }
+      counter += 1
+      const offer: HandoffOffer = {
+        id: `hof-demo${counter}`,
+        name: to.name,
+        email: to.email,
+        branch: req.branch,
+        commit: req.commit,
+        createdAt: new Date(now()).toISOString(),
+        expiresAt: new Date(now() + 7 * 86_400_000).toISOString(),
+      }
+      handoffs.set(sandboxId, offer)
+      return structuredClone(offer)
+    },
+    async cancelHandoff(sandboxId) {
+      handoffs.delete(sandboxId)
+    },
+    async listHandoffs() {
+      return structuredClone(offered)
+    },
+    async acceptHandoff(id, { blueprint = "auto", ...choices }) {
+      const { title, repoUrl, branch, ownerName, summary } = takeOffer(id)
+      const made = await api.createSandbox({ ...choices, blueprint, title, repoUrl, branch })
+      briefs.set(made.id, { fromName: ownerName, text: summary, createdAt: new Date(now()).toISOString() })
+      offered = offered.filter((h) => h.id !== id)
+      return made
+    },
+    async refuseHandoff(id) {
+      takeOffer(id)
+      offered = offered.filter((h) => h.id !== id)
+    },
+    async getSandboxBrief(sandboxId) {
+      return structuredClone(briefs.get(sandboxId) ?? null)
+    },
     async suggest(shareId, text) {
       if (!text.trim()) {
         throw new ApiError(422, "validation_failed", "escreva a sugestão")
@@ -2103,6 +2186,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { path: `/home/dev/.remote-agents/anexos/${file.name}` }
     },
   }
+  return api
 }
 
 /** Versão simples da validação do servidor, só para a demonstração. */

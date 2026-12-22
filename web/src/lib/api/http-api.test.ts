@@ -692,3 +692,37 @@ it("lê e muda o preço e os orçamentos, e lê o custo da sandbox", async () =>
     "GET /api/v1/sandboxes/s1/cost",
   ])
 })
+
+it("oferece, cancela, lista, aceita e recusa um trabalho, e lê o resumo", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    const path = String(url)
+    if (path.endsWith("/s2/brief"))
+      return jsonResponse(404, { error: { code: "not_found", message: "não encontrado" } })
+    if (path.endsWith("/s3/brief")) return jsonResponse(500, { error: { code: "internal", message: "falhou" } })
+    if (path.includes("/handoffs?")) return jsonResponse(200, list([{ id: "hof-1" }]))
+    return init?.method === "DELETE" ? jsonResponse(204) : jsonResponse(200, { id: "x" })
+  })
+  const api = createHttpApi(fetcher)
+  await api.getHandoff("s1")
+  await api.offerHandoff("s1", { email: "bia@x.com", branch: "b", commit: "c", summary: "r" })
+  await api.cancelHandoff("s1")
+  await expect(api.listHandoffs()).resolves.toEqual([{ id: "hof-1" }])
+  await api.acceptHandoff("hof-1", { teamId: "t1" })
+  await api.refuseHandoff("hof-1")
+  await expect(api.getSandboxBrief("s1")).resolves.toEqual({ id: "x" })
+  await api.createSession("s1", undefined, undefined, { withBrief: true })
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "GET /api/v1/sandboxes/s1/handoff",
+    "POST /api/v1/sandboxes/s1/handoff",
+    "DELETE /api/v1/sandboxes/s1/handoff",
+    "GET /api/v1/handoffs?_limit=200",
+    "POST /api/v1/handoffs/hof-1/accept",
+    "POST /api/v1/handoffs/hof-1/refuse",
+    "GET /api/v1/sandboxes/s1/brief",
+    "POST /api/v1/sandboxes/s1/sessions",
+  ])
+  expect(fetcher.mock.calls[7][1]?.body).toBe('{"withBrief":true}')
+  // Só "não há resumo" vira null; a falha continua sendo falha.
+  await expect(api.getSandboxBrief("s2")).resolves.toBeNull()
+  await expect(api.getSandboxBrief("s3")).rejects.toMatchObject({ status: 500 })
+})

@@ -130,6 +130,7 @@ export function SandboxGroup({
         {accepts && (
           <NewSessionPopover
             sandboxId={sandbox.id}
+            first={sandbox.sessions.length === 0}
             onCreated={onCreated}
             trigger={
               <SidebarGroupAction

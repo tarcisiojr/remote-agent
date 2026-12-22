@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 
 import { allows } from "@/lib/permissions"
-import { rememberLink, sessionHash, takeLink, type SessionLink, type SharedLink } from "@/lib/session-link"
+import { rememberLink, sessionHash, takeLink, type AppLink } from "@/lib/session-link"
 import type { SandboxView, SessionView } from "./model"
 
 interface Options {
@@ -10,14 +10,16 @@ interface Options {
   ready: boolean
   sandboxes: SandboxView[]
   /** Sessão em foco, refletida no endereço. */
-  focused: SessionLink | SharedLink | null
+  focused: AppLink | null
   onOpen: (session: SessionView) => void
   /** O endereço é o de um convite. */
   onWatch: (shareId: string) => void
+  /** O endereço é o de um trabalho oferecido. */
+  onReceive: (handoffId: string) => void
 }
 
 /** Abre a sessão do endereço e mantém o endereço na sessão em foco. */
-export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch }: Options) {
+export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch, onReceive }: Options) {
   const follow = useRef(() => {})
   useEffect(() => {
     follow.current = () => {
@@ -25,6 +27,10 @@ export function useSessionLink({ ready, sandboxes, focused, onOpen, onWatch }: O
       if (!link) return
       if ("shareId" in link) {
         onWatch(link.shareId)
+        return
+      }
+      if ("handoffId" in link) {
+        onReceive(link.handoffId)
         return
       }
       const sandbox = sandboxes.find((s) => s.id === link.sandboxId)

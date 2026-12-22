@@ -278,6 +278,8 @@ export interface Sharing {
   watch?: boolean
   /** Quem acompanha pode sugerir, se o convite disser. */
   suggest?: boolean
+  /** O dono pode passar o trabalho de uma sandbox a outra pessoa. */
+  handoff?: boolean
   /** Também quem não divide um time com o dono. */
   outsideTeam?: boolean
   /** O maior prazo de um convite. */
@@ -289,12 +291,66 @@ export interface SharingPolicy {
   watch: Setting<boolean>
   /** Só tem efeito com `watch`. */
   suggest: Setting<boolean>
+  handoff: Setting<boolean>
   outsideTeam: Setting<boolean>
   maxSeconds: Setting<number>
 }
 
 /** O que a pessoa convidada pode fazer: só ver, ou também sugerir. */
 export type ShareLevel = "watch" | "suggest"
+
+/** O trabalho de uma sandbox oferecido a outra pessoa, como quem o ofereceu o vê. */
+export interface HandoffOffer {
+  id: string
+  name: string
+  email: string
+  branch: string
+  commit: string
+  createdAt: string
+  expiresAt: string
+}
+
+/** Se o trabalho da sandbox pode ser passado adiante, e a oferta que espera. */
+export interface HandoffOverview {
+  policy: SharingPolicy
+  /** Por que esta sandbox não pode; ausente, pode. */
+  blocked?: string
+  offer?: HandoffOffer
+}
+
+export interface HandoffRequest {
+  email: string
+  /** O branch e o commit que a pessoa viu: se mudaram, ela confere de novo. */
+  branch: string
+  commit: string
+  summary: string
+  /** O que não foi enviado fica para trás. */
+  leaveUnsent?: boolean
+}
+
+/** Um trabalho que outra pessoa quer passar a esta. */
+export interface ReceivedHandoff {
+  id: string
+  ownerName: string
+  title: string
+  repoUrl: string
+  branch: string
+  commit: string
+  summary: string
+  createdAt: string
+  expiresAt: string
+  /** Os times em que a sandbox nova pode ficar; vazio é nenhum. Ausente, a escolha é livre. */
+  teams?: string[]
+}
+
+export type HandoffAcceptance = Pick<CreateSandboxRequest, "connectionId" | "teamId" | "size"> & { blueprint?: string }
+
+/** O resumo com que uma sandbox nasceu. */
+export interface SandboxBrief {
+  fromName: string
+  text: string
+  createdAt: string
+}
 
 /** Convite para acompanhar uma sessão, como o dono o vê. */
 export interface SessionShare {
@@ -458,6 +514,12 @@ export interface Access {
   callbackUrl: string
   providers: LoginProvider[]
   people: Person[]
+}
+
+/** O que mais uma sessão nova pode ter. */
+export interface SessionOptions {
+  /** Começa com o resumo de quem passou o trabalho; o texto vem do servidor. */
+  withBrief?: boolean
 }
 
 /** Pedido de criação de sandbox. */
@@ -637,12 +699,24 @@ export interface WorkspaceChanges {
   /** Falso quando o workspace não é um repositório git. */
   repo: boolean
   branch?: string
+  /** O commit do branch no servidor de código. Vazio, ele não o tem; ausente, a sandbox não sabe dizer. */
+  sent?: string
   /** Branch com que se compara (ex.: origin/main); vazia, só o que não foi commitado. */
   base?: string
   commits: WorkspaceCommit[]
   files: ChangedFile[]
   truncated?: boolean
-  activity: AgentActivity[]
+  /** null: o agente não tem diário, ou a sandbox não o lê. */
+  activity: AgentActivity[] | null
+  /** O que só existe na sandbox; ausente, não dá para saber. */
+  unsent?: Unsent
+}
+
+/** Trabalho que nenhum servidor de código tem. */
+export interface Unsent {
+  commits: number
+  files: number
+  stashes: number
 }
 
 /** Diff de um arquivo, no formato unificado do git. */
@@ -1478,7 +1552,7 @@ export interface PlatformApi {
   resumeSandbox(id: string): Promise<SandboxInfo>
   deleteSandbox(id: string): Promise<void>
   /** Abre uma sessão; sem `agent`, vale o do blueprint, se homologado, ou o padrão. */
-  createSession(sandboxId: string, name?: string, agent?: string): Promise<{ name: string }>
+  createSession(sandboxId: string, name?: string, agent?: string, options?: SessionOptions): Promise<{ name: string }>
   killSession(sandboxId: string, name: string): Promise<void>
   uploadAttachment(sandboxId: string, file: File): Promise<UploadResult>
   listConnections(): Promise<Connection[]>
@@ -1603,6 +1677,16 @@ export interface PlatformApi {
   stopSharing(sandboxId: string, session: string): Promise<void>
   stopShare(sandboxId: string, shareId: string): Promise<void>
   listSharedSessions(): Promise<SharedSession[]>
+  /** Só para quem é dono da sandbox. */
+  getHandoff(sandboxId: string): Promise<HandoffOverview>
+  offerHandoff(sandboxId: string, req: HandoffRequest): Promise<HandoffOffer>
+  cancelHandoff(sandboxId: string): Promise<void>
+  /** Os trabalhos que esperam a resposta da pessoa. */
+  listHandoffs(): Promise<ReceivedHandoff[]>
+  acceptHandoff(id: string, req: HandoffAcceptance): Promise<SandboxInfo>
+  refuseHandoff(id: string): Promise<void>
+  /** null se a sandbox não veio de outra pessoa. */
+  getSandboxBrief(sandboxId: string): Promise<SandboxBrief | null>
   /** Escreve uma sugestão numa sessão de outra pessoa. */
   suggest(shareId: string, text: string): Promise<Suggestion>
   /** As sugestões de quem pede, com as respostas das últimas 24 horas. */

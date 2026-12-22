@@ -7,11 +7,15 @@ import { formatDuration } from "@/lib/duration"
 import { effectiveSharing, SHARE_TIMES } from "@/lib/sharing"
 import { PolicySwitch } from "./policy-switch"
 
-const LEGEND = "Compartilhar sessões"
+const LEGEND = "Compartilhar e passar adiante"
 const INTRO =
   "O dono convida alguém para ver uma sessão ao vivo, sem digitar, e encerra quando quiser. " +
   "Segredos que aparecem na tela são vistos."
-const NOW = "Restringir encerra na hora os convites que deixarem de valer."
+const NOW = "Restringir encerra na hora os convites e as ofertas que deixarem de valer."
+const OUTSIDE = "Convidar quem é de fora do time"
+const HANDOFF = "Deixar passar o trabalho adiante"
+const HANDOFF_HELP =
+  "O dono oferece o branch e um resumo, e a outra pessoa continua numa sandbox dela. Nada mais da sandbox vai junto."
 
 /** O que toda a organização permite compartilhar. */
 export function OrganizationSharing({
@@ -50,13 +54,6 @@ export function OrganizationSharing({
               disabled={disabled}
               onChange={(suggest) => onChange({ ...sharing, suggest })}
             />
-            <PolicySwitch
-              label="Convidar quem é de fora do time"
-              help="Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma. Cada time pode desligar no que é dele."
-              checked={policy.outsideTeam.value}
-              disabled={disabled}
-              onChange={(outsideTeam) => onChange({ ...sharing, outsideTeam })}
-            />
             <Field>
               <FieldLabel htmlFor={id}>Prazo máximo do convite</FieldLabel>
               <div className="max-w-64">
@@ -70,6 +67,22 @@ export function OrganizationSharing({
               </div>
             </Field>
           </>
+        )}
+        <PolicySwitch
+          label={HANDOFF}
+          help={`${HANDOFF_HELP} Cada time pode desligar.`}
+          checked={policy.handoff.value}
+          disabled={disabled}
+          onChange={(handoff) => onChange({ ...sharing, handoff })}
+        />
+        {(policy.watch.value || policy.handoff.value) && (
+          <PolicySwitch
+            label={OUTSIDE}
+            help="Ligado, o dono convida pelo e-mail qualquer pessoa da plataforma, e pode passar o trabalho a ela. Cada time pode desligar no que é dele."
+            checked={policy.outsideTeam.value}
+            disabled={disabled}
+            onChange={(outsideTeam) => onChange({ ...sharing, outsideTeam })}
+          />
         )}
       </FieldGroup>
     </FieldSet>
@@ -99,7 +112,7 @@ export function TeamSharing({
     times.push(team.maxSeconds)
     times.sort((a, b) => a - b)
   }
-  const onOff = (key: "watch" | "suggest" | "outsideTeam", label: string, help: string) => (
+  const onOff = (key: "watch" | "suggest" | "handoff" | "outsideTeam", label: string, help: string) => (
     <Field>
       <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
       <div className="max-w-64">
@@ -121,42 +134,38 @@ export function TeamSharing({
     <FieldSet className="max-w-xl">
       <FieldLegend variant="label">{LEGEND}</FieldLegend>
       <FieldDescription>
-        {allowed.watch.value
-          ? `${INTRO} O time só restringe o que a organização permite. ${NOW}`
-          : "A organização não deixa compartilhar sessões."}
+        {allowed.watch.value ? INTRO : "A organização não deixa compartilhar sessões."}{" "}
+        {!allowed.handoff.value && "A organização não deixa passar o trabalho adiante. "}
+        {(allowed.watch.value || allowed.handoff.value) && `O time só restringe o que a organização permite. ${NOW}`}
       </FieldDescription>
-      {allowed.watch.value && (
-        <FieldGroup className="gap-4">
-          {onOff("watch", "Convidar para acompanhar", "Vale para as sandboxes deste time.")}
-          {policy.watch.value && (
-            <>
-              {allowed.suggest.value &&
-                onOff("suggest", "Deixar sugerir", "Desligado, quem é convidado só vê as sandboxes deste time.")}
-              {allowed.outsideTeam.value &&
-                onOff(
-                  "outsideTeam",
-                  "Convidar quem é de fora do time",
-                  "Desligado, só quem é deste time acompanha as sandboxes dele."
-                )}
-              <Field>
-                <FieldLabel htmlFor={`${id}-max`}>Prazo máximo do convite</FieldLabel>
-                <div className="max-w-64">
-                  <OptionSelect
-                    id={`${id}-max`}
-                    disabled={disabled}
-                    options={[
-                      { value: INHERIT, label: `Da organização (${formatDuration(max)})` },
-                      ...times.map((s) => ({ value: String(s), label: formatDuration(s) })),
-                    ]}
-                    value={policy.maxSeconds.origin === "team" ? String(policy.maxSeconds.value) : INHERIT}
-                    onChange={(v) => onChange({ ...team, maxSeconds: v === INHERIT ? undefined : Number(v) })}
-                  />
-                </div>
-              </Field>
-            </>
-          )}
-        </FieldGroup>
-      )}
+      <FieldGroup className="gap-4">
+        {allowed.watch.value && onOff("watch", "Convidar para acompanhar", "Vale para as sandboxes deste time.")}
+        {policy.watch.value && (
+          <>
+            {allowed.suggest.value &&
+              onOff("suggest", "Deixar sugerir", "Desligado, quem é convidado só vê as sandboxes deste time.")}
+            <Field>
+              <FieldLabel htmlFor={`${id}-max`}>Prazo máximo do convite</FieldLabel>
+              <div className="max-w-64">
+                <OptionSelect
+                  id={`${id}-max`}
+                  disabled={disabled}
+                  options={[
+                    { value: INHERIT, label: `Da organização (${formatDuration(max)})` },
+                    ...times.map((s) => ({ value: String(s), label: formatDuration(s) })),
+                  ]}
+                  value={policy.maxSeconds.origin === "team" ? String(policy.maxSeconds.value) : INHERIT}
+                  onChange={(v) => onChange({ ...team, maxSeconds: v === INHERIT ? undefined : Number(v) })}
+                />
+              </div>
+            </Field>
+          </>
+        )}
+        {allowed.handoff.value && onOff("handoff", HANDOFF, HANDOFF_HELP)}
+        {(policy.watch.value || policy.handoff.value) &&
+          allowed.outsideTeam.value &&
+          onOff("outsideTeam", OUTSIDE, "Desligado, só quem é deste time acompanha ou recebe o que é dele.")}
+      </FieldGroup>
     </FieldSet>
   )
 }

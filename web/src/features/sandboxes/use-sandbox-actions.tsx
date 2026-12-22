@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useHandoff } from "@/features/handoff/use-handoffs"
 import { api } from "@/lib/api"
 import { allows } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query-keys"
@@ -31,6 +32,7 @@ export function useSandboxActions(sandbox: SandboxView, after?: RefObject<HTMLEl
   const recovering = useRef(false)
   const [asking, setAsking] = useState<"recover" | "delete" | null>(null)
   const queryClient = useQueryClient()
+  const handoff = useHandoff(sandbox.id, asking === "delete" && allows(sandbox, "sandbox:handoff"))
   const possible = availableActions(sandbox.state)
   const run = useMutation({
     mutationFn: async (action: Action) => {
@@ -84,9 +86,8 @@ export function useSandboxActions(sandbox: SandboxView, after?: RefObject<HTMLEl
             <AlertDialogHeader>
               <AlertDialogTitle>Recriar o ambiente de {sandbox.label}?</AlertDialogTitle>
               <AlertDialogDescription>
-                {recoverText(sandbox)}{" "}
-                O que foi instalado fora do workspace, como pacotes do sistema, se perdeu. A imagem, os recursos e os
-                segredos serão os de agora.
+                {recoverText(sandbox)} O que foi instalado fora do workspace, como pacotes do sistema, se perdeu. A
+                imagem, os recursos e os segredos serão os de agora.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -110,6 +111,7 @@ export function useSandboxActions(sandbox: SandboxView, after?: RefObject<HTMLEl
               <AlertDialogTitle>Apagar {sandbox.label}?</AlertDialogTitle>
               <AlertDialogDescription>
                 {deleteText(sandbox)} Seu login no Claude Code continua valendo nas outras sandboxes.
+                {handoff.data?.offer && ` A oferta do trabalho a ${handoff.data.offer.name} é cancelada.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

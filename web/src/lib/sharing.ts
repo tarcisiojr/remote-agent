@@ -14,11 +14,13 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const byTeam = <T>(value: T) => ({ value, origin: "team" as PolicyOrigin })
   const watch = setting(true, organization.watch)
   const suggest = setting(true, organization.suggest)
+  const handoff = setting(true, organization.handoff)
   const outsideTeam = setting(false, organization.outsideTeam)
   const maxSeconds = setting(DAY, organization.maxSeconds)
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
     suggest: suggest.value && team.suggest === false ? byTeam(false) : suggest,
+    handoff: handoff.value && team.handoff === false ? byTeam(false) : handoff,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
     maxSeconds:
       team.maxSeconds !== undefined && team.maxSeconds < maxSeconds.value ? byTeam(team.maxSeconds) : maxSeconds,

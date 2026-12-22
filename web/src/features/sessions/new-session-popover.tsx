@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { BriefField } from "@/features/handoff/brief-field"
+import { useSandboxBrief } from "@/features/handoff/use-handoffs"
 import { api, type Agent } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -31,10 +33,13 @@ export function validateSessionName(name: string): string | null {
  */
 export function NewSessionPopover({
   sandboxId,
+  first = false,
   trigger,
   onCreated,
 }: {
   sandboxId: string
+  /** A sandbox ainda não tem sessão. */
+  first?: boolean
   trigger: ReactElement
   onCreated: (sandboxId: string, name: string) => void
 }) {
@@ -44,15 +49,24 @@ export function NewSessionPopover({
   const queryClient = useQueryClient()
   const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents(), enabled: open })
   const choices = (agents.data ?? []).filter((a) => a.enabled)
+  const brief = useSandboxBrief(sandboxId, open).data
+  // Vazio, a pessoa não escolheu: só a primeira sessão começa com o resumo.
+  const [withBrief, setWithBrief] = useState<boolean | null>(null)
+  const acceptsBrief = choices.find((a) => a.id === agent)?.prompt !== "none"
+  const usesBrief = !!brief && acceptsBrief && (withBrief ?? first)
   const validation = validateSessionName(name)
 
   const create = useMutation({
-    mutationFn: () => api.createSession(sandboxId, name || undefined, agent === ENVIRONMENT_AGENT ? undefined : agent),
+    mutationFn: () =>
+      api.createSession(sandboxId, name || undefined, agent === ENVIRONMENT_AGENT ? undefined : agent, {
+        withBrief: usesBrief,
+      }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.sandboxes })
       setOpen(false)
       setName("")
       setAgent(ENVIRONMENT_AGENT)
+      setWithBrief(null)
       onCreated(sandboxId, result.name)
     },
     onError: toastError("Não foi possível criar a sessão"),
@@ -92,7 +106,8 @@ export function NewSessionPopover({
             {choices.length > 1 && (
               <AgentField id={`${inputId}-agent`} agents={choices} value={agent} onChange={setAgent} />
             )}
-            <Button type="submit" size="sm" disabled={!!validation || create.isPending}>
+            {brief && <BriefField brief={brief} accepts={acceptsBrief} checked={usesBrief} onChange={setWithBrief} />}
+            <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!!validation || create.isPending}>
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sessão
             </Button>

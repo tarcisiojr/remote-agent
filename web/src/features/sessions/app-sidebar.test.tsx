@@ -96,6 +96,7 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
       onCreated={vi.fn()}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={onOpenSettings}
       settingsActive={false}
     />
@@ -128,6 +129,7 @@ it("cria uma sessão pelo +", async () => {
       onCreated={onCreated}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -139,7 +141,7 @@ it("cria uma sessão pelo +", async () => {
   await userEvent.clear(name)
   await userEvent.type(name, "Testes{Enter}")
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith("sbx-1", "testes"))
-  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes", undefined)
+  expect(api.createSession).toHaveBeenCalledWith("sbx-1", "testes", undefined, { withBrief: false })
   expect(screen.queryByLabelText("Agente")).toBeNull()
 })
 
@@ -160,6 +162,7 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
       onCreated={vi.fn()}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -170,7 +173,9 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
   expect(screen.queryByRole("option", { name: "Codex" })).toBeNull()
   await userEvent.click(await screen.findByRole("option", { name: "OpenCode" }))
   await userEvent.click(screen.getByRole("button", { name: "Criar sessão" }))
-  await waitFor(() => expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode"))
+  await waitFor(() =>
+    expect(api.createSession).toHaveBeenCalledWith("sbx-1", undefined, "opencode", { withBrief: false })
+  )
 })
 
 it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
@@ -186,6 +191,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onCreated={vi.fn()}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -202,6 +208,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onCreated={vi.fn()}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -230,6 +237,7 @@ it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
           onCreated={vi.fn()}
           onEnded={vi.fn()}
           onWatch={vi.fn()}
+          onReceive={vi.fn()}
           onOpenSettings={vi.fn()}
           settingsActive={false}
           reveal="sbx-1"
@@ -255,6 +263,7 @@ it("o auditor não cria sandbox, e a de outra pessoa não abre", async () => {
       onCreated={vi.fn()}
       onEnded={vi.fn()}
       onWatch={vi.fn()}
+      onReceive={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />,

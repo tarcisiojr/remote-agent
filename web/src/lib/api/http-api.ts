@@ -20,6 +20,8 @@ import {
   type ProfileVersion,
   type SandboxInfo,
   type SessionShare,
+  type ReceivedHandoff,
+  type SandboxBrief,
   type SharedSession,
   type Suggestion,
   type Task,
@@ -130,6 +132,8 @@ const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).f
 
 const received = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(shareId)}/suggestions`
 const suggestion = (sandboxId: string, id: string) => `${sbx(sandboxId)}/suggestions/${encodeURIComponent(id)}`
+const handoff = (sandboxId: string) => `${sbx(sandboxId)}/handoff`
+const receivedHandoff = (id: string) => `/v1/handoffs/${encodeURIComponent(id)}`
 const shares = (sandboxId: string, session: string) =>
   `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
 
@@ -273,8 +277,13 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     suspendSandbox: (id) => mutate(`${sbx(id)}/suspend`, "POST", undefined, fetcher),
     resumeSandbox: (id) => mutate(`${sbx(id)}/resume`, "POST", undefined, fetcher),
     deleteSandbox: (id) => mutate(sbx(id), "DELETE", undefined, fetcher),
-    createSession: (sandboxId, name, agent) =>
-      mutate(`${sbx(sandboxId)}/sessions`, "POST", { ...(name && { name }), ...(agent && { agent }) }, fetcher),
+    createSession: (sandboxId, name, agent, { withBrief } = {}) =>
+      mutate(
+        `${sbx(sandboxId)}/sessions`,
+        "POST",
+        { ...(name && { name }), ...(agent && { agent }), ...(withBrief && { withBrief }) },
+        fetcher
+      ),
     killSession: (sandboxId, name) =>
       mutate(`${sbx(sandboxId)}/sessions/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
     listConnections: () => listAll<Connection>("/v1/connections", fetcher),
@@ -387,6 +396,20 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     stopShare: (sandboxId, shareId) =>
       mutate(`${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}`, "DELETE", undefined, fetcher),
     listSharedSessions: () => listAll<SharedSession>("/v1/shared-sessions", fetcher),
+    getHandoff: (sandboxId) => request(handoff(sandboxId), undefined, fetcher),
+    offerHandoff: (sandboxId, req) => mutate(handoff(sandboxId), "POST", req, fetcher),
+    cancelHandoff: (sandboxId) => mutate(handoff(sandboxId), "DELETE", undefined, fetcher),
+    listHandoffs: () => listAll<ReceivedHandoff>("/v1/handoffs", fetcher),
+    acceptHandoff: (id, req) => mutate(`${receivedHandoff(id)}/accept`, "POST", req, fetcher),
+    refuseHandoff: (id) => mutate(`${receivedHandoff(id)}/refuse`, "POST", undefined, fetcher),
+    getSandboxBrief: async (sandboxId) => {
+      try {
+        return await request<SandboxBrief>(`${sbx(sandboxId)}/brief`, undefined, fetcher)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null
+        throw err
+      }
+    },
     suggest: (shareId, text) => mutate(received(shareId), "POST", { text }, fetcher),
     listSuggestions: async (shareId) =>
       (await request<{ suggestions: Suggestion[] }>(received(shareId), undefined, fetcher)).suggestions,

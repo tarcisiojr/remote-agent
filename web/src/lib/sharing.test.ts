@@ -7,6 +7,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
   expect(effectiveSharing()).toEqual({
     watch: { value: true, origin: "installation" },
     suggest: { value: true, origin: "installation" },
+    handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
     maxSeconds: { value: DAY, origin: "installation" },
   })
@@ -15,17 +16,24 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
   ).toEqual({
     watch: { value: true, origin: "installation" },
     suggest: { value: true, origin: "installation" },
+    handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "team" },
     maxSeconds: { value: HOUR, origin: "team" },
   })
   expect(effectiveSharing({ watch: false }, { watch: true, outsideTeam: true, maxSeconds: 7 * DAY })).toEqual({
     watch: { value: false, origin: "organization" },
     suggest: { value: true, origin: "installation" },
+    handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
     maxSeconds: { value: DAY, origin: "installation" },
   })
   expect(effectiveSharing({}, { watch: false }).watch).toEqual({ value: false, origin: "team" })
   expect(effectiveSharing({}, { suggest: false }).suggest).toEqual({ value: false, origin: "team" })
+  expect(effectiveSharing({}, { handoff: false }).handoff).toEqual({ value: false, origin: "team" })
+  expect(effectiveSharing({ handoff: false }, { handoff: true }).handoff).toEqual({
+    value: false,
+    origin: "organization",
+  })
   expect(effectiveSharing({ suggest: false }, { suggest: true }).suggest).toEqual({
     value: false,
     origin: "organization",

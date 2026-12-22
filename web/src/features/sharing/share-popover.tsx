@@ -1,5 +1,5 @@
 import { useId, useState } from "react"
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { EyeIcon, UserRoundPlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -10,8 +10,8 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import { useMe } from "@/features/auth/auth-gate"
 import { usePanel, type PanelProps } from "@/features/header/use-panel"
+import { useColleagues } from "@/features/teams/use-colleagues"
 import { api, type SessionShare, type ShareLevel, type SharingPolicy, type ShareRequest } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { changeLevel, shareTimes, untilText, watchingText } from "@/lib/sharing"
@@ -107,22 +107,11 @@ const LEVEL_HELP: Record<ShareLevel, string> = {
 
 function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: SharingPolicy }) {
   const id = useId()
-  const me = useMe()
   const queryClient = useQueryClient()
-  const teams = me.teams.filter((t) => teamIds.length === 0 || teamIds.includes(t.id))
-  const members = useQueries({
-    queries: teams.map((t) => ({ queryKey: queryKeys.teamMembers(t.id), queryFn: () => api.listTeamMembers(t.id) })),
-  })
-  const colleagues = [
-    ...new Map(
-      members.flatMap(({ data }) => data ?? []).flatMap((m) => (m.userId === me.id ? [] : [[m.userId, m] as const]))
-    ).values(),
-  ].sort((a, b) => a.name.localeCompare(b.name))
+  const { colleagues, teams, isPending, isError } = useColleagues(teamIds)
   const who = [
     ...colleagues.map((m) => ({ value: `person:${m.email}`, label: m.name })),
-    ...teams
-      .filter((_, i) => (members[i].data?.length ?? 0) > 1)
-      .map((t) => ({ value: `team:${t.id}`, label: `Todos do time ${t.name}` })),
+    ...teams.map((t) => ({ value: `team:${t.id}`, label: `Todos do time ${t.name}` })),
     ...(policy.outsideTeam.value ? [{ value: BY_EMAIL, label: "Outra pessoa, pelo e-mail" }] : []),
   ]
   const [chosen, setChosen] = useState("")
@@ -153,7 +142,7 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
     return target ? { email: target.slice(7), seconds: until, level } : null
   }
 
-  if (members.some((m) => m.isPending)) {
+  if (isPending) {
     return (
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner /> Carregando…
@@ -163,7 +152,7 @@ function InviteForm({ sandboxId, session, teamIds, policy }: Shared & { policy: 
   if (who.length === 0) {
     return (
       <p className="text-sm text-pretty text-muted-foreground">
-        {members.some((m) => m.isError)
+        {isError
           ? "Não foi possível carregar as pessoas do time. Feche e tente de novo."
           : "Só quem divide um time com você pode acompanhar esta sessão, e não há ninguém para convidar."}
       </p>

@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react"
 import { useMutation } from "@tanstack/react-query"
 import {
+  ArrowRightLeftIcon,
   CopyPlusIcon,
   ExternalLinkIcon,
   FolderGit2Icon,
@@ -20,6 +21,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { canChooseAccount, useSandboxAccounts } from "@/features/connections/use-connections"
+import { HandoffDialog } from "@/features/handoff/handoff-dialog"
+import { useHandoff } from "@/features/handoff/use-handoffs"
 import { useOrigin } from "@/features/teams/use-teams"
 import { api } from "@/lib/api"
 import { lifecycleText } from "@/lib/lifecycle"
@@ -41,6 +44,7 @@ import { toastError } from "@/lib/toast-error"
 export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigger: ReactElement }) {
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [handingOff, setHandingOff] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
   const renames = allows(sandbox, "sandbox:rename")
@@ -116,6 +120,9 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
                 Salvar como blueprint
               </DropdownMenuItem>
             )}
+            {allows(sandbox, "sandbox:handoff") && sandbox.repoUrl && (
+              <HandoffItem sandbox={sandbox} onSelect={() => setHandingOff(true)} />
+            )}
             {actions.includes("delete") && (
               <DropdownMenuItem variant="destructive" onClick={askDelete}>
                 <Trash2Icon />
@@ -151,6 +158,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
 
       <AccountDialog sandbox={sandbox} open={choosingAccount} onOpenChange={setChoosingAccount} />
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
+      <HandoffDialog sandbox={sandbox} open={handingOff} onOpenChange={setHandingOff} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}
         originTeam={sandbox.originTeam}
@@ -161,5 +169,27 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
 
       {dialogs}
     </>
+  )
+}
+
+/**
+ * Só some quando se sabe que a política não deixa. Desligada, a sandbox não diz o que
+ * foi enviado; uma oferta que já espera continua ao alcance, para dar para cancelar.
+ */
+function HandoffItem({ sandbox, onSelect }: { sandbox: SandboxView; onSelect: () => void }) {
+  const { data } = useHandoff(sandbox.id)
+  if (data && !data.policy.handoff.value) {
+    return null
+  }
+  const off = sandbox.state !== "running" && !data?.offer
+  return (
+    <DropdownMenuItem disabled={off} onClick={onSelect}>
+      <ArrowRightLeftIcon />
+      <span className="flex min-w-0 flex-col">
+        Passar adiante
+        {off && <span className="text-xs">Retome a sandbox para isso</span>}
+        {data?.offer && <span className="text-xs text-muted-foreground">Esperando {data.offer.name}</span>}
+      </span>
+    </DropdownMenuItem>
   )
 }

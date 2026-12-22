@@ -80,7 +80,7 @@ export function looserThanFactory({ git, sharing, teamAccounts, maintainersEdit,
     maintainersEdit.value && "Os maintainers fazem agentes agirem com a conta dos colegas.",
     teamAccounts.anyRepo.value && "Uma conta de time pode alcançar todos os repositórios.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
-    sharing.outsideTeam.value && "Dá para convidar para uma sessão quem é de fora do time.",
+    sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",
   ].filter((text) => text !== false)
 }

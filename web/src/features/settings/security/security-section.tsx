@@ -162,6 +162,15 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           <p className="text-sm">{sharing.watch.value ? invited : "Proibido"}</p>
         </RuleRow>
         <RuleRow
+          label="Passar o trabalho adiante"
+          help="Vão o branch e um resumo. A outra pessoa continua numa sandbox dela, com as contas dela."
+          origin={sharing.handoff.origin}
+        >
+          <p className="text-sm">
+            {sharing.handoff.value ? (sharing.outsideTeam.value ? "A qualquer pessoa" : "Só no time") : "Proibido"}
+          </p>
+        </RuleRow>
+        <RuleRow
           label="Webhooks levam o que é do time"
           help="Só se a organização ligou os webhooks."
           origin={webhooks.origin}
