@@ -18,7 +18,7 @@ const totals: UsageReport["totals"] = {
   cpuSeconds: 20 * HOUR,
   memoryMbSeconds: 40 * HOUR * 1024,
   byKind: { person: 6 * HOUR, task: 3 * HOUR, reserve: HOUR },
-  sessions: { total: 5, assisted: 4, autonomous: 1, byAgent: [{ agent: "eco", count: 5 }] },
+  sessions: { total: 5, assisted: 4, autonomous: 1, byAgent: [{ agent: "Eco", count: 4 }, { agent: "", count: 1 }] },
   tasks: { total: 4, done: 1, failed: 1, stopped: 1, active: 1 },
 }
 const nothing: UsageReport["totals"] = {
@@ -73,7 +73,6 @@ beforeEach(() => {
   vi.mocked(useIsMobile).mockReturnValue(false)
   getUsage = vi.spyOn(api, "getUsage").mockImplementation(async (query) => report(query))
   vi.spyOn(api, "listTeams").mockRejectedValue(new Error("sem lista"))
-  vi.spyOn(api, "listAgents").mockResolvedValue([{ id: "eco", name: "Eco" }] as never)
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -90,7 +89,7 @@ describe("uso", () => {
     expect(screen.queryByText(/registrado na auditoria/)).not.toBeInTheDocument()
     expect(screen.getByText("40 GB·h")).toBeVisible()
     expect(screen.getByText("4 acompanhadas, 1 autônoma")).toBeVisible()
-    expect(await screen.findByText("5 com Eco")).toBeVisible()
+    expect(await screen.findByText("4 com Eco, 1 com agente não identificado")).toBeVisible()
     expect(screen.getByText("1 concluída, 1 com falha, 1 parada, 1 em andamento")).toBeVisible()
     expect(screen.getByText(/não o que consumiram/)).toBeVisible()
     expect(screen.getByText("60%")).toBeVisible()

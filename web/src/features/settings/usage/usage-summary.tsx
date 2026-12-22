@@ -1,7 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
-
-import { api, type UsageTotals } from "@/lib/api"
-import { queryKeys } from "@/lib/query-keys"
+import type { UsageTotals } from "@/lib/api"
 import { count, formatCount, formatGBHours, formatHours, formatShare } from "@/lib/usage"
 import { SettingsGroupBlock } from "../settings-section"
 
@@ -9,8 +6,6 @@ const list = (parts: (string | false)[]) => parts.filter(Boolean).join(", ")
 
 /** Os totais do período, um por linha. */
 export function UsageSummary({ totals }: { totals: UsageTotals }) {
-  const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() })
-  const nameOf = (id: string) => agents.data?.find((a) => a.id === id)?.name ?? id
   const { sessions, tasks } = totals
   const rows: { label: string; value: string; details?: string[] }[] = [
     ...(totals.activePeople === undefined
@@ -24,7 +19,7 @@ export function UsageSummary({ totals }: { totals: UsageTotals }) {
           sessions.assisted > 0 && count(sessions.assisted, "acompanhada", "acompanhadas"),
           sessions.autonomous > 0 && count(sessions.autonomous, "autônoma", "autônomas"),
         ]),
-        list(sessions.byAgent.map((a) => `${formatCount(a.count)} com ${nameOf(a.agent)}`)),
+        list(sessions.byAgent.map((a) => `${formatCount(a.count)} com ${a.agent || "agente não identificado"}`)),
       ],
     },
     {

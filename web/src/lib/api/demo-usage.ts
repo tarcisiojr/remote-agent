@@ -62,8 +62,8 @@ function totals(g: Group, days: number[]): UsageTotals {
       assisted: sessions - autonomous,
       autonomous,
       byAgent: [
-        { agent: "claude", count: claude },
-        { agent: "opencode", count: sessions - claude },
+        { agent: "Claude Code", count: claude },
+        { agent: "OpenCode", count: sessions - claude },
       ].filter((a) => a.count > 0),
     },
     tasks: { total: tasks, done: tasks - failed - stopped - active, failed, stopped, active },
@@ -72,9 +72,9 @@ function totals(g: Group, days: number[]): UsageTotals {
 
 function add(all: UsageTotals[], activePeople: number): UsageTotals {
   const sum = (of: (t: UsageTotals) => number) => all.reduce((n, t) => n + of(t), 0)
-  const agent = (id: string) => ({
-    agent: id,
-    count: sum((t) => t.sessions.byAgent.find((a) => a.agent === id)?.count ?? 0),
+  const agent = (name: string) => ({
+    agent: name,
+    count: sum((t) => t.sessions.byAgent.find((a) => a.agent === name)?.count ?? 0),
   })
   return {
     activePeople,
@@ -90,7 +90,7 @@ function add(all: UsageTotals[], activePeople: number): UsageTotals {
       total: sum((t) => t.sessions.total),
       assisted: sum((t) => t.sessions.assisted),
       autonomous: sum((t) => t.sessions.autonomous),
-      byAgent: [agent("claude"), agent("opencode")].filter((a) => a.count > 0),
+      byAgent: [agent("Claude Code"), agent("OpenCode")].filter((a) => a.count > 0),
     },
     tasks: {
       total: sum((t) => t.tasks.total),
