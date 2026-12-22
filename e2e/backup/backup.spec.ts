@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { Api } from "../support/api.ts"
+import { BACKUP_IMAGE as IMAGE } from "../support/backup-image.ts"
 import { composeCommand, freePort, ROOT, secondPlatform, writeEnv } from "../support/compose.ts"
 import { docker } from "../support/docker.ts"
 import { platform, REPO_URL } from "../support/platform.ts"
@@ -16,7 +17,6 @@ interface Trigger {
   secret: string
 }
 
-const IMAGE = `remote-agents-e2e/backup:${platform.run}`
 const OWNER = `remote-agents.instance=${platform.run}`
 const SECOND = secondPlatform(platform.run)
 const SECRET = "valor-que-so-o-cofre-guarda"
@@ -60,11 +60,6 @@ async function backup(project: string, env: string, args: string[], input?: stri
   expect(output).not.toContain(SECRET)
   return output
 }
-
-test.beforeAll(async () => {
-  test.setTimeout(300_000)
-  await docker("build", "-q", "-t", IMAGE, "--label", OWNER, "-f", join(ROOT, "scripts/backup/Dockerfile"), ROOT)
-})
 
 test("as falhas deixam o destino intacto e nada em claro", async () => {
   const tests = join(ROOT, "scripts/backup/test_backup.py")
