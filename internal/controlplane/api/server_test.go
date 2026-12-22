@@ -123,7 +123,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, users cp.UserS
 	shares := sharing.New(db, svc, live, log)
 	svc.UseSharing(shares.EndSession)
 	groups := teams.New(db, svc, cptest.NoAccounts{})
-	groups.AccessChanged = shares.Recheck
+	groups.AccessChanged, groups.Leaving = shares.Recheck, shares.Leaving
 	return Services{
 		Sharing:   shares,
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, users, log),

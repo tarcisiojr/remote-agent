@@ -19,6 +19,9 @@ var ctx = context.Background()
 
 const sbx = "sbx-1"
 
+// born é quando as sessões da cena nasceram, como o tmux conta: em segundos.
+var born = time.Unix(1_700_000_000, 0)
+
 // connected é o que o Relay vê.
 type connected struct {
 	list []cp.LiveSandbox
@@ -43,7 +46,7 @@ type scene struct {
 
 func newScene(t *testing.T) *scene {
 	t.Helper()
-	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), clock: time.Now(), live: &connected{list: []cp.LiveSandbox{{ID: sbx, Sessions: []protocol.SessionInfo{{Name: "main"}, {Name: "outra"}}}}}}
+	c := &scene{T: t, Env: cptest.Setup(t, nil, nil), clock: time.Now(), live: &connected{list: []cp.LiveSandbox{{ID: sbx, Sessions: []protocol.SessionInfo{{Name: "main", CreatedAt: born}, {Name: "outra", CreatedAt: born}}, Reported: true}}}}
 	c.duda = c.Person(t, "duda", cp.RoleDev)
 	c.Team(t, "web", map[*cp.User]cp.TeamRole{&c.Ana: cp.TeamMember, &c.Bia: cp.TeamMember, &c.Admin: cp.TeamMaintainer})
 	c.must(c.Store.CreateSandbox(ctx, cp.Sandbox{ID: sbx, OwnerID: c.Ana.ID, TeamID: "web", Title: "Loja", Blueprint: "linux-claude", State: cp.StateRunning}, cp.Quota{}))
@@ -140,6 +143,11 @@ func TestConvidarAcompanharEParar(t *testing.T) {
 		t.Fatalf("recebidos: %+v %v", got, err)
 	}
 	w := c.open(c.Bia, share.ID)
+	if strings.Contains(c.audited(), "watch_open") {
+		t.Error("registrou a abertura antes de a tela aparecer")
+	}
+	w.Opened()
+	w.Opened()
 	list, err := c.list(c.Ana, sbx, "main")
 	if err != nil || len(list) != 1 || !list[0].Watching {
 		t.Errorf("quem está vendo: %+v %v", list, err)
@@ -162,7 +170,7 @@ func TestConvidarAcompanharEParar(t *testing.T) {
 	log := c.audited()
 	for _, want := range []string{"session.share sessão=main com=bia@x.com até=", "Bia session.watch_open sessão=main dono=ana@x.com",
 		"Ana session.unshare sessão=main com=bia@x.com motivo=revogado", "Bia session.watch_close sessão=main dono=ana@x.com duração=0s motivo=revogado"} {
-		if strings.Count(log, want) < 1 || strings.Contains(want, "watch_close") && strings.Count(log, want) != 1 {
+		if strings.Count(log, want) < 1 || strings.Contains(want, "session.watch_") && strings.Count(log, want) != 1 {
 			t.Errorf("auditoria sem %q:\n%s", want, log)
 		}
 	}
@@ -271,7 +279,7 @@ func TestConviteAoTime(t *testing.T) {
 	c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID))
 	c.must(c.Store.AddMember(ctx, "web", c.Bia.ID, cp.TeamMember))
 	c.must(c.s.Refresh(ctx))
-	c.ended(w, Revoked)
+	c.ended(w, Lost)
 	c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID))
 	c.must(c.Store.RemoveMember(ctx, "web", c.duda.ID))
 	if _, err := c.s.Share(ctx, c.Ana, sbx, "main", Request{TeamID: "web", Seconds: 3600}); !errors.Is(err, cp.ErrInvalidInput) {
@@ -301,10 +309,10 @@ func TestOQueEncerraOAcesso(t *testing.T) {
 		}},
 		"o prazo acaba":          {Expired, func(c *scene) { c.pass(time.Hour) }},
 		"a sandbox suspende":     {SessionEnded, func(c *scene) { state(c, cp.StateSuspending) }},
-		"tirar do time":          {Revoked, func(c *scene) { c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID)) }},
-		"a dona sai do time":     {Revoked, func(c *scene) { c.must(c.Store.RemoveMember(ctx, "web", c.Ana.ID)) }},
-		"apagar o time":          {Revoked, func(c *scene) { c.must(c.Store.DeleteTeam(ctx, "web")) }},
-		"apagar a sandbox":       {Revoked, func(c *scene) { c.must(c.Store.DeleteSandbox(ctx, sbx)) }},
+		"tirar do time":          {Lost, func(c *scene) { c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID)) }},
+		"a dona sai do time":     {Lost, func(c *scene) { c.must(c.Store.RemoveMember(ctx, "web", c.Ana.ID)) }},
+		"apagar o time":          {Lost, func(c *scene) { c.must(c.Store.DeleteTeam(ctx, "web")) }},
+		"apagar a sandbox":       {Lost, func(c *scene) { c.must(c.Store.DeleteSandbox(ctx, sbx)) }},
 		"encerrar a sessão":      {SessionEnded, func(c *scene) { c.must(c.s.EndSession(ctx, sbx, "main")) }},
 		"encerrar as da sandbox": {SessionEnded, func(c *scene) { c.must(c.s.EndSession(ctx, sbx, "")) }},
 	} {
@@ -483,7 +491,7 @@ func TestQuantosAcompanham(t *testing.T) {
 	for range maxWindows {
 		last = c.open(c.Bia, share.ID)
 	}
-	if _, err := c.s.Open(ctx, c.Bia, share.ID, signedIn); !errors.Is(err, cp.ErrConflict) {
+	if _, err := c.s.Open(ctx, c.Bia, share.ID, signedIn); !errors.Is(err, TooManyWindows) {
 		t.Errorf("janela a mais: %v", err)
 	}
 	last.Close()
@@ -495,7 +503,7 @@ func TestQuantosAcompanham(t *testing.T) {
 		c.must(c.Store.AddMember(ctx, "web", p.ID, cp.TeamMember))
 		p, _ = c.Store.GetUser(ctx, p.ID)
 		_, err := c.s.Open(ctx, p, c.invite(name+"@x.com").ID, signedIn)
-		if full := i == maxWatching-1; full != errors.Is(err, cp.ErrConflict) {
+		if full := i == maxWatching-1; full != errors.Is(err, Full) {
 			t.Errorf("pessoa %d: %v", i+2, err)
 		}
 	}
@@ -521,7 +529,11 @@ func TestTudoAoMesmoTempo(t *testing.T) {
 	wg.Go(func() { _ = c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{}) })
 	wg.Wait()
 	for _, w := range opened {
-		c.ended(w, Revoked)
+		<-w.Done()
+		// Quem confere no meio da revogação só vê que o convite sumiu.
+		if why := context.Cause(w); !errors.Is(why, Revoked) && !errors.Is(why, Lost) {
+			t.Errorf("motivo: %v", why)
+		}
 		w.Close()
 	}
 	if left := c.s.watching.list(); len(left) != 0 {
@@ -538,10 +550,145 @@ func TestRunParaComOContexto(t *testing.T) {
 
 func TestTodoMotivoTemNomeNaAuditoria(t *testing.T) {
 	seen := []string{}
-	for _, r := range []Reason{Revoked, Expired, SessionEnded, Lost, SignedOut, Unavailable} {
+	for _, r := range []Reason{Revoked, Expired, SessionEnded, Lost, SignedOut, Unavailable, TooManyWindows, Full} {
 		if r.code() == "" || r.Error() == "" || slices.Contains(seen, r.code()) {
 			t.Errorf("%q: %q", r, r.code())
 		}
 		seen = append(seen, r.code())
 	}
+}
+
+// O nome da sessão se repete. O convite é da conversa em que foi feito: nem quem
+// entra depois nem quem confere de tempos em tempos o leva para a seguinte.
+func TestOConviteNaoPassaParaOutraSessaoDeMesmoNome(t *testing.T) {
+	for name, sessions := range map[string][]protocol.SessionInfo{
+		"outra com o nome": {{Name: "main", CreatedAt: born.Add(time.Second)}},
+		"só acabou":        {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScene(t)
+			w := c.open(c.Bia, c.invite("bia@x.com").ID)
+			c.live.list[0].Sessions = sessions
+			if _, err := c.s.Open(ctx, c.Bia, w.ID, signedIn); !errors.Is(err, cp.ErrNotFound) {
+				t.Errorf("abriu: %v", err)
+			}
+			for what, count := range map[string]func() int{
+				"recebidos":   func() int { l, _ := c.s.Received(ctx, c.Bia); return len(l) },
+				"para a dona": func() int { l, _ := c.list(c.Ana, sbx, "main"); return len(l) },
+			} {
+				if n := count(); n != 0 {
+					t.Errorf("%s: %d", what, n)
+				}
+			}
+			c.must(c.s.Refresh(ctx))
+			c.ended(w, SessionEnded)
+			if left, _ := c.Store.SessionShares(ctx, cp.ShareFilter{}); len(left) != 0 {
+				t.Errorf("o convite ficou: %+v", left)
+			}
+		})
+	}
+}
+
+// Sem saber se a sessão é a mesma, a tela não abre, mas o convite fica: a
+// sandbox pode só ter perdido a conexão, ou acabado de voltar.
+func TestSemConfirmarASessaoATelaNaoAbre(t *testing.T) {
+	for name, lose := range map[string]func(c *scene){
+		"desconectada":          func(c *scene) { c.live.list = nil },
+		"ainda sem relatório":   func(c *scene) { c.live.list = []cp.LiveSandbox{{ID: sbx}} },
+		"Relay fora de alcance": func(c *scene) { c.live.err = errors.New("relay fora") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScene(t)
+			share, before := c.invite("bia@x.com"), c.live.list
+			lose(c)
+			if _, err := c.s.Open(ctx, c.Bia, share.ID, signedIn); !errors.Is(err, Unavailable) {
+				t.Errorf("abriu: %v", err)
+			}
+			c.must(c.s.Refresh(ctx))
+			if got, err := c.s.Received(ctx, c.Bia); err != nil || len(got) != 1 {
+				t.Errorf("recebidos: %+v %v", got, err)
+			}
+			c.live.list, c.live.err = before, nil
+			c.open(c.Bia, share.ID)
+		})
+	}
+}
+
+// stuck é o banco que não responde nem falha: só o contexto o solta.
+type stuck struct{ *storetest.Faulty }
+
+func (stuck) SessionShares(ctx context.Context, _ cp.ShareFilter) ([]cp.SessionShare, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestBancoTravadoNaoSeguraAConexao(t *testing.T) {
+	c := newScene(t)
+	w := c.open(c.Bia, c.invite("bia@x.com").ID)
+	c.s.store, c.s.patience = stuck{c.db}, 10*time.Millisecond
+	c.pass(grace + time.Second)
+	done := make(chan struct{})
+	go func() { c.s.Recheck(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a conferência ficou presa ao banco")
+	}
+	c.ended(w, Unavailable)
+}
+
+// Quem pediu foi embora antes da resposta: o que ele pediu termina assim mesmo.
+func TestEncerrarNaoParaNoMeio(t *testing.T) {
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	for name, end := range map[string]func(c *scene) error{
+		"a sessão acabou":     func(c *scene) error { return c.s.EndSession(gone, sbx, "main") },
+		"a dona parou":        func(c *scene) error { return c.s.Stop(gone, c.Ana, sbx, cp.ShareFilter{}) },
+		"alguém saiu do time": func(c *scene) error { c.s.Leaving(ctx, "web", c.Bia.ID)(gone); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScene(t)
+			w := c.open(c.Bia, c.invite("bia@x.com").ID)
+			c.s.store = heeding{c.db}
+			c.must(end(c))
+			if w.Err() == nil {
+				t.Error("a conexão continua aberta")
+			}
+		})
+	}
+}
+
+// heeding é um banco que recusa o contexto que já acabou, como o de verdade.
+type heeding struct{ *storetest.Faulty }
+
+func (h heeding) DeleteSessionShares(ctx context.Context, f cp.ShareFilter) ([]cp.SessionShare, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return h.Faulty.DeleteSessionShares(ctx, f)
+}
+
+// A saída do time leva só os convites que ele sustentava, e cada fim é registrado.
+func TestSairDoTimeRegistraOFim(t *testing.T) {
+	for name, who := range map[string]func(c *scene) string{
+		"a convidada":  func(c *scene) string { return c.Bia.ID },
+		"a dona":       func(c *scene) string { return c.Ana.ID },
+		"o time acaba": func(*scene) string { return "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScene(t)
+			w := c.open(c.Bia, c.invite("bia@x.com").ID)
+			c.s.Leaving(ctx, "outro", who(c))(ctx)
+			c.s.Leaving(ctx, "web", c.duda.ID)(ctx)
+			c.alive(w)
+			c.s.Leaving(ctx, "web", who(c))(ctx)
+			c.ended(w, Lost)
+			if log := c.audited(); strings.Count(log, "session.share_end sessão=main com=bia@x.com motivo=acesso ou política") != 1 {
+				t.Errorf("auditoria:\n%s", log)
+			}
+		})
+	}
+	c := newScene(t)
+	c.db.Fail("SessionShares")
+	c.s.Leaving(ctx, "web", "")(ctx) // sem o banco, a saída do time segue
 }

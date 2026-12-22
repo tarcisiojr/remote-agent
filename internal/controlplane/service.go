@@ -25,6 +25,9 @@ type LiveSandbox struct {
 	ID       string                 `json:"id"`
 	Version  string                 `json:"version"`
 	Sessions []protocol.SessionInfo `json:"sessions"`
+	// Reported diz se a sandbox já contou as sessões dela desde que conectou.
+	// Antes disso, a lista vazia não quer dizer que elas acabaram.
+	Reported bool `json:"reported"`
 	// Ports são as portas abertas na sandbox, que a pessoa pode abrir no preview.
 	Ports []int `json:"ports,omitempty"`
 }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,10 +22,10 @@ import (
 const localUI = "http://localhost:5173"
 
 // liveSession é o Relay com a sessão s1 da sandbox aberta.
-type liveSession struct{}
+type liveSession struct{ born atomic.Int64 }
 
-func (liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
-	return []cp.LiveSandbox{{ID: "sbx-1", Sessions: []protocol.SessionInfo{{Name: "s1"}}}}, nil
+func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
+	return []cp.LiveSandbox{{ID: "sbx-1", Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0)}}}}, nil
 }
 
 // sharedScene é a sandbox da Ana, no time web com a Bia, e a tela dela.
@@ -33,6 +34,7 @@ type sharedScene struct {
 	t             *testing.T
 	ana, bia, ops *http.Client
 	anaID, biaID  string
+	live          *liveSession
 	screens       chan *websocket.Conn // a ponta da sandbox de cada tela aberta
 	mu            sync.Mutex
 	watched       []string
@@ -40,7 +42,8 @@ type sharedScene struct {
 
 func newSharedScene(t *testing.T) *sharedScene {
 	t.Helper()
-	s := &sharedScene{harness: newHarnessLive(t, Config{PublicURL: "/", AllowedOrigins: []string{localUI}}, liveSession{}), t: t, screens: make(chan *websocket.Conn, 4)}
+	live := &liveSession{}
+	s := &sharedScene{live: live, harness: newHarnessLive(t, Config{PublicURL: "/", AllowedOrigins: []string{localUI}}, live), t: t, screens: make(chan *websocket.Conn, 4)}
 	s.ana, s.bia, s.ops = s.login(t, ana), s.login(t, bia), s.login(t, ops)
 	s.anaID, s.biaID = person(t, s.store, ana).ID, person(t, s.store, bia).ID
 	ctx := context.Background()
@@ -194,8 +197,8 @@ func TestOQueFechaATelaAberta(t *testing.T) {
 		"bloquear a dona": {func(s *sharedScene) {
 			s.call(s.ops, "PUT", "/access/people/"+s.anaID, `{"role":"dev","disabled":true}`, 204)
 		}, closeAccessEnded, sharing.Lost},
-		"tirar do time": {func(s *sharedScene) { s.call(s.ops, "DELETE", "/teams/web/members/"+s.biaID, "", 204) }, closeAccessEnded, sharing.Revoked},
-		"apagar o time": {func(s *sharedScene) { s.call(s.ops, "DELETE", "/teams/web", "", 204) }, closeAccessEnded, sharing.Revoked},
+		"tirar do time": {func(s *sharedScene) { s.call(s.ops, "DELETE", "/teams/web/members/"+s.biaID, "", 204) }, closeAccessEnded, sharing.Lost},
+		"apagar o time": {func(s *sharedScene) { s.call(s.ops, "DELETE", "/teams/web", "", 204) }, closeAccessEnded, sharing.Lost},
 		"regra do time": {func(s *sharedScene) {
 			s.call(s.ops, "PUT", "/teams/web", `{"name":"web","policy":{"maintainersEdit":false,"sharing":{"watch":false}}}`, 200)
 		}, closeAccessEnded, sharing.Lost},
@@ -221,6 +224,10 @@ func TestOQueFechaATelaAberta(t *testing.T) {
 			viewer, _ := s.open(s.invite())
 			c.do(s)
 			s.closed(viewer, c.code, string(c.why))
+			audit := s.call(s.ops, http.MethodGet, "/audit", "", http.StatusOK)
+			if end := strings.Contains(audit, "session.share_end") || strings.Contains(audit, "session.unshare"); end != (c.why != sharing.SignedOut) {
+				t.Errorf("fim do convite na auditoria: %v", end)
+			}
 			if left, err := s.store.SessionShares(context.Background(), cp.ShareFilter{}); err != nil || (len(left) > 0) != (c.why == sharing.SignedOut) {
 				t.Errorf("convites que ficaram: %+v %v", left, err)
 			}
@@ -313,5 +320,60 @@ func TestConvitesComCorpoTortoEBancoForaDoAr(t *testing.T) {
 	h.db.Fail("SessionShares")
 	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/shared-sessions", "", nil); status != http.StatusInternalServerError || strings.Contains(body, "falha simulada") {
 		t.Errorf("banco fora do ar: %d %s", status, body)
+	}
+}
+
+// Janela demais: a página só sabe o motivo se a conexão abrir e fechar com ele.
+func TestJanelaAMaisDizOMotivo(t *testing.T) {
+	s := newSharedScene(t)
+	id := s.invite()
+	for range 3 {
+		s.open(id)
+	}
+	viewer, _, err := s.dial(s.bia, id, localUI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.CloseNow()
+	s.closed(viewer, closeFull, string(sharing.TooManyWindows))
+}
+
+// A resposta de abrir outra sessão se perdeu e ninguém apagou o convite: ele não
+// vale para a nova.
+func TestSessaoNovaDeMesmoNomeNaoAbre(t *testing.T) {
+	s := newSharedScene(t)
+	id := s.invite()
+	s.live.born.Store(1)
+	if _, resp, err := s.dial(s.bia, id, localUI); err == nil || resp.StatusCode != http.StatusNotFound {
+		t.Errorf("abriu: %v", err)
+	}
+	if len(s.watched) != 0 {
+		t.Errorf("a tela foi pedida ao Relay: %v", s.watched)
+	}
+}
+
+// Só conta como acompanhar o que a pessoa chegou a ver.
+func TestAberturaRegistradaSoComATela(t *testing.T) {
+	s := newSharedScene(t)
+	id := s.invite()
+	opened := func() int {
+		return strings.Count(s.call(s.ops, http.MethodGet, "/audit", "", http.StatusOK), `"session.watch_open"`)
+	}
+	s.call(s.bia, http.MethodGet, "/shared-sessions/"+id+"/terminal", "", http.StatusUpgradeRequired)
+	viewer, screen := s.open(id)
+	screen.CloseNow()
+	s.closed(viewer, websocket.StatusTryAgainLater, "")
+	if n := opened(); n != 0 {
+		t.Errorf("sem tela, %d registros", n)
+	}
+	viewer, screen = s.open(id)
+	if err := screen.Write(testContext(t), websocket.MessageBinary, []byte("oi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := viewer.Read(testContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	if n := opened(); n != 1 {
+		t.Errorf("com a tela, %d registros", n)
 	}
 }

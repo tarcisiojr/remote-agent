@@ -133,6 +133,17 @@ it.each([
   expect(onLeave).toHaveBeenCalledOnce()
 })
 
+it("sem lugar, diz o motivo e só tenta de novo quando a pessoa pede", async () => {
+  await watch()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  act(() => opened[0].handlers.onClose(4429, "Você já acompanha esta sessão em 3 janelas. Feche uma delas."))
+  expect(screen.getByText("Não dá para abrir mais uma tela")).toBeTruthy()
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  expect(opened).toHaveLength(1)
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+  await waitFor(() => expect(opened).toHaveLength(2))
+})
+
 it("a conexão que cai volta sozinha enquanto o convite valer", async () => {
   await watch()
   vi.useFakeTimers({ shouldAdvanceTime: true })

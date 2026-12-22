@@ -12,7 +12,13 @@ import { readTerminalTheme } from "@/features/terminal/terminal-theme"
 import { api, type SharedSession } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { untilText } from "@/lib/sharing"
-import { CLOSE_ACCESS_ENDED, CLOSE_SESSION_ENDED, CLOSE_UNSUPPORTED, reconnectDelay } from "@/lib/terminal-protocol"
+import {
+  CLOSE_ACCESS_ENDED,
+  CLOSE_FULL,
+  CLOSE_SESSION_ENDED,
+  CLOSE_UNSUPPORTED,
+  reconnectDelay,
+} from "@/lib/terminal-protocol"
 import type { WatchFactory } from "@/lib/terminal-transport"
 import { fitFont } from "./fit-font"
 import { useSharedSessions } from "./use-sharing"
@@ -21,12 +27,13 @@ type State =
   | { kind: "connecting" }
   | { kind: "open" }
   | { kind: "reconnecting" }
-  | { kind: "ended"; title: string; reason: string }
+  | { kind: "ended"; title: string; reason: string; canRetry?: boolean }
 
 const ENDED: Record<number, string> = {
   [CLOSE_ACCESS_ENDED]: "Seu acesso acabou",
   [CLOSE_SESSION_ENDED]: "A sessão acabou",
   [CLOSE_UNSUPPORTED]: "Esta sessão não pode ser acompanhada",
+  [CLOSE_FULL]: "Não dá para abrir mais uma tela",
 }
 const NOT_SHARED: State = {
   kind: "ended",
@@ -62,6 +69,11 @@ export function WatchView({ shareId, now, connect, onLeave }: WatchViewProps) {
           <EmptyDescription>{state.reason}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
+          {state.canRetry && (
+            <Button className="pointer-coarse:h-11" onClick={() => setState({ kind: "connecting" })}>
+              Tentar de novo
+            </Button>
+          )}
           <Button variant="outline" className="pointer-coarse:h-11" onClick={onLeave}>
             Ir para a visão geral
           </Button>
@@ -185,7 +197,7 @@ function Screen({
             return
           }
           if (code in ENDED) {
-            end({ kind: "ended", title: ENDED[code], reason })
+            end({ kind: "ended", title: ENDED[code], reason, canRetry: code === CLOSE_FULL })
             return
           }
           onState({ kind: "reconnecting" })

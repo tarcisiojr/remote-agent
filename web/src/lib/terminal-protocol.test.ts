@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { decodeClipboard, quoteForShell, reconnectDelay, resizeMessage, terminalUrl } from "./terminal-protocol"
+import {
+  decodeClipboard,
+  parseSize,
+  quoteForShell,
+  reconnectDelay,
+  resizeMessage,
+  terminalUrl,
+} from "./terminal-protocol"
 
 describe("terminalUrl", () => {
   it("usa ws em http e wss em https, com nomes codificados", () => {
@@ -10,6 +17,22 @@ describe("terminalUrl", () => {
     expect(terminalUrl({ protocol: "https:", host: "agents.empresa" }, "a b", "c/d", 80, 24)).toBe(
       "wss://agents.empresa/api/v1/sandboxes/a%20b/sessions/c%2Fd/terminal?cols=80&rows=24"
     )
+  })
+})
+
+describe("parseSize", () => {
+  it.each([
+    ['{"type":"size","cols":100,"rows":30}', { cols: 100, rows: 30 }],
+    ['{"type":"size","cols":1000,"rows":1}', { cols: 1000, rows: 1 }],
+    ['{"type":"size","cols":1001,"rows":30}', null],
+    ['{"type":"size","cols":100,"rows":0}', null],
+    ['{"type":"size","cols":-5,"rows":30}', null],
+    ['{"type":"size","cols":80.5,"rows":30}', null],
+    ['{"type":"size","cols":"100","rows":30}', null],
+    ['{"type":"resize","cols":100,"rows":30}', null],
+    ["torto", null],
+  ])("%s", (message, size) => {
+    expect(parseSize(message)).toEqual(size)
   })
 })
 

@@ -270,6 +270,8 @@ O dono pode deixar outra pessoa ver uma sessão, sem digitar ([ADR 0021](../adr/
 | Quem acompanha não digita nem redimensiona | O control plane não repassa o que recebe, e o canal do Relay só tem um sentido. O cliente só de leitura do tmux é uma camada a mais, dentro da sandbox do dono |
 | O que o agente copia não vai para quem acompanha | O `agentd` anexa com um tipo de terminal sem esse recurso, e a interface não o atende |
 | O convite acaba com o prazo, o time, o bloqueio, a política, a sessão ou a sandbox | O pacote `sharing` fecha as conexões na hora e confere todas a cada 15 segundos. Sair do time apaga o convite no banco, por chave estrangeira |
+| O convite não passa para outra sessão com o mesmo nome | Ele guarda quando a sessão nasceu, e só vale para ela. Sem a sandbox conectada para confirmar, a tela não abre |
+| Sem o banco, ninguém continua vendo por muito tempo | Cada conferência espera no máximo 10 segundos, e quem passa de um minuto sem confirmação é desconectado |
 | Descobrir quem tem conta pelo convite | O e-mail desconhecido e o de quem a política não deixa convidar recebem a mesma resposta |
 | Token de API não compartilha nem acompanha | Nenhuma das ações está em `scopes.go` |
 

@@ -88,6 +88,9 @@ func TestMensagemEstranhaDoAgenteEIgnorada(t *testing.T) {
 	srv, ts := newTestServer(t, 0)
 	ctx := testCtx(t)
 	control := connectAgent(t, ctx, srv, ts, "sbx-1")
+	if srv.Hub().List()[0].Reported {
+		t.Error("a lista vazia de quem só conectou não é um relatório")
+	}
 	for _, msg := range []protocol.ControlMessage{
 		{Type: "inventado"},
 		protocol.NewHello("sbx-1", "de novo"),
@@ -100,7 +103,7 @@ func TestMensagemEstranhaDoAgenteEIgnorada(t *testing.T) {
 	}
 	waitFor(t, func() bool {
 		list := srv.Hub().List()
-		return len(list) == 1 && len(list[0].Sessions) == 1
+		return len(list) == 1 && len(list[0].Sessions) == 1 && list[0].Reported
 	})
 }
 

@@ -47,6 +47,16 @@ type Service struct {
 	// AccessChanged avisa que alguém saiu de um time ou que uma regra mudou, para
 	// o que dependia disso acabar na hora; nil não avisa ninguém.
 	AccessChanged func(ctx context.Context)
+	// Leaving anota o que acaba junto com a saída de alguém do time, ou com o time
+	// se userID é vazio; left é chamado depois que ela vale.
+	Leaving func(ctx context.Context, teamID, userID string) (left func(ctx context.Context))
+}
+
+func (s *Service) leaving(ctx context.Context, teamID, userID string) (left func(context.Context)) {
+	if s.Leaving == nil {
+		return func(context.Context) {}
+	}
+	return s.Leaving(ctx, teamID, userID)
 }
 
 func (s *Service) accessChanged(ctx context.Context) {
@@ -247,9 +257,11 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err != nil {
 		return err
 	}
+	left := s.leaving(ctx, id, "")
 	if err := s.accounts.DropTeam(ctx, id, func() error { return s.store.DeleteTeam(ctx, id) }); err != nil {
 		return err
 	}
+	left(ctx)
 	s.audit.FollowPolicies(ctx)
 	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.delete", id, t.Name)
@@ -350,9 +362,11 @@ func (s *Service) Remove(ctx context.Context, user cp.User, teamID, userID strin
 	if err != nil {
 		return err
 	}
+	left := s.leaving(ctx, teamID, userID)
 	if err := s.store.RemoveMember(ctx, teamID, userID); err != nil {
 		return err
 	}
+	left(ctx)
 	s.accessChanged(ctx)
 	s.audit.Audit(ctx, user, "team.member_remove", teamID, m.Email)
 	return nil

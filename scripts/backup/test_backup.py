@@ -298,8 +298,8 @@ class EstadoAntigo(Caso):
             INSERT INTO api_tokens (id, owner_id, name, token_hash, hint, scopes, created_at, expires_at)
               VALUES ('tok-1', '{ANA}', 'CI', 'h', 'abcd', '{{tasks:read}}', {VELHO}, now() + interval '30 days');
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
-            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at)
-              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day');
+            INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at)
+              VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO});
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});

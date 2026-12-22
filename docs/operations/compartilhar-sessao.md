@@ -72,6 +72,7 @@ Em **Configurações → Auditoria** ficam quem convidou quem e até quando, que
 
 | O que aparece | O que fazer |
 |---|---|
+| "Não dá para abrir mais uma tela" | Já há 10 pessoas vendo, ou você já a tem em 3 janelas. Feche uma e tente de novo |
 | "Esta sessão não pode ser acompanhada" | A sandbox foi criada antes deste recurso. Abra a sessão numa sandbox nova: retomar não basta |
 | "Esta sessão não está compartilhada com você" | O prazo acabou, o convite foi encerrado ou o link é de outra pessoa. Peça outro |
 | O botão **Compartilhar** não aparece | A organização ou o time desligou a opção, ou a sessão não é sua |

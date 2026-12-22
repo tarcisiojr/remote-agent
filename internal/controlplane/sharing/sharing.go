@@ -45,13 +45,22 @@ type Service struct {
 	live  cp.LiveSource
 	log   *slog.Logger
 	now   func() time.Time
+	// patience é quanto se espera o banco no que precisa terminar mesmo que quem
+	// pediu tenha ido embora.
+	patience time.Duration
 	// watching são as conexões abertas; ver watch.go.
 	watching watchers
 }
 
 // New cria o serviço. live diz quais sessões existem.
 func New(store Store, audit Platform, live cp.LiveSource, log *slog.Logger) *Service {
-	return &Service{store: store, audit: audit, live: live, log: log, now: time.Now}
+	return &Service{store: store, audit: audit, live: live, log: log, now: time.Now, patience: 10 * time.Second}
+}
+
+// settle é o contexto do que não para no meio: não acaba com o de quem pediu,
+// mas também não espera para sempre um banco que travou.
+func (s *Service) settle(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), s.patience)
 }
 
 // Request é um convite: a uma pessoa, pelo e-mail, ou a um time.
@@ -90,7 +99,7 @@ var notInvitable = fmt.Errorf("%w: não é possível compartilhar com este e-mai
 // convites feitos.
 func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session string, req Request) ([]Share, error) {
 	look := s.look()
-	sb, policy, err := s.shareable(ctx, look, user, sandboxID, session)
+	sb, policy, born, err := s.shareable(ctx, look, user, sandboxID, session)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +129,7 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	for i, g := range guests {
 		shares[i] = cp.SessionShare{
 			ID: ids.New("shr"), SandboxID: sb.ID, Session: session, OwnerID: sb.OwnerID, UserID: g.ID, TeamID: g.team,
-			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until,
+			Level: cp.ShareWatch, CreatedAt: now, ExpiresAt: until, SessionCreatedAt: born,
 		}
 	}
 	asked := slices.Clone(shares)
@@ -143,20 +152,25 @@ func (s *Service) Share(ctx context.Context, user cp.User, sandboxID, session st
 	return out, nil
 }
 
-// shareable confere se user pode convidar alguém para a sessão agora.
-func (s *Service) shareable(ctx context.Context, look *lookup, user cp.User, sandboxID, session string) (cp.Sandbox, cp.SharingPolicy, error) {
+// shareable confere se user pode convidar alguém para a sessão agora, e diz
+// quando ela nasceu.
+func (s *Service) shareable(ctx context.Context, look *lookup, user cp.User, sandboxID, session string) (cp.Sandbox, cp.SharingPolicy, time.Time, error) {
 	sb, policy, err := s.owned(ctx, look, user, sandboxID)
 	if err != nil {
-		return cp.Sandbox{}, cp.SharingPolicy{}, err
+		return cp.Sandbox{}, cp.SharingPolicy{}, time.Time{}, err
 	}
 	if !policy.Watch.Value {
-		return cp.Sandbox{}, cp.SharingPolicy{}, fmt.Errorf("%w: a organização ou o time não deixa compartilhar sessões", cp.ErrForbidden)
+		return cp.Sandbox{}, cp.SharingPolicy{}, time.Time{}, fmt.Errorf("%w: a organização ou o time não deixa compartilhar sessões", cp.ErrForbidden)
 	}
-	exists, err := s.sessionExists(ctx, sb.ID, session)
-	if err == nil && (sb.State != cp.StateRunning || !exists) {
+	live, err := look.live(ctx, sb.ID)
+	if err != nil {
+		return cp.Sandbox{}, cp.SharingPolicy{}, time.Time{}, err
+	}
+	born, exists := bornAt(live, session)
+	if sb.State != cp.StateRunning || !exists {
 		err = fmt.Errorf("%w: a sessão %q não está aberta", cp.ErrConflict, session)
 	}
-	return sb, policy, err
+	return sb, policy, born, err
 }
 
 func (s *Service) owned(ctx context.Context, look *lookup, user cp.User, sandboxID string) (cp.Sandbox, cp.SharingPolicy, error) {
@@ -171,13 +185,13 @@ func (s *Service) owned(ctx context.Context, look *lookup, user cp.User, sandbox
 	return sb, policy, err
 }
 
-func (s *Service) sessionExists(ctx context.Context, sandboxID, name string) (bool, error) {
-	live, err := s.live.List(ctx)
-	i := slices.IndexFunc(live, func(l cp.LiveSandbox) bool { return l.ID == sandboxID })
-	if err != nil || i < 0 {
-		return false, err
+// bornAt diz quando nasceu a sessão aberta com este nome, se houver uma.
+func bornAt(live cp.LiveSandbox, name string) (time.Time, bool) {
+	i := slices.IndexFunc(live.Sessions, func(o protocol.SessionInfo) bool { return o.Name == name })
+	if i < 0 {
+		return time.Time{}, false
 	}
-	return slices.ContainsFunc(live[i].Sessions, func(o protocol.SessionInfo) bool { return o.Name == name }), nil
+	return live.Sessions[i].CreatedAt, true
 }
 
 // guest é quem vai receber o convite, e o time que o liga ao dono.
@@ -306,6 +320,8 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 // Stop encerra os convites da sandbox que o filtro escolhe, a pedido do dono, e
 // derruba quem estava vendo. ErrNotFound se um convite pedido pelo id não existe.
 func (s *Service) Stop(ctx context.Context, user cp.User, sandboxID string, f cp.ShareFilter) error {
+	ctx, done := s.settle(ctx)
+	defer done()
 	sb, err := s.look().sandbox(ctx, sandboxID)
 	if err == nil {
 		err = cp.Authorize(user, cp.ShareSession, sb.Resource())
@@ -327,6 +343,8 @@ func (s *Service) EndSession(ctx context.Context, sandboxID, session string) err
 	if sandboxID == "" {
 		return nil
 	}
+	ctx, done := s.settle(ctx)
+	defer done()
 	_, err := s.end(ctx, cp.Platform, "session.share_end", cp.ShareFilter{SandboxID: sandboxID, Session: session}, SessionEnded)
 	return err
 }
@@ -338,6 +356,12 @@ func (s *Service) end(ctx context.Context, actor cp.User, action string, f cp.Sh
 	if err != nil {
 		return 0, err
 	}
+	s.ended(ctx, actor, action, gone, why)
+	return len(gone), nil
+}
+
+// ended derruba quem usava os convites que já não existem e registra o fim.
+func (s *Service) ended(ctx context.Context, actor cp.User, action string, gone []cp.SessionShare, why Reason) {
 	for _, o := range gone {
 		s.watching.cut(o.ID, why)
 		who := o.UserID
@@ -346,7 +370,24 @@ func (s *Service) end(ctx context.Context, actor cp.User, action string, f cp.Sh
 		}
 		s.audit.Audit(ctx, actor, action, o.SandboxID, fmt.Sprintf("sessão=%s com=%s motivo=%s", o.Session, who, why.code()))
 	}
-	return len(gone), nil
+}
+
+// Leaving anota os convites que vão acabar com a saída de alguém do time, ou com
+// o time, se userID é vazio: o banco os apaga junto. Depois que a saída valer,
+// left os encerra para quem estava vendo e na auditoria.
+func (s *Service) Leaving(ctx context.Context, teamID, userID string) (left func(context.Context)) {
+	shares, err := s.store.SessionShares(ctx, cp.ShareFilter{})
+	if err != nil { // a saída não espera por isto: Refresh derruba quem ficou
+		s.log.WarnContext(ctx, "o fim dos convites do time não vai para a auditoria", "time", teamID, "erro", err)
+	}
+	shares = slices.DeleteFunc(shares, func(o cp.SessionShare) bool {
+		return o.TeamID != teamID || userID != "" && userID != o.OwnerID && userID != o.UserID
+	})
+	return func(ctx context.Context) {
+		ctx, done := s.settle(ctx)
+		defer done()
+		s.ended(ctx, cp.Platform, "session.share_end", shares, Lost)
+	}
 }
 
 // access é um convite que vale agora.
@@ -356,6 +397,9 @@ type access struct {
 	owner   cp.User
 	guest   cp.User
 	until   time.Time
+	// confirmed diz se a sandbox mostrou que a sessão do convite está aberta. Sem
+	// contato com ela, o convite fica, mas não abre a tela.
+	confirmed bool
 }
 
 func (a access) received() Received {
@@ -391,7 +435,18 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 	case !policy.Watch.Value || !teams || cp.CheckOperator(owner) != nil || !canWatch(person, sb.OwnerID):
 		return access{}, Lost
 	}
-	return access{share: o, sandbox: sb, owner: owner, guest: person, until: until}, nil
+	got := access{share: o, sandbox: sb, owner: owner, guest: person, until: until}
+	live, err := look.live(ctx, sb.ID)
+	if err != nil {
+		s.log.WarnContext(ctx, "não foi possível confirmar uma sessão compartilhada", "sandbox", sb.ID, "erro", err)
+	} else if live.Reported {
+		born, exists := bornAt(live, o.Session)
+		if !exists || !born.Equal(o.SessionCreatedAt) {
+			return access{}, SessionEnded
+		}
+		got.confirmed = true
+	}
+	return got, nil
 }
 
 // refusal troca "não existe" pela recusa.
@@ -409,10 +464,12 @@ type lookup struct {
 	sandboxes map[string]cp.Sandbox
 	teams     map[string]cp.Sharing
 	org       *cp.Organization
+	source    cp.LiveSource
+	connected map[string]cp.LiveSandbox // nil até a primeira consulta que deu certo
 }
 
 func (s *Service) look() *lookup {
-	return &lookup{store: s.store, users: map[string]cp.User{}, sandboxes: map[string]cp.Sandbox{}, teams: map[string]cp.Sharing{}}
+	return &lookup{store: s.store, source: s.live, users: map[string]cp.User{}, sandboxes: map[string]cp.Sandbox{}, teams: map[string]cp.Sharing{}}
 }
 
 func once[T any](ctx context.Context, seen map[string]T, id string, read func(context.Context, string) (T, error)) (T, error) {
@@ -432,6 +489,21 @@ func (l *lookup) user(ctx context.Context, id string) (cp.User, error) {
 
 func (l *lookup) sandbox(ctx context.Context, id string) (cp.Sandbox, error) {
 	return once(ctx, l.sandboxes, id, l.store.GetSandbox)
+}
+
+// live é o que a sandbox contou por último; o valor zero, se não está conectada.
+func (l *lookup) live(ctx context.Context, id string) (cp.LiveSandbox, error) {
+	if l.connected == nil {
+		list, err := l.source.List(ctx)
+		if err != nil {
+			return cp.LiveSandbox{}, err
+		}
+		l.connected = map[string]cp.LiveSandbox{}
+		for _, sb := range list {
+			l.connected[sb.ID] = sb
+		}
+	}
+	return l.connected[id], nil
 }
 
 // policy é a política da sandbox. Um time que não existe mais, ou vários, não

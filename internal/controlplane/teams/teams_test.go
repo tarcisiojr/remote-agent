@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
+	"remote-agents/internal/controlplane/storetest"
 	"remote-agents/internal/controlplane/teams"
 )
 
@@ -286,5 +288,29 @@ func TestRegraDeCompartilhar(t *testing.T) {
 	}
 	if got := audited(t, e); !strings.Contains(got, `sharing={"watch":false,"maxSeconds":3600}`) {
 		t.Errorf("auditoria: %s", got)
+	}
+}
+
+// Quem guarda algo que acaba com a saída sabe dela antes, e só a encerra se ela
+// aconteceu.
+func TestSaidaDoTimeAvisaDepoisDeValer(t *testing.T) {
+	e := cptest.Setup(t, nil, nil)
+	db := storetest.NewFaulty(e.Store)
+	s := teams.New(db, e.Svc, cptest.NoAccounts{})
+	log := []string{}
+	s.Leaving = func(_ context.Context, teamID, userID string) func(context.Context) {
+		return func(context.Context) { log = append(log, teamID+"/"+userID) }
+	}
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Admin: cp.TeamMaintainer})
+	db.Fail("RemoveMember", "DeleteTeam")
+	if s.Remove(ctx, e.Admin, "web", e.Ana.ID) == nil || s.Delete(ctx, e.Admin, "web") == nil || len(log) != 0 {
+		t.Fatalf("avisou de uma saída que falhou: %v", log)
+	}
+	db.Fail()
+	if err := errors.Join(s.Remove(ctx, e.Admin, "web", e.Ana.ID), s.Delete(ctx, e.Admin, "web")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"web/" + e.Ana.ID, "web/"}; !slices.Equal(log, want) {
+		t.Errorf("avisos: %v", log)
 	}
 }

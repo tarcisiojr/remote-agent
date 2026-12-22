@@ -35,7 +35,7 @@ func testShares(t *testing.T, s cp.Store) {
 	}
 	at := time.Now().UTC().Truncate(time.Second)
 	share := func(id, sandbox, session, user, team string) cp.SessionShare {
-		return cp.SessionShare{ID: id, SandboxID: sandbox, Session: session, OwnerID: ana, UserID: user, TeamID: team, Level: cp.ShareWatch, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}
+		return cp.SessionShare{ID: id, SandboxID: sandbox, Session: session, OwnerID: ana, UserID: user, TeamID: team, Level: cp.ShareWatch, CreatedAt: at, ExpiresAt: at.Add(time.Hour), SessionCreatedAt: at}
 	}
 	put := func(limit int, shares ...cp.SessionShare) error {
 		_, err := s.PutSessionShares(ctx, shares, limit)
@@ -69,7 +69,7 @@ func testShares(t *testing.T, s cp.Store) {
 
 	// Convidar de novo troca o prazo e o time, com o mesmo id.
 	again := share("novo", "sbx-1", "main", bia, "team-b")
-	again.CreatedAt, again.ExpiresAt = at.Add(time.Minute), at.Add(2*time.Hour)
+	again.CreatedAt, again.ExpiresAt, again.SessionCreatedAt = at.Add(time.Minute), at.Add(2*time.Hour), at.Add(time.Second)
 	saved, err := s.PutSessionShares(ctx, []cp.SessionShare{again}, 2)
 	must(err)
 	if len(saved) != 1 || saved[0].ID != "s1" {
@@ -77,7 +77,7 @@ func testShares(t *testing.T, s cp.Store) {
 	}
 	list, err := s.SessionShares(ctx, cp.ShareFilter{ID: "s1"})
 	must(err)
-	if len(list) != 1 || list[0].TeamID != "team-b" || !list[0].ExpiresAt.Equal(again.ExpiresAt) || !list[0].CreatedAt.Equal(again.CreatedAt) || list[0].OwnerID != ana || list[0].Level != cp.ShareWatch {
+	if len(list) != 1 || list[0].TeamID != "team-b" || !list[0].ExpiresAt.Equal(again.ExpiresAt) || !list[0].CreatedAt.Equal(again.CreatedAt) || !list[0].SessionCreatedAt.Equal(again.SessionCreatedAt) || list[0].OwnerID != ana || list[0].Level != cp.ShareWatch {
 		t.Errorf("convite guardado: %+v", list)
 	}
 

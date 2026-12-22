@@ -25,6 +25,8 @@ type SandboxInfo struct {
 	Version     string                 `json:"version"`
 	ConnectedAt time.Time              `json:"connectedAt"`
 	Sessions    []protocol.SessionInfo `json:"sessions"`
+	// Reported diz se o agentd já mandou o primeiro relatório desta conexão.
+	Reported bool `json:"reported"`
 	// Ports são as portas TCP abertas na sandbox, que podem ir ao preview.
 	Ports []int `json:"ports,omitempty"`
 }
@@ -130,7 +132,7 @@ func (h *Hub) disconnect(sandboxID string) {
 func (h *Hub) updateSessions(s *agentSession, sessions []protocol.SessionInfo, ports []int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s.info.Sessions, s.info.Ports = sessions, ports
+	s.info.Sessions, s.info.Ports, s.info.Reported = sessions, ports, true
 }
 
 // List devolve as sandboxes conectadas, ordenadas por id.

@@ -38,6 +38,12 @@ const (
 	Unavailable  Reason = "Não foi possível confirmar o seu acesso. Tente de novo."
 )
 
+// Motivos de não abrir mais uma tela.
+var (
+	TooManyWindows = Reason(fmt.Sprintf("Você já acompanha esta sessão em %d janelas. Feche uma delas.", maxWindows))
+	Full           = Reason(fmt.Sprintf("Já há %d pessoas acompanhando esta sessão.", maxWatching))
+)
+
 // Error faz do motivo a causa do fim de uma conexão.
 func (r Reason) Error() string { return string(r) }
 
@@ -45,6 +51,7 @@ func (r Reason) Error() string { return string(r) }
 func (r Reason) code() string {
 	return map[Reason]string{
 		Revoked: "revogado", Expired: "prazo", SessionEnded: "sessão encerrada", Lost: "acesso ou política", SignedOut: "login encerrado", Unavailable: "sem confirmação",
+		TooManyWindows: "janelas demais", Full: "gente demais",
 	}[r]
 }
 
@@ -54,7 +61,9 @@ type Watch struct {
 	context.Context
 	Received
 	SandboxID string
-	Close     func()
+	// Opened registra que a pessoa começou a ver: chame quando a tela aparecer.
+	Opened func()
+	Close  func()
 
 	cancel   context.CancelCauseFunc
 	person   cp.User
@@ -85,9 +94,9 @@ func (w *watchers) add(n *Watch) error {
 	}
 	switch {
 	case windows >= maxWindows:
-		return fmt.Errorf("%w: você já acompanha esta sessão em %d janelas; feche uma", cp.ErrConflict, windows)
+		return TooManyWindows
 	case len(people) >= maxWatching:
-		return fmt.Errorf("%w: já há %d pessoas acompanhando esta sessão", cp.ErrConflict, len(people))
+		return Full
 	}
 	w.open = append(w.open, n)
 	return nil
@@ -132,6 +141,7 @@ func (w *watchers) extend(shareID string, until, now time.Time) {
 
 // Open começa a acompanhar uma sessão. signedIn diz se o login do navegador ainda
 // vale. Quem chama usa o contexto devolvido na conexão toda, e chama Close no fim.
+// Um erro do tipo Reason diz a quem foi convidado por que não abriu agora.
 func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signedIn func(context.Context) error) (*Watch, error) {
 	got, err := s.usable(ctx, user, shareID)
 	if err != nil {
@@ -153,18 +163,29 @@ func (s *Service) Open(ctx context.Context, user cp.User, shareID string, signed
 		return nil, err
 	}
 	detail := "sessão=" + w.Session + " dono=" + got.owner.Email
-	s.audit.Audit(ctx, user, "session.watch_open", w.SandboxID, detail)
-	var closed sync.Once
+	var opened, closed sync.Once
+	var since time.Time // zero até a tela aparecer
+	w.Opened = func() {
+		opened.Do(func() {
+			since = s.now()
+			s.audit.Audit(ctx, user, "session.watch_open", w.SandboxID, detail)
+		})
+	}
 	w.Close = func() {
 		closed.Do(func() {
 			s.watching.remove(w)
 			w.cancel(context.Canceled)
+			if since.IsZero() {
+				return
+			}
 			why := "saiu"
 			if r, ok := errors.AsType[Reason](context.Cause(w)); ok {
 				why = r.code()
 			}
-			s.audit.Audit(context.WithoutCancel(ctx), user, "session.watch_close", w.SandboxID,
-				fmt.Sprintf("%s duração=%s motivo=%s", detail, s.now().Sub(now).Round(time.Second), why))
+			ctx, done := s.settle(ctx)
+			defer done()
+			s.audit.Audit(ctx, user, "session.watch_close", w.SandboxID,
+				fmt.Sprintf("%s duração=%s motivo=%s", detail, s.now().Sub(since).Round(time.Second), why))
 		})
 	}
 	return w, nil
@@ -186,6 +207,9 @@ func (s *Service) usable(ctx context.Context, user cp.User, shareID string) (acc
 	got, err := s.check(ctx, s.look(), shares[0])
 	if _, refused := errors.AsType[Reason](err); refused {
 		return access{}, cp.ErrNotFound
+	}
+	if err == nil && !got.confirmed {
+		return access{}, Unavailable
 	}
 	return got, err
 }
@@ -224,7 +248,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 			s.unconfirmed([]*Watch{w})
 			continue
 		case !ok: // o convite não existe mais; se já foi cortada, a causa é a primeira
-			w.cancel(Revoked)
+			w.cancel(Lost)
 			continue
 		}
 		switch err := w.signedIn(ctx); {
@@ -262,9 +286,12 @@ func (s *Service) unconfirmed(open []*Watch) {
 }
 
 // Recheck é o Refresh de quem acabou de mudar um acesso. Uma falha não desfaz a
-// mudança: Run confere de novo em seguida.
+// mudança: Run confere de novo em seguida. Um banco que não responde conta como
+// falha: presa a ele, a conferência não fecharia quem ficou sem confirmação.
 func (s *Service) Recheck(ctx context.Context) {
-	if err := s.Refresh(context.WithoutCancel(ctx)); err != nil {
+	ctx, done := s.settle(ctx)
+	defer done()
+	if err := s.Refresh(ctx); err != nil {
 		s.log.WarnContext(ctx, "não foi possível conferir quem acompanha as sessões", "erro", err)
 	}
 }

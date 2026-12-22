@@ -15,6 +15,11 @@ export const CLOSE_ACCESS_ENDED = 4403
 export const CLOSE_SESSION_ENDED = 4404
 /** A sandbox é de antes do acompanhamento de sessões. */
 export const CLOSE_UNSUPPORTED = 4409
+/** Gente ou janela demais na mesma sessão: só dá quando alguém sair. */
+export const CLOSE_FULL = 4429
+
+/** Os limites de protocol.ValidSize. */
+const validSize = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 1000
 
 /** Espera entre um texto e o Enter que o confirma: juntos, o agente os lê como uma colagem. */
 export const ENTER_DELAY_MS = 150
@@ -46,8 +51,8 @@ export function watchUrl(location: Pick<Location, "protocol" | "host">, shareId:
 /** O tamanho da tela do dono, se a mensagem de controle for essa. */
 export function parseSize(message: string): { cols: number; rows: number } | null {
   try {
-    const { type, cols, rows } = JSON.parse(message) as { type?: string; cols?: number; rows?: number }
-    return type === "size" && cols && rows ? { cols, rows } : null
+    const { type, cols, rows } = JSON.parse(message) as { type?: string; cols?: unknown; rows?: unknown }
+    return type === "size" && validSize(cols) && validSize(rows) ? { cols, rows } : null
   } catch {
     return null
   }

@@ -94,7 +94,7 @@ A tela fica em `web/src/features/sharing` e tem o próprio endereço, `#/compart
 
 - Usa as colunas e linhas da tela do dono. A letra se ajusta à área, de 11 a 16 px; se nem a menor couber, a área rola.
 - Nenhuma tecla é do terminal: Tab sai dele, e as setas rolam a área.
-- Fechada com 4403, 4404 ou 4409, mostra o motivo e não reconecta. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
+- Fechada com 4403, 4404, 4409 ou 4429, mostra o motivo e não reconecta sozinha. Com 4429, que é gente ou janela demais, há um botão para tentar de novo. Em outra queda, confere na lista de convites se o seu ainda vale antes de tentar de novo, porque o navegador não conta por que um WebSocket foi recusado.
 - Quem entra aparece ao dono num aviso, uma vez por convite, e no botão do cabeçalho, sem deslocar os vizinhos.
 
 ## Digitar antes de o terminal abrir

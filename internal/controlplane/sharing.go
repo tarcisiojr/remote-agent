@@ -30,6 +30,9 @@ type SessionShare struct {
 	Level     ShareLevel
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// SessionCreatedAt é quando a sessão nasceu, no relógio da sandbox. O nome se
+	// repete: outra sessão com o mesmo não é a que foi compartilhada.
+	SessionCreatedAt time.Time
 }
 
 // Resource descreve o convite para a autorização.
@@ -162,7 +165,8 @@ func (s *Service) UseSharing(ended func(ctx context.Context, sandboxID, session 
 }
 
 // endSessions encerra os convites das sessões. Uma falha não impede o que as
-// encerrou: a conferência seguinte dos convites tenta de novo.
+// encerrou: o convite só vale para a sessão em que foi feito, e a conferência
+// seguinte o apaga.
 func (s *Service) endSessions(ctx context.Context, sandboxID, session string) {
 	if s.sessionsEnded == nil {
 		return
