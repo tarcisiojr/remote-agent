@@ -152,13 +152,13 @@ func testBoundConnections(t *testing.T, s cp.Store) {
 	err := errors.Join(
 		s.CreateTrigger(ctx, cp.Trigger{ID: "trg", Provider: cp.ProviderGitLab, OwnerID: ana.ID, Blueprint: "linux", RepoURL: repo, ConnectionID: "con-1"}),
 		s.CreateTrigger(ctx, schedule),
-		s.CreateSandbox(ctx, sandbox("tarefa", "con-1", "", repo), 0),
-		s.CreateSandbox(ctx, sandbox("trocada", "con-9", "", repo), 0),
-		s.CreateSandbox(ctx, sandbox("outro-repo", "con-1", "", repo+"-2"), 0),
-		s.CreateSandbox(ctx, sandbox("reserva", "con-1", "trg", repo), 0),
-		s.CreateSandbox(ctx, sandbox("reserva-antiga", "", "trg", repo), 0),
-		s.CreateSandbox(ctx, sandbox("solta", "con-1", "", repo), 0),
-		s.CreateSandbox(ctx, sandbox("execucao", "con-1", "", repo), 0),
+		s.CreateSandbox(ctx, sandbox("tarefa", "con-1", "", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("trocada", "con-9", "", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("outro-repo", "con-1", "", repo+"-2"), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("reserva", "con-1", "trg", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("reserva-antiga", "", "trg", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("solta", "con-1", "", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("execucao", "con-1", "", repo), cp.Quota{}),
 	)
 	for id, trigger := range map[string]string{"tarefa": "trg", "trocada": "trg", "outro-repo": "trg", "execucao": "sch"} {
 		err = errors.Join(err,
@@ -218,8 +218,8 @@ func testBoundConnections(t *testing.T, s cp.Store) {
 	// as reservas.
 	err = errors.Join(
 		s.CreateTrigger(ctx, cp.Trigger{ID: "novo", Provider: cp.ProviderGitLab, OwnerID: ana.ID, Blueprint: "linux", RepoURL: repo}),
-		s.CreateSandbox(ctx, sandbox("reserva-sem-conta", "", "novo", repo), 0),
-		s.CreateSandbox(ctx, sandbox("tarefa-sem-conta", "", "", repo), 0),
+		s.CreateSandbox(ctx, sandbox("reserva-sem-conta", "", "novo", repo), cp.Quota{}),
+		s.CreateSandbox(ctx, sandbox("tarefa-sem-conta", "", "", repo), cp.Quota{}),
 		s.CreateTask(ctx, cp.Task{ID: "t-novo", TriggerID: "novo", OwnerID: ana.ID, Branch: "novo", State: cp.TaskRunning}),
 		s.UpdateTask(ctx, "t-novo", "tarefa-sem-conta", "", cp.TaskRunning, ""),
 		s.SetTriggerConnection(ctx, "novo", "", "con-1"),

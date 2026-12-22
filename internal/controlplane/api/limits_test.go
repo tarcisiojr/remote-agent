@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -32,5 +33,31 @@ func TestLimitesSaoDoAdministrador(t *testing.T) {
 	}
 	if _, got := do(t, c, http.MethodGet, url, "", csrf); strings.Contains(got, `"sandboxesPerUser":9`) {
 		t.Errorf("deveria voltar ao padrão: %s", got)
+	}
+}
+
+// O que falta no corpo não desfaz a política do time; vazio, sim.
+func TestCorpoParcialDaPoliticaDoTime(t *testing.T) {
+	h := newFullHarness(t)
+	base := h.ts.URL + "/api/v1"
+	admin := h.login(t, ops)
+	status, body := do(t, admin, http.MethodPost, base+"/teams", `{"name":"T"}`, csrf)
+	var team struct{ ID string }
+	if err := json.Unmarshal([]byte(body), &team); err != nil || status != http.StatusCreated {
+		t.Fatal(status, body)
+	}
+	const kept = `"limits":{"idleSuspend":0,"doneKeep":86400},"noWebhooks":true}`
+	for _, c := range []struct{ policy, want string }{
+		{`,"policy":{"maintainersEdit":true,"noWebhooks":true,"limits":{"doneKeep":86400,"idleSuspend":0}}`, `{"maintainersEdit":true,` + kept},
+		{`,"policy":{"maintainersEdit":true}`, `{"maintainersEdit":true,` + kept},
+		{`,"policy":{"limits":null}`, `{"maintainersEdit":false,` + kept},
+		{``, `{"maintainersEdit":false,` + kept},
+		{`,"policy":{"limits":{}}`, `{"maintainersEdit":false,"noWebhooks":true}`},
+	} {
+		status, body := do(t, admin, http.MethodPut, base+"/teams/"+team.ID, `{"name":"T"`+c.policy+`}`, csrf)
+		var got struct{ Policy json.RawMessage }
+		if err := json.Unmarshal([]byte(body), &got); err != nil || status != http.StatusOK || string(got.Policy) != c.want {
+			t.Errorf("%s: %d %s, esperado %s", c.policy, status, got.Policy, c.want)
+		}
 	}
 }

@@ -22,6 +22,7 @@ const (
 	minBlueprintMemoryMB = 512
 	maxBlueprintMemoryMB = 16384
 	maxBlueprintCPUs     = 16
+	maxBlueprintSizeName = 40
 	minBlueprintDiskGB   = 5
 	maxBlueprintDiskGB   = 100
 	maxBlueprintFile     = 24 << 10
@@ -66,7 +67,7 @@ func applyVersion(b cp.Blueprint, v cp.BlueprintVersion) (cp.Blueprint, error) {
 		return b, err
 	}
 	b.Name, b.Description, b.Image, b.Version = f.Name, f.Description, v.Image, v.Version
-	b.Context, b.Setup, b.MemoryMB, b.CPUs, b.DiskGB, b.Docker = f.Instructions, f.Setup, f.MemoryMB, f.CPUs, f.DiskGB, f.Docker
+	b.Context, b.Setup, b.MemoryMB, b.CPUs, b.DiskGB, b.Docker, b.Size = f.Instructions, f.Setup, f.MemoryMB, f.CPUs, f.DiskGB, f.Docker, f.Size
 	if f.Agent != "" {
 		b.SessionInit = f.Agent
 	}
@@ -115,7 +116,7 @@ func (s *Service) render(b cp.Blueprint) string {
 	}
 	return devcontainer.Render(devcontainer.File{
 		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, CPUs: b.CPUs, DiskGB: b.DiskGB, Docker: b.Docker,
-		Agent: b.SessionInit, Instructions: b.Context,
+		Agent: b.SessionInit, Instructions: b.Context, Size: b.Size,
 	})
 }
 
@@ -139,6 +140,9 @@ func (s *Service) checkVersion(ctx context.Context, user cp.User, req UpdateRequ
 	}
 	if f.CPUs > maxBlueprintCPUs {
 		return invalid("o blueprint pode pedir até %d processadores", maxBlueprintCPUs)
+	}
+	if utf8.RuneCountInString(f.Size) > maxBlueprintSizeName {
+		return invalid("o nome do tamanho pode ter até %d caracteres", maxBlueprintSizeName)
 	}
 	if f.DiskGB != 0 && (f.DiskGB < minBlueprintDiskGB || f.DiskGB > maxBlueprintDiskGB) {
 		return invalid("o disco precisa ficar entre %d e %d GB", minBlueprintDiskGB, maxBlueprintDiskGB)

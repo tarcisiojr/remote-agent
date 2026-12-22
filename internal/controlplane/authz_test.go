@@ -48,6 +48,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ReadActivity:   {join(owner, members), owner},
 	ReadWorkspace:  {owner, owner},
 	OpenSandbox:    {owner, owner},
+	KeepSandbox:    {owner, owner},
 	PreviewSandbox: {owner, owner},
 
 	ChooseSandboxAccount: {owner, owner},

@@ -26,6 +26,9 @@ type TeamPolicy struct {
 	// recursos dos outros membros. É deixá-los fazer agentes agirem com a conta
 	// do dono: as instruções mudadas rodam com ela.
 	MaintainersEdit bool `json:"maintainersEdit"`
+	// Limits aperta os tempos e tamanhos da organização, que ficam em Limits: na
+	// política da organização, é vazio (ver EffectivePolicy).
+	Limits TeamLimits `json:"limits,omitzero"`
 	// NoWebhooks impede que o que é do time saia pelos webhooks dele e pelos
 	// pessoais. É uma proibição, e não uma permissão, porque quem liga os webhooks
 	// é a organização (WebhookPolicy): sem escolha do time, vale o que ela diz.
@@ -36,7 +39,7 @@ type TeamPolicy struct {
 var Unrestricted = TeamPolicy{MaintainersEdit: true}
 
 // Restrict aplica a escolha do time sobre a da organização: o time restringe,
-// nunca amplia.
+// nunca amplia. Os tempos e tamanhos têm a conta deles, EffectivePolicy.
 func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
 	return TeamPolicy{
 		MaintainersEdit: org.MaintainersEdit && team.MaintainersEdit,

@@ -149,7 +149,7 @@ func TestKubernetesReal(t *testing.T) {
 	if running, err := k.Running(ctx, ref); err != nil || running {
 		t.Fatalf("suspensa: %v %v", running, err)
 	}
-	check("retomar", k.Start(ctx, ref))
+	check("retomar", k.Start(ctx, ref, Size{}))
 	if out := mustSh(ref, "cat ~/workspace/marcador"); out != "pronto" {
 		t.Fatalf("o workspace não sobreviveu: %s", out)
 	}

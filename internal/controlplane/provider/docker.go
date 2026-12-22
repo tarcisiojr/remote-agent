@@ -184,13 +184,22 @@ func (d *Docker) Create(ctx context.Context, spec Spec) (string, error) {
 	if err := d.do(ctx, http.MethodPost, path, body, &created); err != nil {
 		return "", err
 	}
-	if err := d.Start(ctx, created.ID); err != nil {
+	if err := d.Start(ctx, created.ID, Size{}); err != nil {
 		return created.ID, err
 	}
 	return created.ID, nil
 }
 
-func (d *Docker) Start(ctx context.Context, ref string) error {
+func (d *Docker) Start(ctx context.Context, ref string, size Size) error {
+	if size != (Size{}) {
+		memory := int64(size.MemoryMB) << 20
+		// Sem mudar a memória com swap junto, o Docker recusa um tamanho maior que o
+		// da criação. O dobro é o que ele mesmo dá a quem só pede memória.
+		update := map[string]any{"Memory": memory, "MemorySwap": 2 * memory, "CpuPeriod": cpuPeriod, "CpuQuota": size.CPUs * cpuPeriod}
+		if err := d.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(ref)+"/update", update, nil); err != nil {
+			return fmt.Errorf("mudando os recursos da sandbox: %w", err)
+		}
+	}
 	return d.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(ref)+"/start", nil, nil)
 }
 
@@ -298,7 +307,7 @@ func (d *Docker) runHelper(ctx context.Context, image string, binds []string, sc
 		return 0, err
 	}
 	defer func() { _ = d.Delete(context.WithoutCancel(ctx), created.ID) }()
-	if err := d.Start(ctx, created.ID); err != nil {
+	if err := d.Start(ctx, created.ID, Size{}); err != nil {
 		return 0, err
 	}
 	var wait struct {

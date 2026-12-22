@@ -393,7 +393,7 @@ func TestUsoEPermissoesDaConta(t *testing.T) {
 	main := e.connect(t, connections.Request{Token: "tok-ana"})
 	robot := e.connect(t, connections.Request{Token: "tok-robo", Scopes: []string{"bots"}})
 	sandbox := func(id, conn, repoURL, pool string, state cp.SandboxState) error {
-		return e.Store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.Ana.ID, Title: "T " + id, Blueprint: "linux", RepoURL: repoURL, ConnectionID: conn, Pool: pool, State: state}, 0)
+		return e.Store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: e.Ana.ID, Title: "T " + id, Blueprint: "linux", RepoURL: repoURL, ConnectionID: conn, Pool: pool, State: state}, cp.Quota{})
 	}
 	trigger := func(id, provider, conn, repoURL string) error {
 		return e.Store.CreateTrigger(ctx, cp.Trigger{ID: id, Provider: provider, OwnerID: e.Ana.ID, Name: "N " + id, RepoURL: repoURL, ConnectionID: conn})

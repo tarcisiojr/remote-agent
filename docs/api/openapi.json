@@ -554,6 +554,9 @@
           "diskGb": {
             "type": "integer"
           },
+          "size": {
+            "type": "string"
+          },
           "docker": {
             "type": "boolean"
           },
@@ -619,6 +622,9 @@
           },
           "diskGb": {
             "type": "integer"
+          },
+          "size": {
+            "type": "string"
           },
           "docker": {
             "type": "boolean"
@@ -807,6 +813,9 @@
           "diskGb": {
             "type": "integer"
           },
+          "size": {
+            "type": "string"
+          },
           "docker": {
             "type": "boolean"
           },
@@ -944,6 +953,16 @@
             "items": {
               "$ref": "#/components/schemas/Activity"
             }
+          },
+          "unsent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1237,6 +1256,9 @@
           },
           "teamId": {
             "type": "string"
+          },
+          "size": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -1351,6 +1373,7 @@
               "sandbox.created",
               "sandbox.ready",
               "sandbox.suspended",
+              "sandbox.expiring",
               "sandbox.deleted",
               "sandbox.failed",
               "session.waiting",
@@ -1452,6 +1475,12 @@
           },
           "requestId": {
             "type": "string"
+          },
+          "sandboxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnSandbox"
+            }
           }
         },
         "required": [
@@ -1738,6 +1767,40 @@
         },
         "additionalProperties": false
       },
+      "Lifecycle": {
+        "type": "object",
+        "properties": {
+          "suspendAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "awake": {
+            "type": "string"
+          },
+          "deleteAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deleteNoticed": {
+            "type": "boolean"
+          },
+          "hold": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          }
+        }
+      },
       "Limits": {
         "type": "object",
         "properties": {
@@ -1750,8 +1813,26 @@
           "doneKeep": {
             "type": "integer"
           },
+          "keepSuspended": {
+            "type": "integer"
+          },
+          "keepOnMax": {
+            "type": "integer"
+          },
           "sandboxesPerUser": {
             "type": "integer"
+          },
+          "runningPerUser": {
+            "type": "integer"
+          },
+          "pinnedPerUser": {
+            "type": "integer"
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Size"
+            }
           },
           "notesPerHour": {
             "type": "integer"
@@ -1764,9 +1845,45 @@
           "idleSuspend",
           "doneSuspend",
           "doneKeep",
+          "keepSuspended",
+          "keepOnMax",
           "sandboxesPerUser",
+          "runningPerUser",
+          "pinnedPerUser",
+          "sizes",
           "notesPerHour",
           "eventsPerHour"
+        ]
+      },
+      "LimitsEffect": {
+        "type": "object",
+        "properties": {
+          "suspended": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "silent": {
+            "type": "integer"
+          },
+          "held": {
+            "type": "integer"
+          },
+          "overRunning": {
+            "type": "integer"
+          },
+          "resized": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "suspended",
+          "deleted",
+          "silent",
+          "held",
+          "overRunning",
+          "resized"
         ]
       },
       "LimitsInput": {
@@ -1781,8 +1898,26 @@
           "doneKeep": {
             "type": "integer"
           },
+          "keepSuspended": {
+            "type": "integer"
+          },
+          "keepOnMax": {
+            "type": "integer"
+          },
           "sandboxesPerUser": {
             "type": "integer"
+          },
+          "runningPerUser": {
+            "type": "integer"
+          },
+          "pinnedPerUser": {
+            "type": "integer"
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SizeInput"
+            }
           },
           "notesPerHour": {
             "type": "integer"
@@ -1801,11 +1936,15 @@
           },
           "defaults": {
             "$ref": "#/components/schemas/Limits"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
           }
         },
         "required": [
           "limits",
-          "defaults"
+          "defaults",
+          "usage"
         ]
       },
       "Link": {
@@ -2340,6 +2479,20 @@
           "googleChat"
         ]
       },
+      "OnSandbox": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "Organization": {
         "type": "object",
         "properties": {
@@ -2496,6 +2649,49 @@
         },
         "required": [
           "webhook"
+        ]
+      },
+      "Policy": {
+        "type": "object",
+        "properties": {
+          "idleSuspend": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "doneSuspend": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "doneKeep": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "keepSuspended": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "keepOnMax": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "sandboxesPerUser": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "runningPerUser": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "pinnedPerUser": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "sizes": {
+            "$ref": "#/components/schemas/SizesSetting"
+          }
+        },
+        "required": [
+          "idleSuspend",
+          "doneSuspend",
+          "doneKeep",
+          "keepSuspended",
+          "keepOnMax",
+          "sandboxesPerUser",
+          "runningPerUser",
+          "pinnedPerUser",
+          "sizes"
         ]
       },
       "PolicyBodyInput": {
@@ -3123,6 +3319,26 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "size": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "keepOnUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "suspendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -3187,6 +3403,26 @@
             "type": "string",
             "format": "date-time"
           },
+          "size": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "keepOnUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "suspendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "ownerName": {
             "type": "string"
           },
@@ -3217,6 +3453,9 @@
           "connectionId": {
             "type": "string"
           },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          },
           "links": {
             "type": "array",
             "items": {
@@ -3241,7 +3480,8 @@
           "can",
           "connected",
           "sessions",
-          "ports"
+          "ports",
+          "lifecycle"
         ]
       },
       "SandboxEventData": {
@@ -3249,6 +3489,13 @@
         "properties": {
           "sandbox": {
             "$ref": "#/components/schemas/EventSandbox"
+          },
+          "deleteAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           },
           "owner": {
             "$ref": "#/components/schemas/EventPerson"
@@ -3282,6 +3529,24 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pinned": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "keepOnSeconds": {
+            "type": [
+              "null",
+              "integer"
             ]
           }
         },
@@ -3340,6 +3605,26 @@
             "type": "string",
             "format": "date-time"
           },
+          "size": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "keepOnUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "suspendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "ownerName": {
             "type": "string"
           },
@@ -3369,6 +3654,9 @@
           },
           "connectionId": {
             "type": "string"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
           }
         },
         "required": [
@@ -3382,7 +3670,8 @@
           "can",
           "connected",
           "sessions",
-          "ports"
+          "ports",
+          "lifecycle"
         ]
       },
       "SavedVersion": {
@@ -3658,6 +3947,9 @@
           "attached": {
             "type": "integer"
           },
+          "busy": {
+            "type": "boolean"
+          },
           "preview": {
             "type": "array",
             "items": {
@@ -3681,6 +3973,73 @@
           "lastActivity",
           "attached",
           "preview"
+        ]
+      },
+      "Setting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
+        ]
+      },
+      "Size": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "cpus": {
+            "type": "integer"
+          },
+          "memoryMb": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "cpus",
+          "memoryMb"
+        ]
+      },
+      "SizeInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "cpus": {
+            "type": "integer"
+          },
+          "memoryMb": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SizesSetting": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Size"
+            }
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "origin"
         ]
       },
       "SkillFiles": {
@@ -3847,11 +4206,97 @@
         },
         "additionalProperties": false
       },
+      "TeamLimits": {
+        "type": "object",
+        "properties": {
+          "idleSuspend": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "doneSuspend": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "doneKeep": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "keepSuspended": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "keepOnMax": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TeamLimitsInput": {
+        "type": "object",
+        "properties": {
+          "idleSuspend": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "doneSuspend": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "doneKeep": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "keepSuspended": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "keepOnMax": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "TeamPolicy": {
         "type": "object",
         "properties": {
           "maintainersEdit": {
             "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TeamLimits"
           },
           "noWebhooks": {
             "type": "boolean"
@@ -3933,6 +4378,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamLimitsInput"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -4204,6 +4659,25 @@
           "webhookUrl"
         ]
       },
+      "Unsent": {
+        "type": "object",
+        "properties": {
+          "commits": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "stashes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commits",
+          "files",
+          "stashes"
+        ]
+      },
       "UploadedFile": {
         "type": "object",
         "properties": {
@@ -4213,6 +4687,29 @@
         },
         "required": [
           "path"
+        ]
+      },
+      "Usage": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "integer"
+          },
+          "suspended": {
+            "type": "integer"
+          },
+          "scheduled": {
+            "type": "integer"
+          },
+          "held": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "suspended",
+          "scheduled",
+          "held"
         ]
       },
       "WebhookEvent": {
@@ -4231,6 +4728,7 @@
               "sandbox.created",
               "sandbox.ready",
               "sandbox.suspended",
+              "sandbox.expiring",
               "sandbox.deleted",
               "sandbox.failed",
               "session.waiting",
@@ -4331,6 +4829,7 @@
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
+                "sandbox.expiring",
                 "sandbox.deleted",
                 "sandbox.failed",
                 "session.waiting",
@@ -4386,6 +4885,7 @@
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
+                "sandbox.expiring",
                 "sandbox.deleted",
                 "sandbox.failed",
                 "session.waiting",
@@ -4475,6 +4975,7 @@
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
+                "sandbox.expiring",
                 "sandbox.deleted",
                 "sandbox.failed",
                 "session.waiting",
@@ -4542,6 +5043,7 @@
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
+                "sandbox.expiring",
                 "sandbox.deleted",
                 "sandbox.failed",
                 "session.waiting",
@@ -7734,7 +8236,7 @@
         ]
       },
       "put": {
-        "description": "Só pelo navegador: não aceita token de API.",
+        "description": "Campo ausente fica como está.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putLimits",
         "requestBody": {
           "content": {
@@ -7763,6 +8265,49 @@
           }
         ],
         "summary": "Troca os tempos e limites",
+        "tags": [
+          "limits"
+        ]
+      }
+    },
+    "/api/v1/limits/preview": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postLimitsPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsEffect"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz o efeito dos limites antes de salvá-los",
         "tags": [
           "limits"
         ]
@@ -9178,6 +9723,50 @@
         ]
       }
     },
+    "/api/v1/policy": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getPolicy",
+        "parameters": [
+          {
+            "description": "Time de que se quer a política; sem ele, a dos recursos pessoais",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra a política em vigor, com a origem de cada valor",
+        "tags": [
+          "policy"
+        ]
+      }
+    },
     "/api/v1/profile-items/{id}": {
       "delete": {
         "description": "Um token de API só alcança o que é do seu próprio perfil.\n\nToken de API com `profile:write`.",
@@ -10510,7 +11099,7 @@
         ]
       },
       "patch": {
-        "description": "Trocar a conta (`connectionId`) é só pelo navegador.\n\nToken de API com `sandboxes:write`.",
+        "description": "Trocar a conta (`connectionId`) é só pelo navegador. `size` vale quando a sandbox for retomada; `pinned` impede a exclusão automática, e `keepOnSeconds`, a suspensão por falta de uso.\n\nToken de API com `sandboxes:write`.",
         "operationId": "patchSandboxesById",
         "parameters": [
           {
@@ -10560,7 +11149,7 @@
             ]
           }
         ],
-        "summary": "Muda o título ou a conta de código",
+        "summary": "Muda o título, a conta de código, o tamanho ou o ciclo de vida",
         "tags": [
           "sandboxes"
         ]
@@ -15666,6 +16255,77 @@
         ]
       }
     },
+    "sandbox.expiring": {
+      "post": {
+        "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
+        "operationId": "onSandboxExpiring",
+        "parameters": [
+          {
+            "description": "O `id` do evento: o mesmo a cada tentativa",
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Horário da tentativa, em segundos desde 1970",
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`v1,` e o HMAC-SHA256 em base64 de `id.horário.corpo`. Durante a troca do segredo, duas assinaturas separadas por espaço",
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/WebhookEvent"
+                  },
+                  {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/SandboxEventData"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "sandbox.expiring"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido"
+          }
+        },
+        "summary": "Uma sandbox tem data para ser apagada",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "sandbox.failed": {
       "post": {
         "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
@@ -16228,7 +16888,7 @@
             "description": "Recebido"
           }
         },
-        "summary": "Uma tarefa autônoma espera a pessoa",
+        "summary": "Uma tarefa autônoma espera a pessoa ou uma vaga",
         "tags": [
           "events"
         ]

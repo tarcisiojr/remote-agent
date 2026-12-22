@@ -299,36 +299,33 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 	return err
 }
 
-const sandboxCols = "id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id"
+const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
+	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent`
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
-	var state string
+	var state, work string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
-		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID)
-	sb.State = cp.SandboxState(state)
+		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID,
+		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent)
+	sb.State, sb.Work = cp.SandboxState(state), cp.WorkState(work)
 	return sb, mapErr(err)
 }
 
-func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) error {
+func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, quota cp.Quota) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if limit > 0 {
-			// A trava na pessoa põe em fila as criações simultâneas dela.
-			if _, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id::text = $1 FOR UPDATE", sb.OwnerID); err != nil {
+		if quota != (cp.Quota{}) {
+			if err := lockOwner(ctx, tx, sb.OwnerID); err != nil {
 				return err
 			}
-			var owned int
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM sandboxes WHERE owner_id::text = $1", sb.OwnerID).Scan(&owned); err != nil {
+			if err := checkQuota(ctx, tx, sb.OwnerID, quota); err != nil {
 				return err
-			}
-			if owned >= limit {
-				return cp.SandboxLimitError(limit)
 			}
 		}
 		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15)`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20)`,
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -336,8 +333,20 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, limit int) err
 	})
 }
 
-func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (sb cp.Sandbox, err error) {
+func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (sb cp.Sandbox, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		if running > 0 {
+			var owner string
+			if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM sandboxes WHERE pool = $1 AND pool <> '' LIMIT 1", pool).Scan(&owner); err != nil {
+				return mapErr(err)
+			}
+			if err := lockOwner(ctx, tx, owner); err != nil {
+				return err
+			}
+			if err := checkQuota(ctx, tx, owner, cp.Quota{Running: running}); err != nil {
+				return err
+			}
+		}
 		// SKIP LOCKED: duas tarefas ao mesmo tempo pegam reservas diferentes.
 		sb, err = scanSandbox(tx.QueryRow(ctx, `
 			UPDATE sandboxes SET pool = '', updated_at = now() WHERE id = (
@@ -380,24 +389,7 @@ func (s *Store) ListSandboxes(ctx context.Context, reach cp.Reach) ([]cp.Sandbox
 }
 
 func (s *Store) UpdateSandbox(ctx context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
-		after, err := scanSandbox(tx.QueryRow(ctx, `
-			UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
-			       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END
-			WHERE id = $1 AND state = $5 RETURNING `+sandboxCols, id, string(to), providerRef, lastError, string(from)))
-		if errors.Is(err, cp.ErrNotFound) {
-			if err := tx.QueryRow(ctx, "SELECT id FROM sandboxes WHERE id = $1", id).Scan(&id); err != nil {
-				return mapErr(err)
-			}
-			return cp.StaleStateError(from)
-		}
-		if err != nil {
-			return err
-		}
-		before := after
-		before.State = from
-		return s.emit(ctx, tx, cp.SandboxFacts(&before, &after))
-	})
+	return s.inTx(ctx, func(tx pgx.Tx) error { return s.changeState(ctx, tx, id, from, to, providerRef, lastError) })
 }
 
 func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
@@ -427,16 +419,16 @@ func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 			}
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18)`,
-			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam)
+			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team, size)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18, $19)`,
+			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam, b.Size)
 		return mapErr(err)
 	})
 }
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team, size FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +437,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam, &b.Size); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -638,12 +630,12 @@ func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
-	branch, state, detail, created_at, updated_at, event_key`
+	branch, state, detail, created_at, updated_at, event_key, pending`
 
 func scanTask(row pgx.Row) (cp.Task, error) {
 	var t cp.Task
 	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
-		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey)
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending)
 	return t, mapErr(err)
 }
 
@@ -669,7 +661,9 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 		t, err := scanTask(tx.QueryRow(ctx, `
 			UPDATE tasks SET state = $4, detail = $5, updated_at = now(),
 			       sandbox_id = CASE WHEN $2 = '' THEN sandbox_id ELSE $2 END,
-			       session = CASE WHEN $3 = '' THEN session ELSE $3 END
+			       session = CASE WHEN $3 = '' THEN session ELSE $3 END,
+			       pending = CASE WHEN $4 IN ('starting', 'waiting') THEN pending ELSE '' END,
+			       waiting_since = CASE WHEN $4 IN ('starting', 'waiting') THEN waiting_since END
 			WHERE id = $1 RETURNING `+taskCols, id, sandboxID, session, state, detail))
 		if err != nil {
 			return err
@@ -724,7 +718,8 @@ func (s *Store) CountIssueAction(ctx context.Context, taskID string, limit int) 
 }
 
 func (s *Store) DoneTasks(ctx context.Context) ([]cp.Task, error) {
-	return s.tasks(ctx, "state = 'done' AND sandbox_id IN (SELECT id FROM sandboxes)")
+	return s.collectTasks(ctx, "SELECT "+taskCols+` FROM tasks WHERE state = 'done'
+		AND sandbox_id IN (SELECT id FROM sandboxes WHERE state IN ('running', 'suspending', 'suspended')) ORDER BY created_at DESC, id DESC`)
 }
 
 func (s *Store) TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]cp.Task, error) {

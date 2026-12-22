@@ -30,8 +30,8 @@ func TestEventoNaTransacaoDaMudanca(t *testing.T) {
 	sandbox := func(id, pool string) cp.Sandbox {
 		return cp.Sandbox{ID: id, OwnerID: ana.ID, Blueprint: "b", Pool: pool, State: cp.StateRunning}
 	}
-	must(s.CreateSandbox(ctx, sandbox("sbx-1", ""), 0))
-	must(s.CreateSandbox(ctx, sandbox("sbx-r", "trg-1"), 0))
+	must(s.CreateSandbox(ctx, sandbox("sbx-1", ""), cp.Quota{}))
+	must(s.CreateSandbox(ctx, sandbox("sbx-r", "trg-1"), cp.Quota{}))
 	must(s.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: ana.ID, IssueIID: 1, State: cp.TaskStarting}))
 	list, err := s.PageDeliveries(ctx, "whk-1", cp.PageQuery{Limit: 9})
 	if err != nil || len(list) != 2 {
@@ -41,9 +41,9 @@ func TestEventoNaTransacaoDaMudanca(t *testing.T) {
 	_, err = s.pool.Exec(ctx, "ALTER TABLE webhook_deliveries ADD CONSTRAINT quebrada CHECK (false) NOT VALID")
 	must(err)
 	link := cp.Link{Kind: cp.LinkChange, URL: "https://git.example.com/1", State: cp.LinkOpen}
-	_, claimed := s.ClaimWarmSandbox(ctx, "trg-1", "b", "")
+	_, claimed := s.ClaimWarmSandbox(ctx, "trg-1", "b", "", 0)
 	for what, err := range map[string]error{
-		"criar sandbox": s.CreateSandbox(ctx, sandbox("sbx-2", ""), 0),
+		"criar sandbox": s.CreateSandbox(ctx, sandbox("sbx-2", ""), cp.Quota{}),
 		"mudar sandbox": s.UpdateSandbox(ctx, "sbx-1", cp.StateRunning, cp.StateFailed, "", ""),
 		"apagar":        s.DeleteSandbox(ctx, "sbx-1"),
 		"pegar reserva": claimed,

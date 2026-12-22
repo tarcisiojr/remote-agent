@@ -49,19 +49,22 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	res, err := s.resourcesFor(ctx, sb, bp)
+	if err != nil {
+		return provider.Spec{}, err
+	}
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
-	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, token), s.networkEnv()} {
+	for _, vars := range []map[string]string{s.agentState(agents), s.agentEnv(user, sb, bp, res, token), s.networkEnv()} {
 		for k, v := range vars {
 			if v != "" {
 				env[k] = v
 			}
 		}
 	}
-	memoryMB, cpus := resources(bp)
 	return provider.Spec{
 		SandboxID: sb.ID, OwnerID: user.ID, Env: env,
 		Image: cmp.Or(bp.Image, s.cfg.SandboxImage), HelperImage: s.cfg.SandboxImage,
-		MemoryMB: memoryMB, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
+		MemoryMB: res.MemoryMB, CPUs: res.CPUs, DiskGB: bp.DiskGB, Docker: bp.Docker, Network: s.cfg.Network,
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
@@ -101,7 +104,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 }
 
 // agentEnv configura o agentd e os agentes. Valores vazios ficam de fora.
-func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) map[string]string {
+func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, res Resources, token string) map[string]string {
 	saveWIP := ""
 	if sb.SaveWIP {
 		saveWIP = "true"
@@ -114,9 +117,9 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 		"AGENTD_SANDBOX_ID":   sb.ID,
 		"AGENTD_WORKDIR":      s.cfg.WorkspaceMount,
 		"AGENTD_SESSION_INIT": bp.SessionInit,
-		"AGENTD_CONTEXT":      s.AgentContext(bp),
+		"AGENTD_CONTEXT":      s.AgentContext(bp, res),
 		"AGENTD_CONTEXT_ORG":  strings.TrimSpace(s.cfg.OrgContext),
-		"AGENTD_RESOURCES":    ResourcesOf(bp).JSON(),
+		"AGENTD_RESOURCES":    res.JSON(),
 		"AGENTD_SETUP":        bp.Setup,
 		"AGENTD_REPO_URL":     sb.RepoURL,
 		"AGENTD_REPO_BRANCH":  sb.Branch,
@@ -127,13 +130,14 @@ func (s *Service) agentEnv(user User, sb Sandbox, bp Blueprint, token string) ma
 	return env
 }
 
-// AgentContext são as instruções de toda sandbox do blueprint, sem os perfis.
-func (s *Service) AgentContext(bp Blueprint) string {
+// AgentContext são as instruções de toda sandbox do blueprint com os recursos res,
+// sem os perfis.
+func (s *Service) AgentContext(bp Blueprint, res Resources) string {
 	docker := ""
 	if bp.Docker {
 		docker = dockerContext
 	}
-	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp), s.previewContext())
+	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp.Name, res), s.previewContext())
 }
 
 // OrgContext são as instruções da instalação, que vêm antes de todas.
@@ -196,6 +200,19 @@ func ResourcesOf(bp Blueprint) Resources {
 	return Resources{MemoryMB: memoryMB, CPUs: cpus, DiskGB: bp.DiskGB, Docker: bp.Docker}
 }
 
+// resourcesFor diz o que a sandbox recebe agora, com o tamanho dela e a política
+// do time.
+func (s *Service) resourcesFor(ctx context.Context, sb Sandbox, bp Blueprint) (Resources, error) {
+	p, err := s.PolicyFor(ctx, sb.TeamID)
+	return p.Resources(bp, sb.Size), err
+}
+
+// BlueprintResources diz o que uma sandbox do time receberia com o blueprint e o
+// tamanho.
+func (s *Service) BlueprintResources(ctx context.Context, teamID string, bp Blueprint, size string) (Resources, error) {
+	return s.resourcesFor(ctx, Sandbox{TeamID: teamID, Size: size}, bp)
+}
+
 // JSON é como o agentd recebe os recursos (AGENTD_RESOURCES).
 func (r Resources) JSON() string {
 	data, _ := json.Marshal(r) // só números e booleanos: não falha
@@ -211,8 +228,7 @@ func (r Resources) Grows(to Resources) bool {
 
 // ResourcesContext conta ao agente o que a sandbox tem e o que fazer quando
 // não bastar: trocar de sandbox cedo custa menos que insistir num ambiente pequeno.
-func ResourcesContext(bp Blueprint) string {
-	r := ResourcesOf(bp)
+func ResourcesContext(blueprint string, r Resources) string {
 	docker := "sem Docker"
 	if r.Docker {
 		docker = "com Docker (que fica com metade da memória e dos processadores)"
@@ -226,7 +242,7 @@ func ResourcesContext(bp Blueprint) string {
 Blueprint %s: %s de memória, %d processadores%s, %s.
 O workspace (%s) fica num volume próprio: veja o espaço livre com `+"`df -h %s`"+`. O `+"`df /`"+` mostra o disco da máquina, não o seu.
 Antes de começar, avalie se isso basta para o trabalho (subir uma stack com Docker, compilar algo grande, rodar muitos testes). Se não bastar, não insista: chame list_blueprints, escolha um com os recursos necessários e chame move_to_blueprint. A plataforma leva o workspace e esta conversa para a sandbox nova, e você continua de onde parou.`,
-		bp.Name, formatMemory(r.MemoryMB), r.CPUs, disk, docker, DefaultWorkspaceMount, DefaultWorkspaceMount)
+		blueprint, formatMemory(r.MemoryMB), r.CPUs, disk, docker, DefaultWorkspaceMount, DefaultWorkspaceMount)
 }
 
 // PreviewContext explica ao agente como a pessoa vê o que ele sobe.

@@ -3,6 +3,7 @@ package teams
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,14 +23,21 @@ type Store interface {
 	ListUsers(ctx context.Context) ([]cp.User, error)
 }
 
+// Sandboxes é o que o serviço das sandboxes faz por este: a auditoria e os
+// prazos, que dependem dos times.
+type Sandboxes interface {
+	cp.Auditor
+	FollowPolicies(ctx context.Context)
+}
+
 // Service cria os times e muda quem faz parte deles. Tudo vai para a auditoria.
 type Service struct {
 	store Store
-	audit cp.Auditor
+	audit Sandboxes
 }
 
 // New cria o serviço.
-func New(store Store, audit cp.Auditor) *Service { return &Service{store: store, audit: audit} }
+func New(store Store, audit Sandboxes) *Service { return &Service{store: store, audit: audit} }
 
 func cleanName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
@@ -40,7 +48,11 @@ func cleanName(name string) (string, error) {
 }
 
 func describe(name string, p cp.TeamPolicy) string {
-	return fmt.Sprintf("%s, maintainersEdit=%t, noWebhooks=%t", name, p.MaintainersEdit, p.NoWebhooks)
+	text := fmt.Sprintf("%s, maintainersEdit=%t, noWebhooks=%t", name, p.MaintainersEdit, p.NoWebhooks)
+	if limits, _ := json.Marshal(p.Limits); string(limits) != "{}" { // só números e nomes: não falha
+		text += ", limits=" + string(limits)
+	}
+	return text
 }
 
 // PolicyChange é a troca das regras do time ou da organização.
@@ -50,14 +62,22 @@ type PolicyChange struct {
 	// NoWebhooks ausente fica como está: quem não o conhece não reabre um time
 	// fechado.
 	NoWebhooks *bool `json:"noWebhooks,omitempty"`
+	// Limits é só dos times: ausente, fica como está; vazio, volta a herdar tudo.
+	Limits *cp.TeamLimits `json:"limits,omitempty"`
 }
 
-func (c PolicyChange) apply(p cp.TeamPolicy) cp.TeamPolicy {
+func (c PolicyChange) apply(p cp.TeamPolicy) (cp.TeamPolicy, error) {
 	p.MaintainersEdit = c.MaintainersEdit
 	if c.NoWebhooks != nil {
 		p.NoWebhooks = *c.NoWebhooks
 	}
-	return p
+	if c.Limits != nil {
+		if err := c.Limits.Check(); err != nil {
+			return cp.TeamPolicy{}, err
+		}
+		p.Limits = *c.Limits
+	}
+	return p, nil
 }
 
 // Organization devolve o nome e as regras da organização.
@@ -77,7 +97,12 @@ func (s *Service) SetOrganization(ctx context.Context, user cp.User, name string
 	if o.Name, err = cleanName(name); err != nil {
 		return cp.Organization{}, err
 	}
-	o.Policy = policy.apply(o.Policy)
+	if policy.Limits != nil {
+		return cp.Organization{}, fmt.Errorf("%w: os limites da organização mudam em Tempos e limites (PUT /limits)", cp.ErrInvalidInput)
+	}
+	if o.Policy, err = policy.apply(o.Policy); err != nil {
+		return cp.Organization{}, err
+	}
 	if err := s.store.SetOrganization(ctx, o); err != nil {
 		return cp.Organization{}, err
 	}
@@ -136,10 +161,13 @@ func (s *Service) Update(ctx context.Context, user cp.User, id, name string, pol
 	if t.Name, err = cleanName(name); err != nil {
 		return cp.Team{}, err
 	}
-	t.Policy = policy.apply(t.Policy)
+	if t.Policy, err = policy.apply(t.Policy); err != nil {
+		return cp.Team{}, err
+	}
 	if err := s.store.UpdateTeam(ctx, t); err != nil {
 		return cp.Team{}, nameTaken(err)
 	}
+	s.audit.FollowPolicies(ctx)
 	s.audit.Audit(ctx, user, "team.update", id, describe(t.Name, t.Policy))
 	return t, nil
 }
@@ -153,6 +181,7 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err := s.store.DeleteTeam(ctx, id); err != nil {
 		return err
 	}
+	s.audit.FollowPolicies(ctx)
 	s.audit.Audit(ctx, user, "team.delete", id, t.Name)
 	return nil
 }

@@ -179,7 +179,7 @@ func TestSandboxFicaComAContaDela(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.ConnectionID = ""
-	if err := e.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-orfa", OwnerID: e.Ana.ID, Blueprint: "linux-claude", RepoURL: req.RepoURL, ConnectionID: "con-2", State: cp.StateFailed}, 0); err != nil {
+	if err := e.Store.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-orfa", OwnerID: e.Ana.ID, Blueprint: "linux-claude", RepoURL: req.RepoURL, ConnectionID: "con-2", State: cp.StateFailed}, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Svc.Resume(ctx, e.Ana, "sbx-orfa"); err != nil {
@@ -266,7 +266,7 @@ func TestPrimeiroUsoVinculaAConta(t *testing.T) {
 	sb := cp.Sandbox{ID: "sbx", OwnerID: e.Ana.ID, Blueprint: "linux", RepoURL: repo, State: cp.StateRunning}
 	tr := cp.Trigger{ID: "trg", Provider: cp.ProviderGitLab, OwnerID: e.Ana.ID, RepoURL: repo}
 	wrong := cp.Trigger{ID: "errado", Provider: cp.ProviderGitHub, OwnerID: e.Ana.ID, RepoURL: repo}
-	if err := errors.Join(e.Store.CreateSandbox(ctx, sb, 0), e.Store.CreateTrigger(ctx, tr), e.Store.CreateTrigger(ctx, wrong)); err != nil {
+	if err := errors.Join(e.Store.CreateSandbox(ctx, sb, cp.Quota{}), e.Store.CreateTrigger(ctx, tr), e.Store.CreateTrigger(ctx, wrong)); err != nil {
 		t.Fatal(err)
 	}
 	db := storetest.NewFaulty(e.Store)

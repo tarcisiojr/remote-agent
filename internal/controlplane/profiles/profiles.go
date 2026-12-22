@@ -34,7 +34,8 @@ type Sandboxes interface {
 	cp.Auditor
 	Get(ctx context.Context, user cp.User, action cp.Action, id string) (cp.Sandbox, error)
 	StartingSandbox(ctx context.Context, id string) (cp.Sandbox, cp.User, error)
-	AgentContext(bp cp.Blueprint) string
+	PolicyFor(ctx context.Context, teamID string) (cp.Policy, error)
+	AgentContext(bp cp.Blueprint, res cp.Resources) string
 	OrgContext() string
 }
 

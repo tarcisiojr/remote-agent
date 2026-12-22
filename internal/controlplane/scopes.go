@@ -75,6 +75,7 @@ var actionScopes = map[Action][]Scope{
 	ResumeSandbox:  {SandboxesWrite},
 	DeleteSandbox:  {SandboxesWrite},
 	OpenSandbox:    {SandboxesWrite},
+	KeepSandbox:    {SandboxesWrite},
 
 	// No agendamento, valem os schedules:* de mesmo nível (scopesFor).
 	ViewTrigger:   {TriggersRead},

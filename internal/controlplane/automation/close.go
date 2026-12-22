@@ -81,6 +81,10 @@ func (a *Service) Reconcile(ctx context.Context) error {
 				a.discard(ctx, owner, task.SandboxID)
 			}
 		}
+		if task.Pending != "" { // esperava uma vaga: volta para a fila, no mesmo lugar
+			errs = append(errs, a.store.WaitTask(ctx, task.ID, "", "esperando uma vaga"))
+			continue
+		}
 		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))
 	}
 	return errors.Join(errs...)
@@ -90,7 +94,7 @@ func (a *Service) Reconcile(ctx context.Context) error {
 // retomou a tempo. Comentar na issue retoma a tarefa, e ela deixa de ser
 // concluída.
 func (a *Service) SweepDone(ctx context.Context) error {
-	limits, err := a.svc.Limits(ctx)
+	policies, err := a.svc.Policies(ctx)
 	if err != nil {
 		return err
 	}
@@ -102,7 +106,7 @@ func (a *Service) SweepDone(ctx context.Context) error {
 	for _, task := range tasks {
 		sb, err := a.store.GetSandbox(ctx, task.SandboxID)
 		if err == nil {
-			err = a.svc.Retire(ctx, sb, limits)
+			err = a.svc.Retire(ctx, sb, policies(sb.TeamID))
 		}
 		if err != nil && !errors.Is(err, cp.ErrNotFound) {
 			errs = append(errs, fmt.Errorf("%s: %w", task.SandboxID, err))
@@ -111,7 +115,7 @@ func (a *Service) SweepDone(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Watch executa as tarefas agendadas e limpa as concluídas a cada interval até ctx terminar.
+// Watch executa as tarefas agendadas, começa as que esperavam uma vaga e limpa as concluídas a cada interval até ctx terminar.
 func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -122,6 +126,9 @@ func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 		case <-ticker.C:
 			if err := a.RunDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
 				a.log.Warn("execução das tarefas agendadas falhou", "erro", err)
+			}
+			if err := a.StartWaiting(ctx); err != nil && ctx.Err() == nil {
+				a.log.Warn("as tarefas em espera não começaram", "erro", err)
 			}
 			if err := a.SweepDone(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("limpeza das tarefas concluídas falhou", "erro", err)

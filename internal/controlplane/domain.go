@@ -84,6 +84,9 @@ type Blueprint struct {
 	// CPUs, MemoryMB e DiskGB em zero usam o padrão da plataforma.
 	CPUs   int `json:"cpus"`
 	DiskGB int `json:"diskGb"`
+	// Size é o tamanho do catálogo que o blueprint pede. Se ele não for
+	// permitido, valem CPUs e MemoryMB.
+	Size string `json:"size,omitempty"`
 	// Docker dá à sandbox um Docker só dela; exige isolamento por microVM.
 	Docker bool `json:"docker,omitempty"`
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
@@ -204,7 +207,45 @@ type Sandbox struct {
 	LastError   string       `json:"lastError,omitempty"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	UpdatedAt   time.Time    `json:"updatedAt"`
+	// Size é o tamanho escolhido no catálogo; vazio, o do blueprint. Vale ao
+	// criar e ao retomar.
+	Size string `json:"size,omitempty"`
+	// Pinned impede a plataforma de apagá-la sozinha.
+	Pinned bool `json:"pinned,omitempty"`
+	// KeepOnUntil impede a suspensão por falta de uso até esta hora.
+	KeepOnUntil *time.Time `json:"keepOnUntil,omitempty"`
+	// KeepOnSince é quando o dono pediu: o prazo máximo conta daí.
+	KeepOnSince *time.Time `json:"-"`
+	// SuspendedAt é quando ela foi suspensa; nil se está ligada.
+	SuspendedAt *time.Time `json:"suspendedAt,omitempty"`
+	// Work é o que se sabia do trabalho não enviado quando ela foi suspensa.
+	Work WorkState `json:"-"`
+	// AgreedKeep é o prazo das concluídas (Limits.DoneKeep) que já valia quando
+	// ela foi suspensa com a tarefa concluída, em segundos. Só ele dispensa o aviso; 0 nunca dispensa.
+	AgreedKeep int64 `json:"-"`
+	Retention
 }
+
+// Retention é a exclusão marcada de uma sandbox suspensa. Retomá-la a desfaz.
+type Retention struct {
+	// DeleteAt é a data prometida ao dono; nil se não está marcada.
+	DeleteAt *time.Time `json:"-"`
+	// NoticeAt é quando o aviso foi registrado. Sem DeleteAt, foi o de que ela
+	// fica por ter trabalho não enviado.
+	NoticeAt *time.Time `json:"-"`
+	// NoticeSent diz que o aviso também saiu no canal do dono.
+	NoticeSent bool `json:"-"`
+}
+
+// WorkState é o que se sabe do trabalho de uma sandbox que não está em nenhum
+// repositório remoto. Vazio: nunca se perguntou.
+type WorkState string
+
+const (
+	WorkClean   WorkState = "clean"   // tudo enviado
+	WorkUnsent  WorkState = "unsent"  // há mudança ou commit só nela
+	WorkUnknown WorkState = "unknown" // ela não respondeu
+)
 
 // Memory é uma nota de aprendizado dos agentes. As que um agente escreve são
 // sempre pessoais: podem vir de conteúdo não confiável, e não devem chegar aos
@@ -322,6 +363,7 @@ const (
 
 // Estados de uma tarefa autônoma.
 const (
+	TaskWaiting  = "waiting"  // espera uma vaga entre as sandboxes ligadas do dono
 	TaskStarting = "starting" // criando a sandbox e a sessão
 	TaskRunning  = "running"  // o agente está trabalhando
 	TaskFailed   = "failed"
@@ -345,7 +387,10 @@ type Task struct {
 	State     string `json:"state"`
 	Detail    string `json:"detail,omitempty"`
 	// EventKey identifica o evento de ferramenta que abriu a tarefa.
-	EventKey  string    `json:"-"`
+	EventKey string `json:"-"`
+	// Pending é o que falta dizer ao agente, guardado enquanto a tarefa espera
+	// uma vaga.
+	Pending   string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

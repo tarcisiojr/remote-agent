@@ -67,6 +67,18 @@ func TestMergeConcluiATarefaELiberaASandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	sweep()
+	// Sem saber se tudo foi enviado, a exclusão espera o aviso.
+	sweep()
+	if sb, err := a.Store.GetSandbox(ctx, task.SandboxID); err != nil || sb.Work != cp.WorkUnknown || sb.DeleteAt == nil {
+		t.Fatalf("deveria ter avisado: %+v %v", sb, err)
+	}
+	// Com a data prometida, nem o trabalho enviado a antecipa.
+	_ = a.Store.SetSandboxWork(ctx, task.SandboxID, cp.WorkClean)
+	sweep()
+	if sb, err := a.Store.GetSandbox(ctx, task.SandboxID); err != nil || sb.State != cp.StateSuspended {
+		t.Fatalf("a data prometida vale: %+v %v", sb, err)
+	}
+	_ = a.Store.SetSandboxRetention(ctx, task.SandboxID, cp.Retention{})
 	sweep()
 	if _, err := a.Store.GetSandbox(ctx, task.SandboxID); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("deveria ter sido apagada: %v", err)

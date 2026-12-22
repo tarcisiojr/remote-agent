@@ -54,7 +54,19 @@ func (a *Service) checkGrowth(ctx context.Context, owner cp.User, sb cp.Sandbox,
 	if err != nil {
 		return err
 	}
-	if !cp.ResourcesOf(current).Grows(cp.ResourcesOf(next)) {
+	have, err := a.svc.BlueprintResources(ctx, sb.TeamID, current, sb.Size)
+	if err != nil {
+		return err
+	}
+	policy, err := a.svc.PolicyFor(ctx, sb.TeamID)
+	if err != nil {
+		return err
+	}
+	would, err := a.svc.BlueprintResources(ctx, sb.TeamID, next, policy.MovedSize(next, sb.Size))
+	if err != nil {
+		return err
+	}
+	if !have.Grows(would) {
 		return fmt.Errorf("%w: %s não tem mais recursos que o blueprint atual (%s); escolha um maior em list_blueprints", cp.ErrInvalidInput, next.Name, current.Name)
 	}
 	return nil
@@ -86,6 +98,15 @@ func (a *Service) backToOld(ctx context.Context, owner cp.User, old cp.Sandbox, 
 
 // continueMoved abre, na sandbox que ficou, a sessão que segue a conversa.
 func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target cp.Sandbox, task cp.Task, hasTask bool, reason string, moveErr error) {
+	prompt := movedPrompt(old, target, moveErr)
+	var full *cp.RunningLimitError
+	if errors.As(moveErr, &full) { // outra sandbox tomou a vaga da anterior
+		if !hasTask || !a.waits(ctx, task, prompt, moveErr) {
+			a.log.Warn("sem vaga para religar a sandbox anterior", "sandbox", old.ID)
+			a.svc.NotifyMoveStuck(old, full.Limit)
+		}
+		return
+	}
 	if err := a.waitReady(ctx, target.ID); err != nil {
 		a.log.Error("a sandbox da troca não ficou pronta", "sandbox", target.ID, "erro", err)
 		if hasTask {
@@ -93,7 +114,6 @@ func (a *Service) continueMoved(ctx context.Context, owner cp.User, old, target 
 		}
 		return
 	}
-	prompt := movedPrompt(old, target, moveErr)
 	if hasTask {
 		a.continueTask(ctx, owner, task, target, reason, prompt, moveErr)
 		return

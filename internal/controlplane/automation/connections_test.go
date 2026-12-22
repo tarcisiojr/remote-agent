@@ -255,9 +255,9 @@ func once(f *func()) {
 	}
 }
 
-func (m *meddled) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
+func (m *meddled) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (cp.Sandbox, error) {
 	once(&m.claim)
-	return m.Store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID)
+	return m.Store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID, running)
 }
 
 func (m *meddled) UpdateTask(ctx context.Context, id, sandboxID, sessionID string, state, detail string) error {

@@ -111,7 +111,7 @@ func testSandboxProfile(t *testing.T, s cp.Store, owner cp.User) {
 	if err := s.SetSandboxProfile(ctx, p); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("sandbox que não existe: %v", err)
 	}
-	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: p.SandboxID, OwnerID: owner.ID, Blueprint: "linux", State: cp.StateRunning}, 0); err != nil {
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: p.SandboxID, OwnerID: owner.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SandboxProfile(ctx, p.SandboxID); !errors.Is(err, cp.ErrNotFound) {

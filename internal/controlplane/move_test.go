@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/cptest"
@@ -151,7 +152,7 @@ func TestRecursosDoBlueprint(t *testing.T) {
 	if !(cp.Resources{DiskGB: 10}).Grows(cp.Resources{DiskGB: 20}) || (cp.Resources{}).Grows(cp.Resources{DiskGB: 20}) {
 		t.Fatal("disco só conta quando os dois são conhecidos")
 	}
-	text := cp.ResourcesContext(cp.Blueprint{Name: "Grande", MemoryMB: 1536, DiskGB: 30, Docker: true})
+	text := cp.ResourcesContext("Grande", cp.ResourcesOf(cp.Blueprint{MemoryMB: 1536, DiskGB: 30, Docker: true}))
 	for _, want := range []string{"Blueprint Grande: 1.5 GB de memória", "30 GB de disco", "com Docker", "move_to_blueprint", "df -h /home/dev/workspace"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("contexto sem %q: %s", want, text)
@@ -196,5 +197,81 @@ func TestContextoFalaDoPreviewSoQuandoLigado(t *testing.T) {
 		if strings.Contains(got, "## Preview das portas") != on {
 			t.Errorf("preview %v: %s", on, got)
 		}
+	}
+}
+
+// A troca leva o que a pessoa escolheu, enquanto ainda couber; o que se perde, o
+// dono fica sabendo.
+func TestTrocarDeSandboxLevaAsEscolhas(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		size   string
+		keepOn int64 // o máximo permitido na hora da troca
+		want   string
+		kept   bool
+		lost   []string
+	}{
+		"cabe":                 {"Grande", 7200, "Grande", true, nil},
+		"menor que o destino":  {"Pequeno", 7200, "", true, []string{"o tamanho Pequeno"}},
+		"manter ligada sumiu":  {"Grande", 0, "Grande", false, []string{"mantê-la ligada"}},
+		"nada do que escolheu": {"Pequeno", 0, "", false, []string{"o tamanho Pequeno", "mantê-la ligada"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := cptest.Setup(t, nil, nil)
+			withBigger(t, e)
+			sent := &chat{}
+			e.Svc.UseNotifier(sent, "")
+			limits := func(keepOn int64) {
+				setLimits(t, e, func(l *cp.Limits) {
+					l.KeepOnMax = keepOn
+					l.Sizes = []cp.Size{{Name: "Pequeno", CPUs: 1, MemoryMB: 1024}, {Name: "Grande", CPUs: 8, MemoryMB: 16384}}
+				})
+			}
+			limits(7200)
+			old := cptest.RunningSandbox(t, e)
+			if err := errors.Join(e.Svc.ResizeSandbox(ctx, e.Ana, old.ID, c.size), e.Svc.KeepOn(ctx, e.Ana, old.ID, time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			limits(c.keepOn)
+			moved, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.Svc.Wait()
+			got, err := e.Store.GetSandbox(ctx, moved.ID)
+			if err != nil || got.Size != c.want || (got.KeepOnUntil != nil) != c.kept || (got.KeepOnSince != nil) != c.kept {
+				t.Fatalf("%+v %v", got, err)
+			}
+			text := strings.Join(sent.all(), " ")
+			if (text != "") != (len(c.lost) > 0) {
+				t.Fatalf("aviso: %q", text)
+			}
+			for _, want := range c.lost {
+				if !strings.Contains(text, want) {
+					t.Errorf("aviso sem %q: %q", want, text)
+				}
+			}
+		})
+	}
+}
+
+func TestTrocaQueFalhaNaoDizQueMudou(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	withBigger(t, e)
+	sent := &chat{}
+	e.Svc.UseNotifier(sent, "")
+	setLimits(t, e, func(l *cp.Limits) { l.Sizes = []cp.Size{{Name: "Pequeno", CPUs: 1, MemoryMB: 1024}} })
+	old := cptest.RunningSandbox(t, e)
+	if err := e.Svc.ResizeSandbox(ctx, e.Ana, old.ID, "Pequeno"); err != nil {
+		t.Fatal(err)
+	}
+	e.Prov.Fail["copy"] = errors.New("disco cheio")
+	if _, err := e.Svc.MoveSandbox(ctx, e.Ana, old.ID, "maior", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	if got := sent.all(); len(got) != 0 {
+		t.Fatalf("a troca não aconteceu: %v", got)
 	}
 }

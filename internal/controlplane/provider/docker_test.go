@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,8 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.running[id] = true
 		w.WriteHeader(http.StatusNoContent)
+	case strings.HasSuffix(r.URL.Path, "/update"):
+		_, _ = w.Write([]byte(`{"Warnings":[]}`))
 	case strings.HasSuffix(r.URL.Path, "/stop"):
 		f.running[strings.Split(r.URL.Path, "/")[2]] = false
 		w.WriteHeader(http.StatusNoContent)
@@ -177,7 +180,7 @@ func TestCicloStartStopDelete(t *testing.T) {
 	d, fake := setup(t)
 	ctx := context.Background()
 	ref, _ := d.Create(ctx, spec())
-	if err := d.Start(ctx, ref); err != nil { // já rodando: 304 conta como sucesso
+	if err := d.Start(ctx, ref, Size{}); err != nil { // já rodando: 304 conta como sucesso
 		t.Fatal(err)
 	}
 	if err := d.Stop(ctx, ref); err != nil {
@@ -293,5 +296,21 @@ func TestScanScript(t *testing.T) {
 func TestDockerLocalRecusaDockerNaSandbox(t *testing.T) {
 	if _, err := (&Docker{}).Create(context.Background(), Spec{SandboxID: "sbx-1", Docker: true}); !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("sem microVM, o Docker da sandbox alcançaria o host: %v", err)
+	}
+}
+
+func TestRetomarComOutroTamanho(t *testing.T) {
+	d, fake := setup(t)
+	ctx := context.Background()
+	ref, _ := d.Create(ctx, spec())
+	if err := errors.Join(d.Stop(ctx, ref), d.Start(ctx, ref, Size{MemoryMB: 4096, CPUs: 2})); err != nil {
+		t.Fatal(err)
+	}
+	body := fake.bodies["POST /containers/"+ref+"/update"]
+	if body["Memory"].(float64) != 4096<<20 || body["MemorySwap"].(float64) != 8192<<20 || body["CpuQuota"].(float64) != 2*body["CpuPeriod"].(float64) {
+		t.Fatalf("corpo: %v", body)
+	}
+	if update, start := slices.Index(fake.calls, "POST /containers/"+ref+"/update"), len(fake.calls)-1; update != start-1 {
+		t.Fatalf("os recursos mudam antes de ligar: %v", fake.calls)
 	}
 }

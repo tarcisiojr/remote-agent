@@ -265,7 +265,7 @@ func (e *env) hook(u cp.User, scope cp.WebhookScope) Created {
 
 func (e *env) sandbox(id string, owner cp.User, team string) {
 	e.t.Helper()
-	e.must(e.db.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: team, Title: "Título secreto", State: cp.StateProvisioning}, 0))
+	e.must(e.db.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: team, Title: "Título secreto", State: cp.StateProvisioning}, cp.Quota{}))
 }
 
 func (e *env) history(id string) []cp.Delivery {

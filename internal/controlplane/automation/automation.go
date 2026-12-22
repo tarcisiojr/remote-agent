@@ -193,6 +193,9 @@ func (a *Service) run(ctx context.Context, owner cp.User, t cp.Trigger, task cp.
 			sb, err = a.openSandbox(ctx, owner, t, task, def.ID)
 		}
 	}
+	if a.waits(ctx, task, prompt, err) {
+		return nil
+	}
 	if err != nil {
 		return a.fail(ctx, task, sb.ID, err)
 	}

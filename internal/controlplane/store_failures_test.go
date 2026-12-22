@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
@@ -59,7 +58,7 @@ func TestFalhaDoBancoChegaAQuemPediu(t *testing.T) {
 		{"ListSandboxes", func() error { return a.Blueprints.Delete(ctx, a.Ana, saved.ID) }},
 		{"ListTriggers", func() error { return a.Blueprints.Delete(ctx, a.Ana, saved.ID) }},
 		{"DeleteBlueprint", func() error { return a.Blueprints.Delete(ctx, a.Ana, saved.ID) }},
-		{"GetSandbox", func() error { _, err := a.Svc.SuspendIdle(ctx, time.Nanosecond); return err }},
+		{"GetSandbox", func() error { _, err := a.Svc.SuspendIdle(ctx); return err }},
 		{"CreateTrigger", func() error {
 			_, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{RepoURL: "https://gitlab.com/g/p", Blueprint: "linux-claude"})
 			return err

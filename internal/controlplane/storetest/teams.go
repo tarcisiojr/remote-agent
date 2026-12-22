@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func testTeams(t *testing.T, s cp.Store) {
 		}
 	}
 	org, err := s.Organization(ctx)
-	check("organização de fábrica", err == nil && org == cp.DefaultOrganization)
+	check("organização de fábrica", err == nil && reflect.DeepEqual(org, cp.DefaultOrganization))
 	org = cp.Organization{Name: "Acme"}
 	must(s.SetOrganization(ctx, org))
 
@@ -51,7 +52,7 @@ func testTeams(t *testing.T, s cp.Store) {
 		{UserID: ana.ID, Name: "Ana", Email: "ana@x.com", Role: cp.TeamMaintainer}, {UserID: bia.ID, Name: "bia", Email: "bia@x.com", Role: cp.TeamMember},
 	}))
 	web, err := s.GetTeam(ctx, "team-b")
-	check("time", err == nil && web.Name == "Web" && web.Members == 2 && web.Policy == cp.Unrestricted && !web.CreatedAt.IsZero())
+	check("time", err == nil && web.Name == "Web" && web.Members == 2 && reflect.DeepEqual(web.Policy, cp.Unrestricted) && !web.CreatedAt.IsZero())
 	_, err = s.GetTeam(ctx, "nao")
 	check("ler um time que não existe", errors.Is(err, cp.ErrNotFound))
 	list, err := s.ListTeams(ctx)
@@ -67,7 +68,7 @@ func testTeams(t *testing.T, s cp.Store) {
 	bySession, _ := s.WebSessionUser(ctx, "tk-times", time.Now())
 	byLogin, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|t1", Email: "ana@x.com", Name: "Ana", Role: cp.RoleAdmin})
 	for how, u := range map[string]cp.User{"id": byID, "sessão": bySession, "login": byLogin} {
-		check("times da pessoa pelo "+how, slices.Equal(u.Teams, want))
+		check("times da pessoa pelo "+how, reflect.DeepEqual(u.Teams, want))
 	}
 
 	testTeamResources(t, s, ana, bia)
@@ -92,7 +93,7 @@ func testTeams(t *testing.T, s cp.Store) {
 func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 	add := func(id, owner, team string) []error {
 		return []error{
-			s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner, TeamID: team, Blueprint: "linux", State: cp.StateRunning}, 0),
+			s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner, TeamID: team, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}),
 			s.CreateTrigger(ctx, cp.Trigger{ID: id, Provider: "gitlab", OwnerID: owner, TeamID: team, AllowedUsers: []string{}}),
 			s.CreateMemory(ctx, cp.Memory{ID: id, OwnerID: owner, TeamID: team, Title: id, Summary: "s", Content: "c"}),
 		}
@@ -106,7 +107,7 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 	}
 	// A origem do workspace não é um time em que ela esteja: não prende nem some.
 	origin := cp.Sandbox{ID: "res-origem", OwnerID: bia.ID, OriginTeam: "team-a", Blueprint: "linux", State: cp.StateRunning}
-	if err := s.CreateSandbox(ctx, origin, 0); err != nil {
+	if err := s.CreateSandbox(ctx, origin, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if sb, err := s.GetSandbox(ctx, origin.ID); err != nil || sb.OriginTeam != "team-a" || sb.TeamID != "" {

@@ -23,6 +23,7 @@ type Provider struct {
 	Calls   []string
 	Fail    map[string]error // pela primeira palavra da chamada
 	Up      map[string]bool  // containers rodando
+	Size    provider.Size    // os recursos do último Start
 	Instant bool             // copia volumes sem gastar disco
 }
 
@@ -63,8 +64,11 @@ func (f *Provider) Create(_ context.Context, s provider.Spec) (string, error) {
 	return ref, nil
 }
 
-func (f *Provider) Start(_ context.Context, ref string) error {
+func (f *Provider) Start(_ context.Context, ref string, size provider.Size) error {
 	f.setUp(ref, true)
+	f.mu.Lock()
+	f.Size = size
+	f.mu.Unlock()
 	return f.Record("start " + ref)
 }
 

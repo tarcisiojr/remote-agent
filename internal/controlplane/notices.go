@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,19 @@ func (s *Service) Notify(userID, text string) {
 	})
 }
 
+// notifyNow avisa a pessoa e espera a entrega. Sem canal, não há o que entregar.
+func (s *Service) notifyNow(ctx context.Context, userID, text string) error {
+	s.notices.mu.Lock()
+	to := s.notices.to
+	s.notices.mu.Unlock()
+	if to == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, noticeLimit)
+	defer cancel()
+	return to.Notify(ctx, userID, text)
+}
+
 // SessionURL é o endereço que abre a sessão na interface; vazio sem um
 // endereço público. Só entra quem é dono da sandbox.
 func (s *Service) SessionURL(sandboxID, session string) string {
@@ -79,10 +93,10 @@ var alertNotice = map[string]string{
 // os webhooks e aviso para ele. Cada alerta conta uma vez; a sessão que a pessoa
 // já está olhando não vira aviso.
 func (s *Service) NotifyAlerts(ctx context.Context) error {
-	if s.live == nil {
+	if s.rawLive == nil {
 		return nil
 	}
-	live, err := s.live.List(ctx)
+	live, err := s.rawLive.List(ctx) // a data de cada alerta o distingue: a corrigida mudaria a cada volta
 	if err != nil {
 		return err
 	}
@@ -226,4 +240,31 @@ func (s *Service) NotifyTaskFailed(ownerID, title, reason, issueURL string) {
 		text += "\n" + notify.Link(issueURL, "Ver a issue")
 	}
 	s.Notify(ownerID, text)
+}
+
+// notifyMoveLost conta ao dono o que ele tinha escolhido e a troca de sandbox não
+// levou.
+func (s *Service) notifyMoveLost(old, moved Sandbox, now time.Time) {
+	var lost []string
+	if old.Size != "" && moved.Size == "" {
+		lost = append(lost, "o tamanho "+notify.Plain(old.Size)+": ela usa os recursos do blueprint novo")
+	}
+	if old.KeepOnUntil != nil && old.KeepOnUntil.After(now) && moved.KeepOnUntil == nil {
+		lost = append(lost, "o pedido de mantê-la ligada, que a política não permite mais")
+	}
+	if len(lost) > 0 {
+		s.Notify(old.OwnerID, s.retentionText(moved, "mudou para uma sandbox com mais recursos e perdeu "+strings.Join(lost, "; e ")))
+	}
+}
+
+// NotifyMoveStuck avisa o dono que a troca falhou e que a sandbox anterior ficou
+// suspensa por falta de vaga.
+func (s *Service) NotifyMoveStuck(old Sandbox, limit int) {
+	s.Notify(old.OwnerID, s.retentionText(old, fmt.Sprintf(
+		"ficou suspensa: a troca por uma com mais recursos falhou, e você já tem %d sandboxes ligadas, que é o limite. Suspenda uma e retome esta para o agente continuar", limit)))
+}
+
+// NotifyTaskWaiting avisa o dono que uma tarefa espera uma sandbox dele parar.
+func (s *Service) NotifyTaskWaiting(ownerID, title string, limit int) {
+	s.Notify(ownerID, fmt.Sprintf("*Tarefa autônoma em espera* · %s: você já tem %d sandboxes ligadas, que é o limite. Ela começa sozinha quando uma for suspensa.", notify.Plain(title), limit))
 }

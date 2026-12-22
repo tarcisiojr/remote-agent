@@ -49,12 +49,13 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 | Evento | Quando |
 |---|---|
 | `task.started` | Uma tarefa autônoma começou, ou voltou a trabalhar |
-| `task.waiting` | Uma tarefa espera a pessoa; `reason` diz o quê |
+| `task.waiting` | Uma tarefa espera a pessoa, com o mesmo `reason` de `session.waiting`, ou uma vaga entre as sandboxes ligadas dela (`limit`) |
 | `task.completed` | Uma tarefa terminou |
 | `task.failed` | Uma tarefa falhou |
 | `sandbox.created` | Uma sandbox foi criada |
 | `sandbox.ready` | Uma sandbox ficou pronta, nova ou retomada |
 | `sandbox.suspended` | Uma sandbox foi suspensa |
+| `sandbox.expiring` | Uma sandbox suspensa ganhou uma data para ser apagada, em `deleteAt`, ou a data mudou. Retomá-la ou fixá-la desfaz a data, sem outro evento. A de uma tarefa concluída com tudo enviado sai sem este evento |
 | `sandbox.deleted` | Uma sandbox foi apagada |
 | `sandbox.failed` | Uma sandbox falhou |
 | `session.waiting` | Uma sessão espera a pessoa: `reason` é `approval`, `question`, `plan` ou `error` |

@@ -346,7 +346,7 @@ func TestEntregaETentaDeNovo(t *testing.T) {
 // ele grava com a hora de verdade.
 func (e *env) late(webhookID, sandboxID string) {
 	e.t.Helper()
-	e.must(e.db.CreateSandbox(ctx, cp.Sandbox{ID: sandboxID, OwnerID: e.ana.ID, Pool: "reserva"}, 0))
+	e.must(e.db.CreateSandbox(ctx, cp.Sandbox{ID: sandboxID, OwnerID: e.ana.ID, Pool: "reserva"}, cp.Quota{}))
 	e.must(e.db.AddDelivery(ctx, cp.Delivery{ID: "whd-" + sandboxID, EventID: "evt-" + sandboxID, WebhookID: webhookID, Type: cp.EventSandboxReady,
 		OwnerID: e.ana.ID, SandboxID: sandboxID, Body: "{}", CreatedAt: e.now()}, 9))
 }

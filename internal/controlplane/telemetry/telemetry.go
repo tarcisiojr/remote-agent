@@ -60,7 +60,7 @@ var (
 		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),
 		string(cp.StateResuming), string(cp.StateDeleting), string(cp.StateFailed),
 	}
-	taskStates  = []string{cp.TaskStarting, cp.TaskRunning, cp.TaskFailed, cp.TaskDone}
+	taskStates  = []string{cp.TaskWaiting, cp.TaskStarting, cp.TaskRunning, cp.TaskFailed, cp.TaskDone}
 	taskSources = []string{cp.ProviderGitLab, cp.ProviderGitHub, cp.ProviderSchedule, toolhook.Grafana, toolhook.Datadog, toolhook.Custom}
 )
 
@@ -70,6 +70,7 @@ type Telemetry struct {
 	routines  *metrics.Routines
 	took      *metrics.Durations
 	failures  *metrics.Counter
+	decisions *metrics.Counter
 	vault     *metrics.Counter
 	providers *metrics.Counter
 	servers   *metrics.Counter
@@ -85,10 +86,12 @@ func New(reg *metrics.Registry) *Telemetry {
 	operation := metrics.Label{Name: "operation", Values: []string{cp.OperationCreate, cp.OperationResume, cp.OperationSuspend, cp.OperationDelete}}
 	t := &Telemetry{
 		reg:      reg,
-		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, webhooks.Routine, routineSchedules, routineDoneTasks),
+		routines: reg.Routines(cp.RoutineIdle, cp.RoutineRepoBases, cp.RoutineAgentImages, cp.RoutineAlerts, cp.RoutineReclaim, webhooks.Routine, routineSchedules, routineDoneTasks),
 		took:     reg.Durations("sandbox_operation_duration_seconds", "Duração das operações de sandbox que deram certo.", operationBuckets, operation),
 		failures: reg.Counter("sandbox_operation_failures_total", "Operações de sandbox que falharam, por motivo.", operation,
 			metrics.Label{Name: "reason", Values: []string{reasonTimeout, reasonVault, reasonDocker, reasonMissing, reasonProvider, metrics.Other}}),
+		decisions: reg.Counter("lifecycle_decisions_total", "Decisões que a plataforma tomou sozinha sobre as sandboxes.",
+			metrics.Label{Name: "decision", Values: cp.Decisions}),
 		vault: reg.Counter("vault_requests_total", "Chamadas ao cofre de segredos.",
 			metrics.Label{Name: "operation", Values: []string{"read", "write", "delete", "renew"}}, metrics.Label{Name: "result", Values: []string{resultOK, resultError}}),
 		providers: reg.Counter("provider_requests_total", "Chamadas a quem roda as sandboxes (Docker ou Kubernetes).",
@@ -127,6 +130,9 @@ func (t *Telemetry) SandboxOperation(operation string, took time.Duration, err e
 
 // Routine implementa cp.Meter.
 func (t *Telemetry) Routine(name string, err error) { t.routines.Done(name, err) }
+
+// Decision implementa cp.Meter.
+func (t *Telemetry) Decision(name string) { t.decisions.Inc(name) }
 
 // WebhookDelivery implementa webhooks.Meter. O destino não vira rótulo: seriam
 // tantas séries quantos webhooks.

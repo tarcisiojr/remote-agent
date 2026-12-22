@@ -289,7 +289,7 @@ func TestReservaDeOutroTimeEDescartada(t *testing.T) {
 	tr, _ := cptest.NewTrigger(t, a)
 	setWarm(t, a, tr.ID, 1)
 	old := cp.Sandbox{ID: "sbx-antiga", OwnerID: a.Ana.ID, TeamID: "web", Blueprint: tr.Blueprint, RepoURL: tr.RepoURL, Pool: tr.ID, State: cp.StateSuspended, ProviderRef: "ref"}
-	if err := a.Store.CreateSandbox(ctx, old, 0); err != nil {
+	if err := a.Store.CreateSandbox(ctx, old, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Auto.KeepWarm(ctx); err != nil {

@@ -63,7 +63,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		steps = append(steps, store.AddMember(ctx, id("team"), s.users[name].ID, role))
 	}
 	steps = append(steps,
-		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, 0),
+		store.CreateSandbox(ctx, cp.Sandbox{ID: id("sbx"), OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", State: cp.StateRunning, ProviderRef: "ref"}, cp.Quota{}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
@@ -343,7 +343,7 @@ func TestFerramentasDoAgenteEOsTimes(t *testing.T) {
 		if inside {
 			sb.TeamID = "team-1"
 		}
-		if err := s.h.store.CreateSandbox(ctx, sb, 0); err != nil {
+		if err := s.h.store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.h.store.SetMemoryEnabled(ctx, owner.ID, true); err != nil {

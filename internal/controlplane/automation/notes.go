@@ -237,6 +237,9 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 	if err != nil {
 		return err
 	}
+	if task.State == cp.TaskWaiting {
+		return a.store.WaitTask(ctx, task.ID, prompt, task.Detail) // vai junto quando ela começar
+	}
 	if task.Session != "" {
 		err := a.sessions.SendInput(ctx, task.SandboxID, task.Session, strings.Join(strings.Fields(prompt), " "))
 		if err == nil {
@@ -256,7 +259,7 @@ func (a *Service) deliver(ctx context.Context, owner cp.User, t cp.Trigger, task
 		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL, Outsider: in.Outsider}
 		return a.run(ctx, owner, t, task, session, RestartPrompt(t, task, issue, prompt))
 	}
-	if err := a.reopen(ctx, owner, t, task, session, prompt); err != nil {
+	if err := a.reopen(ctx, owner, t, task, session, prompt); err != nil && !a.waits(ctx, task, prompt, err) {
 		return a.fail(ctx, task, "", err)
 	}
 	return nil
@@ -335,7 +338,7 @@ func (a *Service) restart(ctx context.Context, owner cp.User, t cp.Trigger, task
 	if err != nil {
 		return cp.Task{}, err
 	}
-	if !gone {
+	if !gone || task.State == cp.TaskWaiting {
 		return cp.Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", cp.ErrConflict, in.IID)
 	}
 	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestMigracaoDosTimesComBancoPopulado(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	if org, err := s.Organization(ctx); err != nil || org != cp.DefaultOrganization {
+	if org, err := s.Organization(ctx); err != nil || !reflect.DeepEqual(org, cp.DefaultOrganization) {
 		t.Errorf("organização: %+v %v", org, err)
 	}
 	owner, err1 := s.GetUser(ctx, ana)
@@ -210,7 +211,7 @@ func TestImpasseEntreAgendamentoESaidaDoTime(t *testing.T) {
 		s.CreateTeam(ctx, cp.Team{ID: "web", Name: "Web"}),
 		s.AddMember(ctx, "web", ana.ID, cp.TeamMember),
 		s.CreateTrigger(ctx, old),
-		s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx", OwnerID: ana.ID, TeamID: "web", Blueprint: "linux", State: cp.StateRunning}, 0),
+		s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx", OwnerID: ana.ID, TeamID: "web", Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}),
 		s.CreateTask(ctx, cp.Task{ID: "tsk", TriggerID: "sch", OwnerID: ana.ID, SandboxID: "sbx", Branch: "b", State: cp.TaskRunning}),
 		s.UpdateTask(ctx, "tsk", "sbx", "", cp.TaskRunning, ""),
 	)

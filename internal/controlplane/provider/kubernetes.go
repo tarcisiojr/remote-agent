@@ -134,6 +134,14 @@ func suffix(name string) string {
 }
 
 func (k *Kubernetes) do(ctx context.Context, method, path string, body, out any) error {
+	media := "application/json"
+	if method == http.MethodPatch {
+		media = "application/merge-patch+json"
+	}
+	return k.send(ctx, method, path, media, body, out)
+}
+
+func (k *Kubernetes) send(ctx context.Context, method, path, media string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -146,10 +154,7 @@ func (k *Kubernetes) do(ctx context.Context, method, path string, body, out any)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if method == http.MethodPatch {
-		req.Header.Set("Content-Type", "application/merge-patch+json")
-	}
+	req.Header.Set("Content-Type", media)
 	if k.cfg.TokenFile != "" {
 		token, err := os.ReadFile(k.cfg.TokenFile)
 		if err != nil {
@@ -305,6 +310,7 @@ func (k *Kubernetes) memoryRequest(limitMB int) string {
 }
 
 func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, aliases []object) object {
+	cpu, memory, request := k.share(Size{MemoryMB: spec.MemoryMB, CPUs: spec.CPUs, Docker: spec.Docker})
 	pod := k.podSpec(object{
 		"name": "agentd", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
 		"envFrom": []object{{"secretRef": object{"name": ref}}},
@@ -314,8 +320,8 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 			{"name": "login", "mountPath": spec.LoginMount},
 		},
 		"resources": object{
-			"requests": object{"cpu": "250m", "memory": k.memoryRequest(spec.MemoryMB)},
-			"limits":   object{"cpu": fmt.Sprint(spec.CPUs), "memory": fmt.Sprintf("%dMi", spec.MemoryMB), "ephemeral-storage": agentScratch},
+			"requests": object{"cpu": "250m", "memory": request},
+			"limits":   object{"cpu": cpu, "memory": memory, "ephemeral-storage": agentScratch},
 		},
 	}, []object{claimVolume("workspace", spec.WorkspaceVolume), claimVolume("home", spec.HomeVolume), claimVolume("login", spec.LoginVolume)})
 	addAgents(pod, spec.Agents)
@@ -365,12 +371,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 	socket := object{"name": "docker-socket", "mountPath": dockerSocketDir}
 	agent["volumeMounts"] = append(agent["volumeMounts"].([]object), socket)
 	agent["env"] = []object{{"name": "DOCKER_HOST", "value": "unix://" + dockerSocketDir + "/docker.sock"}}
-	half := fmt.Sprintf("%dMi", spec.MemoryMB/2)
-	request := k.memoryRequest(spec.MemoryMB / 2)
-	halfCPU := fmt.Sprintf("%dm", spec.CPUs*500)
-	agent["resources"].(object)["limits"].(object)["memory"] = half
-	agent["resources"].(object)["limits"].(object)["cpu"] = halfCPU
-	agent["resources"].(object)["requests"].(object)["memory"] = request
+	cpu, memory, request := k.share(Size{MemoryMB: spec.MemoryMB, CPUs: spec.CPUs, Docker: true})
 
 	// Só o proxy: as credenciais da sandbox não vão para o dockerd.
 	env := []object{}
@@ -399,7 +400,7 @@ func (k *Kubernetes) addDocker(set, pod object, spec Spec) {
 		},
 		"resources": object{
 			"requests": object{"cpu": "250m", "memory": request},
-			"limits":   object{"cpu": halfCPU, "memory": half, "ephemeral-storage": dockerScratch},
+			"limits":   object{"cpu": cpu, "memory": memory, "ephemeral-storage": dockerScratch},
 		},
 	}}
 	// Em memória, o soquete existe só dentro da microVM; num volume comum ele
@@ -525,7 +526,35 @@ func (k *Kubernetes) patchSet(ctx context.Context, ref string, spec object) erro
 	return k.do(ctx, http.MethodPatch, k.statefulSet(ref), object{"spec": spec}, nil)
 }
 
-func (k *Kubernetes) Start(ctx context.Context, ref string) error {
+// share é o que cada container recebe: com Docker, o agente e o dockerd ficam com
+// metade cada um.
+func (k *Kubernetes) share(size Size) (cpu, memory, request string) {
+	cpu, mb := fmt.Sprint(size.CPUs), size.MemoryMB
+	if size.Docker {
+		cpu, mb = fmt.Sprintf("%dm", size.CPUs*500), mb/2
+	}
+	return cpu, fmt.Sprintf("%dMi", mb), k.memoryRequest(mb)
+}
+
+// resize muda os recursos da sandbox parada. O strategic merge junta os
+// containers pelo nome; o merge patch trocaria a lista inteira.
+func (k *Kubernetes) resize(ctx context.Context, ref string, size Size) error {
+	cpu, memory, request := k.share(size)
+	resources := object{"requests": object{"memory": request}, "limits": object{"cpu": cpu, "memory": memory}}
+	containers := []object{{"name": "agentd", "resources": resources}}
+	if size.Docker {
+		containers = append(containers, object{"name": "dockerd", "resources": resources})
+	}
+	spec := object{"template": object{"spec": object{"containers": containers}}}
+	return k.send(ctx, http.MethodPatch, k.statefulSet(ref), "application/strategic-merge-patch+json", object{"spec": spec}, nil)
+}
+
+func (k *Kubernetes) Start(ctx context.Context, ref string, size Size) error {
+	if size != (Size{}) {
+		if err := k.resize(ctx, ref, size); err != nil {
+			return fmt.Errorf("mudando os recursos da sandbox: %w", err)
+		}
+	}
 	// Os endereços podem ter mudado enquanto a sandbox estava suspensa.
 	aliases, err := k.hostAliases(ctx)
 	if err != nil {

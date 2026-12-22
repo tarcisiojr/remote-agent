@@ -69,6 +69,8 @@ const (
 	// OpenSandbox mexe no que está dentro: sessões, terminal, anexos e cópia do
 	// workspace.
 	OpenSandbox Action = "sandbox:open"
+	// KeepSandbox fixa a sandbox e a mantém ligada: gasta o limite do dono.
+	KeepSandbox Action = "sandbox:keep"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
@@ -178,6 +180,7 @@ var rules = map[Action][]Relation{
 	ReadActivity:   {IsOwner, IsMember},
 	ReadWorkspace:  {IsOwner},
 	OpenSandbox:    {IsOwner},
+	KeepSandbox:    {IsOwner},
 	PreviewSandbox: {IsOwner},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},

@@ -34,6 +34,7 @@ type Store struct {
 	tasks          map[string]cp.Task
 	notes          map[string][]time.Time // instruções recentes, por tarefa
 	issueActions   map[string]int         // por tarefa
+	waiting        map[string]time.Time   // por tarefa: desde quando espera uma vaga
 	themes         []cp.Theme
 	memories       map[string]cp.Memory
 	memoryOn       map[string]bool   // por usuário
@@ -76,20 +77,20 @@ func New() *Store {
 		triggers:     map[string]cp.Trigger{},
 		tasks:        map[string]cp.Task{},
 		notes:        map[string][]time.Time{},
-		issueActions: map[string]int{},
-		memories:     map[string]cp.Memory{},
-		memoryOn:     map[string]bool{},
-		passwords:    map[string]string{},
-		links:        map[string][]cp.Link{},
-		connections:  map[string]cp.Connection{},
-		imports:      map[string]bool{},
-		org:          cp.DefaultOrganization,
-		teams:        map[string]cp.Team{},
-		members:      map[string]map[string]cp.TeamRole{},
-		tokenPolicy:  cp.DefaultAPITokenPolicy,
-		webhooks:     map[string]cp.Webhook{},
-		lastTeams:    map[string]lastTeam{},
-		profiles:     newProfileData(),
+		issueActions: map[string]int{}, waiting: map[string]time.Time{},
+		memories:    map[string]cp.Memory{},
+		memoryOn:    map[string]bool{},
+		passwords:   map[string]string{},
+		links:       map[string][]cp.Link{},
+		connections: map[string]cp.Connection{},
+		imports:     map[string]bool{},
+		org:         cp.DefaultOrganization,
+		teams:       map[string]cp.Team{},
+		members:     map[string]map[string]cp.TeamRole{},
+		tokenPolicy: cp.DefaultAPITokenPolicy,
+		webhooks:    map[string]cp.Webhook{},
+		lastTeams:   map[string]lastTeam{},
+		profiles:    newProfileData(),
 	}
 }
 
@@ -164,7 +165,7 @@ func (s *Store) DeleteWebSession(_ context.Context, token string) error {
 	return nil
 }
 
-func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error {
+func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, quota cp.Quota) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sandboxes[sb.ID]; ok {
@@ -173,14 +174,8 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	if err := s.checkTeam(sb.TeamID, sb.OwnerID); err != nil {
 		return err
 	}
-	owned := 0
-	for _, o := range s.sandboxes {
-		if o.OwnerID == sb.OwnerID {
-			owned++
-		}
-	}
-	if limit > 0 && owned >= limit {
-		return cp.SandboxLimitError(limit)
+	if err := s.checkQuota(sb.OwnerID, quota); err != nil {
+		return err
 	}
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
@@ -189,7 +184,7 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, limit int) error
 	return nil
 }
 
-func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
+func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionID string, running int) (cp.Sandbox, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found *cp.Sandbox
@@ -204,6 +199,9 @@ func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionI
 	}
 	if found == nil {
 		return cp.Sandbox{}, cp.ErrNotFound
+	}
+	if err := s.checkQuota(found.OwnerID, cp.Quota{Running: running}); err != nil {
+		return cp.Sandbox{}, err
 	}
 	reserve := *found
 	found.Pool, found.UpdatedAt = "", time.Now().UTC()
@@ -250,21 +248,7 @@ func (s *Store) ListSandboxes(_ context.Context, reach cp.Reach) ([]cp.Sandbox, 
 func (s *Store) UpdateSandbox(_ context.Context, id string, from, to cp.SandboxState, providerRef, lastError string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sb, ok := s.sandboxes[id]
-	if !ok {
-		return cp.ErrNotFound
-	}
-	if sb.State != from {
-		return cp.StaleStateError(from)
-	}
-	before := sb
-	sb.State, sb.LastError, sb.UpdatedAt = to, lastError, time.Now().UTC()
-	if providerRef != "" {
-		sb.ProviderRef = providerRef
-	}
-	s.sandboxes[id] = sb
-	s.emit(cp.SandboxFacts(&before, &sb))
-	return nil
+	return s.changeState(id, from, to, providerRef, lastError)
 }
 
 func (s *Store) DeleteSandbox(_ context.Context, id string) error {
@@ -673,6 +657,10 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	}
 	before := t.State
 	t.State, t.Detail, t.UpdatedAt = state, detail, time.Now().UTC()
+	if state != cp.TaskStarting && state != cp.TaskWaiting {
+		t.Pending = ""
+		delete(s.waiting, id)
+	}
 	s.tasks[id] = t
 	s.emit(cp.TaskFacts(before, t))
 	return nil
@@ -735,8 +723,8 @@ func (s *Store) CountIssueAction(_ context.Context, taskID string, limit int) (b
 
 func (s *Store) DoneTasks(context.Context) ([]cp.Task, error) {
 	return s.listTasks(func(t cp.Task) bool {
-		_, alive := s.sandboxes[t.SandboxID]
-		return t.State == cp.TaskDone && alive
+		state := s.sandboxes[t.SandboxID].State
+		return t.State == cp.TaskDone && (state == cp.StateRunning || state == cp.StateSuspending || state == cp.StateSuspended)
 	})
 }
 

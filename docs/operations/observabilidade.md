@@ -71,6 +71,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_sandboxes` | Sandboxes por `state` |
 | `remote_agents_sandbox_operation_duration_seconds` | Quanto levou cada `operation` (`create`, `resume`, `suspend`, `delete`) que deu certo |
 | `remote_agents_sandbox_operation_failures_total` | Operações que falharam, por `reason` (`timeout`, `vault`, `docker_unavailable`, `missing_resource`, `provider`, `other`) |
+| `remote_agents_lifecycle_decisions_total` | O que a plataforma decidiu sozinha, por `decision`: suspender por falta de uso (`suspend_idle`) ou com a tarefa concluída (`suspend_done`), avisar que vai apagar (`delete_notice`), guardar por causa de trabalho não enviado (`delete_hold`), apagar uma esquecida (`delete_forgotten`) ou de tarefa concluída (`delete_done`) e pôr uma tarefa à espera de vaga (`task_wait`) |
 | `remote_agents_tasks` | Tarefas autônomas por `state` e `source` (`gitlab`, `github`, `schedule`, `grafana`…) |
 | `remote_agents_scheduler_lag_seconds` | Atraso da tarefa agendada que mais espera; até uns 20 segundos é normal |
 | `remote_agents_webhook_queue_lag_seconds` | Atraso da entrega de webhook que mais espera, sem contar os destinos que estão falhando; poucos segundos é normal |

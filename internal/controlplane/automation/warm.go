@@ -14,13 +14,17 @@ func (a *Service) claimWarm(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	if t.Warm == 0 {
 		return cp.Sandbox{}, false
 	}
+	if room, err := a.svc.HasSlot(ctx, owner.ID); err != nil || !room {
+		return cp.Sandbox{}, false // a reserva fica para quando a tarefa tiver vaga
+	}
 	chosen, err := a.svc.ChooseBlueprint(ctx, owner, blueprint, t.RepoURL)
 	if err != nil {
 		return cp.Sandbox{}, false
 	}
 	sb, err := a.svc.ClaimWarm(ctx, owner, t.ID, chosen, connectionID, taskTitle(task.Title))
-	if errors.Is(err, cp.ErrNotFound) {
-		return cp.Sandbox{}, false
+	var full *cp.RunningLimitError
+	if sb.ID == "" && (errors.Is(err, cp.ErrNotFound) || errors.As(err, &full)) {
+		return cp.Sandbox{}, false // sem reserva, ou sem vaga: a criação faz a tarefa esperar
 	}
 	if err == nil {
 		err = a.assign(ctx, t, task, sb)
@@ -112,11 +116,16 @@ func (a *Service) keepPool(ctx context.Context, t cp.Trigger, pool []cp.Sandbox)
 		_, err := a.svc.CreateSandbox(ctx, owner, cp.CreateSandboxRequest{
 			Title: "Reserva de " + triggerName(t), Auto: true, Blueprint: t.Blueprint, RepoURL: t.RepoURL, ConnectionID: conn.ID, TeamID: t.TeamID, Pool: t.ID,
 		})
+		var full *cp.RunningLimitError
+		if errors.As(err, &full) {
+			break // a reserva espera sobrar uma vaga
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("criando a reserva do gatilho %s: %w", t.ID, err))
 			break // no limite de sandboxes, as outras também falhariam
 		}
 	}
+	errs = append(errs, ignoreBusy(a.svc.YieldReserves(ctx, owner.ID)))
 	return errors.Join(errs...)
 }
 
@@ -126,29 +135,18 @@ func (a *Service) parkWarm(ctx context.Context, owner cp.User, sb cp.Sandbox) er
 	if sb.State != cp.StateRunning {
 		return nil
 	}
-	if _, connected, _ := a.svc.Live(ctx, sb.ID); !connected || !a.stillWarm(ctx, sb) {
+	if _, connected, _ := a.svc.Live(ctx, sb.ID); !connected {
 		return nil
 	}
-	_, err := a.svc.Suspend(ctx, owner, sb.ID)
-	return ignoreBusy(err)
+	return ignoreBusy(a.svc.SuspendReserve(ctx, owner, sb))
 }
 
 func (a *Service) dropWarm(ctx context.Context, sb cp.Sandbox) error {
-	if !a.stillWarm(ctx, sb) {
-		return nil
-	}
 	owner, err := a.store.GetUser(ctx, sb.OwnerID)
 	if err != nil {
 		return err
 	}
-	return ignoreBusy(a.svc.Delete(ctx, owner, sb.ID))
-}
-
-// stillWarm confere, logo antes de mexer, que nenhuma tarefa pegou a reserva
-// depois da lista.
-func (a *Service) stillWarm(ctx context.Context, sb cp.Sandbox) bool {
-	now, err := a.store.GetSandbox(ctx, sb.ID)
-	return err == nil && now.Pool == sb.Pool
+	return ignoreBusy(a.svc.DeleteReserve(ctx, owner, sb))
 }
 
 // ignoreBusy deixa para a próxima volta a sandbox que está mudando de estado

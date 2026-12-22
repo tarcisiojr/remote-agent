@@ -236,7 +236,7 @@ func TestConexaoComGitLabEMR(t *testing.T) {
 	sb := cp.Sandbox{ID: "sbx-mr", OwnerID: "", Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}
 	me, _ := h.store.ListSandboxes(context.Background(), cp.Everything)
 	sb.OwnerID = me[0].OwnerID
-	_ = h.store.CreateSandbox(context.Background(), sb, 0)
+	_ = h.store.CreateSandbox(context.Background(), sb, cp.Quota{})
 	status, body = do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/sbx-mr/merge-requests",
 		`{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`, csrf)
 	if status != http.StatusCreated || !strings.Contains(body, "https://gitlab/mr/3") {
@@ -273,7 +273,7 @@ func TestConexaoComGitHubEPR(t *testing.T) {
 		"sbx-gh": h.gh.URL + "/empresa/api.git", "sbx-gl": h.gl.URL + "/grupo/api.git", "sbx-404": h.gh.URL + "/empresa/outro",
 		"sbx-sem-projeto": h.gh.URL + "/sozinho", "sbx-sem-uso": h.gh.URL + "/empresa/api", "sbx-outro": "https://bitbucket.org/a/b",
 	} {
-		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}, 0)
+		_ = h.store.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: me.ID, Blueprint: "linux-claude", RepoURL: repo, State: cp.StateRunning}, cp.Quota{})
 	}
 	const pr = `{"sourceBranch":"agent/x","targetBranch":"main","title":"Corrige"}`
 	open := func(id string) (int, string) {

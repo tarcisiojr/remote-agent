@@ -30,6 +30,7 @@ type fakeKube struct {
 	// waiting simula um container que não sai do lugar por esse motivo.
 	waiting string
 	patched any // último corpo de PATCH
+	resized any // último strategic merge: os recursos
 }
 
 func (f *fakeKube) reply(w http.ResponseWriter, status int, v any) {
@@ -79,6 +80,10 @@ func (f *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.reply(w, http.StatusCreated, body)
 		return
 	case http.MethodPatch:
+		if r.Header.Get("Content-Type") == "application/strategic-merge-patch+json" {
+			f.resized = body
+			break
+		}
 		f.patched = body
 		if exists && r.Header.Get("Content-Type") == "application/merge-patch+json" {
 			obj["spec"].(map[string]any)["replicas"] = body["spec"].(map[string]any)["replicas"]
@@ -208,7 +213,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 		t.Fatal(err)
 	}
 	running(false)
-	if err := k.Start(ctx, ref); err != nil {
+	if err := k.Start(ctx, ref, Size{}); err != nil {
 		t.Fatal(err)
 	}
 	running(true)
@@ -222,7 +227,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, err := range map[string]error{
-		"Delete": k.Delete(ctx, ref), "DeleteVolume": k.DeleteVolume(ctx, "ra-ws-sbx-1"), "Start": k.Start(ctx, ref), "Stop": k.Stop(ctx, ref),
+		"Delete": k.Delete(ctx, ref), "DeleteVolume": k.DeleteVolume(ctx, "ra-ws-sbx-1"), "Start": k.Start(ctx, ref, Size{}), "Stop": k.Stop(ctx, ref),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s de algo inexistente: %v", name, err)
@@ -244,14 +249,14 @@ func TestKubernetesAtualizaOsEnderecosAoRetomar(t *testing.T) {
 	k.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("10.43.0.9")}, nil
 	}
-	if err := errors.Join(k.Stop(ctx, ref), k.Start(ctx, ref)); err != nil {
+	if err := errors.Join(k.Stop(ctx, ref), k.Start(ctx, ref, Size{})); err != nil {
 		t.Fatal(err)
 	}
 	if raw, _ := json.Marshal(fake.patched); !strings.Contains(string(raw), `"ip":"10.43.0.9"`) {
 		t.Fatalf("patch: %s", raw)
 	}
 	k.lookup = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("sem DNS") }
-	if err := k.Start(ctx, ref); err == nil || !strings.Contains(err.Error(), "resolvendo relay.ra.svc") {
+	if err := k.Start(ctx, ref, Size{}); err == nil || !strings.Contains(err.Error(), "resolvendo relay.ra.svc") {
 		t.Errorf("Start: %v", err)
 	}
 	calls := len(fake.calls)
@@ -507,5 +512,40 @@ func TestKubernetesCopiaInstantanea(t *testing.T) {
 	defer cancel()
 	if err := k.CopyVolume(short, "img", "ws", "preso"); err == nil {
 		t.Fatal("sem conseguir limpar, não dá para copiar")
+	}
+}
+
+func TestKubernetesRetomaComOutroTamanho(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		size Size
+		want []string
+	}{
+		"sem Docker": {Size{MemoryMB: 4096, CPUs: 2}, []string{`"name":"agentd"`, `"cpu":"2"`, `"memory":"4096Mi"`}},
+		"com Docker": {Size{MemoryMB: 4096, CPUs: 2, Docker: true}, []string{`"name":"agentd"`, `"name":"dockerd"`, `"cpu":"1000m"`, `"memory":"2048Mi"`}},
+	} {
+		k, fake := setupKube(t)
+		ref, err := k.Create(ctx, kubeSpec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(k.Stop(ctx, ref), k.Start(ctx, ref, c.size)); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(fake.resized)
+		for _, want := range c.want {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: falta %s em %s", name, want, raw)
+			}
+		}
+		if strings.Contains(string(raw), "dockerd") != c.size.Docker {
+			t.Errorf("%s: %s", name, raw)
+		}
+	}
+	k, fake := setupKube(t)
+	ref, _ := k.Create(ctx, kubeSpec)
+	fake.failCall = "PATCH statefulsets/"
+	if err := k.Start(ctx, ref, Size{MemoryMB: 1024, CPUs: 1}); err == nil || !strings.Contains(err.Error(), "mudando os recursos") {
+		t.Errorf("%v", err)
 	}
 }

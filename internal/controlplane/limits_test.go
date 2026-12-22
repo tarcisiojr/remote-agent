@@ -3,6 +3,7 @@ package controlplane_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -14,7 +15,7 @@ func TestAdministradorAjustaOsLimites(t *testing.T) {
 	e := cptest.Setup(t, nil, nil)
 	admin := cp.User{ID: "adm", Role: cp.RoleAdmin}
 	l, err := e.Svc.Limits(ctx)
-	if err != nil || l != e.Svc.DefaultLimits() || l.SandboxesPerUser != 2 {
+	if err != nil || !reflect.DeepEqual(l, e.Svc.DefaultLimits()) || l.SandboxesPerUser != 2 {
 		t.Fatalf("padrões: %+v %v", l, err)
 	}
 	l.SandboxesPerUser, l.IdleSuspend, l.DoneKeep = 1, 0, 0 // 0 desliga
@@ -45,7 +46,7 @@ func TestAdministradorAjustaOsLimites(t *testing.T) {
 	if err := e.Svc.SetLimits(ctx, admin, nil); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := e.Svc.Limits(ctx); l != e.Svc.DefaultLimits() {
+	if l, _ := e.Svc.Limits(ctx); !reflect.DeepEqual(l, e.Svc.DefaultLimits()) {
 		t.Fatalf("deveria voltar ao padrão: %+v", l)
 	}
 }

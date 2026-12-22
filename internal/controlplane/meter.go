@@ -19,6 +19,7 @@ const (
 	RoutineRepoBases   = "repo_bases"
 	RoutineAgentImages = "agent_images"
 	RoutineAlerts      = "alerts"
+	RoutineReclaim     = "reclaim"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:
@@ -28,12 +29,31 @@ type Meter interface {
 	SandboxOperation(operation string, took time.Duration, err error)
 	// Routine recebe o fim de uma rodada de uma rotina periódica.
 	Routine(name string, err error)
+	// Decision recebe cada decisão que a plataforma tomou sozinha sobre uma sandbox.
+	Decision(name string)
+}
+
+// Decisões automáticas.
+const (
+	DecisionSuspendIdle = "suspend_idle" // ninguém usava
+	DecisionSuspendDone = "suspend_done" // a tarefa terminou
+	DecisionNotice      = "delete_notice"
+	DecisionHold        = "delete_hold" // há trabalho não enviado, ou não se sabe
+	DecisionDelete      = "delete_forgotten"
+	DecisionDeleteDone  = "delete_done"
+	DecisionWait        = "task_wait" // a tarefa espera uma vaga
+)
+
+// Decisions são todas, na ordem em que uma sandbox passa por elas.
+var Decisions = []string{
+	DecisionSuspendIdle, DecisionSuspendDone, DecisionNotice, DecisionHold, DecisionDelete, DecisionDeleteDone, DecisionWait,
 }
 
 type noMeter struct{}
 
 func (noMeter) SandboxOperation(string, time.Duration, error) {}
 func (noMeter) Routine(string, error)                         {}
+func (noMeter) Decision(string)                               {}
 
 // UseMeter liga as medidas. Chame antes de começar a atender.
 func (s *Service) UseMeter(m Meter) { s.meter = m }

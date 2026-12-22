@@ -33,7 +33,8 @@ func (s *Store) GetConnection(ctx context.Context, id string) (cp.Connection, er
 	return c, mapErr(err)
 }
 
-// lockOwner põe em fila as mudanças simultâneas nas contas da pessoa.
+// lockOwner põe em fila as operações da pessoa que contam o que ela tem, como
+// contas e sandboxes.
 func lockOwner(ctx context.Context, tx pgx.Tx, ownerID string) error {
 	_, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id::text = $1 FOR NO KEY UPDATE", ownerID)
 	return err

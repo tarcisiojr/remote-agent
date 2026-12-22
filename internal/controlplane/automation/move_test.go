@@ -242,3 +242,50 @@ func TestTrocaSegueMesmoSemPoderComentarNaIssue(t *testing.T) {
 		t.Fatalf("aviso no gatilho: %q", got.LastEvent)
 	}
 }
+
+// crowded é um banco em que outra sandbox toma a última vaga antes da retomada.
+type crowded struct{ cp.Store }
+
+func (c crowded) ResumeSandbox(ctx context.Context, id string, from cp.SandboxState, running int) error {
+	old, err := c.GetSandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	taken := cp.Sandbox{ID: "sbx-tomou", OwnerID: old.OwnerID, Blueprint: old.Blueprint, Title: "Segredo", State: cp.StateRunning}
+	if err := c.CreateSandbox(ctx, taken, cp.Quota{}); err != nil {
+		return err
+	}
+	return c.Store.ResumeSandbox(ctx, id, from, running)
+}
+
+// inbox guarda o que chegaria ao canal da pessoa.
+type inbox chan string
+
+func (b inbox) Notify(_ context.Context, userID, text string) error {
+	b <- userID + "|" + text
+	return nil
+}
+
+func TestTrocaQueFalhaSemVagaParaVoltarAvisaODono(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
+	oneRunning(t, a)
+	bigger(t, a)
+	sent := make(inbox, 5)
+	a.Svc.UseNotifier(sent, "")
+	sb := cptest.RunningSandbox(t, a.Env)
+	a.Prov.Fail["copy"] = errors.New("disco cheio")
+	if _, err := a.Auto.MoveSandbox(ctx, sb.ID, "maior", "preciso de Docker"); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	a.Auto.Wait()
+	if len(sent) != 1 {
+		t.Fatalf("avisos: %d", len(sent))
+	}
+	if text := <-sent; !strings.HasPrefix(text, a.Ana.ID+"|") || !strings.Contains(text, "ficou suspensa") || strings.Contains(text, "Segredo") {
+		t.Fatalf("aviso: %q", text)
+	}
+}

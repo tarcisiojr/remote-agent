@@ -1,0 +1,185 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	cp "remote-agents/internal/controlplane"
+)
+
+// checkQuota confere, com a pessoa travada, se cabe mais uma.
+func checkQuota(ctx context.Context, tx pgx.Tx, ownerID string, quota cp.Quota) error {
+	var owned, on, warm int
+	err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE up AND pool = ''), count(*) FILTER (WHERE up AND pool <> '')
+		FROM (SELECT pool, state IN ('provisioning', 'running', 'resuming') AS up FROM sandboxes WHERE owner_id::text = $1) mine`, ownerID).Scan(&owned, &on, &warm)
+	if err != nil {
+		return err
+	}
+	return quota.Check(owned, on, warm)
+}
+
+func (s *Store) ResumeSandbox(ctx context.Context, id string, from cp.SandboxState, running int) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if running > 0 {
+			var owner string
+			if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM sandboxes WHERE id = $1", id).Scan(&owner); err != nil {
+				return mapErr(err)
+			}
+			if err := lockOwner(ctx, tx, owner); err != nil {
+				return err
+			}
+			if err := checkQuota(ctx, tx, owner, cp.Quota{Running: running}); err != nil {
+				return err
+			}
+		}
+		return s.changeState(ctx, tx, id, from, cp.StateResuming, "", "")
+	})
+}
+
+// changeState muda o estado, com os eventos, e o que só vale enquanto a sandbox
+// está suspensa ou ligada.
+func (s *Store) changeState(ctx context.Context, tx pgx.Tx, id string, from, to cp.SandboxState, providerRef, lastError string) error {
+	after, err := scanSandbox(tx.QueryRow(ctx, `
+		UPDATE sandboxes SET state = $2, last_error = $4, updated_at = now(),
+		       provider_ref = CASE WHEN $3 = '' THEN provider_ref ELSE $3 END,
+		       suspended_at = CASE $2 WHEN 'suspended' THEN now() WHEN 'resuming' THEN NULL ELSE suspended_at END,
+		       keep_on_until = CASE WHEN $2 = 'suspending' THEN NULL ELSE keep_on_until END,
+		       keep_on_since = CASE WHEN $2 = 'suspending' THEN NULL ELSE keep_on_since END,
+		       work = CASE $2 WHEN 'suspending' THEN 'unknown' WHEN 'resuming' THEN '' ELSE work END,
+		       agreed_keep = CASE WHEN $2 IN ('suspending', 'resuming') THEN 0 ELSE agreed_keep END,
+		       delete_at = CASE WHEN $2 = 'resuming' THEN NULL ELSE delete_at END,
+		       notice_at = CASE WHEN $2 = 'resuming' THEN NULL ELSE notice_at END,
+		       notice_sent = $2 <> 'resuming' AND notice_sent
+		WHERE id = $1 AND state = $5 RETURNING `+sandboxCols, id, string(to), providerRef, lastError, string(from)))
+	if errors.Is(err, cp.ErrNotFound) {
+		if err := sandboxExists(ctx, tx, id); err != nil {
+			return err
+		}
+		return cp.StaleStateError(from)
+	}
+	if err != nil {
+		return err
+	}
+	before := after
+	before.State = from
+	return s.emit(ctx, tx, cp.SandboxFacts(&before, &after))
+}
+
+func sandboxExists(ctx context.Context, tx pgx.Tx, id string) error {
+	var exists bool
+	return mapErr(tx.QueryRow(ctx, "SELECT true FROM sandboxes WHERE id = $1", id).Scan(&exists))
+}
+
+func (s *Store) PinSandbox(ctx context.Context, id string, pinned bool, limit int) error {
+	if !pinned {
+		return s.changeOne(ctx, "UPDATE sandboxes SET pinned = false, agreed_keep = 0 WHERE id = $1", id)
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var owner string
+		if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM sandboxes WHERE id = $1", id).Scan(&owner); err != nil {
+			return mapErr(err)
+		}
+		if err := lockOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		var others int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM sandboxes WHERE owner_id::text = $1 AND pinned AND id <> $2", owner, id).Scan(&others); err != nil {
+			return err
+		}
+		if others >= limit {
+			return cp.PinLimitError(limit)
+		}
+		// A que já está sendo apagada não tem mais volta.
+		tag, err := tx.Exec(ctx, "UPDATE sandboxes SET pinned = true, agreed_keep = 0, delete_at = NULL, notice_at = NULL, notice_sent = false WHERE id = $1 AND state <> 'deleting'", id)
+		if err != nil {
+			return err
+		}
+		return s.changedFrom(ctx, tx, tag.RowsAffected(), "sandboxes", id)
+	})
+}
+
+func (s *Store) SetSandboxKeepOn(ctx context.Context, id string, since time.Time, until *time.Time) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET keep_on_since = $2, keep_on_until = $3 WHERE id = $1", id, since, until)
+}
+
+func (s *Store) SetSandboxSize(ctx context.Context, id, size string) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET size = $2 WHERE id = $1", id, size)
+}
+
+func (s *Store) SetSandboxWork(ctx context.Context, id string, work cp.WorkState) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET work = $2 WHERE id = $1", id, string(work))
+}
+
+func (s *Store) SetSandboxAgreedKeep(ctx context.Context, id string, from, to int64) error {
+	return s.changeOne(ctx, "UPDATE sandboxes SET agreed_keep = CASE WHEN agreed_keep = $2 AND NOT pinned THEN $3 ELSE agreed_keep END WHERE id = $1", id, from, to)
+}
+
+func (s *Store) SetSandboxRetention(ctx context.Context, id string, r cp.Retention) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		before, err := scanSandbox(tx.QueryRow(ctx, "SELECT "+sandboxCols+" FROM sandboxes WHERE id = $1 FOR UPDATE", id))
+		if err != nil {
+			return err
+		}
+		if before.State != cp.StateSuspended {
+			return cp.ErrConflict
+		}
+		after, err := scanSandbox(tx.QueryRow(ctx, "UPDATE sandboxes SET delete_at = $2, notice_at = $3, notice_sent = $4 WHERE id = $1 RETURNING "+sandboxCols,
+			id, r.DeleteAt, r.NoticeAt, r.NoticeSent))
+		if err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, cp.ExpiringFacts(before.Retention, after))
+	})
+}
+
+func (s *Store) ExpireSandbox(ctx context.Context, id string, seen cp.Expiry) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE sandboxes SET state = 'deleting', last_error = '', updated_at = now()
+			WHERE id = $1 AND state = 'suspended' AND suspended_at IS NOT DISTINCT FROM $2 AND delete_at IS NOT DISTINCT FROM $3
+			AND ($4 OR NOT pinned)`, id, seen.SuspendedAt, seen.DeleteAt, seen.PinnedToo)
+		if err != nil {
+			return err
+		}
+		return s.changedFrom(ctx, tx, tag.RowsAffected(), "sandboxes", id)
+	})
+}
+
+func (s *Store) YieldReserve(ctx context.Context, id, pool string, from, to cp.SandboxState) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var now string
+		if err := tx.QueryRow(ctx, "SELECT pool FROM sandboxes WHERE id = $1 FOR UPDATE", id).Scan(&now); err != nil {
+			return mapErr(err)
+		}
+		if now == "" || now != pool {
+			return cp.ErrConflict
+		}
+		return s.changeState(ctx, tx, id, from, to, "", "")
+	})
+}
+
+func (s *Store) WaitTask(ctx context.Context, id, pending, detail string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// Quem tenta e não acha vaga volta à fila: é a mesma espera, e um evento só.
+		var queued bool
+		if err := tx.QueryRow(ctx, "SELECT waiting_since IS NOT NULL FROM tasks WHERE id = $1 FOR UPDATE", id).Scan(&queued); err != nil {
+			return mapErr(err)
+		}
+		t, err := scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'waiting', detail = $3, updated_at = now(), waiting_since = coalesce(waiting_since, now()),
+			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, pending, detail))
+		if err != nil || queued {
+			return err
+		}
+		return s.emit(ctx, tx, cp.SlotFacts(t))
+	})
+}
+
+func (s *Store) WaitingTasks(ctx context.Context) ([]cp.Task, error) {
+	return s.collectTasks(ctx, "SELECT "+taskCols+" FROM tasks WHERE state = 'waiting' ORDER BY waiting_since, id")
+}
+
+func (s *Store) StartWaiting(ctx context.Context, id string) (cp.Task, error) {
+	return scanTask(s.pool.QueryRow(ctx, "UPDATE tasks SET state = 'starting', detail = '', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING "+taskCols, id))
+}

@@ -213,8 +213,8 @@ func (f *Faulty) CreateWebSession(ctx context.Context, token, userID string, exp
 	return run(f, "CreateWebSession", func() error { return f.Store.CreateWebSession(ctx, token, userID, expires) })
 }
 
-func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox, limit int) error {
-	return run(f, "CreateSandbox", func() error { return f.Store.CreateSandbox(ctx, s, limit) })
+func (f *Faulty) CreateSandbox(ctx context.Context, s cp.Sandbox, quota cp.Quota) error {
+	return run(f, "CreateSandbox", func() error { return f.Store.CreateSandbox(ctx, s, quota) })
 }
 
 func (f *Faulty) GetSandbox(ctx context.Context, id string) (cp.Sandbox, error) {
@@ -337,9 +337,12 @@ func (f *Faulty) SetTriggerWarm(ctx context.Context, id string, warm int) error 
 	return run(f, "SetTriggerWarm", func() error { return f.Store.SetTriggerWarm(ctx, id, warm) })
 }
 
-func (f *Faulty) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (cp.Sandbox, error) {
+func (f *Faulty) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (cp.Sandbox, error) {
 	var sb cp.Sandbox
-	err := run(f, "ClaimWarmSandbox", func() (err error) { sb, err = f.Store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID); return err })
+	err := run(f, "ClaimWarmSandbox", func() (err error) {
+		sb, err = f.Store.ClaimWarmSandbox(ctx, pool, blueprint, connectionID, running)
+		return err
+	})
 	return sb, err
 }
 

@@ -112,7 +112,7 @@ func TestProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = p.Start(ctx, ref)
+	_ = p.Start(ctx, ref, provider.Size{})
 	_ = p.Stop(ctx, ref)
 	if up, err := p.Running(ctx, ref); up || err != nil {
 		t.Fatalf("parada: %v %v", up, err)
@@ -171,7 +171,7 @@ func TestOperacoesDasSandboxesComMotivoDeListaFixa(t *testing.T) {
 	_, vault := f.KV(brokenKV{errX}).Read(ctx, "a")
 	fake := cptest.NewProvider()
 	fake.Fail["start"] = errX
-	prov := f.Provider(fake).Start(ctx, "r")
+	prov := f.Provider(fake).Start(ctx, "r", provider.Size{})
 	for _, err := range []error{context.DeadlineExceeded, vault, provider.ErrDockerUnavailable, provider.ErrNotFound, prov, errX} {
 		f.SandboxOperation(cp.OperationResume, time.Second, err)
 	}

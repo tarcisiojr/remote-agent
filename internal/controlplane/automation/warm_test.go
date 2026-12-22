@@ -135,6 +135,50 @@ func TestReservaNoLimiteDeSandboxes(t *testing.T) {
 	}
 }
 
+// offline é um Relay a que nenhuma sandbox se conectou.
+type offline struct{}
+
+func (offline) List(context.Context) ([]cp.LiveSandbox, error) { return nil, nil }
+
+func TestReservaQueAindaClonaEhApagadaAoCeder(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov, offline{}, nil)
+	oneRunning(t, a)
+	reserve := cp.Sandbox{ID: "sbx-reserva", OwnerID: a.Ana.ID, Blueprint: "linux-claude", Pool: "trg-1", State: cp.StateRunning, ProviderRef: "x"}
+	if err := a.Store.CreateSandbox(ctx, reserve, cp.Quota{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Svc.CreateSandbox(ctx, a.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Svc.Wait()
+	if sb, err := a.Store.GetSandbox(ctx, reserve.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("pela metade, ela não serve a nenhuma tarefa: %+v %v", sb, err)
+	}
+}
+
+func TestReservaPegaQueNaoLigaNaoFicaOrfa(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, crowded{a.Store}, a.Prov, cptest.LiveAll{Store: a.Store}, nil)
+	a.BuildAuto(a.Store, cptest.Accounts{Username: "ana"})
+	oneRunning(t, a)
+	tr, _ := cptest.NewTrigger(t, a)
+	setWarm(t, a, tr.ID, 1)
+	tr, _ = a.Store.GetTrigger(ctx, tr.ID)
+	reserve := cp.Sandbox{ID: "sbx-reserva", OwnerID: a.Ana.ID, Blueprint: "linux-claude", RepoURL: tr.RepoURL, Pool: tr.ID, ConnectionID: tr.ConnectionID, State: cp.StateSuspended}
+	if err := a.Store.CreateSandbox(ctx, reserve, cp.Quota{}); err != nil {
+		t.Fatal(err)
+	}
+	if task := start(t, a, tr, 9); task.State != cp.TaskWaiting {
+		t.Fatalf("sem vaga, a tarefa espera: %+v", task)
+	}
+	if sb, err := a.Store.GetSandbox(ctx, reserve.ID); !errors.Is(err, cp.ErrNotFound) {
+		t.Fatalf("a reserva pega ficou sem dono: %+v %v", sb, err)
+	}
+}
+
 type refresher []string
 
 func (r *refresher) Refresh(_ context.Context, id string) { *r = append(*r, id) }
@@ -161,5 +205,51 @@ func TestReservaRecebeOPerfilDeAgora(t *testing.T) {
 	a.Auto.Wait()
 	if len(warm) != 1 || len(*seen) != 1 || (*seen)[0] != warm[0].ID {
 		t.Errorf("reserva %+v, atualizadas %v", warm, *seen)
+	}
+}
+
+// taker é um Relay que responde devagar: enquanto isso, uma tarefa pega a reserva.
+type taker struct {
+	cp.Store
+	connected bool
+	take      bool
+}
+
+func (r *taker) List(ctx context.Context) ([]cp.LiveSandbox, error) {
+	if r.take {
+		r.take = false
+		if _, err := r.ClaimWarmSandbox(ctx, "trg-1", "linux-claude", "", 0); err != nil {
+			return nil, err
+		}
+	}
+	if r.connected {
+		return []cp.LiveSandbox{{ID: "sbx-reserva"}}, nil
+	}
+	return nil, nil
+}
+
+func TestReservaPegaDuranteAConsultaNaoCede(t *testing.T) {
+	ctx := context.Background()
+	for name, connected := range map[string]bool{"pronta, que seria suspensa": true, "clonando, que seria apagada": false} {
+		t.Run(name, func(t *testing.T) {
+			a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+			relay := &taker{Store: a.Store, connected: connected}
+			a.Build(cp.Config{AgentKey: cptest.Key, MaxPerUser: 5}, a.Store, a.Prov, relay, nil)
+			oneRunning(t, a)
+			for _, sb := range []cp.Sandbox{{ID: "sbx-minha"}, {ID: "sbx-reserva", Pool: "trg-1"}} {
+				sb.OwnerID, sb.Blueprint, sb.State = a.Ana.ID, "linux-claude", cp.StateRunning
+				if err := a.Store.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			relay.take = true
+			if err := a.Svc.YieldReserves(ctx, a.Ana.ID); err != nil {
+				t.Fatal(err)
+			}
+			a.Svc.Wait()
+			if sb, err := a.Store.GetSandbox(ctx, "sbx-reserva"); err != nil || sb.State != cp.StateRunning || sb.Pool != "" || relay.take {
+				t.Fatalf("a sandbox é da tarefa agora: %+v %v", sb, err)
+			}
+		})
 	}
 }

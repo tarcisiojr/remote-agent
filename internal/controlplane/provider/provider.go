@@ -68,11 +68,21 @@ type AgentImage struct {
 // agentMount é onde a imagem do agente aparece na sandbox.
 func agentMount(a AgentImage) string { return protocol.AgentsDir + "/" + a.ID }
 
+// Size são os recursos de uma sandbox que já existe.
+type Size struct {
+	MemoryMB int
+	CPUs     int
+	// Docker diz que ela divide os recursos com o Docker dela.
+	Docker bool
+}
+
 // Provider cria e controla sandboxes num tipo de infraestrutura.
 type Provider interface {
 	// Create cria e inicia a sandbox e devolve a referência do provider.
 	Create(ctx context.Context, spec Spec) (string, error)
-	Start(ctx context.Context, ref string) error
+	// Start religa a sandbox. size muda os recursos dela antes de ligar; o valor
+	// zero os deixa como estão.
+	Start(ctx context.Context, ref string, size Size) error
 	Stop(ctx context.Context, ref string) error
 	// Delete remove o container (os volumes ficam; ver DeleteVolume).
 	Delete(ctx context.Context, ref string) error

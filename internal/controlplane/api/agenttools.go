@@ -98,8 +98,8 @@ type blueprintInfo struct {
 	Resources   cp.Resources `json:"resources" jsonschema:"memória (MB), processadores, disco (GB; ausente = padrão da instalação) e se há Docker"`
 }
 
-func toBlueprintInfo(b cp.Blueprint) blueprintInfo {
-	return blueprintInfo{ID: b.ID, Name: b.Name, Description: b.Description, Agent: b.SessionInit, Source: b.Source, Resources: cp.ResourcesOf(b)}
+func toBlueprintInfo(b cp.Blueprint, resources func(cp.Blueprint) cp.Resources) blueprintInfo {
+	return blueprintInfo{ID: b.ID, Name: b.Name, Description: b.Description, Agent: b.SessionInit, Source: b.Source, Resources: resources(b)}
 }
 
 type moveSandboxInput struct {
@@ -193,7 +193,7 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		}
 		out := environmentOutput{
 			SandboxID: env.SandboxID, Repository: env.RepoURL, Branch: env.Branch,
-			Blueprint: toBlueprintInfo(env.Blueprint), Variables: env.Variables, SetupScript: env.Blueprint.Setup,
+			Blueprint: toBlueprintInfo(env.Blueprint, s.svc.AgentResources(ctx, sandboxID, true)), Variables: env.Variables, SetupScript: env.Blueprint.Setup,
 		}
 		if env.Pending != nil {
 			out.PendingProposal = env.Pending.Name
@@ -210,9 +210,10 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 		if err != nil {
 			return nil, blueprintsOutput{}, s.agentError(ctx, sandboxID, err)
 		}
+		resources := s.svc.AgentResources(ctx, sandboxID, false)
 		out := blueprintsOutput{Blueprints: make([]blueprintInfo, 0, len(list))}
 		for _, b := range list {
-			out.Blueprints = append(out.Blueprints, toBlueprintInfo(b))
+			out.Blueprints = append(out.Blueprints, toBlueprintInfo(b, resources))
 		}
 		return nil, out, nil
 	})

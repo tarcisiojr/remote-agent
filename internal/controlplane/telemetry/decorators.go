@@ -89,8 +89,8 @@ func (p *prov) Create(ctx context.Context, spec provider.Spec) (string, error) {
 	return ref, p.done("create", err)
 }
 
-func (p *prov) Start(ctx context.Context, ref string) error {
-	return p.done("start", p.inner.Start(ctx, ref))
+func (p *prov) Start(ctx context.Context, ref string, size provider.Size) error {
+	return p.done("start", p.inner.Start(ctx, ref, size))
 }
 
 func (p *prov) Stop(ctx context.Context, ref string) error {

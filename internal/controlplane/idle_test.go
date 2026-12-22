@@ -11,13 +11,23 @@ import (
 	"remote-agents/internal/protocol"
 )
 
+// suspendIdle roda a verificação com este tempo na organização.
+func suspendIdle(t *testing.T, e cptest.Env, idle time.Duration) (int, error) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.SetLimits(ctx, &cp.Limits{IdleSuspend: int64(idle / time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	return e.Svc.SuspendIdle(ctx)
+}
+
 func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 	ctx := context.Background()
-	old, recent := time.Now().Add(-3*time.Hour), time.Now()
+	c := &clock{at: time.Now().Add(3 * time.Hour)}
+	old, recent := time.Now().Add(-3*time.Hour), c.now()
 	session := func(last time.Time, attached int) []protocol.SessionInfo {
 		return []protocol.SessionInfo{{Name: "velha", LastActivity: old}, {Name: "s", LastActivity: last, Attached: attached}}
 	}
-	// O limite negativo põe tudo no passado, sem depender da precisão do relógio.
 	tests := []struct {
 		name     string
 		sessions []protocol.SessionInfo
@@ -25,23 +35,24 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 		timeout  time.Duration
 		want     cp.SandboxState
 	}{
-		{"agente parado e ninguém olhando", session(old, 0), false, -time.Second, cp.StateSuspended},
-		{"sem sessões", nil, false, -time.Second, cp.StateSuspended},
-		{"terminal aberto", session(old, 1), false, -time.Second, cp.StateRunning},
-		{"agente trabalhando", session(recent.Add(time.Hour), 0), false, -time.Second, cp.StateRunning},
-		{"recém-criada", nil, false, time.Hour, cp.StateRunning},
-		{"desconectada do Relay", nil, true, -time.Second, cp.StateRunning},
+		{"agente parado e ninguém olhando", session(old, 0), false, time.Hour, cp.StateSuspended},
+		{"sem sessões", nil, false, time.Hour, cp.StateSuspended},
+		{"terminal aberto", session(old, 1), false, time.Hour, cp.StateRunning},
+		{"agente trabalhando", session(recent, 0), false, time.Hour, cp.StateRunning},
+		{"recém-criada", nil, false, 4 * time.Hour, cp.StateRunning},
+		{"desconectada do Relay", nil, true, time.Hour, cp.StateRunning},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			live := &cptest.Live{}
 			e := cptest.Setup(t, live, nil)
+			e.Svc.UseClock(c.now)
 			sb := cptest.RunningSandbox(t, e)
 			live.Connected = []cp.LiveSandbox{{ID: "sbx-desconhecida"}}
 			if !tt.offline {
 				live.Connected = append(live.Connected, cp.LiveSandbox{ID: sb.ID, Sessions: tt.sessions})
 			}
-			n, err := e.Svc.SuspendIdle(ctx, tt.timeout)
+			n, err := suspendIdle(t, e, tt.timeout)
 			if err != nil || (n == 1) != (tt.want == cp.StateSuspended) {
 				t.Fatalf("SuspendIdle = %d, %v", n, err)
 			}
@@ -56,12 +67,12 @@ func TestSuspendeSoSandboxesOciosas(t *testing.T) {
 
 func TestOciosidadeSemRelay(t *testing.T) {
 	ctx := context.Background()
-	if n, err := cptest.Setup(t, nil, nil).Svc.SuspendIdle(ctx, time.Nanosecond); n != 0 || err != nil {
+	if n, err := cptest.Setup(t, nil, nil).Svc.SuspendIdle(ctx); n != 0 || err != nil {
 		t.Fatalf("sem Relay configurado: %d %v", n, err)
 	}
 	e := cptest.Setup(t, cptest.Live{Err: errors.New("relay fora")}, nil)
 	sb := cptest.RunningSandbox(t, e)
-	if _, err := e.Svc.SuspendIdle(ctx, time.Nanosecond); err == nil {
+	if _, err := e.Svc.SuspendIdle(ctx); err == nil {
 		t.Fatal("o erro do Relay deveria aparecer")
 	}
 	cptest.WaitState(t, e, sb.ID, cp.StateRunning)

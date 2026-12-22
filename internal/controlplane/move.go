@@ -51,15 +51,28 @@ func (s *Service) MoveSandbox(ctx context.Context, user User, id, blueprintID st
 	if err != nil {
 		return Sandbox{}, err
 	}
-	moved := Sandbox{
-		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), Title: old.Title, TitleByUser: old.TitleByUser,
-		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, State: StateProvisioning,
-	}
-	// A anterior some no fim: ela não conta contra o limite da pessoa.
-	if err := s.store.CreateSandbox(ctx, moved, limits.SandboxesPerUser+1); err != nil {
+	policy, err := s.PolicyFor(ctx, old.TeamID)
+	if err != nil {
 		return Sandbox{}, err
 	}
+	moved := Sandbox{
+		ID: ids.New("sbx-"), OwnerID: old.OwnerID, TeamID: old.TeamID, OriginTeam: JoinOrigins(old.OriginTeam, bp.Origin()), Title: old.Title, TitleByUser: old.TitleByUser,
+		Blueprint: bp.ID, RepoURL: old.RepoURL, Branch: old.Branch, SaveWIP: old.SaveWIP, ConnectionID: old.ConnectionID, Pinned: old.Pinned, Size: policy.MovedSize(bp, old.Size), State: StateProvisioning,
+	}
+	if policy.keptUntil(old).After(s.now()) {
+		moved.KeepOnSince, moved.KeepOnUntil = old.KeepOnSince, old.KeepOnUntil
+	}
+	// A anterior some no fim: ela não conta contra os limites da pessoa. No de
+	// ligadas, só há o que descontar se ela está ligada.
+	quota := limits.quota(1)
+	if !old.State.On() {
+		quota.Running = limits.RunningPerUser
+	}
+	if err := s.store.CreateSandbox(ctx, moved, quota); err != nil {
+		return Sandbox{}, s.nameRunning(ctx, user, old.OwnerID, err)
+	}
 	s.Audit(ctx, user, "sandbox.move", moved.ID, fmt.Sprintf("de %s para blueprint=%s", old.ID, bp.ID))
+	s.yieldReserves(ctx, moved)
 	created, err := s.store.GetSandbox(ctx, moved.ID)
 	s.async(ctx, func(ctx context.Context) {
 		err := s.move(ctx, user, old, moved, bp, agentContinues)
@@ -100,6 +113,7 @@ func (s *Service) move(ctx context.Context, user User, old, moved Sandbox, bp Bl
 	}
 	s.dropMoved(ctx, user, old)
 	s.rememberBigger(ctx, user, moved)
+	s.notifyMoveLost(old, moved, s.now())
 	return nil
 }
 

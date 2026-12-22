@@ -30,6 +30,8 @@ func (r *recorder) add(name string, err error) {
 func (r *recorder) SandboxOperation(op string, _ time.Duration, err error) { r.add(op, err) }
 func (r *recorder) Routine(name string, err error)                         { r.add(name, err) }
 
+func (r *recorder) Decision(name string) { r.add(name, nil) }
+
 func (r *recorder) take() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

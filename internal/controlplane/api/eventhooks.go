@@ -118,12 +118,13 @@ func (s *Server) handleSetWebhookPolicy(w http.ResponseWriter, r *http.Request) 
 // eventSummaries diz o que cada evento conta, para a especificação.
 var eventSummaries = map[cp.EventType]string{
 	cp.EventTaskStarted:      "Uma tarefa autônoma começou",
-	cp.EventTaskWaiting:      "Uma tarefa autônoma espera a pessoa",
+	cp.EventTaskWaiting:      "Uma tarefa autônoma espera a pessoa ou uma vaga",
 	cp.EventTaskCompleted:    "Uma tarefa autônoma terminou",
 	cp.EventTaskFailed:       "Uma tarefa autônoma falhou",
 	cp.EventSandboxCreated:   "Uma sandbox foi criada",
 	cp.EventSandboxReady:     "Uma sandbox ficou pronta para uso",
 	cp.EventSandboxSuspended: "Uma sandbox foi suspensa",
+	cp.EventSandboxExpiring:  "Uma sandbox tem data para ser apagada",
 	cp.EventSandboxDeleted:   "Uma sandbox foi apagada",
 	cp.EventSandboxFailed:    "Uma sandbox falhou",
 	cp.EventSessionWaiting:   "Uma sessão espera a pessoa",

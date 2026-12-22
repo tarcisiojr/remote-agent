@@ -26,6 +26,7 @@ const (
 	EventSandboxCreated   EventType = "sandbox.created"
 	EventSandboxReady     EventType = "sandbox.ready"
 	EventSandboxSuspended EventType = "sandbox.suspended"
+	EventSandboxExpiring  EventType = "sandbox.expiring"
 	EventSandboxDeleted   EventType = "sandbox.deleted"
 	EventSandboxFailed    EventType = "sandbox.failed"
 	EventSessionWaiting   EventType = "session.waiting"
@@ -37,7 +38,7 @@ const (
 // EventTypes são os eventos que se escolhem ao criar um webhook.
 var EventTypes = []EventType{
 	EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed,
-	EventSandboxCreated, EventSandboxReady, EventSandboxSuspended, EventSandboxDeleted, EventSandboxFailed,
+	EventSandboxCreated, EventSandboxReady, EventSandboxSuspended, EventSandboxExpiring, EventSandboxDeleted, EventSandboxFailed,
 	EventSessionWaiting, EventChangeOpened,
 }
 
@@ -97,6 +98,8 @@ type EventSandbox struct {
 // estado é o último que ela teve.
 type SandboxEventData struct {
 	Sandbox EventSandbox `json:"sandbox"`
+	// DeleteAt é quando ela será apagada, em sandbox.expiring.
+	DeleteAt *time.Time `json:"deleteAt,omitempty"`
 	EventAbout
 }
 
@@ -119,7 +122,8 @@ type EventTask struct {
 // TaskEventData é o corpo dos eventos task.*.
 type TaskEventData struct {
 	Task EventTask `json:"task"`
-	// Reason é o que a tarefa espera da pessoa, em task.waiting.
+	// Reason é o que a tarefa espera, em task.waiting: o mesmo de
+	// session.waiting ou limit, uma vaga entre as sandboxes ligadas da pessoa.
 	Reason string `json:"reason,omitempty"`
 	EventAbout
 }
@@ -235,6 +239,22 @@ func SandboxFacts(before, after *Sandbox) []Fact {
 	return out
 }
 
+// ExpiringFacts é a data de exclusão que a sandbox acabou de ganhar, ou que mudou.
+func ExpiringFacts(before Retention, after Sandbox) []Fact {
+	if after.DeleteAt == nil || before.DeleteAt != nil && before.DeleteAt.Equal(*after.DeleteAt) {
+		return nil
+	}
+	return []Fact{{Type: EventSandboxExpiring, OwnerID: after.OwnerID, TeamID: after.TeamID, Sandbox: after}}
+}
+
+// ReasonLimit é a espera de uma vaga entre as sandboxes ligadas da pessoa.
+const ReasonLimit = "limit"
+
+// SlotFacts é a tarefa que entrou na fila por falta de vaga.
+func SlotFacts(t Task) []Fact {
+	return []Fact{{Type: EventTaskWaiting, OwnerID: t.OwnerID, Task: t, Reason: ReasonLimit}}
+}
+
 // taskEvent é o evento de a tarefa chegar a cada estado.
 var taskEvent = map[string]EventType{TaskRunning: EventTaskStarted, TaskDone: EventTaskCompleted, TaskFailed: EventTaskFailed}
 
@@ -328,7 +348,11 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 			Source: f.Change.Source, Ref: f.Change.Ref, EventTitle: title(f.Change.Title), URL: outsideURL(f.Change.URL),
 		}}
 	}
-	return SandboxEventData{EventAbout: about, Sandbox: sandbox}
+	data := SandboxEventData{EventAbout: about, Sandbox: sandbox}
+	if f.Type == EventSandboxExpiring {
+		data.DeleteAt = f.Sandbox.DeleteAt
+	}
+	return data
 }
 
 // outsideURL deixa passar só um endereço da web sem credencial: ele vai para

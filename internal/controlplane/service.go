@@ -91,6 +91,8 @@ type SandboxView struct {
 	Ports []int `json:"ports"`
 	// ConnectionID é a conta de código da sandbox, só para quem pode trocá-la.
 	ConnectionID string `json:"connectionId,omitempty"`
+	// Lifecycle diz quando e por que a plataforma vai suspendê-la ou apagá-la.
+	Lifecycle Lifecycle `json:"lifecycle"`
 }
 
 // CreateSandboxRequest é o pedido de uma nova sandbox.
@@ -105,6 +107,8 @@ type CreateSandboxRequest struct {
 	ConnectionID string `json:"connectionId"`
 	// TeamID é o time que vê a sandbox; vazio, ela é pessoal.
 	TeamID string `json:"teamId"`
+	// Size é um tamanho do catálogo; vazio, o do blueprint.
+	Size string `json:"size"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
 	// Pool cria a sandbox como reserva do gatilho (só a automação).
@@ -121,7 +125,9 @@ type ServiceStore interface {
 	AuditStore
 	AccountStore
 	GetUser(ctx context.Context, id string) (User, error)
+	ListTeams(ctx context.Context) ([]Team, error)
 	ListTasks(ctx context.Context, ownerID string) ([]Task, error)
+	DoneTasks(ctx context.Context) ([]Task, error)
 	RepoBlueprint(ctx context.Context, ownerID, repo string) (string, error)
 	SetRepoBlueprint(ctx context.Context, ownerID, repo, blueprintID string) error
 	EmitEvents(ctx context.Context, facts ...Fact) error
@@ -141,6 +147,7 @@ type Service struct {
 	store      ServiceStore
 	prov       provider.Provider
 	live       LiveSource
+	rawLive    LiveSource // com as datas como a sandbox as disse
 	secrets    UserSecrets
 	accounts   *Accounts
 	blueprints BlueprintSource
@@ -173,11 +180,19 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	if cfg.MaxPerUser == 0 {
 		cfg.MaxPerUser = 5
 	}
-	return &Service{
-		cfg: cfg, store: store, prov: prov, live: live, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
+	s := &Service{
+		cfg: cfg, store: store, prov: prov, secrets: secrets, accounts: NewAccounts(store, secrets, cfg.SCM), blueprints: blueprints, log: log,
 		now: time.Now, meter: noMeter{},
 	}
+	if live != nil {
+		s.rawLive = live
+		s.live = pastOnly{live, func() time.Time { return s.now() }}
+	}
+	return s
 }
+
+// UseClock troca o relógio que decide suspensões e exclusões, para os testes.
+func (s *Service) UseClock(now func() time.Time) { s.now = now }
 
 // async executa uma operação de ciclo de vida fora da requisição HTTP.
 func (s *Service) async(from context.Context, fn func(ctx context.Context)) {
@@ -218,15 +233,25 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	if err != nil {
 		return Sandbox{}, err
 	}
+	policy, err := s.PolicyFor(ctx, req.TeamID)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	if err := policy.CheckSize(req.Size); err != nil {
+		return Sandbox{}, err
+	}
 	conn, err := BindConnection(ctx, s.accounts, user.ID, req.ConnectionID, req.RepoURL)
 	if err != nil {
 		return Sandbox{}, err
 	}
+	quota := limits.quota(0)
+	quota.Reserve = req.Pool != ""
 	id := ids.New("sbx-")
-	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, State: StateProvisioning}
-	if err := s.store.CreateSandbox(ctx, sb, limits.SandboxesPerUser); err != nil {
-		return Sandbox{}, err
+	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, State: StateProvisioning}
+	if err := s.store.CreateSandbox(ctx, sb, quota); err != nil {
+		return Sandbox{}, s.nameRunning(ctx, user, user.ID, err)
 	}
+	s.yieldReserves(ctx, sb)
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
 	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
 	created, err := s.store.GetSandbox(ctx, id)
@@ -325,16 +350,7 @@ func (s *Service) View(ctx context.Context, user User, id string) (SandboxView, 
 }
 
 func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []SandboxView {
-	live := map[string]LiveSandbox{}
-	if s.live != nil {
-		list, err := s.live.List(ctx)
-		if err != nil {
-			s.log.WarnContext(ctx, "Relay indisponível ao listar sandboxes", "erro", err)
-		}
-		for _, l := range list {
-			live[l.ID] = l
-		}
-	}
+	live, next := s.liveByID(ctx), s.lifecycles(ctx)
 	names := s.OwnerNames(ctx)
 	out := make([]SandboxView, 0, len(sbs))
 	for _, sb := range sbs {
@@ -342,7 +358,9 @@ func (s *Service) views(ctx context.Context, user User, sbs []Sandbox) []Sandbox
 		if Can(user, ChooseSandboxAccount, sb.Resource()) {
 			v.ConnectionID = sb.ConnectionID
 		}
-		if l, ok := live[sb.ID]; ok {
+		l, ok := live[sb.ID]
+		v.Lifecycle = next(sb, l, ok)
+		if ok {
 			v.Connected, v.Version = true, l.Version
 			if l.Ports != nil {
 				v.Ports = l.Ports
@@ -369,7 +387,7 @@ func outsideSessions(sessions []protocol.SessionInfo) []protocol.SessionInfo {
 	out := make([]protocol.SessionInfo, 0, len(sessions))
 	for _, s := range sessions {
 		out = append(out, protocol.SessionInfo{
-			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Preview: []string{},
+			Name: s.Name, Background: s.Background, CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, Attached: s.Attached, Busy: s.Busy, Preview: []string{},
 		})
 	}
 	return out
@@ -502,6 +520,25 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 	return sb, owner, err
 }
 
+// AgentResources diz o que cada blueprint daria: a esta sandbox (own), com o
+// tamanho dela, ou a uma nova do mesmo time. Sem a política, vale o que o
+// blueprint pede.
+func (s *Service) AgentResources(ctx context.Context, sandboxID string, own bool) func(bp Blueprint) Resources {
+	sb, err := s.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return ResourcesOf
+	}
+	p, err := s.PolicyFor(ctx, sb.TeamID)
+	if err != nil {
+		return ResourcesOf
+	}
+	size := ""
+	if own {
+		size = sb.Size
+	}
+	return func(bp Blueprint) Resources { return p.Resources(bp, size) }
+}
+
 // StartingSandbox é AgentSandbox para o que o agentd busca ao partir: a sandbox
 // ainda está sendo criada ou retomada.
 func (s *Service) StartingSandbox(ctx context.Context, sandboxID string) (Sandbox, User, error) {
@@ -520,7 +557,8 @@ func (s *Service) StartingSandbox(ctx context.Context, sandboxID string) (Sandbo
 }
 
 // changeState aplica o evento e roda a operação do provider em segundo plano.
-func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
+// enter grava o estado novo; nil é UpdateSandbox.
+func (s *Service) changeState(ctx context.Context, user User, id string, ev Event, can Action, action string, enter func(sb Sandbox) error, op func(ctx context.Context, sb Sandbox) error) (Sandbox, error) {
 	sb, err := s.Get(ctx, user, can, id)
 	if err != nil {
 		return Sandbox{}, err
@@ -529,7 +567,10 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, sb.State, next, "", ""); err != nil {
+	if enter == nil {
+		enter = func(sb Sandbox) error { return s.store.UpdateSandbox(ctx, id, sb.State, next, "", "") }
+	}
+	if err := enter(sb); err != nil {
 		return Sandbox{}, err
 	}
 	s.Audit(ctx, user, action, id, "")
@@ -547,11 +588,12 @@ func (s *Service) changeState(ctx context.Context, user User, id string, ev Even
 // Suspend para a sandbox, mantendo os volumes. O agentd salva o WIP ao receber o sinal, se a
 // sandbox foi criada com SaveWIP.
 func (s *Service) Suspend(ctx context.Context, user User, id string) (Sandbox, error) {
-	return s.suspend(ctx, user, id, "sandbox.suspend")
+	return s.suspend(ctx, user, id, "sandbox.suspend", nil)
 }
 
-func (s *Service) suspend(ctx context.Context, user User, id, action string) (Sandbox, error) {
-	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, func(ctx context.Context, sb Sandbox) error {
+func (s *Service) suspend(ctx context.Context, user User, id, action string, enter func(sb Sandbox) error) (Sandbox, error) {
+	return s.changeState(ctx, user, id, EventSuspend, SuspendSandbox, action, enter, func(ctx context.Context, sb Sandbox) error {
+		s.saveWork(ctx, sb)
 		return s.prov.Stop(ctx, sb.ProviderRef)
 	})
 }
@@ -570,10 +612,21 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 	if err != nil {
 		return Sandbox{}, err
 	}
-	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", func(ctx context.Context, sb Sandbox) error {
+	limits, err := s.Limits(ctx)
+	if err != nil {
+		return Sandbox{}, err
+	}
+	enter := func(sb Sandbox) error {
+		if err := s.store.ResumeSandbox(ctx, id, sb.State, limits.RunningPerUser); err != nil {
+			return s.nameRunning(ctx, user, sb.OwnerID, err)
+		}
+		s.yieldReserves(ctx, sb)
+		return nil
+	}
+	return s.changeState(ctx, user, id, EventResume, ResumeSandbox, "sandbox.resume", enter, func(ctx context.Context, sb Sandbox) error {
+		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 		if sb.ProviderRef == "" {
 			// Falhou antes de existir: provisiona do zero.
-			bp, err := s.blueprints.ByID(ctx, sb.Blueprint)
 			if err != nil {
 				return err
 			}
@@ -587,12 +640,27 @@ func (s *Service) Resume(ctx context.Context, user User, id string) (Sandbox, er
 			}
 			return err
 		}
-		return s.prov.Start(ctx, sb.ProviderRef)
+		var size provider.Size
+		if err == nil { // com o blueprint apagado, ela volta como estava
+			res, err := s.resourcesFor(ctx, sb, bp)
+			if err != nil {
+				return err
+			}
+			size = provider.Size{MemoryMB: res.MemoryMB, CPUs: res.CPUs, Docker: res.Docker}
+		}
+		return s.prov.Start(ctx, sb.ProviderRef, size)
 	})
 }
 
 // Delete remove container e workspace da sandbox. A home do usuário fica.
 func (s *Service) Delete(ctx context.Context, user User, id string) error {
+	return s.remove(ctx, user, id, func(sb Sandbox) error {
+		return s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", "")
+	})
+}
+
+// remove apaga a sandbox depois que enter a passa a StateDeleting.
+func (s *Service) remove(ctx context.Context, user User, id string, enter func(sb Sandbox) error) error {
 	sb, err := s.Get(ctx, user, DeleteSandbox, id)
 	if err != nil {
 		return err
@@ -600,23 +668,28 @@ func (s *Service) Delete(ctx context.Context, user User, id string) error {
 	if _, err := Transition(sb.State, EventDelete); err != nil {
 		return err
 	}
-	if err := s.store.UpdateSandbox(ctx, id, sb.State, StateDeleting, "", ""); err != nil {
+	if err := enter(sb); err != nil {
 		return err
 	}
 	s.Audit(ctx, user, "sandbox.delete", id, "")
+	s.erase(ctx, sb)
+	return nil
+}
+
+// erase apaga em segundo plano a sandbox que já está em StateDeleting.
+func (s *Service) erase(ctx context.Context, sb Sandbox) {
 	s.async(ctx, func(ctx context.Context) {
 		start := time.Now()
 		err := s.destroy(ctx, sb)
 		s.measure(StateDeleting, start, err)
 		if err != nil {
-			s.finish(ctx, id, StateDeleting, "", err)
+			s.finish(ctx, sb.ID, StateDeleting, "", err)
 			return
 		}
-		if err := s.store.DeleteSandbox(ctx, id); err != nil {
-			s.log.ErrorContext(ctx, "falha ao apagar registro da sandbox", "sandbox", id, "erro", err)
+		if err := s.store.DeleteSandbox(ctx, sb.ID); err != nil {
+			s.log.ErrorContext(ctx, "falha ao apagar registro da sandbox", "sandbox", sb.ID, "erro", err)
 		}
 	})
-	return nil
 }
 
 func (s *Service) destroy(ctx context.Context, sb Sandbox) error {

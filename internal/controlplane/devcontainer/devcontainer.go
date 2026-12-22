@@ -39,6 +39,8 @@ type File struct {
 	// Agent é o programa das sessões; vazio mantém o atual.
 	Agent        string
 	Instructions string
+	// Size é um tamanho do catálogo da instalação.
+	Size string
 }
 
 // refused explica cada propriedade que não é aceita.
@@ -266,6 +268,8 @@ func (p *parser) customizations(raw json.RawMessage) {
 			p.decode(name, mine[key], &p.file.Description, "um texto")
 		case "agent":
 			p.decode(name, mine[key], &p.file.Agent, "um texto")
+		case "size":
+			p.decode(name, mine[key], &p.file.Size, "um texto")
 		case "instructions":
 			p.file.Instructions = p.lines(name, mine[key])
 		default:
@@ -298,6 +302,7 @@ func Render(f File) string {
 	type custom struct {
 		Description  string `json:"description,omitempty"`
 		Agent        string `json:"agent,omitempty"`
+		Size         string `json:"size,omitempty"`
 		Instructions any    `json:"instructions,omitempty"`
 	}
 	out := struct {
@@ -327,7 +332,7 @@ func Render(f File) string {
 	if f.DiskGB > 0 {
 		out.Requirements.Disk = strconv.Itoa(f.DiskGB) + "gb"
 	}
-	c := custom{Description: f.Description, Agent: f.Agent}
+	c := custom{Description: f.Description, Agent: f.Agent, Size: f.Size}
 	if text := strings.TrimSpace(f.Instructions); strings.Contains(text, "\n") {
 		c.Instructions = strings.Split(text, "\n")
 	} else if text != "" {

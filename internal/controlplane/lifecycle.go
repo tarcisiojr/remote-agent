@@ -49,6 +49,16 @@ func Transition(from SandboxState, ev Event) (SandboxState, error) {
 	return "", fmt.Errorf("%w: %s não aceita %s", ErrInvalidTransition, from, ev)
 }
 
+// On informa se a sandbox ocupa memória e processador, ou está para ocupar: são
+// as que contam em RunningPerUser. A que está suspendendo já cedeu a vaga.
+func (s SandboxState) On() bool {
+	switch s {
+	case StateProvisioning, StateRunning, StateResuming:
+		return true
+	}
+	return false
+}
+
 // Busy informa se a sandbox está no meio de uma operação.
 func (s SandboxState) Busy() bool {
 	switch s {

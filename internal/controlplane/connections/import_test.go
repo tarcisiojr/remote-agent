@@ -86,9 +86,9 @@ func installed(t *testing.T, db cp.Store, pending func(id string) error) old {
 	}
 	err := errors.Join(err1, err2, pending(ana.ID), pending(bia.ID),
 		legacy(ana.ID, "gitlab", "https://GitLab.com/"), legacy(ana.ID, "github", "https://github.com"), legacy(bia.ID, "gitlab", "https://git.example.com"),
-		db.CreateSandbox(ctx, cp.Sandbox{ID: "lab", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://gitlab.com/a/b", State: cp.StateRunning}, 0),
-		db.CreateSandbox(ctx, cp.Sandbox{ID: "publica", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://codeberg.org/a/b", State: cp.StateRunning}, 0),
-		db.CreateSandbox(ctx, cp.Sandbox{ID: "vazia", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateRunning}, 0),
+		db.CreateSandbox(ctx, cp.Sandbox{ID: "lab", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://gitlab.com/a/b", State: cp.StateRunning}, cp.Quota{}),
+		db.CreateSandbox(ctx, cp.Sandbox{ID: "publica", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://codeberg.org/a/b", State: cp.StateRunning}, cp.Quota{}),
+		db.CreateSandbox(ctx, cp.Sandbox{ID: "vazia", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}),
 		db.CreateTrigger(ctx, cp.Trigger{ID: "hub", Provider: "github", OwnerID: ana.ID, RepoURL: "https://github.com/a/b"}),
 		db.CreateTrigger(ctx, cp.Trigger{ID: "agenda", Provider: cp.ProviderSchedule, OwnerID: ana.ID, RepoURL: "https://gitlab.com/a/b"}),
 		db.CreateTrigger(ctx, cp.Trigger{ID: "trocado", Provider: "gitlab", OwnerID: ana.ID, RepoURL: "https://github.com/a/b"}),

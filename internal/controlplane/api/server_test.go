@@ -38,11 +38,11 @@ func (nopProvider) InstantCopy() bool { return false }
 func (nopProvider) Create(_ context.Context, s provider.Spec) (string, error) {
 	return "ref-" + s.SandboxID, nil
 }
-func (nopProvider) Start(context.Context, string) error           { return nil }
-func (nopProvider) Stop(context.Context, string) error            { return nil }
-func (nopProvider) Delete(context.Context, string) error          { return nil }
-func (nopProvider) DeleteVolume(context.Context, string) error    { return nil }
-func (nopProvider) Running(context.Context, string) (bool, error) { return true, nil }
+func (nopProvider) Start(context.Context, string, provider.Size) error { return nil }
+func (nopProvider) Stop(context.Context, string) error                 { return nil }
+func (nopProvider) Delete(context.Context, string) error               { return nil }
+func (nopProvider) DeleteVolume(context.Context, string) error         { return nil }
+func (nopProvider) Running(context.Context, string) (bool, error)      { return true, nil }
 func (nopProvider) CopyVolume(context.Context, string, string, string) error {
 	return nil
 }

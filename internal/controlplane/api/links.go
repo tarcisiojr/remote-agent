@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -89,10 +90,37 @@ func (s *Server) addLinkTool(srv *mcp.Server, sandboxID string) {
 type sandboxPatch struct {
 	Title        *string `json:"title"`
 	ConnectionID *string `json:"connectionId"`
+	// Size é um tamanho do catálogo; vazio volta ao do blueprint.
+	Size   *string `json:"size"`
+	Pinned *bool   `json:"pinned"`
+	// KeepOnSeconds mantém a sandbox ligada por este tempo; 0 volta à regra.
+	KeepOnSeconds *int64 `json:"keepOnSeconds"`
 }
 
-// handlePatchSandbox muda o título (vazio devolve a escolha ao agente) e a
-// conta de código.
+// maxKeepOn só impede que os segundos estourem ao virar uma duração: quem limita
+// o prazo é a política.
+const maxKeepOn = int64(365 * 24 * 3600)
+
+// keepSandbox aplica o que a pessoa decidiu sobre o ciclo de vida da sandbox.
+func (s *Server) keepSandbox(ctx context.Context, user cp.User, id string, body sandboxPatch) error {
+	if body.Size != nil {
+		if err := s.svc.ResizeSandbox(ctx, user, id, *body.Size); err != nil {
+			return err
+		}
+	}
+	if body.Pinned != nil {
+		if err := s.svc.PinSandbox(ctx, user, id, *body.Pinned); err != nil {
+			return err
+		}
+	}
+	if body.KeepOnSeconds != nil {
+		return s.svc.KeepOn(ctx, user, id, time.Duration(max(-1, min(*body.KeepOnSeconds, maxKeepOn)))*time.Second)
+	}
+	return nil
+}
+
+// handlePatchSandbox muda o título (vazio devolve a escolha ao agente), a conta
+// de código e o que a pessoa decide do ciclo de vida.
 func (s *Server) handlePatchSandbox(w http.ResponseWriter, r *http.Request) {
 	var body sandboxPatch
 	if !DecodeJSON(w, r, &body) {
@@ -110,6 +138,10 @@ func (s *Server) handlePatchSandbox(w http.ResponseWriter, r *http.Request) {
 			writeDomainError(w, err)
 			return
 		}
+	}
+	if err := s.keepSandbox(r.Context(), user, id, body); err != nil {
+		writeDomainError(w, err)
+		return
 	}
 	view, err := s.svc.View(r.Context(), user, id)
 	if err != nil {

@@ -167,7 +167,7 @@ func TestReservaOrfaSoSaiComOBancoDePe(t *testing.T) {
 	}
 	// Sem poder conferir se uma tarefa pegou a reserva, ela não é apagada.
 	db.Fail("GetSandbox")
-	if err := a.Auto.KeepWarm(ctx); err != nil || len(pooled(t, a, tr.ID)) != 1 {
+	if err := a.Auto.KeepWarm(ctx); !errors.Is(err, storetest.ErrInjected) || len(pooled(t, a, tr.ID)) != 1 {
 		t.Fatalf("reserva não conferida: %v", err)
 	}
 	db.Fail("GetUser")

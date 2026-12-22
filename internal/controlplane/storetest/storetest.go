@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,10 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("contas de código", func(t *testing.T) { testConnections(t, newStore(t)) })
 	t.Run("conta dos recursos", func(t *testing.T) { testBoundConnections(t, newStore(t)) })
 	t.Run("reservas", func(t *testing.T) { testWarmSandboxes(t, newStore(t)) })
+	t.Run("ciclo de vida", func(t *testing.T) { testLifecycle(t, newStore(t)) })
+	t.Run("vagas simultâneas", func(t *testing.T) { testRunningTogether(t, newStore(t)) })
+	t.Run("tudo o que liga, junto", func(t *testing.T) { testRunningMixed(t, newStore(t)) })
+	t.Run("tarefas em espera", func(t *testing.T) { testWaitingTasks(t, newStore(t)) })
 	t.Run("webhooks", func(t *testing.T) { testWebhooks(t, newStore(t)) })
 	t.Run("eventos das sandboxes", func(t *testing.T) { testEvents(t, newStore(t)) })
 	t.Run("eventos das tarefas", func(t *testing.T) { testTaskEvents(t, newStore(t)) })
@@ -352,15 +357,15 @@ func testSandboxes(t *testing.T, s cp.Store) {
 	bia, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|4", Email: "d@x.com", Name: "Duda", Role: cp.RoleDev})
 	for i, owner := range []string{ana.ID, ana.ID, bia.ID} {
 		sb := cp.Sandbox{ID: fmt.Sprintf("sbx-%d", i), OwnerID: owner, Blueprint: "linux", State: cp.StateProvisioning}
-		if err := s.CreateSandbox(ctx, sb, 0); err != nil {
+		if err := s.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-0", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateProvisioning}, 0); !errors.Is(err, cp.ErrConflict) {
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-0", OwnerID: ana.ID, Blueprint: "linux", State: cp.StateProvisioning}, cp.Quota{}); !errors.Is(err, cp.ErrConflict) {
 		t.Fatalf("id repetido: %v", err)
 	}
 	wip := cp.Sandbox{ID: "sbx-wip", OwnerID: ana.ID, Blueprint: "linux", RepoURL: "https://x/a/b", SaveWIP: true, State: cp.StateProvisioning}
-	if err := s.CreateSandbox(ctx, wip, 0); err != nil {
+	if err := s.CreateSandbox(ctx, wip, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.GetSandbox(ctx, wip.ID); err != nil || !got.SaveWIP {
@@ -497,7 +502,7 @@ func testVersions(t *testing.T, s cp.Store) {
 func testProposals(t *testing.T, s cp.Store) {
 	eva, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|11", Email: "eva@x.com", Name: "Eva", Role: cp.RoleDev})
 	leo, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|12", Email: "leo@x.com", Name: "Léo", Role: cp.RoleDev})
-	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-prop", OwnerID: eva.ID, Blueprint: "linux", State: cp.StateRunning}, 0); err != nil {
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-prop", OwnerID: eva.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []cp.BlueprintProposal{
@@ -708,7 +713,7 @@ func testPageTasks(t *testing.T, s cp.Store, owner string) {
 func testLinks(t *testing.T, s cp.Store, owner string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-vinculos", OwnerID: owner, Blueprint: "x", State: cp.StateRunning}, 0); err != nil {
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-vinculos", OwnerID: owner, Blueprint: "x", State: cp.StateRunning}, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetSandboxTitle(ctx, "sbx-vinculos", "Login", true); err != nil {
@@ -792,13 +797,16 @@ func testSchedules(t *testing.T, s cp.Store, owner string) {
 func testLimits(t *testing.T, s cp.Store) {
 	t.Helper()
 	ctx := context.Background()
-	want := cp.Limits{IdleSuspend: 3600, DoneSuspend: 60, DoneKeep: 86400, SandboxesPerUser: 3, NotesPerHour: 4, EventsPerHour: 5}
+	want := cp.Limits{
+		IdleSuspend: 3600, DoneSuspend: 60, DoneKeep: 86400, KeepSuspended: 172800, KeepOnMax: 60, SandboxesPerUser: 3, RunningPerUser: 2, PinnedPerUser: 1,
+		NotesPerHour: 4, EventsPerHour: 5, Sizes: []cp.Size{{Name: "Pequeno", CPUs: 1, MemoryMB: 1024}},
+	}
 	for _, l := range []*cp.Limits{nil, {SandboxesPerUser: 1}, &want} { // a segunda gravação substitui a primeira
 		if err := s.SetLimits(ctx, l); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := s.Limits(ctx); err != nil || got == nil || *got != want {
+	if got, err := s.Limits(ctx); err != nil || got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("Limits: %+v %v", got, err)
 	}
 	if err := s.SetLimits(ctx, nil); err != nil {
@@ -928,7 +936,7 @@ func testNetwork(t *testing.T, s cp.Store) {
 func testDoneTasks(t *testing.T, s cp.Store, owner string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-feita", OwnerID: owner, Blueprint: "linux", State: cp.StateRunning}, 0); err != nil {
+	if err := s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-feita", OwnerID: owner, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}); err != nil {
 		t.Fatal(err)
 	}
 	for id, sandbox := range map[string]string{"tsk-feita": "sbx-feita", "tsk-sem-sandbox": "sbx-apagada"} {
@@ -938,6 +946,28 @@ func testDoneTasks(t *testing.T, s cp.Store, owner string) {
 	}
 	if list, err := s.DoneTasks(ctx); err != nil || len(list) != 1 || list[0].ID != "tsk-feita" {
 		t.Fatalf("DoneTasks: %+v %v", list, err)
+	}
+	// Nenhuma fica de fora, por mais que haja.
+	const many = 210
+	for i := range many {
+		if err := s.CreateTask(ctx, cp.Task{ID: fmt.Sprintf("tsk-feita-%d", i), TriggerID: "trg-1", OwnerID: owner, SandboxID: "sbx-feita", State: cp.TaskDone}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, err := s.DoneTasks(ctx); err != nil || len(list) != many+1 {
+		t.Fatalf("DoneTasks: %d %v", len(list), err)
+	}
+	if err := s.UpdateSandbox(ctx, "sbx-feita", cp.StateRunning, cp.StateSuspending, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.DoneTasks(ctx); err != nil || len(list) != many+1 {
+		t.Fatalf("a que está suspendendo conta: %d %v", len(list), err)
+	}
+	if err := s.UpdateSandbox(ctx, "sbx-feita", cp.StateSuspending, cp.StateDeleting, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.DoneTasks(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("a que está sendo apagada não interessa: %d %v", len(list), err)
 	}
 	if err := s.DeleteSandbox(ctx, "sbx-feita"); err != nil {
 		t.Fatal(err)
@@ -967,7 +997,7 @@ func testConcurrentSandboxes(t *testing.T, s cp.Store, owner string) {
 	}
 	created := together(func(i int) error {
 		sb := cp.Sandbox{ID: fmt.Sprintf("sbx-junto-%d", i), OwnerID: owner, Blueprint: "linux", State: cp.StateRunning}
-		return s.CreateSandbox(ctx, sb, limit)
+		return s.CreateSandbox(ctx, sb, cp.Quota{Owned: limit})
 	})
 	if created != limit-1 {
 		t.Errorf("criações aceitas: %d, esperado %d", created, limit-1)
@@ -1005,7 +1035,7 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 		{ID: "sbx-w5", Blueprint: "linux", State: cp.StateRunning},
 	} {
 		sb.OwnerID = ana.ID
-		if err := s.CreateSandbox(ctx, sb, 0); err != nil {
+		if err := s.CreateSandbox(ctx, sb, cp.Quota{}); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(2 * time.Millisecond) // a mais antiga sai primeiro
@@ -1015,7 +1045,7 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 	}
 	var claimed []string
 	for range 3 {
-		sb, err := s.ClaimWarmSandbox(ctx, "trg-1", "linux", "con-1")
+		sb, err := s.ClaimWarmSandbox(ctx, "trg-1", "linux", "con-1", 0)
 		if errors.Is(err, cp.ErrNotFound) {
 			break
 		}
@@ -1031,7 +1061,7 @@ func testWarmSandboxes(t *testing.T, s cp.Store) {
 	if got, _ := s.GetSandbox(ctx, "sbx-w1"); got.Pool != "" {
 		t.Fatalf("a tirada deixa a reserva: %+v", got)
 	}
-	if _, err := s.ClaimWarmSandbox(ctx, "", "linux", ""); !errors.Is(err, cp.ErrNotFound) {
+	if _, err := s.ClaimWarmSandbox(ctx, "", "linux", "", 0); !errors.Is(err, cp.ErrNotFound) {
 		t.Fatalf("sem gatilho não há reserva: %v", err)
 	}
 }

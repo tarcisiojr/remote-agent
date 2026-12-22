@@ -69,13 +69,18 @@ type WebSessionStore interface {
 
 // SandboxStore guarda as sandboxes.
 type SandboxStore interface {
-	// CreateSandbox devolve ErrConflict se o dono já tiver limit sandboxes. A
-	// conferência e a criação são uma coisa só; limit 0 não limita.
-	CreateSandbox(ctx context.Context, s Sandbox, limit int) error
+	// CreateSandbox devolve ErrConflict se o dono já tiver quota.Owned sandboxes
+	// e RunningLimitError se tiver quota.Running ligadas. A conferência e a
+	// criação são uma coisa só.
+	CreateSandbox(ctx context.Context, s Sandbox, quota Quota) error
+	// ResumeSandbox passa a sandbox de from para StateResuming, como
+	// UpdateSandbox, se o dono tiver menos que running ligadas; 0 não limita.
+	ResumeSandbox(ctx context.Context, id string, from SandboxState, running int) error
 	GetSandbox(ctx context.Context, id string) (Sandbox, error)
 	ListSandboxes(ctx context.Context, reach Reach) ([]Sandbox, error)
 	// UpdateSandbox passa a sandbox de from para to. Devolve ErrConflict se ela
-	// não estiver mais em from: outra operação chegou antes.
+	// não estiver mais em from: outra operação chegou antes. Suspender marca
+	// SuspendedAt, encerra KeepOnUntil e esquece o que se sabia do trabalho; retomar desfaz a exclusão marcada.
 	UpdateSandbox(ctx context.Context, id string, from, to SandboxState, providerRef, lastError string) error
 	SetSandboxTitle(ctx context.Context, id, title string, byUser bool) error
 	// SetSandboxConnection troca a conta de código de from para to. Não conta
@@ -84,9 +89,47 @@ type SandboxStore interface {
 	SetSandboxConnection(ctx context.Context, id, from, to string) error
 	// ClaimWarmSandbox tira da reserva do gatilho pool a sandbox mais antiga do
 	// blueprint e da conta de código, ligada ou desligada. Duas tarefas nunca
-	// pegam a mesma; sem reserva, devolve ErrNotFound.
-	ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string) (Sandbox, error)
+	// pegam a mesma; sem reserva, devolve ErrNotFound. Ela passa a contar nas
+	// ligadas do dono, que são no máximo running; 0 não limita.
+	ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectionID string, running int) (Sandbox, error)
 	DeleteSandbox(ctx context.Context, id string) error
+	// PinSandbox fixa ou solta a sandbox. Fixar desfaz a exclusão marcada e
+	// devolve ErrConflict se o dono já tiver limit fixadas.
+	PinSandbox(ctx context.Context, id string, pinned bool, limit int) error
+	// SetSandboxKeepOn adia a suspensão por falta de uso; nil volta à regra.
+	// since é quando o dono pediu.
+	SetSandboxKeepOn(ctx context.Context, id string, since time.Time, until *time.Time) error
+	SetSandboxSize(ctx context.Context, id, size string) error
+	// SetSandboxWork guarda o que a sandbox respondeu. Suspender a marca antes
+	// como WorkUnknown: sem resposta, é o que fica.
+	SetSandboxWork(ctx context.Context, id string, work WorkState) error
+	// SetSandboxAgreedKeep troca AgreedKeep de from para to. Se ele não for mais
+	// from, ou se ela estiver fixada, nada muda.
+	SetSandboxAgreedKeep(ctx context.Context, id string, from, to int64) error
+	// SetSandboxRetention marca a exclusão de uma sandbox suspensa. Devolve
+	// ErrConflict se ela não estiver mais suspensa.
+	SetSandboxRetention(ctx context.Context, id string, r Retention) error
+	// ExpireSandbox passa a StateDeleting a sandbox que ainda está como foi lida.
+	// Devolve ErrConflict se ela foi retomada, fixada ou remarcada.
+	ExpireSandbox(ctx context.Context, id string, seen Expiry) error
+	// YieldReserve é UpdateSandbox para a que ainda é reserva de pool. Devolve
+	// ErrConflict se uma tarefa a pegou.
+	YieldReserve(ctx context.Context, id, pool string, from, to SandboxState) error
+}
+
+// Expiry é a sandbox suspensa como estava quando se decidiu apagá-la.
+type Expiry struct {
+	SuspendedAt, DeleteAt *time.Time
+	// PinnedToo apaga a fixada: a política não deixa mais fixar.
+	PinnedToo bool
+}
+
+// Quota é quantas sandboxes uma pessoa pode ter e quantas ligadas; 0 não limita.
+type Quota struct {
+	Owned, Running int
+	// Reserve é a criação de uma reserva da automação: conta as outras reservas e
+	// deixa uma vaga livre. Para a pessoa, as reservas não contam: elas cedem.
+	Reserve bool
 }
 
 // LinkStore guarda a que cada sandbox está ligada.
@@ -258,6 +301,15 @@ type TaskStore interface {
 	TriggerTasksSince(ctx context.Context, triggerID string, since time.Time) ([]Task, error)
 	// StartingTasks traz as tarefas que ainda estão abrindo.
 	StartingTasks(ctx context.Context) ([]Task, error)
+	// WaitTask põe a tarefa à espera de uma vaga, com o que falta dizer ao
+	// agente. Quem já esperava mantém o lugar na fila, e o texto novo vai depois
+	// do que já estava guardado. Pending some quando ela começa ou falha.
+	WaitTask(ctx context.Context, id, pending, detail string) error
+	// WaitingTasks traz as tarefas que esperam, da que espera há mais tempo.
+	WaitingTasks(ctx context.Context) ([]Task, error)
+	// StartWaiting tira a tarefa da espera e a devolve. Só um leva cada uma:
+	// ErrNotFound se ela não espera mais. Pending fica até ela começar.
+	StartWaiting(ctx context.Context, id string) (Task, error)
 	// CountNote registra em now uma instrução para a tarefa e libera de novo as
 	// ações na issue. Devolve false, sem registrar, se já houve limit na última hora.
 	CountNote(ctx context.Context, taskID string, now time.Time, limit int) (bool, error)
@@ -269,7 +321,8 @@ type TaskStore interface {
 	// createdAt. As tarefas não têm time: do alcance, valem o dono e All. Uma
 	// tarefa em andamento cuja sandbox não existe mais vem como TaskStopped.
 	PageTasks(ctx context.Context, reach Reach, q PageQuery) ([]Task, error)
-	// DoneTasks traz as tarefas concluídas cuja sandbox ainda existe.
+	// DoneTasks traz todas as tarefas concluídas cuja sandbox está ligada,
+	// suspendendo ou suspensa.
 	DoneTasks(ctx context.Context) ([]Task, error)
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,8 @@ type errorDetail struct {
 	// Details diz quais campos foram recusados, quando se sabe.
 	Details   []errorItem `json:"details,omitempty"`
 	RequestID string      `json:"requestId,omitempty"`
+	// Sandboxes são as ligadas, quando a recusa é o limite delas.
+	Sandboxes []cp.OnSandbox `json:"sandboxes,omitempty"`
 }
 
 type errorItem struct {
@@ -40,9 +43,16 @@ type apiError struct {
 func (e *apiError) Error() string { return e.message }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	// Montado antes de responder: uma falha no meio sairia como 200 sem corpo.
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(v); err != nil {
+		slog.Error("resposta que não vira JSON", "pedido", w.Header().Get(requestIDHeader), "erro", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "erro interno")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(body.Bytes())
 }
 
 // writeCreated responde a criação de um recurso que tem endereço próprio.
@@ -67,7 +77,12 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
 	var token *connections.RejectedError
+	var full *cp.RunningLimitError
 	switch {
+	case errors.As(err, &full):
+		writeJSON(w, http.StatusConflict, errorBody{Error: errorDetail{
+			Code: "running_limit", Message: err.Error(), Sandboxes: full.Sandboxes, RequestID: w.Header().Get(requestIDHeader),
+		}})
 	case errors.As(err, &missing):
 		writeAccountMissing(w, missing)
 	case errors.As(err, &token):

@@ -170,6 +170,7 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 403 | `forbidden`, `csrf`, `origin`, `password_change_required`, `insufficient_scope`, `token_not_allowed` | Sem permissão |
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
 | 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite |
+| 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
 | 409 | `connection_ambiguous`, `identity_change` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
 | 412 | `connection_gone`, `connection_token_missing` | A conta escolhida foi apagada, ou está sem token |
@@ -212,9 +213,9 @@ Endereços relativos a `/api/v1`.
 | `GET /webhook-policy` | Regras dos webhooks: `enabled` e `hosts` (destinos aceitos; vazio aceita qualquer um da internet) |
 | `PUT /webhook-policy` | Altera (administrador); desligar descarta o que esperava na fila |
 | `GET /sandboxes` | Lista |
-| `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`) |
+| `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`). `size` escolhe um dos tamanhos permitidos (vazio, o do blueprint). 409 `running_limit` se não há vaga entre as ligadas |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
-| `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador |
+| `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador. `size` é um tamanho permitido (vazio, o do blueprint) e vale ao retomar. Só o dono usa `pinned`, que impede a exclusão automática, e `keepOnSeconds`, que a mantém ligada sem uso por esse tempo (0 cancela) |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
@@ -268,8 +269,10 @@ Endereços relativos a `/api/v1`.
 | `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
 | `GET /connections/{id}/usage` | O que usa a conta: `sandboxes` e `triggers` (com `schedule` nos agendamentos) |
 | `GET /connections/{id}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa que usam a conta com pedidos incompletos, que não criam nada |
-| `GET /limits` | Tempos e limites (administrador) |
-| `PUT /limits` | Altera |
+| `GET /limits` | Tempos, limites e catálogo de tamanhos (administrador). `usage` conta as sandboxes ligadas, suspensas, com data para serem apagadas (`scheduled`) e guardadas por terem, ou poderem ter, trabalho não enviado (`held`) |
+| `POST /limits/preview` | O efeito dos valores enviados, sem salvar: quantas seriam suspensas (`suspended`), avisadas e apagadas em 7 dias (`deleted`), apagadas sem aviso por serem de tarefas concluídas, com tudo enviado, no prazo que já valia (`silent`), guardadas mesmo assim (`held`), que mudariam de recursos ao retomar (`resized`), e quantas pessoas já têm mais ligadas que o limite (`overRunning`) |
+| `GET /policy` | Os valores em vigor para quem pede, cada um com a origem (`installation`, `organization` ou `team`). Com `teamId`, os do time |
+| `PUT /limits` | Altera. O campo ausente fica como está; `sizes`, se vier, substitui o catálogo inteiro, e `[]` o esvazia |
 | `DELETE /limits` | Volta ao padrão |
 | `GET /agents` | Agentes que a plataforma conhece, com os homologados e o padrão marcados (todos veem, para escolher na sessão) |
 | `PUT /agents` | Homologa: `enabled` (ids) e `default` (administrador) |
@@ -282,7 +285,7 @@ Endereços relativos a `/api/v1`.
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |
-| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization` |
+| `PUT /teams/{id}` | Nome e `policy`, que só restringe a da organização (administrador). O que falta em `policy` segue a mesma regra de `PUT /organization`. `policy.limits` encurta tempos (`idleSuspend`, `doneSuspend`, `doneKeep`, `keepSuspended`, `keepOnMax`) e escolhe entre os tamanhos (`sizes`, os nomes): dentro dele, o campo ausente herda, e o que ampliaria não tem efeito. Sem `policy.limits`, os limites do time ficam como estão |
 | `DELETE /teams/{id}` | Apaga (administrador); os recursos voltam a ser pessoais do dono |
 | `GET /teams/{id}/members` | Membros |
 | `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |

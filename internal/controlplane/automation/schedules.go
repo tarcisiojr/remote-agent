@@ -226,6 +226,9 @@ func (a *Service) UpdateSchedule(ctx context.Context, user cp.User, id string, r
 	if err != nil {
 		return cp.Trigger{}, err
 	}
+	if t.TeamID != old.TeamID { // as sandboxes dele foram junto
+		a.svc.FollowPolicies(ctx)
+	}
 	a.svc.Audit(ctx, user, "schedule.update", t.ID, fmt.Sprintf("%s, repositório=%s, conta=%s, blueprint=%s", t.Name, t.RepoURL, t.ConnectionID, t.Blueprint))
 	return t, nil
 }
@@ -330,6 +333,9 @@ func (a *Service) runScheduled(ctx context.Context, owner cp.User, t cp.Trigger,
 // busy informa se a execução anterior ainda está abrindo ou se o agente mexeu
 // na tela há pouco. Sem resposta do Relay, a tarefa não é considerada ocupada.
 func (a *Service) busy(ctx context.Context, task cp.Task) bool {
+	if task.State == cp.TaskWaiting {
+		return true
+	}
 	if task.State == cp.TaskStarting {
 		return time.Since(task.UpdatedAt) < a.ReadyTimeout
 	}
@@ -339,7 +345,7 @@ func (a *Service) busy(ctx context.Context, task cp.Task) bool {
 	}
 	for _, s := range live.Sessions {
 		if s.Name == task.Session {
-			return time.Since(s.LastActivity) < busyWindow
+			return s.Busy || time.Since(s.LastActivity) < busyWindow
 		}
 	}
 	return false

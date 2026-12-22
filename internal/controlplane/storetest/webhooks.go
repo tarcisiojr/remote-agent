@@ -83,7 +83,7 @@ func (h hooks) types(id string) []cp.EventType {
 func (h hooks) sandbox(id string, owner cp.User, team string) {
 	h.Helper()
 	h.must(h.s.CreateSandbox(ctx, cp.Sandbox{ID: id, OwnerID: owner.ID, TeamID: team, Title: "Segredo do título", Blueprint: "b",
-		RepoURL: "https://git.example.com/acme/api", State: cp.StateProvisioning}, 0))
+		RepoURL: "https://git.example.com/acme/api", State: cp.StateProvisioning}, cp.Quota{}))
 }
 
 var anyLimits = cp.DeliveryLimits{Total: 100, PerHost: 100, PerOwner: 100}
@@ -162,6 +162,26 @@ func testEvents(t *testing.T, s cp.Store) {
 	step(cp.StateRunning, cp.StateRunning)
 	step(cp.StateRunning, cp.StateSuspending)
 	step(cp.StateSuspending, cp.StateSuspended)
+	now := time.Now().UTC()
+	soon, later := now.Add(7*24*time.Hour), now.Add(9*24*time.Hour)
+	for _, r := range []cp.Retention{
+		{NoticeAt: &now}, // avisada de que fica: sem data, sem evento
+		{DeleteAt: &soon, NoticeAt: &now},
+		{DeleteAt: &soon, NoticeAt: &now, NoticeSent: true}, // o aviso saiu: a data é a mesma
+		{DeleteAt: &later, NoticeAt: &now, NoticeSent: true},
+		{},
+	} {
+		h.must(s.SetSandboxRetention(ctx, "sbx-e1", r))
+	}
+	var dates []string
+	for _, d := range h.history("whk-time") {
+		if d.Type == cp.EventSandboxExpiring {
+			var body struct{ Data struct{ DeleteAt time.Time } }
+			h.must(json.Unmarshal([]byte(d.Body), &body))
+			dates = append(dates, body.Data.DeleteAt.Format(time.DateOnly))
+		}
+	}
+	h.check(fmt.Sprintf("um evento por data: %v", dates), slices.Equal(dates, []string{soon.Format(time.DateOnly), later.Format(time.DateOnly)}))
 	step(cp.StateSuspended, cp.StateResuming)
 	step(cp.StateResuming, cp.StateFailed)
 	link := cp.Link{Kind: cp.LinkChange, Source: "gitlab", Ref: "!3", Title: "Segredo do título", URL: "https://git.example.com/3", State: cp.LinkOpen}
@@ -169,7 +189,7 @@ func testEvents(t *testing.T, s cp.Store) {
 	h.must(s.PutLink(ctx, "sbx-e1", link)) // atualizar não é abrir
 	h.must(s.PutLink(ctx, "sbx-e1", cp.Link{Kind: cp.LinkIssue, URL: "https://git.example.com/4"}))
 	h.must(s.DeleteSandbox(ctx, "sbx-e1"))
-	all := []cp.EventType{cp.EventChangeOpened, cp.EventSandboxCreated, cp.EventSandboxDeleted, cp.EventSandboxFailed, cp.EventSandboxReady, cp.EventSandboxSuspended}
+	all := []cp.EventType{cp.EventChangeOpened, cp.EventSandboxCreated, cp.EventSandboxDeleted, cp.EventSandboxExpiring, cp.EventSandboxExpiring, cp.EventSandboxFailed, cp.EventSandboxReady, cp.EventSandboxSuspended}
 	for id, want := range map[string][]cp.EventType{
 		"whk-ana": all, "whk-time": all, "whk-org": all, "whk-bia": {}, "whk-pausado": {}, "whk-poucos": {cp.EventSandboxDeleted},
 	} {
@@ -217,20 +237,26 @@ func testTaskEvents(t *testing.T, s cp.Store) {
 	h.add("whk-ana", h.ana, cp.WebhookPersonal, "ana.example.com")
 	h.add("whk-time", h.bia, cp.WebhookTeam, "time.example.com")
 	// A reserva só existe para as pessoas quando uma tarefa a pega.
-	h.must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-r", OwnerID: h.ana.ID, Blueprint: "b", Pool: "trg-w", State: cp.StateProvisioning}, 0))
+	h.must(s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-r", OwnerID: h.ana.ID, Blueprint: "b", Pool: "trg-w", State: cp.StateProvisioning}, cp.Quota{}))
 	h.must(s.UpdateSandbox(ctx, "sbx-r", cp.StateProvisioning, cp.StateRunning, "", ""))
 	h.check("a reserva não aparece", len(h.history("whk-ana")) == 0)
-	_, err := s.ClaimWarmSandbox(ctx, "trg-w", "b", "")
+	_, err := s.ClaimWarmSandbox(ctx, "trg-w", "b", "", 0)
 	h.must(err)
 	h.check("a reserva entregue nasce pronta", slices.Equal(h.types("whk-ana"), []cp.EventType{cp.EventSandboxCreated, cp.EventSandboxReady}))
 
 	h.must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-w", OwnerID: h.ana.ID, TeamID: "team-w", Provider: "github", Blueprint: "b"}))
 	h.must(s.CreateTask(ctx, cp.Task{ID: "tsk-w", TriggerID: "trg-w", OwnerID: h.ana.ID, Project: "acme/api", IssueIID: 7, IssueURL: "https://u:senha@git.example.com/7", Title: "Título da issue", State: cp.TaskStarting}))
+	// Sem vaga, ela espera; tentar e não achar é a mesma espera.
+	h.must(s.WaitTask(ctx, "tsk-w", "faça", "sem vaga"))
+	_, err = s.StartWaiting(ctx, "tsk-w")
+	h.must(err)
+	h.must(s.WaitTask(ctx, "tsk-w", "", "sem vaga"))
+	h.check("a espera diz o motivo", strings.Contains(h.history("whk-time")[0].Body, `"reason":"limit"`))
 	for _, state := range []string{cp.TaskRunning, cp.TaskRunning, cp.TaskDone, cp.TaskRunning, cp.TaskFailed} {
 		h.must(s.UpdateTask(ctx, "tsk-w", "sbx-r", "issue-7", state, "motivo com token"))
 	}
 	h.check("tarefa que não existe", errors.Is(s.UpdateTask(ctx, "nao", "", "", cp.TaskDone, ""), cp.ErrNotFound))
-	want := []cp.EventType{cp.EventTaskCompleted, cp.EventTaskFailed, cp.EventTaskStarted, cp.EventTaskStarted}
+	want := []cp.EventType{cp.EventTaskCompleted, cp.EventTaskFailed, cp.EventTaskStarted, cp.EventTaskStarted, cp.EventTaskWaiting}
 	if got := h.types("whk-time"); !slices.Equal(got, want) {
 		t.Errorf("o time do gatilho recebeu %v, esperado %v", got, want)
 	}

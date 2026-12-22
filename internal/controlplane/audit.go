@@ -15,12 +15,13 @@ var Platform = User{Name: "Plataforma"}
 // a ação o lê. Uma ação nova fica do lado fechado até alguém a pôr aqui.
 var openDetails = []string{
 	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview",
+	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize",
 	"session.create", "session.create_by_agent", "session.kill",
 	"git.push", "merge_request.create", "pull_request.create",
 	"blueprint.create", "blueprint.choose", "blueprint.update", "blueprint.duplicate", "blueprint.delete",
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",
 	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm",
-	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox",
+	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
 	"limits.update", "agents.update", "agents.save", "network.allow", "network.block", "notifications.google_chat", "theme.install",
