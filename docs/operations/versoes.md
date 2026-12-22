@@ -208,7 +208,7 @@ A assinatura prova que o arquivo saiu do `release.yml` numa tag `v*`, e não que
 
 1. Ensaie: `make release-check` na sua máquina (requer Docker com buildx, Helm, oras e Python 3.11+) ou o disparo manual do workflow **Versão**, que faz tudo menos publicar.
 2. Num pull request, ponha a versão em `version` e `appVersion` do `Chart.yaml` e nas imagens do `values.yaml`, e troque `[Não lançado]` por `[X.Y.Z] - AAAA-MM-DD` no `CHANGELOG.md`, com uma seção `[Não lançado]` vazia acima.
-3. Depois do merge, crie a tag no commit da `main`: `git tag -s vX.Y.Z && git push origin vX.Y.Z`. Para testar antes, use `vX.Y.Z-rc.1` no mesmo commit: a candidata não muda nada no repositório.
+3. Depois do merge, crie a tag no commit da `main`: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`. Se você tem uma chave de assinatura no Git, use `-s` no lugar de `-a`; quem prova a origem do que é publicado é a assinatura do workflow. Para testar antes, use `vX.Y.Z-rc.1` no mesmo commit: a candidata não muda nada no repositório.
 
 O workflow confere a tag, o chart e o changelog, roda os testes, constrói, procura vulnerabilidades e ensaia a publicação num registry descartável. Só então envia as imagens sem tag, assina, põe as tags (a do chart por último) e cria a versão no GitHub. Uma tag publicada nunca é sobrescrita: para corrigir, lance outra versão.
 
