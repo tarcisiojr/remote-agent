@@ -73,6 +73,7 @@ spec:
     - name: images
       expression: >-
         object.spec.containers.map(c, c.image)
+        + object.spec.?initContainers.orValue([]).map(c, c.image)
         + object.spec.?volumes.orValue([]).filter(v, has(v.image)).map(v, v.image.?reference.orValue(''))
   validations:
     - expression: >-
