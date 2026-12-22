@@ -65,6 +65,18 @@ A interface não compara papel nem dono. A API devolve, em `can`, o que a pessoa
 - Os textos sobre o que os maintainers podem seguem a regra em vigor no time escolhido.
 - Quando o detalhe de uma ação é só do dono (`detailHidden`), a auditoria e a atividade dizem isso.
 
+## Duplicar um cadastro
+
+As listas de Configurações têm a ação **Duplicar**, que abre o formulário de criação preenchido. Nada é gravado até a pessoa salvar, e quem decide é a mesma rota de criar. O blueprint é a exceção: a cópia é feita no servidor e abre no editor.
+
+- O que a cópia leva está em `web/src/features/settings/duplicate/drafts.ts`, uma função por cadastro. Cada uma lista os campos que copia: um campo novo não entra sozinho.
+- Segredo não é copiado, e o formulário diz o que informar de novo. O que é de um colega vem sem a conta dele, sem quem ele liberou e sem um time em que a pessoa não cria.
+- O que age sozinho nasce parado: agendamento e webhook pausados, provedor de login desligado e agente fora da homologação. O gatilho não tem pausa, então o formulário só cria depois de a pessoa marcar que ele já nasce ligado.
+- O time leva as regras, os limites e os repositórios; as pessoas ficam de fora. O token leva só o que a pessoa ainda pode dar.
+- Onde a linha já tem duas ações, Duplicar e apagar vão para o menu "…" (`RowMenu`).
+- O foco abre no nome. Esc e Cancelar o devolvem ao botão de origem.
+- Instruções de perfil não têm a ação, porque há uma só por nível. Os temas também não: a interface não os cria.
+
 ## Cabeçalho do terminal
 
 O título da sessão tem prioridade: é ele que diz em qual sessão se está digitando. O cabeçalho mede a própria largura, e não a da janela, porque a barra lateral aberta muda a conta. As regras estão em `web/src/features/header`.
