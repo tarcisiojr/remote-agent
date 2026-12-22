@@ -2,7 +2,7 @@ import { api, type Team, type TeamPolicy, type TeamProfilePolicy } from "@/lib/a
 import { ALL_REPOS } from "@/lib/repo-rule"
 
 /** Só a organização as define: num time, o servidor as recusa. */
-type OrganizationOnly = "teamAccounts" | "teamAccountsAnyRepo"
+type OrganizationOnly = "teamAccounts" | "teamAccountsAnyRepo" | "boardMovers"
 
 /**
  * As regras que a cópia de um time leva. Pessoas, administradores e o que é do time
@@ -10,8 +10,8 @@ type OrganizationOnly = "teamAccounts" | "teamAccountsAnyRepo"
  * de um time restrito nasceria sem a restrição.
  */
 export function teamPolicyCopy(policy: TeamPolicy): TeamPolicy {
-  const { maintainersEdit, noWebhooks, noTeamAccounts, limits, authorship, sharing } = policy
-  const copy = { maintainersEdit, noWebhooks, noTeamAccounts, limits, authorship, sharing }
+  const { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing } = policy
+  const copy = { maintainersEdit, noWebhooks, noTeamAccounts, noBoardMovers, limits, authorship, sharing }
   return copy satisfies Record<Exclude<keyof TeamPolicy, OrganizationOnly>, unknown>
 }
 

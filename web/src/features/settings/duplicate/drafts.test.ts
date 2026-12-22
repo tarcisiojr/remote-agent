@@ -90,6 +90,8 @@ const trigger = {
   createdAt: "",
   lastEvent: "",
   lastEventAt: null,
+  flow: null,
+  flowError: "",
   ...leaked,
 } as Trigger
 const hook = {

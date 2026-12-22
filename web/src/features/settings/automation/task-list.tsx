@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from "lucide-react"
+import { ExternalLinkIcon, KanbanIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -6,8 +6,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { allows } from "@/lib/permissions"
 import { usePages } from "@/lib/use-pages"
-import { api, type Task } from "@/lib/api"
+import { api, type Task, type TaskBoard } from "@/lib/api"
 import { formatRelative } from "@/lib/session-status"
+import { STAGE_NAMES } from "./flow"
 import { LoadError } from "../load-error"
 import { LoadMore } from "../load-more"
 import { SettingsGroupBlock } from "../settings-section"
@@ -44,6 +45,23 @@ function TaskTitle({ task }: { task: Task }) {
     >
       {text}
       <ExternalLinkIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+    </a>
+  )
+}
+
+/** Em que etapa do quadro a tarefa está. */
+function BoardPlace({ board }: { board: TaskBoard }) {
+  return (
+    <a
+      href={board.url}
+      target="_blank"
+      rel="noreferrer"
+      className="flex w-fit max-w-full items-center gap-1.5 pt-0.5 text-xs text-muted-foreground hover:underline pointer-coarse:min-h-11"
+    >
+      <KanbanIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {board.paused ? "Cartão fora do fluxo" : STAGE_NAMES[board.stage]} no quadro {board.board}
+      </span>
     </a>
   )
 }
@@ -85,6 +103,7 @@ export function TaskList({ onOpenSession }: { onOpenSession: (sandboxId: string,
                     <Badge variant={TASK_STATE[t.state].variant}>{TASK_STATE[t.state].label}</Badge>
                     {formatRelative(new Date(t.updatedAt), now)}
                   </p>
+                  {t.board && <BoardPlace board={t.board} />}
                   {t.state === "failed" && t.detail && <p className="truncate text-xs text-destructive">{t.detail}</p>}
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">

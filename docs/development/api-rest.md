@@ -125,6 +125,7 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 | `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `teamId`, `repo`, `createdAt` | `name`, `createdAt` |
 | `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
 | `/triggers` | `provider`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
+| `/triggers/{id}/boards` | `name` | `name` |
 | `/schedules` | `name`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `paused`, `nextRunAt` | `name`, `nextRunAt` |
 | `/memories` | `repo`, `teamId`, `title`, `byAgent`, `createdAt`, `updatedAt` | `title`, `createdAt`, `updatedAt` |
 | `/secrets` | `name` | `name` |
@@ -245,11 +246,15 @@ Endereços relativos a `/api/v1`.
 | `GET /blueprint-proposals` | Propostas dos agentes |
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |
-| `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
+| `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão, e `board`, em que etapa do quadro ela está |
 | `GET /triggers` | Lista; `blocked` diz por que o gatilho está parado, quando uma lista não libera o repositório dele |
 | `POST /triggers` | Cria; a resposta traz o segredo, menos para um token de API. `repoUrl` é obrigatório sem `source`. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
 | `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta, e um token de API não a troca; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
+| `GET /triggers/{id}/boards` | Quadros do repositório, lidos na hora com a conta do dono, com as colunas e, em `suggested`, a de nome parecido para cada etapa. Só para o dono, como as três seguintes |
+| `POST /triggers/{id}/flow/check` | Confere um acompanhamento sem ligá-lo: `problems` impede, `warnings` não, `queued` conta os cartões que já estão na fila |
+| `PUT /triggers/{id}/flow` | [Acompanha as tarefas por um quadro](../operations/trabalhar-pelo-quadro.md): `boardId`, `stages` (o ID da coluna de cada etapa: `queue`, obrigatória, `working`, `waiting`, `review`, `done` e `failed`), `anyMover` e `startQueued`. O gatilho passa a trazer `flow` e, se o cartão não puder andar, o motivo em `flowError` |
+| `DELETE /triggers/{id}/flow` | Deixa de acompanhar; as tarefas continuam |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas, com `blocked`, como nos gatilhos |
 | `POST /schedules` | Cria; aceita `agent`, `teamId` e `connectionId`, como os gatilhos |

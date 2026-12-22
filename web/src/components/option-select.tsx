@@ -19,6 +19,7 @@ interface Option {
 export function OptionSelect({
   id,
   label,
+  describedBy,
   options,
   value,
   onChange,
@@ -29,6 +30,7 @@ export function OptionSelect({
   id: string
   /** Para o campo sem rótulo visível. */
   label?: string
+  describedBy?: string
   options: readonly Option[]
   value: string
   onChange: (value: string) => void
@@ -38,7 +40,13 @@ export function OptionSelect({
 }) {
   return (
     <Select items={[...options]} value={value} onValueChange={(v) => v !== null && onChange(v)} disabled={disabled}>
-      <SelectTrigger id={id} aria-label={label} autoFocus={autoFocus} className="w-full pointer-coarse:h-11">
+      <SelectTrigger
+        id={id}
+        aria-label={label}
+        aria-describedby={describedBy}
+        autoFocus={autoFocus}
+        className="w-full pointer-coarse:h-11"
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

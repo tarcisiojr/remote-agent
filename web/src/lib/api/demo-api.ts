@@ -3,6 +3,7 @@ import {
   type Access,
   type ApiToken,
   type ApiTokenPolicy,
+  type BoardChoice,
   type Blueprint,
   type BlueprintProposal,
   type Connection,
@@ -101,6 +102,29 @@ interface DemoSandbox extends DemoKeeping {
 
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs("sandbox", "account activity delete keep open preview rename resume share suspend view")
+/** Os quadros de qualquer repositório na demonstração. */
+const demoBoards = (repoUrl: string): BoardChoice[] => {
+  const columns = ["Ideias", "Fila", "Fazendo", "Aguardando", "Em revisão", "Pronto"].map((name) => ({
+    id: name,
+    name,
+  }))
+  return [
+    {
+      id: "7",
+      name: "Sprint",
+      url: `${repoUrl}/-/boards/7`,
+      columns,
+      suggested: { queue: "Fila", working: "Fazendo", waiting: "Aguardando", review: "Em revisão", done: "Pronto" },
+    },
+    {
+      id: "9",
+      name: "Suporte",
+      url: `${repoUrl}/-/boards/9`,
+      columns: columns.slice(0, 3),
+      suggested: { queue: "Fila" },
+    },
+  ]
+}
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
@@ -843,6 +867,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
     return person
   }
+  const findTrigger = (id: string) => {
+    const trigger = triggers.find((t) => t.id === id)
+    if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+    return trigger
+  }
   const tasks: Task[] = [
     {
       id: "tsk-demo1",
@@ -854,6 +883,12 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       title: "Login falha com senha expirada",
       branch: "agent/issue-128",
       state: "running",
+      board: {
+        stage: "waiting",
+        column: "Aguardando",
+        board: "Sprint",
+        url: "https://gitlab.com/empresa/api/-/boards/7",
+      },
       createdAt: new Date(t0 - 2_400_000).toISOString(),
       updatedAt: new Date(t0 - 60_000).toISOString(),
       can: ["task:follow", "task:view"],
@@ -1621,19 +1656,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         blocked: "",
         lastEvent: "",
         lastEventAt: null,
+        flow: null,
+        flowError: "",
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
       return { ...trigger, secret: "segredo-de-demonstracao" }
     },
     async getTriggerWebhook(id) {
-      const trigger = triggers.find((t) => t.id === id)
-      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+      const trigger = findTrigger(id)
       return { ...trigger, secret: "segredo-de-demonstracao" }
     },
     async updateTrigger(id, patch) {
-      const trigger = triggers.find((t) => t.id === id)
-      if (!trigger) throw new ApiError(404, "not_found", "Gatilho não encontrado.")
+      const trigger = findTrigger(id)
       Object.assign(trigger, patch)
       trigger.mention = trigger.listen === "mention" ? trigger.mention || "/agent" : ""
       return { ...trigger }
@@ -1796,6 +1831,34 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           entry(1, 41, "sandbox.create", "blueprint=linux-claude"),
         ],
       }
+    },
+    async listBoards(id) {
+      return demoBoards(findTrigger(id).repoUrl)
+    },
+    async checkFlow(id) {
+      const polled = findTrigger(id).provider === "github"
+      return { problems: [], warnings: [], queued: 3, polled, moversAllowed: !!organization.policy.boardMovers }
+    },
+    async setFlow(id, { boardId, stages, anyMover = false }) {
+      const trigger = findTrigger(id)
+      const board = demoBoards(trigger.repoUrl).find((b) => b.id === boardId)
+      if (!board) throw new ApiError(422, "validation_failed", "Escolha o quadro.")
+      const chosen = Object.entries(stages).flatMap(([stage, column]) => {
+        const found = board.columns.find((c) => c.id === column)
+        return found ? [[stage, found]] : []
+      })
+      trigger.flow = {
+        boardId,
+        boardName: board.name,
+        boardUrl: board.url,
+        stages: Object.fromEntries(chosen),
+        anyMover,
+      }
+      return { ...trigger }
+    },
+    async clearFlow(id) {
+      const trigger = Object.assign(findTrigger(id), { flow: null, flowError: "" })
+      return { ...trigger }
     },
     async listTasks() {
       return { items: tasks, nextCursor: null }

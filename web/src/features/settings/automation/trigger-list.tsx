@@ -20,6 +20,7 @@ import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { Stopped } from "../stopped"
+import { FlowEditor } from "./flow-editor"
 import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
@@ -157,6 +158,7 @@ function TriggerList({
                 <TriggerAccountEditor trigger={t} />
               </div>
               {!isTool(t.provider) && <ListenEditor trigger={t} title={triggerTitle(t)} />}
+              {!isTool(t.provider) && <FlowEditor trigger={t} />}
               {!isTool(t.provider) && (
                 <div className="-ml-2 sm:hidden">
                   <AllowedUsersEditor trigger={t} provider={t.provider} />

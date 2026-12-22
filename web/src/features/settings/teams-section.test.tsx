@@ -140,6 +140,31 @@ it("renomeia, restringe e apaga um time", async () => {
   await waitFor(() => expect(api.deleteTeam).toHaveBeenCalledWith("team-web"))
 })
 
+it("a organização deixa quem move cartões comandar, e o time pode recusar", async () => {
+  const label = "Quem move cartões no quadro pode comandar o agente"
+  renderWithQuery(<TeamsSection {...links} />, admin)
+  await openTeam()
+  const [team, organization] = await screen.findAllByRole("switch", { name: label })
+  expect(team).toHaveAttribute("aria-disabled", "true")
+  expect(organization).not.toBeChecked()
+  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: true, boardMovers: true } })
+  await userEvent.click(organization)
+  await waitFor(() =>
+    expect(api.setOrganization).toHaveBeenCalledWith({
+      name: "Acme",
+      policy: { maintainersEdit: true, boardMovers: true },
+    })
+  )
+  await waitFor(() => expect(team).toBeChecked())
+  await userEvent.click(team)
+  await waitFor(() =>
+    expect(api.updateTeam).toHaveBeenLastCalledWith("team-web", {
+      name: "Web",
+      policy: { maintainersEdit: true, noBoardMovers: true },
+    })
+  )
+})
+
 it("o time não religa o que a organização desligou", async () => {
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
   renderWithQuery(<TeamsSection {...links} />, admin)
@@ -321,6 +346,7 @@ it("duplica um time com as regras dele e sem as pessoas", async () => {
   const policy = {
     maintainersEdit: false,
     noWebhooks: true,
+    noBoardMovers: true,
     noTeamAccounts: true,
     limits: { idleSuspend: 600 },
     authorship: { commit: false },

@@ -10,13 +10,24 @@ export function useShareTeams(): MyTeam[] {
   return useMe().teams.filter((t) => allows(t, "team:share"))
 }
 
+/** As regras da organização e, com um time, as dele. */
+function usePolicies(teamId: string, enabled = true) {
+  const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization(), enabled })
+  const inTeam = teamId !== ""
+  const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams(), enabled: enabled && inTeam })
+  return { organization: organization.data?.policy, team: teams.data?.find((t) => t.id === teamId)?.policy }
+}
+
 /** Se os maintainers do time agem no que é dos colegas: vale a regra mais restrita, a dele ou a da organização. */
 export function useMaintainersEdit(teamId: string): boolean {
-  const enabled = teamId !== ""
-  const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization(), enabled })
-  const teams = useQuery({ queryKey: queryKeys.teams, queryFn: () => api.listTeams(), enabled })
-  const team = teams.data?.find((t) => t.id === teamId)
-  return !!organization.data?.policy.maintainersEdit && !!team?.policy.maintainersEdit
+  const { organization, team } = usePolicies(teamId, teamId !== "")
+  return !!organization?.maintainersEdit && !!team?.maintainersEdit
+}
+
+/** Se um gatilho pode aceitar comandos de quem só move cartões no quadro. */
+export function useBoardMovers(teamId: string): boolean {
+  const { organization, team } = usePolicies(teamId)
+  return !!organization?.boardMovers && (teamId === "" || (!!team && !team.noBoardMovers))
 }
 
 /**

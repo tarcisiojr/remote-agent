@@ -29,6 +29,10 @@ var (
 		filters: map[string]fieldKind{"provider": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
+	boardList = listSpec{
+		filters: map[string]fieldKind{"name": textField},
+		sort:    []string{"name"},
+	}
 	scheduleList = listSpec{
 		filters: map[string]fieldKind{"name": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "paused": boolField, "nextRunAt": timeField},
 		sort:    []string{"name", "nextRunAt"},

@@ -354,6 +354,22 @@ describe("integrações, segredos e automação", () => {
   })
 })
 
+it("chama as rotas do quadro do gatilho", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, list([{ id: "5" }])))
+  const api = createHttpApi(fetcher)
+  const flow = { boardId: "5", stages: { queue: "label:Fila" } }
+  await expect(api.listBoards("trg-1")).resolves.toEqual([{ id: "5" }])
+  await api.checkFlow("trg-1", flow)
+  await api.setFlow("trg-1", { ...flow, startQueued: true })
+  await api.clearFlow("trg-1")
+  expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]} ${c[1]?.body ?? ""}`.trim())).toEqual([
+    "GET /api/v1/triggers/trg-1/boards?_limit=200",
+    `POST /api/v1/triggers/trg-1/flow/check ${JSON.stringify(flow)}`,
+    `PUT /api/v1/triggers/trg-1/flow ${JSON.stringify({ ...flow, startQueued: true })}`,
+    "DELETE /api/v1/triggers/trg-1/flow",
+  ])
+})
+
 it("chama as rotas das listas de repositórios", async () => {
   const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, ALL_REPOS))
   const api = createHttpApi(fetcher)

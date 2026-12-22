@@ -96,6 +96,7 @@ const ACTIONS: Record<string, string> = {
   "trigger.instructions": "mudou as instruções do gatilho",
   "trigger.agent": "mudou o agente do gatilho",
   "trigger.warm": "mudou a reserva de sandboxes do gatilho",
+  "trigger.flow": "mudou o quadro do gatilho",
   "trigger.secret": "consultou o secret do webhook",
   "memory.enable": "ligou a memória dos agentes de",
   "memory.disable": "desligou a memória dos agentes de",

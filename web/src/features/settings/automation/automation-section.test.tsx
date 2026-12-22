@@ -88,3 +88,15 @@ it("não oferece acompanhar a tarefa de outra pessoa", async () => {
   expect(await screen.findByText("Corrige login")).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Acompanhar" })).toBeNull()
 })
+
+it("mostra em que etapa do quadro a tarefa está", async () => {
+  const board = { stage: "waiting" as const, column: "Aguardando", board: "Sprint", url: "https://git.example.com/b/5" }
+  api.listTasks.mockResolvedValue({
+    items: [task({ board }), task({ id: "tsk-2", board: { ...board, paused: true } })],
+    nextCursor: null,
+  })
+  renderWithQuery(<AutomationSection onOpenConnections={vi.fn()} onOpenSession={vi.fn()} />)
+  const link = await screen.findByRole("link", { name: "Esperando resposta no quadro Sprint" })
+  expect(link).toHaveAttribute("href", board.url)
+  expect(screen.getByRole("link", { name: "Cartão fora do fluxo no quadro Sprint" })).toBeTruthy()
+})

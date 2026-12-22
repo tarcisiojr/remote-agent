@@ -35,6 +35,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
 	)
 	a.scheduleRoutes(mux, s)
+	a.flowRoutes(mux, s)
 	// Chamados de fora: autenticados pelo segredo do gatilho, não por sessão.
 	mux.HandleFunc("POST /api/hooks/{provider}/{id}", a.repoHook)
 	mux.HandleFunc("POST /api/hooks/events/{id}", a.toolHook)
@@ -139,11 +140,7 @@ func (a *AutomationRoutes) patchTrigger(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	t, err := a.Automation.UpdateTrigger(r.Context(), UserFrom(r), r.PathValue("id"), req)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, a.view(r, t, a.server.svc.OwnerNames(r.Context())(t.OwnerID), a.blocked(r, t)))
+	a.writeTrigger(w, r, t, err)
 }
 
 func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request) {
@@ -158,16 +155,25 @@ func (a *AutomationRoutes) deleteTrigger(w http.ResponseWriter, r *http.Request)
 type taskView struct {
 	cp.Task
 	Can []cp.Action `json:"can"`
+	// Board é onde a tarefa está no quadro; ausente, nenhum a acompanha.
+	Board *automation.TaskBoard `json:"board,omitempty"`
 }
 
 func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
 	user := UserFrom(r)
 	writePage(w, r, taskList, func(q cp.PageQuery) ([]taskView, error) {
 		tasks, err := a.Automation.PageTasks(r.Context(), user, q)
-		views := make([]taskView, 0, len(tasks))
-		for _, t := range tasks {
-			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource())})
+		if err != nil {
+			return nil, err
 		}
-		return views, err
+		boards, err := a.Automation.TaskBoards(r.Context(), tasks)
+		if err != nil {
+			return nil, err
+		}
+		views := make([]taskView, 0, len(tasks))
+		for i, t := range tasks {
+			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource()), boards[i]})
+		}
+		return views, nil
 	}, func(t taskView) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })
 }

@@ -34,6 +34,8 @@ import (
 // fakeGitLabUsers são as pessoas de cada token que o GitLab simulado aceita.
 var fakeGitLabUsers = map[string]string{"bom": "ana", "bom-pessoal": "ana-pessoal"}
 
+const fakeBoard = `{"id":5,"name":"Sprint","lists":[{"label":{"name":"Fila"}}]}`
+
 // fakeGitLabAPI registra os MRs e comentários, com o usuário do token.
 type fakeGitLabAPI struct {
 	mu     sync.Mutex
@@ -69,6 +71,12 @@ func (f *fakeGitLabAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"username": username})
 	case r.URL.Path == "/api/v4/projects":
 		_, _ = w.Write([]byte(`[{"path_with_namespace":"acme/api"},{"path_with_namespace":"outro/x"}]`))
+	case strings.HasSuffix(r.URL.Path, "/boards"):
+		_, _ = w.Write([]byte("[" + fakeBoard + "]"))
+	case strings.HasSuffix(r.URL.Path, "/boards/5"):
+		_, _ = w.Write([]byte(fakeBoard))
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/issues"):
+		_, _ = w.Write([]byte(`[]`))
 	case strings.HasSuffix(r.URL.Path, "/merge_requests"):
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"iid": 3, "web_url": "https://gitlab/mr/3"})

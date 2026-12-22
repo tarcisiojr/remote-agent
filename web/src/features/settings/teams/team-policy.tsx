@@ -18,6 +18,7 @@ import { TeamLimits } from "./team-limits"
 import { useRefreshTeams } from "./use-refresh-teams"
 
 const MAINTAINERS = "Maintainers agem no que é dos colegas de time"
+const MOVERS = "Quem move cartões no quadro pode comandar o agente"
 
 /** Nome, regras e fim do time. */
 export function TeamSettings({
@@ -79,6 +80,17 @@ export function TeamSettings({
             : "Desligado para toda a organização, e o time só pode restringir."
         }
         onChange={(on) => save.mutate({ policy: { ...team.policy, noTeamAccounts: !on } })}
+      />
+      <PolicySwitch
+        label={MOVERS}
+        checked={!!organization.policy.boardMovers && !team.policy.noBoardMovers}
+        disabled={!organization.policy.boardMovers || save.isPending}
+        help={
+          organization.policy.boardMovers
+            ? "Desligado aqui, nos gatilhos do time só comanda quem o dono de cada gatilho liberou."
+            : "A organização não deixa: só comanda quem o dono de cada gatilho liberou."
+        }
+        onChange={(on) => save.mutate({ policy: { ...team.policy, noBoardMovers: !on } })}
       />
       <TeamLimits
         limits={team.policy.limits}
@@ -169,6 +181,16 @@ export function OrganizationBlock({ organization }: { organization: Organization
         sharing={organization.policy.sharing}
         disabled={save.isPending}
         onChange={(sharing) => save.mutate({ policy: { ...organization.policy, sharing } })}
+      />
+      <PolicySwitch
+        label={MOVERS}
+        checked={!!organization.policy.boardMovers}
+        disabled={save.isPending}
+        help={
+          "Ligado, o dono de um gatilho pode aceitar comandos de qualquer pessoa que mova cartões no quadro que ele " +
+          "acompanha, mesmo sem ela estar liberada nele. O agente age com a conta do dono. Cada time pode desligar."
+        }
+        onChange={(boardMovers) => save.mutate({ policy: { ...organization.policy, boardMovers } })}
       />
       <OrganizationRepos />
       <OrganizationAuthorship

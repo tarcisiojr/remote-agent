@@ -1,4 +1,5 @@
 import {
+  type BoardChoice,
   ApiError,
   type Access,
   type ApiToken,
@@ -290,6 +291,10 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     createTrigger: (req) => mutate("/v1/triggers", "POST", req, fetcher),
     getTriggerWebhook: (id) => request(`/v1/triggers/${encodeURIComponent(id)}/webhook`, undefined, fetcher),
     updateTrigger: (id, patch) => mutate(`/v1/triggers/${encodeURIComponent(id)}`, "PATCH", patch, fetcher),
+    listBoards: (id) => listAll<BoardChoice>(`/v1/triggers/${encodeURIComponent(id)}/boards`, fetcher),
+    checkFlow: (id, req) => mutate(`/v1/triggers/${encodeURIComponent(id)}/flow/check`, "POST", req, fetcher),
+    setFlow: (id, req) => mutate(`/v1/triggers/${encodeURIComponent(id)}/flow`, "PUT", req, fetcher),
+    clearFlow: (id) => mutate(`/v1/triggers/${encodeURIComponent(id)}/flow`, "DELETE", undefined, fetcher),
     async listMemories() {
       const [{ enabled }, items] = await Promise.all([
         request<{ enabled: boolean }>("/v1/memory-settings", undefined, fetcher),

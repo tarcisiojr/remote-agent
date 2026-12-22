@@ -231,6 +231,20 @@ describe("contas de código na demonstração", () => {
 })
 
 describe("configurações na demonstração", () => {
+  it("simula o quadro do gatilho", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const { id } = await api.createTrigger({ repoUrl: "https://github.com/a/b", blueprint: "linux-claude" })
+    const [board] = await api.listBoards(id)
+    const req = { boardId: board.id, stages: { ...board.suggested, failed: "" } }
+    await expect(api.checkFlow(id, req)).resolves.toMatchObject({ problems: [], polled: true })
+    await expect(api.setFlow(id, { ...req, boardId: "x" })).rejects.toMatchObject({ status: 422 })
+    const { flow } = await api.setFlow(id, req)
+    expect(flow).toMatchObject({ boardName: board.name, stages: { queue: { name: "Fila" } }, anyMover: false })
+    expect(flow?.stages.failed).toBeUndefined()
+    expect((await api.clearFlow(id)).flow).toBeNull()
+    await expect(api.listBoards("x")).rejects.toMatchObject({ status: 404 })
+  })
+
   it("simula segredos, gatilhos, tarefas e MR", async () => {
     const api = createDemoApi({ now: fixedNow })
     await expect(api.putSecret("minusculo", "x")).rejects.toMatchObject({ status: 400 })

@@ -60,6 +60,7 @@ export const queryKeys = {
   sharedSessions: ["shared-sessions"],
   themes: ["themes"],
   triggers: ["triggers"],
+  triggerBoards: (id: string) => ["trigger-boards", id],
   triggerWebhook: (id: string) => ["trigger-webhook", id],
   /** Alcança as regras, a lista e os históricos. */
   webhooks: ["webhooks"],

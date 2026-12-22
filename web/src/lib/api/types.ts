@@ -214,6 +214,10 @@ export interface TeamPolicy {
   teamAccountsAnyRepo?: boolean
   /** Só nos times: recusa as contas de time que a organização permite. */
   noTeamAccounts?: boolean
+  /** Deixa um gatilho aceitar comandos de quem só move cartões no quadro. Só vale na organização. */
+  boardMovers?: boolean
+  /** O time não deixa, mesmo com a organização deixando. */
+  noBoardMovers?: boolean
   /** Só nos times. */
   limits?: TeamLimits
   /** Ausente ao salvar, fica como está. */
@@ -619,8 +623,60 @@ export interface Trigger extends Owned, Permitted {
   /** O que aconteceu com o último evento recebido. */
   lastEvent: string
   lastEventAt: string | null
+  /** O quadro que o gatilho acompanha; nulo, nenhum. */
+  flow: Flow | null
+  /** O que impede o cartão de andar, com o que fazer; vazio, está tudo bem. */
+  flowError: string
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
+}
+
+/** As etapas de uma tarefa no quadro, na ordem em que acontecem. */
+export type FlowStage = "queue" | "working" | "waiting" | "review" | "done" | "failed"
+
+export interface BoardColumn {
+  id: string
+  name: string
+}
+
+/** O quadro que um gatilho acompanha e a coluna de cada etapa. */
+export interface Flow {
+  boardId: string
+  boardName: string
+  boardUrl: string
+  stages: Partial<Record<FlowStage, BoardColumn>>
+  /** Quem pode mover cartões no quadro também comanda o agente. */
+  anyMover: boolean
+}
+
+/** Um quadro do repositório, com a coluna de nome parecido para cada etapa. */
+export interface BoardChoice {
+  id: string
+  name: string
+  url: string
+  columns: BoardColumn[]
+  suggested: Partial<Record<FlowStage, string>>
+}
+
+export interface FlowRequest {
+  boardId: string
+  /** O ID da coluna de cada etapa; só a fila é obrigatória. */
+  stages: Partial<Record<FlowStage, string>>
+  anyMover?: boolean
+  /** Começa também as tarefas dos cartões que já estão na fila. */
+  startQueued?: boolean
+}
+
+/** O que se sabe antes de ligar o acompanhamento. */
+export interface FlowCheck {
+  /** Impede de ligar. */
+  problems: string[]
+  warnings: string[]
+  /** Quantos cartões já estão na fila. */
+  queued: number
+  /** O servidor não avisa das mudanças; a plataforma consulta o quadro. */
+  polled: boolean
+  moversAllowed: boolean
 }
 
 /** Pedido de novo gatilho. */
@@ -737,8 +793,20 @@ export interface Task extends Permitted {
    */
   state: "waiting" | "starting" | "running" | "failed" | "stopped" | "done"
   detail?: string
+  /** Onde ela está no quadro; ausente, nenhum a acompanha. */
+  board?: TaskBoard
   createdAt: string
   updatedAt: string
+}
+
+export interface TaskBoard {
+  stage: FlowStage
+  /** Vazia quando a etapa não move o cartão. */
+  column?: string
+  board: string
+  url: string
+  /** Alguém levou o cartão para fora do fluxo. */
+  paused?: boolean
 }
 
 /** Tempos (em segundos) e limites ajustados pelo administrador. */
@@ -1255,6 +1323,11 @@ export interface PlatformApi {
   /** Muda só os campos enviados. */
   updateTrigger(id: string, patch: TriggerPatch): Promise<Trigger>
   deleteTrigger(id: string): Promise<void>
+  /** Os quadros do repositório, lidos agora com a conta do dono. */
+  listBoards(triggerId: string): Promise<BoardChoice[]>
+  checkFlow(triggerId: string, req: FlowRequest): Promise<FlowCheck>
+  setFlow(triggerId: string, req: FlowRequest): Promise<Trigger>
+  clearFlow(triggerId: string): Promise<Trigger>
   listSchedules(): Promise<Schedule[]>
   /** Sem ID, cria a tarefa agendada. */
   saveSchedule(id: string | null, req: ScheduleInput): Promise<Schedule>
