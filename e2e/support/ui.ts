@@ -63,8 +63,14 @@ export class TerminalPage {
     this.screen = page.locator(".xterm-rows")
   }
 
-  /** Digita uma linha e tecla Enter, como a pessoa. */
+  /**
+   * Digita uma linha e tecla Enter, como a pessoa: depois de ver o prompt. Um
+   * terminal recém-aberto começa vazio, e o que se digita antes de ele conectar
+   * se perde.
+   */
   async type(line: string) {
+    // Cada agente simulado tem o seu: "eco>", "claude>".
+    await expect.poll(() => this.text(), { message: "o terminal mostra o prompt" }).toMatch(/[a-z]+>\s*$/)
     await this.page.getByRole("textbox", { name: "Terminal input" }).focus()
     await this.page.keyboard.type(line)
     await this.page.keyboard.press("Enter")
