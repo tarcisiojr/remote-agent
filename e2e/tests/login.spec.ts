@@ -1,6 +1,19 @@
 import { expect, test } from "../support/test.ts"
 import { signIn } from "../support/ui.ts"
 
+test("a entrada mostra a marca, e a aba tem os ícones", async ({ page }) => {
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "Remote Agents" }).locator("svg")).toBeVisible()
+  // Um arquivo que falta não dá 404: o servidor devolveria a página no lugar.
+  const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').all()
+  expect(icons).toHaveLength(3)
+  for (const link of icons) {
+    const icon = await page.request.get((await link.getAttribute("href"))!)
+    expect(icon.headers()["content-type"]).toMatch(/^image\//)
+    expect(icon.headers()["cache-control"]).toBe("no-cache")
+  }
+})
+
 test("entra, sai e volta à tela de login", async ({ page, person }) => {
   await signIn(page, person)
   await expect(page.getByText("Nenhuma sandbox ainda", { exact: true })).toBeVisible()
