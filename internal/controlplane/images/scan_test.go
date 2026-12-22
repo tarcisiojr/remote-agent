@@ -516,7 +516,7 @@ func TestAgenteImpedido(t *testing.T) {
 	}
 	e.Svc.Wait()
 	list, err = e.Store.CustomAgents(t.Context())
-	if err != nil || list[0].Build != cp.AgentFailed || !strings.Contains(list[0].BuildLog, "1 falha crítica") || list[0].Image == "" || list[0].Proof.Digest != a.Proof.Digest {
+	if err != nil || list[0].Build != cp.AgentFailed || !strings.Contains(list[0].BuildLog, "1 falha crítica ("+critical.ID+" em "+critical.Package+")") || list[0].Image == "" || list[0].Proof.Digest != a.Proof.Digest {
 		t.Fatalf("a instalação falha e a anterior vale: %+v %v", list, err)
 	}
 	e.now = e.now.AddDate(0, 0, 8)

@@ -15,7 +15,7 @@ Um blueprint com Dockerfile vira uma imagem, e um agente cadastrado, outra. Quem
 
 **A imagem é a do digest.** Toda sandbox nova usa o conteúdo exato que foi construído (`@sha256:…` no Kubernetes, o ID no Docker), nunca a etiqueta. O chart pode fazer o cluster recusar o resto (`sandboxes.requireDigest`).
 
-**A plataforma assina o que constrói.** A assinatura (ECDSA P-256) cobre o digest, o blueprint ou agente, a versão, o time e quem a construiu, com uma chave que nasce no cofre. Ela é conferida antes de criar a sandbox: trocar a linha no banco não basta, e copiar uma assinatura de outro blueprint também não. A assinatura do agente não cobre os passos da instalação, porque uma instalação nova em curso não muda a imagem que está em uso. Uma chave trocada assina tudo de novo; uma que vazou deixa de valer na hora, e cada imagem precisa ser construída outra vez.
+**A plataforma assina o que constrói.** A assinatura (ECDSA P-256) cobre o digest, o repositório da imagem, o blueprint ou agente, a versão e os arquivos de que ela saiu, com uma chave que nasce no cofre. Ela é conferida antes de criar a sandbox: trocar a linha no banco não basta, e copiar uma assinatura de outro blueprint também não. A assinatura do agente não cobre os passos da instalação, porque uma instalação nova em curso não muda a imagem que está em uso. Uma chave trocada assina tudo de novo; uma que vazou deixa de valer na hora, e cada imagem precisa ser construída outra vez.
 
 **As que já existiam são assinadas uma vez**, na primeira partida depois de atualizar, e aparecem marcadas assim. Só as linhas que a migração marcou são aceitas, e o cofre guarda que isso já foi feito.
 

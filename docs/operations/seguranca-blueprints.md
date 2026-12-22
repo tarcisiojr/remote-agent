@@ -38,6 +38,7 @@ O administrador aceita uma falha em **Ver falhas → Aceitar**, com o motivo e u
 
 - As em vigor aparecem em **Configurações → Segurança**, onde podem ser encerradas antes.
 - O autor é avisado uma semana antes de ela vencer; se o prazo for de menos de duas semanas, na metade dele.
+- **Agente cadastrado impedido:** a instalação falha, e a anterior continua valendo. A saída dela diz a falha e o pacote. Instalar de novo costuma trazer a correção. Para aceitar a falha, copie os dois em **Configurações → Segurança → Exceções das imagens → Aceitar para um agente**, e instale o agente de novo.
 - Registrar, encerrar e vencer ficam na auditoria: `image_exception.create`, `image_exception.revoke` e `image_exception.expire`.
 
 ## A base de falhas

@@ -18,6 +18,7 @@ const { api, toast } = vi.hoisted(() => ({
     getImageSecurity: vi.fn(),
     rotateSigningKey: vi.fn(),
     listBlueprints: vi.fn(),
+    listAgents: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -73,6 +74,10 @@ beforeEach(() => {
   api.listImageFindings.mockResolvedValue([finding()])
   api.listImageExceptions.mockResolvedValue([])
   api.listBlueprints.mockResolvedValue([{ id: "bp-api", name: "API" }])
+  api.listAgents.mockResolvedValue([
+    { id: "claude", name: "Claude Code", custom: false },
+    { id: "acme", name: "Acme", custom: true, install: "RUN acme" },
+  ])
   api.getImageSecurity.mockResolvedValue(security())
   api.createImageException.mockResolvedValue(exception())
   api.scanBlueprint.mockResolvedValue(undefined)
@@ -202,18 +207,62 @@ it("começa pelas piores, e mostra todas a pedido", async () => {
 it("lista as exceções em vigor e encerra uma depois de confirmar", async () => {
   api.listImageExceptions.mockResolvedValue([
     exception(),
-    exception({ id: "exc-2", kind: "unverified", scope: "agent", targetId: "agt-1" }),
+    exception({ id: "exc-2", kind: "unverified", scope: "agent", targetId: "acme" }),
     exception({ id: "exc-3", scope: "organization", targetId: undefined, vulnId: "CVE-2099-0009" }),
     exception({ id: "exc-4", expiresAt: "2020-01-01T00:00:00Z" }),
   ])
   renderWithQuery(<ExceptionsBlock />, admin)
   expect(await screen.findByText(/No blueprint API. Aceita por Ana, vence em 01\/01\/2099/)).toBeTruthy()
-  expect(screen.getByText(/No agente agt-1/)).toBeTruthy()
+  expect(screen.getByText(/No agente Acme/)).toBeTruthy()
   expect(screen.getByText(/Em todas as imagens/)).toBeTruthy()
   expect(screen.getByText(/1 já venceu ou foi encerrada/)).toBeTruthy()
   await userEvent.click(screen.getByRole("button", { name: "Encerrar a exceção: CVE-2099-0002 em lodash" }))
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Encerrar" }))
   await waitFor(() => expect(api.revokeImageException).toHaveBeenCalledWith("exc-1"))
+})
+
+it("aceita a falha de um agente, copiada da recusa, ou a imagem dele sem verificação", async () => {
+  renderWithQuery(<ExceptionsBlock />, admin)
+  await userEvent.click(await screen.findByRole("button", { name: "Aceitar para um agente" }))
+  const agent = screen.getByLabelText("Agente")
+  expect(agent).toHaveFocus()
+  expect(agent).toHaveTextContent("Acme")
+  await userEvent.type(screen.getByLabelText("Por que aceitar"), "Só roda na instalação.")
+  const submit = screen.getByRole("button", { name: "Registrar exceção" })
+  expect(submit).toBeDisabled()
+  await userEvent.type(screen.getByLabelText("Falha"), " CVE-2099-0002 ")
+  await userEvent.type(screen.getByLabelText("Pacote"), "lodash")
+  await userEvent.click(submit)
+  await waitFor(() =>
+    expect(api.createImageException).toHaveBeenCalledWith({
+      scope: "agent",
+      targetId: "acme",
+      kind: "vulnerability",
+      vulnId: "CVE-2099-0002",
+      package: "lodash",
+      reason: "Só roda na instalação.",
+      days: 30,
+    })
+  )
+  await waitFor(() => expect(screen.getByRole("button", { name: "Aceitar para um agente" })).toHaveFocus())
+
+  await userEvent.click(screen.getByRole("button", { name: "Aceitar para um agente" }))
+  await userEvent.click(screen.getByLabelText("O que aceitar"))
+  await userEvent.click(await screen.findByRole("option", { name: "A imagem não verificada" }))
+  expect(screen.queryByLabelText("Falha")).toBeNull()
+  await userEvent.type(screen.getByLabelText("Por que aceitar"), "Instalação sem internet.")
+  await userEvent.click(screen.getByRole("button", { name: "Registrar exceção" }))
+  await waitFor(() =>
+    expect(api.createImageException).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: "agent", targetId: "acme", kind: "unverified", vulnId: undefined })
+    )
+  )
+})
+
+it("não oferece a exceção de agente a quem não administra", async () => {
+  renderWithQuery(<ExceptionsBlock />)
+  expect(await screen.findByText("Nenhuma em vigor.")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
 })
 
 it("sem exceções, ensina onde registrar só quem pode", async () => {

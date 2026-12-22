@@ -1,5 +1,7 @@
+import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type ImageException } from "@/lib/api"
@@ -10,6 +12,7 @@ import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
+import { ExceptionForm } from "./exception-form"
 
 /** As falhas aceitas, por quem, por quê e até quando. */
 export function ExceptionsBlock() {
@@ -17,6 +20,11 @@ export function ExceptionsBlock() {
   const manages = allows(useMe(), "images:exceptions")
   const list = useQuery({ queryKey: queryKeys.imageExceptions, queryFn: () => api.listImageExceptions() })
   const blueprints = useQuery({ queryKey: queryKeys.blueprints, queryFn: () => api.listBlueprints() })
+  const agents = useQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() })
+  // Só um agente com instalação própria tem uma imagem que as regras impedem.
+  const installed = agents.data?.filter((a) => a.custom && a.install) ?? []
+  const [adding, setAdding] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
   const revoke = useMutation({
     mutationFn: (id: string) => api.revokeImageException(id),
     onSuccess: () =>
@@ -28,7 +36,7 @@ export function ExceptionsBlock() {
   })
   const where = (e: ImageException) => {
     if (e.scope === "organization") return "Em todas as imagens"
-    if (e.scope === "agent") return `No agente ${e.targetId}`
+    if (e.scope === "agent") return `No agente ${agents.data?.find((a) => a.id === e.targetId)?.name ?? e.targetId}`
     return `No blueprint ${blueprints.data?.find((b) => b.id === e.targetId)?.name ?? e.targetId}`
   }
   const now = new Date().toISOString()
@@ -77,6 +85,26 @@ export function ExceptionsBlock() {
           {past === 1 ? "1 já venceu ou foi encerrada" : `${past} já venceram ou foram encerradas`}. O histórico está na
           auditoria.
         </p>
+      )}
+      {manages && installed.length > 0 && !adding && (
+        <Button
+          ref={addButton}
+          variant="outline"
+          size="sm"
+          className="self-start pointer-coarse:h-11"
+          onClick={() => setAdding(true)}
+        >
+          Aceitar para um agente
+        </Button>
+      )}
+      {adding && (
+        <ExceptionForm
+          agents={installed.map((a) => ({ value: a.id, label: a.name }))}
+          onClose={() => {
+            setAdding(false)
+            requestAnimationFrame(() => addButton.current?.focus())
+          }}
+        />
       )}
     </SettingsGroupBlock>
   )

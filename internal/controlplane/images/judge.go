@@ -137,6 +137,7 @@ func (j *judge) look(ctx context.Context, use cp.ImageUse, rules cp.BlueprintPol
 		return opinion{}, err
 	}
 	var blocking cp.SeverityCounts
+	var names []string
 	for _, f := range list {
 		key := f.Key()
 		v := cp.FindingView{ImageFinding: f, Key: strings.Join(key[:], "|"), Group: cp.FindingOwn}
@@ -163,13 +164,19 @@ func (j *judge) look(ctx context.Context, use cp.ImageUse, rules cp.BlueprintPol
 			v.Blocking = true
 			out.view.Blocking++
 			blocking.Add(f.Vulnerability)
+			names = append(names, f.ID+" em "+f.Package)
 		}
 		out.findings = append(out.findings, v)
 	}
 	switch {
 	case out.view.Platform:
 	case out.view.Blocking > 0:
-		out.refusal = cp.NewImageError(cp.ImageBlocked, use, countText(blocking))
+		detail := countText(blocking)
+		if use.Kind == imagesign.KindAgent {
+			// As falhas de um agente não têm tela própria: a recusa diz quais são.
+			detail += " (" + firstOf(names) + ")"
+		}
+		out.refusal = cp.NewImageError(cp.ImageBlocked, use, detail)
 	case out.view.Status != cp.ScanDone && rules.Unverified.Value && !j.excepted(use, cp.ExceptionUnverified, provider.Vulnerability{}):
 		out.refusal = cp.NewImageError(cp.ImageUnverified, use, out.view.Reason)
 	}
@@ -246,6 +253,16 @@ func countText(c cp.SeverityCounts) string {
 		return strings.Join(parts, "")
 	}
 	return strings.Join(parts[:len(parts)-1], ", ") + " e " + parts[len(parts)-1]
+}
+
+// maxNamed é quantas falhas a recusa de um agente nomeia.
+const maxNamed = 5
+
+func firstOf(names []string) string {
+	if extra := len(names) - maxNamed; extra > 0 {
+		return fmt.Sprintf("%s e mais %d", strings.Join(names[:maxNamed], ", "), extra)
+	}
+	return strings.Join(names, ", ")
 }
 
 // Views diz o que se sabe de cada imagem, na mesma ordem. Cada uma é julgada pelas

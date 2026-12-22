@@ -2,7 +2,7 @@ import { useId, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { OptionSelect } from "@/components/option-select"
+import { OptionSelect, type Option } from "@/components/option-select"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -17,13 +17,19 @@ const MIN_REASON = 10
 const MAX_DAYS = 90
 const DAY_MS = 86_400_000
 
-/** Aceita uma falha, ou uma imagem não verificada, com motivo e prazo. */
+/**
+ * Aceita uma falha, ou uma imagem não verificada, com motivo e prazo. No blueprint, a falha
+ * vem da lista dele; no agente, que não tem uma, a pessoa a copia da recusa.
+ */
 export function ExceptionForm({
   blueprintId,
+  agents = [],
   finding,
   onClose,
 }: {
-  blueprintId: string
+  blueprintId?: string
+  /** Sem blueprint, os agentes de que se escolhe um. */
+  agents?: readonly Option[]
   /** A falha aceita; ausente, aceita que a imagem não foi verificada. */
   finding?: { id: string; package: string }
   /** accepted diz que ela foi registrada, e não cancelada. */
@@ -33,18 +39,31 @@ export function ExceptionForm({
   const queryClient = useQueryClient()
   const [reason, setReason] = useState("")
   const [days, setDays] = useState("30")
-  const [scope, setScope] = useState<ImageExceptionRequest["scope"]>("blueprint")
+  const [scope, setScope] = useState<ImageExceptionRequest["scope"]>(blueprintId ? "blueprint" : "agent")
+  const [agent, setAgent] = useState(agents[0]?.value ?? "")
+  const [kind, setKind] = useState<ImageExceptionRequest["kind"]>(
+    finding || !blueprintId ? "vulnerability" : "unverified"
+  )
+  const [vulnId, setVulnId] = useState(finding?.id ?? "")
+  const [pkg, setPkg] = useState(finding?.package ?? "")
   const [today] = useState(() => Date.now())
   const count = Number(days)
-  const valid = reason.trim().length >= MIN_REASON && Number.isInteger(count) && count >= 1 && count <= MAX_DAYS
+  const flaw = kind === "vulnerability"
+  const valid =
+    reason.trim().length >= MIN_REASON &&
+    Number.isInteger(count) &&
+    count >= 1 &&
+    count <= MAX_DAYS &&
+    (!flaw || (vulnId.trim() !== "" && pkg.trim() !== "")) &&
+    (!!blueprintId || agent !== "")
   const create = useMutation({
     mutationFn: () =>
       api.createImageException({
         scope,
-        targetId: scope === "blueprint" ? blueprintId : undefined,
-        kind: finding ? "vulnerability" : "unverified",
-        vulnId: finding?.id,
-        package: finding?.package,
+        targetId: { blueprint: blueprintId, agent, organization: undefined }[scope],
+        kind,
+        vulnId: flaw ? vulnId.trim() : undefined,
+        package: flaw ? pkg.trim() : undefined,
         reason: reason.trim(),
         days: count,
       }),
@@ -60,7 +79,13 @@ export function ExceptionForm({
   })
   return (
     <form
-      aria-label={finding ? `Exceção para ${finding.id} em ${finding.package}` : "Exceção para a imagem não verificada"}
+      aria-label={
+        finding
+          ? `Exceção para ${finding.id} em ${finding.package}`
+          : blueprintId
+            ? "Exceção para a imagem não verificada"
+            : "Exceção para um agente"
+      }
       className="w-full max-w-md py-2"
       onSubmit={(e) => {
         e.preventDefault()
@@ -72,11 +97,66 @@ export function ExceptionForm({
       }}
     >
       <FieldGroup className="gap-4">
+        {!blueprintId && (
+          <>
+            <Field>
+              <FieldLabel htmlFor={`${id}-agent`}>Agente</FieldLabel>
+              <OptionSelect id={`${id}-agent`} autoFocus options={agents} value={agent} onChange={setAgent} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-kind`}>O que aceitar</FieldLabel>
+              <OptionSelect
+                id={`${id}-kind`}
+                options={[
+                  { value: "vulnerability", label: "Uma falha" },
+                  { value: "unverified", label: "A imagem não verificada" },
+                ]}
+                value={kind}
+                onChange={(v) => setKind(v as typeof kind)}
+              />
+            </Field>
+            {flaw && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-vuln`}>Falha</FieldLabel>
+                  <Input
+                    id={`${id}-vuln`}
+                    maxLength={100}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    className="font-mono pointer-coarse:h-11"
+                    placeholder="CVE-2099-0002"
+                    aria-describedby={`${id}-vuln-help`}
+                    value={vulnId}
+                    onChange={(e) => setVulnId(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${id}-package`}>Pacote</FieldLabel>
+                  <Input
+                    id={`${id}-package`}
+                    maxLength={300}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    className="font-mono pointer-coarse:h-11"
+                    placeholder="lodash"
+                    aria-describedby={`${id}-vuln-help`}
+                    value={pkg}
+                    onChange={(e) => setPkg(e.target.value)}
+                  />
+                </Field>
+                <FieldDescription id={`${id}-vuln-help`} className="sm:col-span-2">
+                  Copie os dois como estão no erro da instalação do agente ou da sandbox que não abriu.
+                </FieldDescription>
+              </div>
+            )}
+          </>
+        )}
         <Field>
           <FieldLabel htmlFor={`${id}-reason`}>Por que aceitar</FieldLabel>
           <Textarea
             id={`${id}-reason`}
-            autoFocus
+            autoFocus={!!blueprintId}
             maxLength={500}
             placeholder="O código com a falha não é usado neste projeto."
             value={reason}
