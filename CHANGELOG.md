@@ -9,6 +9,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 ### Adicionado
 
 - **Sandboxes** sob demanda no Docker e no Kubernetes: criar, suspender, retomar e apagar, com o workspace preservado, suspensão por ociosidade e limite por pessoa.
+- **Recuperação de sandbox removida por fora**: se o container ou o StatefulSet sumiu, a interface diz o que houve, e **Retomar** refaz o ambiente sobre os volumes, com o código e as conversas. O que foi instalado fora do workspace se perde: [como funciona](docs/operations/backup.md#recuperar-uma-sandbox-removida-por-fora).
 - **Sessões** do agente no navegador: terminal completo, anexos, status com prévia, busca e paleta "Ir para", linha do tempo do agente e diff dos arquivos. As conversas voltam depois de suspender a sandbox. Dá para encerrar uma sessão pela barra lateral, sem abri-la, ou pelo botão **Encerrar** do terminal. O título da sessão fica legível em qualquer largura: no celular e em telas médias, as ações que não cabem vão para o menu **…**.
 - **Agentes**: Claude Code e OpenCode em imagens próprias, e cadastro de outros pelo administrador. Eles têm memória entre tarefas e ferramentas da plataforma para relatar progresso, perguntar e pedir segredos.
 - **Blueprints** em `devcontainer.json` e Dockerfile, salvos a partir de uma sandbox ou propostos pelo agente, com imagens construídas também no Kubernetes.

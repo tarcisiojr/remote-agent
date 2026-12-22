@@ -110,6 +110,8 @@ stateDiagram-v2
     idle --> suspended: timeout de ociosidade
     suspended --> resuming: usuário ou webhook
     resuming --> running
+    running --> failed: removida por fora
+    failed --> resuming: usuário ou webhook
     running --> terminating: encerrar
     idle --> terminating: encerrar
     suspended --> terminating: expiração
@@ -124,3 +126,6 @@ Regras:
 - **Antes de suspender ou encerrar**, o `agentd` pode enviar o trabalho não commitado a um branch `agent/wip/<sandbox>`. Fica desligado por padrão, porque publicaria arquivos inacabados em repositórios públicos; a pessoa ativa ao criar a sandbox.
 - Os prazos para suspender e apagar são da organização, e cada time pode encurtá-los ([ADR 0014](../adr/0014-economia-de-recursos.md)). Um agente num comando silencioso não está ocioso.
 - **Antes de apagar uma suspensa esquecida**, a plataforma avisa o dono com a data, 7 dias antes ou mais. Com trabalho não enviado, ou sem saber se há, ela não apaga.
+- **Sandbox removida por fora** (um `docker rm`, um StatefulSet apagado): a plataforma confere as que estão sem conexão há 2 minutos e, ao iniciar, todas. São duas conferências seguidas antes de mudar o estado, e Docker ou Kubernetes fora do ar não muda nada. A que foi só parada vira suspensa. Se todas as ligadas somem de uma vez, com os volumes, e só restam as criadas depois do sumiço, nenhuma é dada como perdida: é mais provável que a plataforma esteja ligada a outro Docker ou cluster, e o administrador é avisado pela auditoria e pela rotina que falha.
+- **Recuperar é retomar**, e quem pede é a pessoa ou um gatilho, nunca a plataforma sozinha. O ambiente é refeito sobre os volumes que ficaram, com a imagem e os recursos atuais do blueprint e as mesmas regras de criar. O blueprint não é copiado de novo por cima do workspace, e o que foi instalado fora dos volumes se perde.
+- **Sem o volume do workspace**, ela não é refeita: o volume nasceria vazio e pareceria trabalho perdido em silêncio. A pessoa vê o motivo e pode apagá-la. Pela mesma razão, nenhuma cópia (salvar como blueprint, duplicar, trocar de blueprint) parte de um volume que não existe.

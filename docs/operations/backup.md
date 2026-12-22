@@ -215,7 +215,7 @@ comm -23 no-banco.txt existem.txt    # só no banco
 comm -13 no-banco.txt existem.txt    # só no cluster
 ```
 
-- **Só no banco:** foram apagadas depois da cópia, ou os volumes ficaram na instalação antiga. A interface as mostra, mas elas não voltam a ligar: apague-as por lá. Até lá, as tarefas e os agendamentos ligados a elas falham a cada acionamento.
+- **Só no banco:** foram apagadas depois da cópia, ou os volumes ficaram na instalação antiga. A interface as mostra suspensas e, ao retomar, como **perdidas**. Se o workspace existe em outro lugar, [traga o volume](#recuperar-uma-sandbox-removida-por-fora) antes de retomar; senão, apague-as por lá. Até lá, as tarefas e os agendamentos ligados a elas falham a cada acionamento.
 - **Só no Docker ou no cluster:** nasceram depois da cópia, e a interface não as conhece. A plataforma não as apaga nem as usa. Copie o workspace antes de apagá-las à mão.
 - **Nas duas:** voltam a aparecer na interface, com o estado real. Copie as que alguém usou depois da cópia.
 
@@ -272,10 +272,41 @@ Com a sandbox suspensa ou, se a plataforma está desligada, parada à mão: `doc
 
 ```bash
 docker volume ls --filter label=remote-agents.sandbox=<id>
-docker run --rm -v <volume>:/w:ro -v "$PWD:/saida" alpine tar -czf /saida/workspace.tar.gz -C /w .
+docker volume inspect <volume> > /dev/null && docker run --rm -v <volume>:/w:ro -v "$PWD:/saida" alpine tar -czf /saida/workspace.tar.gz -C /w .
 ```
 
+O `inspect` não é enfeite: o `docker run` cria, vazio, o volume que não existe, e a sandbox passaria a abrir sem o código.
+
 No Kubernetes, tire um `VolumeSnapshot` do PVC, em `ra-exec`, com a classe do seu armazenamento (`kubectl -n ra-exec get pvc -l remote-agents.sandbox=<id>`). A cópia fica **em claro** e pode ter segredos que o agente gravou.
+
+## Recuperar uma sandbox removida por fora
+
+Uma limpeza do Docker (`docker container prune`), a troca da máquina ou um StatefulSet apagado leva o ambiente da sandbox, mas não os volumes. Em até 4 minutos sem conexão, ou logo depois de o control plane iniciar, a interface a mostra como **sem ambiente**. **Retomar** a refaz.
+
+| O que sobrou | O que acontece |
+|---|---|
+| Workspace e home | O código e as conversas voltam |
+| Só o workspace | O código volta; as conversas se perderam, e a interface avisa |
+| Sem o workspace | A sandbox aparece como **perdida**: a pessoa confere com quem administra e, se o código não estiver em outro lugar, a apaga |
+
+- O volume do login é recriado vazio se faltar: a pessoa entra de novo no agente.
+- Para trazer um workspace de uma cópia, crie o volume com o mesmo nome e os rótulos, copie e só então retome pelo menu da sandbox. Retomar antes de a cópia acabar abre o que já chegou:
+
+  ```bash
+  docker volume create --label remote-agents.sandbox=<id> --label remote-agents.owner=<id da pessoa> ra-ws-<id>
+  docker run --rm -v ra-ws-<id>:/w -v "$PWD:/copia:ro" alpine tar -xzpf /copia/workspace.tar.gz -C /w
+  ```
+
+  No Kubernetes, o mesmo vale para o PVC, em `ra-exec`. Um que esteja em `Terminating` ainda aparece na lista, mas não serve: a retomada pede para tentar de novo quando ele sumir.
+- Se **todas** as sandboxes ligadas somem de uma vez, com os volumes, nenhuma é marcada como perdida. A rotina `lost_containers` passa a falhar, e a auditoria registra. Confira se o control plane está ligado ao Docker ou ao cluster certo (`DOCKER_HOST`, contexto). Com uma sandbox só, não há como distinguir: antes de apagar, confira o mesmo.
+  - **É o lugar errado:** corrija a ligação e reinicie o control plane, sem criar sandboxes antes. As criadas depois do sumiço não contam como prova de que o lugar é o certo, mas, se o control plane reiniciar com elas ligadas, passam a contar.
+  - **É o lugar certo, e elas se perderam mesmo:** suspenda cada uma. A plataforma confere os volumes e a mostra como perdida; então restaure o workspace ou apague-a.
+- Se a retomada diz que **não dá para saber se o volume é o original**, ele pode ter nascido vazio no lugar do antigo, e a plataforma não o apaga. Veja o que há nele, com `docker run --rm -v ra-ws-<id>:/w:ro alpine ls -la /w`, antes de retomar de novo: a tentativa seguinte pode aceitá-lo como está. Se estiver vazio, apague o container `ra-<id>`, se existir, e o volume, e restaure a cópia. Se for o certo, apague só o container e retome.
+- Um container ou StatefulSet com o nome `ra-<id>` só é aproveitado se tiver o rótulo desta sandbox e, no Docker, também o desta instalação. Um alheio não é tocado, e a retomada falha dizendo isso.
+- No Kubernetes, o control plane não lê Secrets: se só o da sandbox foi apagado, ele não percebe. Apague também o StatefulSet `ra-<id>` e retome.
+- O Docker dentro da sandbox começa vazio no Kubernetes, porque o disco dele é apagado com o StatefulSet.
+
+Um `docker volume prune -a` apaga também os volumes sem container, e deles não há volta sem uma cópia.
 
 ## Abrir um pacote sem a ferramenta
 

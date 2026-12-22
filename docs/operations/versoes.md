@@ -150,7 +150,7 @@ A versão que traz as [listas de repositórios](repositorios.md) não muda nenhu
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.
-- Cada sandbox **mantém a imagem com que nasceu**, inclusive ao suspender e retomar. Só as novas usam a imagem nova. Para levar uma correção de segurança a todas, recrie-as depois de enviar o trabalho ao Git.
+- Cada sandbox **mantém a imagem com que nasceu**, inclusive ao suspender e retomar. Só as novas usam a imagem nova. Para levar uma correção de segurança a todas, recrie-as depois de enviar o trabalho ao Git. A exceção é a [recuperada](backup.md#recuperar-uma-sandbox-removida-por-fora), que volta com a imagem atual do blueprint.
 - Blueprints com Dockerfile continuam na base antiga até alguém salvar uma versão nova deles.
 - Não apague do registry as imagens antigas enquanto houver sandbox que as use.
 
