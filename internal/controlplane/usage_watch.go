@@ -29,7 +29,8 @@ func (s *Service) StartUsage(ctx context.Context) error {
 	}
 	var errs []error
 	for _, sb := range list {
-		if sb.State != StateRunning || sb.CPUs != 0 || sb.MemoryMB != 0 {
+		// A de um backup restaurado volta como suspending, e pode estar ligada.
+		if sb.State != StateRunning && sb.State != StateSuspending || sb.CPUs != 0 || sb.MemoryMB != 0 {
 			continue
 		}
 		bp, err := s.blueprints.ByID(ctx, sb.Blueprint)

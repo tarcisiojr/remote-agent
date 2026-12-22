@@ -58,7 +58,8 @@ type UsageView struct {
 	UnknownResources bool        `json:"unknownResources"`
 	Totals           UsageTotals `json:"totals"`
 	// Days é um por dia do período. Só no próprio uso e no da organização: num time
-	// pequeno, o dia diria quando cada pessoa trabalha.
+	// pequeno, o dia diz quando cada pessoa trabalhou. Não é uma barreira: quem vê o
+	// time chega aos dias consultando um período por vez.
 	Days []UsageDay `json:"days,omitempty"`
 	// Teams traz os times com uso, do que mais reservou CPU ao que menos. Só no da
 	// organização.

@@ -129,6 +129,27 @@ func TestMigracaoDoUsoComSandboxLigada(t *testing.T) {
 	}
 }
 
+// scripts/backup/ajustes.py muda a sandbox direto no banco, e o trecho continua
+// aberto. Quem o termina é a partida, na última batida.
+func TestUsoDeUmaCopiaRestaurada(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t).(*Store)
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO users (id, subject, email, name, role) VALUES ('11111111-1111-1111-1111-111111111111', 'kc|ana', 'ana@example.com', 'Ana', 'dev');
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state) VALUES ('sbx-1', '11111111-1111-1111-1111-111111111111', 'linux', '', '', false, 'suspending');
+		INSERT INTO usage_runs (sandbox_id, owner_id, kind, cpus, memory_mb, started_at) VALUES ('sbx-1', '11111111-1111-1111-1111-111111111111', 'person', 2, 4096, now() - interval '4 hours');
+		UPDATE usage_clock SET beat_at = now() - interval '3 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartUsage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Usage(ctx, cp.UsageQuery{Edges: []time.Time{time.Now().Add(-5 * time.Hour), time.Now().Add(time.Hour)}})
+	if got := r.Total.Time[cp.UsageByPerson].Seconds; err != nil || math.Abs(got-3600) > 60 {
+		t.Errorf("1 h antes da cópia e 3 h até restaurar: %v s, %v", got, err)
+	}
+}
+
 func TestUsoComBancoForaDoAr(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t).(*Store)

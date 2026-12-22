@@ -245,6 +245,16 @@ func (s *Store) Usage(_ context.Context, q cp.UsageQuery) (cp.UsageReport, error
 	return out, nil
 }
 
+// RestoreSandbox deixa a sandbox como scripts/backup/ajustes.py deixa a de um
+// backup, direto no banco: em suspending, com o trecho ainda aberto. É dos testes.
+func (s *Store) RestoreSandbox(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sb := s.sandboxes[id]
+	sb.State = cp.StateSuspending
+	s.sandboxes[id] = sb
+}
+
 // ElapseUsage leva d para trás tudo o que o uso já registrou, como se d tivesse
 // passado. É dos testes, que não esperam o relógio.
 func (s *Store) ElapseUsage(d time.Duration) {

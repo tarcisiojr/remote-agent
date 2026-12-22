@@ -34,7 +34,8 @@ type absence struct {
 	version time.Time // UpdatedAt: se muda, a contagem recomeça
 	since   time.Time
 	last    finding // da conferência anterior
-	// outage diz que ela já estava assim quando a plataforma subiu.
+	// outage diz que ela já estava assim na primeira resposta do provider depois de
+	// a plataforma subir.
 	outage bool
 }
 
@@ -142,7 +143,7 @@ func (c *LostCheck) Round(ctx context.Context) error {
 			found, err := c.ask(ctx, sb)
 			confirmed := err == nil && found == seen.last
 			if err == nil {
-				seen.outage = found != foundUp && (seen.outage || !c.started)
+				seen.outage = found != foundUp && (seen.outage || unknown)
 			}
 			unknown = unknown && err != nil
 			switch {

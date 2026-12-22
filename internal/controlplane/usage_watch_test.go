@@ -166,6 +166,59 @@ func TestUsoDeQuemCaiuComAPlataforma(t *testing.T) {
 	}
 }
 
+// O provider que ainda não responde quando a plataforma sobe não faz o tempo fora do
+// ar virar uso. E quem ele viu ligada, e só caiu depois, conta até cair.
+func TestUsoDaQuedaComOProviderForaDoAr(t *testing.T) {
+	ctx := context.Background()
+	for name, tt := range map[string]struct {
+		fallsAfter bool // cai só depois de o provider a ver ligada
+		others     int
+		hours      float64
+	}{
+		"a conferência falhou":          {false, 0, 1},
+		"a conferência não chegou nela": {false, 8, 1},
+		"caiu depois":                   {true, 0, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := setupLost(t)
+			all := []cp.Sandbox{l.sb}
+			if tt.others > 0 {
+				all = l.more(t, tt.others)
+			}
+			stop := func() {
+				for _, sb := range all {
+					_ = l.Prov.Stop(ctx, sb.ProviderRef)
+				}
+			}
+			l.crash(t, func() {
+				if !tt.fallsAfter {
+					stop()
+				}
+			})
+			l.Prov.Fail["stopped"] = errors.New("docker fora")
+			if err := l.check.Round(ctx); err == nil {
+				t.Fatal("a falha deveria aparecer")
+			}
+			delete(l.Prov.Fail, "stopped")
+			l.clock.add(3 * time.Minute)
+			if tt.fallsAfter {
+				l.round(t)
+				stop()
+				l.clock.add(3 * time.Minute)
+			}
+			for range 3 {
+				l.round(t)
+			}
+			for _, sb := range all {
+				cptest.WaitState(t, l.Env, sb.ID, cp.StateSuspended)
+			}
+			if h, _, _ := ran(t, l.Env); !near(h, tt.hours*float64(len(all))) {
+				t.Errorf("%.2f h, esperado %.0f", h, tt.hours*float64(len(all)))
+			}
+		})
+	}
+}
+
 // Sem saber se o Docker é o certo, ninguém termina nada.
 func TestUsoContinuaQuandoTodasSomem(t *testing.T) {
 	l := setupLost(t)
@@ -210,18 +263,23 @@ func TestUsoDepoisDeRestaurarUmaCopia(t *testing.T) {
 	ctx := context.Background()
 	l := setupLost(t)
 	l.crash(t, func() {
-		// O que scripts/backup/ajustes.py faz no banco, sem passar pela plataforma.
-		if err := l.Store.UpdateSandbox(ctx, l.sb.ID, cp.StateRunning, cp.StateSuspending, "", ""); err != nil {
+		// A cópia é de antes de os recursos serem medidos.
+		if err := l.Store.SetSandboxResources(ctx, l.sb.ID, 0, 0); err != nil {
 			t.Fatal(err)
 		}
+		l.Store.RestoreSandbox(l.sb.ID)
 	})
+	if h, _, _ := ran(t, l.Env); !near(h, 1) {
+		t.Errorf("o trecho aberto na cópia termina na última batida: %.2f h", h)
+	}
 	if err := l.Svc.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
 	cptest.WaitState(t, l.Env, l.sb.ID, cp.StateRunning)
 	l.Store.ElapseUsage(2 * time.Hour)
-	if h, _, _ := ran(t, l.Env); !near(h, 3) {
-		t.Errorf("1 h antes da cópia e 2 h depois de restaurar: %.2f h", h)
+	spec := l.Prov.Specs[len(l.Prov.Specs)-1]
+	if h, cpu, _ := ran(t, l.Env); !near(h, 3) || !near(cpu, 3*float64(spec.CPUs)) {
+		t.Errorf("1 h antes da cópia e 2 h depois de restaurar: %.2f h, %.2f vCPU·h", h, cpu)
 	}
 }
 
