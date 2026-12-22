@@ -1,5 +1,5 @@
 import { accessWith, containerOf, firstCredential, renewWith, tokenOf } from "../support/access.ts"
-import { logsOf } from "../support/docker.ts"
+import { docker, logsOf } from "../support/docker.ts"
 import { platform, REPO_URL } from "../support/platform.ts"
 import { expect, test } from "../support/test.ts"
 import { expectConnected, openSession, sandboxAction, sandboxHeading } from "../support/ui.ts"
@@ -88,5 +88,23 @@ test("uma credencial copiada derruba o acesso, e retomar devolve a sandbox ao do
   for (let i = 0; i < 5; i++) expect(await renewWith(from, copied)).toBe(403)
   const fresh = await tokenOf(sandbox.id)
   await expect.poll(() => tokenOf(sandbox.id), { timeout: EXPIRED, intervals: [2000] }).not.toBe(fresh)
+  expect(await person.api.sandbox(sandbox.id)).toMatchObject({ state: "running", connected: true })
+})
+
+test("a sandbox que não guarda a credencial nova avisa o dono e continua ligada", async ({ app, person }) => {
+  test.setTimeout(420_000)
+  const sandbox = await person.createSandbox({ title: "Emperrada" })
+  await expectConnected(app, "Emperrada")
+  await openSession(app, "Emperrada", "obra") // sem terminal, ela seria suspensa por ociosidade
+  const container = await containerOf(sandbox.id)
+  const warning = app.getByText("Esta sandbox não está guardando a credencial nova")
+  const mode = (bits: string) => docker("exec", container, "sh", "-c", `chmod ${bits} "$AGENTD_STATE_DIR/agentd"`)
+
+  await mode("500")
+  await expect(warning).toBeVisible({ timeout: 2 * EXPIRED })
+  expect(await person.api.sandbox(sandbox.id)).toMatchObject({ state: "running", connected: true })
+
+  await mode("700")
+  await expect(warning).toBeHidden({ timeout: 2 * EXPIRED })
   expect(await person.api.sandbox(sandbox.id)).toMatchObject({ state: "running", connected: true })
 })

@@ -50,6 +50,7 @@ services:
       CP_MAX_SANDBOXES_PER_USER: "5"
       # A menor validade aceita: toda sandbox dos cenários renova o acesso várias vezes.
       CP_AGENT_TOKEN_TTL: 1m
+      CP_AGENT_REPEAT_LIMIT: 1
       CP_IDLE_CHECK_INTERVAL: ${CP_IDLE_CHECK_INTERVAL:-1m}
       CP_LOST_AFTER: ${CP_LOST_AFTER:-2m}
       # As faixas de onde o Docker tira as redes: é onde está o receptor dos testes.

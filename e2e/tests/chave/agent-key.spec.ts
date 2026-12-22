@@ -35,7 +35,7 @@ async function apply(change: (env: string) => string) {
 }
 
 test("troca a chave com sandboxes ligadas e suspensas, sem recusar webhook", async ({ app, person, admin }) => {
-  test.setTimeout(480_000)
+  test.setTimeout(600_000)
   // A ligada passa mais que o CP_IDLE_TIMEOUT sem terminal, enquanto os serviços reiniciam.
   const { limits } = await admin.send<{ limits: object }>("GET", "/api/v1/limits")
   await admin.send("PUT", "/api/v1/limits", { ...limits, idleSuspend: 0 })
@@ -80,6 +80,13 @@ test("troca a chave com sandboxes ligadas e suspensas, sem recusar webhook", asy
   await expect.poll(connected, { timeout: 60_000 }).toBe(true)
   expect(await send(trigger.secret), "o segredo antigo, depois da troca").toBe(401)
   expect(await send(secret)).toBeLessThan(300)
+
+  // Outra troca, sem a anterior: o segredo antigo não pode continuar valendo.
+  await apply((env) => env.replace(/^AGENT_KEY=.+$/m, `AGENT_KEY=${randomBytes(32).toString("hex")}`))
+  expect(await send(secret), "o segredo de uma chave trocada sem a anterior").toBe(401)
+  const latest = await person.api.send<Trigger>("GET", `/api/v1/triggers/${trigger.id}/webhook`)
+  expect(await send(latest.secret), "o segredo da chave de agora").toBeLessThan(300)
+  await expect.poll(connected, { timeout: 60_000 }).toBe(true)
   await outside.close()
 
   await person.api.send("POST", `/api/v1/sandboxes/${off.id}/resume`)
