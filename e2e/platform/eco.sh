@@ -10,6 +10,7 @@
 #   trabalhar       roda um comando que não escreve nada, como uma compilação, até
 #                   o cenário escrever em /tmp/obra
 #   enviar          faz um commit e um push num branch novo
+#   enviar-em BRANCH o mesmo, no branch pedido
 #   publicar BRANCH commita, envia o branch e abre o MR com a ferramenta da plataforma
 #   perguntar TEXTO pergunta à pessoa com a ferramenta da plataforma
 #   responder TEXTO comenta na issue com a ferramenta da plataforma
@@ -31,6 +32,10 @@ publicar() {
   git switch -qc "$1" && echo "$1" > mudanca.txt && git add -A && git commit -qm "fix: corrigir o total" || return
   git push -q origin "$1" || return
   plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_merge_request","arguments":{"source_branch":"'"$1"'","target_branch":"main","title":"Corrige o total","description":"Aplica o desconto."}}}'
+}
+enviar() {
+  git -c user.name=Eco -c user.email=eco@example.com commit -q --allow-empty -m "teste: envio" &&
+    git push -q origin "HEAD:refs/heads/$1" 2>&1 && echo "envio concluído"
 }
 usar() { plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"'"$1"'","arguments":'"$2"'}}'; }
 # atender LINHA: roda o comando que a linha é ou traz.
@@ -54,10 +59,8 @@ atender() {
         -o /dev/null -w 'ferramentas: %{http_code}\n'
       ;;
     trabalhar) mkfifo /tmp/obra && cat /tmp/obra > /dev/null && echo "trabalho concluído" ;;
-    enviar)
-      git -c user.name=Eco -c user.email=eco@example.com commit -q --allow-empty -m "teste: envio" &&
-        git push -q origin "HEAD:refs/heads/envio-$RANDOM" 2>&1 && echo "envio concluído"
-      ;;
+    enviar) enviar "envio-$RANDOM" ;;
+    "enviar-em "*) enviar "${line#enviar-em }" ;;
     "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||

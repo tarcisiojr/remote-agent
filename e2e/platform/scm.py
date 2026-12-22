@@ -84,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
             answer = quadros.gitlab(method, path, query, data, token.removeprefix("token-"))
         if answer:
             return self.reply(*answer)
+        if method == "GET" and unquote(path).removeprefix("/projects/") in REPOS:
+            return self.reply(200, {"default_branch": "main"})
         if method in ("POST", "PUT"):
             with lock:
                 received.append({"method": method, "path": unquote(path), "body": data})
