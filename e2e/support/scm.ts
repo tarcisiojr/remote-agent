@@ -23,6 +23,18 @@ export function readsFromScm(): Promise<GitRead[]> {
   return ask(platform.run, "leituras")
 }
 
+/** Um webhook de saída que chegou ao receptor, com o corpo como veio. */
+export interface HookDelivery {
+  name: string
+  headers: Record<string, string>
+  body: string
+}
+
+/** O que chegou em https://git.example.com/hooks/<name>. */
+export async function receivedByHook(name: string): Promise<HookDelivery[]> {
+  return (await ask<HookDelivery[]>(platform.run, "entregas")).filter((d) => d.name === name)
+}
+
 async function ask<T>(run: string, path: string): Promise<T> {
   // Ele só existe na rede da plataforma: a pergunta sai de dentro do container.
   const curl = ["curl", "-sfk", "--noproxy", "*", `https://127.0.0.1/${path}`]

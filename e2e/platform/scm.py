@@ -4,6 +4,9 @@ os repositórios git de REPOS, servidos por HTTPS.
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
 o teste conferir.
+
+Também recebe webhooks de saída, em /hooks/<nome>, e os lista em /entregas. A
+primeira entrega de um nome que começa com "instavel" é recusada com 500.
 """
 import base64
 import json
@@ -19,6 +22,7 @@ REPOS = ("acme/api", "ana/site")
 MAX_BODY = 32 << 20
 received = []
 reads = []
+deliveries = []
 lock = threading.Lock()
 
 
@@ -95,6 +99,13 @@ class Handler(BaseHTTPRequestHandler):
         content_type = headers.pop("Content-Type", "text/plain")
         self.reply(status, content, content_type, headers.items())
 
+    def hook(self, name, body):
+        with lock:
+            first = all(d["name"] != name for d in deliveries)
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            deliveries.append({"name": name, "headers": headers, "body": body.decode()})
+        self.reply(500 if first and name.startswith("instavel") else 204)
+
     def handle_any(self):
         url, body = urlsplit(self.path), self.read_body()
         if url.path == "/healthz":
@@ -105,6 +116,11 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/leituras":
             with lock:
                 self.reply(200, reads)
+        elif url.path == "/entregas":
+            with lock:
+                self.reply(200, deliveries)
+        elif self.command == "POST" and url.path.startswith("/hooks/"):
+            self.hook(url.path.removeprefix("/hooks/"), body)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), body)
         elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS)):

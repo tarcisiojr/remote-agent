@@ -9,6 +9,7 @@ export const ROOT = resolve(import.meta.dirname, "../..")
 /** Variáveis que mudariam a plataforma de teste, além das escritas no .env dela. */
 const COMPOSE_VARS = [
   "COMPOSE_FILE", "COMPOSE_PROFILES", "CP_AUTH_MODE", "CP_IDLE_TIMEOUT", "CP_MAX_SANDBOXES_PER_USER",
+  "CP_WEBHOOK_ALLOWED_CIDRS", "CP_WEBHOOK_PROXY",
   "LOG_FORMAT", "LOG_LEVEL", "METRICS_PORT", "METRICS_TOKEN"]
 const FILES = ["deploy/compose/docker-compose.yml", "e2e/platform/compose.yml", "scripts/backup/compose.yml"]
 
