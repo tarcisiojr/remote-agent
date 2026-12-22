@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -98,6 +99,7 @@ func (s *promptScene) entered() bool { return strings.Contains(s.tmux.log(), "se
 // Só o agente parado à espera de uma instrução recebe o texto.
 func TestSugestaoSoComOAgenteParado(t *testing.T) {
 	ask := `PreToolUse {"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Qual?"}]}}`
+	turn := func(event string, id int) string { return fmt.Sprintf(`%s {"prompt_id":"%d"}`, event, id) }
 	for name, c := range map[string]struct {
 		events []string
 		keys   string
@@ -107,6 +109,11 @@ func TestSugestaoSoComOAgenteParado(t *testing.T) {
 		"parado":                     {[]string{"UserPromptSubmit", "Stop"}, "", nil, "ready"},
 		"perguntou e parou":          {[]string{`PostToolUse {"tool_name":"mcp__remote-agents__ask_human","tool_input":{"question":"Qual?"}}`, "Stop"}, "", nil, "ready"},
 		"trabalhando":                {[]string{"UserPromptSubmit"}, "", ErrAgentBusy, "busy"},
+		"com mensagem na fila":       {[]string{turn("UserPromptSubmit", 1), turn("UserPromptSubmit", 1), turn("Stop", 1)}, "", ErrAgentBusy, "busy"},
+		"fila terminada":             {[]string{turn("UserPromptSubmit", 1), turn("UserPromptSubmit", 1), turn("Stop", 1), turn("Stop", 2)}, "", nil, "ready"},
+		"fila no mesmo turno":        {[]string{turn("UserPromptSubmit", 1), turn("UserPromptSubmit", 1), turn("PostToolBatch", 1), turn("Stop", 1)}, "", nil, "ready"},
+		"lote de um subagente":       {[]string{turn("UserPromptSubmit", 1), turn("UserPromptSubmit", 1), `PostToolBatch {"agent_id":"a"}`, turn("Stop", 1)}, "", ErrAgentBusy, "busy"},
+		"outra instrução":            {[]string{turn("UserPromptSubmit", 1), turn("Stop", 1), turn("UserPromptSubmit", 2), turn("Stop", 2)}, "", nil, "ready"},
 		"em segundo plano":           {[]string{"UserPromptSubmit", `Stop {"background_tasks":[{}]}`}, "", ErrAgentBusy, "busy"},
 		"voltou sozinho":             {[]string{"Stop", "PostToolUse " + bash}, "", ErrAgentBusy, "busy"},
 		"permissão que acaba de vir": {[]string{"UserPromptSubmit", "PermissionRequest " + bash}, "", ErrAgentWaiting, "waiting"},
@@ -198,6 +205,34 @@ func TestSugestaoNaoSeMisturaComORascunho(t *testing.T) {
 			during("1", "2")(s)
 			s.event("PostToolUse " + bash)
 		}, nil, true},
+		"rascunho com mensagem na fila": {func(s *promptScene) {
+			during("segunda", "\r")(s)
+			s.event(`UserPromptSubmit {"prompt_id":"1"}`)
+			during("rascunho")(s)
+		}, nil, true},
+		"rascunho, e a fila anda": {func(s *promptScene) { during("segunda", "\r", "!rm x")(s) }, func(s *promptScene) { s.event("UserPromptSubmit", "Stop") }, true},
+		"Enter com o agente trabalhando": {func(s *promptScene) {
+			during("segunda", "\r")(s)
+			s.event("UserPromptSubmit")
+		}, nil, true},
+		"rascunho, e o agente desperta sozinho": {nil, func(s *promptScene) {
+			during("rascunho")(s)
+			s.event("UserPromptSubmit", "Stop")
+		}, true},
+		"só desperta sozinho": {nil, func(s *promptScene) { s.event("UserPromptSubmit", "Stop") }, false},
+		"instrução escrita antes de ele parar": {during("depois faça isto"), func(s *promptScene) {
+			during("\r")(s)
+			s.event("UserPromptSubmit", "Stop")
+		}, false},
+		"Enter depois de um erro": {nil, func(s *promptScene) {
+			s.event("StopFailure")
+			during("\r")(s)
+			s.event("UserPromptSubmit", "Stop")
+		}, true},
+		"texto e Enter de uma vez": {nil, func(s *promptScene) {
+			during("continue\r")(s)
+			s.event("UserPromptSubmit", "Stop")
+		}, true},
 		"texto no menu": {func(s *promptScene) {
 			s.event("PermissionRequest " + bash)
 			during("não")(s)
@@ -225,9 +260,94 @@ func TestSugestaoNaoSeMisturaComORascunho(t *testing.T) {
 				return
 			}
 			if got, err := s.suggest(true); got != protocol.DeliverySent || err != nil {
-				t.Errorf("com a linha vazia: %q %v", got, err)
+				t.Fatalf("com a linha vazia: %q %v", got, err)
+			}
+			// O Enter levou a linha inteira: a próxima não pergunta de novo.
+			s.event("Stop")
+			s.starts()
+			if got, err := s.suggest(false); got != protocol.DeliverySent || err != nil {
+				t.Errorf("a seguinte: %q %v", got, err)
 			}
 		})
+	}
+}
+
+// Só o aviso que vem logo depois do Enter é a resposta a ele.
+func TestEnterSemRespostaNaoEsvaziaALinha(t *testing.T) {
+	enter := time.Unix(100, 0)
+	for after, draft := range map[time.Duration]bool{-time.Second: true, 0: true, time.Second: false, submitWait: true, time.Hour: true} {
+		l := &lineState{typed: enter, enter: true}
+		l.settle(hookState{Started: enter.Add(after)})
+		if l.draft() != draft {
+			t.Errorf("aviso %s depois: rascunho %v", after, l.draft())
+		}
+	}
+}
+
+// O que o dono digita depois do Enter da sugestão continua sendo um rascunho.
+func TestRascunhoDepoisDoEnterDaSugestao(t *testing.T) {
+	s := newPromptScene(t, "Stop")
+	s.on("send-keys", func() {
+		s.hooks.Input("s1", []byte("x"))
+		s.event("UserPromptSubmit", "Stop")
+	})
+	if got, err := s.suggest(true); got != protocol.DeliverySent || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := s.suggest(false); !errors.Is(err, ErrDraft) {
+		t.Errorf("a seguinte: %v", err)
+	}
+}
+
+// O agente que caiu deixa um aviso na tela, em que o Enter fecha a sessão.
+func TestSugestaoComOAgenteTerminado(t *testing.T) {
+	s := newPromptScene(t, "Stop")
+	s.tmux.below = failureText + " (código 137). Pressione Enter para fechar a sessão.]\n"
+	if list, err := s.hooks.List(context.Background()); err != nil || list[0].Input != "" {
+		t.Errorf("na lista: %+v %v", list, err)
+	}
+	if got, err := s.suggest(true); !errors.Is(err, ErrAgentUnknown) || s.typed() || s.entered() {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// Um tmux lento não segura o que a pessoa digita, nem faz esquecer as sessões que abrem
+// durante a lista, inclusive com o nome de uma que fechou.
+func TestListaLentaNaoSeguraODigitado(t *testing.T) {
+	s := newPromptScene(t, "Stop")
+	ctx := context.Background()
+	if _, err := s.hooks.Create(ctx, "s2", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.hooks.Kill(ctx, "s2"); err != nil {
+		t.Fatal(err)
+	}
+	listing, release := make(chan struct{}), make(chan struct{})
+	s.on("capture-pane", func() { close(listing); <-release })
+	done := make(chan error)
+	go func() { _, err := s.hooks.List(ctx); done <- err }()
+	<-listing
+	typed := make(chan struct{})
+	go func() { s.hooks.Input("s1", []byte("a")); close(typed) }()
+	select {
+	case <-typed:
+	case <-time.After(5 * time.Second):
+		t.Error("a tecla esperou o tmux")
+	}
+	s.on("nenhum", nil) // Create também lista: só a primeira fica presa
+	for _, name := range []string{"s2", "s3"} {
+		if _, err := s.hooks.Create(ctx, name, "", nil); err != nil {
+			t.Error(err)
+		}
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.hooks.mu.Lock()
+	defer s.hooks.mu.Unlock()
+	if len(s.hooks.files) != 3 {
+		t.Errorf("esquecida: %v", s.hooks.files)
 	}
 }
 

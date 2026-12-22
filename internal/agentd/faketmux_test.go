@@ -20,7 +20,8 @@ type fakeTmux struct {
 	panes map[string]string // terminal de cada sessão
 	calls [][]string
 	// fail é a mensagem de erro por comando do tmux.
-	fail map[string]string
+	fail  map[string]string
+	below string // o que a tela mostra no fim
 }
 
 func newFakeTmux() (*fakeTmux, *TmuxSessions) {
@@ -48,7 +49,7 @@ func (f *fakeTmux) run(_ context.Context, args ...string) ([]byte, error) {
 		f.panes[name] = fmt.Sprintf("$%d,%%1,100", len(f.panes))
 		return []byte(f.panes[name] + "\n"), nil
 	case "capture-pane":
-		return []byte("Tests 42 passed\n"), nil
+		return []byte("Tests 42 passed\n" + f.below), nil
 	case "kill-session":
 		delete(f.panes, strings.TrimPrefix(args[2], "="))
 	}

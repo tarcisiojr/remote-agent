@@ -259,7 +259,14 @@ func (t *TmuxSessions) Create(ctx context.Context, name, command string, agent *
 const (
 	failureQuick = 5 // segundos: sair antes disso conta como não ter aberto
 	failureHold  = 10 * time.Minute
+	failureText  = "[O agente terminou"
 )
+
+// agentEnded diz se a última linha da tela é a que keepFailure deixa: o Enter ali
+// fecha a sessão. Se o próprio agente a escrever, só deixa de receber sugestões.
+func agentEnded(preview []string) bool {
+	return len(preview) > 0 && strings.HasPrefix(preview[len(preview)-1], failureText)
+}
 
 // keepFailure acrescenta à linha do agente a espera pelo Enter quando ele
 // termina com erro ou em menos de failureQuick segundos. Continua sem shell: a
@@ -267,8 +274,8 @@ const (
 // pessoa depois de usado sai com zero e a sessão fecha na hora, como antes.
 func keepFailure(line string) string {
 	return fmt.Sprintf(`%s; code=$?; if [ "$code" -ne 0 ] || [ "$SECONDS" -lt %d ]; then `+
-		`printf '\n[O agente terminou (código %%s). Pressione Enter para fechar a sessão.]\n' "$code"; `+
-		`read -r -t %d _; fi`, line, failureQuick, int(failureHold.Seconds()))
+		`printf '\n\033[J%s (código %%s). Pressione Enter para fechar a sessão.]\n' "$code"; `+ // \033[J: o que ele desenhou abaixo
+		`read -r -t %d _; fi`, line, failureQuick, failureText, int(failureHold.Seconds()))
 }
 
 func (t *TmuxSessions) installed(binary string) bool {

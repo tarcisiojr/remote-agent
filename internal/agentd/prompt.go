@@ -26,6 +26,12 @@ func (s hookState) input(replied time.Time) string {
 	return ""
 }
 
+// idle diz se um Enter agora enviaria a linha: nada roda, nem há um menu. Depois de um
+// erro, o client pode abrir um.
+func (s hookState) idle() bool {
+	return !s.Working && len(s.Pending) == 0 && (s.Finished == nil || s.Finished.Kind != protocol.AlertError)
+}
+
 // menu diz se há um pedido na tela ainda sem resposta.
 func (s hookState) menu(replied time.Time) bool {
 	for _, n := range s.Pending {
@@ -47,6 +53,41 @@ var (
 	menuAnswer = regexp.MustCompile(`(?:[0-9\r]|\x1b|\x1b\[Z)$`)
 )
 
+// submitWait é em quanto tempo o client avisa que recebeu a instrução de um Enter.
+const submitWait = 5 * time.Second
+
+// lineState é o que se sabe da linha onde a pessoa digita.
+type lineState struct {
+	// typed é a última entrada dela, menos as que não mexem na linha.
+	typed time.Time
+	// enter diz que essa entrada foi só um Enter, com o agente parado; empty, que a
+	// linha ficou vazia depois dela.
+	enter, empty bool
+}
+
+// settle dá a linha por vazia se o client recebeu uma instrução logo depois do Enter.
+// O aviso sozinho não basta: ele também vem de uma mensagem que entra na fila e de um
+// despertar agendado, que não mexem no que está escrito.
+func (l *lineState) settle(s hookState) {
+	if after := s.Started.Sub(l.typed); l.enter && after > 0 && after < submitWait {
+		l.enter, l.empty = false, true
+	}
+}
+
+// draft diz se pode haver algo na linha. Na dúvida, pode.
+func (l *lineState) draft() bool { return !l.typed.IsZero() && !l.empty }
+
+// settled é a linha da sessão, conferida com o estado de agora. Pede c.mu.
+func (c *ClaudeHooks) settled(name string, s hookState) *lineState {
+	l := c.lines[name]
+	if l == nil {
+		l = &lineState{}
+		c.lines[name] = l
+	}
+	l.settle(s)
+	return l
+}
+
 // noteDraft anota a entrada da pessoa que pode ter deixado algo na linha. Na dúvida,
 // anota: setas trazem instruções antigas de volta. Só ficam de fora as respostas do
 // terminal e as teclas de um menu aberto.
@@ -57,15 +98,17 @@ func (c *ClaudeHooks) noteDraft(name string, data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	file, now := c.files[name], time.Now()
-	switch {
-	case file == "":
-	case menuKeys.Match(data) && readHookState(file).menu(c.replied[name]):
+	if file == "" {
+		return
+	}
+	s := readHookState(file)
+	if menuKeys.Match(data) && s.menu(c.replied[name]) {
 		if menuAnswer.Match(data) {
 			c.replied[name] = now
 		}
-	default:
-		c.typed[name] = now
+		return
 	}
+	c.lines[name] = &lineState{typed: now, enter: string(data) == "\r" && s.idle()}
 }
 
 // prompt é o estado da sessão para quem vai digitar nela.
@@ -76,8 +119,9 @@ func (c *ClaudeHooks) prompt(name string) Prompt {
 	if file == "" {
 		return Prompt{}
 	}
-	s, typed := readHookState(file), c.typed[name]
-	p := Prompt{Input: s.input(c.replied[name]), Draft: typed.After(s.Started), Typed: typed}
+	s := readHookState(file)
+	l := c.settled(name, s)
+	p := Prompt{Input: s.input(c.replied[name]), Draft: l.draft(), Typed: l.typed}
 	if s.Finished != nil {
 		p.Since = s.Finished.At
 	}
@@ -89,7 +133,16 @@ func (c *ClaudeHooks) leftover(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.files[name] != "" {
-		c.typed[name] = time.Now()
+		c.lines[name] = &lineState{typed: time.Now()}
+	}
+}
+
+// sent anota que a linha foi enviada inteira, se a pessoa não digitou nada desde typed.
+func (c *ClaudeHooks) sent(name string, typed time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l := c.lines[name]; l != nil && l.typed.Equal(typed) {
+		l.enter, l.empty = false, true
 	}
 }
 
@@ -110,9 +163,14 @@ func (c *ClaudeHooks) Suggest(ctx context.Context, s Suggestion) (string, error)
 	if !known { // outro client: quem o lê, se há alguém, já pôs Prompt
 		return c.SessionManager.Suggest(ctx, s)
 	}
+	typed := c.prompt(s.Session).Typed
 	s.Prompt = func() Prompt { return c.prompt(s.Session) }
 	delivery, err := c.SessionManager.Suggest(ctx, s)
-	if err == nil && delivery != protocol.DeliverySent {
+	switch {
+	case err != nil:
+	case delivery == protocol.DeliverySent:
+		c.sent(s.Session, typed)
+	default:
 		c.leftover(s.Session)
 	}
 	return delivery, err

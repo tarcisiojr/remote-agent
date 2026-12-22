@@ -49,6 +49,10 @@ type hookState struct {
 	// Working diz que o agente trabalha na instrução recebida em Started.
 	Working bool      `json:"working,omitempty"`
 	Started time.Time `json:"started,omitzero"`
+	// Turn é o turno em curso. Queued diz que há mensagem na fila: o client avisa quando
+	// ela entra, com o turno de então, e não avisa quando a tira para começar outro.
+	Turn   string `json:"turn,omitempty"`
+	Queued bool   `json:"queued,omitempty"`
 }
 
 // hookInput são os campos usados dos eventos do Claude Code.
@@ -61,6 +65,7 @@ type hookInput struct {
 	Error         string `json:"error"`
 	LastMessage   string `json:"last_assistant_message"`
 	Prompt        string `json:"prompt"` // de UserPromptSubmit
+	Turn          string `json:"prompt_id"`
 	BackgroundJob []any  `json:"background_tasks"`
 	ToolInput     struct {
 		Command      string `json:"command"`
@@ -124,7 +129,8 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 			*s = hookState{Conversation: in.Conversation}
 		}
 	case "UserPromptSubmit":
-		*s = hookState{Conversation: s.Conversation, Working: true, Started: now}
+		queued := s.Working && in.Turn != "" && in.Turn == s.Turn
+		*s = hookState{Conversation: s.Conversation, Working: true, Started: now, Turn: in.Turn, Queued: queued}
 	case "Interrupt":
 		*s = hookState{Conversation: s.Conversation, Started: s.Started}
 	case "PreToolUse", "PermissionRequest":
@@ -133,6 +139,9 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 		s.Pending[in.Agent] = notice{Kind: protocol.AlertQuestion, Text: in.Message, At: now}
 	case "ElicitationResult", "PostToolBatch":
 		delete(s.Pending, in.Agent)
+		if in.Event == "PostToolBatch" && in.Agent == "" {
+			s.Queued = false // o que estava na fila entra neste mesmo turno
+		}
 	case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
 		if in.Event == "PostToolUse" {
 			s.askedHuman(in, now)
@@ -148,7 +157,8 @@ func (s *hookState) apply(in hookInput, now time.Time) {
 		}
 		asked := s.Asked
 		s.Pending, s.Finished, s.Asked = nil, &notice{Kind: protocol.AlertDone, Text: firstLine(in.LastMessage), At: now}, nil
-		s.Working = len(in.BackgroundJob) > 0 // volta sozinho quando ele terminar
+		s.Working = len(in.BackgroundJob) > 0 || s.Queued // volta sozinho
+		s.Queued = false
 		if in.Event == "StopFailure" {
 			s.Finished.Kind, s.Finished.Text = protocol.AlertError, in.Error
 		} else if asked != nil {

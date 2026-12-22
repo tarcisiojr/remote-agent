@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,9 +41,8 @@ type ClaudeHooks struct {
 	mu       sync.Mutex
 	files    map[string]string // arquivo de estado, por sessão
 	answered map[string]time.Time
-	// typed é a última entrada da pessoa que pode ter ficado na linha; replied, a
-	// tecla com que ela respondeu a um menu.
-	typed, replied map[string]time.Time
+	lines    map[string]*lineState
+	replied  map[string]time.Time // a tecla com que a pessoa respondeu a um menu
 }
 
 // Reset apaga o estado da execução anterior. Os diários de atividade ficam:
@@ -102,8 +102,8 @@ func (c *ClaudeHooks) Create(ctx context.Context, name, command string, agent *p
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.files == nil {
-		c.files, c.answered = map[string]string{}, map[string]time.Time{}
-		c.typed, c.replied = map[string]time.Time{}, map[string]time.Time{}
+		c.files, c.lines = map[string]string{}, map[string]*lineState{}
+		c.answered, c.replied = map[string]time.Time{}, map[string]time.Time{}
 	}
 	c.files[name] = file
 	return name, nil
@@ -112,28 +112,36 @@ func (c *ClaudeHooks) Create(ctx context.Context, name, command string, agent *p
 // List acrescenta os alertas e esquece as sessões que terminaram.
 func (c *ClaudeHooks) List(ctx context.Context) ([]protocol.SessionInfo, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	known := maps.Clone(c.files)
+	c.mu.Unlock()
+	// Fora da trava: cada tecla da pessoa passa por ela, e o tmux pode demorar.
 	sessions, err := c.SessionManager.List(ctx)
 	// Na parada da sandbox a lista pode vir incompleta.
 	if err != nil || ctx.Err() != nil {
 		return sessions, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	open := map[string]bool{}
 	for i, s := range sessions {
 		open[s.Name] = true
 		if file := c.files[s.Name]; file != "" {
 			state := readHookState(file)
-			sessions[i].Alert, sessions[i].Input = state.alert(c.answered[s.Name], time.Now()), state.input(c.replied[s.Name])
+			c.settled(s.Name, state)
+			sessions[i].Alert = state.alert(c.answered[s.Name], time.Now())
+			if !agentEnded(s.Preview) {
+				sessions[i].Input = state.input(c.replied[s.Name])
+			}
 		}
 	}
-	for name, file := range c.files {
-		if !open[name] {
+	for name, file := range known { // a aberta durante a lista não está em known
+		if !open[name] && c.files[name] == file {
 			_ = os.Remove(file)
 			_ = os.Remove(file + ".json")
 			delete(c.files, name)
-			for _, seen := range []map[string]time.Time{c.answered, c.typed, c.replied} {
-				delete(seen, name)
-			}
+			delete(c.lines, name)
+			delete(c.answered, name)
+			delete(c.replied, name)
 		}
 	}
 	return sessions, nil

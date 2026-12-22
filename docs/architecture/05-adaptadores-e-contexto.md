@@ -131,11 +131,22 @@ Uma [sugestão aceita](../adr/0025-sugerir-na-sessao.md) só é digitada com o a
 | `input` | Quando | A sugestão |
 |---|---|---|
 | `ready` | O último turno terminou, e nada roda em segundo plano | é digitada |
-| `busy` | Trabalha numa instrução, ou a pessoa já respondeu e a ferramenta roda | é recusada |
+| `busy` | Trabalha numa instrução, tem mensagem na fila, ou a pessoa já respondeu e a ferramenta roda | é recusada |
 | `waiting` | Há um pedido de permissão, uma pergunta ou um plano na tela, desde o primeiro instante | é recusada |
-| ausente | Recém-aberto, interrompido ou parado por um erro, que pode abrir um menu; ou não se sabe | só copiar |
+| ausente | Recém-aberto, interrompido, terminado ou parado por um erro, que pode abrir um menu; ou não se sabe | só copiar |
 
-O `agentd` também anota se a pessoa digitou algo desde a última instrução, porque pode ter ficado na linha. As respostas que o próprio terminal dá e as teclas de um menu aberto não contam.
+O `agentd` também anota se a pessoa digitou algo que pode ter ficado na linha. As respostas que o próprio terminal dá e as teclas de um menu aberto não contam. A linha volta a contar como vazia quando a última entrada foi um Enter com o agente parado e o `UserPromptSubmit` veio em até 5 segundos.
+
+O `UserPromptSubmit` sozinho não prova isso. Conferido no Claude Code 2.1.352, com um modelo simulado:
+
+| Situação | O que o client avisa | O rascunho |
+|---|---|---|
+| Mensagem mandada com ele trabalhando | `UserPromptSubmit` ao entrar na fila, com o `prompt_id` do turno em curso | fica na linha |
+| A mensagem sai da fila | Nada. Se uma ferramenta terminou antes, ela entra no mesmo turno; senão, há um `Stop` e outro turno começa sem aviso | fica na linha |
+| Despertar agendado | `UserPromptSubmit`, sem ninguém digitar | fica na linha |
+| Um hook `Stop` do repositório o faz continuar | O mesmo `Stop` de quem parou; só o seguinte traz `stop_hook_active` | fica na linha |
+
+Por isso um `Stop` com mensagem na fila deixa a sessão em `busy` até o próximo. O último caso não dá para distinguir na hora, e é um limite conhecido.
 
 **Para outro client ganhar isso**, o tipo dele no `agentd` preenche `Suggestion.Prompt`, como `ClaudeHooks.Suggest`. Sem ele, vale o padrão: nada é digitado, e a interface oferece copiar. É o caso do OpenCode e dos agentes cadastrados sem base.
 

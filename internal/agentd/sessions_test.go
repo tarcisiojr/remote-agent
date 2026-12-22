@@ -281,6 +281,12 @@ func TestSessaoQueMorreMostraOMotivo(t *testing.T) {
 	}
 	waitFor(t, gone("erro"))
 
+	// Morre com o cursor no meio da tela: nada do que ele desenhou fica abaixo do aviso.
+	if _, err := tmux.Create(ctx, "morto", `printf 'entrada\nrodapé\nfim\033[2A'; SECONDS=60; (exit 137)`, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { got, _ := preview("morto"); return agentEnded(strings.Split(got, "\n")) })
+
 	// Sai na hora, mesmo sem erro: também não chegou a abrir.
 	if _, err := tmux.Create(ctx, "relampago", "true", nil); err != nil {
 		t.Fatal(err)

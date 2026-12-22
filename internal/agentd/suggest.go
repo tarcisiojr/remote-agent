@@ -140,8 +140,12 @@ func (t *TmuxSessions) paneOf(ctx context.Context, name string, born time.Time) 
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(sessions, func(o protocol.SessionInfo) bool { return o.Name == name && o.CreatedAt.Equal(born) }) {
+	i := slices.IndexFunc(sessions, func(o protocol.SessionInfo) bool { return o.Name == name && o.CreatedAt.Equal(born) })
+	if i < 0 {
 		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, name)
+	}
+	if agentEnded(sessions[i].Preview) {
+		return "", ErrAgentUnknown
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
