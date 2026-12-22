@@ -5,7 +5,7 @@ FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc4
 # mise instala, sem root, as linguagens que cada repositório pedir: a imagem não
 # tenta adivinhar quais.
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS mise
-ARG MISE_VERSION=v2026.12.14
+ARG MISE_VERSION=v2026.12.15
 # A instalação do ca-certificates já soma as CAs desta pasta às do sistema.
 COPY deploy/certs/ /usr/local/share/ca-certificates/extra/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
