@@ -13,6 +13,8 @@ preview:
 
 # Secret no namespace da instalação com as chaves AGENT_KEY e RELAY_API_TOKEN
 # (32 bytes ou mais), CP_DATABASE_URL, OIDC_CLIENT_SECRET e OPENBAO_TOKEN.
+# AGENT_KEY_PREVIOUS só existe durante a troca da chave
+# (docs/operations/chave-dos-agentes.md).
 existingSecret: ""
 
 images:
@@ -71,6 +73,12 @@ sandboxes:
   namespace: ra-exec
   maxPerUser: 5
   idleTimeout: "0" # ex.: 4h; suspender encerra as sessões abertas
+  # Validade do token com que a sandbox fala com a plataforma, que ela renova
+  # sozinha: de 1m a 24h. Muda também em Configurações > Tempos e limites.
+  accessTTL: 1h
+  # Validade do token inicial, usado só por imagens com um agentd que não sabe
+  # renovar. "0" o desliga: faça isso quando todas as imagens forem atuais.
+  bootAccessTTL: 720h
   # Isolamento por VM (ex.: kata). Vazio = container comum, inadequado em produção.
   runtimeClass: ""
   storageClass: ""

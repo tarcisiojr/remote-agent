@@ -25,7 +25,7 @@ AQUI = pathlib.Path(__file__).resolve().parent
 RAIZ = AQUI.parents[1] if len(AQUI.parents) > 1 else AQUI
 # Vai no pacote, sem os valores: é o que a pessoa precisa guardar em outro lugar.
 A_PARTE = {
-    "AGENT_KEY": "sem a mesma chave, as sandboxes não reconectam e os webhooks dos gatilhos são recusados",
+    "AGENT_KEY": "sem a mesma chave, as sandboxes podem não reconectar, os webhooks do GitHub e das ferramentas são recusados e os do GitLab seguem com o segredo antigo",
     "Certificado e chave da CA do Relay (Kubernetes)": "as sandboxes existentes só confiam nela",
     "Valores do chart ou .env": "endereços, login, limites, destinos de rede e o catálogo de blueprints",
     "OIDC_CLIENT_SECRET ou ADMIN_PASSWORD": "o login da instalação; pode ser trocado",
@@ -189,7 +189,7 @@ def restaurar(args):
         manifesto, segredos = conferir(arquivo, identidade)
         original, atual = manifesto.get("impressao_da_agent_key"), impressao_da_chave()
         if original and atual and original != atual:
-            avisar("a AGENT_KEY deste ambiente não é a da cópia: as sandboxes antigas não reconectam e os webhooks são recusados")
+            avisar("a AGENT_KEY deste ambiente não é a da cópia: as sandboxes antigas podem não reconectar, os webhooks do GitHub e das ferramentas são recusados e os do GitLab seguem com o segredo antigo")
         banco, cofre = servicos()
         atuais = cofre.tudo()
         conferir_destino(banco, segredos, atuais, args.substituir)

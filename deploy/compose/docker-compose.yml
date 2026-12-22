@@ -98,6 +98,8 @@ services:
       # Este nome só existe na rede platform: a porta não abre no lado das sandboxes.
       RELAY_METRICS_ADDR: ${METRICS_PORT:+relay-metrics:${METRICS_PORT}}
       RELAY_AGENT_KEY: ${AGENT_KEY}
+      # Só durante a troca da chave (docs/operations/chave-dos-agentes.md).
+      RELAY_AGENT_KEY_PREVIOUS: ${AGENT_KEY_PREVIOUS:-}
       RELAY_API_TOKEN: ${RELAY_API_TOKEN}
       RELAY_PLATFORM_URL: http://controlplane:8090
       RELAY_ALLOWED_ORIGINS: localhost:${WEB_PORT:-5173},localhost:8090
@@ -166,6 +168,11 @@ services:
       CP_MAX_SANDBOXES_PER_USER: ${CP_MAX_SANDBOXES_PER_USER:-5}
       # Suspender encerra as sessões abertas; desligado no ambiente local.
       CP_IDLE_TIMEOUT: ${CP_IDLE_TIMEOUT:-0}
+      # Validade do token das sandboxes, que elas renovam sozinhas, e a do token
+      # inicial, para imagens com um agentd que não renova (0 o desliga).
+      CP_AGENT_TOKEN_TTL: ${CP_AGENT_TOKEN_TTL:-1h}
+      CP_AGENT_BOOT_TOKEN_TTL: ${CP_AGENT_BOOT_TOKEN_TTL:-720h}
+      AGENT_KEY_PREVIOUS: ${AGENT_KEY_PREVIOUS:-}
       # Webhooks de saída: redes internas liberadas e proxy (docs/development/webhooks.md).
       CP_WEBHOOK_ALLOWED_CIDRS: ${CP_WEBHOOK_ALLOWED_CIDRS:-}
       CP_WEBHOOK_PROXY: ${CP_WEBHOOK_PROXY:-}

@@ -17,6 +17,7 @@ spec:
           {{- include "ra.containerSecurity" . | nindent 10 }}
           env:
             {{- include "ra.secretEnv" (dict "name" "RELAY_AGENT_KEY" "key" "AGENT_KEY" "secret" (include "ra.secret" .)) | nindent 12 }}
+            {{- include "ra.secretEnv" (dict "name" "RELAY_AGENT_KEY_PREVIOUS" "key" "AGENT_KEY_PREVIOUS" "optional" true "secret" (include "ra.secret" .)) | nindent 12 }}
             {{- include "ra.secretEnv" (dict "name" "RELAY_API_TOKEN" "secret" (include "ra.secret" .)) | nindent 12 }}
             {{- include "ra.observabilityEnv" (dict "root" . "prefix" "RELAY") | nindent 12 }}
             - { name: RELAY_PLATFORM_URL, value: "http://controlplane:8090" }

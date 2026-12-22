@@ -90,6 +90,21 @@ for app, port in (("relay", 8080), ("egress", 3128)):
     assert metrics in ("7", "28"), f"{app}: a sandbox alcançou as métricas (curl {metrics})"
 print("ok: métricas fora do alcance da sandbox", flush=True)
 
+# O token dura 1 min aqui (test-values.yaml): depois que o primeiro vence, só está
+# conectada quem renovou.
+def token():
+    ask = 'agentd credential $HOME/.remote-agents/agentd.sock get'
+    out = kubectl("-n", "ra-exec", "exec", pod, "--", "sh", "-c", ask).stdout
+    return next((line for line in out.splitlines() if line.startswith("password=")), "")
+
+
+first = token()
+assert first, "o agentd deveria dar o token ao git"
+wait("acesso renovado", lambda: token() not in ("", first), timeout=90)
+time.sleep(60)
+assert in_state(sid, "running"), "a sandbox deveria continuar conectada depois de o primeiro token vencer"
+print("ok: conectada depois de o primeiro token vencer", flush=True)
+
 call("POST", f"/api/v1/sandboxes/{sid}/suspend", {})
 wait("suspensa", lambda: in_state(sid, "suspended"))
 call("POST", f"/api/v1/sandboxes/{sid}/resume", {})

@@ -18,7 +18,7 @@ resources: {{- toYaml .Values.resources | nindent 2 }}
 
 {{- define "ra.secretEnv" -}}
 - name: {{ .name }}
-  valueFrom: { secretKeyRef: { name: {{ .secret }}, key: {{ .key | default .name }} } }
+  valueFrom: { secretKeyRef: { name: {{ .secret }}, key: {{ .key | default .name }}{{ if .optional }}, optional: true{{ end }} } }
 {{- end }}
 
 {{- define "ra.secret" -}}
