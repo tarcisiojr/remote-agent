@@ -7,6 +7,8 @@ export interface Sandbox {
   title: string
   state: string
   connected: boolean
+  /** O que se perdeu, se o ambiente dela sumiu por fora. */
+  loss?: string
   sessions: { name: string; createdAt: string }[]
   /** O que a plataforma fará com ela sozinha. */
   lifecycle?: { awake?: string; suspendAt?: string; hold?: string }

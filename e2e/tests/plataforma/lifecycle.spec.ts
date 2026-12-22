@@ -1,9 +1,30 @@
-import { docker } from "../../support/docker.ts"
+import { docker, sandboxResources } from "../../support/docker.ts"
 import { expect, test } from "../../support/test.ts"
 import { expectConnected, openSession, sandboxAction, sandboxHeading, TerminalPage } from "../../support/ui.ts"
 
 const ECO = { agent: "Eco", prompt: "eco>" }
 const CLAUDE = { agent: "Claude Code", prompt: "claude>" }
+
+// A plataforma confere as que estão sem conexão há 2 min, duas vezes seguidas.
+const NOTICED = 270_000
+
+/** Remove o container da sandbox por fora, como uma limpeza do Docker faria. */
+async function removeContainer(id: string) {
+  const { containers } = await sandboxResources(id)
+  expect(containers).toHaveLength(1)
+  await docker("rm", "-f", ...containers)
+}
+
+/** O volume do workspace, pelo nome: o que o Docker cria sozinho não tem rótulos. */
+async function workspaceVolume(id: string): Promise<string> {
+  return (await docker("volume", "ls", "-q", "--filter", `name=ra-ws-${id}`)).trim()
+}
+
+/** Roda um comando no workspace da sandbox. */
+async function inWorkspace(id: string, script: string): Promise<string> {
+  const { containers } = await sandboxResources(id)
+  return docker("exec", "-w", "/home/dev/workspace", containers[0], "sh", "-c", script)
+}
 
 // Um de cada vez, nesta ordem: o segundo desliga a suspensão por ociosidade que o
 // primeiro espera.
@@ -46,6 +67,75 @@ test.describe("com o Claude Code homologado", () => {
 
     await app.getByRole("button", { name: /obra/ }).first().click()
     await expect.poll(() => new TerminalPage(app).text(), { timeout: 180_000 }).toContain("trabalho concluído")
+  })
+
+  test("a sandbox cujo container sumiu volta com os arquivos, e sem o workspace só pode ser apagada", async ({
+    app,
+    person,
+  }) => {
+    test.setTimeout(480_000)
+    const model = await person.createSandbox({ title: "Modelo" })
+    await inWorkspace(model.id, "echo original > nota.txt")
+    const blueprint = await person.api.send<{ id: string }>("POST", `/api/v1/sandboxes/${model.id}/blueprints`, {
+      name: "Com nota",
+      description: "",
+    })
+    await person.api.send("POST", `/api/v1/sandboxes/${model.id}/suspend`)
+    const kept = await person.createSandbox({ title: "Guardada", blueprint: blueprint.id })
+    const gone = await person.createSandbox({ title: "Sem código" })
+    await expectConnected(app, "Guardada")
+    await expectConnected(app, "Sem código")
+    const conversation = await openSession(app, "Guardada", "conversa", CLAUDE)
+    await conversation.type("lembrar do número 42")
+    await conversation.expectText("anotado")
+    await app.getByRole("button", { name: "Visão geral" }).click()
+    expect(await inWorkspace(kept.id, "cat nota.txt")).toBe("original\n")
+    await inWorkspace(kept.id, "echo alterada > nota.txt")
+
+    await removeContainer(kept.id)
+    await removeContainer(gone.id)
+    await docker("volume", "rm", await workspaceVolume(gone.id))
+
+    const state = (id: string) => person.api.sandbox(id)
+    await expect.poll(async () => (await state(kept.id)).loss, { timeout: NOTICED }).toBe("container")
+    await expect.poll(async () => (await state(gone.id)).loss, { timeout: NOTICED }).toBe("workspace")
+
+    await test.step("recupera pela interface, sabendo o que se perdeu", async () => {
+      await expect(sandboxHeading(app, "Guardada")).toHaveText(/sem ambiente/)
+      await app.getByRole("button", { name: "Retomar Guardada" }).click()
+      const dialog = app.getByRole("alertdialog")
+      await expect(dialog).toContainText("O que foi instalado fora do workspace")
+      await dialog.getByRole("button", { name: "Recriar e retomar" }).click()
+      await expectConnected(app, "Guardada")
+      // O blueprint não é copiado de novo por cima do que a pessoa mudou.
+      expect(await inWorkspace(kept.id, "cat nota.txt")).toBe("alterada\n")
+      await expect(app.getByText("O ambiente foi recriado")).toBeVisible()
+      await app.getByRole("button", { name: /conversa/ }).first().click()
+      await new TerminalPage(app).expectText("antes: lembrar do número 42")
+    })
+
+    await test.step("a suspensa sem workspace não vira blueprint, nem ganha um volume vazio", async () => {
+      await expect.poll(async () => (await state(model.id)).state, { timeout: 60_000 }).toBe("suspended")
+      await removeContainer(model.id)
+      await docker("volume", "rm", await workspaceVolume(model.id))
+      const save = person.api.send("POST", `/api/v1/sandboxes/${model.id}/blueprints`, { name: "Vazio", description: "" })
+      await expect(save).rejects.toThrow(/409/)
+      expect(await workspaceVolume(model.id)).toBe("")
+    })
+
+    await test.step("sem o workspace, não recria nem cria o volume, e oferece apagar", async () => {
+      await expect(sandboxHeading(app, "Sem código")).toHaveText(/perdida/)
+      await expect(app.getByRole("button", { name: "Retomar Sem código" })).toHaveCount(0)
+      await person.api.send("POST", `/api/v1/sandboxes/${gone.id}/resume`)
+      await expect.poll(async () => (await state(gone.id)).state).toBe("failed")
+      expect((await sandboxResources(gone.id)).containers).toEqual([])
+      expect(await workspaceVolume(gone.id)).toBe("")
+
+      await app.getByRole("button", { name: "Apagar Sem código" }).click()
+      await app.getByRole("alertdialog").getByRole("button", { name: "Apagar sandbox" }).click()
+      await expect(sandboxHeading(app, "Sem código")).toHaveCount(0)
+      await expect.poll(() => sandboxResources(gone.id)).toEqual({ containers: [], volumes: [] })
+    })
   })
 })
 
