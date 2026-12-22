@@ -10,6 +10,8 @@ O agente trabalha com a conta de git de quem é dono da sandbox: é ele o autor 
 
 Com a [conta do time](contas-de-time.md), o servidor mostra o robô, e não a pessoa. Por isso o MR ou PR sempre diz a pedido de quem foi, também o que ela abre pela tela, e os commits sempre levam as linhas do agente, mesmo com as opções abaixo desligadas.
 
+Numa tarefa que age com essa conta, o texto diz também **a pedido de quem**: o usuário de quem acionou por último, com a label ou um comentário. Num agendamento ou num alerta ninguém pediu na hora, e aparece só quem autorizou.
+
 **Quem autorizou** é o dono do gatilho ou do agendamento no momento em que a tarefa rodou. **O modo é o de quem abriu a sessão** e não muda depois: se a pessoa entra na sessão de uma tarefa e continua o trabalho, ela segue como autônoma, porque não há sinal confiável de quem digitou cada coisa. Uma sessão aberta pelo próprio agente herda o modo da que a pediu. A sessão mostra o dela no painel que abre ao clicar no nome. Um trabalho em segundo plano (`claude --bg`) que a pessoa abre depois mostra o modo da origem da sandbox: ele já corria antes.
 
 ## O que aparece
@@ -26,7 +28,7 @@ Agent-Task: tsk-4f2a
 Authorized-By: Ana Lima
 ```
 
-`Agent-Trigger` é `issue`, `schedule` ou `event`. As três últimas linhas são só do modo autônomo. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
+`Agent-Trigger` é `issue`, `schedule` ou `event`. As três últimas linhas são só do modo autônomo. Com a conta do time, uma tarefa de issue tem mais uma, `Requested-By`, com o usuário de quem a acionou quando a sessão abriu. Cada linha tem até 100 caracteres, para passar no commitlint com as regras comuns, e nenhuma leva e-mail, endereço da plataforma ou título de issue. Um `Co-Authored-By` que o agente escreva continua lá. Quem refaz o commit de outra sessão com `--amend` troca a marca dela pela sua.
 
 A marca não muda o que o git faria: uma mensagem vazia, um editor fechado sem escrever ou um modelo intocado continuam cancelando o commit.
 
@@ -34,6 +36,12 @@ A marca não muda o que o git faria: uma mensagem vazia, um editor fechado sem e
 
 ```text
 Agente: Claude Code (autônomo), acionado por uma issue, autorizado por Ana Lima.
+```
+
+Com a conta do time, a mesma linha diz a pedido de quem:
+
+```text
+Agente: Claude Code (autônomo), acionado por uma issue, a pedido de bia, autorizado por Ana Lima.
 ```
 
 Numa sessão da pessoa, a linha diz `(assistido), em sessão aberta pela pessoa`, que pode ter vindo da tela ou de um token de API dela. Se a sandbox é a de uma tarefa, diz isso também.

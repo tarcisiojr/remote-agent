@@ -22,7 +22,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | GitLab | 🟡 Tokens pessoais: cada pessoa conecta quantas contas usar, e a plataforma escolhe a do repositório | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Tokens pessoais, com várias contas como no GitLab: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
 | Repositórios liberados | ✅ A organização, o time e a conta de código dizem em quais repositórios os agentes trabalham, com busca nos formulários ([como usar](../operations/repositorios.md), ADR 0017). Testado com servidor simulado | Testar a busca com GitLab e GitHub reais |
-| Contas de código do time | ✅ Um robô que os membros usam nas sandboxes do time sem ver o token, com lista própria, corte ao sair do time e o nome de quem pediu no MR ([como usar](../operations/contas-de-time.md), ADR 0022). Testado com servidor simulado | Gatilhos e agendamentos com a conta do time; testar com GitLab e GitHub reais |
+| Contas de código do time | ✅ Um robô que os membros usam nas sandboxes, nos gatilhos e nos agendamentos do time sem ver o token, com lista própria, corte ao sair do time e o nome de quem pediu no MR; o robô age, mas não comanda o agente ([como usar](../operations/contas-de-time.md), ADR 0022). Testado com servidor simulado | Testar com GitLab e GitHub reais |
 | Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o cartão no GitHub Projects ou no quadro do GitLab aciona a tarefa e anda sozinho até a conclusão ([guia](../operations/trabalhar-pelo-quadro.md)). GitHub testado com webhook real | Testar com Grafana e Datadog reais, e o quadro com os dois servidores reais |
 | Políticas de segurança | ✅ A organização e cada time decidem em quais branches os agentes não publicam, as opções de push, Docker e preview, com a origem de cada regra em **Configurações → Segurança** e a auditoria do que afrouxou ([como usar](../operations/politicas-de-seguranca.md), ADR 0023). Testado com servidores simulados | Perfis prontos; testar com GitLab e GitHub reais |
 | Identificação no git | ✅ Commits, MRs, PRs e comentários dizem qual agente os fez e se foi sozinho, com o que o acionou e quem autorizou; todo push vai para a auditoria com branches, commits e modo ([guia](../operations/autoria-no-git.md), ADR 0019). GitLab e GitHub testados com servidores simulados | Conferir com repositórios reais |
@@ -42,9 +42,8 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 **Primeiro**
 
 1. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-2. Gatilhos e agendamentos com a conta de código do time.
-3. Ajudar na sessão de outra pessoa, só quando o dono permitir: sugerir um texto que ele aceita, continuar o trabalho numa sandbox própria e, por último, conduzir.
-4. Painel de uso e, a partir dele, quotas e orçamento por time.
+2. Ajudar na sessão de outra pessoa, só quando o dono permitir: sugerir um texto que ele aceita, continuar o trabalho numa sandbox própria e, por último, conduzir.
+3. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 

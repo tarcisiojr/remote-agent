@@ -1,6 +1,6 @@
 # Contas de código do time
 
-Uma conta de time é um usuário de robô do GitLab ou do GitHub que os membros usam nas sandboxes do time. Ninguém vê o token, e quem não tem conta própria já consegue clonar, publicar e abrir MR. As contas de cada pessoa continuam valendo: veja [repositórios liberados](repositorios.md).
+Uma conta de time é um usuário de robô do GitLab ou do GitHub que os membros usam nas sandboxes, nos gatilhos e nos agendamentos do time. Ninguém vê o token, e quem não tem conta própria já consegue clonar, publicar e abrir MR. As contas de cada pessoa continuam valendo: veja [repositórios liberados](repositorios.md).
 
 > **Isto amplia o acesso.** Quem entra no time passa a ler e publicar nos repositórios da lista, mesmo sem acesso a eles com a conta dele. A plataforma não compara o acesso do robô com o de cada pessoa.
 
@@ -34,9 +34,33 @@ Ponha a sandbox no time, em **Quem vê**. A conta aparece em **Conta de código*
 | Cria uma sandbox só dela | Nunca a do time |
 | Tem uma sandbox criada antes da conta do time | A que já usava. Para mudar, **Trocar conta de código** |
 
-Gatilhos, agendamentos e as sandboxes que eles abrem ainda usam só contas pessoais.
-
 O MR ou PR diz a pedido de quem foi feito, e os commits levam as [linhas do agente](autoria-no-git.md), nas sessões abertas com ela. Com uma conta de time, isso vale mesmo que a organização tenha desligado essas marcas. O push que abre um MR por opção do git (`git push -o merge_request.create`) é recusado, porque sairia sem elas.
+
+## Gatilhos e agendamentos
+
+Num gatilho ou agendamento **novo** do time, a conta do time vem antes da pessoal, se a lista libera o repositório. O formulário mostra qual vai agir, e o dono pode escolher outra. Se há mais de um robô para o repositório, a tela pergunta. O que já existia continua com a conta que usava; para mudar, escolha a do time na lista de gatilhos ou no formulário do agendamento. Só o dono escolhe a conta. Os maintainers continuam podendo pausar e apagar, conforme as regras do time.
+
+**O robô age, mas não comanda.** Num gatilho de issues e comentários com a conta do time, o agente obedece:
+
+- aos usuários de todas as contas pessoais do dono naquele servidor;
+- a quem o dono liberou em **Quem mais pode acionar**.
+
+Se o robô estiver nessa lista, ele é ignorado, e a tela avisa. O que ele escreve nunca aciona um gatilho nem chega ao agente, mesmo com dois gatilhos no mesmo repositório. Se ninguém puder comandar, o gatilho não é criado: conecte a sua conta pessoal ou libere o usuário de alguém. Um alerta de ferramenta e um agendamento não têm esse comando: quem os aciona é o token ou o horário.
+
+No [quadro](trabalhar-pelo-quadro.md), vale o mesmo: o robô lê e move os cartões, mas o movimento dele nunca é uma ordem, nem quando quem move cartões comanda. Para usar o quadro com o robô, o dono precisa de uma conta pessoal no servidor; sem ela, o quadro para e mostra o motivo.
+
+O MR, os comentários e os commits dizem [a pedido de quem foi e quem autorizou](autoria-no-git.md). Se o servidor não diz quem moveu o cartão, sai só quem autorizou.
+
+**O gatilho ou o agendamento para, e não passa para a conta pessoal,** quando:
+
+- o dono sai do time;
+- a conta do time é apagada, ou as contas de time são desligadas;
+- o repositório sai da lista da conta, do time ou da organização;
+- num gatilho, o dono perde a última conta pessoal e não liberou ninguém.
+
+A tarefa não abre, a que está rodando perde o acesso ao repositório, e as sandboxes de reserva são descartadas. O motivo aparece em **Automação**, e o dono recebe um aviso, no máximo um por dia para cada motivo. Trocar a conta de um gatilho entre a pessoal e a do time também descarta as reservas.
+
+Para mudar um agendamento de time, ou tirá-lo do time, escolha outra conta: a do time não vai com ele.
 
 ## Blueprints
 
@@ -63,7 +87,7 @@ A conta é do time: ela continua se quem a cadastrou sair.
 
 ## Apagar
 
-A tela mostra antes as sandboxes que usam a conta e de quem são. Elas param de falar com o repositório até o dono escolher outra; a plataforma não escolhe sozinha.
+A tela mostra antes as sandboxes, os gatilhos e os agendamentos que usam a conta e de quem são. Eles param de falar com o repositório até o dono escolher outra; a plataforma não escolhe sozinha.
 
 **Revogue o token também no servidor de código:** apagar aqui só o tira do cofre. O que o robô já abriu continua lá, no nome dele. Apagar o time apaga as contas dele.
 
@@ -83,6 +107,7 @@ Procure `team.connection_create`, `team.connection_update` e `team.connection_de
 |---|---|
 | as contas de time estão desligadas | Quem administra a plataforma |
 | a conta do time não está liberada para o repositório | Um maintainer, no botão **Repositórios** |
-| é preciso conectar ou escolher outra conta | O dono da sandbox. A conta foi apagada, ou ele saiu do time |
+| é preciso conectar ou escolher outra conta | O dono da sandbox, do gatilho ou do agendamento. A conta foi apagada, ou ele saiu do time |
+| ninguém pode comandar o agente | O dono do gatilho: conecta a conta pessoal dele ou libera alguém |
 
 A decisão e os limites estão na [ADR 0022](../adr/0022-contas-de-codigo-do-time.md).

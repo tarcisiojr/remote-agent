@@ -53,7 +53,7 @@ Os cartões que já estavam na fila quando você ligou o quadro ficam como estã
 
 ## Quem comanda
 
-Mover um cartão vale como uma ordem ao agente, que age com a sua conta. Por isso, só vale o movimento de quem já aciona o gatilho: você e as contas de **Quem aciona**. O de outra pessoa não faz nada, e o motivo aparece no último evento do gatilho.
+Mover um cartão vale como uma ordem ao agente, que age com a sua conta. Por isso, só vale o movimento de quem já aciona o gatilho: você e as contas de **Quem aciona**. Num gatilho com a [conta de código do time](contas-de-time.md#gatilhos-e-agendamentos), quem lê e move os cartões é o robô, mas o movimento dele nunca é uma ordem; para usar o quadro, você também precisa de uma conta pessoal no mesmo servidor. O de outra pessoa não faz nada, e o motivo aparece no último evento do gatilho.
 
 Para obedecer a todos que movem cartões no quadro, são precisas duas permissões:
 
@@ -77,6 +77,7 @@ O agente continua trabalhando mesmo que o cartão não se mova. O motivo aparece
 | A conta não alcança o quadro | Troque o token por um com o acesso descrito acima |
 | Não foi possível confirmar quem moveu | Mova o cartão de novo. Acontece no GitHub, se a coluna mudou de nome logo depois do movimento ou se a issue tem muitos eventos |
 | O quadro está parado | Quem é dono do gatilho perdeu o acesso ou o papel que deixa usar agentes. Nada é lido nem movido com a conta dele até o acesso voltar |
+| Falta uma conta pessoal do dono | O gatilho age com a conta do time: conecte a sua desse servidor em **Configurações → Contas de código** |
 | O servidor atingiu o limite de uso ou não responde | Nada: a plataforma tenta de novo na hora que o servidor pedir ou, se ele não disser, com intervalos cada vez maiores, por cerca de quatro horas. Depois disso, salve o quadro de novo para ela voltar a tentar |
 
 Um reinício da plataforma não perde nem repete movimentos.

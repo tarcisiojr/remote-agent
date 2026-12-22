@@ -21,7 +21,10 @@ Um robô compartilhado também amplia acesso. Ele pode ler e escrever onde a pes
 - **A cópia que acelera sandboxes é separada por conta de time**, e só serve a uma sandbox com a mesma conta.
 - **O que a conta do time leu é do time.** A sandbox guarda o time cuja conta ela usa ou já usou, e trocar para a conta pessoal não apaga a marca: o conteúdo continua no disco. O blueprint feito dela nasce com a marca, só pode ficar nesse time e só serve a quem é dele agora, inclusive a quem o criou. Vale para salvar, duplicar, trocar de blueprint, reservas, a escolha automática e o que o agente cria sozinho.
 - **A conta não muda enquanto a sandbox é criada.** E toda cópia do workspace confere, antes de valer, se a conta ainda é a mesma: sem isso, o que o robô leu poderia ser guardado como pessoal.
-- **Gatilhos e agendamentos ainda não usam contas de time.** Neles não há uma pessoa pedindo na hora, e o "a pedido de" precisa de outra regra.
+- **Num gatilho ou agendamento novo do time, a conta do time vem antes da pessoal.** O trabalho não é de quem o configurou, e com a conta dessa pessoa pararia quando ela saísse. O que já existia não muda de conta, e quem não quer o robô escolhe a sua. Se há dúvida entre dois robôs, a plataforma pergunta.
+- **O robô age, mas nunca comanda.** O agente obedece aos usuários das contas pessoais do dono naquele servidor e a quem ele liberou. Um robô nessa lista é ignorado, e o que ele escreve não aciona gatilho nem vira mensagem: senão o agente obedeceria a si mesmo. Um gatilho de repositório que ninguém poderia comandar não é criado, e para se isso acontecer depois. No quadro vale o mesmo para quem move cartões, e o dono precisa de uma conta pessoal no servidor: sem ela, ele leria e moveria, pelo robô, quadros de um lugar em que a plataforma não o conhece.
+- **O que sai sozinho diz a pedido de quem e quem autorizou:** quem acionou por último e o dono. Num agendamento, só o dono, porque ninguém pediu na hora.
+- **Sem a conta do time, o gatilho para.** Se o dono saiu do time, se a conta foi apagada ou desligada, ou se uma lista mudou, a tarefa não abre, a que está rodando perde o git, a reserva é descartada, e o motivo aparece no gatilho e chega ao dono. A conta pessoal nunca assume. Mudar o agendamento de time exige outra conta.
 
 ## Alternativas consideradas
 
@@ -31,6 +34,8 @@ Um robô compartilhado também amplia acesso. Ele pode ler e escrever onde a pes
 - **Tentar a pessoal e, na recusa, usar o robô:** a lista que a própria pessoa fechou deixaria de valer, sem ela perceber.
 - **Tratar o blueprint como o de qualquer time, que fica com quem o criou depois da saída:** serve para o trabalho da pessoa, mas aqui levaria embora um código que ela só alcançava pelo time.
 - **Mostrar na busca o que está fora da lista, desabilitado:** o nome de um repositório privado já é informação.
+- **Num gatilho, o robô comandar por ser a conta que age**, como a pessoal faz: qualquer texto que ele publicasse, inclusive o do agente, seria uma ordem.
+- **Voltar para a conta pessoal quando a do time falha:** o trabalho mudaria de identidade e de alcance sem ninguém pedir.
 - **Herdar o acesso do servidor de código:** a plataforma precisaria do token de todos, ou de permissão de administrador no servidor.
 
 ## Consequências
@@ -38,6 +43,9 @@ Um robô compartilhado também amplia acesso. Ele pode ler e escrever onde a pes
 - A lista diz em quais repositórios a plataforma usa o token, não o que ele faz lá dentro. Um robô com papel de administrador publica em branch que seria protegida para o membro: use um usuário próprio, com o papel mínimo de escrita.
 - O que já foi clonado fica na sandbox da pessoa depois que ela sai do time, e um push que já começou termina.
 - O blueprint salvo com a conta de um time apagado, ou com as de dois times, não serve a mais ninguém.
+- O commit diz quem pediu quando a sessão abriu. Se outra pessoa comenta depois, só o MR e os comentários seguintes trazem o nome dela.
+- Se a conta de um agendamento foi apagada, a plataforma não sabe mais se era pessoal ou do time, e pede outra nos dois casos.
+- Um robô de outro time na lista de liberados não é reconhecido: dizer que ele é um robô revelaria a conta desse time.
 - A pessoa controla o git da sandbox e pode trocar o autor de um commit. A prova de quem pediu é a auditoria. Um push sem MR não mostra no servidor quem pediu, além do autor do commit.
 - Apagar a conta tira o token do cofre, mas não o revoga no servidor. O que o robô abriu continua sendo dele lá.
 - Apagar o time apaga antes os tokens das contas dele. Se o cofre está fora do ar, o time não é apagado.
