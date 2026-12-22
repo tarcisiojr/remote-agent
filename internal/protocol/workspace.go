@@ -17,6 +17,15 @@ type Changes struct {
 	Files     []FileChange `json:"files"`
 	Truncated bool         `json:"truncated,omitempty"`
 	Activity  []Activity   `json:"activity"`
+	// Unsent conta o que só existe no workspace; nil quando não dá para saber.
+	Unsent *Unsent `json:"unsent,omitempty"`
+}
+
+// Unsent é o trabalho que nenhum repositório remoto tem.
+type Unsent struct {
+	Commits int `json:"commits"` // de qualquer branch local
+	Files   int `json:"files"`   // mudados ou novos; sem repositório, todos
+	Stashes int `json:"stashes"`
 }
 
 // Commit é um commit da branch que não está na base.

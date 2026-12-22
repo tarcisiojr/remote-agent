@@ -72,6 +72,8 @@ type TmuxSessions struct {
 	// ele terminaria na hora; nil não confere.
 	LookPath func(file string) (string, error)
 
+	busy busyMeter
+
 	mu sync.Mutex
 	// created guarda, por nome, o terminal de cada sessão aberta por Create.
 	created map[string]string
@@ -117,7 +119,33 @@ func (t *TmuxSessions) List(ctx context.Context) ([]protocol.SessionInfo, error)
 	for i := range sessions {
 		sessions[i].Preview = t.preview(ctx, sessions[i].Name)
 	}
+	t.markBusy(sessions)
 	return sessions, nil
+}
+
+// markBusy marca as sessões com um comando rodando. A que acabou de um conta o
+// tempo sem uso a partir do fim dele.
+func (t *TmuxSessions) markBusy(sessions []protocol.SessionInfo) {
+	t.mu.Lock()
+	if t.busy.root == "" {
+		t.busy.root = "/proc"
+	}
+	roots := make(map[string]int, len(sessions))
+	for _, s := range sessions {
+		pane := t.created[s.Name]
+		if pid, err := strconv.Atoi(pane[strings.LastIndexByte(pane, ',')+1:]); err == nil {
+			roots[s.Name] = pid
+		}
+	}
+	t.mu.Unlock()
+	busy := t.busy.busy(roots)
+	last := t.busy.until(busy, time.Now().UTC().Truncate(time.Second))
+	for i := range sessions {
+		s := &sessions[i]
+		if s.Busy = busy[s.Name]; !s.Busy && last[s.Name].After(s.LastActivity) {
+			s.LastActivity = last[s.Name]
+		}
+	}
 }
 
 // preview captura a tela da sessão; falhas viram preview vazio (a sessão pode ter acabado).

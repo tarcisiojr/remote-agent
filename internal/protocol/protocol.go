@@ -112,6 +112,9 @@ type SessionInfo struct {
 	LastActivity time.Time `json:"lastActivity"`
 	// Attached é o número de terminais conectados à sessão.
 	Attached int `json:"attached"`
+	// Busy diz que o agente está com um comando rodando, mesmo sem nada novo na
+	// tela, como uma compilação silenciosa.
+	Busy bool `json:"busy,omitempty"`
 	// Preview traz as últimas linhas não vazias da tela da sessão.
 	Preview []string `json:"preview"`
 	// Alert diz por que a sessão precisa da pessoa; nil se não precisa.

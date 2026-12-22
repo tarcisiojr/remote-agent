@@ -46,8 +46,9 @@ type (
 // Workspace responde o que mudou no repositório da sandbox.
 //
 // O repositório é do agente: a configuração dele pode pedir programas para
-// comparar arquivos (diff externo, textconv, fsmonitor). O git roda sem eles,
-// para que o agentd nunca execute o que o agente deixou ali.
+// comparar arquivos. O git roda sem o diff externo, o textconv, o fsmonitor e os
+// hooks. Os filtros (filter.*.clean) ainda rodam no status: são programas do
+// agente, com as permissões que ele já tem na sandbox.
 type Workspace struct {
 	Dir string
 	// Activity dá o diário dos agentes; nil, só o git.
@@ -63,6 +64,7 @@ func (w Workspace) Answer(ctx context.Context, path string) (json.RawMessage, er
 		if err != nil {
 			return nil, err
 		}
+		summary.Unsent = w.Unsent(ctx)
 		return json.Marshal(summary)
 	}
 	d, err := w.Diff(ctx, path)
@@ -242,7 +244,7 @@ func parseNumstat(out string) map[string]FileChange {
 func (w Workspace) untracked(ctx context.Context) ([]FileChange, error) {
 	// A pasta das ferramentas da plataforma (workspace que virou repositório
 	// depois de ligado) não é trabalho do agente.
-	out, err := w.git(ctx, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", ":(exclude).remote-agents")
+	out, err := w.git(ctx, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", ":(exclude)"+platformDir)
 	if err != nil {
 		return nil, err
 	}

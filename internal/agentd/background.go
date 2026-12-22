@@ -134,7 +134,7 @@ func (c *ClaudeBackground) toSessions(agents []claudeAgent) []protocol.SessionIn
 		}
 		out = append(out, protocol.SessionInfo{
 			Name: name, Title: cleanTitle(a.Name), Background: true,
-			CreatedAt: started, LastActivity: last, Preview: []string{},
+			CreatedAt: started, LastActivity: last, Busy: a.Status == "busy", Preview: []string{},
 		})
 	}
 	return out
