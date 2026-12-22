@@ -116,3 +116,23 @@ func TestApagaImagemSemUso(t *testing.T) {
 		}
 	}
 }
+
+// Outro build no mesmo Docker pode apagar uma imagem no meio da varredura.
+func TestLimpezaDaEtapaTentaDeNovoSeOutroBuildApagarUmaImagem(t *testing.T) {
+	for misses, ok := range map[int]bool{1: true, pruneAttempts: false} {
+		prunes := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/images/prune" {
+				if prunes++; prunes <= misses {
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}
+		}))
+		t.Cleanup(ts.Close)
+		err := NewDockerHTTP(ts.URL, ts.Client()).BuildImage(context.Background(),
+			BuildRequest{Tag: "agente:1", Dockerfile: "FROM base", Volume: true}, io.Discard)
+		if (err == nil) != ok || prunes != min(misses+1, pruneAttempts) {
+			t.Errorf("%d respostas 404: %v depois de %d tentativas", misses, err, prunes)
+		}
+	}
+}

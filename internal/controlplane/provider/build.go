@@ -131,15 +131,34 @@ func (d *Docker) BuildImage(ctx context.Context, req BuildRequest, log io.Writer
 	return nil
 }
 
+// pruneAttempts e pruneRetryDelay limitam as novas tentativas da limpeza.
+const (
+	pruneAttempts   = 5
+	pruneRetryDelay = 200 * time.Millisecond
+)
+
 // pruneInstallStages apaga as etapas intermediárias que os builds de agentes
 // desta instância deixam sem nome; a imagem final e as de blueprint não têm o
 // rótulo, e o valor dele poupa as de outro control plane no mesmo Docker.
+//
+// O Docker responde 404 quando outro build apaga uma imagem no meio da
+// varredura: a imagem do agente está pronta, e basta varrer de novo.
 func (d *Docker) pruneInstallStages(ctx context.Context) error {
 	filters := `{"dangling":["true"],"label":["` + InstallStageLabel + "=" + d.installStage() + `"]}`
-	if err := d.do(ctx, http.MethodPost, "/images/prune?filters="+url.QueryEscape(filters), nil, nil); err != nil {
-		return fmt.Errorf("apagando a etapa intermediária: %w", err)
+	for attempt := 1; ; attempt++ {
+		err := d.do(ctx, http.MethodPost, "/images/prune?filters="+url.QueryEscape(filters), nil, nil)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, ErrNotFound) || attempt == pruneAttempts {
+			return fmt.Errorf("apagando a etapa intermediária: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pruneRetryDelay):
+		}
 	}
-	return nil
 }
 
 func (d *Docker) RemoveImage(ctx context.Context, tag string) error {
