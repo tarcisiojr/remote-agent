@@ -12,7 +12,7 @@
 
 Ninguém vê o uso de outra pessoa, nem o administrador: a tela, a API e o CSV só trazem totais, sem nome de pessoa, sandbox, sessão ou repositório.
 
-**Isso não é anonimato.** Num time em que só uma pessoa trabalha, o total do time é o uso dela. Por isso o uso de um time não vem dia a dia, só o total do período.
+**Isso não é anonimato.** Num time em que só uma pessoa trabalha, o total do time é o uso dela. A tela não mostra os dias de um time, mas eles não são segredo para quem o vê: a API aceita períodos curtos e qualquer fuso, e consultar um período por vez monta a série diária e até a de cada hora. Num time pequeno, isso equivale a ver quando a pessoa trabalhou.
 
 ## O que cada número quer dizer
 
@@ -37,7 +37,7 @@ No gráfico por dia, as setas do teclado, o ponteiro ou o toque escolhem um dia,
 
 **Exportar CSV** baixa o que está na tela, com uma linha por time. Baixar o uso de um time ou da organização fica na auditoria (`usage.export`), com quem baixou, o alcance e o período.
 
-O arquivo usa vírgula entre as colunas e ponto nos decimais. Um nome de time que começa com `=`, `+`, `-` ou `@` ganha um apóstrofo na frente, para a planilha não o tomar por fórmula.
+O arquivo usa vírgula entre as colunas, ponto nos decimais e aspas em todos os campos. Um nome de time que começa com `=`, `+`, `-` ou `@` ganha um apóstrofo na frente, para a planilha não o tomar por fórmula.
 
 Para levar os números a outra ferramenta, use a API com um [token](../development/api-tokens.md) de escopo `usage:read`:
 
@@ -53,6 +53,10 @@ curl -H "Authorization: Bearer $TOKEN" \
 | "Medindo desde…" | O período começa antes da instalação desta versão. Nada é estimado para trás |
 | "vCPU·h e GB·h estão incompletos" | De alguma sandbox não se sabe quanto reservou, em geral porque o blueprint dela foi apagado. O tempo ligada está certo |
 | A plataforma esteve fora do ar | A sandbox que continuou ligada conta inteira. A que parou junto conta até o último minuto em que a plataforma estava no ar |
+| A plataforma reiniciou duas vezes seguidas | Se a segunda partida vem antes de a primeira confirmar quem parou, o que ocorre em cerca de um minuto com o Docker ou o Kubernetes respondendo, a que parou na primeira queda conta até a segunda |
+| Um container sumiu ou parou com a plataforma no ar | A sandbox conta até a plataforma perceber: `CP_LOST_AFTER` (2 minutos de fábrica) e mais uma ou duas conferências, uma a cada quarto desse prazo |
+| O servidor inteiro reiniciou | Se o Docker religa os containers, a plataforma os encontra ligados e o tempo em que o servidor ficou desligado conta |
+| Todas as sandboxes sumiram de uma vez, com os volumes | Elas seguem contando: a plataforma supõe que está ligada a outro Docker ou cluster e não dá nenhuma como perdida |
 | Depois de restaurar um [backup](backup.md) | O uso volta como estava na cópia. O tempo entre ela e a restauração não conta |
 
 O uso fica guardado por 400 dias, para comparar um mês com o mesmo mês do ano anterior; depois é apagado sozinho. A rotina `usage` cuida disso e aparece nas [métricas](observabilidade.md#o-que-cada-uma-diz).

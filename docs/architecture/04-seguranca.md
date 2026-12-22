@@ -163,8 +163,8 @@ Cada sandbox tem um token de vida curta, assinado e amarrado a ela, e uma creden
 O [painel de uso](../operations/uso.md) guarda quem usou, quando e por quanto tempo, para somar ([ADR 0024](../adr/0024-medir-o-uso.md)).
 
 - **Só saem totais.** A API e o CSV nunca trazem nome, e-mail ou id de pessoa, nem sandbox, título, sessão ou repositório. Um teste compara as chaves da resposta e as colunas do arquivo com uma lista fechada.
-- **Cada um vê o próprio uso.** O de um time é do maintainer, do auditor e do administrador, e não vem por dia; para os demais, o time não existe (404). O da organização é do auditor e do administrador.
-- **Não é anonimato:** num time de uma pessoa só, o total é o uso dela.
+- **Cada um vê o próprio uso.** O de um time é do maintainer, do auditor e do administrador; para os demais, o time não existe (404). O da organização é do auditor e do administrador.
+- **Não é anonimato:** num time de uma pessoa só, o total é o uso dela. A tela não mostra os dias de um time, mas quem o vê chega a eles, e até às horas, consultando a API um período por vez: num time pequeno, isso equivale a ver quando a pessoa trabalhou. Limitar o período não impediria, porque janelas que se sobrepõem dão o mesmo.
 - **Exportar o que não é só seu vai para a auditoria** (`usage.export`), e um token precisa do escopo `usage:read`, que `audit:read` não inclui.
 - **O registro é apagado depois de 400 dias.** Até lá, sobrevive à exclusão da sandbox e do time.
 

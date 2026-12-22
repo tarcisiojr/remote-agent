@@ -16,7 +16,7 @@ A auditoria registra o que as pessoas fizeram, mas não serve de medida: não di
 - **Sem chave estrangeira:** o histórico sobrevive à exclusão da sandbox, do gatilho e do time.
 - **Conta o reservado, não o consumido.** É o que ocupa a máquina e o que uma quota limita, e não exige coletar métricas de cada sandbox.
 - **Uma batida por minuto** diz até quando a plataforma esteve no ar. Ao voltar de uma queda, a sandbox que continua ligada conta inteira, e a que parou termina na última batida. Num backup restaurado, todos os trechos terminam nela.
-- **Só totais, nunca por pessoa.** Cada um vê o próprio uso. O de um time é do maintainer, do auditor e do administrador, sem os dias, que mostrariam quando alguém trabalhou. Os nomes não saem nem na API nem no CSV.
+- **Só totais, nunca por pessoa.** Cada um vê o próprio uso. O de um time é do maintainer, do auditor e do administrador, sem os dias na resposta. Isso é discrição, não proteção: quem vê o time monta a série por dia ou por hora consultando um período por vez, e num time pequeno isso equivale a ver quando a pessoa trabalhou. Um período mínimo não impediria, porque a diferença entre duas janelas dá o mesmo. Os nomes não saem nem na API nem no CSV.
 - **Consulta direta, sem tabela de resumo,** com até 92 dias por vez. Os dias dependem do fuso de quem olha, e um resumo pronto serviria a um fuso só. O começo de cada dia é calculado no Go e enviado ao banco, então dias de 23 ou 25 horas saem certos.
 - **400 dias guardados,** apagados em lotes. É dado sobre pessoas: fica o bastante para comparar com o mesmo mês do ano anterior, e não mais.
 - **Um escopo de token próprio,** `usage:read`. Quem já deu `audit:read` a um programa não passa a dar o uso também.
