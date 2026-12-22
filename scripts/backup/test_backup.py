@@ -300,6 +300,8 @@ class EstadoAntigo(Caso):
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
             INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name)
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true);
+            INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
+              VALUES ('sug-1', 'shr-1', {VELHO}, 'Sugestão de Bia: x', 'd', 'pending', {VELHO}, now() + interval '1 day');
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
@@ -325,6 +327,8 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT count(*) FROM api_tokens"), ["0"])
         # Nem o convite para uma sessão, que existia na origem.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_shares") for b in ("origem", "destino")], [["1"], ["0"]])
+        # Nem o que a pessoa convidada sugeriu.
+        self.assertEqual([sql(b, "SELECT count(*) FROM session_suggestions") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
         self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])
