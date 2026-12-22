@@ -8,6 +8,10 @@
 //	EGRESS_POLICY_URL  control plane (ex.: http://controlplane:8090). Com ela,
 //	                   vale a lista de Configurações > Rede, que parte de
 //	                   EGRESS_ALLOW; sem ela, só EGRESS_ALLOW
+//	EGRESS_SCAN_ADDR   segunda porta, só para baixar a base de falhas das imagens;
+//	                   vazio (padrão) desliga. Só quem a baixa deve alcançá-la
+//	EGRESS_SCAN_ALLOW  domínios dessa porta (padrão: os do ghcr.io). Não entram na
+//	                   lista das sandboxes, porque o ghcr.io também aceita envio
 //	RELAY_API_TOKEN    segredo para consultar o control plane
 //	LOG_FORMAT         registros em text (padrão) ou json
 //	LOG_LEVEL          debug, info (padrão), warn ou error
@@ -17,6 +21,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -74,13 +79,22 @@ func main() {
 		log.Error("egress não iniciado", "erro", err)
 		os.Exit(1)
 	}
-	srv := &http.Server{Addr: addr, Handler: proxy, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
-	go func() {
-		<-ctx.Done()
-		_ = srv.Close()
-	}()
-	log.Info("egress ouvindo", "endereco", addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	errs := make(chan error, 2)
+	serve := func(addr string, handler http.Handler) {
+		srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logging.ServerErrors(log)}
+		go func() {
+			<-ctx.Done()
+			_ = srv.Close()
+		}()
+		log.Info("egress ouvindo", "endereco", addr)
+		errs <- srv.ListenAndServe()
+	}
+	if scanAddr := os.Getenv("EGRESS_SCAN_ADDR"); scanAddr != "" {
+		// Lista fixa: a de Configurações > Rede é das sandboxes.
+		go serve(scanAddr, egress.New(egress.ParseAllowlist(cmp.Or(os.Getenv("EGRESS_SCAN_ALLOW"), egress.DefaultScanHosts)), log))
+	}
+	go serve(addr, proxy)
+	if err := <-errs; err != nil && err != http.ErrServerClosed {
 		log.Error("egress encerrado", "erro", err)
 		os.Exit(1)
 	}

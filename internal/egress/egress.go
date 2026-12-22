@@ -81,6 +81,10 @@ func (p *Proxy) decided(decision string) {
 	}
 }
 
+// DefaultScanHosts são os destinos de quem baixa a base de falhas das imagens: o
+// ghcr.io e de onde ele entrega o conteúdo.
+const DefaultScanHosts = "ghcr.io,pkg-containers.githubusercontent.com"
+
 var allowedPorts = map[string]bool{"80": true, "443": true}
 
 // Proxy é o servidor HTTP do proxy de egress.
