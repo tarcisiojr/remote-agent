@@ -45,10 +45,13 @@ type LostCheck struct {
 	absent map[string]absence
 	// missing é desde quando cada sandbox ligada falta no provider. Fica até ele a
 	// achar, mesmo que ela conecte: a de outro Docker continua ligada ao Relay.
-	missing   map[string]time.Time
-	started   bool
-	from      string // a sandbox em que a rodada anterior parou, por falhas
-	elsewhere bool   // já se avisou que todas sumiram, com os volumes
+	missing map[string]time.Time
+	// unanswered são as que já estavam ligadas na primeira rodada e sobre as quais
+	// o provider ainda não respondeu, com a hora dela: nem conectadas provam algo.
+	unanswered map[string]time.Time
+	started    bool
+	from       string // a sandbox em que a rodada anterior parou, por falhas
+	elsewhere  bool   // já se avisou que todas sumiram, com os volumes
 }
 
 // NewLostCheck começa a procura.
@@ -83,6 +86,7 @@ func (c *LostCheck) Round(ctx context.Context) error {
 	var present []Sandbox // as que o provider ou o Relay viram
 	next := make(map[string]absence, len(c.absent))
 	missing := make(map[string]time.Time, len(c.missing))
+	unanswered := make(map[string]time.Time, len(c.unanswered))
 	var gone []Sandbox
 	strays := 0  // as conectadas que o provider não acha
 	waiting := 0 // as que ainda não se sabe se existem
@@ -91,20 +95,33 @@ func (c *LostCheck) Round(ctx context.Context) error {
 			continue
 		}
 		since, isMissing := c.missing[sb.ID]
+		first, unknown := c.unanswered[sb.ID]
+		if !c.started {
+			first, unknown = now, true
+		}
 		if connected[sb.ID] && c.started {
-			if isMissing && failures < lostFailures {
+			if (isMissing || unknown) && failures == lostFailures {
+				stoppedAt = cmp.Or(stoppedAt, sb.ID)
+			} else if isMissing || unknown {
 				found, err := c.ask(ctx, sb)
-				if err != nil {
+				switch {
+				case err != nil:
 					failures++
 					errs = append(errs, fmt.Errorf("%s: %w", sb.ID, err))
-				} else {
-					isMissing = found == foundGone
+				case found == foundGone && !isMissing:
+					since, isMissing, unknown = first, true, false
+				default:
+					isMissing, unknown = found == foundGone, false
 				}
 			}
-			if isMissing {
+			switch {
+			case unknown:
+				unanswered[sb.ID] = first
+				waiting++
+			case isMissing:
 				missing[sb.ID] = since
 				strays++
-			} else {
+			default:
 				present = append(present, sb)
 			}
 			continue
@@ -122,6 +139,7 @@ func (c *LostCheck) Round(ctx context.Context) error {
 		if due {
 			found, err := c.ask(ctx, sb)
 			confirmed := err == nil && found == seen.last
+			unknown = unknown && err != nil
 			switch {
 			case err != nil:
 			case found == foundGone:
@@ -156,8 +174,11 @@ func (c *LostCheck) Round(ctx context.Context) error {
 		if isMissing {
 			missing[sb.ID] = since
 		}
+		if unknown {
+			unanswered[sb.ID] = first
+		}
 	}
-	c.missing = missing
+	c.missing, c.unanswered = missing, unanswered
 	errs = append(errs, c.lose(ctx, gone, present, waiting, strays, next))
 	c.absent, c.started, c.from = next, true, stoppedAt
 	return errors.Join(errs...)

@@ -550,8 +550,8 @@ func TestSandboxNovaNaoProvaQueEhOMesmoDocker(t *testing.T) {
 // cria nele uma terceira. As duas continuam ligadas ao Relay, pelo Docker de antes.
 func (l *lostEnv) elsewhere(t *testing.T) (old []cp.Sandbox, created cp.Sandbox) {
 	t.Helper()
-	l.clock.at = time.Now().Add(-time.Hour)
 	old = l.more(t, 1)
+	l.clock.at = time.Now() // o primeiro sumiço é depois de elas nascerem
 	l.removeAll(old)
 	l.live.Connected = []cp.LiveSandbox{{ID: old[0].ID}, {ID: old[1].ID}}
 	l.rounds(3)
@@ -636,5 +636,69 @@ func TestOSumicoContaDesdeAQueda(t *testing.T) {
 	l.rounds(4)
 	if got := l.states(t, old); got[cp.StateRunning] != 2 {
 		t.Errorf("a nova não prova nada: %v", got)
+	}
+}
+
+// Na primeira rodada, o provider não respondeu sobre todas: as conectadas sem
+// resposta podem ser do Docker de antes, e não provam nada até ele responder.
+func TestAConectadaSemRespostaNaoEhProva(t *testing.T) {
+	for name, tt := range map[string]struct{ silent, connected int }{
+		"nenhuma respondeu":           {1, 1},
+		"o provider demorou a voltar": {4, 1},
+		"todas ainda conectadas":      {1, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := setupLost(t)
+			old := l.more(t, 3)
+			l.clock.at = time.Now()
+			l.removeAll(old)
+			for _, sb := range old[:tt.connected] {
+				l.live.Connected = append(l.live.Connected, cp.LiveSandbox{ID: sb.ID})
+			}
+			l.Prov.Fail["stopped"] = errors.New("docker fora")
+			l.rounds(tt.silent)
+			delete(l.Prov.Fail, "stopped")
+			l.clock.at = time.Now()
+			cptest.RunningSandbox(t, l.Env) // no Docker errado, antes da resposta
+			l.clock.add(time.Hour)
+			l.rounds(2)
+			l.live.Connected = l.live.Connected[:1] // as outras caem depois da resposta
+			l.rounds(5)
+			if got := l.states(t, old); got[cp.StateRunning] != 4 {
+				t.Fatalf("nenhuma pode ser dada como perdida: %v", got)
+			}
+			if a := l.lastAudit(t); a.Action != "sandbox.lost_all" {
+				t.Errorf("quem administra precisa saber: %+v", a)
+			}
+
+			// O provider responde que ela existe: é o Docker certo.
+			delete(l.Prov.Gone, old[0].ProviderRef)
+			l.Prov.Up[old[0].ProviderRef] = true
+			l.rounds(2)
+			if got := l.states(t, old); got[cp.StateRunning] != 1 || got[cp.StateFailed] != 3 {
+				t.Errorf("as outras se perderam: %v", got)
+			}
+		})
+	}
+}
+
+// Enquanto não se sabe da conectada, as outras esperam.
+func TestAConectadaSemRespostaSegueSemProvar(t *testing.T) {
+	l := setupLost(t)
+	old := l.more(t, 3)
+	l.removeAll(old[1:])
+	b := &broken{Provider: l.Prov, refs: map[string]bool{old[0].ProviderRef: true}}
+	l.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 10}, l.Store, b, l.live, nil)
+	l.Svc.UseClock(l.clock.now)
+	l.check = l.Svc.NewLostCheck()
+	l.live.Connected = []cp.LiveSandbox{{ID: old[0].ID}}
+	l.rounds(4)
+	if got := l.states(t, old); got[cp.StateRunning] != 4 {
+		t.Fatalf("sem resposta sobre a conectada, não se conclui nada: %v", got)
+	}
+	clear(b.refs)
+	l.rounds(2)
+	if got := l.states(t, old); got[cp.StateFailed] != 3 {
+		t.Errorf("ela existe, e as outras se perderam: %v", got)
 	}
 }
