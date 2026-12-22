@@ -225,9 +225,9 @@ func (s *Service) refresh(ctx context.Context, id string) error {
 		status := 0
 		if answer, ok := errors.AsType[interface {
 			error
-			StatusCode() int
+			HTTPStatus() int
 		}](err); ok {
-			status = answer.StatusCode()
+			status = answer.HTTPStatus()
 		}
 		s.log.WarnContext(ctx, "perfil não aplicado na sandbox", "sandbox", id, "status", status)
 		return fmt.Errorf("%w: a sandbox não aplicou o perfil; suspenda e retome, ou crie outra se ela for antiga", cp.ErrConflict)

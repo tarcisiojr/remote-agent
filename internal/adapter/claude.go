@@ -74,8 +74,9 @@ func (claude) SkillsDir() string { return "/etc/claude-code/.claude/skills" }
 
 // skillCommand é a marca de um comando que o Claude Code roda ao abrir a skill,
 // antes de o agente lê-la: !`comando` ou um bloco ```!. Vale em qualquer ponto
-// da linha: ele também a reconhece depois de um texto ou num item de lista.
-var skillCommand = regexp.MustCompile("!`|(```|~~~)[ \t]*!")
+// da linha: ele também a reconhece depois de um texto ou num item de lista. Um
+// "!" colado a uma palavra ou a uma crase é texto: `println!`, `save!`, `!`.
+var skillCommand = regexp.MustCompile("(^|[^\\pL\\pN_`])!`|(```|~~~)[ \t]*!")
 
 // SkillRunsAlone diz se a skill faz algum agente da plataforma executar
 // comandos, ou dispensar a aprovação deles, sem ninguém pedir. fields são os

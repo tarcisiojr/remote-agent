@@ -199,8 +199,6 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("o Relay respondeu %d: %s", e.Status, e.Message)
 }
 
-// StatusCode serve a quem não pode registrar Message, que pode vir da sandbox.
-func (e *StatusError) StatusCode() int { return e.Status }
-
-// HTTPStatus é o status da resposta do Relay.
+// HTTPStatus é o status da resposta do Relay. Serve também a quem não pode
+// registrar Message, que pode vir da sandbox.
 func (e *StatusError) HTTPStatus() int { return e.Status }

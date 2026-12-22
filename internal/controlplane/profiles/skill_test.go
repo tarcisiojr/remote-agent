@@ -129,6 +129,10 @@ func TestSkillComComandos(t *testing.T) {
 		"comando na hora":   main("", "Estado: !`git status`"),
 		"bloco":             main("", "```!\ngit status\n```"),
 		"bloco com til":     main("", "~~~ !\ngit status\n~~~"),
+		"depois de vírgula": main("", "Veja,!`git status`"),
+		"entre parênteses":  main("", "(!`git status`)"),
+		"depois de outro !": main("", "Já!!`git status`"),
+		"no começo":         main("", "!`git status`"),
 		"bloco no meio":     main("", "Veja: ```!\ngit status\n```"),
 		"bloco numa lista":  main("", "- ```!\n  git status\n  ```"),
 		"no cabeçalho":      main("metadata: !`git status`\n", ""),
@@ -142,7 +146,9 @@ func TestSkillComComandos(t *testing.T) {
 			t.Errorf("%s, com a regra aberta: %+v %v", name, got, err)
 		}
 	}
-	if got, err := checkSkill(main("", "Rode `make`! E ```go\nx := !ok\n```"), open()); err != nil || got.commands {
-		t.Errorf("um texto comum não é comando: %+v %v", got, err)
+	for _, text := range []string{"Rode `make`! E ```go\nx := !ok\n```", "Troque `println!` por `log`.", "Use `save!`, não `save`.", "O `!` nega; `é_ok1!` também é um nome."} {
+		if got, err := checkSkill(main("", text), cp.DefaultProfilePolicy); err != nil || got.commands {
+			t.Errorf("um texto comum não é comando: %s: %+v %v", text, got, err)
+		}
 	}
 }
