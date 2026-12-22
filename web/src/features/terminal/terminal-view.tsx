@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react"
 import { FitAddon } from "@xterm/addon-fit"
 import { Terminal, type ILinkProvider } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
@@ -99,11 +99,13 @@ interface TerminalViewProps {
   sandboxId: string
   session: string
   transportFactory: TransportFactory
+  /** Aparece junto do pedido de login. */
+  loginNotice?: ReactNode
   ref?: Ref<TerminalHandle>
 }
 
 /** Terminal de uma sessão, com reconexão automática e ajuste ao tamanho da área. */
-export function TerminalView({ sandboxId, session, transportFactory, ref }: TerminalViewProps) {
+export function TerminalView({ sandboxId, session, transportFactory, loginNotice, ref }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const transportRef = useRef<TerminalTransport | null>(null)
@@ -263,6 +265,7 @@ export function TerminalView({ sandboxId, session, transportFactory, ref }: Term
     <div className="flex min-h-0 flex-1 flex-col">
       <ConnectionStrip state={state} onReconnect={() => setGeneration((g) => g + 1)} />
       {login && <AuthStrip url={login} />}
+      {login && loginNotice}
       <div className="min-h-0 flex-1 bg-terminal px-3 py-2 pointer-coarse:px-1.5">
         <div ref={containerRef} className="size-full touch-none" />
       </div>

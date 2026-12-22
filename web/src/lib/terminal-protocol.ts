@@ -10,6 +10,12 @@ export const CLOSE_TRY_AGAIN_LATER = 1013
 /** Fechamento normal: o processo do terminal terminou. */
 export const CLOSE_NORMAL = 1000
 
+/** O acesso de quem acompanha acabou, ou a sessão acabou: o motivo vem no texto. */
+export const CLOSE_ACCESS_ENDED = 4403
+export const CLOSE_SESSION_ENDED = 4404
+/** A sandbox é de antes do acompanhamento de sessões. */
+export const CLOSE_UNSUPPORTED = 4409
+
 /** Espera entre um texto e o Enter que o confirma: juntos, o agente os lê como uma colagem. */
 export const ENTER_DELAY_MS = 150
 
@@ -29,6 +35,22 @@ export function terminalUrl(
   const scheme = location.protocol === "https:" ? "wss:" : "ws:"
   const path = `${API_BASE}/v1/sandboxes/${encodeURIComponent(sandboxId)}/sessions/${encodeURIComponent(session)}/terminal`
   return `${scheme}//${location.host}${path}?cols=${cols}&rows=${rows}`
+}
+
+/** URL WebSocket da sessão que um convite deixa ver. O tamanho é o da tela do dono. */
+export function watchUrl(location: Pick<Location, "protocol" | "host">, shareId: string): string {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:"
+  return `${scheme}//${location.host}${API_BASE}/v1/shared-sessions/${encodeURIComponent(shareId)}/terminal`
+}
+
+/** O tamanho da tela do dono, se a mensagem de controle for essa. */
+export function parseSize(message: string): { cols: number; rows: number } | null {
+  try {
+    const { type, cols, rows } = JSON.parse(message) as { type?: string; cols?: number; rows?: number }
+    return type === "size" && cols && rows ? { cols, rows } : null
+  } catch {
+    return null
+  }
 }
 
 /**

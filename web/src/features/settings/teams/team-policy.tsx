@@ -13,6 +13,7 @@ import { SettingsGroupBlock } from "../settings-section"
 import { OrganizationAuthorship, TeamAuthorship } from "./authorship-options"
 import { PolicySwitch } from "./policy-switch"
 import { OrganizationRepos, TeamRepos } from "./level-repos"
+import { OrganizationSharing, TeamSharing } from "./sharing-options"
 import { TeamLimits } from "./team-limits"
 import { useRefreshTeams } from "./use-refresh-teams"
 
@@ -83,6 +84,12 @@ export function TeamSettings({
         limits={team.policy.limits}
         disabled={save.isPending}
         onChange={(limits) => save.mutate({ policy: { ...team.policy, limits } })}
+      />
+      <TeamSharing
+        organization={organization.policy.sharing}
+        team={team.policy.sharing}
+        disabled={save.isPending}
+        onChange={(sharing) => save.mutate({ policy: { ...team.policy, sharing } })}
       />
       <TeamRepos teamId={team.id} />
       <TeamAuthorship
@@ -158,6 +165,11 @@ export function OrganizationBlock({ organization }: { organization: Organization
           onChange={(teamAccountsAnyRepo) => save.mutate({ policy: { ...organization.policy, teamAccountsAnyRepo } })}
         />
       )}
+      <OrganizationSharing
+        sharing={organization.policy.sharing}
+        disabled={save.isPending}
+        onChange={(sharing) => save.mutate({ policy: { ...organization.policy, sharing } })}
+      />
       <OrganizationRepos />
       <OrganizationAuthorship
         authorship={organization.policy.authorship}

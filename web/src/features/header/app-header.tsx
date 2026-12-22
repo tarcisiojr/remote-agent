@@ -12,17 +12,27 @@ import { useProductName } from "@/features/auth/use-product-name"
 import { ChangesSheet } from "@/features/changes/changes-sheet"
 import { canOpenSessions, type SandboxView, type SessionView } from "@/features/sessions/model"
 import { SessionTitle } from "@/features/sessions/session-title"
+import { SharePopover } from "@/features/sharing/share-popover"
+import { useSessionShares } from "@/features/sharing/use-sharing"
 import { ShortcutsPopover } from "@/features/shortcuts/shortcuts-popover"
 import { EndSessionButton } from "@/features/terminal/end-session-button"
 import { MergeRequestPopover } from "@/features/terminal/merge-request-popover"
 import { useIsTouch } from "@/hooks/use-touch"
 import { MAX_UPLOAD_BYTES } from "@/lib/api"
 import { formatBytes } from "@/lib/attachments"
+import { allows } from "@/lib/permissions"
 import { LABELS_FIT, placeActions, PLAIN_FITS, useHeaderSpace, type HeaderAction } from "./header-space"
 import { MoreMenu } from "./more-menu"
 import type { PanelHandle } from "./use-panel"
 
-export type Mode = "overview" | "focus" | "settings"
+export type Mode = "overview" | "focus" | "settings" | "watch"
+
+const TITLES: Record<Mode, string> = {
+  overview: "Visão geral",
+  focus: "Visão geral",
+  settings: "Configurações",
+  watch: "Sessão compartilhada",
+}
 
 interface AppHeaderProps {
   mode: Mode
@@ -53,6 +63,7 @@ export function AppHeader(props: AppHeaderProps) {
   const alerts = useRef<PanelHandle>(null)
   const changes = useRef<PanelHandle>(null)
   const mergeRequest = useRef<PanelHandle>(null)
+  const share = useRef<PanelHandle>(null)
   const shortcuts = useRef<PanelHandle>(null)
   const space = useHeaderSpace(header)
   const touch = useIsTouch()
@@ -62,6 +73,11 @@ export function AppHeader(props: AppHeaderProps) {
   const focused = mode === "focus" && selection !== null
   const waiting = sessions.filter((s) => s.alert?.waiting).length
   const repoUrl = sandbox?.repoUrl ?? ""
+  const shareable = focused && session !== null && sandbox !== null && allows(sandbox, "sandbox:share")
+  const sharing = useSessionShares(session?.sandboxId ?? "", session?.name ?? "", shareable).data
+  // Proibido e sem ninguém para tirar, o botão não serve para nada.
+  const canShare = shareable && (!sharing || sharing.policy.watch.value || sharing.shares.length > 0)
+  const watched = sharing?.shares.some((s) => s.watching) ?? false
   const available: HeaderAction[] = ["alerts", "overview", "shortcuts"]
   if (session) {
     available.push("changes")
@@ -72,6 +88,10 @@ export function AppHeader(props: AppHeaderProps) {
     // O MR ou PR só faz sentido com repositório.
     if (repoUrl) {
       available.push("merge-request")
+    }
+    // Com alguém olhando, o botão não vai para o menu: quem é dono precisa ver.
+    if (canShare && !watched) {
+      available.push("share")
     }
   }
   const hidden = focused ? placeActions(space, available) : []
@@ -90,6 +110,8 @@ export function AppHeader(props: AppHeaderProps) {
         return changes.current?.open()
       case "merge-request":
         return mergeRequest.current?.open()
+      case "share":
+        return share.current?.open()
       case "shortcuts":
         return shortcuts.current?.open()
       case "attach":
@@ -121,7 +143,7 @@ export function AppHeader(props: AppHeaderProps) {
             now={now}
           />
         ) : (
-          <h1 className="truncate text-sm font-semibold">{mode === "settings" ? "Configurações" : "Visão geral"}</h1>
+          <h1 className="truncate text-sm font-semibold">{TITLES[mode]}</h1>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -140,6 +162,17 @@ export function AppHeader(props: AppHeaderProps) {
                   menu={hidden.includes("merge-request") ? menu : undefined}
                   sandboxId={session.sandboxId}
                   repoUrl={repoUrl}
+                />
+              )}
+              {canShare && (
+                <SharePopover
+                  key={session.key}
+                  ref={share}
+                  menu={hidden.includes("share") ? menu : undefined}
+                  sandboxId={session.sandboxId}
+                  session={session.name}
+                  teamIds={[sandbox?.teamId, sandbox?.originTeam].filter((id) => !!id) as string[]}
+                  now={now}
                 />
               )}
               {sandbox && canOpenSessions(sandbox) && <EndSessionButton session={session} onEnded={props.onEnded} />}

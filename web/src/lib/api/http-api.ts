@@ -18,6 +18,8 @@ import {
   type PlatformApi,
   type ProfileVersion,
   type SandboxInfo,
+  type SessionShare,
+  type SharedSession,
   type Task,
   type Team,
   type TeamMember,
@@ -114,6 +116,9 @@ const connection = (id: string, teamId?: string) => `${connections(teamId)}/${en
 const profile = (level: string) => `/v1/profiles/${encodeURIComponent(level)}`
 const profileItem = (id: string) => `/v1/profile-items/${encodeURIComponent(id)}`
 const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
+
+const shares = (sandboxId: string, session: string) =>
+  `${sbx(sandboxId)}/sessions/${encodeURIComponent(session)}/shares`
 
 /** Cria a implementação da API que conversa com o control plane. */
 export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
@@ -338,6 +343,13 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       return listPage<Task>("/v1/tasks", cursor, fetcher)
     },
     createMergeRequest: (sandboxId, req) => mutate(`${sbx(sandboxId)}/merge-requests`, "POST", req, fetcher),
+    getSessionShares: (sandboxId, session) => request(shares(sandboxId, session), undefined, fetcher),
+    shareSession: async (sandboxId, session, req) =>
+      (await mutate<{ shares: SessionShare[] }>(shares(sandboxId, session), "POST", req, fetcher)).shares,
+    stopSharing: (sandboxId, session) => mutate(shares(sandboxId, session), "DELETE", undefined, fetcher),
+    stopShare: (sandboxId, shareId) =>
+      mutate(`${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}`, "DELETE", undefined, fetcher),
+    listSharedSessions: () => listAll<SharedSession>("/v1/shared-sessions", fetcher),
     openPreview: (sandboxId, port) => mutate(`${sbx(sandboxId)}/previews`, "POST", { port }, fetcher),
     uploadAttachment(sandboxId, file) {
       if (file.size > MAX_UPLOAD_BYTES) {

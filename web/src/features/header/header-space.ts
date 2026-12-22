@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react"
 
 /** Ações do cabeçalho que podem ir para o menu "…". Encerrar nunca vai. */
-export type HeaderAction = "alerts" | "changes" | "overview" | "attach" | "merge-request" | "shortcuts"
+export type HeaderAction = "alerts" | "changes" | "overview" | "attach" | "merge-request" | "share" | "shortcuts"
 
 /**
  * Largura do cabeçalho, em px, a partir da qual cada ação fica à vista, da mais
@@ -14,7 +14,8 @@ const FITS: [HeaderAction, number][] = [
   ["overview", 500],
   ["attach", 560],
   ["merge-request", 620],
-  ["shortcuts", 680],
+  ["share", 680],
+  ["shortcuts", 740],
 ]
 
 /** Fora do terminal só há o título da tela, e o seletor de modo cabe antes. */

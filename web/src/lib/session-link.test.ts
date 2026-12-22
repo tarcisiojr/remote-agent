@@ -20,3 +20,11 @@ it("guarda o endereço até depois do login, uma vez só", () => {
   expect(takeLink()).toEqual({ sandboxId: "sbx-1" })
   expect(takeLink()).toBeNull()
 })
+
+it("lê e escreve o endereço de um convite, também depois do login", () => {
+  const link = { shareId: "shrabc123" }
+  expect(sessionHash(link)).toBe("#/compartilhada/shrabc123")
+  expect(parseSessionLink("#/compartilhada/../x")).toBeNull()
+  rememberLink(sessionHash(link))
+  expect(takeLink()).toEqual(link)
+})

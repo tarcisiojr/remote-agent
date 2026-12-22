@@ -95,6 +95,7 @@ it("lista as sandboxes e as sessões, e escolhe uma", async () => {
       onSelect={onSelect}
       onCreated={vi.fn()}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={onOpenSettings}
       settingsActive={false}
     />
@@ -126,6 +127,7 @@ it("cria uma sessão pelo +", async () => {
       onSelect={vi.fn()}
       onCreated={onCreated}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -157,6 +159,7 @@ it("escolhe o agente da sessão quando há mais de um homologado", async () => {
       onSelect={vi.fn()}
       onCreated={vi.fn()}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive
     />
@@ -182,6 +185,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onSelect={vi.fn()}
       onCreated={vi.fn()}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -197,6 +201,7 @@ it("mostra o carregamento, a lista vazia, troca o tema e sai", async () => {
       onSelect={vi.fn()}
       onCreated={vi.fn()}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />
@@ -224,6 +229,7 @@ it("abre a barra recolhida para mostrar a sandbox pedida", async () => {
           onSelect={vi.fn()}
           onCreated={vi.fn()}
           onEnded={vi.fn()}
+          onWatch={vi.fn()}
           onOpenSettings={vi.fn()}
           settingsActive={false}
           reveal="sbx-1"
@@ -248,6 +254,7 @@ it("o auditor não cria sandbox, e a de outra pessoa não abre", async () => {
       onSelect={vi.fn()}
       onCreated={vi.fn()}
       onEnded={vi.fn()}
+      onWatch={vi.fn()}
       onOpenSettings={vi.fn()}
       settingsActive={false}
     />,

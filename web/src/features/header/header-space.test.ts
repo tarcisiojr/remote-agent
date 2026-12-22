@@ -2,15 +2,15 @@ import { expect, it } from "vitest"
 
 import { placeActions, stepOf, type HeaderAction } from "./header-space"
 
-const ALL: HeaderAction[] = ["shortcuts", "merge-request", "attach", "overview", "changes", "alerts"]
+const ALL: HeaderAction[] = ["shortcuts", "share", "merge-request", "attach", "overview", "changes", "alerts"]
 
 it.each([
-  [0, ["alerts", "changes", "overview", "attach", "merge-request", "shortcuts"]],
-  [360, ["changes", "overview", "attach", "merge-request", "shortcuts"]],
-  [500, ["attach", "merge-request", "shortcuts"]],
-  [560, ["merge-request", "shortcuts"]],
+  [0, ["alerts", "changes", "overview", "attach", "merge-request", "share", "shortcuts"]],
+  [360, ["changes", "overview", "attach", "merge-request", "share", "shortcuts"]],
+  [500, ["attach", "merge-request", "share", "shortcuts"]],
+  [560, ["merge-request", "share", "shortcuts"]],
   // Uma ação só ocupa o mesmo espaço que o botão do menu.
-  [620, []],
+  [680, []],
   [960, []],
 ])("com %i px, manda ao menu primeiro o menos usado", (width, menu) => {
   expect(placeActions(width, ALL)).toEqual(menu)

@@ -586,3 +586,28 @@ describe("perfis", () => {
     await expect(api.listProfileVersions("p1")).resolves.toEqual([{ version: 1 }])
   })
 })
+
+it("chama as rotas de compartilhar sessões", async () => {
+  const made = [{ id: "shr1" }]
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (init?.method === "DELETE") return new Response(null, { status: 204 })
+    if (init?.method === "POST") return jsonResponse(201, { shares: made })
+    return String(url).includes("/shared-sessions")
+      ? jsonResponse(200, { results: made, meta: { page: { nextCursor: null } } })
+      : jsonResponse(200, { shares: made })
+  })
+  const api = createHttpApi(fetcher)
+  await expect(api.getSessionShares("s1", "issue 7/b")).resolves.toEqual({ shares: made })
+  await expect(api.shareSession("s1", "fix", { teamId: "t1", seconds: 60 })).resolves.toEqual(made)
+  await api.stopSharing("s1", "fix")
+  await api.stopShare("s1", "shr1")
+  await expect(api.listSharedSessions()).resolves.toEqual(made)
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
+    "GET /api/v1/sandboxes/s1/sessions/issue%207%2Fb/shares",
+    "POST /api/v1/sandboxes/s1/sessions/fix/shares",
+    "DELETE /api/v1/sandboxes/s1/sessions/fix/shares",
+    "DELETE /api/v1/sandboxes/s1/shares/shr1",
+    "GET /api/v1/shared-sessions?_limit=200",
+  ])
+  expect(fetcher.mock.calls[1][1]?.body).toBe('{"teamId":"t1","seconds":60}')
+})

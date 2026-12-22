@@ -38,7 +38,7 @@ export function TeamsSection(links: UsageLinks) {
     <SettingsSection
       id="teams"
       title="Times"
-      description="Quem está num time vê as sandboxes, automações, blueprints e notas postas nele. O terminal continua só do dono, e o agente trabalha com a conta de código dele ou com a do time."
+      description="Quem está num time vê as sandboxes, automações, blueprints e notas postas nele. Só o dono abre o terminal ou convida alguém para vê-lo, e o agente trabalha com a conta de código dele ou com a do time."
     >
       {failed && (
         <LoadError

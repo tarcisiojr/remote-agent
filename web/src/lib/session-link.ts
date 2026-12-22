@@ -4,10 +4,19 @@ export interface SessionLink {
   name?: string
 }
 
+/** Sessão de outra pessoa que um endereço da interface abre, pelo convite. */
+export interface SharedLink {
+  shareId: string
+}
+
 const PENDING = "remote-agents:link"
 const PATTERN = /^#\/sandbox\/([a-z0-9-]{1,64})(?:\/([^/]{1,200}))?$/
 
-export function parseSessionLink(hash: string): SessionLink | null {
+const SHARED = /^#\/compartilhada\/([a-z0-9]{1,64})$/
+
+export function parseSessionLink(hash: string): SessionLink | SharedLink | null {
+  const shared = SHARED.exec(hash)
+  if (shared) return { shareId: shared[1] }
   const match = PATTERN.exec(hash)
   if (!match) return null
   try {
@@ -17,7 +26,8 @@ export function parseSessionLink(hash: string): SessionLink | null {
   }
 }
 
-export function sessionHash(link: SessionLink): string {
+export function sessionHash(link: SessionLink | SharedLink): string {
+  if ("shareId" in link) return `#/compartilhada/${link.shareId}`
   return `#/sandbox/${link.sandboxId}${link.name ? `/${encodeURIComponent(link.name)}` : ""}`
 }
 
@@ -27,7 +37,7 @@ export function rememberLink(hash: string, storage: Storage = sessionStorage) {
 }
 
 /** Devolve o endereço guardado, uma vez só. */
-export function takeLink(storage: Storage = sessionStorage): SessionLink | null {
+export function takeLink(storage: Storage = sessionStorage): SessionLink | SharedLink | null {
   const hash = storage.getItem(PENDING)
   storage.removeItem(PENDING)
   return hash ? parseSessionLink(hash) : null

@@ -52,6 +52,7 @@ export const OWNER_CAN = {
     "read",
     "rename",
     "resume",
+    "share",
     "suspend",
     "view",
   ].map((a) => `sandbox:${a}`),

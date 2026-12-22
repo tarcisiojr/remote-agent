@@ -19,6 +19,7 @@ import {
 import { useMe } from "@/features/auth/auth-gate"
 import { useProductName } from "@/features/auth/use-product-name"
 import { NewSandboxPopover } from "@/features/sandboxes/new-sandbox-popover"
+import { SharedWithMe } from "@/features/sharing/shared-with-me"
 import { proposalsLabel, useProposals } from "@/features/settings/use-proposals"
 import { api, isDemo } from "@/lib/api"
 import { allows } from "@/lib/permissions"
@@ -36,6 +37,9 @@ interface AppSidebarProps {
   onEnded: (session: SessionView) => void
   onOpenSettings: () => void
   settingsActive: boolean
+  /** Convite que a pessoa está acompanhando. */
+  watching?: string | null
+  onWatch: (shareId: string) => void
   /** Sandbox a mostrar na lista, com o foco nela; `onRevealed` avisa que foi feito. */
   reveal?: string | null
   onRevealed?: () => void
@@ -87,6 +91,7 @@ export function AppSidebar(props: AppSidebarProps) {
         reveal={reveal}
         onRevealed={onRevealed}
       />
+      <SharedWithMe now={now} selected={props.watching ?? null} onSelect={closing(props.onWatch)} />
 
       <SidebarFooter className="gap-2 px-4 pb-3">
         <SidebarMenu>

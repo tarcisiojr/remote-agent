@@ -491,3 +491,32 @@ it("a conta do time só entra sozinha para quem não tem nenhuma, e nunca num ga
   expect((await api.listTeamAccounts(teamId)).rules).toEqual({ enabled: false, anyRepo: false })
   expect((await api.matchConnection(repo, { teamId })).candidates).toHaveLength(1)
 })
+
+it("compartilha uma sessão, mostra quem entrou e para", async () => {
+  let t = fixedNow()
+  const api = createDemoApi({ now: () => t, activityRate: 0 })
+  const shares = async () => (await api.getSessionShares("sbx-api", "fix-auth")).shares
+  await expect(api.shareSession("sbx-api", "fix-auth", { email: "x@x.com", seconds: 60 })).rejects.toBeInstanceOf(
+    ApiError
+  )
+  const [made] = await api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
+  expect(made).toMatchObject({ name: "Bia Campos", watching: false })
+  t += 5_000
+  expect(await shares()).toMatchObject([{ id: made.id, watching: true }])
+  // Convidar de novo só troca o prazo.
+  const [again] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", seconds: 600 })
+  expect(again.id).toBe(made.id)
+  await api.stopShare("sbx-api", made.id)
+  expect(await shares()).toEqual([])
+  await api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
+  t += 61_000
+  expect(await shares()).toEqual([])
+  await api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
+  await api.stopSharing("sbx-api", "fix-auth")
+  expect(await shares()).toEqual([])
+  expect(await api.listSharedSessions()).toHaveLength(1)
+  await api.setOrganization({ name: "Acme", policy: { maintainersEdit: false, sharing: { watch: false } } })
+  await expect(
+    api.shareSession("sbx-api", "fix-auth", { teamId: "team-pagamentos", seconds: 60 })
+  ).rejects.toMatchObject({ status: 403 })
+})

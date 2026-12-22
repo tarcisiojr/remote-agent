@@ -17,6 +17,7 @@ import {
   type RepoRuleChange,
   type PlatformApi,
   type SandboxInfo,
+  type SessionShare,
   type SandboxLoss,
   type SandboxState,
   type SessionInfo,
@@ -51,6 +52,7 @@ import {
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
 import { effectiveAuthorship } from "../authorship"
+import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
 
@@ -98,7 +100,7 @@ interface DemoSandbox extends DemoKeeping {
 }
 
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
-const SANDBOX_CAN = verbs("sandbox", "account activity delete keep open preview rename resume suspend view")
+const SANDBOX_CAN = verbs("sandbox", "account activity delete keep open preview rename resume share suspend view")
 const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
@@ -363,6 +365,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const me = members.find((m) => m.userId === "demo")
       return me ? [{ id: team.id, name: team.name, role: me.role, can: TEAM_CAN }] : []
     })
+
+  // Convites que a pessoa fez, por sessão. Quem é convidado entra logo em seguida.
+  const shares = new Map<string, (SessionShare & { since: number })[]>()
+  const sessionShares = (sandboxId: string, session: string) => {
+    const valid = (shares.get(`${sandboxId}/${session}`) ?? []).filter((s) => Date.parse(s.expiresAt) > now())
+    shares.set(`${sandboxId}/${session}`, valid)
+    return valid
+  }
+  const sharingPolicyOf = (sbx: DemoSandbox) =>
+    effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined)
+  const toShare = ({ since, ...share }: SessionShare & { since: number }): SessionShare => ({
+    ...share,
+    watching: now() - since > 3_000,
+  })
 
   let connections: TeamAccount[] = [
     {
@@ -1402,6 +1418,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     async killSession(sandboxId, name) {
       const sbx = find(sandboxId)
       sbx.sessions = sbx.sessions.filter((s) => s.name !== name)
+      shares.delete(`${sandboxId}/${name}`)
     },
     async listConnections() {
       return structuredClone(connections.filter((c) => !c.teamId))
@@ -1787,6 +1804,63 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       const repo = find(sandboxId).repoUrl.replace(/\.git$/, "")
       const path = repoProvider(repo, connections) === "github" ? "pull" : "-/merge_requests"
       return { iid: 42, webUrl: `${repo}/${path}/42` }
+    },
+    async getSessionShares(sandboxId, session) {
+      const policy = sharingPolicyOf(find(sandboxId))
+      return { policy, shares: sessionShares(sandboxId, session).map(toShare) }
+    },
+    async shareSession(sandboxId, session, req) {
+      const policy = sharingPolicyOf(find(sandboxId))
+      if (!policy.watch.value) {
+        throw new ApiError(403, "forbidden", "a organização ou o time não deixa compartilhar sessões")
+      }
+      const colleagues = myTeams().flatMap(({ id }) => findTeam(id).members.map((m) => ({ ...m, teamId: id })))
+      const guests = colleagues.filter(
+        (m) => m.userId !== "demo" && ("teamId" in req ? m.teamId === req.teamId : m.email === req.email.toLowerCase())
+      )
+      if (guests.length === 0) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          "não é possível compartilhar com este e-mail; confira se a pessoa já entrou na plataforma e divide um time com você"
+        )
+      }
+      const current = sessionShares(sandboxId, session)
+      const expiresAt = new Date(now() + req.seconds * 1000).toISOString()
+      return guests.map(({ userId, name, email, teamId }) => {
+        let share = current.find((s) => s.userId === userId)
+        if (!share) {
+          counter += 1
+          share = { id: `shrdemo${counter}`, userId, name, email, teamId, expiresAt, watching: false, since: now() }
+          current.push(share)
+        }
+        share.expiresAt = expiresAt
+        return toShare(share)
+      })
+    },
+    async stopSharing(sandboxId, session) {
+      shares.delete(`${sandboxId}/${session}`)
+    },
+    async stopShare(sandboxId, shareId) {
+      for (const [key, list] of shares) {
+        if (key.startsWith(`${sandboxId}/`)) {
+          shares.set(
+            key,
+            list.filter((s) => s.id !== shareId)
+          )
+        }
+      }
+    },
+    async listSharedSessions() {
+      return [
+        {
+          id: "shrdemo",
+          sandboxTitle: "Relatório mensal em CSV",
+          session: "relatorio",
+          ownerName: "Bia Campos",
+          expiresAt: new Date(t0 + 2 * 3_600_000).toISOString(),
+        },
+      ]
     },
     async openPreview(sandboxId, port) {
       find(sandboxId)

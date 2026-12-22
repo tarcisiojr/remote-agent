@@ -101,7 +101,7 @@ export interface SandboxSize {
   memoryMb: number
 }
 
-interface Setting<T> {
+export interface Setting<T> {
   value: T
   origin: PolicyOrigin
 }
@@ -218,6 +218,54 @@ export interface TeamPolicy {
   limits?: TeamLimits
   /** Ausente ao salvar, fica como está. */
   authorship?: Authorship
+  /** Ausente ao salvar, fica como está. */
+  sharing?: Sharing
+}
+
+/** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
+export interface Sharing {
+  /** O dono pode convidar alguém para ver uma sessão. */
+  watch?: boolean
+  /** Também quem não divide um time com o dono. */
+  outsideTeam?: boolean
+  /** O maior prazo de um convite. */
+  maxSeconds?: number
+}
+
+/** O que vale para compartilhar, com a origem de cada valor. */
+export interface SharingPolicy {
+  watch: Setting<boolean>
+  outsideTeam: Setting<boolean>
+  maxSeconds: Setting<number>
+}
+
+/** Convite para acompanhar uma sessão, como o dono o vê. */
+export interface SessionShare {
+  id: string
+  userId: string
+  name: string
+  email: string
+  teamId?: string
+  expiresAt: string
+  /** A pessoa está vendo a sessão agora. */
+  watching: boolean
+}
+
+export interface SessionShares {
+  policy: SharingPolicy
+  shares: SessionShare[]
+}
+
+/** Um convite a uma pessoa, pelo e-mail, ou a todos de um time. */
+export type ShareRequest = { seconds: number } & ({ email: string } | { teamId: string })
+
+/** Sessão de outra pessoa que se pode acompanhar. */
+export interface SharedSession {
+  id: string
+  sandboxTitle: string
+  session: string
+  ownerName: string
+  expiresAt: string
 }
 
 /** As partes da autoria que se ligam e desligam. */
@@ -1267,6 +1315,13 @@ export interface PlatformApi {
   themeCssUrl(id: string | null): string
   listAudit(cursor?: string): Promise<Page<AuditEntry>>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
+  /** Só para quem é dono da sandbox. */
+  getSessionShares(sandboxId: string, session: string): Promise<SessionShares>
+  /** Quem já tem convite fica com o prazo novo. */
+  shareSession(sandboxId: string, session: string, req: ShareRequest): Promise<SessionShare[]>
+  stopSharing(sandboxId: string, session: string): Promise<void>
+  stopShare(sandboxId: string, shareId: string): Promise<void>
+  listSharedSessions(): Promise<SharedSession[]>
   /** Link de um minuto que abre a porta da sandbox no navegador (só o dono). */
   openPreview(sandboxId: string, port: number): Promise<{ url: string }>
 }

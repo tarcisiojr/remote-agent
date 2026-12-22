@@ -5,6 +5,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { useIsTouch } from "@/hooks/use-touch"
 import { filesFrom } from "@/lib/attachments"
 import type { TransportFactory } from "@/lib/terminal-transport"
+import { LoginNotice } from "@/features/sharing/login-notice"
 import type { SessionView } from "../sessions/model"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
 import { TouchControls } from "./touch-controls"
@@ -110,6 +111,7 @@ function FocusSession({
         sandboxId={session.sandboxId}
         session={session.name}
         transportFactory={transportFactory}
+        loginNotice={<LoginNotice sandboxId={session.sandboxId} session={session.name} />}
       />
       {touch && <TouchControls terminal={terminalRef} onAttach={() => fileInputRef.current?.click()} />}
       {dragging && (

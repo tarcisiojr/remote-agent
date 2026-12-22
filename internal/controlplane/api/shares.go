@@ -20,6 +20,9 @@ const (
 	closeAccessEnded websocket.StatusCode = 4403
 	// closeSessionEnded é a sessão que acabou.
 	closeSessionEnded websocket.StatusCode = protocol.StatusSessionNotFound
+	// closeUnsupported é a sandbox de antes deste recurso: tentar de novo não
+	// adianta.
+	closeUnsupported websocket.StatusCode = 4409
 )
 
 const (
@@ -50,7 +53,7 @@ func (s *Server) shareRoutes(mux *http.ServeMux) {
 		route{pattern: "GET /api/v1/shared-sessions", summary: "Lista as sessões que outras pessoas compartilharam com você", handler: s.handleSharedSessions, list: &sharedList, out: sharing.Received{}},
 		route{
 			pattern: "GET /api/v1/shared-sessions/{id}/terminal", summary: "Acompanha a sessão, só para ver", handler: s.handleWatchSession,
-			note:   "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba, com o motivo no texto.",
+			note:   "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba e com 4409 se a sandbox é antiga demais, com o motivo no texto.",
 			status: http.StatusSwitchingProtocols,
 		},
 	)
@@ -113,12 +116,6 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUpgradeRequired, "upgrade_required", "esta rota é um WebSocket")
 		return
 	}
-	screen, err := s.relay.Watch(watch, watch.SandboxID, watch.Session)
-	if err != nil {
-		writeWatchError(w, err)
-		return
-	}
-	defer screen.CloseNow()
 	// User já conferiu a origem.
 	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
@@ -131,18 +128,24 @@ func (s *Server) handleWatchSession(w http.ResponseWriter, r *http.Request) {
 	// derrubaria a conexão sem o motivo.
 	ctx, gone := context.WithCancel(r.Context())
 	defer gone()
-	code, why := s.show(ctx, watch, viewer, screen)
-	viewer.Close(code, why)
-}
-
-// writeWatchError repassa a recusa do Relay que a pessoa pode entender.
-func writeWatchError(w http.ResponseWriter, err error) {
-	var refused interface{ HTTPStatus() int }
-	if errors.As(err, &refused) && refused.HTTPStatus() == http.StatusConflict {
-		writeError(w, http.StatusConflict, "watch_unsupported", "a sandbox é de antes do acompanhamento de sessões; peça ao dono para abrir uma nova")
+	// Depois de aceitar: a página não lê a resposta de um WebSocket recusado, e
+	// ficaria sem saber por que não abriu.
+	screen, err := s.relay.Watch(watch, watch.SandboxID, watch.Session)
+	if err != nil {
+		viewer.Close(watchRefused(err))
 		return
 	}
-	writeError(w, http.StatusBadGateway, "relay_error", "a sandbox não está respondendo; tente de novo")
+	defer screen.CloseNow()
+	viewer.Close(s.show(ctx, watch, viewer, screen))
+}
+
+// watchRefused diz como fechar quando o Relay não abriu a tela.
+func watchRefused(err error) (websocket.StatusCode, string) {
+	var refused interface{ HTTPStatus() int }
+	if errors.As(err, &refused) && refused.HTTPStatus() == http.StatusConflict {
+		return closeUnsupported, "A sandbox é de antes deste recurso. Peça uma sessão em uma sandbox nova."
+	}
+	return websocket.StatusTryAgainLater, "A sandbox não está respondendo."
 }
 
 // show copia a tela para quem vê até um dos lados acabar, e diz como fechar.

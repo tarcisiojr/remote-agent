@@ -1,5 +1,5 @@
 import { createEarlyInput } from "./early-input"
-import { resizeMessage, terminalUrl } from "./terminal-protocol"
+import { parseSize, resizeMessage, terminalUrl, watchUrl } from "./terminal-protocol"
 
 /** Alvo de um terminal: a sessão e o tamanho inicial. */
 export interface TerminalTarget {
@@ -106,5 +106,60 @@ export function createDemoTransport(target: TerminalTarget, handlers: TransportH
     close() {
       closed = true
     },
+  }
+}
+
+/** Como a tela de outra pessoa chega. Não há como enviar nada por ela. */
+export interface WatchHandlers {
+  onSize(size: { cols: number; rows: number }): void
+  onOutput(data: Uint8Array): void
+  onClose(code: number, reason: string): void
+}
+
+/** Abre a tela de um convite. Devolve a função que a fecha. */
+export type WatchFactory = (shareId: string, handlers: WatchHandlers) => () => void
+
+/** Transporte real de quem acompanha. */
+export function watchByWebSocket(
+  shareId: string,
+  handlers: WatchHandlers,
+  location: Pick<Location, "protocol" | "host"> = window.location,
+  WS: typeof WebSocket = WebSocket
+): () => void {
+  const ws = new WS(watchUrl(location, shareId))
+  ws.binaryType = "arraybuffer"
+  ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
+    if (typeof event.data !== "string") {
+      handlers.onOutput(new Uint8Array(event.data))
+      return
+    }
+    const size = parseSize(event.data)
+    if (size) {
+      handlers.onSize(size)
+    }
+  }
+  ws.onclose = (event) => handlers.onClose(event.code, event.reason)
+  return () => {
+    ws.onclose = null
+    ws.close(1000)
+  }
+}
+
+/** Tela de demonstração de quem acompanha. */
+export function watchDemo(_shareId: string, handlers: WatchHandlers): () => void {
+  let closed = false
+  queueMicrotask(() => {
+    if (!closed) {
+      handlers.onSize({ cols: 120, rows: 36 })
+      handlers.onOutput(
+        encoder.encode(
+          "\x1b[2mModo demonstração: a tela de outra pessoa, só para ver.\x1b[0m\r\n\r\n" +
+            "$ make relatorio MES=2026-11\r\n\x1b[32m✓\x1b[0m 1.204 linhas em relatorio-2026-11.csv\r\n$ "
+        )
+      )
+    }
+  })
+  return () => {
+    closed = true
   }
 }

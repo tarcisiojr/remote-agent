@@ -19,10 +19,12 @@ import { useProposals } from "@/features/settings/use-proposals"
 import { isDemo } from "@/lib/api"
 import { sessionKey } from "@/lib/session-status"
 import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
-import { createDemoTransport, createWebSocketTransport } from "@/lib/terminal-transport"
+import { createDemoTransport, createWebSocketTransport, watchByWebSocket, watchDemo } from "@/lib/terminal-transport"
 
 // O terminal (xterm) é o maior pedaço do bundle: só carrega ao abrir uma sessão.
 const FocusView = lazy(() => import("@/features/terminal/focus-view"))
+
+const WatchView = lazy(() => import("@/features/sharing/watch-view"))
 
 interface Selection {
   sandboxId: string
@@ -30,6 +32,7 @@ interface Selection {
 }
 
 const transportFactory = isDemo ? createDemoTransport : createWebSocketTransport
+const watchFactory = isDemo ? watchDemo : watchByWebSocket
 
 export function App() {
   useVisibleHeight()
@@ -39,6 +42,9 @@ export function App() {
   // Nome pedido pelo agente, para o formulário de variáveis já abrir com ele.
   const [secretDraft, setSecretDraft] = useState("")
   const [selection, setSelection] = useState<Selection | null>(null)
+  // Convite da sessão de outra pessoa que está na tela.
+  const [watching, setWatching] = useState<string | null>(null)
+  const watched = mode === "watch" ? watching : null
   const focusRef = useRef<FocusHandle>(null)
   const [goTo, setGoTo] = useState(false)
   // Onde estava o foco ao abrir a paleta, para quando o destino não abre.
@@ -74,11 +80,17 @@ export function App() {
     [openBackground]
   )
 
+  const watch = useCallback((shareId: string) => {
+    setWatching(shareId)
+    setMode("watch")
+  }, [])
+
   useSessionLink({
     ready: query.isSuccess,
     sandboxes,
-    focused: focused ? selection : null,
+    focused: watched ? { shareId: watched } : focused ? selection : null,
     onOpen: (s) => void open(s),
+    onWatch: watch,
   })
 
   const notices = useBrowserNotices()
@@ -184,6 +196,8 @@ export function App() {
         onEnded={sessionEnded}
         onOpenSettings={openSettings}
         settingsActive={mode === "settings"}
+        watching={watched}
+        onWatch={watch}
         reveal={reveal}
         onRevealed={clearReveal}
       />
@@ -222,6 +236,16 @@ export function App() {
               onOpenSession={(sandboxId, name) => void open({ sandboxId, name })}
               onShowSandbox={setReveal}
             />
+          ) : watched ? (
+            <Suspense fallback={<TerminalSkeleton />}>
+              <WatchView
+                key={watched}
+                shareId={watched}
+                now={now}
+                connect={watchFactory}
+                onLeave={() => setMode("overview")}
+              />
+            </Suspense>
           ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>
               <FocusView ref={focusRef} session={selected} requested={selection} transportFactory={transportFactory} />

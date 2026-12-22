@@ -231,7 +231,7 @@ Endereços relativos a `/api/v1`.
 | `DELETE /sandboxes/{id}/sessions/{name}/shares` | Para de compartilhar a sessão com todos e derruba quem está vendo |
 | `DELETE /sandboxes/{id}/shares/{shareId}` | Encerra um convite e derruba quem estava vendo por ele |
 | `GET /shared-sessions` | As sessões que outras pessoas compartilharam com quem pede: título, dono e prazo. O id é o do convite, não o da sandbox |
-| `GET /shared-sessions/{id}/terminal` | Acompanha a sessão (WebSocket, só para ver): frames binários com a tela e, em texto, `{type: "size", cols, rows}`. O que o navegador enviar é descartado. Fecha com 4403 quando o acesso acaba, 4404 quando a sessão acaba e 1013 quando vale tentar de novo, com o motivo no texto |
+| `GET /shared-sessions/{id}/terminal` | Acompanha a sessão (WebSocket, só para ver): frames binários com a tela e, em texto, `{type: "size", cols, rows}`. O que o navegador enviar é descartado. Fecha com 4403 quando o acesso acaba, 4404 quando a sessão acaba, 4409 se a sandbox é antiga demais para isso e 1013 quando vale tentar de novo, com o motivo no texto |
 | `POST /sandboxes/{id}/uploads` | Envia um anexo; `?name=` é o nome do arquivo |
 | `POST /sandboxes/{id}/merge-requests` | Abre um MR ou PR |
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010) |

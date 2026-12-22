@@ -54,6 +54,10 @@ export const queryKeys = {
   teams: ["teams"],
   teamMembers: (id: string) => ["teams", id, "members"],
   teamRepos: (id: string) => ["teams", id, "repositories"],
+  /** Alcança os convites de todas as sessões. */
+  shares: ["shares"],
+  sessionShares: (sandboxId: string, session: string) => ["shares", sandboxId, session],
+  sharedSessions: ["shared-sessions"],
   themes: ["themes"],
   triggers: ["triggers"],
   triggerWebhook: (id: string) => ["trigger-webhook", id],

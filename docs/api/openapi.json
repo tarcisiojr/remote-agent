@@ -13943,7 +13943,7 @@
     },
     "/api/v1/shared-sessions/{id}/terminal": {
       "get": {
-        "description": "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba, com o motivo no texto.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "WebSocket: a origem do navegador é conferida, e o que ele enviar é descartado. Fecha com 4403 quando o acesso acaba e com 4404 quando a sessão acaba e com 4409 se a sandbox é antiga demais, com o motivo no texto.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getSharedSessionsByIdTerminal",
         "parameters": [
           {

@@ -106,6 +106,7 @@ it("no espaço mínimo ficam o título, Encerrar e o menu, que avisa quem espera
     "Voltar à visão geral",
     "Anexar arquivo",
     "Abrir PR",
+    "Compartilhar",
     "Atalhos de teclado",
   ])
 })
@@ -180,4 +181,26 @@ it("mostra a marca só com a barra lateral recolhida, e não no celular", async 
   narrow = true
   act(() => listeners.forEach((listener) => listener()))
   expect(brand()).toBeNull()
+})
+
+it("compartilhar abre pelo menu e fica à vista quando alguém está vendo", async () => {
+  const { effectiveSharing } = await import("@/lib/sharing")
+  const watching = { id: "shr1", userId: "duda", name: "Duda", email: "duda@x.com", expiresAt: now.toISOString() }
+  vi.spyOn(api as { getSessionShares(): Promise<unknown> }, "getSessionShares").mockResolvedValue({
+    policy: effectiveSharing({ watch: false }),
+    shares: [{ ...watching, watching: true }],
+  })
+  renderHeader(320)
+  await userEvent.click(await screen.findByRole("button", { name: "Compartilhar: Duda está acompanhando" }))
+  expect(await screen.findByRole("dialog", { name: "Compartilhar sessão" })).toBeTruthy()
+})
+
+it("proibido e sem convites, não oferece compartilhar", async () => {
+  const { effectiveSharing } = await import("@/lib/sharing")
+  vi.spyOn(api as { getSessionShares(): Promise<unknown> }, "getSessionShares").mockResolvedValue({
+    policy: effectiveSharing({ watch: false }),
+    shares: [],
+  })
+  renderHeader(1200)
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Compartilhar" })).toBeNull())
 })

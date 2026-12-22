@@ -26,6 +26,15 @@ vi.mock("@/features/terminal/focus-view", () => ({
   },
 }))
 
+vi.mock("@/features/sharing/watch-view", () => ({
+  default: ({ shareId, onLeave }: { shareId: string; onLeave: () => void }) => (
+    <p>
+      tela de {shareId}
+      <button onClick={onLeave}>sair</button>
+    </p>
+  ),
+}))
+
 const at = new Date().toISOString()
 const session = (name: string, background = false) => ({
   name,
@@ -198,4 +207,14 @@ it("não oferece encerrar enquanto a sandbox está sem conexão", async () => {
   api.listSandboxes = vi.fn().mockResolvedValue([{ ...sandboxes[0], connected: false }])
   await openTerminal()
   expect(screen.queryByRole("button", { name: /^Encerrar/ })).toBeNull()
+})
+
+it("abre a sessão compartilhada pela barra lateral e pelo endereço", async () => {
+  await openTerminal()
+  await userEvent.click(screen.getByRole("button", { name: /Bia Campos, até/ }))
+  expect(await screen.findByText("tela de shrdemo")).toBeTruthy()
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sessão compartilhada")
+  await waitFor(() => expect(window.location.hash).toBe("#/compartilhada/shrdemo"))
+  await userEvent.click(screen.getByRole("button", { name: "sair" }))
+  await waitFor(() => expect(window.location.hash).toBe(""))
 })

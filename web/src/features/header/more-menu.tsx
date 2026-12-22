@@ -7,6 +7,7 @@ import {
   KeyboardIcon,
   LayoutListIcon,
   PaperclipIcon,
+  UserRoundPlusIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -65,6 +66,12 @@ export function MoreMenu({
       <>
         <GitPullRequestIcon />
         Abrir {short}
+      </>
+    ),
+    share: (
+      <>
+        <UserRoundPlusIcon />
+        Compartilhar
       </>
     ),
     shortcuts: (

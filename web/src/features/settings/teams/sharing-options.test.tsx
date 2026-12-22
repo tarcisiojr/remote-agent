@@ -1,0 +1,61 @@
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { expect, it, vi } from "vitest"
+
+import type { Sharing } from "@/lib/api"
+import { OrganizationSharing, TeamSharing } from "./sharing-options"
+
+const choose = async (field: string, option: string) => {
+  await userEvent.click(screen.getByLabelText(field))
+  await userEvent.click(await screen.findByRole("option", { name: option }))
+}
+
+function openTeam(organization?: Sharing, team?: Sharing) {
+  const onChange = vi.fn()
+  render(<TeamSharing organization={organization} team={team} disabled={false} onChange={onChange} />)
+  return onChange
+}
+
+it("a organização começa com acompanhar ligado, só no time e por um dia", async () => {
+  const onChange = vi.fn()
+  render(<OrganizationSharing disabled={false} onChange={onChange} />)
+  expect(screen.getByRole("switch", { name: "Convidar para acompanhar" })).toBeChecked()
+  expect(screen.getByRole("switch", { name: "Convidar quem é de fora do time" })).not.toBeChecked()
+  expect(screen.getByLabelText("Prazo máximo do convite")).toHaveTextContent("1 dia")
+  await userEvent.click(screen.getByRole("switch", { name: "Convidar quem é de fora do time" }))
+  expect(onChange).toHaveBeenLastCalledWith({ outsideTeam: true })
+  await choose("Prazo máximo do convite", "7 dias")
+  expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: 604800 })
+  await userEvent.click(screen.getByRole("switch", { name: "Convidar para acompanhar" }))
+  expect(onChange).toHaveBeenLastCalledWith({ watch: false })
+})
+
+it("desligado na organização, nem ela nem o time têm o que escolher", () => {
+  render(<OrganizationSharing sharing={{ watch: false }} disabled={false} onChange={vi.fn()} />)
+  expect(screen.getAllByRole("switch")).toHaveLength(1)
+  openTeam({ watch: false }, { watch: true })
+  expect(screen.getByText("A organização não deixa compartilhar sessões.")).toBeTruthy()
+  expect(screen.queryByRole("combobox")).toBeNull()
+})
+
+it("o time só desliga e encurta, e volta a herdar", async () => {
+  const onChange = openTeam({ outsideTeam: true, maxSeconds: 7200 }, { maxSeconds: 2400 })
+  await userEvent.click(screen.getByLabelText("Prazo máximo do convite"))
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Da organização (2 horas)",
+    "30 minutos",
+    "40 minutos",
+    "1 hora",
+  ])
+  await userEvent.click(screen.getByRole("option", { name: "Da organização (2 horas)" }))
+  expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: undefined })
+  await choose("Convidar quem é de fora do time", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ maxSeconds: 2400, outsideTeam: false })
+})
+
+it("desligado no time, só resta religar", async () => {
+  const onChange = openTeam({}, { watch: false })
+  expect(screen.getAllByRole("combobox")).toHaveLength(1)
+  await choose("Convidar para acompanhar", "Da organização (ligado)")
+  expect(onChange).toHaveBeenLastCalledWith({ watch: undefined })
+})

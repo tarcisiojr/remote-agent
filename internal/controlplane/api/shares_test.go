@@ -269,15 +269,20 @@ func TestTelaRecusada(t *testing.T) {
 	open := s.relay.watch
 	s.relay.watch = func(context.Context, string, string) (*websocket.Conn, error) { return nil, conflict{} }
 	s.relay.mu.Unlock()
-	if _, resp, err := s.dial(s.bia, id, localUI); err == nil || resp.StatusCode != http.StatusConflict {
-		t.Errorf("agentd antigo: %v", err)
+	refused := func(code websocket.StatusCode) {
+		t.Helper()
+		viewer, _, err := s.dial(s.bia, id, localUI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer viewer.CloseNow()
+		s.closed(viewer, code, "")
 	}
+	refused(closeUnsupported)
 	s.relay.mu.Lock()
 	s.relay.watch = nil
 	s.relay.mu.Unlock()
-	if _, resp, err := s.dial(s.bia, id, localUI); err == nil || resp.StatusCode != http.StatusBadGateway {
-		t.Errorf("Relay fora do ar: %v", err)
-	}
+	refused(websocket.StatusTryAgainLater)
 	s.relay.mu.Lock()
 	s.relay.watch = open
 	s.relay.mu.Unlock()

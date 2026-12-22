@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { createDemoTransport, createWebSocketTransport, type TransportHandlers } from "./terminal-transport"
+import {
+  createDemoTransport,
+  createWebSocketTransport,
+  watchByWebSocket,
+  watchDemo,
+  type TransportHandlers,
+} from "./terminal-transport"
 
 class FakeWebSocket {
   static OPEN = 1
@@ -49,7 +55,12 @@ function open(holdInput: boolean) {
 describe("createWebSocketTransport", () => {
   it("conecta na URL da sessão e repassa eventos", () => {
     const h = handlers()
-    const t = createWebSocketTransport(target, h, { protocol: "http:", host: "x" }, FakeWebSocket as unknown as typeof WebSocket)
+    const t = createWebSocketTransport(
+      target,
+      h,
+      { protocol: "http:", host: "x" },
+      FakeWebSocket as unknown as typeof WebSocket
+    )
     const ws = FakeWebSocket.instances.at(-1)!
     expect(ws.url).toBe("ws://x/api/v1/sandboxes/sbx-api/sessions/fix-auth/terminal?cols=80&rows=24")
     expect(ws.binaryType).toBe("arraybuffer")
@@ -146,5 +157,42 @@ describe("createDemoTransport", () => {
     createDemoTransport(target, h).close()
     await Promise.resolve()
     expect(h.onOpen).not.toHaveBeenCalled()
+  })
+})
+
+describe("quem acompanha", () => {
+  const watcher = () => ({ onSize: vi.fn(), onOutput: vi.fn(), onClose: vi.fn() })
+
+  it("recebe a tela e o tamanho dela, e não envia nada", () => {
+    const h = watcher()
+    const WS = FakeWebSocket as unknown as typeof WebSocket
+    const close = watchByWebSocket("shr1", h, { protocol: "https:", host: "x" }, WS)
+    const ws = FakeWebSocket.instances.at(-1)!
+    expect(ws.url).toBe("wss://x/api/v1/shared-sessions/shr1/terminal")
+    ws.onmessage?.({ data: '{"type":"size","cols":100,"rows":30}' })
+    ws.onmessage?.({ data: '{"type":"outra"}' })
+    ws.onmessage?.({ data: "não é JSON" })
+    expect(h.onSize).toHaveBeenCalledExactlyOnceWith({ cols: 100, rows: 30 })
+    ws.onmessage?.({ data: new TextEncoder().encode("oi").buffer })
+    expect(decode(h.onOutput.mock.calls[0][0])).toBe("oi")
+    ws.onclose?.({ code: 4403, reason: "acabou" })
+    expect(h.onClose).toHaveBeenCalledWith(4403, "acabou")
+    close()
+    expect(ws.closedWith).toBe(1000)
+    expect(ws.onclose).toBeNull()
+    expect(ws.sent).toEqual([])
+  })
+
+  it("na demonstração, vê uma tela de exemplo", async () => {
+    const h = watcher()
+    const close = watchDemo("shr1", h)
+    await Promise.resolve()
+    expect(h.onSize).toHaveBeenCalled()
+    expect(decode(h.onOutput.mock.calls[0][0])).toContain("só para ver")
+    close()
+    const closed = watcher()
+    watchDemo("shr1", closed)()
+    await Promise.resolve()
+    expect(closed.onOutput).not.toHaveBeenCalled()
   })
 })
