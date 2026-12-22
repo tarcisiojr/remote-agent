@@ -230,6 +230,10 @@ type Sandbox struct {
 	// Docker diz se o ambiente dela tem Docker: o blueprint pode mudar depois. nil
 	// é o das sandboxes de antes de isso ser guardado.
 	Docker *bool `json:"-"`
+	// CPUs e MemoryMB são o que ela reservou da última vez que ligou, para medir o
+	// uso; 0 é "ainda não se sabe".
+	CPUs     int `json:"-"`
+	MemoryMB int `json:"-"`
 	// Pinned impede a plataforma de apagá-la sozinha.
 	Pinned bool `json:"pinned,omitempty"`
 	// KeepOnUntil impede a suspensão por falta de uso até esta hora.

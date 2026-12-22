@@ -402,4 +402,5 @@ type Store interface {
 	TaskStore
 	FlowStore
 	WebhookStore
+	UsageStore
 }

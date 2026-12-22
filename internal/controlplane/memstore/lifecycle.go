@@ -59,7 +59,7 @@ func (s *Store) changeState(id string, from, to cp.SandboxState, providerRef, la
 	case cp.StateResuming:
 		sb.SuspendedAt, sb.Work, sb.AgreedKeep, sb.Retention = nil, "", 0, cp.Retention{}
 	}
-	s.sandboxes[id] = sb
+	s.setSandbox(sb)
 	s.emit(cp.SandboxFacts(&before, &sb))
 	return nil
 }
@@ -75,7 +75,7 @@ func (s *Store) editSandbox(id string, edit func(sb *cp.Sandbox) error) error {
 	if err := edit(&sb); err != nil {
 		return err
 	}
-	s.sandboxes[id] = sb
+	s.setSandbox(sb)
 	return nil
 }
 
@@ -186,6 +186,7 @@ func (s *Store) WaitTask(_ context.Context, id, pending, detail string) error {
 	t.State, t.Detail, t.UpdatedAt = cp.TaskWaiting, detail, now
 	t.Pending += pending
 	s.tasks[id] = t
+	s.setTaskUsage(id, t.State)
 	if _, ok := s.waiting[id]; !ok {
 		s.waiting[id] = now
 		s.emit(cp.SlotFacts(t))
@@ -219,5 +220,6 @@ func (s *Store) StartWaiting(_ context.Context, id string) (cp.Task, error) {
 	}
 	t.State, t.Detail, t.UpdatedAt = cp.TaskStarting, "", time.Now().UTC()
 	s.tasks[id] = t
+	s.setTaskUsage(id, t.State)
 	return t, nil
 }

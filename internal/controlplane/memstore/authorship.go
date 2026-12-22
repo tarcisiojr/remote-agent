@@ -11,13 +11,15 @@ import (
 func (s *Store) PutSessionMark(_ context.Context, m cp.SessionMark) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.sandboxes[m.SandboxID]; !ok {
+	sb, ok := s.sandboxes[m.SandboxID]
+	if !ok {
 		return cp.ErrNotFound
 	}
 	if s.marks[m.SandboxID] == nil {
 		s.marks[m.SandboxID] = map[string]authorship.Mark{}
 	}
 	s.marks[m.SandboxID][m.Session] = m.Mark
+	s.countSession(sb, m.Mark)
 	return nil
 }
 

@@ -72,6 +72,7 @@ type Store struct {
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
 	profiles  profileData
+	usage     usageData
 }
 
 // New cria um Store vazio.
@@ -104,6 +105,7 @@ func New() *Store {
 		webhooks:    map[string]cp.Webhook{},
 		lastTeams:   map[string]lastTeam{},
 		profiles:    newProfileData(),
+		usage:       newUsageData(),
 	}
 }
 
@@ -192,7 +194,7 @@ func (s *Store) CreateSandbox(_ context.Context, sb cp.Sandbox, quota cp.Quota) 
 	}
 	now := time.Now().UTC()
 	sb.CreatedAt, sb.UpdatedAt = now, now
-	s.sandboxes[sb.ID] = sb
+	s.setSandbox(sb)
 	s.emit(cp.SandboxFacts(nil, &sb))
 	return nil
 }
@@ -218,7 +220,7 @@ func (s *Store) ClaimWarmSandbox(_ context.Context, pool, blueprint, connectionI
 	}
 	reserve := *found
 	found.Pool, found.UpdatedAt = "", time.Now().UTC()
-	s.sandboxes[found.ID] = *found
+	s.setSandbox(*found)
 	s.emit(cp.SandboxFacts(&reserve, found))
 	return *found, nil
 }
@@ -278,6 +280,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	delete(s.agentAccess, id)
 	delete(s.marks, id)
 	s.keepTeam(id, last.TeamID)
+	s.dropUsage(id)
 	s.emit(cp.SandboxFacts(&last, nil))
 	delete(s.profiles.sandboxes, id)
 	return nil
@@ -530,7 +533,7 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 		for _, k := range s.tasks {
 			if sb, ok := s.sandboxes[k.SandboxID]; ok && k.TriggerID == t.ID && sb.OwnerID == t.OwnerID {
 				sb.TeamID = next.TeamID
-				s.sandboxes[sb.ID] = sb
+				s.setSandbox(sb)
 			}
 		}
 	}
@@ -653,6 +656,9 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 	delete(s.triggers, id)
 	for _, task := range s.tasks { // saem com ele, como no banco
 		if task.TriggerID == id {
+			if !cp.TaskEnded(task.State) {
+				s.setTaskUsage(task.ID, cp.TaskStopped)
+			}
 			delete(s.tasks, task.ID)
 			delete(s.notes, task.ID)
 			delete(s.issueActions, task.ID)
@@ -680,6 +686,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 	t.CreatedAt, t.UpdatedAt = now, now
 	s.tasks[t.ID] = t
 	s.linkSandbox(t.SandboxID, t.ID)
+	s.countTask(t)
 	s.emit(cp.TaskFacts("", t))
 	return nil
 }
@@ -705,6 +712,7 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 		delete(s.waiting, id)
 	}
 	s.tasks[id] = t
+	s.setTaskUsage(id, state)
 	s.emit(cp.TaskFacts(before, t))
 	return nil
 }
@@ -730,7 +738,7 @@ func (s *Store) TaskRequester(_ context.Context, id string) (string, error) {
 func (s *Store) linkSandbox(sandboxID, taskID string) {
 	if sb, ok := s.sandboxes[sandboxID]; ok {
 		sb.OriginTask = taskID
-		s.sandboxes[sandboxID] = sb
+		s.setSandbox(sb)
 	}
 }
 

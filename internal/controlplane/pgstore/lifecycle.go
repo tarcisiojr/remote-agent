@@ -67,6 +67,9 @@ func (s *Store) changeState(ctx context.Context, tx pgx.Tx, id string, from, to 
 	if err != nil {
 		return err
 	}
+	if err := syncRun(ctx, tx, after); err != nil {
+		return err
+	}
 	before := after
 	before.State = from
 	return s.emit(ctx, tx, cp.SandboxFacts(&before, &after))
@@ -177,6 +180,9 @@ func (s *Store) WaitTask(ctx context.Context, id, pending, detail string) error 
 		}
 		t, err := scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'waiting', detail = $3, updated_at = now(), waiting_since = coalesce(waiting_since, now()),
 			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, pending, detail))
+		if err == nil {
+			err = setTaskUsage(ctx, tx, id, t.State)
+		}
 		if err != nil || queued {
 			return err
 		}
@@ -188,6 +194,13 @@ func (s *Store) WaitingTasks(ctx context.Context) ([]cp.Task, error) {
 	return s.collectTasks(ctx, "SELECT "+taskCols+" FROM tasks WHERE state = 'waiting' ORDER BY waiting_since, id")
 }
 
-func (s *Store) StartWaiting(ctx context.Context, id string) (cp.Task, error) {
-	return scanTask(s.pool.QueryRow(ctx, "UPDATE tasks SET state = 'starting', detail = '', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING "+taskCols, id))
+func (s *Store) StartWaiting(ctx context.Context, id string) (t cp.Task, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		t, err = scanTask(tx.QueryRow(ctx, "UPDATE tasks SET state = 'starting', detail = '', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING "+taskCols, id))
+		if err != nil {
+			return err
+		}
+		return setTaskUsage(ctx, tx, id, t.State)
+	})
+	return t, err
 }

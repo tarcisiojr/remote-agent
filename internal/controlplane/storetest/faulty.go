@@ -577,3 +577,27 @@ func (f *Faulty) SessionShares(ctx context.Context, filter cp.ShareFilter) ([]cp
 func (f *Faulty) DeleteSessionShares(ctx context.Context, filter cp.ShareFilter) ([]cp.SessionShare, error) {
 	return query(f, "DeleteSessionShares", func() ([]cp.SessionShare, error) { return f.Store.DeleteSessionShares(ctx, filter) })
 }
+
+func (f *Faulty) SetSandboxResources(ctx context.Context, id string, cpus, memoryMB int) error {
+	return run(f, "SetSandboxResources", func() error { return f.Store.SetSandboxResources(ctx, id, cpus, memoryMB) })
+}
+
+func (f *Faulty) StartUsage(ctx context.Context) (time.Time, error) {
+	return query(f, "StartUsage", func() (time.Time, error) { return f.Store.StartUsage(ctx) })
+}
+
+func (f *Faulty) EndRun(ctx context.Context, sandboxID string, at time.Time) error {
+	return run(f, "EndRun", func() error { return f.Store.EndRun(ctx, sandboxID, at) })
+}
+
+func (f *Faulty) BeatUsage(ctx context.Context) error {
+	return run(f, "BeatUsage", func() error { return f.Store.BeatUsage(ctx) })
+}
+
+func (f *Faulty) PurgeUsage(ctx context.Context, before time.Time, limit int) error {
+	return run(f, "PurgeUsage", func() error { return f.Store.PurgeUsage(ctx, before, limit) })
+}
+
+func (f *Faulty) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, error) {
+	return query(f, "Usage", func() (cp.UsageReport, error) { return f.Store.Usage(ctx, q) })
+}

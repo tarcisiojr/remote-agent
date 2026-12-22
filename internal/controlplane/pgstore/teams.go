@@ -84,7 +84,16 @@ func (s *Store) ListTeams(ctx context.Context) ([]cp.Team, error) {
 
 // DeleteTeam apaga o time. As chaves estrangeiras devolvem os recursos ao dono.
 func (s *Store) DeleteTeam(ctx context.Context, id string) error {
-	return s.changeOne(ctx, "DELETE FROM teams WHERE id = $1", id)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "DELETE FROM teams WHERE id = $1", id)
+		if err != nil {
+			return mapErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return cp.ErrNotFound
+		}
+		return syncTeamRuns(ctx, tx, id, "")
+	})
 }
 
 // ListMembers traz os membros por nome.
@@ -120,6 +129,9 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, userID string) error {
 		}
 		// O que foi lido com a conta do time continua dele.
 		_, err = tx.Exec(ctx, "UPDATE blueprints SET team_id = NULL WHERE team_id = $1 AND created_by = $2 AND account_team <> $1", teamID, userID)
-		return err
+		if err != nil {
+			return err
+		}
+		return syncTeamRuns(ctx, tx, teamID, userID)
 	})
 }

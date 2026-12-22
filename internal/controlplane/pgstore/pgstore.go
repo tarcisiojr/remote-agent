@@ -300,14 +300,14 @@ func (s *Store) DeleteWebSession(ctx context.Context, token string) error {
 }
 
 const sandboxCols = `id, owner_id::text, title, title_by_user, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, created_at, updated_at, pool, coalesce(team_id, ''), origin_team, connection_id,
-	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker`
+	size, pinned, keep_on_until, keep_on_since, suspended_at, work, agreed_keep, delete_at, notice_at, notice_sent, origin_task, account_team, docker, cpus, memory_mb`
 
 func scanSandbox(row pgx.Row) (cp.Sandbox, error) {
 	var sb cp.Sandbox
 	var state, work string
 	err := row.Scan(&sb.ID, &sb.OwnerID, &sb.Title, &sb.TitleByUser, &sb.Blueprint, &sb.RepoURL, &sb.Branch, &sb.SaveWIP, &state,
 		&sb.ProviderRef, &sb.LastError, &sb.CreatedAt, &sb.UpdatedAt, &sb.Pool, &sb.TeamID, &sb.OriginTeam, &sb.ConnectionID,
-		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker)
+		&sb.Size, &sb.Pinned, &sb.KeepOnUntil, &sb.KeepOnSince, &sb.SuspendedAt, &work, &sb.AgreedKeep, &sb.DeleteAt, &sb.NoticeAt, &sb.NoticeSent, &sb.OriginTask, &sb.AccountTeam, &sb.Docker, &sb.CPUs, &sb.MemoryMB)
 	sb.State, sb.Work = cp.SandboxState(state), cp.WorkState(work)
 	return sb, mapErr(err)
 }
@@ -323,11 +323,14 @@ func (s *Store) CreateSandbox(ctx context.Context, sb cp.Sandbox, quota cp.Quota
 			}
 		}
 		_, err := tx.Exec(ctx, `
-		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
-			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker)
+		INSERT INTO sandboxes (id, owner_id, blueprint, repo_url, branch, save_wip, state, provider_ref, last_error, title, title_by_user, pool, team_id, origin_team, connection_id, size, pinned, suspended_at, keep_on_until, keep_on_since, origin_task, account_team, docker, cpus, memory_mb)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+			sb.ID, sb.OwnerID, sb.Blueprint, sb.RepoURL, sb.Branch, sb.SaveWIP, string(sb.State), sb.ProviderRef, sb.LastError, sb.Title, sb.TitleByUser, sb.Pool, sb.TeamID, sb.OriginTeam, sb.ConnectionID, sb.Size, sb.Pinned, sb.SuspendedAt, sb.KeepOnUntil, sb.KeepOnSince, sb.OriginTask, sb.AccountTeam, sb.Docker, sb.CPUs, sb.MemoryMB)
 		if err != nil {
 			return mapErr(err)
+		}
+		if err := syncRun(ctx, tx, sb); err != nil {
+			return err
 		}
 		return s.emit(ctx, tx, cp.SandboxFacts(nil, &sb))
 	})
@@ -354,6 +357,9 @@ func (s *Store) ClaimWarmSandbox(ctx context.Context, pool, blueprint, connectio
 				ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING `+sandboxCols, pool, blueprint, connectionID))
 		if err != nil {
+			return err
+		}
+		if err := syncRun(ctx, tx, sb); err != nil {
 			return err
 		}
 		reserve := sb
@@ -399,6 +405,9 @@ func (s *Store) DeleteSandbox(ctx context.Context, id string) error {
 			return err
 		}
 		if err := keepTeam(ctx, tx, id, last.TeamID); err != nil {
+			return err
+		}
+		if err := dropUsage(ctx, tx, id); err != nil {
 			return err
 		}
 		return s.emit(ctx, tx, cp.SandboxFacts(&last, nil))
@@ -571,9 +580,16 @@ func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
 		if t.TeamID == old.TeamID {
 			return nil
 		}
-		_, err = tx.Exec(ctx, `UPDATE sandboxes s SET team_id = NULLIF($2, '') FROM tasks k
-			WHERE k.trigger_id = $1 AND k.sandbox_id = s.id AND k.owner_id = s.owner_id`, t.ID, t.TeamID)
-		return mapErr(err)
+		rows, err := tx.Query(ctx, `UPDATE sandboxes s SET team_id = NULLIF($2, '') FROM tasks k
+			WHERE k.trigger_id = $1 AND k.sandbox_id = s.id AND k.owner_id = s.owner_id RETURNING s.id`, t.ID, t.TeamID)
+		if err != nil {
+			return mapErr(err)
+		}
+		moved, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return mapErr(err)
+		}
+		return syncRuns(ctx, tx, moved)
 	})
 }
 
@@ -625,6 +641,9 @@ func (s *Store) MarkSecretDrawn(ctx context.Context, id string) error {
 
 func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := stopTasks(ctx, tx, id); err != nil {
+			return err
+		}
 		var teamID string
 		if err := tx.QueryRow(ctx, "DELETE FROM triggers WHERE id = $1 RETURNING coalesce(team_id, '')", id).Scan(&teamID); err != nil {
 			return mapErr(err)
@@ -649,8 +668,14 @@ func linkSandbox(ctx context.Context, tx pgx.Tx, sandboxID, taskID string) error
 	if sandboxID == "" {
 		return nil
 	}
-	_, err := tx.Exec(ctx, "UPDATE sandboxes SET origin_task = $2 WHERE id = $1", sandboxID, taskID)
-	return err
+	sb, err := scanSandbox(tx.QueryRow(ctx, "UPDATE sandboxes SET origin_task = $2 WHERE id = $1 RETURNING "+sandboxCols, sandboxID, taskID))
+	if errors.Is(err, cp.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return syncRun(ctx, tx, sb)
 }
 
 func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
@@ -663,6 +688,9 @@ func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
 			return mapErr(err)
 		}
 		if err := linkSandbox(ctx, tx, t.SandboxID, t.ID); err != nil {
+			return err
+		}
+		if err := countTask(ctx, tx, t.ID); err != nil {
 			return err
 		}
 		return s.emit(ctx, tx, cp.TaskFacts("", t))
@@ -686,6 +714,9 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 			return err
 		}
 		if err := linkSandbox(ctx, tx, sandboxID, id); err != nil {
+			return err
+		}
+		if err := setTaskUsage(ctx, tx, id, state); err != nil {
 			return err
 		}
 		return s.emit(ctx, tx, cp.TaskFacts(before, t))
