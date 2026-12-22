@@ -178,7 +178,11 @@ func TestCompartilharAcompanharEParar(t *testing.T) {
 	if s.watched[0] != "sbx-1/s1" {
 		t.Errorf("a sessão pedida ao Relay: %v", s.watched)
 	}
-	audit := s.call(s.ops, http.MethodGet, "/audit", "", http.StatusOK)
+	// O servidor registra a saída logo depois de fechar a conexão, e não antes.
+	audit := ""
+	for limit := time.Now().Add(10 * time.Second); !strings.Contains(audit, "session.watch_close") && time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+		audit = s.call(s.ops, http.MethodGet, "/audit", "", http.StatusOK)
+	}
 	for _, want := range []string{"session.share", "session.watch_open", "session.watch_close", "session.unshare", "com=bia@x.com", "motivo=revogado"} {
 		if !strings.Contains(audit, want) {
 			t.Errorf("a auditoria não diz %q: %s", want, audit)
