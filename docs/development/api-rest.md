@@ -14,7 +14,7 @@ formato de erro.
 | Datas | RFC 3339 em UTC: `2026-12-20T14:44:06Z` |
 | Parâmetros de controle | Começam com `_`, para não se confundirem com os campos: `_limit`, `_cursor`, `_sort`, `_fields`, `_expand` |
 | O que a API não conhece | É recusado com 400, na query e no corpo. Um nome digitado errado nunca é ignorado |
-| Autenticação | Cookie de sessão. Toda requisição que altera estado leva `X-Requested-With` (proteção contra CSRF) |
+| Autenticação | Cookie de sessão, com `X-Requested-With` em toda requisição que altera estado (proteção contra CSRF), ou um [token de API](api-tokens.md), nas rotas que o aceitam |
 
 ### Métodos e status
 
@@ -45,6 +45,12 @@ Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
   o dono e quem agiu o leem. Ação nova nasce assim até entrar em `openDetails`
   (`internal/controlplane/audit.go`). Nos vínculos, `titleHidden: true` diz o
   mesmo do título.
+- Toda rota é declarada com `s.routes` (`api/routes.go`): resumo, corpo, resposta e
+  os escopos de token que aceita. Sem `scopes`, só o navegador a usa. `TestRotasEEscopos`
+  pede que ela apareça também numa das listas de `api/tokens_test.go`.
+- A tabela gera a [especificação OpenAPI](../api/openapi.json). Mudou uma rota ou
+  um tipo que ela usa, rode `make openapi`. Os testes da API falham se uma resposta
+  sair diferente do que a especificação diz.
 - Rota nova com um id entra na tabela de `api/authz_test.go`, que diz quem passa.
   O teste falha se ela ficar de fora.
 
@@ -111,7 +117,8 @@ banco e ordenam só pela data, por padrão da mais recente para a mais antiga.
 |---|---|---|
 | `/sandboxes` | `id`, `title`, `ownerId`, `teamId`, `blueprint`, `repoUrl`, `state`, `connected`, `createdAt`, `updatedAt` | `title`, `state`, `createdAt`, `updatedAt` |
 | `/tasks` | `state`, `sandboxId`, `triggerId`, `project`, `title`, `createdAt` | `createdAt` |
-| `/audit` | `actorId`, `actor`, `action`, `target`, `at` | `at` |
+| `/tokens`, `/access/tokens` | `name`, `ownerId`, `ownerEmail`, `createdAt`, `expiresAt` | `name`, `createdAt`, `expiresAt` |
+| `/audit` | `actorId`, `actor`, `tokenId`, `action`, `target`, `at` | `at` |
 | `/blueprints` | `id`, `name`, `source`, `docker`, `private`, `teamId`, `repo`, `createdAt` | `name`, `createdAt` |
 | `/blueprint-proposals` | `sandboxId`, `blueprintId`, `createdAt` | `createdAt` |
 | `/triggers` | `provider`, `ownerId`, `teamId`, `repoUrl`, `blueprint`, `createdAt` | `createdAt` |
@@ -157,8 +164,8 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | Status | `code` | Quando |
 |---|---|---|
 | 400 | `invalid_parameter`, `invalid_request` | Query ou JSON que não dá para interpretar |
-| 401 | `unauthenticated`, `wrong_password` | Falta login |
-| 403 | `forbidden`, `csrf`, `origin`, `password_change_required` | Sem permissão |
+| 401 | `unauthenticated`, `wrong_password`, `invalid_token` | Falta login, ou o token não vale |
+| 403 | `forbidden`, `csrf`, `origin`, `password_change_required`, `insufficient_scope`, `token_not_allowed` | Sem permissão |
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
 | 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite |
 | 409 | `connection_ambiguous`, `identity_change` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra |
@@ -185,10 +192,17 @@ Endereços relativos a `/api/v1`.
 |---|---|
 | `GET /me` | Quem está logado, com `can` e `teams` (`id`, `name`, `role`, `can`) |
 | `PUT /me/password` | Troca a própria senha |
+| `GET /openapi.json` | Esta API em OpenAPI 3.1; aceita login ou qualquer token |
+| `GET /tokens` | Tokens de API da pessoa, sem o valor. `expired` diz se venceu; `expiresAt` já conta a validade máxima da organização |
+| `POST /tokens` | Cria: `name`, `scopes` e `expiresInDays` (30, se faltar). O valor vem só aqui, em `secret`. 409 se a organização desligou os tokens, se o nome se repete ou no limite de 20 |
+| `DELETE /tokens/{id}` | Revoga um token próprio; o administrador, o de qualquer pessoa |
+| `GET /token-policy` | Regras dos tokens: `enabled` e `maxDays` |
+| `PUT /token-policy` | Altera (administrador); vale na hora para os que já existem |
+| `GET /access/tokens` | Tokens de todos (administrador) |
 | `GET /sandboxes` | Lista |
 | `POST /sandboxes` | Cria (202); `teamId` a põe num time, e `connectionId` escolhe a conta de código (vazio, a do repositório; ver `GET /connections/match`) |
 | `GET /sandboxes/{id}` | Detalhe; aceita `_expand` |
-| `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca |
+| `PATCH /sandboxes/{id}` | Muda o `title` (vazio devolve a escolha ao agente) e o `connectionId`, que só o dono troca, pelo navegador |
 | `DELETE /sandboxes/{id}` | Apaga (202) |
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
@@ -213,12 +227,12 @@ Endereços relativos a `/api/v1`.
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
 | `GET /triggers` | Lista |
 | `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
-| `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
+| `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta, e um token de API não a troca; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
 | `GET /schedules` | Tarefas agendadas |
 | `POST /schedules` | Cria; aceita `agent`, `teamId` e `connectionId`, como os gatilhos |
-| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual) |
+| `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual; um token de API não troca a conta) |
 | `POST /schedules/{id}/run` | Executa agora (202) |
 | `DELETE /schedules/{id}` | Apaga |
 | `GET /memories` | Notas, sem o conteúdo |

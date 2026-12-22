@@ -34,6 +34,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Testes e2e](development/testes-e2e.md) | `make e2e`: rodar, investigar uma falha, escrever um cenário e o isolamento |
 | [Organização do código](development/organizacao-do-codigo.md) | Pacotes, regras de dependência, testes e onde acrescentar cada coisa |
 | [API REST](development/api-rest.md) | Paginação, filtros, ordenação, expansão, erros e todas as rotas |
+| [Tokens de API](development/api-tokens.md) | Usar a API num script, com `curl` do começo ao fim, e os escopos |
 
 ## Decisões (ADRs)
 

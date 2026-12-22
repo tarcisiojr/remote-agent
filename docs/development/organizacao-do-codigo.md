@@ -22,9 +22,9 @@ Só `metrics` conhece a biblioteca do Prometheus. No control plane, `telemetry` 
 ```mermaid
 flowchart TB
     main[cmd/controlplane] --> api
-    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & access & teams & themes & cp
+    api[api<br/>HTTP e ferramentas MCP] --> automation & blueprints & connections & memory & access & teams & tokens & themes & cp
     automation --> blueprints
-    automation & blueprints & connections & memory & access & teams & themes --> cp
+    automation & blueprints & connections & memory & access & teams & tokens & themes --> cp
     cp[controlplane<br/>domínio comum e ciclo de vida das sandboxes] --> scm & provider
     pgstore & relayclient & secrets --> cp
     gitlab & github --> scm
@@ -37,6 +37,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `controlplane` | Tipos, erros, autorização (`authz.go`), escolha da conta de código (`connections.go`), máquina de estados, sandboxes, vínculos, limites e auditoria |
 | `access` | Contas, senhas, provedores de login e sessões do navegador |
 | `teams` | Organização, times e membros |
+| `tokens` | Tokens de API e as regras deles |
 | `connections` | Contas de código: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `blueprints` | Catálogo, versões, imagens e propostas |
@@ -51,7 +52,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 ### Regras
 
 - **Regra de negócio não fica em `api`.** O handler lê o pedido, chama o domínio e traduz o resultado. Erros de domínio viram status em `writeDomainError`.
-- **Só `authz.go` decide quem pode o quê.** Pergunte com `Can` ou `Authorize`, e filtre consultas com `ReachOf`; nunca compare papel ou dono. Uma ação nova entra na tabela `rules` e na matriz de `authz_test.go`.
+- **Só `authz.go` decide quem pode o quê.** Pergunte com `Can` ou `Authorize`, e filtre consultas com `ReachOf`; nunca compare papel ou dono. Uma ação nova entra na tabela `rules` e na matriz de `authz_test.go`. O que um token de API alcança está em `scopes.go`: ação que não está lá é negada a ele.
 - **Cada serviço declara a persistência que usa.** As interfaces de `store.go` são divididas por assunto; componha só as necessárias. `cp.Store` inteiro é só para quem monta a aplicação.
 - **Quem muda o estado confere o estado.** `UpdateSandbox` recebe o estado de partida e devolve `ErrConflict` se ele mudou. Limites são conferidos na mesma transação que cria o registro.
 - **Trabalho em segundo plano usa `Background`**, que dá prazo e permite esperar no desligamento. O que um reinício interrompe precisa de um `Reconcile`.
@@ -63,6 +64,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `web/src/features/settings/connections` |
 | Operação no banco | A interface do assunto em `store.go`, `pgstore`, `memstore`, `storetest` (a suíte roda nos dois) e, para simular falhas, `storetest/faulty.go` |
 | Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
+| Rota na API | Uma linha em `s.routes`, que vira a especificação ([API REST](api-rest.md#quem-pode-o-quê)), e `make openapi` |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
 | Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
 
