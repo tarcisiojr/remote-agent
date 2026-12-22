@@ -1727,7 +1727,8 @@
                 "memories:write",
                 "profile:read",
                 "profile:write",
-                "audit:read"
+                "audit:read",
+                "usage:read"
               ]
             }
           },
@@ -5569,7 +5570,8 @@
                 "memories:write",
                 "profile:read",
                 "profile:write",
-                "audit:read"
+                "audit:read",
+                "usage:read"
               ]
             }
           },
@@ -5615,7 +5617,8 @@
                 "memories:write",
                 "profile:read",
                 "profile:write",
-                "audit:read"
+                "audit:read",
+                "usage:read"
               ]
             }
           },
@@ -5847,6 +5850,251 @@
           "suspended",
           "scheduled",
           "held"
+        ]
+      },
+      "UsageAgent": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "count"
+        ]
+      },
+      "UsageByKind": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "integer"
+          },
+          "task": {
+            "type": "integer"
+          },
+          "reserve": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person",
+          "task",
+          "reserve"
+        ]
+      },
+      "UsageDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "runSeconds": {
+            "type": "integer"
+          },
+          "cpuSeconds": {
+            "type": "integer"
+          },
+          "memoryMbSeconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "runSeconds",
+          "cpuSeconds",
+          "memoryMbSeconds"
+        ]
+      },
+      "UsageSessions": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "assisted": {
+            "type": "integer"
+          },
+          "autonomous": {
+            "type": "integer"
+          },
+          "byAgent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageAgent"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "assisted",
+          "autonomous",
+          "byAgent"
+        ]
+      },
+      "UsageTasks": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "stopped": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "done",
+          "failed",
+          "stopped",
+          "active"
+        ]
+      },
+      "UsageTeamTotals": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "activePeople": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "runSeconds": {
+            "type": "integer"
+          },
+          "cpuSeconds": {
+            "type": "integer"
+          },
+          "memoryMbSeconds": {
+            "type": "integer"
+          },
+          "byKind": {
+            "$ref": "#/components/schemas/UsageByKind"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/UsageSessions"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/UsageTasks"
+          }
+        },
+        "required": [
+          "kind",
+          "runSeconds",
+          "cpuSeconds",
+          "memoryMbSeconds",
+          "byKind",
+          "sessions",
+          "tasks"
+        ]
+      },
+      "UsageTotals": {
+        "type": "object",
+        "properties": {
+          "activePeople": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "runSeconds": {
+            "type": "integer"
+          },
+          "cpuSeconds": {
+            "type": "integer"
+          },
+          "memoryMbSeconds": {
+            "type": "integer"
+          },
+          "byKind": {
+            "$ref": "#/components/schemas/UsageByKind"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/UsageSessions"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/UsageTasks"
+          }
+        },
+        "required": [
+          "runSeconds",
+          "cpuSeconds",
+          "memoryMbSeconds",
+          "byKind",
+          "sessions",
+          "tasks"
+        ]
+      },
+      "UsageView": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "teamName": {
+            "type": "string"
+          },
+          "measuredSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unknownResources": {
+            "type": "boolean"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageTeamTotals"
+            }
+          }
+        },
+        "required": [
+          "scope",
+          "from",
+          "to",
+          "timeZone",
+          "measuredSince",
+          "unknownResources",
+          "totals"
         ]
       },
       "WebhookEvent": {
@@ -17909,6 +18157,176 @@
         "summary": "Mostra ao dono o endereço e o segredo do webhook",
         "tags": [
           "triggers"
+        ]
+      }
+    },
+    "/api/v1/usage": {
+      "get": {
+        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas.\n\nToken de API com `usage:read`.",
+        "operationId": "getUsage",
+        "parameters": [
+          {
+            "description": "`me` (padrão), `team` ou `organization`",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "O time, com `scope=team`",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Primeiro dia, como `2026-01-31`. Sem ele, 30 dias até `to`",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Último dia, incluído. Sem ele, hoje. O período tem até 92 dias",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fuso em que os dias começam, como `America/Sao_Paulo`. Sem ele, `UTC`",
+            "in": "query",
+            "name": "timeZone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "usage:read"
+            ]
+          }
+        ],
+        "summary": "Mostra o uso num período",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/export": {
+      "get": {
+        "description": "O próprio uso é de cada pessoa; o de um time, de quem é maintainer dele; o da organização e o de qualquer time, de administradores e auditores. Traz totais, nunca nomes de pessoas. Uma linha por time. Baixar o de um time ou o da organização fica na auditoria.\n\nToken de API com `usage:read`.",
+        "operationId": "getUsageExport",
+        "parameters": [
+          {
+            "description": "`me` (padrão), `team` ou `organization`",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "O time, com `scope=team`",
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Primeiro dia, como `2026-01-31`. Sem ele, 30 dias até `to`",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Último dia, incluído. Sem ele, hoje. O período tem até 92 dias",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fuso em que os dias começam, como `America/Sao_Paulo`. Sem ele, `UTC`",
+            "in": "query",
+            "name": "timeZone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "usage:read"
+            ]
+          }
+        ],
+        "summary": "Baixa o uso num período em CSV",
+        "tags": [
+          "usage"
         ]
       }
     },

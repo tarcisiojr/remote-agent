@@ -43,10 +43,16 @@ const AUDIT: ScopeResource = {
   hint: "Ler o que as pessoas e os agentes fizeram.",
   writable: false,
 }
+const USAGE: ScopeResource = {
+  id: "usage",
+  label: "Uso",
+  hint: "Ler o seu uso e, se você pode vê-los, o do time e o da organização.",
+  writable: false,
+}
 
 /** Recursos que servem a esta pessoa: o token nunca pode mais do que ela. */
 export function scopeResources(me: Pick<Me, "can">): ScopeResource[] {
-  return [...(allows(me, "agents:use") ? AGENTS : []), ...(allows(me, "audit:read") ? [AUDIT] : [])]
+  return [...(allows(me, "agents:use") ? AGENTS : []), ...(allows(me, "audit:read") ? [AUDIT] : []), USAGE]
 }
 
 /** Os escopos da API para os níveis escolhidos. */
@@ -61,7 +67,7 @@ export function describeScopes(scopes: string[]): string {
     const [id, level] = scope.split(":")
     if (levels.get(id) !== "write") levels.set(id, level)
   }
-  const label = (id: string) => [...AGENTS, AUDIT].find((r) => r.id === id)?.label.toLowerCase() ?? id
+  const label = (id: string) => [...AGENTS, AUDIT, USAGE].find((r) => r.id === id)?.label.toLowerCase() ?? id
   const list = (level: string) => [...levels].filter(([, l]) => l === level).map(([id]) => label(id))
   const parts = [
     { verb: "ver e alterar", what: list("write") },

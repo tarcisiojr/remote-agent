@@ -180,6 +180,9 @@ func (s *Store) Usage(_ context.Context, q cp.UsageQuery) (cp.UsageReport, error
 	defer s.mu.Unlock()
 	out := cp.NewUsageReport(len(q.Edges) - 1)
 	out.Since = s.usage.since
+	for id, t := range s.teams {
+		out.Names[id] = t.Name
+	}
 	from, to, now := q.Edges[0], q.Edges[len(q.Edges)-1], time.Now().UTC()
 	mine := func(owner, team string) bool {
 		return (q.OwnerID == "" || owner == q.OwnerID) && (q.TeamID == "" || team == q.TeamID)

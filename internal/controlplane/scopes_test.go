@@ -109,6 +109,10 @@ func TestEscopoPorAcao(t *testing.T) {
 		{SchedulesRead, ViewTrigger, agenda, true},
 		{SchedulesRead, RunTrigger, agenda, false},
 		{AuditRead, ReadAudit, OrgWide, false}, // a pessoa não pode
+		{UsageRead, ViewOwnUsage, mine, true},
+		{UsageRead, ReadUsage, OrgWide, false},
+		{AuditRead, ViewOwnUsage, mine, false},
+		{SandboxesWrite, ViewOwnUsage, mine, false},
 	} {
 		if got := Can(withScopes(ana, c.scope), c.action, c.res); got != c.want {
 			t.Errorf("%s, %s em %+v: %v", c.scope, c.action, c.res, got)

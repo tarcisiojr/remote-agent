@@ -116,6 +116,7 @@ O de escrita inclui a leitura do mesmo recurso. Não existe um escopo "tudo".
 | `memories:read`, `memories:write` | Ver; criar, editar e apagar notas, e ligar a memória |
 | `profile:read`, `profile:write` | Ver; criar, editar e apagar as instruções e as skills **do seu próprio perfil** |
 | `audit:read` | Ler a auditoria, se você é administrador ou auditor |
+| `usage:read` | Ler o [uso](../operations/uso.md): o seu e, se você pode vê-los, o do time e o da organização |
 
 **Nenhum token alcança**, seja qual for o escopo: o terminal, os anexos e o
 preview; segredos, contas de código, senha e os próprios tokens; pessoas,

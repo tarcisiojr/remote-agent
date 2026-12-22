@@ -140,6 +140,7 @@ const ACTIONS: Record<string, string> = {
   "webhook.resend": "reenviou um evento ao webhook",
   "webhook.stop": "desligou, pela plataforma, o webhook",
   "webhook.policy": "mudou as regras dos webhooks",
+  "usage.export": "baixou o uso",
   "theme.install": "instalou o tema",
   "theme.activate": "ativou o tema",
   "theme.delete": "removeu o tema",

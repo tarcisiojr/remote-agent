@@ -7,17 +7,18 @@ const inDays = (days: number) => new Date(now + days * 86_400_000).toISOString()
 
 describe("tokens de API", () => {
   it("oferece só o que a pessoa pode", () => {
-    expect(scopeResources({ can: ["audit:read"] }).map((r) => r.id)).toEqual(["audit"])
+    expect(scopeResources({ can: ["audit:read"] }).map((r) => r.id)).toEqual(["audit", "usage"])
     const dev = scopeResources({ can: ["agents:use"] }).map((r) => r.id)
     expect(dev).toContain("sandboxes")
     expect(dev).toContain("profile")
     expect(dev).not.toContain("audit")
+    expect(dev).toContain("usage")
   })
 
   it("troca os níveis pelos escopos da API, e os escopos por palavras", () => {
     expect(toScopes({ sandboxes: "write", tasks: "read", memories: "none" })).toEqual(["sandboxes:write", "tasks:read"])
-    expect(describeScopes(["sandboxes:read", "sandboxes:write", "tasks:read", "audit:read"])).toBe(
-      "ver e alterar sandboxes; ver tarefas, auditoria"
+    expect(describeScopes(["sandboxes:read", "sandboxes:write", "tasks:read", "audit:read", "usage:read"])).toBe(
+      "ver e alterar sandboxes; ver tarefas, auditoria, uso"
     )
     expect(describeScopes(["novo:read"])).toBe("ver novo")
   })

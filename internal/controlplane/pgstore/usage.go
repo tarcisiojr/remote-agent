@@ -227,12 +227,16 @@ func (s *Store) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, err
 		if err := tx.QueryRow(ctx, "SELECT since FROM usage_clock").Scan(&out.Since); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT id FROM teams")
+		rows, err := tx.Query(ctx, "SELECT id, name FROM teams")
 		if err != nil {
 			return err
 		}
-		teams, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
+		teams := []string{}
+		var id, name string
+		if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+			teams, out.Names[id] = append(teams, id), name
+			return nil
+		}); err != nil {
 			return err
 		}
 		// $1 os times que existem, $2 e $3 o período, $4 quem.

@@ -342,6 +342,8 @@ Endereços relativos a `/api/v1`.
 | `DELETE /network/hosts/{host}` | Remove o liberado pelo administrador ou desliga um da instalação |
 | `GET /network/blocks` | Domínios recusados nos últimos 7 dias que continuam fora da lista |
 | `GET /audit` | Auditoria (administrador e auditor) |
+| `GET /usage` | [Uso](../operations/uso.md) de um período: pessoas ativas, sessões, tarefas, tempo ligada e recursos reservados. `scope` é `me` (padrão), `team` com `teamId` (maintainer do time, administrador e auditor) ou `organization` (administrador e auditor). `from` e `to` são dias incluídos, até 92, em `timeZone` (padrão `UTC`). Tempos em segundos; nenhum nome de pessoa |
+| `GET /usage/export` | O mesmo em CSV, uma linha por time, com horas. Aceita os mesmos parâmetros. O de um time e o da organização ficam na auditoria |
 
 ### Perfis e skills
 

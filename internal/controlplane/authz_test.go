@@ -75,6 +75,9 @@ var matrix = map[Action]struct{ team, personal string }{
 	EditMemory:   {join(owner, editors), owner},
 	DeleteMemory: {join(owner, former, maintainers), join(owner, former)},
 
+	// Nem o maintainer, nem o administrador, nem o auditor: o uso é da pessoa.
+	ViewOwnUsage: {join(owner, former), join(owner, former)},
+
 	// Nem o administrador: o perfil pessoal é só da pessoa.
 	ViewProfile:   {join(owner, former), join(owner, former)},
 	EditProfile:   {owner, owner},
@@ -98,6 +101,7 @@ var teamMatrix = map[Action]string{
 	ShareWithTeam: join(owner, members),
 
 	ManageTeamWebhooks: maintainers,
+	ViewTeamUsage:      join(maintainers, "admin", "auditor", former),
 	ViewTeamAccounts:   join(owner, members, "admin"),
 	UseTeamAccount:     join(owner, members),
 	ManageTeamAccounts: join(maintainers, "admin"),
@@ -109,6 +113,7 @@ var orgMatrix = map[Action]string{
 	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
 	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", ManageWebhooks: "admin",
 	ReadAudit: join("admin", "auditor", former),
+	ReadUsage: join("admin", "auditor", former),
 	UseAgents: join("admin", devs),
 
 	ViewOrgProfile: join("admin", "auditor", former, devs), EditOrgProfile: "admin",
@@ -240,7 +245,7 @@ func TestAcoesMostradasNaInterface(t *testing.T) {
 	if want := []Action{DeleteSandbox, SuspendSandbox, ViewSandbox}; !slices.Equal(got, want) {
 		t.Errorf("admin na sandbox da Ana: %v", got)
 	}
-	if got := OrgActions(people["auditor"]); !slices.Equal(got, []Action{ReadAudit, ViewOrgProfile}) {
+	if got := OrgActions(people["auditor"]); !slices.Equal(got, []Action{ReadAudit, ViewOrgProfile, ViewTeamUsage, ReadUsage}) {
 		t.Errorf("auditor: %v", got)
 	}
 }

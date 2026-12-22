@@ -72,6 +72,8 @@ var tokenRoutes = map[string][]cp.Scope{
 	"POST /profile-items/{id}/restore":       {cp.ProfileWrite},
 	"DELETE /profile-items/{id}":             {cp.ProfileWrite},
 	"GET /audit":                             {cp.AuditRead},
+	"GET /usage":                             {cp.UsageRead},
+	"GET /usage/export":                      {cp.UsageRead},
 	"GET /openapi.json":                      nil, // qualquer token
 }
 

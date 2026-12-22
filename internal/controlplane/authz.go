@@ -25,6 +25,10 @@ const (
 	// CreateTeam cria times; os outros verbos de time são sobre um time.
 	CreateTeam Action = "teams:create"
 	ReadAudit  Action = "audit:read"
+	// ReadUsage vê o uso da organização e o de cada time.
+	ReadUsage Action = "usage:read"
+	// ViewOwnUsage vê o próprio uso. O de outra pessoa ninguém vê.
+	ViewOwnUsage Action = "usage:own"
 	// UseAgents cria sandboxes, gatilhos, blueprints e notas.
 	UseAgents Action = "agents:use"
 	// UseAnyImage deixa um blueprint usar uma imagem que ninguém liberou ainda.
@@ -58,6 +62,8 @@ const (
 	ViewTeamAccounts   Action = "team:accounts"
 	UseTeamAccount     Action = "team:accounts_use"
 	ManageTeamAccounts Action = "team:accounts_manage"
+	// ViewTeamUsage vê o total do uso do time, sem dizer de quem é.
+	ViewTeamUsage Action = "team:usage"
 )
 
 // Ações nos recursos das pessoas.
@@ -166,6 +172,7 @@ var rules = map[Action][]Relation{
 	CreateTeam:         {IsOrgAdmin},
 	UseAnyImage:        {IsOrgAdmin},
 	ReadAudit:          {IsOrgAdmin, IsAuditor},
+	ReadUsage:          {IsOrgAdmin, IsAuditor},
 	UseAgents:          {IsOrgAdmin, IsDev},
 	ManageWebhooks:     {IsOrgAdmin},
 	ViewOrgProfile:     {IsOrgAdmin, IsAuditor, IsDev},
@@ -180,6 +187,7 @@ var rules = map[Action][]Relation{
 	EditTeamProfile: {IsOrgAdmin, IsEditor},
 
 	ManageTeamWebhooks: {IsMaintainer},
+	ViewTeamUsage:      {IsOrgAdmin, IsAuditor, IsMaintainer},
 
 	// O administrador cuida das contas de qualquer time, mas só usa as dos dele.
 	ViewTeamAccounts:   {IsOrgAdmin, IsMember},
@@ -223,6 +231,8 @@ var rules = map[Action][]Relation{
 	ViewMemory:   {IsOwner, IsFormerOwner, IsMember},
 	EditMemory:   {IsOwner, IsEditor},
 	DeleteMemory: {IsOwner, IsFormerOwner, IsMaintainer},
+
+	ViewOwnUsage: {IsOwner, IsFormerOwner},
 
 	ViewProfile:   {IsOwner, IsFormerOwner},
 	EditProfile:   {IsOwner},

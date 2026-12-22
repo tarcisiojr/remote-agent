@@ -313,6 +313,8 @@ var openRoutes = map[string]string{
 	"GET /organization":                 "o nome e as regras que valem para todos",
 	"GET /agents":                       "os agentes homologados",
 	"GET /openapi.json":                 "a especificação da API",
+	"GET /usage":                        "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
+	"GET /usage/export":                 "o próprio uso; o de um time e o da organização, em TestQuemVeCadaUso",
 }
 
 // Toda rota do servidor está em uma das tabelas acima, e só em uma. Uma rota nova
@@ -453,7 +455,7 @@ func TestListasPorPessoa(t *testing.T) {
 		t.Errorf("auditor lê a auditoria: %d", status)
 	}
 	_, me := do(t, s.clients["maintainer"], http.MethodGet, s.h.ts.URL+"/api/v1/me", "", nil)
-	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:profile","team:share","team:view","team:webhooks"]}]`) ||
+	if !strings.Contains(me, `"teams":[{"id":"team-1","name":"team-1","role":"maintainer","can":["team:accounts","team:accounts_manage","team:accounts_use","team:members","team:profile","team:share","team:usage","team:view","team:webhooks"]}]`) ||
 		!strings.Contains(me, `"can":["agents:use","organization:profile"]`) {
 		t.Errorf("/me: %s", me)
 	}

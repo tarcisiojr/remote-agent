@@ -121,11 +121,13 @@ type UsageReport struct {
 	// Teams traz só quem teve uso; "" são os recursos pessoais, e UsageDeletedTeams,
 	// os times que não existem mais.
 	Teams map[string]*UsageTally
+	// Names são os times que existem.
+	Names map[string]string
 }
 
 // NewUsageReport cria a resposta vazia de um período com days dias.
 func NewUsageReport(days int) UsageReport {
-	return UsageReport{Total: NewUsageTally(), Days: make([]UsageTime, days), Teams: map[string]*UsageTally{}}
+	return UsageReport{Total: NewUsageTally(), Days: make([]UsageTime, days), Teams: map[string]*UsageTally{}, Names: map[string]string{}}
 }
 
 // Team é o grupo do time, criado se faltar.
