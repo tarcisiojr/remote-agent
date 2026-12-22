@@ -498,14 +498,14 @@ func TestWebSocketAbertoCaiQuandoAPermissaoAcaba(t *testing.T) {
 					next(retryWait)
 					tick <- h.now
 				}
-				if err := echo(); err == nil || ctx.Err() != nil {
-					t.Errorf("continuou aberto: %v", err)
-				}
 			}
 			select {
 			case <-ended:
 			case <-ctx.Done():
 				t.Fatal("o pedido não terminou")
+			}
+			if err := echo(); err == nil || ctx.Err() != nil {
+				t.Errorf("continuou aberto: %v", err)
 			}
 		})
 	}
