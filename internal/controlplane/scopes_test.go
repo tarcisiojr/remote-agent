@@ -17,8 +17,8 @@ var never = []Action{
 	ManageWebhooks, ManageTeamWebhooks, ViewWebhook, EditWebhook, DeleteWebhook,
 	ViewOrgProfile, EditOrgProfile, ViewTeamProfile, EditTeamProfile,
 	ViewTeamAccounts, UseTeamAccount, ManageTeamAccounts,
-	// Abrir a tela a outra pessoa, e vê-la, é de quem está no navegador.
-	ShareSession, WatchSession,
+	// Abrir a tela a outra pessoa, vê-la e sugerir é de quem está no navegador.
+	ShareSession, WatchSession, SuggestInput,
 }
 
 func withScopes(user User, scopes ...Scope) User {

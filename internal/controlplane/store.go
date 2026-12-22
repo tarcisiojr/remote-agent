@@ -386,6 +386,7 @@ type Store interface {
 	AgentCredentialStore
 	PlatformKeyStore
 	ShareStore
+	SuggestionStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

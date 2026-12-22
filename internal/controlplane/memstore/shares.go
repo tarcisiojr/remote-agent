@@ -24,6 +24,9 @@ func (s *Store) dropShares(match func(cp.SessionShare) bool) []cp.SessionShare {
 		dropped = append(dropped, o)
 		return true
 	})
+	s.suggestions = slices.DeleteFunc(s.suggestions, func(o cp.Suggestion) bool {
+		return slices.ContainsFunc(dropped, matchShare(cp.ShareFilter{ID: o.ShareID}))
+	})
 	return dropped
 }
 

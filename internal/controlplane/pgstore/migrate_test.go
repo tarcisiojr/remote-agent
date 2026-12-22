@@ -164,8 +164,9 @@ func TestMigracaoQueChegaDepoisDasSeguintes(t *testing.T) {
 	conn := connect(t, url)
 	execSQL(t, conn, `INSERT INTO teams (id, name, policy) VALUES ('team-1', 'Web', '{"maintainersEdit": true}')`)
 	before := contents(t, conn)
-	execSQL(t, conn, "DROP TABLE session_shares")
-	execSQL(t, conn, "DELETE FROM schema_migrations WHERE name = 'migrations/0044_compartilhar_sessao.sql'")
+	// A 0050 muda a tabela da 0044: sem uma, a outra também falta.
+	execSQL(t, conn, "DROP TABLE session_suggestions, session_shares")
+	execSQL(t, conn, "DELETE FROM schema_migrations WHERE name IN ('migrations/0044_compartilhar_sessao.sql', 'migrations/0050_sugerir_na_sessao.sql')")
 	open(t, url)
 	checkMigrated(t, conn)
 	// Só a data em que ela foi aplicada muda.

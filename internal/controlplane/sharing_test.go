@@ -44,13 +44,13 @@ func TestPoliticaDeCompartilhar(t *testing.T) {
 		team []Sharing
 		want SharingPolicy
 	}{
-		"de fábrica":       {Sharing{}, nil, SharingPolicy{Toggle{true, installation}, Toggle{false, installation}, Setting{86400, installation}}},
-		"organização":      {Sharing{no, yes, week}, nil, SharingPolicy{Toggle{false, org}, Toggle{true, org}, Setting{7 * 86400, org}}},
-		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, SharingPolicy{Toggle{true, org}, Toggle{false, installation}, Setting{86400, installation}}},
-		"time restringe":   {Sharing{yes, yes, day}, []Sharing{{no, no, hour}}, SharingPolicy{Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
-		"time não amplia":  {Sharing{no, no, hour}, []Sharing{{yes, yes, week}}, SharingPolicy{Toggle{false, org}, Toggle{false, org}, Setting{3600, org}}},
-		"o mais restrito de dois times": {Sharing{yes, yes, day}, []Sharing{{Watch: no}, {OutsideTeam: no, MaxSeconds: hour}},
-			SharingPolicy{Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
+		"de fábrica":       {Sharing{}, nil, SharingPolicy{Toggle{true, installation}, Toggle{true, installation}, Toggle{false, installation}, Setting{86400, installation}}},
+		"organização":      {Sharing{no, no, yes, week}, nil, SharingPolicy{Toggle{false, org}, Toggle{false, org}, Toggle{true, org}, Setting{7 * 86400, org}}},
+		"time sem escolha": {Sharing{Watch: yes}, []Sharing{{}}, SharingPolicy{Toggle{true, org}, Toggle{true, installation}, Toggle{false, installation}, Setting{86400, installation}}},
+		"time restringe":   {Sharing{yes, yes, yes, day}, []Sharing{{no, no, no, hour}}, SharingPolicy{Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
+		"time não amplia":  {Sharing{no, no, no, hour}, []Sharing{{yes, yes, yes, week}}, SharingPolicy{Toggle{false, org}, Toggle{false, org}, Toggle{false, org}, Setting{3600, org}}},
+		"o mais restrito de dois times": {Sharing{yes, yes, yes, day}, []Sharing{{Watch: no}, {Suggest: no, OutsideTeam: no, MaxSeconds: hour}},
+			SharingPolicy{Toggle{false, team}, Toggle{false, team}, Toggle{false, team}, Setting{3600, team}}},
 	} {
 		if got := EffectiveSharing(c.org, c.team...); got != c.want {
 			t.Errorf("%s: %+v", name, got)

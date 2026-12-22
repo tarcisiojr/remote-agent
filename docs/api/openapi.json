@@ -4751,6 +4751,12 @@
               "boolean"
             ]
           },
+          "suggest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "outsideTeam": {
             "type": [
               "null",
@@ -4769,6 +4775,12 @@
         "type": "object",
         "properties": {
           "watch": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "suggest": {
             "type": [
               "null",
               "boolean"
@@ -4813,6 +4825,9 @@
           "watch": {
             "$ref": "#/components/schemas/Toggle"
           },
+          "suggest": {
+            "$ref": "#/components/schemas/Toggle"
+          },
           "outsideTeam": {
             "$ref": "#/components/schemas/Toggle"
           },
@@ -4822,6 +4837,7 @@
         },
         "required": [
           "watch",
+          "suggest",
           "outsideTeam",
           "maxSeconds"
         ]

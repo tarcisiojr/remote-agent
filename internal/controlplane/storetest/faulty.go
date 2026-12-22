@@ -601,3 +601,23 @@ func (f *Faulty) PurgeUsage(ctx context.Context, before time.Time, limit int) er
 func (f *Faulty) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, error) {
 	return query(f, "Usage", func() (cp.UsageReport, error) { return f.Store.Usage(ctx, q) })
 }
+
+func (f *Faulty) PutSuggestion(ctx context.Context, o cp.Suggestion, limits cp.SuggestionLimits) error {
+	return run(f, "PutSuggestion", func() error { return f.Store.PutSuggestion(ctx, o, limits) })
+}
+
+func (f *Faulty) Suggestions(ctx context.Context, filter cp.SuggestionFilter) ([]cp.Suggestion, error) {
+	return query(f, "Suggestions", func() ([]cp.Suggestion, error) { return f.Store.Suggestions(ctx, filter) })
+}
+
+func (f *Faulty) PendingSuggestions(ctx context.Context, sandboxIDs []string, now time.Time) (map[[2]string]int, error) {
+	return query(f, "PendingSuggestions", func() (map[[2]string]int, error) { return f.Store.PendingSuggestions(ctx, sandboxIDs, now) })
+}
+
+func (f *Faulty) MoveSuggestion(ctx context.Context, id, digest string, from, to cp.SuggestionStatus, now time.Time) (cp.Suggestion, error) {
+	return query(f, "MoveSuggestion", func() (cp.Suggestion, error) { return f.Store.MoveSuggestion(ctx, id, digest, from, to, now) })
+}
+
+func (f *Faulty) SweepSuggestions(ctx context.Context, now, stuck, old time.Time) error {
+	return run(f, "SweepSuggestions", func() error { return f.Store.SweepSuggestions(ctx, now, stuck, old) })
+}

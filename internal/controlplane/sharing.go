@@ -13,8 +13,13 @@ import (
 // ShareLevel é o que o convidado pode fazer na sessão.
 type ShareLevel string
 
-// ShareWatch só vê a tela.
-const ShareWatch ShareLevel = "watch"
+// Níveis.
+const (
+	// ShareWatch só vê a tela.
+	ShareWatch ShareLevel = "watch"
+	// ShareSuggest também escreve sugestões, que só chegam ao agente se o dono aceitar.
+	ShareSuggest ShareLevel = "suggest"
+)
 
 // SessionShare é o convite de uma pessoa para uma sessão. O convite a um time é
 // um para cada pessoa que está nele na hora: quem entra depois não vê.
@@ -40,7 +45,7 @@ type SessionShare struct {
 
 // Resource descreve o convite para a autorização.
 func (s SessionShare) Resource() Resource {
-	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName}
+	return Resource{OwnerID: s.OwnerID, GuestID: s.UserID, GuestByName: s.ByName, GuestSuggests: s.Level == ShareSuggest}
 }
 
 // ShareFilter escolhe convites; campo vazio não filtra.
@@ -76,6 +81,8 @@ const (
 type Sharing struct {
 	// Watch deixa o dono convidar alguém para acompanhar uma sessão.
 	Watch *bool `json:"watch,omitempty"`
+	// Suggest deixa o dono aceitar sugestões de quem acompanha.
+	Suggest *bool `json:"suggest,omitempty"`
 	// OutsideTeam deixa convidar quem não divide um time com o dono.
 	OutsideTeam *bool `json:"outsideTeam,omitempty"`
 	// MaxSeconds é o maior prazo de um convite.
@@ -92,20 +99,25 @@ func (s Sharing) Check() error {
 
 // SharingPolicy é o que vale para compartilhar, com a origem de cada valor.
 type SharingPolicy struct {
-	Watch       Toggle  `json:"watch"`
+	Watch Toggle `json:"watch"`
+	// Suggest só tem efeito com Watch.
+	Suggest     Toggle  `json:"suggest"`
 	OutsideTeam Toggle  `json:"outsideTeam"`
 	MaxSeconds  Setting `json:"maxSeconds"`
 }
 
-// EffectiveSharing junta a organização e os times. Acompanhar vem ligado, só
-// entre quem divide um time, por até um dia. O time desliga e encurta; o que
+// EffectiveSharing junta a organização e os times. Acompanhar e sugerir vêm
+// ligados, só entre quem divide um time, por até um dia. O time desliga e encurta; o que
 // ampliaria é ignorado.
 func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 	p := SharingPolicy{
-		Watch: Toggle{true, FromInstallation}, OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
+		Watch: Toggle{true, FromInstallation}, Suggest: Toggle{true, FromInstallation}, OutsideTeam: Toggle{false, FromInstallation}, MaxSeconds: Setting{defaultShareSeconds, FromInstallation},
 	}
 	if org.Watch != nil {
 		p.Watch = Toggle{*org.Watch, FromOrganization}
+	}
+	if org.Suggest != nil {
+		p.Suggest = Toggle{*org.Suggest, FromOrganization}
 	}
 	if org.OutsideTeam != nil {
 		p.OutsideTeam = Toggle{*org.OutsideTeam, FromOrganization}
@@ -114,7 +126,7 @@ func EffectiveSharing(org Sharing, teams ...Sharing) SharingPolicy {
 		p.MaxSeconds = Setting{*org.MaxSeconds, FromOrganization}
 	}
 	for _, team := range teams {
-		p.Watch, p.OutsideTeam = onlyOff(p.Watch, team.Watch), onlyOff(p.OutsideTeam, team.OutsideTeam)
+		p.Watch, p.Suggest, p.OutsideTeam = onlyOff(p.Watch, team.Watch), onlyOff(p.Suggest, team.Suggest), onlyOff(p.OutsideTeam, team.OutsideTeam)
 		p.MaxSeconds = atMost(p.MaxSeconds, team.MaxSeconds)
 	}
 	return p

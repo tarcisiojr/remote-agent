@@ -67,6 +67,7 @@ type Store struct {
 	deliveries     []delivery // na ordem de criação
 	lastTeams      map[string]lastTeam
 	shares         []cp.SessionShare // na ordem de criação
+	suggestions    []cp.Suggestion   // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
 
 	// PublicURL é o endereço da interface, para os links dos eventos.

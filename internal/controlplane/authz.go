@@ -88,6 +88,8 @@ const (
 	ShareSession Action = "sandbox:share"
 	// WatchSession mostra a tela da sessão, sem mexer nela.
 	WatchSession Action = "shared-session:watch"
+	// SuggestInput escreve uma sugestão para a sessão. Aceitar é ShareSession.
+	SuggestInput Action = "shared-session:suggest"
 	// PreviewSandbox abre no navegador as portas da sandbox.
 	PreviewSandbox Action = "sandbox:preview"
 	// ChooseSandboxAccount troca a conta de código com que a sandbox age.
@@ -157,6 +159,8 @@ const (
 	IsEditor Relation = "editor"
 	// IsGuest é quem o dono convidou para uma sessão.
 	IsGuest Relation = "guest"
+	// IsSuggester é o convidado de quem o dono quer ouvir sugestões.
+	IsSuggester Relation = "suggester"
 	// IsAnyone vale para o recurso aberto a toda a organização.
 	IsAnyone Relation = "anyone"
 )
@@ -210,6 +214,7 @@ var rules = map[Action][]Relation{
 	PreviewSandbox: {IsOwner},
 	ShareSession:   {IsOwner},
 	WatchSession:   {IsGuest},
+	SuggestInput:   {IsSuggester},
 	// Ninguém escolhe a conta de outra pessoa, nem quem edita os recursos dela.
 	ChooseSandboxAccount: {IsOwner},
 
@@ -260,6 +265,8 @@ type Resource struct {
 	GuestID string
 	// GuestByName diz que o dono convidou a pessoa, e não o time dela.
 	GuestByName bool
+	// GuestSuggests diz que o convite deixa sugerir.
+	GuestSuggests bool
 	// Open marca o que toda a organização usa.
 	Open bool
 	// Schedule separa o agendamento do gatilho, que têm as mesmas regras e
@@ -333,6 +340,9 @@ func relations(user User, res Resource) []Relation {
 	}
 	if res.GuestID != "" && res.GuestID == user.ID && canBeGuest(user, res.GuestByName) {
 		out = append(out, IsGuest)
+		if res.GuestSuggests {
+			out = append(out, IsSuggester)
+		}
 	}
 	if res.Open {
 		out = append(out, IsAnyone)

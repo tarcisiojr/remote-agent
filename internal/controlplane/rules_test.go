@@ -80,7 +80,7 @@ func TestTodaRegraEntraNoCalculo(t *testing.T) {
 func TestOTimeNuncaAmplia(t *testing.T) {
 	orgs := []TeamPolicy{
 		{}, {MaintainersEdit: true, TeamAccounts: true, TeamAccountsAnyRepo: true, BoardMovers: true},
-		{NoWebhooks: true, Sharing: Sharing{Watch: new(false), OutsideTeam: new(false)}, Sandbox: SandboxRules{Docker: new(false), Preview: new(false)}},
+		{NoWebhooks: true, Sharing: Sharing{Watch: new(false), Suggest: new(false), OutsideTeam: new(false)}, Sandbox: SandboxRules{Docker: new(false), Preview: new(false)}},
 		{Git: GitRules{ProtectDefault: level(LevelTasks), PushOptions: level(LevelTasks), Protected: []string{"main"}}},
 		{Git: GitRules{ProtectDefault: level(LevelOff), PushOptions: level(LevelOff), Protected: []string{"prod"}}},
 	}
@@ -120,6 +120,7 @@ func TestOTimeNuncaAmplia(t *testing.T) {
 					"anyRepo":         got.TeamAccounts.AnyRepo.Value && !alone.TeamAccounts.AnyRepo.Value,
 					"boardMovers":     got.BoardMovers.Value && !alone.BoardMovers.Value,
 					"watch":           got.Sharing.Watch.Value && !alone.Sharing.Watch.Value,
+					"suggest":         got.Sharing.Suggest.Value && !alone.Sharing.Suggest.Value,
 					"outsideTeam":     got.Sharing.OutsideTeam.Value && !alone.Sharing.OutsideTeam.Value,
 					"maxSeconds":      got.Sharing.MaxSeconds.Value > alone.Sharing.MaxSeconds.Value,
 					"docker":          got.Sandbox.Docker.Value && !alone.Sandbox.Docker.Value,
