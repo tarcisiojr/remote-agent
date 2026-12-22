@@ -142,6 +142,18 @@ Plano por padrão. Profundidade vem de camadas de tom: a lateral é uma pratelei
 
 ## 5. Components
 
+### Marca
+O **R de prompt**: um R feito de uma haste, do `>` e do `_` do terminal. Na interface, use sempre `web/src/components/brand.tsx`: `Brand` traz o nome ao lado, e `BrandMark`, só a marca.
+
+- **Desenho:** grade de 64, traço de 8, pontas redondas. Haste e `_` na tinta do texto em volta, `>` em verde-petróleo (`--primary`). Sobre fundo petróleo, tudo em Papel Frio.
+- **Nome ao lado:** Geist Mono, peso 500, `remote agents` em minúsculas. É a única exceção à regra Machine Voice. Em texto corrido, títulos e aba, "Remote Agents". O nome que a organização escolher aparece como ela escreveu.
+- **Área livre:** pelo menos a espessura do traço, 1/8 do lado, em toda a volta.
+- **Tamanho mínimo:** 16 px só a marca. Na interface, 20 px na lateral e no cabeçalho e 32 px no login, na espera e no erro.
+- **Lateral recolhida:** só a marca, no cabeçalho. No celular, nem ela: o espaço é do título.
+- **Acessibilidade:** decorativa ao lado do nome; sozinha, leva o nome do produto em `label`. O `>` tem ao menos 3:1 sobre os fundos da interface, nos dois temas.
+- **Arquivos:** `web/public/favicon.svg` (segue o tema do navegador), `favicon.png` (reserva, 32 px) e `apple-touch-icon.png` (180 px); `docs/assets/logo-*.svg` para o README, com o nome em curvas. A Geist Mono usa a licença OFL 1.1, que permite o desenho das letras em imagens; a fonte em si não é distribuída ali. O que é arquivo não segue o tema instalado: mudou o verde-petróleo, gere-os de novo.
+- **Não faça:** girar, inclinar, contornar, pôr sombra, gradiente ou animação; trocar a cor do `>` por uma de status; usar a marca como ícone de sessão ou de agente, ou no lugar do indicador de carregamento; separar as três partes; pôr a marca sobre foto ou cor que não seja da interface ou o petróleo.
+
 ### Buttons
 - **Shape:** cantos levemente curvos (6,4px).
 - **Primary:** verde-petróleo com texto papel frio, 32px de altura. Uma ação principal por área.

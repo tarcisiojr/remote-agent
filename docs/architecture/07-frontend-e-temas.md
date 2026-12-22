@@ -91,6 +91,8 @@ Limite conhecido: agentes cujo login volta para `http://localhost:<porta>` não 
 
 > **Implementado hoje:** manifesto JSON com cores, `radius` e `productName`; validação de valores e de contraste AA (abaixo do mínimo, a instalação é recusada); prévia só para o administrador, ativação para toda a organização e volta ao padrão. Variáveis que a plataforma não usa são ignoradas e listadas na instalação. **Ainda não:** pacote `.zip`, logo, favicon, fontes, cores de terminal e diff em `x-platform` (o terminal aceita os tokens `terminal-*` em `cssVars`) e tema por time.
 
+> **A marca não é trocada pelo tema.** Com um tema instalado, o R de prompt continua, com o `>` na cor `primary` dele, e o nome ao lado é o `productName`. O ícone da aba é um arquivo fixo e não muda. Os campos `logo` e `favicon` abaixo são o formato previsto, e hoje não têm efeito. As regras da marca estão em [DESIGN.md](../../DESIGN.md#marca).
+
 ### Formato do pacote
 
 O pacote é um `.zip` (manifesto + assets) ou só o manifesto JSON. O manifesto segue o formato `registry:theme` do shadcn, para que temas feitos em ferramentas compatíveis possam ser importados direto. A extensão `x-platform` cobre o que o shadcn não cobre.

@@ -1,4 +1,9 @@
-# Remote Agents
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="Remote Agents" height="48">
+  </picture>
+</h1>
 
 [English](README.md) · **Português (Brasil)**
 
