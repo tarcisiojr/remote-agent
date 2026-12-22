@@ -108,7 +108,12 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     await person.api.send("POST", `/api/v1/sandboxes/${sandbox.id}/${action}`)
     await expect.poll(async () => (await person.api.sandbox(sandbox.id)).state, { timeout: 60_000 }).toBe(state)
   }
+  await new Promise((done) => setTimeout(done, 3_000)) // tempo ligada, para o uso ter o que contar
   await change("suspend", "suspended")
+  const runSeconds = async (api: Api) => (await api.send<{ totals: { runSeconds: number } }>("GET", "/api/v1/usage")).totals.runSeconds
+  const copied = await runSeconds(person.api)
+  expect(copied).toBeGreaterThanOrEqual(3)
+  const copiedAt = Date.now()
 
   mkdirSync(packages, { mode: 0o700 })
   await docker("run", "--rm", "--label", OWNER, "--user", `${process.getuid?.()}:${process.getgid?.()}`, "-v", `${platform.dir}:/saida`,
@@ -147,6 +152,7 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   await up("postgres", "openbao")
   await backup(SECOND, second, ["verificar", restore[1]])
   await backup(SECOND, second, restore)
+  const restoredAt = Date.now()
   await up()
 
   const url = `http://localhost:${port}`
@@ -154,6 +160,12 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   const ana = await Api.login(person.email, person.password, undefined, url)
   // As duas usam o mesmo Docker: o banco dizia suspensa, e o control plane viu que está ligada.
   expect(await ana.sandbox(sandbox.id)).toMatchObject({ title: "Corrigir o login", repoUrl: REPO_URL, state: "running" })
+  // O uso volta com a cópia. O tempo entre ela e a restauração, em que a sandbox também esteve ligada, não conta.
+  const counted = (await runSeconds(ana)) - copied
+  const sinceRestored = (Date.now() - restoredAt) / 1000
+  expect(restoredAt - copiedAt, "tempo que distingue contar de não contar").toBeGreaterThan(2_000)
+  expect(counted).toBeGreaterThanOrEqual(0)
+  expect(counted).toBeLessThanOrEqual(sinceRestored + 1)
   expect(await ana.send("GET", "/api/v1/connections")).toMatchObject({ results: [{ repositories: rule }] })
   const root = await Api.login(platform.admin.email, adminPassword, undefined, url)
   expect(await root.send("GET", "/api/v1/organization/repositories")).toEqual(rule)
