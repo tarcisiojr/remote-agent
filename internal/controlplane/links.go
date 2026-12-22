@@ -40,8 +40,10 @@ type Link struct {
 	Source string `json:"source"`
 	Ref    string `json:"ref"` // como a ferramenta chama: #12, !3, PROJ-45
 	Title  string `json:"title"`
-	URL    string `json:"url"`
-	State  string `json:"state"`
+	// TitleHidden diz que há um título, e que só o dono o lê.
+	TitleHidden bool   `json:"titleHidden,omitempty"`
+	URL         string `json:"url"`
+	State       string `json:"state"`
 	// Session é a sessão que nasceu do vínculo; vazio vale para a sandbox.
 	Session string `json:"session"`
 	// Origin marca o que abriu a sandbox.
@@ -86,9 +88,20 @@ func (s *Service) Work(ctx context.Context, user User, sandboxID string) (Work, 
 		return Work{}, err
 	}
 	out.Links = append(out.Links, links...)
+	if user.ID != sb.OwnerID {
+		hideTitles(out.Links)
+	}
 	activity, err := s.store.TargetAudit(ctx, targets, maxActivity)
 	out.Activity = redact(activity, user, sb.OwnerID)
 	return out, err
+}
+
+// hideTitles tira o título dos vínculos: quem o escreve é o agente ou o evento,
+// e o que se passa na sessão é só do dono. O endereço e a referência ficam.
+func hideTitles(links []Link) {
+	for i := range links {
+		links[i].TitleHidden, links[i].Title = links[i].Title != "", ""
+	}
 }
 
 // originLink descreve o que abriu a tarefa.

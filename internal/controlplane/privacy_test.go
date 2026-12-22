@@ -3,6 +3,7 @@ package controlplane_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -214,6 +215,40 @@ func TestSairDoTimeDuranteACopiaDoBlueprint(t *testing.T) {
 			}
 			if after, _ := e.Store.ListBlueprints(ctx); len(after) != len(before) {
 				t.Errorf("%s, %s: a cópia ficou: %+v", how, what, after)
+			}
+		}
+	}
+}
+
+// O título de um vínculo é escrito pelo agente ou vem do evento.
+func TestTituloDoVinculoSoParaADona(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	e.Team(t, "web", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.Bia: cp.TeamMember})
+	sb, err := e.Svc.CreateSandbox(ctx, e.Ana, cp.CreateSandboxRequest{Blueprint: "linux-claude", TeamID: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Svc.Wait()
+	err = errors.Join(
+		e.Svc.AddLink(ctx, sb.ID, cp.Link{Kind: cp.LinkIssue, Source: "Jira", Ref: "PROJ-45", Title: "segredo do agente", URL: "https://jira.example.com/PROJ-45"}),
+		e.Store.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", Provider: "gitlab", OwnerID: e.Ana.ID, TeamID: "web"}),
+		e.Store.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: e.Ana.ID, SandboxID: sb.ID, Project: "g/p", IssueIID: 7, Title: "segredo do evento", Branch: "b", State: cp.TaskRunning}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		user  cp.User
+		reads bool
+	}{"dona": {e.Ana, true}, "membro": {e.Bia, false}} {
+		work, err := e.Svc.Work(ctx, c.user, sb.ID)
+		if err != nil || len(work.Links) != 2 || !slices.ContainsFunc(work.Links, func(l cp.Link) bool { return l.Ref == "PROJ-45" }) {
+			t.Fatalf("%s: %+v %v", name, work.Links, err)
+		}
+		for _, l := range work.Links {
+			if (l.Title != "") != c.reads || l.TitleHidden == c.reads {
+				t.Errorf("%s: %+v", name, l)
 			}
 		}
 	}

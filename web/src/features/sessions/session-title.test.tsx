@@ -78,6 +78,13 @@ it("explica quando não há vínculos e avisa a falha", async () => {
   expect(await screen.findByText("Não foi possível carregar os vínculos: fora do ar")).toBeTruthy()
 })
 
+it("diz quando o título do vínculo é só do dono", async () => {
+  api.getWork.mockResolvedValue({ links: [link({ title: "", titleHidden: true })], activity: [] })
+  renderWithQuery(<SessionTitle session={makeSession({})} requested={requested} now={now} />)
+  await userEvent.click(screen.getByRole("button", { name: /vínculos e atividade/ }))
+  expect((await screen.findByText("Texto visível só para o dono")).closest("a")?.textContent).toContain("#7")
+})
+
 it("diz quando o texto da atividade é só do dono", async () => {
   api.getWork.mockResolvedValue({
     links: [],

@@ -368,6 +368,8 @@ export interface WorkLink {
   /** Como a ferramenta chama: #12, !3, PROJ-45. */
   ref: string
   title: string
+  /** Há um título, e só o dono da sandbox o lê. */
+  titleHidden?: boolean
   url: string
   /** Só em "change"; vazio quando não se sabe. */
   state: "" | "open" | "merged" | "closed"

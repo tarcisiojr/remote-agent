@@ -142,6 +142,7 @@ function LinkRow({ link }: { link: WorkLink }) {
           {linkLabel(link)}
           {link.ref && <span className="font-mono"> {link.ref}</span>}
         </span>
+        {link.titleHidden && <span className="text-xs text-muted-foreground">{HIDDEN_DETAIL}</span>}
       </span>
       {link.state && <Badge variant={link.state === "open" ? "outline" : "secondary"}>{LINK_STATE[link.state]}</Badge>}
       {href && <ExternalLinkIcon aria-hidden className="mt-1 size-3 shrink-0 text-muted-foreground" />}
