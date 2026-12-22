@@ -138,13 +138,20 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 
 - O que a pessoa não alcança responde 404, como se não existisse.
 - **Regra ajustável**: `maintainersEdit` (desligada) deixa os maintainers alterarem, retomarem e executarem o que é dos colegas de time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. **Quem a liga deixa os maintainers fazerem agentes agir com a conta de outra pessoa**: as instruções que um maintainer escreve num gatilho ou agendamento rodam com o login, os tokens e as variáveis do dono.
-- **Blueprint de time**: quem edita um blueprint do time (quem o criou, um administrador ou, com a regra, um maintainer) executa scripts nas sandboxes de quem o usa. Usar o blueprint de alguém é confiar nessa pessoa. A cópia de um blueprint do time, ou da sandbox que nasceu dele, fica no mesmo time.
-- **Texto das sessões**: perguntas e andamento do agente, pedidos de variável, instruções e títulos de notas aparecem na auditoria só para o dono e para quem fez a ação. Os outros leitores veem que a ação aconteceu, com `detailHidden`. A lista do que é aberto fica em `internal/controlplane/audit.go`; ação nova nasce oculta.
+- **Blueprint de time**: quem edita um blueprint do time (quem o criou, um administrador ou, com a regra, um maintainer) executa scripts nas sandboxes de quem o usa. Usar o blueprint de alguém é confiar nessa pessoa.
+- **O workspace que veio de um time não sai dele.** Cada sandbox e cada blueprint salvo guardam de que time veio o conteúdo (`originTeam`), e a marca acompanha a sandbox quando ela é trocada por outra, retomada ou entregue por uma reserva. Salvar, duplicar ou aprovar uma proposta põe a cópia nesse time. Se a pessoa não é mais dele, se o time foi apagado ou se o conteúdo juntou o de mais de um time, a cópia fica só com ela; nunca vira de toda a organização. A marca não alcança o que a pessoa copia à mão pelo terminal ou pelo git.
+- **Texto das sessões**: perguntas e andamento do agente, pedidos de variável, instruções e títulos de notas aparecem na auditoria só para o dono e para quem fez a ação. Os outros leitores veem que a ação aconteceu, com `detailHidden`. O título dos vínculos da sandbox, escrito pelo agente ou vindo do evento, também é só do dono (`titleHidden`); a referência, o endereço e o título da própria sandbox, pelo qual o time a reconhece, continuam visíveis. A lista do que é aberto fica em `internal/controlplane/audit.go`; ação nova nasce oculta.
 - **O administrador não vê a atividade** da sandbox de outra pessoa: para saber quem fez o quê, há a auditoria.
 - Quem age aparece na auditoria: executar o agendamento de um colega registra quem pediu, e a execução na hora marcada, a plataforma.
-- A conta bloqueada, ou que virou auditora, deixa de emprestar credenciais: o git das sandboxes dela para de receber o token.
+- A conta bloqueada, ou que virou auditora, deixa de emprestar credenciais: o git das sandboxes dela para de receber o token, e o agente que ficou ligado não escreve mais nas issues. Nada volta a rodar com ela: sandbox, tarefa e agendamento não iniciam nem são retomados, nem por um maintainer, e as reservas dos gatilhos são apagadas. As sandboxes que já estavam ligadas continuam até alguém as suspender.
 - Sair do time, ou o time ser apagado, devolve os recursos ao dono; nada é apagado.
 - A organização nunca fica sem administrador: a plataforma não rebaixa nem bloqueia o último ativo. Se o SSO mandar rebaixá-lo no login, ele continua administrador, e isso vai para a auditoria (`person.last_admin`) e para o log.
+- **Risco: um administrador pode tomar a plataforma.** Os administradores têm o mesmo poder, e um deles pode bloquear ou rebaixar todos os outros. Como último ativo, ele resiste ao rebaixamento pelo SSO. Para resolver:
+  1. Veja na auditoria quem bloqueou quem (`person.access`) e se o SSO já tentou rebaixá-lo (`person.last_admin`).
+  2. Com acesso ao banco, devolva o papel a alguém de confiança: `UPDATE users SET role = 'admin', disabled = false WHERE email = 'pessoa@example.com';`.
+  3. Essa pessoa entra e bloqueia o outro em **Configurações > Acesso**. Sendo dois, o SSO também volta a poder rebaixá-lo. Se o papel dela vem do SSO, dê a ela o de administrador lá antes: ele é refeito a cada login.
+
+  Só quem opera a instalação faz o passo 2: a plataforma não tem um caminho para isso, de propósito.
 - O SSO da instalação só distingue administrador e dev. Ele não cria auditores, e refaz o papel a cada login: para ter um auditor, use uma conta da plataforma ou um provedor sem papel de administrador configurado.
 - Mudanças na organização, em times, membros e papéis vão para a auditoria.
 

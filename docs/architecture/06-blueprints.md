@@ -184,7 +184,7 @@ Cada blueprint é um [`devcontainer.json`](https://containers.dev) e, se precisa
 
 - Salvar cria uma versão. Vale a mais recente que estiver pronta; se a imagem não construir, a anterior continua.
 - O catálogo é editado por administradores; os demais, por quem os criou, ou por um maintainer, se for de um time e a regra `maintainersEdit` estiver ligada. Quem edita um blueprint executa scripts nas sandboxes de quem o usa.
-- Quem vê um blueprint pode duplicá-lo. A cópia do que é de um time fica no mesmo time, assim como o blueprint salvo ou proposto a partir de uma sandbox que nasceu dele.
+- Quem vê um blueprint pode duplicá-lo. A cópia do que é de um time fica no mesmo time, assim como o blueprint salvo ou proposto a partir de uma sandbox que nasceu dele. Quem não é mais do time, ou cujo time foi apagado, ainda salva e duplica o que tem, mas a cópia fica só com a pessoa (ver [Papéis e times](04-seguranca.md#papéis-e-times)).
 - `runArgs`, `mounts`, `privileged` e `initializeCommand` são recusados. De `features`, só a de Docker é aceita. O que não tem efeito vira aviso.
 - O build usa a rede e o proxy das sandboxes. `ADD` e `COPY` de arquivos locais são recusados, e só administradores usam imagens fora das já liberadas.
 - O agente lê com `read_blueprint` e sugere com `propose_blueprint_change`; a pessoa vê a diferença e aprova.

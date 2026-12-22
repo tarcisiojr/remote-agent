@@ -43,7 +43,8 @@ Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
   sessões sem título, prévia da tela nem aviso, e nenhuma porta.
 - Na atividade e em `/audit`, `detailHidden: true` diz que o detalhe existe, mas só
   o dono e quem agiu o leem. Ação nova nasce assim até entrar em `openDetails`
-  (`internal/controlplane/audit.go`).
+  (`internal/controlplane/audit.go`). Nos vínculos, `titleHidden: true` diz o
+  mesmo do título.
 - Rota nova com um id entra na tabela de `api/authz_test.go`, que diz quem passa.
   O teste falha se ela ficar de fora.
 
@@ -185,7 +186,7 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
 | `GET /sandboxes/{id}/changes` | O que mudou no workspace da sandbox ligada: `{repo, branch, base, commits, files, truncated, activity}`. `base` é a branch padrão do remoto (vazia: só o que não foi commitado); `files` traz `status` (`added`, `modified`, `deleted`, `renamed`, `untracked`), `added` e `removed`; `activity` é o diário do agente (instruções, arquivos editados, comandos, ferramentas da plataforma, fim do turno), do Claude Code e dos launchers dele. Com `?path=`, o diff do arquivo: `{path, patch, binary, truncated}` (404 se o arquivo não mudou; 409 com a sandbox desligada) |
-| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint; com `teamId`, só o time o vê. Se a sandbox nasceu de um blueprint de time, a cópia fica nele, e outro `teamId` responde 422 |
+| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint; com `teamId`, só o time o vê. Se o workspace veio de um time (`originTeam` da sandbox; `*` se de mais de um), a cópia fica nele ou, se a pessoa não é dele, só com ela (`private`); outro `teamId` responde 422 |
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
@@ -197,7 +198,7 @@ Endereços relativos a `/api/v1`.
 | `GET /blueprints/{id}` | Detalhe, com versões e `can` |
 | `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |
 | `DELETE /blueprints/{id}` | Apaga |
-| `POST /blueprints/{id}/duplicate` | Duplica |
+| `POST /blueprints/{id}/duplicate` | Duplica; a cópia do que veio de um time fica nele ou só com a pessoa, como ao salvar |
 | `DELETE /blueprints/{id}/versions` | Volta ao original |
 | `GET /blueprint-proposals` | Propostas dos agentes |
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
