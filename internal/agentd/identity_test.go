@@ -103,14 +103,17 @@ func boot(url, dir, credential string) *Identity {
 	return &Identity{
 		RelayURL: "ws" + strings.TrimPrefix(url, "http"), SandboxID: "sbx-1", BootToken: "do-ambiente", Credential: credential,
 		Path: filepath.Join(dir, "agentd", "credencial"), Log: discardLog,
-		Backoff: Backoff{Min: time.Millisecond, Max: 5 * time.Millisecond}, Patience: 50 * time.Millisecond,
+		Backoff: Backoff{Min: time.Millisecond, Max: 5 * time.Millisecond},
 	}
 }
 
 func start(t *testing.T, i *Identity) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	t.Cleanup(func() {
+		cancel()
+		i.loop.Wait() // uma gravação no meio impediria apagar a pasta do teste
+	})
 	i.Start(ctx)
 }
 
@@ -162,7 +165,9 @@ func TestQuedaEmCadaPassoDaTroca(t *testing.T) {
 		p, ts := newRenewals(t)
 		home, env := t.TempDir(), p.current
 		p.lose = true
-		start(t, boot(ts.URL, home, env))
+		lost := boot(ts.URL, home, env)
+		lost.Patience = 50 * time.Millisecond
+		start(t, lost)
 		p.set(func() { p.lose = false })
 		i := boot(ts.URL, home, env)
 		start(t, i)
@@ -204,6 +209,7 @@ func TestIdentidadeInsisteSemSegurarAPartida(t *testing.T) {
 	p.status = http.StatusServiceUnavailable
 	i := boot(ts.URL, t.TempDir(), p.current)
 	i.Log = slog.New(slog.NewTextHandler(&lockedWriter{w: &log}, nil))
+	i.Patience = 50 * time.Millisecond
 	start(t, i)
 	if i.Token() != "do-ambiente" {
 		t.Error("sem renovação, vale o do ambiente")
@@ -268,7 +274,6 @@ func TestTerminalAtravessaARenovacao(t *testing.T) {
 	t.Cleanup(ts.Close)
 	cfg := testConfig(t, ts)
 	cfg.Identity = boot(ts.URL, t.TempDir(), p.current)
-	cfg.Identity.Patience = 2 * time.Second
 	start(t, cfg.Identity)
 	spawner := newFakeSpawner()
 	startAgentWith(t, srv, cfg, newFakeSessions("s1"), spawner)

@@ -57,6 +57,9 @@ type Identity struct {
 	once    sync.Once
 	refused chan struct{}
 	renewed chan struct{}
+	// loop é a renovação em andamento. Quem encerra ctx e precisa da pasta parada
+	// espera por ela.
+	loop sync.WaitGroup
 }
 
 func (i *Identity) init() {
@@ -105,7 +108,7 @@ func (i *Identity) Start(ctx context.Context) {
 		return
 	}
 	ready := make(chan struct{})
-	go i.keep(ctx, sync.OnceFunc(func() { close(ready) }))
+	i.loop.Go(func() { i.keep(ctx, sync.OnceFunc(func() { close(ready) })) })
 	patience := i.Patience
 	if patience == 0 {
 		patience = identityPatience
