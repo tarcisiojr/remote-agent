@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { AUTO_BLUEPRINT, blueprintItems, describeBlueprint } from "@/lib/blueprint-choice"
-import { AccountField } from "@/features/connections/account-field"
+import { AccountField, RepoBlocked } from "@/features/connections/account-field"
+import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice, useConnections } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api, type Trigger, type TriggerListen } from "@/lib/api"
@@ -56,13 +57,14 @@ export function NewTriggerForm({
   const [mention, setMention] = useState(DEFAULT_MENTION)
   const [teamId, setTeamId] = useState("")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
-  const account = useAccountChoice(repoUrl.trim())
+  const account = useAccountChoice(repoUrl.trim(), "", teamId)
   const repoError = validateRepoUrl(repoUrl.trim())
   const shownRepoError = repoTouched ? repoError : null
   const tool = source === "repo" ? null : source
   const valid =
     !repoError &&
     !account.undecided &&
+    !account.blocked &&
     (tool ? !!name.trim() && (tool !== "custom" || !!instructions.trim()) : !!repoUrl)
 
   const create = useMutation({
@@ -123,16 +125,17 @@ export function NewTriggerForm({
         </div>
         <Field data-invalid={shownRepoError ? true : undefined}>
           <FieldLabel htmlFor="trigger-repo">{tool ? "Repositório (opcional)" : "Repositório"}</FieldLabel>
-          <Input
+          <RepoUrlInput
             id="trigger-repo"
-            className="font-mono"
             placeholder="https://github.com/grupo/projeto"
             value={repoUrl}
-            onChange={(e) => setRepoUrl(e.target.value)}
+            onChange={setRepoUrl}
+            teamId={teamId}
             onBlur={() => setRepoTouched(true)}
             aria-invalid={shownRepoError ? true : undefined}
           />
           {shownRepoError && <FieldError>{shownRepoError}</FieldError>}
+          <RepoBlocked reason={account.blocked} />
           {account.missing && (
             <FieldDescription>
               Nenhuma conta de código conectada neste servidor. O agente precisa de uma para enviar o código.

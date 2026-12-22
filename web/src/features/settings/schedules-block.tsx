@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { AccountField } from "@/features/connections/account-field"
+import { AccountField, RepoBlocked } from "@/features/connections/account-field"
+import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { useOrigin } from "@/features/teams/use-teams"
@@ -24,6 +25,7 @@ import { LoadError } from "./load-error"
 import { PERMISSION_MODES } from "./permission-modes"
 import { describeCron, formatNextRun, FREQUENCIES, fromCron, toCron, WEEK_DAYS, type Frequency } from "./schedule"
 import { SettingsGroupBlock } from "./settings-section"
+import { Stopped } from "./stopped"
 import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "./task-agent-field"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
@@ -126,6 +128,7 @@ function ScheduleRow({ schedule: s, onEdit }: { schedule: Schedule; onEdit: () =
             {s.repoUrl.replace(/^https:\/\//, "")}
           </p>
         )}
+        <Stopped reason={s.blocked} />
         {s.lastEventAt && (
           <p className="text-xs text-muted-foreground">
             Última {formatRelative(new Date(s.lastEventAt), now)}: {s.lastEvent}
@@ -209,7 +212,14 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   const repoUrl = draft.repoUrl.trim()
   const repoError = validateRepoUrl(repoUrl)
   // Outro repositório pede a escolha de novo, como na plataforma; as contas são as do dono.
-  const account = useAccountChoice(lends ? repoUrl : "", schedule?.repoUrl === repoUrl ? schedule.connectionId : "")
+  const account = useAccountChoice(
+    lends ? repoUrl : "",
+    schedule?.repoUrl === repoUrl ? schedule.connectionId : "",
+    draft.teamId
+  )
+  // O que já existe e está parado ainda dá para pausar e editar; mudar para um repositório não liberado, não.
+  const kept = schedule?.repoUrl === repoUrl && (schedule.teamId ?? "") === draft.teamId && !account.picked
+  const blocked = lends && !kept ? account.blocked : ""
   const { frequency } = recurrence
   const cron = toCron(recurrence)
   const valid =
@@ -217,6 +227,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
     !!draft.instructions.trim() &&
     !repoError &&
     !account.undecided &&
+    !blocked &&
     !!cron &&
     !!recurrence.time
   const save = useMutation({
@@ -316,15 +327,16 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
         {lends && (
           <Field data-invalid={repoError ? true : undefined}>
             <FieldLabel htmlFor="schedule-repo">Repositório (opcional)</FieldLabel>
-            <Input
+            <RepoUrlInput
               id="schedule-repo"
-              className="font-mono"
               placeholder="https://github.com/grupo/projeto"
               value={draft.repoUrl}
-              onChange={(e) => set({ repoUrl: e.target.value })}
+              onChange={(url) => set({ repoUrl: url })}
+              teamId={draft.teamId}
               aria-invalid={repoError ? true : undefined}
             />
             {repoError && <FieldError>{repoError}</FieldError>}
+            <RepoBlocked reason={account.blocked} />
             {account.missing && (
               <FieldDescription>
                 Nenhuma conta de código conectada neste servidor. O agente precisa de uma para enviar o código.

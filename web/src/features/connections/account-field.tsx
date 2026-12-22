@@ -1,6 +1,11 @@
 import { OptionSelect } from "@/components/option-select"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import type { AccountChoice } from "./use-connections"
+
+/** Por que o repositório não pode ser usado, com quem pode mudar isso. */
+export function RepoBlocked({ reason }: { reason: string }) {
+  return reason ? <FieldError className="first-letter:uppercase">{reason}.</FieldError> : null
+}
 
 /**
  * Conta de código de um repositório. Só aparece quando há o que decidir: com

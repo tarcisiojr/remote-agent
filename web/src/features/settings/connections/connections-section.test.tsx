@@ -15,6 +15,8 @@ const { api, toast } = vi.hoisted(() => ({
     deleteConnection: vi.fn(),
     getConnectionPermissions: vi.fn(),
     getConnectionUsage: vi.fn(),
+    getConnectionImpact: vi.fn(),
+    searchRepositories: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -35,6 +37,8 @@ beforeEach(() => {
   api.updateConnection.mockResolvedValue(account())
   api.deleteConnection.mockResolvedValue(undefined)
   api.getConnectionUsage.mockResolvedValue({ sandboxes: [], triggers: [] })
+  api.getConnectionImpact.mockResolvedValue({ sandboxes: [], triggers: [] })
+  api.searchRepositories.mockResolvedValue({ items: [], nextPage: null })
   api.getConnectionPermissions.mockResolvedValue({
     kind: "fine-grained",
     permissions: [
@@ -71,6 +75,7 @@ it("sem contas, pede só o necessário e conecta", async () => {
     name: undefined,
     scopes: [],
     default: false,
+    repositories: { all: true, only: [] },
   })
 })
 
@@ -229,4 +234,122 @@ it("avisa quando não consegue ler as contas", async () => {
   show()
   expect(await screen.findByText(/as contas: fora do ar/)).toBeInTheDocument()
   expect(screen.queryByRole("form")).toBeNull()
+})
+
+const repo = (name: string, allowed = true) => ({ name, url: `https://${name}`, allowed })
+const only = (...entries: string[]) => ({ all: false, only: entries })
+const ENTRY = "Adicionar repositório ou grupo"
+const KIND = "Repositórios em que os agentes trabalham"
+
+it("conta nova com lista nasce fechada e já abre a escolha", async () => {
+  const created = account({ id: "con-nova", repositories: only() })
+  api.listConnections.mockResolvedValueOnce([]).mockResolvedValue([created])
+  api.createConnection.mockResolvedValue(created)
+  api.searchRepositories.mockResolvedValue({
+    items: [repo("gitlab.com/acme/api"), repo("gitlab.com/acme/web")],
+    nextPage: null,
+  })
+  show()
+  const form = within(await screen.findByRole("form", { name: "Conectar conta" }))
+  await userEvent.click(form.getByLabelText(KIND))
+  await userEvent.click(await screen.findByRole("option", { name: "Só os que eu escolher" }))
+  expect(form.getByText(/Até lá, nenhum é liberado/)).toBeInTheDocument()
+  await userEvent.type(form.getByLabelText("Token de acesso pessoal"), "glpat-x{Enter}")
+  const entry = await screen.findByLabelText(ENTRY)
+  expect(entry).toHaveFocus()
+  expect(api.createConnection).toHaveBeenCalledWith(expect.objectContaining({ repositories: only() }))
+  expect(screen.getByText("Nenhum repositório liberado")).toBeInTheDocument()
+  expect(screen.getByText(/Repositórios públicos do mesmo servidor ainda podem ser lidos/)).toBeInTheDocument()
+
+  await userEvent.type(entry, "acme")
+  // O grupo aparece antes dos repositórios dele.
+  const group = await screen.findByRole("option", { name: /Grupo inteiro/ })
+  expect(screen.getAllByRole("option")[0]).toBe(group)
+  await userEvent.click(screen.getByRole("option", { name: "acme/api" }))
+  const list = await screen.findByRole("list", { name: "Repositórios da lista" })
+  expect(list).toHaveTextContent("gitlab.com/acme/api")
+  expect(entry).toHaveValue("")
+  // Digitado sem o servidor, vale no da conta; o grupo engloba o repositório.
+  await userEvent.type(entry, "acme{Enter}")
+  expect(within(list).getAllByRole("listitem")).toHaveLength(1)
+  expect(await screen.findByText("Nada do que usa esta conta perde o repositório.")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Repositórios alterados"))
+  expect(api.updateConnection).toHaveBeenCalledWith("con-nova", {
+    repositories: { ...only("gitlab.com/acme"), previous: only() },
+  })
+  await waitFor(() => expect(screen.queryByLabelText(ENTRY)).toBeNull())
+})
+
+it("um termo de busca esquecido não vira um grupo ao salvar", async () => {
+  api.listConnections.mockResolvedValue([account({ repositories: only("gitlab.com/acme") })])
+  show()
+  await userEvent.click(await screen.findByRole("button", { name: "Repositórios de Trabalho" }))
+  const entry = await screen.findByLabelText(ENTRY)
+  const save = screen.getByRole("button", { name: "Salvar repositórios" })
+  for (const term of ["api", "api/"]) {
+    await userEvent.clear(entry)
+    await userEvent.type(entry, term)
+    await userEvent.click(save)
+    expect(screen.getByText(`Adicione “${term}” à lista ou limpe o campo antes de salvar.`)).toBeInTheDocument()
+    expect(entry).toHaveValue(term)
+  }
+  expect(api.updateConnection).not.toHaveBeenCalled()
+  // Adicionar é dizer que é um grupo.
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }))
+  expect(screen.getByRole("list", { name: "Repositórios da lista" })).toHaveTextContent("gitlab.com/api")
+})
+
+it("mostra o que perde o repositório antes de salvar", async () => {
+  const two = only("gitlab.com/acme/api", "gitlab.com/acme/web")
+  api.listConnections.mockResolvedValue([account({ repositories: two })])
+  api.getConnectionImpact.mockRejectedValueOnce(new Error("fora do ar")).mockResolvedValue({
+    sandboxes: [{ id: "sbx-1", title: "Corrigir o login", repoUrl: "https://gitlab.com/acme/api" }],
+    triggers: [],
+  })
+  show()
+  expect(await screen.findByText("Só em 2 repositórios ou grupos")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Repositórios de Trabalho" }))
+  const save = () => screen.getByRole("button", { name: "Salvar repositórios" })
+  expect(save()).toBeDisabled()
+  await userEvent.click(screen.getByRole("button", { name: "Tirar gitlab.com/acme/api da lista" }))
+  // Sem saber o que para, não salva.
+  expect(await screen.findByText("fora do ar")).toBeInTheDocument()
+  expect(save()).toBeDisabled()
+  await userEvent.click(screen.getByRole("button", { name: "Tirar gitlab.com/acme/web da lista" }))
+  expect(screen.getByText("Lista vazia: nenhum repositório é liberado.")).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole("button", { name: "Corrigir o login" }))
+  expect(links.onShowSandbox).toHaveBeenCalledWith("sbx-1")
+  expect(api.getConnectionImpact).toHaveBeenLastCalledWith("con-trabalho", only())
+  // Reabrir não tira nada de ninguém: não há o que mostrar.
+  await userEvent.click(screen.getByLabelText(KIND))
+  await userEvent.click(await screen.findByRole("option", { name: "Todos os que o token alcança" }))
+  expect(screen.queryByRole("button", { name: "Corrigir o login" })).toBeNull()
+  api.updateConnection.mockRejectedValueOnce(new Error("sem rede"))
+  await userEvent.click(save())
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  expect(api.updateConnection).toHaveBeenCalledWith("con-trabalho", {
+    repositories: { all: true, only: [], previous: two },
+  })
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(screen.queryByLabelText(KIND)).toBeNull()
+})
+
+it("servidor novo começa com a lista vazia e pede a escolha", async () => {
+  api.listConnections.mockResolvedValue([account({ repositories: only("gitlab.com/acme") })])
+  show()
+  expect(await screen.findByText("Só em 1 repositório ou grupo")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Editar Trabalho" }))
+  const form = within(screen.getByRole("form", { name: "Editar Trabalho" }))
+  await userEvent.clear(form.getByLabelText("Endereço"))
+  await userEvent.type(form.getByLabelText("Endereço"), "https://git.example.com")
+  expect(form.getByText(/você escolhe os novos depois de salvar/)).toBeInTheDocument()
+  await userEvent.type(form.getByLabelText("Token do servidor novo"), "glpat-novo{Enter}")
+  await waitFor(() =>
+    expect(api.updateConnection).toHaveBeenCalledWith(
+      "con-trabalho",
+      expect.objectContaining({ repositories: { ...only(), previous: only("gitlab.com/acme") } })
+    )
+  )
+  expect(await screen.findByLabelText(ENTRY)).toBeInTheDocument()
 })

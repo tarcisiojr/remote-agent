@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { AccountField } from "@/features/connections/account-field"
+import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { useAccountChoice } from "@/features/connections/use-connections"
 import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -19,7 +19,7 @@ import { toastError } from "@/lib/toast-error"
 import type { SandboxView } from "../sessions/model"
 
 interface AccountDialogProps {
-  sandbox: Pick<SandboxView, "id" | "repoUrl" | "connectionId">
+  sandbox: Pick<SandboxView, "id" | "repoUrl" | "connectionId" | "teamId">
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -38,7 +38,7 @@ export function AccountDialog({ sandbox, open, onOpenChange }: AccountDialogProp
 
 function AccountForm({ sandbox, onDone }: { sandbox: AccountDialogProps["sandbox"]; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const choice = useAccountChoice(sandbox.repoUrl ?? "", sandbox.connectionId)
+  const choice = useAccountChoice(sandbox.repoUrl ?? "", sandbox.connectionId, sandbox.teamId)
   const save = useMutation({
     mutationFn: (connectionId: string) => api.setSandboxConnection(sandbox.id, connectionId),
     onSuccess: async () => {
@@ -62,6 +62,7 @@ function AccountForm({ sandbox, onDone }: { sandbox: AccountDialogProps["sandbox
         </DialogDescription>
       </DialogHeader>
       <AccountField id="sandbox-account" choice={choice} />
+      <RepoBlocked reason={choice.blocked} />
       {choice.missing && (
         <p className="text-sm text-muted-foreground">
           A conta desta sandbox foi apagada, e nenhuma outra é deste servidor. Conecte uma em Configurações, Contas de
@@ -70,7 +71,7 @@ function AccountForm({ sandbox, onDone }: { sandbox: AccountDialogProps["sandbox
       )}
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" />}>Cancelar</DialogClose>
-        <Button type="submit" disabled={!choice.picked || save.isPending}>
+        <Button type="submit" disabled={!choice.picked || choice.blocked !== "" || save.isPending}>
           {save.isPending && <Spinner data-icon="inline-start" />}
           Salvar
         </Button>

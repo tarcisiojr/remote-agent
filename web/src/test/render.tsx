@@ -26,6 +26,7 @@ export const account = (p: Partial<Connection> = {}): Connection => ({
   username: "ana",
   scopes: [],
   default: true,
+  repositories: { all: true, only: [] },
   createdAt: "2026-12-20T12:00:00Z",
   updatedAt: "2026-12-20T12:00:00Z",
   ...p,

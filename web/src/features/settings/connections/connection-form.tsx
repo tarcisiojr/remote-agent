@@ -22,8 +22,10 @@ import { connectionsAt } from "@/features/connections/use-connections"
 import { api } from "@/lib/api"
 import { ApiError, type Connection } from "@/lib/api/types"
 import { queryKeys } from "@/lib/query-keys"
-import { parseScopes, SCM, type ScmProvider } from "@/lib/scm"
+import { ALL_REPOS, NO_REPOS } from "@/lib/repo-rule"
+import { hostOf, parseScopes, SCM, type ScmProvider } from "@/lib/scm"
 import { toastError } from "@/lib/toast-error"
+import { ALL_LABEL } from "./connection-repos"
 
 const PROVIDERS = [
   { value: "gitlab", label: SCM.gitlab.name },
@@ -55,11 +57,13 @@ const TOKENS: Record<ScmProvider, { placeholder: string; help: ReactNode }> = {
 
 interface NewConnectionFormProps {
   accounts: Connection[]
+  /** Salva a conta, falta escolher os repositórios dela. */
+  onChooseRepos: (connectionId: string) => void
   onDone: () => void
 }
 
 /** Conecta uma conta. Nome e alcance só aparecem quando já há outra para distinguir. */
-export function NewConnectionForm({ accounts, onDone }: NewConnectionFormProps) {
+export function NewConnectionForm({ accounts, onChooseRepos, onDone }: NewConnectionFormProps) {
   const queryClient = useQueryClient()
   const servers = useQuery({ queryKey: queryKeys.connectionServers, queryFn: () => api.listConnectionServers() })
   const [provider, setProvider] = useState<ScmProvider>("gitlab")
@@ -68,6 +72,7 @@ export function NewConnectionForm({ accounts, onDone }: NewConnectionFormProps) 
   const [name, setName] = useState("")
   const [scopes, setScopes] = useState("")
   const [preferred, setPreferred] = useState(false)
+  const [repos, setRepos] = useState("all")
   const suggested = servers.data?.find((s) => s.provider === provider)?.baseUrl ?? ""
   const another = accounts.length > 0
   const shared = connectionsAt(accounts, baseUrl.trim() || suggested).length > 0
@@ -81,11 +86,14 @@ export function NewConnectionForm({ accounts, onDone }: NewConnectionFormProps) 
         name: name.trim() || undefined,
         scopes: parseScopes(scopes),
         default: shared && preferred,
+        // Fechada até a pessoa escolher: a busca precisa do token já guardado.
+        repositories: repos === "all" ? ALL_REPOS : NO_REPOS,
       }),
     onSuccess: async (c) => {
       setToken("")
       await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
       toast.success(`Conectado como @${c.username}`)
+      if (repos === "only") onChooseRepos(c.id)
       onDone()
     },
     onError: toastError("Não foi possível conectar"),
@@ -126,6 +134,21 @@ export function NewConnectionForm({ accounts, onDone }: NewConnectionFormProps) 
           onChange={setToken}
           help={TOKENS[provider].help}
         />
+        <Field>
+          <FieldLabel htmlFor="connection-repos">Repositórios em que os agentes trabalham</FieldLabel>
+          <OptionSelect
+            id="connection-repos"
+            options={[
+              { value: "all", label: ALL_LABEL },
+              { value: "only", label: "Só os que eu escolher" },
+            ]}
+            value={repos}
+            onChange={setRepos}
+          />
+          {repos === "only" && (
+            <FieldDescription>Você escolhe assim que conectar. Até lá, nenhum é liberado.</FieldDescription>
+          )}
+        </Field>
         {another && (
           <>
             <NameField
@@ -154,7 +177,7 @@ interface EditConnectionFormProps extends NewConnectionFormProps {
 }
 
 /** Muda uma conta sem perder quem a usa, inclusive o token. */
-export function EditConnectionForm({ connection: c, accounts, onDone }: EditConnectionFormProps) {
+export function EditConnectionForm({ connection: c, accounts, onChooseRepos, onDone }: EditConnectionFormProps) {
   const queryClient = useQueryClient()
   const [baseUrl, setBaseUrl] = useState(c.baseUrl)
   const [token, setToken] = useState("")
@@ -164,6 +187,8 @@ export function EditConnectionForm({ connection: c, accounts, onDone }: EditConn
   // O que a plataforma respondeu quando a conta passaria a ser de outro usuário ou servidor.
   const [identity, setIdentity] = useState("")
   const moved = baseUrl.trim() !== c.baseUrl
+  // A lista é do servidor antigo: no novo, começa vazia.
+  const emptied = !c.repositories.all && hostOf(baseUrl.trim()) !== hostOf(c.baseUrl)
   const shared = connectionsAt(accounts, c.baseUrl).length > 1
   const id = (field: string) => `${c.id}-${field}`
 
@@ -175,11 +200,13 @@ export function EditConnectionForm({ connection: c, accounts, onDone }: EditConn
         ...(moved && { baseUrl: baseUrl.trim() }),
         ...(token.trim() && { token: token.trim() }),
         ...(preferred && { default: true }),
+        ...(emptied && { repositories: { ...NO_REPOS, previous: c.repositories } }),
         ...(confirm && { confirm }),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.connections })
       toast.success("Conta alterada")
+      if (emptied) onChooseRepos(c.id)
       onDone()
     },
     onError: (err) => {
@@ -206,7 +233,14 @@ export function EditConnectionForm({ connection: c, accounts, onDone }: EditConn
           id={id("url")}
           value={baseUrl}
           onChange={setBaseUrl}
-          help={moved ? "O token atual não é enviado a outro endereço: informe o do servidor novo." : undefined}
+          help={
+            moved
+              ? "O token atual não é enviado a outro endereço: informe o do servidor novo." +
+                (emptied
+                  ? " A lista de repositórios é do servidor antigo: você escolhe os novos depois de salvar."
+                  : "")
+              : undefined
+          }
         />
         <TokenField
           id={id("token")}
@@ -336,7 +370,8 @@ function ScopesField({ id, value, onChange }: TextFieldProps) {
         onChange={(e) => onChange(e.target.value)}
       />
       <FieldDescription>
-        Grupos ou organizações em que ela é escolhida sozinha, separados por vírgula. Não limita o que o token alcança.
+        Grupos ou organizações em que ela é escolhida sozinha, separados por vírgula. Não limita onde ela é usada: isso
+        fica em Repositórios.
       </FieldDescription>
     </Field>
   )

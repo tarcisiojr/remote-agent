@@ -179,6 +179,12 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setOrganization: (organization) => mutate("/v1/organization", "PUT", organization, fetcher),
     listTeams: () => listAll<Team>("/v1/teams", fetcher),
     createTeam: (name) => mutate("/v1/teams", "POST", { name }, fetcher),
+    getOrganizationRepos: () => request("/v1/organization/repositories", undefined, fetcher),
+    setOrganizationRepos: (change) => mutate("/v1/organization/repositories", "PUT", change, fetcher),
+    getOrganizationReposImpact: (rule) => mutate("/v1/organization/repositories/impact", "POST", rule, fetcher),
+    getTeamRepos: (id) => request(`${team(id)}/repositories`, undefined, fetcher),
+    setTeamRepos: (id, change) => mutate(`${team(id)}/repositories`, "PUT", change, fetcher),
+    getTeamReposImpact: (id, rule) => mutate(`${team(id)}/repositories/impact`, "POST", rule, fetcher),
     updateTeam: (id, { name, policy }) => mutate(team(id), "PUT", { name, policy }, fetcher),
     deleteTeam: (id) => mutate(team(id), "DELETE", undefined, fetcher),
     listTeamMembers: (teamId) => listAll<TeamMember>(`${team(teamId)}/members`, fetcher),
@@ -240,8 +246,15 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     deleteConnection: (id) => mutate(connection(id), "DELETE", undefined, fetcher),
     getConnectionPermissions: (id) => request(`${connection(id)}/permissions`, undefined, fetcher),
     getConnectionUsage: (id) => request(`${connection(id)}/usage`, undefined, fetcher),
-    matchConnection: (repoUrl) =>
-      request(`/v1/connections/match?${new URLSearchParams({ repoUrl })}`, undefined, fetcher),
+    getConnectionImpact: (id, rule) => mutate(`${connection(id)}/repositories/impact`, "POST", rule, fetcher),
+    searchRepositories: (id, { term, page, teamId = "" }) =>
+      request(
+        `${connection(id)}/repositories?${new URLSearchParams({ search: term, page: String(page), teamId })}`,
+        undefined,
+        fetcher
+      ),
+    matchConnection: (repoUrl, { teamId = "", connectionId = "" } = {}) =>
+      request(`/v1/connections/match?${new URLSearchParams({ repoUrl, teamId, connectionId })}`, undefined, fetcher),
     getNotifications: () => request("/v1/notifications", undefined, fetcher),
     connectGoogleChat: (url) => mutate("/v1/notifications/google-chat", "PUT", { url }, fetcher),
     disconnectGoogleChat: () => mutate("/v1/notifications/google-chat", "DELETE", undefined, fetcher),

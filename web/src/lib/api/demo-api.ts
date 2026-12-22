@@ -12,6 +12,9 @@ import {
   type NetworkBlock,
   type NetworkHost,
   type OrgTheme,
+  type RepoImpact,
+  type RepoRule,
+  type RepoRuleChange,
   type PlatformApi,
   type SandboxInfo,
   type SandboxState,
@@ -44,12 +47,26 @@ import {
   demoUsage,
 } from "./demo-lifecycle"
 import { demoProfiles } from "./demo-profiles"
+import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
 import { hostOf, repoProvider, SCM } from "../scm"
 
 /**
  * API de demonstração, em memória. Permite ver e testar a interface sem
  * backend (ative com VITE_DEMO=true). Simula atividade e o ciclo de vida.
  */
+
+/** O que as contas de demonstração alcançam em qualquer servidor. */
+const DEMO_REPOS = [
+  "empresa/api",
+  "empresa/web",
+  "empresa/relatorios",
+  "empresa/plataforma/infra",
+  "empresa/plataforma/observabilidade",
+  "empresa-interno/folha",
+  "dev-demonstracao/anotacoes",
+  ...Array.from({ length: 12 }, (_, i) => `empresa/servicos/servico-${String(i + 1).padStart(2, "0")}`),
+]
+const DEMO_REPO_PAGE = 10
 
 interface DemoSession extends SessionInfo {
   script: string[]
@@ -316,6 +333,51 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     })
 
   let connections: Connection[] = []
+  let organizationRepos = ALL_REPOS
+  const teamRepos = new Map<string, RepoRule>()
+  const teamRule = (id: string) => teamRepos.get(id) ?? ALL_REPOS
+  const allowsRepo = (rule: RepoRule, repoUrl: string) =>
+    rule.all || rule.only.some((entry) => covers(entry, repoName(repoUrl)))
+  /** Quem recusa o repositório, na ordem do servidor; vazio, ninguém. */
+  const blockedBy = (repoUrl: string, teamId = "", connectionId = ""): string => {
+    const name = repoName(repoUrl)
+    if (!repoUrl) return ""
+    if (!allowsRepo(organizationRepos, repoUrl)) {
+      return `a organização não deixa os agentes trabalharem em ${name}; quem administra a plataforma pode liberá-lo`
+    }
+    if (teamId && !allowsRepo(teamRule(teamId), repoUrl)) {
+      return `o time não deixa os agentes trabalharem em ${name}; quem administra a plataforma pode liberá-lo`
+    }
+    const c = connections.find((c) => c.id === (connectionId || matchConnection(repoUrl).connectionId))
+    if (c ? !allowsRepo(c.repositories, repoUrl) : matchConnection(repoUrl).reason === "repository_not_allowed") {
+      return `a conta de código não está liberada para ${name}; quem é dono dela pode liberá-lo em Configurações, em Contas de código`
+    }
+    return ""
+  }
+  const checkRepo = (repoUrl: string | undefined, teamId?: string, connectionId?: string) => {
+    const why = blockedBy(repoUrl ?? "", teamId, connectionId)
+    if (why) throw new ApiError(403, "repository_not_allowed", why)
+  }
+  const changeRule = (now: RepoRule, { previous, all, only }: RepoRuleChange): RepoRule => {
+    if (!sameRule(now, previous)) {
+      throw new ApiError(
+        409,
+        "conflict",
+        "a lista de repositórios mudou desde que você a abriu; confira como ela está e mude de novo"
+      )
+    }
+    return structuredClone({ all, only })
+  }
+  /** Quanto pararia ao trocar uma lista pela outra. */
+  const impactOf = (from: RepoRule, to: RepoRule, inScope: (r: { teamId?: string }) => boolean): RepoImpact => {
+    const stops = (r: { repoUrl: string; teamId?: string }) =>
+      r.repoUrl !== "" && inScope(r) && allowsRepo(from, r.repoUrl) && !allowsRepo(to, r.repoUrl)
+    return {
+      sandboxes: [...sandboxes.values()].filter(stops).length,
+      triggers: triggers.filter(stops).length,
+      schedules: schedules.filter(stops).length,
+    }
+  }
   let googleChat = false
   const connectionsAt = (repoUrl: string) => connections.filter((c) => hostOf(c.baseUrl) === hostOf(repoUrl))
   const findConnection = (id: string) => {
@@ -327,12 +389,20 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const matchConnection = (repoUrl: string): ConnectionMatch => {
     const candidates = connectionsAt(repoUrl)
     const path = `${new URL(repoUrl).pathname.slice(1).toLowerCase()}/`
+    const free = candidates.filter((c) => allowsRepo(c.repositories, repoUrl))
     const chosen =
-      candidates.find((c) => c.scopes.some((s) => path.startsWith(`${s.toLowerCase()}/`))) ??
-      (candidates.length === 1 ? candidates[0] : candidates.find((c) => c.default))
+      free.find((c) => c.scopes.some((s) => path.startsWith(`${s.toLowerCase()}/`))) ??
+      (free.length === 1 ? free[0] : free.find((c) => c.default))
     return {
       connectionId: chosen?.id ?? "",
-      reason: chosen ? "" : candidates.length > 0 ? "connection_ambiguous" : "not_connected",
+      reason: chosen
+        ? ""
+        : free.length > 0
+          ? "connection_ambiguous"
+          : candidates.length > 0
+            ? "repository_not_allowed"
+            : "not_connected",
+      blocked: "",
       candidates,
     }
   }
@@ -968,6 +1038,29 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       organization = structuredClone(next)
       return structuredClone(organization)
     },
+    async getOrganizationRepos() {
+      return structuredClone(organizationRepos)
+    },
+    async setOrganizationRepos(change) {
+      organizationRepos = changeRule(organizationRepos, change)
+      return structuredClone(organizationRepos)
+    },
+    async getOrganizationReposImpact(rule) {
+      return impactOf(organizationRepos, rule, () => true)
+    },
+    async getTeamRepos(id) {
+      findTeam(id)
+      return structuredClone(teamRule(id))
+    },
+    async setTeamRepos(id, change) {
+      findTeam(id)
+      teamRepos.set(id, changeRule(teamRule(id), change))
+      return structuredClone(teamRule(id))
+    },
+    async getTeamReposImpact(id, rule) {
+      findTeam(id)
+      return impactOf(teamRule(id), rule, (r) => r.teamId === id)
+    },
     async listTeams() {
       return [...teams.values()].map(toTeam).sort((a, b) => a.name.localeCompare(b.name))
     },
@@ -1190,6 +1283,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       if (req.blueprint !== "auto" && !blueprints.some((b) => b.id === req.blueprint)) {
         throw new ApiError(400, "invalid_request", "Blueprint inexistente.")
       }
+      checkRepo(req.repoUrl, req.teamId, req.connectionId)
       takeSlot()
       counter += 1
       const id = `sbx-demo${counter}`
@@ -1249,7 +1343,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         baseUrl: `https://${provider}.com`,
       }))
     },
-    async createConnection({ provider, token, name, baseUrl, scopes = [], default: preferred = false }) {
+    async createConnection({ provider, token, name, baseUrl, scopes = [], default: preferred = false, repositories }) {
       checkToken(provider, token)
       counter += 1
       const address = baseUrl || `https://${provider}.com`
@@ -1264,6 +1358,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         username,
         scopes,
         default: preferred || others.length === 0,
+        repositories,
         createdAt: at,
         updatedAt: at,
       }
@@ -1271,14 +1366,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       connections.push(created)
       return { ...created }
     },
-    async updateConnection(id, { token, confirm, ...change }) {
+    async updateConnection(id, { token, confirm, repositories, ...change }) {
       const c = findConnection(id)
+      const rule = repositories ? changeRule(c.repositories, repositories) : c.repositories
       if (token) checkToken(c.provider, token)
       if (change.baseUrl && hostOf(change.baseUrl) !== hostOf(c.baseUrl) && !confirm) {
         throw new ApiError(409, "identity_change", `A conta passaria a ser @${c.username} em ${change.baseUrl}.`)
       }
       if (change.default) connectionsAt(c.baseUrl).forEach((other) => (other.default = false))
-      Object.assign(c, change, { updatedAt: new Date(now()).toISOString() })
+      Object.assign(c, change, { repositories: rule, updatedAt: new Date(now()).toISOString() })
       return { ...c }
     },
     async deleteConnection(id) {
@@ -1302,8 +1398,26 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         ],
       }
     },
-    async matchConnection(repoUrl) {
-      return structuredClone(matchConnection(repoUrl))
+    async getConnectionImpact(id, rule) {
+      const from = findConnection(id).repositories
+      const usage = await this.getConnectionUsage(id)
+      const stops = ({ repoUrl }: { repoUrl: string }) => allowsRepo(from, repoUrl) && !allowsRepo(rule, repoUrl)
+      return { sandboxes: usage.sandboxes.filter(stops), triggers: usage.triggers.filter(stops) }
+    },
+    async searchRepositories(connectionId, { term, page, teamId }) {
+      const { baseUrl } = findConnection(connectionId)
+      const found = DEMO_REPOS.filter((path) => path.includes(term.trim().toLowerCase()))
+      const from = (page - 1) * DEMO_REPO_PAGE
+      return {
+        items: found.slice(from, from + DEMO_REPO_PAGE).map((path) => {
+          const url = `${baseUrl}/${path}`
+          return { name: repoName(url), url, allowed: blockedBy(url, teamId, connectionId) === "" }
+        }),
+        nextPage: from + DEMO_REPO_PAGE < found.length ? page + 1 : null,
+      }
+    },
+    async matchConnection(repoUrl, { teamId, connectionId } = {}) {
+      return structuredClone({ ...matchConnection(repoUrl), blocked: blockedBy(repoUrl, teamId, connectionId) })
     },
     async setSandboxConnection(id, connectionId) {
       find(id).connectionId = findConnection(connectionId).id
@@ -1333,13 +1447,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       secrets.delete(name)
     },
     async listSchedules() {
-      return structuredClone(schedules)
+      return schedules.map((s) => ({ ...s, blocked: blockedBy(s.repoUrl, s.teamId, s.connectionId) }))
     },
     async saveSchedule(id, req) {
+      checkRepo(req.repoUrl, req.teamId, req.connectionId)
       counter += 1
       const old = schedules.find((s) => s.id === id)
       const saved: Schedule = {
-        ...(old ?? { id: `trg-demo${counter}`, lastEvent: "", lastEventAt: null, ownerId: "demo", can: TRIGGER_CAN }),
+        ...(old ?? {
+          id: `trg-demo${counter}`,
+          lastEvent: "",
+          lastEventAt: null,
+          blocked: "",
+          ownerId: "demo",
+          can: TRIGGER_CAN,
+        }),
         ...req,
         connectionId:
           req.connectionId || (old?.repoUrl === req.repoUrl ? old.connectionId : bindConnection("", req.repoUrl)),
@@ -1357,9 +1479,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       schedules = schedules.filter((s) => s.id !== id)
     },
     async listTriggers() {
-      return triggers.map((t) => ({ ...t, secret: undefined }))
+      return triggers.map((t) => ({
+        ...t,
+        secret: undefined,
+        blocked: blockedBy(t.repoUrl, t.teamId, t.connectionId),
+      }))
     },
     async createTrigger(req) {
+      checkRepo(req.repoUrl, req.teamId, req.connectionId)
       counter += 1
       const provider = req.source ?? repoProvider(req.repoUrl, connections)
       const trigger: Trigger = {
@@ -1381,6 +1508,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         teamId: req.teamId,
         can: TRIGGER_CAN,
         webhookUrl: `https://agents.empresa/api/hooks/${req.source ? "events" : provider}/trg-demo${counter}`,
+        blocked: "",
         lastEvent: "",
         lastEventAt: null,
         createdAt: new Date(now()).toISOString(),

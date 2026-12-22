@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { ALL_REPOS } from "../repo-rule"
 import { createDemoApi } from "./demo-api"
 import { ApiError } from "./types"
 
@@ -124,15 +125,26 @@ describe("contas de código na demonstração", () => {
     const api = createDemoApi({ now: fixedNow })
     await expect(api.listConnectionServers()).resolves.toHaveLength(2)
     await expect(api.matchConnection(repo)).resolves.toMatchObject({ reason: "not_connected" })
-    await expect(api.createConnection({ provider: "gitlab", token: "ruim" })).rejects.toMatchObject({ status: 422 })
-    await expect(api.createConnection({ provider: "github", token: "ruim" })).rejects.toMatchObject({ status: 422 })
-    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x" })
+    await expect(
+      api.createConnection({ provider: "gitlab", token: "ruim", repositories: ALL_REPOS })
+    ).rejects.toMatchObject({ status: 422 })
+    await expect(
+      api.createConnection({ provider: "github", token: "ruim", repositories: ALL_REPOS })
+    ).rejects.toMatchObject({ status: 422 })
+    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
     expect(first).toMatchObject({ name: "dev-demonstracao em gitlab.com", default: true })
-    const second = await api.createConnection({ provider: "gitlab", token: "glpat-y", name: "Acme", scopes: ["acme"] })
+    const second = await api.createConnection({
+      provider: "gitlab",
+      token: "glpat-y",
+      repositories: ALL_REPOS,
+      name: "Acme",
+      scopes: ["acme"],
+    })
     await expect(api.matchConnection(repo)).resolves.toMatchObject({ connectionId: second.id })
     await expect(api.matchConnection("https://gitlab.com/outro/x")).resolves.toMatchObject({ connectionId: first.id })
     await expect(api.getConnectionPermissions(first.id)).resolves.toMatchObject({ kind: "pessoal" })
     const hub = await api.createConnection({
+      repositories: ALL_REPOS,
       provider: "github",
       token: "github_pat_x",
       baseUrl: "https://git.example.com",
@@ -150,10 +162,55 @@ describe("contas de código na demonstração", () => {
     await expect(api.listConnections()).resolves.toHaveLength(2)
   })
 
+  it("as listas param o que fica de fora, sem apagar nada", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const only = (...entries: string[]) => ({ all: false, only: entries })
+    const used = "https://gitlab.com/empresa/api"
+    const conn = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: only() })
+    const request = { blueprint: "auto", repoUrl: used }
+    await expect(api.matchConnection(used)).resolves.toMatchObject({
+      connectionId: "",
+      reason: "repository_not_allowed",
+      blocked: expect.stringContaining("a conta de código não está liberada"),
+    })
+    await expect(api.createSandbox(request)).rejects.toMatchObject({ code: "repository_not_allowed" })
+    await api.updateConnection(conn.id, { repositories: { ...ALL_REPOS, previous: only() } })
+    await api.createTrigger(request)
+    await api.saveSchedule(null, { ...request, teamId: "" } as never)
+    expect((await api.getConnectionImpact(conn.id, only("gitlab.com/outro"))).triggers).toHaveLength(2)
+
+    await expect(api.getOrganizationReposImpact(only())).resolves.toEqual({ sandboxes: 4, triggers: 1, schedules: 1 })
+    await api.setOrganizationRepos({ ...only("gitlab.com/empresa/web"), previous: ALL_REPOS })
+    await expect(api.setOrganizationRepos({ ...ALL_REPOS, previous: ALL_REPOS })).rejects.toMatchObject({ status: 409 })
+    expect((await api.listTriggers())[0].blocked).toMatch(/^a organização/)
+    expect((await api.listSchedules())[0].blocked).toMatch(/^a organização/)
+    expect(await api.listSandboxes()).toHaveLength(4)
+    await api.setOrganizationRepos({ ...ALL_REPOS, previous: only("gitlab.com/empresa/web") })
+
+    await expect(api.getTeamReposImpact("team-pagamentos", only())).resolves.toMatchObject({ sandboxes: 1 })
+    await api.setTeamRepos("team-pagamentos", { ...only("gitlab.com/empresa/web"), previous: ALL_REPOS })
+    await expect(api.getTeamRepos("team-pagamentos")).resolves.toEqual(only("gitlab.com/empresa/web"))
+    await expect(api.matchConnection(used, { teamId: "team-pagamentos" })).resolves.toMatchObject({
+      blocked: expect.stringMatching(/^o time/),
+    })
+    await expect(api.matchConnection(used)).resolves.toMatchObject({ blocked: "" })
+  })
+
+  it("procura repositórios em partes", async () => {
+    const api = createDemoApi({ now: fixedNow })
+    const { id } = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
+    const first = await api.searchRepositories(id, { term: "servico-", page: 1 })
+    expect(first).toMatchObject({
+      nextPage: 2,
+      items: expect.arrayContaining([expect.objectContaining({ allowed: true })]),
+    })
+    expect((await api.searchRepositories(id, { term: "servico-", page: 2 })).nextPage).toBeNull()
+  })
+
   it("recusa criar quando falta escolher a conta", async () => {
     const api = createDemoApi({ now: fixedNow })
-    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x" })
-    await api.createConnection({ provider: "gitlab", token: "glpat-y" })
+    const first = await api.createConnection({ provider: "gitlab", token: "glpat-x", repositories: ALL_REPOS })
+    await api.createConnection({ provider: "gitlab", token: "glpat-y", repositories: ALL_REPOS })
     await api.updateConnection(first.id, { default: false })
     const req = { blueprint: "linux-claude", repoUrl: repo }
     await expect(api.createSandbox(req)).rejects.toMatchObject({ code: "connection_ambiguous" })

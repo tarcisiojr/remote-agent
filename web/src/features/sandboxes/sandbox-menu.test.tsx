@@ -256,6 +256,27 @@ it("troca a conta de código da sandbox", async () => {
   expect(api.setSandboxConnection).toHaveBeenLastCalledWith("sbx-abc", "con-pessoal")
 })
 
+it("não troca para a conta que a lista não libera, e diz antes", async () => {
+  const blocked = "a conta de código não está liberada para gitlab.com/g/p; quem é dono dela pode liberá-lo"
+  api.listConnections.mockResolvedValue([account(), PERSONAL_ACCOUNT])
+  api.matchConnection.mockImplementation(async (_url: string, { connectionId }: { connectionId: string }) => ({
+    connectionId: "con-trabalho",
+    reason: "",
+    blocked: connectionId === "con-pessoal" ? blocked : "",
+    candidates: [account(), PERSONAL_ACCOUNT],
+  }))
+  await open(sandbox({ ...onGitLab, teamId: "team-web" }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Trocar conta de código" }))
+  await userEvent.click(await screen.findByRole("combobox", { name: "Conta de código" }))
+  await userEvent.click(await screen.findByRole("option", { name: "Pessoal" }))
+  expect(await screen.findByText(`${blocked}.`)).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
+  expect(api.matchConnection).toHaveBeenLastCalledWith(expect.anything(), {
+    teamId: "team-web",
+    connectionId: "con-pessoal",
+  })
+})
+
 it("diz o que fazer quando a conta foi apagada e não há outra", async () => {
   api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
   await open(sandbox(onGitLab))

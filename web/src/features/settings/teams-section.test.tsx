@@ -1,8 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import { focusManager } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, expect, it, vi } from "vitest"
+import { beforeEach, expect, it, vi, type Mock } from "vitest"
 
 import type { Team } from "@/lib/api"
+import { ALL_REPOS } from "@/lib/repo-rule"
+import { ApiError } from "@/lib/api/types"
 import { ADMIN_CAN, renderWithQuery, TEAM_WEB } from "@/test/render"
 import { TeamsSection } from "./teams-section"
 
@@ -18,6 +21,13 @@ const { api, toast } = vi.hoisted(() => ({
     addTeamMember: vi.fn(),
     setTeamMember: vi.fn(),
     removeTeamMember: vi.fn(),
+    getOrganizationRepos: vi.fn(),
+    setOrganizationRepos: vi.fn(),
+    getOrganizationReposImpact: vi.fn(),
+    getTeamRepos: vi.fn(),
+    setTeamRepos: vi.fn(),
+    getTeamReposImpact: vi.fn(),
+    listConnections: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -41,6 +51,9 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockResolvedValue(undefined)
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: true } })
   api.listTeams.mockResolvedValue([web()])
+  api.getOrganizationRepos.mockResolvedValue({ all: true, only: [] })
+  api.getTeamRepos.mockResolvedValue({ all: true, only: [] })
+  api.listConnections.mockResolvedValue([])
   api.listTeamMembers.mockResolvedValue([
     { userId: "ana", name: "Ana", email: "ana@example.com", role: "maintainer" },
     { userId: "bia", name: "Bia", email: "bia@example.com", role: "member" },
@@ -149,4 +162,152 @@ it("diz o que falhou", async () => {
   api.listTeams.mockRejectedValue(new Error("fora do ar"))
   renderWithQuery(<TeamsSection />, admin)
   expect(await screen.findByText(/os times/)).toBeTruthy()
+})
+
+const KIND = "Repositórios em que os agentes trabalham"
+const ENTRY = "Adicionar repositório ou grupo"
+const only = (...entries: string[]) => ({ all: false, only: entries })
+
+/** O que se salva passa a ser o que se lê. */
+function saves(set: Mock, get: Mock) {
+  set.mockImplementation(async (...args) => {
+    const { all, only } = args.at(-1)
+    get.mockResolvedValue({ all, only })
+    return { all, only }
+  })
+}
+
+it("restringe a organização depois de contar o que para", async () => {
+  api.getOrganizationReposImpact.mockResolvedValue({ sandboxes: 2, triggers: 1, schedules: 1 })
+  saves(api.setOrganizationRepos, api.getOrganizationRepos)
+  renderWithQuery(<TeamsSection />, admin)
+  // Quem não restringe nada vê só o campo.
+  const kind = await screen.findByLabelText(KIND)
+  expect(kind).toHaveTextContent("Todos")
+  expect(screen.queryByRole("button", { name: "Salvar repositórios" })).toBeNull()
+  await userEvent.click(kind)
+  await userEvent.click(await screen.findByRole("option", { name: "Só estes" }))
+  const entry = await screen.findByLabelText(ENTRY)
+  expect(entry).toHaveFocus()
+  await userEvent.type(entry, "acme{Enter}")
+  expect(screen.getByText(/Comece pelo servidor/)).toBeInTheDocument()
+  await userEvent.clear(entry)
+  await userEvent.type(entry, "https://gitlab.example.com/acme.git")
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }))
+  expect(
+    await screen.findByText(
+      "2 sandboxes, 1 gatilho e 1 tarefa agendada perdem o acesso ao repositório. Nada é apagado."
+    )
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
+  await waitFor(() =>
+    expect(api.setOrganizationRepos).toHaveBeenCalledWith({ ...only("gitlab.example.com/acme"), previous: ALL_REPOS })
+  )
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Salvar repositórios" })).toBeNull())
+  expect(screen.getByLabelText(KIND)).toHaveTextContent("Só estes")
+})
+
+it("salvar leva o que foi digitado e não adicionado", async () => {
+  api.getOrganizationReposImpact.mockResolvedValue({ sandboxes: 2, triggers: 0, schedules: 0 })
+  saves(api.setOrganizationRepos, api.getOrganizationRepos)
+  renderWithQuery(<TeamsSection />, admin)
+  await userEvent.click(await screen.findByLabelText(KIND))
+  await userEvent.click(await screen.findByRole("option", { name: "Só estes" }))
+  const entry = await screen.findByLabelText(ENTRY)
+  await screen.findByText(/2 sandboxes perdem o acesso/)
+  // O que não é uma entrada fica no campo, com o erro, e a lista vazia não é gravada.
+  await userEvent.type(entry, "acme")
+  const save = screen.getByRole("button", { name: "Salvar repositórios" })
+  await userEvent.click(save)
+  expect(screen.getByText("Adicione “acme” à lista ou limpe o campo antes de salvar.")).toBeInTheDocument()
+  expect(entry).toHaveValue("acme")
+  await userEvent.type(entry, "/api")
+  await userEvent.click(save)
+  expect(screen.getByText(/Comece pelo servidor/)).toBeInTheDocument()
+  expect(api.setOrganizationRepos).not.toHaveBeenCalled()
+  await userEvent.clear(entry)
+  await userEvent.type(entry, "gitlab.com/acme")
+  await userEvent.click(save)
+  await waitFor(() =>
+    expect(api.setOrganizationRepos).toHaveBeenCalledWith({ ...only("gitlab.com/acme"), previous: ALL_REPOS })
+  )
+  expect(api.setOrganizationRepos).toHaveBeenCalledTimes(1)
+})
+
+it("com a lista em vigor, o texto digitado também pode ser salvo ou descartado", async () => {
+  api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
+  api.getTeamRepos.mockResolvedValue(only("gitlab.com/acme"))
+  saves(api.setTeamRepos, api.getTeamRepos)
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  const entry = await screen.findByLabelText(ENTRY)
+  await userEvent.type(entry, "gitlab.com/outro")
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(entry).toHaveValue("")
+  // O que a lista já alcança não muda nada.
+  await userEvent.type(entry, "gitlab.com/acme/api")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
+  expect(entry).toHaveValue("")
+  expect(api.setTeamRepos).not.toHaveBeenCalled()
+  await userEvent.type(entry, "gitlab.com/outro")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
+  await waitFor(() =>
+    expect(api.setTeamRepos).toHaveBeenCalledWith("team-web", {
+      ...only("gitlab.com/acme", "gitlab.com/outro"),
+      previous: only("gitlab.com/acme"),
+    })
+  )
+})
+
+it("voltar à aba não perde o rascunho", async () => {
+  api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
+  api.getTeamRepos.mockImplementation(async () => only("gitlab.com/acme"))
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  await userEvent.type(await screen.findByLabelText(ENTRY), "gitlab.com/outro{Enter}")
+  await userEvent.type(screen.getByLabelText(ENTRY), "gitlab.com/mais")
+  const reads = api.getTeamRepos.mock.calls.length
+  act(() => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+  await waitFor(() => expect(api.getTeamRepos.mock.calls.length).toBeGreaterThan(reads))
+  await act(async () => {})
+  expect(screen.getByText("gitlab.com/outro")).toBeInTheDocument()
+  expect(screen.getByLabelText(ENTRY)).toHaveValue("gitlab.com/mais")
+})
+
+it("se outra pessoa mudou a lista, avisa e mostra a que vale", async () => {
+  api.getTeamReposImpact.mockResolvedValue({ sandboxes: 0, triggers: 0, schedules: 0 })
+  api.getTeamRepos.mockResolvedValueOnce(only("gitlab.com/acme")).mockResolvedValue(only())
+  api.setTeamRepos.mockRejectedValue(new ApiError(409, "conflict", "a lista de repositórios mudou"))
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  await userEvent.type(await screen.findByLabelText(ENTRY), "gitlab.com/outro{Enter}")
+  await userEvent.click(screen.getByRole("button", { name: "Salvar repositórios" }))
+  expect(await screen.findByText("Lista vazia: nenhum repositório é liberado.")).toBeInTheDocument()
+  expect(toast.error).toHaveBeenCalled()
+  expect(screen.queryByRole("button", { name: "Salvar repositórios" })).toBeNull()
+})
+
+it("restringe um time e desiste sem salvar", async () => {
+  api.getTeamRepos.mockResolvedValue(only("gitlab.com/acme"))
+  api.getTeamReposImpact.mockResolvedValue({ sandboxes: 1, triggers: 0, schedules: 0 })
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  await userEvent.click(await screen.findByRole("button", { name: "Tirar gitlab.com/acme da lista" }))
+  expect(await screen.findByText("1 sandbox perde o acesso ao repositório. Nada é apagado.")).toBeInTheDocument()
+  expect(api.getTeamReposImpact).toHaveBeenCalledWith("team-web", only())
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  expect(screen.getByText("gitlab.com/acme")).toBeInTheDocument()
+  expect(api.setTeamRepos).not.toHaveBeenCalled()
+  expect(api.getOrganizationRepos).not.toHaveBeenCalled()
+})
+
+it("não mostra lista que não conseguiu ler", async () => {
+  api.getTeamRepos.mockRejectedValue(new Error("fora do ar"))
+  renderWithQuery(<TeamsSection />)
+  await openTeam()
+  expect(await screen.findByText(/os repositórios: fora do ar/)).toBeInTheDocument()
+  expect(screen.queryByLabelText(KIND)).toBeNull()
 })

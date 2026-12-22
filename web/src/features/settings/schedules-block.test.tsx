@@ -35,6 +35,7 @@ const deps: Schedule = {
   ownerId: "ana",
   can: OWNER_CAN.trigger,
   nextRunAt: new Date(Date.now() + 3600_000).toISOString(),
+  blocked: "",
   lastEvent: "concluída",
   lastEventAt: new Date(Date.now() - 60_000).toISOString(),
 }
@@ -239,6 +240,19 @@ it("mantém a conta da tarefa e só envia a que a pessoa trocar", async () => {
       expect.objectContaining({ connectionId: "con-trabalho" })
     )
   )
+})
+
+it("a tarefa parada diz por quê e ainda dá para editar, mas não mudar para outro repositório fora da lista", async () => {
+  const blocked = "a organização não deixa os agentes trabalharem em github.com/dono/api"
+  api.listSchedules.mockResolvedValue([{ ...deps, blocked }])
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "", blocked, candidates: [] })
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText(`Parado: ${blocked}.`)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Editar Dependências" }))
+  expect(await screen.findByText(`${blocked}.`)).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled()
+  await userEvent.type(screen.getByLabelText("Repositório (opcional)"), "-2")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled())
 })
 
 it("o maintainer edita sem ver as contas nem depender das dele", async () => {

@@ -15,6 +15,7 @@ import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { ListenEditor } from "../listen-field"
 import { LoadError } from "../load-error"
 import { SettingsGroupBlock } from "../settings-section"
+import { Stopped } from "../stopped"
 import { TriggerAccountEditor } from "./trigger-account"
 import { InstructionsEditor, AllowedUsersEditor, TaskAgentEditor } from "./trigger-fields"
 import { WebhookInstructions, WebhookPopover } from "./webhook-setup"
@@ -112,6 +113,7 @@ function TriggerList({ showEmpty }: { showEmpty: boolean }) {
               {origin(t) && (
                 <p className="truncate text-xs text-muted-foreground first-letter:uppercase">{origin(t)}</p>
               )}
+              <Stopped reason={t.blocked} />
               <InstructionsEditor trigger={t} />
               <div>
                 <TriggerAccountEditor trigger={t} />

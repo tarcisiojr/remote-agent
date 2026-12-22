@@ -10,6 +10,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { SettingsGroupBlock } from "../settings-section"
+import { OrganizationRepos, TeamRepos } from "./level-repos"
 import { TeamLimits } from "./team-limits"
 import { useRefreshTeams } from "./use-refresh-teams"
 
@@ -61,6 +62,7 @@ export function TeamSettings({ team, organization }: { team: Team; organization:
         disabled={save.isPending}
         onChange={(limits) => save.mutate({ policy: { ...team.policy, limits } })}
       />
+      <TeamRepos teamId={team.id} />
       <ConfirmDeleteButton
         label={`Apagar o time ${team.name}`}
         title={`Apagar o time ${team.name}?`}
@@ -103,6 +105,7 @@ export function OrganizationBlock({ organization }: { organization: Organization
         }
         onChange={(maintainersEdit) => save.mutate({ policy: { ...organization.policy, maintainersEdit } })}
       />
+      <OrganizationRepos />
     </SettingsGroupBlock>
   )
 }

@@ -17,13 +17,17 @@ export const queryKeys = {
   connectionServers: ["connection-servers"],
   connectionPermissions: (id: string) => ["connections", id, "permissions"],
   connectionUsage: (id: string) => ["connections", id, "usage"],
-  connectionMatch: (repoUrl: string) => ["connections", "match", repoUrl],
+  connectionMatch: (repoUrl: string, teamId: string, connectionId: string) =>
+    ["connections", "match", repoUrl, teamId, connectionId] as const,
+  repoSearch: (term: string, connectionIds: string[], teamId: string) =>
+    ["connections", "search", term, connectionIds, teamId] as const,
   limits: ["limits"],
   limitsPreview: (limits: unknown) => ["limits", "preview", limits],
   /** Todas as políticas em vigor; a de cada time vem depois. */
   policy: ["policy"],
   policyOf: (teamId: string) => ["policy", teamId],
   organization: ["organization"],
+  organizationRepos: ["organization", "repositories"],
   networkHosts: ["network", "hosts"],
   networkBlocks: ["network", "blocks"],
   loginOptions: ["login-options"],
@@ -48,6 +52,7 @@ export const queryKeys = {
   tasks: ["tasks"],
   teams: ["teams"],
   teamMembers: (id: string) => ["teams", id, "members"],
+  teamRepos: (id: string) => ["teams", id, "repositories"],
   themes: ["themes"],
   triggers: ["triggers"],
   triggerWebhook: (id: string) => ["trigger-webhook", id],

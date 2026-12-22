@@ -312,8 +312,55 @@ export interface Connection {
   scopes: string[]
   /** É a usada no servidor quando nenhum alcance decide. */
   default: boolean
+  /** Em quais repositórios a plataforma usa a conta. */
+  repositories: RepoRule
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * Repositórios em que os agentes podem trabalhar: todos, ou só os de `only`,
+ * cada um um repositório ou um grupo ("gitlab.example.com/acme"). Vazia, nenhum.
+ */
+export interface RepoRule {
+  all: boolean
+  only: string[]
+}
+
+/** Troca uma lista. Se `previous` já não é a que vale, a resposta é 409. */
+export interface RepoRuleChange extends RepoRule {
+  /** A lista que a pessoa viu antes de mudar. */
+  previous: RepoRule
+}
+
+/** Quanto pararia com uma lista nova na organização ou no time. */
+export interface RepoImpact {
+  sandboxes: number
+  triggers: number
+  schedules: number
+}
+
+/** Repositório que o token de uma conta alcança. */
+export interface RepoFound {
+  /** Servidor/caminho, como nas listas. */
+  name: string
+  url: string
+  /** As listas em vigor o liberam. */
+  allowed: boolean
+}
+
+export interface RepoSearch {
+  term: string
+  /** A partir de 1. */
+  page: number
+  /** Time do recurso que usaria o repositório. */
+  teamId?: string
+}
+
+export interface RepoResults {
+  items: RepoFound[]
+  /** Nulo quando não há mais. */
+  nextPage: number | null
 }
 
 /** Servidor de código em que dá para conectar uma conta. */
@@ -332,10 +379,14 @@ export interface ConnectionRequest {
   baseUrl?: string
   scopes?: string[]
   default?: boolean
+  repositories: RepoRule
 }
 
 /** `confirm` aceita que a conta passe a ser de outro usuário ou servidor. */
-export type ConnectionPatch = Partial<Omit<ConnectionRequest, "provider">> & { confirm?: boolean }
+export type ConnectionPatch = Partial<Omit<ConnectionRequest, "provider" | "repositories">> & {
+  repositories?: RepoRuleChange
+  confirm?: boolean
+}
 
 /** O que usa uma conta, para a pessoa ver antes de apagá-la. */
 export interface ConnectionUsage {
@@ -347,7 +398,9 @@ export interface ConnectionUsage {
 export interface ConnectionMatch {
   /** Vazio, `reason` diz por quê. */
   connectionId: string
-  reason: "" | "not_connected" | "connection_ambiguous"
+  reason: "" | "not_connected" | "connection_ambiguous" | "repository_not_allowed"
+  /** Quem não deixa trabalhar no repositório e quem pode mudar isso; vazio, pode. */
+  blocked: string
   /** As contas da pessoa no servidor do repositório. */
   candidates: Connection[]
 }
@@ -455,6 +508,8 @@ export interface Trigger extends Owned, Permitted {
   /** Marca dos comentários, só com "mention". */
   mention: string
   webhookUrl: string
+  /** Por que está parado: uma lista não libera o repositório. Vazio, trabalha. */
+  blocked: string
   createdAt: string
   /** O que aconteceu com o último evento recebido. */
   lastEvent: string
@@ -533,6 +588,8 @@ export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitte
   id: string
   /** Nulo quando está pausada. */
   nextRunAt: string | null
+  /** Por que está parada: uma lista não libera o repositório. Vazio, trabalha. */
+  blocked: string
   lastEvent: string
   lastEventAt: string | null
 }
@@ -1013,6 +1070,14 @@ export interface PlatformApi {
   setWebhookPolicy(policy: WebhookPolicy): Promise<void>
   getOrganization(): Promise<Organization>
   setOrganization(organization: Organization): Promise<Organization>
+  /** Repositórios que a organização libera; só o administrador. */
+  getOrganizationRepos(): Promise<RepoRule>
+  setOrganizationRepos(change: RepoRuleChange): Promise<RepoRule>
+  getOrganizationReposImpact(rule: RepoRule): Promise<RepoImpact>
+  /** Os que o time libera; valem junto com os da organização. */
+  getTeamRepos(teamId: string): Promise<RepoRule>
+  setTeamRepos(teamId: string, change: RepoRuleChange): Promise<RepoRule>
+  getTeamReposImpact(teamId: string, rule: RepoRule): Promise<RepoImpact>
   /** Os times da pessoa; para o administrador, todos. */
   listTeams(): Promise<Team[]>
   createTeam(name: string): Promise<Team>
@@ -1056,7 +1121,11 @@ export interface PlatformApi {
   /** Confere ao vivo o que o token da conta permite. */
   getConnectionPermissions(id: string): Promise<TokenReport>
   getConnectionUsage(id: string): Promise<ConnectionUsage>
-  matchConnection(repoUrl: string): Promise<ConnectionMatch>
+  /** O que usa a conta e perderia o repositório com esta lista. */
+  getConnectionImpact(id: string, rule: RepoRule): Promise<ConnectionUsage>
+  /** Procura no servidor, com o token da conta; só o dono. */
+  searchRepositories(connectionId: string, search: RepoSearch): Promise<RepoResults>
+  matchConnection(repoUrl: string, use?: { teamId?: string; connectionId?: string }): Promise<ConnectionMatch>
   getNotifications(): Promise<NotificationSettings>
   /** Liga os avisos no espaço do webhook; a plataforma manda uma mensagem de boas-vindas antes de guardar. */
   connectGoogleChat(url: string): Promise<void>

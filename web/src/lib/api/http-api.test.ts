@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
+import { ALL_REPOS } from "../repo-rule"
 import { createHttpApi, MAX_UPLOAD_BYTES, request } from "./http-api"
 import { ApiError } from "./types"
 
@@ -282,11 +283,14 @@ describe("integrações, segredos e automação", () => {
     const api = createHttpApi(fetcher)
     await expect(api.listConnections()).resolves.toEqual([{ id: "con-1" }])
     await expect(api.listConnectionServers()).resolves.toEqual([{ provider: "gitlab" }])
-    await api.createConnection({ provider: "gitlab", token: "glpat" })
+    await api.createConnection({ provider: "gitlab", token: "glpat", repositories: ALL_REPOS })
     await api.updateConnection("con-1", { name: "Trabalho" })
     await api.getConnectionPermissions("con-1")
     await api.getConnectionUsage("con-1")
     await api.matchConnection("https://gitlab.com/a/b")
+    await api.matchConnection("https://gitlab.com/a/b", { teamId: "t1", connectionId: "con-1" })
+    await api.searchRepositories("con-1", { term: "a b", page: 2 })
+    await api.getConnectionImpact("con-1", ALL_REPOS)
     await api.deleteConnection("con-1")
     await api.setSandboxConnection("sbx-1", "con-1")
     await api.getNotifications()
@@ -317,7 +321,10 @@ describe("integrações, segredos e automação", () => {
       "PATCH /api/v1/connections/con-1",
       "GET /api/v1/connections/con-1/permissions",
       "GET /api/v1/connections/con-1/usage",
-      "GET /api/v1/connections/match?repoUrl=https%3A%2F%2Fgitlab.com%2Fa%2Fb",
+      "GET /api/v1/connections/match?repoUrl=https%3A%2F%2Fgitlab.com%2Fa%2Fb&teamId=&connectionId=",
+      "GET /api/v1/connections/match?repoUrl=https%3A%2F%2Fgitlab.com%2Fa%2Fb&teamId=t1&connectionId=con-1",
+      "GET /api/v1/connections/con-1/repositories?search=a+b&page=2&teamId=",
+      "POST /api/v1/connections/con-1/repositories/impact",
       "DELETE /api/v1/connections/con-1",
       "PATCH /api/v1/sandboxes/sbx-1",
       "GET /api/v1/notifications",
@@ -345,6 +352,28 @@ describe("integrações, segredos e automação", () => {
       expect(c[1].headers["X-Requested-With"]).toBe("remote-agents")
     }
   })
+})
+
+it("chama as rotas das listas de repositórios", async () => {
+  const fetcher = vi.fn().mockImplementation(async () => jsonResponse(200, ALL_REPOS))
+  const api = createHttpApi(fetcher)
+  const only = { all: false, only: ["gitlab.com/acme"] }
+  const change = { ...only, previous: ALL_REPOS }
+  await api.getOrganizationRepos()
+  await api.setOrganizationRepos(change)
+  await api.getOrganizationReposImpact(only)
+  await api.getTeamRepos("t1")
+  await api.setTeamRepos("t1", change)
+  await api.getTeamReposImpact("t1", only)
+  expect(fetcher.mock.calls.map((c) => `${c[1]?.method ?? "GET"} ${c[0]}`)).toEqual([
+    "GET /api/v1/organization/repositories",
+    "PUT /api/v1/organization/repositories",
+    "POST /api/v1/organization/repositories/impact",
+    "GET /api/v1/teams/t1/repositories",
+    "PUT /api/v1/teams/t1/repositories",
+    "POST /api/v1/teams/t1/repositories/impact",
+  ])
+  expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual(change)
 })
 
 it("chama as rotas dos tokens de API", async () => {

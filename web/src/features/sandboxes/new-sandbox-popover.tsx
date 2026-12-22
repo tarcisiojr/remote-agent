@@ -10,7 +10,8 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import { AccountField } from "@/features/connections/account-field"
+import { AccountField, RepoBlocked } from "@/features/connections/account-field"
+import { RepoUrlInput } from "@/features/connections/repo-search"
 import { useAccountChoice } from "@/features/connections/use-connections"
 import { TeamField } from "@/features/teams/team-field"
 import { api } from "@/lib/api"
@@ -48,7 +49,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
   // Trocar de time pode tirar da lista o que já estava escolhido.
   const size = sizes.some((s) => s.name === chosenSize) ? chosenSize : BLUEPRINT_SIZE
   const repoError = validateRepoUrl(repoUrl.trim())
-  const account = useAccountChoice(repoUrl.trim())
+  const account = useAccountChoice(repoUrl.trim(), "", teamId)
   const shownRepoError = repoTouched ? repoError : null
 
   const create = useMutation({
@@ -106,7 +107,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!repoError && !account.undecided) {
+            if (!repoError && !account.undecided && !account.blocked) {
               create.mutate()
             }
           }}
@@ -141,17 +142,19 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
             </Field>
             <Field data-invalid={shownRepoError ? true : undefined}>
               <FieldLabel htmlFor="new-sandbox-repo">Repositório</FieldLabel>
-              <Input
+              <RepoUrlInput
                 id="new-sandbox-repo"
                 placeholder="https://gitlab.com/grupo/projeto.git"
-                className="font-mono"
                 value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
+                onChange={setRepoUrl}
+                teamId={teamId}
                 onBlur={() => setRepoTouched(true)}
                 aria-invalid={shownRepoError ? true : undefined}
               />
               {shownRepoError ? (
                 <FieldError>{shownRepoError}</FieldError>
+              ) : account.blocked ? (
+                <RepoBlocked reason={account.blocked} />
               ) : (
                 <FieldDescription>
                   {account.missing
@@ -207,7 +210,7 @@ export function NewSandboxPopover({ onCreated }: { onCreated?: (id: string) => v
               type="submit"
               size="sm"
               className="pointer-coarse:h-11"
-              disabled={!!repoError || account.undecided || create.isPending}
+              disabled={!!repoError || account.undecided || !!account.blocked || create.isPending}
             >
               {create.isPending && <Spinner data-icon="inline-start" />}
               Criar sandbox

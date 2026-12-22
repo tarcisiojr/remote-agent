@@ -4,7 +4,7 @@ import { CircleAlertIcon, FolderGit2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { AccountField } from "@/features/connections/account-field"
+import { AccountField, RepoBlocked } from "@/features/connections/account-field"
 import { canChooseAccount, useAccountChoice, useConnections } from "@/features/connections/use-connections"
 import { api, type Trigger } from "@/lib/api"
 import { allows } from "@/lib/permissions"
@@ -19,7 +19,10 @@ import { triggerTitle } from "./trigger-title"
 export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
   const connections = useConnections()
   const [open, setOpen] = useState(false)
-  if (!allows(trigger, "trigger:account") || !canChooseAccount(connections.data, trigger.repoUrl, trigger.connectionId)) {
+  if (
+    !allows(trigger, "trigger:account") ||
+    !canChooseAccount(connections.data, trigger.repoUrl, trigger.connectionId)
+  ) {
     return null
   }
   const current = connections.data?.find((c) => c.id === trigger.connectionId)
@@ -53,7 +56,7 @@ export function TriggerAccountEditor({ trigger }: { trigger: Trigger }) {
 
 function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId)
+  const choice = useAccountChoice(trigger.repoUrl, trigger.connectionId, trigger.teamId)
   const save = useMutation({
     mutationFn: (connectionId: string) => api.updateTrigger(trigger.id, { connectionId }),
     onSuccess: async () => {
@@ -78,6 +81,7 @@ function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void
       }}
     >
       <AccountField id={`account-${trigger.id}`} choice={choice} />
+      <RepoBlocked reason={choice.blocked} />
       <div className="flex flex-col gap-2 text-sm text-muted-foreground">
         <p>
           A troca vale também para as sandboxes das tarefas já criadas, em andamento ou concluídas, menos aquelas em que
@@ -89,7 +93,7 @@ function AccountForm({ trigger, onDone }: { trigger: Trigger; onDone: () => void
         type="submit"
         size="sm"
         className="self-start pointer-coarse:h-11"
-        disabled={!choice.picked || save.isPending}
+        disabled={!choice.picked || choice.blocked !== "" || save.isPending}
       >
         Salvar
       </Button>

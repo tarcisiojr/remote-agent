@@ -42,35 +42,44 @@ export interface AccountChoice {
   gone: boolean
   /** Falta escolher: a plataforma recusaria o pedido. */
   undecided: boolean
+  /** Quem não deixa trabalhar no repositório e quem pode mudar isso; vazio, pode. */
+  blocked: string
 }
 
 /**
  * A conta que um repositório usa, decidida pela plataforma enquanto se digita a
- * URL. `current` é a do recurso que já existe.
+ * URL. `current` é a do recurso que já existe, e `teamId`, o time dele: a lista
+ * de repositórios do time também decide.
  */
-export function useAccountChoice(repoUrl: string, current = ""): AccountChoice {
-  const [choice, setChoice] = useState("")
+export function useAccountChoice(repoUrl: string, current = "", teamId = ""): AccountChoice {
+  const [choice, setChoice] = useState({ id: "", host: "" })
   const url = useDebounced(repoUrl)
   const valid = url !== "" && validateRepoUrl(url) === null
+  // A conta escolhida só vale no servidor em que foi escolhida.
+  const chosen = choice.host === hostOf(url) ? choice.id : ""
+  const connectionId = chosen || current
   const match = useQuery({
-    queryKey: queryKeys.connectionMatch(url),
-    queryFn: () => api.matchConnection(url),
+    queryKey: queryKeys.connectionMatch(url, teamId, connectionId),
+    queryFn: () => api.matchConnection(url, { teamId, connectionId }),
     enabled: valid,
+    // Trocar a conta ou o time não muda as opções: elas ficam até a resposta nova.
+    placeholderData: (previous, query) => (query?.queryKey[2] === url ? previous : undefined),
   })
   // Enquanto a URL muda, a resposta é da anterior: uma escolha antiga não vale.
   const data = valid && url === repoUrl ? match.data : undefined
   const candidates = data?.candidates ?? []
   const has = (id: string) => candidates.some((c) => c.id === id)
-  const picked = has(choice) ? choice : undefined
+  const picked = has(chosen) ? chosen : undefined
   const gone = !!data && current !== "" && !has(current)
   return {
     candidates,
     // A identidade não muda sozinha: sem a conta atual, a pessoa escolhe outra.
     selected: picked ?? (gone ? "" : current || (data?.connectionId ?? "")),
     picked,
-    pick: setChoice,
+    pick: (id) => setChoice({ id, host: hostOf(url) ?? "" }),
     missing: !!data && candidates.length === 0,
     gone,
     undecided: !picked && !current && data?.reason === "connection_ambiguous",
+    blocked: match.isPlaceholderData ? "" : (data?.blocked ?? ""),
   }
 }

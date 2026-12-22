@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Trash2Icon } from "lucide-react"
 
@@ -15,17 +15,11 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { sandboxLabel } from "@/features/sessions/model"
 import { api, type Connection } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { LoadError } from "../load-error"
-
-/** Aonde levam os nomes do que usa uma conta. */
-export interface UsageLinks {
-  onShowSandbox: (sandboxId: string) => void
-  onOpenAutomation: () => void
-}
+import { UsageDetails, type UsageLinks } from "./usage-details"
 
 /** Apaga a conta depois de mostrar o que deixa de funcionar com ela. */
 export function DeleteConnectionButton({ connection: c, links }: { connection: Connection; links: UsageLinks }) {
@@ -92,55 +86,13 @@ function ConnectionUsage({ id, onShowSandbox, onOpenAutomation }: { id: string }
   if (usage.isError) {
     return <LoadError what="o que usa a conta" error={usage.error} onRetry={() => void usage.refetch()} />
   }
-  const { sandboxes, triggers } = usage.data
-  if (sandboxes.length + triggers.length === 0) {
-    return <p className="text-sm text-muted-foreground">Nenhuma sandbox ou gatilho usa esta conta.</p>
-  }
   return (
-    <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <p>Param de falar com o repositório até você escolher outra conta em cada um:</p>
-      <div className="flex max-h-56 flex-col gap-3 overflow-y-auto">
-        {sandboxes.length > 0 && (
-          <UsageList title="Sandboxes">
-            {sandboxes.map((s) => (
-              <UsageItem key={s.id} repoUrl={s.repoUrl} onClick={() => onShowSandbox(s.id)}>
-                {sandboxLabel(s)}
-              </UsageItem>
-            ))}
-          </UsageList>
-        )}
-        {triggers.length > 0 && (
-          <UsageList title="Gatilhos e tarefas agendadas">
-            {triggers.map((t) => (
-              <UsageItem key={t.id} repoUrl={t.repoUrl} onClick={onOpenAutomation}>
-                {t.name || "Gatilho do repositório"}
-              </UsageItem>
-            ))}
-          </UsageList>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function UsageList({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-      <ul className="flex flex-col">{children}</ul>
-    </section>
-  )
-}
-
-function UsageItem({ repoUrl, onClick, children }: { repoUrl: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <li className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-      <Button variant="link" size="sm" className="h-7 max-w-full px-0 pointer-coarse:h-11" onClick={onClick}>
-        <span className="truncate">{children}</span>
-      </Button>
-      <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-        {repoUrl.replace(/^https:\/\//, "")}
-      </span>
-    </li>
+    <UsageDetails
+      usage={usage.data}
+      title="Param de falar com o repositório até você escolher outra conta em cada um:"
+      empty="Nenhuma sandbox ou gatilho usa esta conta."
+      onShowSandbox={onShowSandbox}
+      onOpenAutomation={onOpenAutomation}
+    />
   )
 }

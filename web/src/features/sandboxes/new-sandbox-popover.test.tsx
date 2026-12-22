@@ -13,6 +13,8 @@ const { api, toast } = vi.hoisted(() => ({
     suspendSandbox: vi.fn(),
     getPolicy: vi.fn(),
     matchConnection: vi.fn(),
+    listConnections: vi.fn(),
+    searchRepositories: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -23,6 +25,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.listBlueprints.mockResolvedValue([])
   api.getPolicy.mockResolvedValue(policy({ sizes: [] }))
+  api.listConnections.mockResolvedValue([])
   api.matchConnection.mockResolvedValue({ connectionId: "", reason: "not_connected", candidates: [] })
 })
 
@@ -164,4 +167,67 @@ it("no limite de ligadas, suspende uma e cria sem perder o formulário", async (
   expect(api.suspendSandbox).toHaveBeenCalledWith("sbx-9")
   expect(api.createSandbox).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Corrigir o login" }))
   expect(toast.error).not.toHaveBeenCalled()
+})
+
+const found = (name: string, allowed = true) => ({ name, url: `https://${name}`, allowed })
+
+it("sugere os repositórios das contas e preenche a URL do escolhido", async () => {
+  let down = true
+  api.listConnections.mockResolvedValue([account(), { ...PERSONAL_ACCOUNT, baseUrl: "https://git.example.com" }])
+  api.searchRepositories.mockImplementation(async (id: string, { page }: { page: number }) => {
+    if (id === "con-pessoal") {
+      if (down) throw new Error("o token não lista projetos")
+      return { items: [found("git.example.com/ana/site")], nextPage: null }
+    }
+    return page === 1
+      ? { items: [found("gitlab.com/acme/api"), found("gitlab.com/acme/<b>x</b>", false)], nextPage: 2 }
+      : { items: [found("gitlab.com/acme/web")], nextPage: null }
+  })
+  const { user } = await open()
+  const repo = screen.getByLabelText("Repositório")
+  await user.type(repo, "acme")
+  expect(await screen.findByRole("option", { name: "gitlab.com/acme/api" })).toBeInTheDocument()
+  expect(api.searchRepositories).toHaveBeenCalledWith("con-trabalho", { term: "acme", page: 1, teamId: "" })
+  // O nome vem do servidor: aparece como texto, e o que a lista não libera não dá para escolher.
+  expect(screen.getByRole("option", { name: /<b>x<\/b>Não liberado/ })).toHaveAttribute("aria-disabled", "true")
+  expect(screen.getByText(/Não deu para procurar em Pessoal: o token não lista projetos/)).toBeInTheDocument()
+
+  await user.click(screen.getByRole("option", { name: "Mostrar mais" }))
+  const web = await screen.findByRole("option", { name: "gitlab.com/acme/web" })
+  // Só falta a conta que falhou: ela é procurada de novo, e as outras não.
+  expect(screen.queryByRole("option", { name: "Mostrar mais" })).toBeNull()
+  down = false
+  await user.click(screen.getByRole("option", { name: "Tentar de novo" }))
+  expect(await screen.findByRole("option", { name: "git.example.com/ana/site" })).toBeInTheDocument()
+  expect(screen.queryByText(/Não deu para procurar/)).toBeNull()
+  expect(screen.queryByRole("option", { name: "Tentar de novo" })).toBeNull()
+  expect(
+    api.searchRepositories.mock.calls.filter(([id, { term }]) => id === "con-trabalho" && term === "acme")
+  ).toHaveLength(2)
+  expect(repo).toHaveValue("acme")
+  await user.click(web)
+  expect(repo).toHaveValue("https://gitlab.com/acme/web")
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull())
+})
+
+it("quem digita o endereço não vê sugestões", async () => {
+  api.listConnections.mockResolvedValue([account()])
+  api.searchRepositories.mockResolvedValue({ items: [], nextPage: null })
+  const { user } = await open()
+  const repo = screen.getByLabelText("Repositório")
+  await user.type(repo, "nada")
+  expect(await screen.findByText(/Nenhum repositório encontrado/)).toBeInTheDocument()
+  await user.clear(repo)
+  await user.type(repo, "https://gitlab.com/g/p")
+  await waitFor(() => expect(screen.queryByText(/Nenhum repositório encontrado/)).toBeNull())
+  expect(screen.getByRole("button", { name: "Criar sandbox" })).toBeEnabled()
+})
+
+it("não cria num repositório que uma lista não libera, e diz quem muda", async () => {
+  const blocked = "a organização não deixa os agentes trabalharem em gitlab.com/g/p; quem administra pode liberá-lo"
+  api.matchConnection.mockResolvedValue({ connectionId: "", reason: "", blocked, candidates: [account()] })
+  const { user } = await open()
+  await user.type(screen.getByLabelText("Repositório"), "https://gitlab.com/g/p")
+  expect(await screen.findByText(`${blocked}.`)).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Criar sandbox" })).toBeDisabled()
 })
