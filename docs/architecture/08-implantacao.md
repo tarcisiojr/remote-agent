@@ -114,7 +114,7 @@ No ambiente local o domínio é `preview.localhost:8090`; na VM de teste, `previ
 Pré-requisitos no cluster:
 
 - Um CNI que aplique NetworkPolicy (ex.: Cilium, Calico).
-- PostgreSQL, OpenBao (com o motor KV v2 em `secret/`) e um provedor OIDC. O chart não instala nenhum deles. O cliente OIDC precisa aceitar o retorno em `<publicURL>/api/auth/callback`.
+- PostgreSQL 15 ou mais novo, OpenBao (com o motor KV v2 em `secret/`) e um provedor OIDC. O chart não instala nenhum deles. O cliente OIDC precisa aceitar o retorno em `<publicURL>/api/auth/callback`.
 - **A primeira versão, a 0.1.0, ainda não foi publicada:** até lá, construa as imagens e instale a partir do código, como descrito abaixo do comando. Depois dela, as imagens da plataforma já vêm no chart publicado, [assinadas](../operations/versoes.md#conferir-a-assinatura). As dos agentes não são publicadas: [construa-as](../operations/versoes.md#imagens-dos-agentes) e aponte `images.agents.claude` e `images.agents.opencode` (vazias, o agente precisa estar no blueprint). Os agentes são volumes de imagem (o recurso `ImageVolume` precisa estar ligado no cluster), e, com `sandboxes.docker`, as imagens deles ficam no registry do cluster, com o nome `remote-agents/agent-*`, como no `deploy/vm/install.sh`.
 
 ```bash

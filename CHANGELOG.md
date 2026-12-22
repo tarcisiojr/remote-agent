@@ -15,7 +15,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 - **GitLab e GitHub**: clone, push e abertura de MR ou PR em rascunho com a conta da pessoa, sem o token entrar na sandbox.
 - **Automação**: gatilhos por issue, comentário e alertas (Grafana, Datadog e qualquer webhook), tarefas agendadas e sandboxes de reserva por gatilho.
 - **Docker por sandbox**, isolado na microVM, e preview no navegador das portas que o agente sobe.
-- **Login** por OIDC, e-mail e senha, Google e outros provedores, com os papéis `admin` e `dev`.
+- **Login** por OIDC, e-mail e senha, Google e outros provedores, com os papéis `admin`, `auditor` e `dev`.
+- **Times**: sandboxes, automações, blueprints e notas podem ser vistos por um time, com maintainers e membros. O terminal é só do dono, inclusive para o administrador.
 - **Avisos** quando o agente precisa da pessoa, também pelo Google Chat.
 - **Administração** na interface: tempos, limites, destinos de rede liberados, temas da empresa e auditoria.
 - **Instalação** por um chart Helm, com imagens para `linux/amd64` e `linux/arm64` publicadas por digest, assinadas e com SBOM e proveniência. As imagens dos agentes não são publicadas: cada instalação constrói as suas.

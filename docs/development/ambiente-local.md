@@ -108,7 +108,7 @@ Se a porta 5173 estiver ocupada, escolha outra com `WEB_PORT`: na linha de coman
 | Control plane | http://localhost:8090 | única porta de entrada da interface |
 | Keycloak | http://localhost:8081 | realm `remote-agents` |
 | Preview das portas | http://`<sandbox>`-`<porta>`.preview.localhost:8090 | aberto pelo menu da sandbox, "Abrir no navegador" (ADR 0010) |
-| Postgres | localhost:5432 | usado também pelos testes do `pgstore` |
+| Postgres | localhost:5432 | usado também pelos testes do `pgstore`; o esquema exige a versão 15 ou mais nova |
 | Relay, egress, OpenBao | só na rede interna | |
 
 ### Usuários de teste

@@ -112,9 +112,9 @@ Uma instalação é uma organização, com times. A pessoa tem um papel na organ
 | Papel | O que faz |
 |---|---|
 | `admin` | Administra a plataforma, cria e apaga times. Vê que as sandboxes existem, suspende e apaga; **não entra** no terminal, nos anexos, nas mudanças nem no preview de outra pessoa |
-| `auditor` | Só lê a auditoria. Não cria nem opera agentes, nem participa do que é de um time |
+| `auditor` | Só lê a auditoria, sem o texto das sessões. Não cria nem opera agentes, nem participa do que é de um time |
 | `dev` | Usa a plataforma |
-| `maintainer` (do time) | Cuida dos membros do time e altera ou apaga o que é dele |
+| `maintainer` (do time) | Cuida dos membros do time, suspende e apaga o que é dele. Altera, retoma e executa só com `maintainersEdit` |
 | `member` (do time) | Vê o que é do time e põe nele o que é seu |
 
 Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser que o dono os ponha num time. O dono continua o mesmo, e a credencial usada é sempre a dele.
@@ -123,17 +123,29 @@ Sandbox, gatilho, agendamento, blueprint salvo e nota são pessoais, a não ser 
 |---|---|---|---|---|---|
 | Ver a sandbox do time | sim | sim | sim | sim | não |
 | Terminal, anexos, mudanças e preview | sim | não | não | não | não |
+| Atividade da sandbox do time | sim | sem o texto das sessões | sem o texto das sessões | não | não |
 | Suspender e apagar a sandbox | sim | sim | não | sim | não |
-| Renomear e retomar a sandbox | sim | sim | não | não | não |
+| Renomear e retomar a sandbox | sim | com a regra | não | não | não |
 | Ver gatilho, agendamento e nota do time | sim | sim | sim | não | não |
-| Alterar gatilho, agendamento e nota | sim | sim | não | não | não |
+| Alterar gatilho, agendamento e nota; executar agendamento | sim | com a regra | não | não | não |
+| Repositório, blueprint, permissões do agente e time do agendamento | sim | não | não | não | não |
 | Apagar gatilho e agendamento | sim | sim | não | sim | não |
-| Segredo do gatilho, quem o aciona e troca de time | sim | não | não | não | não |
+| Apagar nota | sim | sim | não | não | não |
+| Segredo do gatilho e quem o aciona | sim | não | não | não | não |
+| Editar blueprint do time | sim | com a regra | não | sim | não |
+
+"Com a regra" é `maintainersEdit`, explicada abaixo. Repositório, blueprint e permissões de um gatilho não mudam depois de criado.
 
 - O que a pessoa não alcança responde 404, como se não existisse.
-- **Regra ajustável**: `maintainersEdit` (ligada) deixa os maintainers alterarem e apagarem o que é do time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. Ela merece atenção: as instruções de um gatilho rodam com a conta do dono dele.
+- **Regra ajustável**: `maintainersEdit` (desligada) deixa os maintainers alterarem, retomarem e executarem o que é dos colegas de time. A organização a define, e o time pode desligá-la, nunca ligá-la contra a organização. **Quem a liga deixa os maintainers fazerem agentes agir com a conta de outra pessoa**: as instruções que um maintainer escreve num gatilho ou agendamento rodam com o login, os tokens e as variáveis do dono.
+- **Blueprint de time**: quem edita um blueprint do time (quem o criou, um administrador ou, com a regra, um maintainer) executa scripts nas sandboxes de quem o usa. Usar o blueprint de alguém é confiar nessa pessoa. A cópia de um blueprint do time, ou da sandbox que nasceu dele, fica no mesmo time.
+- **Texto das sessões**: perguntas e andamento do agente, pedidos de variável, instruções e títulos de notas aparecem na auditoria só para o dono e para quem fez a ação. Os outros leitores veem que a ação aconteceu, com `detailHidden`. A lista do que é aberto fica em `internal/controlplane/audit.go`; ação nova nasce oculta.
+- **O administrador não vê a atividade** da sandbox de outra pessoa: para saber quem fez o quê, há a auditoria.
+- Quem age aparece na auditoria: executar o agendamento de um colega registra quem pediu, e a execução na hora marcada, a plataforma.
+- A conta bloqueada, ou que virou auditora, deixa de emprestar credenciais: o git das sandboxes dela para de receber o token.
 - Sair do time, ou o time ser apagado, devolve os recursos ao dono; nada é apagado.
-- A plataforma não deixa rebaixar nem bloquear o último administrador. Isso não cobre o papel que vem do SSO: quem manda nele é o provedor, a cada login.
+- A organização nunca fica sem administrador: a plataforma não rebaixa nem bloqueia o último ativo. Se o SSO mandar rebaixá-lo no login, ele continua administrador, e isso vai para a auditoria (`person.last_admin`) e para o log.
+- O SSO da instalação só distingue administrador e dev. Ele não cria auditores, e refaz o papel a cada login: para ter um auditor, use uma conta da plataforma ou um provedor sem papel de administrador configurado.
 - Mudanças na organização, em times, membros e papéis vão para a auditoria.
 
 ### Temas e assets (T9)
@@ -169,7 +181,7 @@ Consequências no desenho:
 - **Não guardar** o `claude setup-token` dos usuários no cofre da plataforma.
 - **A memória dos agentes persiste entre sandboxes**: uma nota induzida por conteúdo malicioso influenciaria tarefas futuras. Por isso ela é de cada pessoa, o agente a recebe como referência (não como ordem), e cada gravação fica na auditoria. Notas com formato de credencial ou com o valor de uma variável da pessoa são recusadas. Risco que resta: uma nota geral pode levar detalhes de um repositório a sandboxes de outro, da mesma pessoa.
 - **Notas de time**: chegam aos agentes de todas as sandboxes do time, mas só pessoas as escrevem; o que o agente grava é sempre pessoal.
-- **Instruções do gatilho**: só o dono e, num time, os maintainers mudam, e o prompt diz que valem mais que o texto da issue. É uma orientação ao modelo, não uma barreira: quem limita o estrago continua sendo o isolamento da sandbox.
+- **Instruções do gatilho**: só o dono e, num time com `maintainersEdit`, os maintainers mudam, e o prompt diz que valem mais que o texto da issue. É uma orientação ao modelo, não uma barreira: quem limita o estrago continua sendo o isolamento da sandbox.
 - **Contas pessoais são permitidas** (decisão de 2026-12-19). Risco aceito e registrado: com conta pessoal, o código sai por uma conta que a empresa não controla (retenção e termos são os do plano pessoal). A plataforma registra na auditoria qual modo de autenticação cada sessão usou, quando o client permitir identificar.
 - 🔬 Confirmar com o jurídico e com a Anthropic antes de uso em escala: a política mudou várias vezes em 2026.
 

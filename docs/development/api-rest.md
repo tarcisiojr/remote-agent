@@ -41,6 +41,9 @@ Quem cria um recurso com endereço próprio recebe o cabeçalho `Location`.
   nem dono.
 - Ver uma sandbox não é ver o que há nela: quem não tem `sandbox:open` recebe as
   sessões sem título, prévia da tela nem aviso, e nenhuma porta.
+- Na atividade e em `/audit`, `detailHidden: true` diz que o detalhe existe, mas só
+  o dono e quem agiu o leem. Ação nova nasce assim até entrar em `openDetails`
+  (`internal/controlplane/audit.go`).
 - Rota nova com um id entra na tabela de `api/authz_test.go`, que diz quem passa.
   O teste falha se ela ficar de fora.
 
@@ -182,7 +185,7 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/suspend` | Suspende (202) |
 | `POST /sandboxes/{id}/resume` | Retoma (202) |
 | `GET /sandboxes/{id}/changes` | O que mudou no workspace da sandbox ligada: `{repo, branch, base, commits, files, truncated, activity}`. `base` é a branch padrão do remoto (vazia: só o que não foi commitado); `files` traz `status` (`added`, `modified`, `deleted`, `renamed`, `untracked`), `added` e `removed`; `activity` é o diário do agente (instruções, arquivos editados, comandos, ferramentas da plataforma, fim do turno), do Claude Code e dos launchers dele. Com `?path=`, o diff do arquivo: `{path, patch, binary, truncated}` (404 se o arquivo não mudou; 409 com a sandbox desligada) |
-| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint; com `teamId`, só o time o vê |
+| `POST /sandboxes/{id}/blueprints` | Salva o workspace como blueprint; com `teamId`, só o time o vê. Se a sandbox nasceu de um blueprint de time, a cópia fica nele, e outro `teamId` responde 422 |
 | `POST /sandboxes/{id}/sessions` | Abre uma sessão; `agent` escolhe um agente homologado (vazio: o do blueprint ou o padrão) |
 | `DELETE /sandboxes/{id}/sessions/{name}` | Encerra a sessão |
 | `GET /sandboxes/{id}/sessions/{name}/terminal` | Terminal (WebSocket) |
@@ -191,7 +194,7 @@ Endereços relativos a `/api/v1`.
 | `POST /sandboxes/{id}/previews` | Link de um minuto que abre a `port` da sandbox no navegador (só o dono; ADR 0010) |
 | `GET /sandboxes/{id}/previews/{port}` | Entrada do endereço fixo de uma porta: o preview manda para cá quem chega sem o cookie dele. Confere a sessão e o dono e redireciona ao link de um minuto; sem sessão, vai para a tela de entrada. Responde páginas, porque é o navegador que abre |
 | `GET /blueprints` | Lista |
-| `GET /blueprints/{id}` | Detalhe, com versões |
+| `GET /blueprints/{id}` | Detalhe, com versões e `can` |
 | `PUT /blueprints/{id}` | Salva uma versão (202: a imagem é construída depois) |
 | `DELETE /blueprints/{id}` | Apaga |
 | `POST /blueprints/{id}/duplicate` | Duplica |
@@ -199,7 +202,7 @@ Endereços relativos a `/api/v1`.
 | `GET /blueprint-proposals` | Propostas dos agentes |
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |
-| `GET /tasks` | Tarefas abertas por gatilhos e agendamentos |
+| `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
 | `GET /triggers` | Lista |
 | `POST /triggers` | Cria; a resposta traz o segredo. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente) |
 | `PATCH /triggers/{id}` | Muda `allowedUsers` (só o dono: é a conta dele que se empresta), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
@@ -235,7 +238,7 @@ Endereços relativos a `/api/v1`.
 | `PUT /agents/custom/{id}` | Altera um agente cadastrado; passos novos, ou salvar depois de uma falha, reinstalam. Recusa com 409 durante uma instalação |
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /organization` | Nome e regras (`policy`) da organização |
-| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` diz se os maintainers alteram e apagam o que é dos seus times |
+| `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem |
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |

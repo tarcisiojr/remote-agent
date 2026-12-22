@@ -62,6 +62,8 @@ A interface não compara papel nem dono. A API devolve, em `can`, o que a pessoa
 - Sandbox de outra pessoa aparece na barra lateral, sem as sessões, que também ficam fora da visão geral, dos avisos, da paleta e dos atalhos.
 - "Quem vê" escolhe o time ao criar sandbox, gatilho, agendamento, blueprint ou nota. Quem não está em nenhum time não vê o campo.
 - Configurações > Times aparece para quem administra e para quem está em algum time. Os membros só leem; os maintainers cuidam dos membros.
+- Os textos sobre o que os maintainers podem seguem a regra em vigor no time escolhido.
+- Quando o detalhe de uma ação é só do dono (`detailHidden`), a auditoria e a atividade dizem isso.
 
 ## Celular e tablet
 
