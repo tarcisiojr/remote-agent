@@ -70,7 +70,7 @@ func TestAdministradorCadastraAgentes(t *testing.T) {
 func TestInstalacaoDoAgenteSoParaOAdministrador(t *testing.T) {
 	h := newFullHarness(t)
 	installed := cp.Agent{
-		ID: "acme", Name: "Acme", Args: []string{"acme"}, Command: "acme", Prompt: cp.PromptNone, Custom: true,
+		ID: "acme", Name: "Acme", Args: []string{"acme"}, Command: "acme", Prompt: cp.PromptNone, Custom: true, Hosts: []string{}, Env: []string{},
 		Install: "RUN npm i -g @acme/cli", Image: "10.0.0.1:5000/remote-agents/agent-acme:1", Build: cp.AgentReady, BuildLog: "ok",
 	}
 	if err := h.store.SaveCustomAgent(context.Background(), installed); err != nil {

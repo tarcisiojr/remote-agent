@@ -17,11 +17,25 @@ type Themes struct{}
 func (Themes) Register(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("GET /api/theme.css", s.handleActiveThemeCSS)
 	mux.HandleFunc("GET /api/branding", s.handleBranding)
-	mux.Handle("GET /api/v1/themes", s.User(s.Allowed(cp.ManageThemes, s.handleListThemes)))
-	mux.Handle("POST /api/v1/themes", s.User(s.Allowed(cp.ManageThemes, s.handleInstallTheme)))
-	mux.Handle("PUT /api/v1/themes/active", s.User(s.Allowed(cp.ManageThemes, s.handleActivateTheme)))
-	mux.Handle("GET /api/v1/themes/{id}/theme.css", s.User(s.Allowed(cp.ManageThemes, s.handleThemeCSS)))
-	mux.Handle("DELETE /api/v1/themes/{id}", s.User(s.Allowed(cp.ManageThemes, s.handleDeleteTheme)))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/themes", summary: "Lista os temas", handler: s.handleListThemes, action: cp.ManageThemes, list: &themeList, out: cp.Theme{}},
+		route{
+			pattern: "POST /api/v1/themes", summary: "Instala um tema", handler: s.handleInstallTheme, action: cp.ManageThemes,
+			note: "O corpo é o manifesto do tema.", body: map[string]any{}, status: http.StatusCreated, out: installedTheme{},
+		},
+		route{pattern: "PUT /api/v1/themes/active", summary: "Ativa um tema para todos", handler: s.handleActivateTheme, action: cp.ManageThemes, body: themeChoice{}, needs: []string{"id"}},
+		route{pattern: "GET /api/v1/themes/{id}/theme.css", summary: "Mostra o CSS de um tema", handler: s.handleThemeCSS, action: cp.ManageThemes, media: "text/css"},
+		route{pattern: "DELETE /api/v1/themes/{id}", summary: "Apaga um tema", handler: s.handleDeleteTheme, action: cp.ManageThemes},
+	)
+}
+
+type installedTheme struct {
+	Theme   cp.Theme `json:"theme"`
+	Ignored []string `json:"ignored"` // o que o manifesto trouxe e não vale
+}
+
+type themeChoice struct {
+	ID string `json:"id"` // vazio volta ao tema padrão
 }
 
 // writeThemeCSS revalida o manifesto guardado: o CSS só sai do gerador.
@@ -94,14 +108,12 @@ func (s *Server) handleInstallTheme(w http.ResponseWriter, r *http.Request) {
 	if ignored == nil {
 		ignored = []string{}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"theme": t, "ignored": ignored})
+	writeJSON(w, http.StatusCreated, installedTheme{t, ignored})
 }
 
 // handleActivateTheme troca o tema de todos; id vazio volta ao padrão.
 func (s *Server) handleActivateTheme(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID string `json:"id"`
-	}
+	var body themeChoice
 	if !DecodeJSON(w, r, &body) {
 		return
 	}

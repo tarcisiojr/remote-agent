@@ -7,17 +7,25 @@ import (
 )
 
 func (s *Server) teamRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/organization", s.User(s.handleOrganization))
-	mux.Handle("PUT /api/v1/organization", s.User(s.handleSetOrganization))
-	mux.Handle("GET /api/v1/teams", s.User(s.handleListTeams))
-	mux.Handle("POST /api/v1/teams", s.User(s.handleCreateTeam))
-	mux.Handle("GET /api/v1/teams/{id}", s.User(s.handleGetTeam))
-	mux.Handle("PUT /api/v1/teams/{id}", s.User(s.handleUpdateTeam))
-	mux.Handle("DELETE /api/v1/teams/{id}", s.User(s.handleDeleteTeam))
-	mux.Handle("GET /api/v1/teams/{id}/members", s.User(s.handleListMembers))
-	mux.Handle("POST /api/v1/teams/{id}/members", s.User(s.handleAddMember))
-	mux.Handle("PUT /api/v1/teams/{id}/members/{userId}", s.User(s.handleSetMember))
-	mux.Handle("DELETE /api/v1/teams/{id}/members/{userId}", s.User(s.handleRemoveMember))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/organization", summary: "Mostra a organização e as regras dela", handler: s.handleOrganization, out: cp.Organization{}},
+		route{pattern: "PUT /api/v1/organization", summary: "Muda a organização", handler: s.handleSetOrganization, body: cp.Organization{}, needs: []string{"name"}, out: cp.Organization{}},
+		route{pattern: "GET /api/v1/teams", summary: "Lista os times", handler: s.handleListTeams, list: &teamList, out: teamView{}},
+		route{pattern: "POST /api/v1/teams", summary: "Cria um time", handler: s.handleCreateTeam, body: newTeamBody{}, needs: []string{"name"}, status: http.StatusCreated, out: teamView{}},
+		route{pattern: "GET /api/v1/teams/{id}", summary: "Mostra um time", handler: s.handleGetTeam, out: teamView{}},
+		route{pattern: "PUT /api/v1/teams/{id}", summary: "Muda o nome e as regras do time", handler: s.handleUpdateTeam, body: teamBody{}, needs: []string{"name"}, out: teamView{}},
+		route{pattern: "DELETE /api/v1/teams/{id}", summary: "Apaga um time", handler: s.handleDeleteTeam},
+		route{pattern: "GET /api/v1/teams/{id}/members", summary: "Lista os membros", handler: s.handleListMembers, list: &memberList, out: cp.Member{}},
+		route{
+			pattern: "POST /api/v1/teams/{id}/members", summary: "Põe uma pessoa no time", handler: s.handleAddMember,
+			body: newMember{}, needs: []string{"email", "role"}, status: http.StatusCreated, out: cp.Member{},
+		},
+		route{
+			pattern: "PUT /api/v1/teams/{id}/members/{userId}", summary: "Muda o papel no time", handler: s.handleSetMember,
+			body: memberRole{}, needs: []string{"role"}, out: cp.Member{},
+		},
+		route{pattern: "DELETE /api/v1/teams/{id}/members/{userId}", summary: "Tira a pessoa do time", handler: s.handleRemoveMember},
+	)
 }
 
 func (s *Server) handleOrganization(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +39,23 @@ func (s *Server) handleSetOrganization(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, http.StatusOK)(s.teams.SetOrganization(r.Context(), UserFrom(r), req))
 }
+
+type (
+	newTeamBody struct {
+		Name string `json:"name"`
+	}
+	teamBody struct {
+		Name   string        `json:"name"`
+		Policy cp.TeamPolicy `json:"policy"`
+	}
+	newMember struct {
+		Email string      `json:"email"`
+		Role  cp.TeamRole `json:"role"`
+	}
+	memberRole struct {
+		Role cp.TeamRole `json:"role"`
+	}
+)
 
 // teamView é o time com o que quem pediu pode fazer nele.
 type teamView struct {
@@ -56,9 +81,7 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name string `json:"name"`
-	}
+	var req newTeamBody
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -76,10 +99,7 @@ func (s *Server) handleGetTeam(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name   string        `json:"name"`
-		Policy cp.TeamPolicy `json:"policy"`
-	}
+	var req teamBody
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -105,10 +125,7 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Email string      `json:"email"`
-		Role  cp.TeamRole `json:"role"`
-	}
+	var req newMember
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -116,9 +133,7 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetMember(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Role cp.TeamRole `json:"role"`
-	}
+	var req memberRole
 	if !DecodeJSON(w, r, &req) {
 		return
 	}

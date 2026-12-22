@@ -185,7 +185,7 @@ func newFullHarness(t *testing.T) fullHarness {
 		&AutomationRoutes{Automation: auto, HookBaseURL: "https://agents.empresa"},
 		AgentTools{Token: relayToken},
 	)
-	ts := httptest.NewServer(srv.Handler())
+	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return fullHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}, gl: glServer, gh: ghServer, sessions: sessions, auto: auto, secrets: sec, lab: lab, logs: logs}
 }

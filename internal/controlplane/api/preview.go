@@ -12,12 +12,18 @@ import (
 	"remote-agents/internal/controlplane/preview"
 )
 
+type previewPort struct {
+	Port int `json:"port"`
+}
+
+type previewLinkView struct {
+	URL string `json:"url"`
+}
+
 // handlePreview devolve o link que abre uma porta da sandbox no navegador. Só
 // o dono abre: o administrador vê a sandbox, mas não entra na aplicação dela.
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Port int `json:"port"`
-	}
+	var req previewPort
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -33,7 +39,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "invalid_request", "porta inválida")
 	default:
-		writeJSON(w, http.StatusOK, map[string]string{"url": link})
+		writeJSON(w, http.StatusOK, previewLinkView{link})
 	}
 }
 

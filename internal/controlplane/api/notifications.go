@@ -26,9 +26,19 @@ type NotificationRoutes struct {
 
 // Register adiciona as rotas.
 func (n *NotificationRoutes) Register(mux *http.ServeMux, s *Server) {
-	mux.Handle("GET /api/v1/notifications", s.User(n.get))
-	mux.Handle("PUT /api/v1/notifications/google-chat", s.User(n.putChat(s)))
-	mux.Handle("DELETE /api/v1/notifications/google-chat", s.User(n.deleteChat(s)))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/notifications", summary: "Diz onde a pessoa recebe avisos", handler: n.get, out: noticesView{}},
+		route{pattern: "PUT /api/v1/notifications/google-chat", summary: "Liga os avisos no Google Chat", handler: n.putChat(s), body: chatBody{}, needs: []string{"url"}},
+		route{pattern: "DELETE /api/v1/notifications/google-chat", summary: "Desliga os avisos no Google Chat", handler: n.deleteChat(s)},
+	)
+}
+
+type noticesView struct {
+	GoogleChat bool `json:"googleChat"`
+}
+
+type chatBody struct {
+	URL string `json:"url"`
 }
 
 // get diz se a pessoa recebe avisos; o webhook, que é uma credencial, não volta.
@@ -38,7 +48,7 @@ func (n *NotificationRoutes) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"googleChat": webhook != ""})
+	writeJSON(w, http.StatusOK, noticesView{webhook != ""})
 }
 
 // chatWelcome é a mensagem que confirma o espaço ao ligar os avisos.
@@ -47,9 +57,7 @@ const chatWelcome = "Os avisos da Remote Agents chegam neste espaço: quando um 
 // putChat confere o webhook mandando a mensagem de boas-vindas e só então o guarda.
 func (n *NotificationRoutes) putChat(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			URL string `json:"url"`
-		}
+		var body chatBody
 		if !DecodeJSON(w, r, &body) {
 			return
 		}

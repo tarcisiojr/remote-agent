@@ -60,6 +60,7 @@ import (
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/telemetry"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/controlplane/tokens"
 	"remote-agents/internal/logging"
 	"remote-agents/internal/metrics"
 )
@@ -213,7 +214,7 @@ func run(log *slog.Logger) error {
 			Key:      cfg.AgentKey,
 			Platform: publicURL,
 		}, relay, previewCheck(svc)),
-	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc)}, authn, relay, log,
+	}, api.Services{Sandboxes: svc, Blueprints: blueprints, Memories: memory.New(store, svc, userSecrets), Sessions: access.NewSessions(store, svc, log), Themes: themes.New(store, svc, log), Teams: teams.New(store, svc), Tokens: tokens.New(store, svc, log)}, authn, relay, log,
 		api.HealthRoutes{Checker: sources.Health},
 		&api.Integrations{Secrets: userSecrets, Connections: accounts},
 		&api.NotificationRoutes{Secrets: userSecrets, Chat: chat},

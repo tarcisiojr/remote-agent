@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	cp "remote-agents/internal/controlplane"
@@ -21,6 +22,7 @@ import (
 	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/controlplane/tokens"
 	"remote-agents/internal/httpwatch"
 	"remote-agents/internal/ids"
 	"remote-agents/internal/logging"
@@ -62,6 +64,7 @@ type Services struct {
 	Sessions   *access.Sessions
 	Themes     *themes.Service
 	Teams      *teams.Service
+	Tokens     *tokens.Service
 }
 
 // Server agrupa as dependências dos handlers.
@@ -73,6 +76,7 @@ type Server struct {
 	sessions   *access.Sessions
 	themes     *themes.Service
 	teams      *teams.Service
+	tokens     *tokens.Service
 	auth       auth.Authenticator // nil se a instalação só tem login próprio
 	logins     *LoginRoutes
 	relay      Relay
@@ -81,6 +85,8 @@ type Server struct {
 	automation *automation.Service
 	log        *slog.Logger
 	now        func() time.Time
+	table      []route // as rotas de /api/v1, para a especificação
+	spec       func() ([]byte, error)
 }
 
 // Extension registra rotas adicionais (secrets, integrações, snapshots…).
@@ -90,7 +96,7 @@ type Extension interface {
 
 // New cria o servidor da API.
 func New(cfg Config, services Services, authn auth.Authenticator, relay Relay, log *slog.Logger, ext ...Extension) *Server {
-	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
+	return &Server{cfg: cfg, svc: services.Sandboxes, blueprints: services.Blueprints, memories: services.Memories, sessions: services.Sessions, themes: services.Themes, teams: services.Teams, tokens: services.Tokens, auth: authn, relay: relay, ext: ext, log: log, now: time.Now}
 }
 
 // Handler devolve o roteador HTTP.
@@ -101,40 +107,26 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 
-	mux.Handle("GET /api/v1/me", s.User(s.handleMe))
-	mux.Handle("GET /api/v1/blueprints", s.User(s.handleBlueprints))
-	mux.Handle("GET /api/v1/sandboxes", s.User(s.handleListSandboxes))
-	mux.Handle("POST /api/v1/sandboxes", s.User(s.handleCreateSandbox))
-	mux.Handle("GET /api/v1/sandboxes/{id}", s.User(s.handleGetSandbox))
-	mux.Handle("GET /api/v1/sandboxes/{id}/changes", s.User(s.handleChanges))
-	mux.Handle("PATCH /api/v1/sandboxes/{id}", s.User(s.handlePatchSandbox))
-	mux.Handle("POST /api/v1/sandboxes/{id}/suspend", s.User(s.handleSuspend))
-	mux.Handle("POST /api/v1/sandboxes/{id}/resume", s.User(s.handleResume))
-	mux.Handle("DELETE /api/v1/sandboxes/{id}", s.User(s.handleDelete))
-	mux.Handle("POST /api/v1/sandboxes/{id}/blueprints", s.User(s.handleSaveBlueprint))
-	mux.Handle("POST /api/v1/sandboxes/{id}/merge-requests", s.User(s.handleOpenMergeRequest))
-	mux.Handle("POST /api/v1/sandboxes/{id}/previews", s.User(s.handlePreview))
-	mux.HandleFunc("GET /api/v1/sandboxes/{id}/previews/{port}", s.handleOpenPreview)
-	mux.Handle("DELETE /api/v1/blueprints/{id}", s.User(s.handleDeleteBlueprint))
-	mux.Handle("GET /api/v1/blueprints/{id}", s.User(s.handleBlueprintDetail))
-	mux.Handle("PUT /api/v1/blueprints/{id}", s.User(s.handleUpdateBlueprint))
-	mux.Handle("POST /api/v1/blueprints/{id}/duplicate", s.User(s.handleDuplicateBlueprint))
-	mux.Handle("DELETE /api/v1/blueprints/{id}/versions", s.User(s.handleRestoreBlueprint))
-	mux.Handle("GET /api/v1/blueprint-proposals", s.User(s.handleListProposals))
-	mux.Handle("POST /api/v1/blueprint-proposals/{id}/approve", s.User(s.handleApproveProposal))
-	mux.Handle("DELETE /api/v1/blueprint-proposals/{id}", s.User(s.handleRejectProposal))
+	s.table = nil
+	s.spec = sync.OnceValues(func() ([]byte, error) { return openAPI(s.table) })
+	s.sandboxRoutes(mux)
+	s.blueprintRoutes(mux)
 	s.memoryRoutes(mux)
 	s.limitRoutes(mux)
 	s.teamRoutes(mux)
 	s.agentRoutes(mux)
-	mux.Handle("GET /api/v1/audit", s.User(s.Allowed(cp.ReadAudit, s.handleAudit)))
-
-	// Rotas atendidas pelo Relay, depois de conferir usuário e posse da sandbox.
-	// Criar sessão não é repassado: o control plane escolhe o agente do blueprint.
-	mux.Handle("POST /api/v1/sandboxes/{id}/sessions", s.User(s.handleCreateSession))
-	mux.Handle("DELETE /api/v1/sandboxes/{id}/sessions/{name}", s.User(s.relayed("session.kill")))
-	mux.Handle("GET /api/v1/sandboxes/{id}/sessions/{name}/terminal", s.User(s.relayed("")))
-	mux.Handle("POST /api/v1/sandboxes/{id}/uploads", s.User(s.relayed("attachment.upload")))
+	s.tokenRoutes(mux)
+	s.routes(mux,
+		route{pattern: "GET /api/v1/me", summary: "Quem está usando a plataforma", handler: s.handleMe, out: meView{}},
+		route{
+			pattern: "GET /api/v1/audit", summary: "Lista a auditoria", handler: s.handleAudit,
+			scopes: []cp.Scope{cp.AuditRead}, action: cp.ReadAudit, list: &auditList, out: cp.AuditEntry{},
+		},
+		route{
+			pattern: "GET /api/v1/openapi.json", summary: "Esta especificação", handler: s.handleOpenAPI,
+			anyToken: true, out: map[string]any{},
+		},
+	)
 
 	// Sem isto, um endereço errado responderia texto puro.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeDomainError(w, cp.ErrNotFound) })
@@ -176,10 +168,18 @@ func UserFrom(r *http.Request) cp.User {
 	return u
 }
 
-// User exige sessão válida e, em métodos que alteram estado, o cabeçalho anti-CSRF.
+// User exige sessão válida e, em métodos que alteram estado, o cabeçalho
+// anti-CSRF. Um token de API não entra aqui: quem o aceita é userOrToken.
 func (s *Server) User(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token, ok := platformToken(r); ok {
+			if _, ok := s.tokenUser(w, r, token); ok {
+				writeError(w, http.StatusForbidden, "token_not_allowed", "esta rota não aceita token de API; use a interface")
+			}
+			return
+		}
 		if _, err := r.Cookie(sessionCookie); err != nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "faça login para continuar")
 			return
 		}
@@ -196,14 +196,14 @@ func (s *Server) User(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusForbidden, "origin", "origem não permitida")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
+		next(w, withUser(r, user))
 	})
 }
 
 // sessionUser devolve a pessoa da sessão do pedido, se houver uma válida.
 func (s *Server) sessionUser(r *http.Request) (cp.User, bool) {
 	c, err := r.Cookie(sessionCookie)
-	if err != nil {
+	if _, token := platformToken(r); err != nil || token {
 		return cp.User{}, false
 	}
 	user, err := s.sessions.User(r.Context(), c.Value)
@@ -335,15 +335,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": logoutURL})
 }
 
+// meView é a pessoa que está usando a plataforma.
+type meView struct {
+	cp.User
+	Local bool `json:"local"` // conta com senha da própria plataforma
+	// Can são as ações da organização; as de cada recurso vêm com ele.
+	Can   []cp.Action `json:"can"`
+	Teams []myTeam    `json:"teams"`
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user := UserFrom(r)
-	writeJSON(w, http.StatusOK, struct {
-		cp.User
-		Local bool `json:"local"` // conta com senha da própria plataforma
-		// Can são as ações da organização; as de cada recurso vêm com ele.
-		Can   []cp.Action `json:"can"`
-		Teams []myTeam    `json:"teams"`
-	}{user, user.IsLocal(), cp.OrgActions(user), myTeams(user)})
+	writeJSON(w, http.StatusOK, meView{user, user.IsLocal(), cp.OrgActions(user), myTeams(user)})
 }
 
 // myTeam é um time de quem está usando a plataforma.
@@ -521,14 +524,21 @@ func (s *Server) runningSandbox(w http.ResponseWriter, r *http.Request, action c
 	return sb, true
 }
 
+// newSession é o pedido de uma sessão. O comando nunca vem de quem chama.
+type newSession struct {
+	Name string `json:"name"`
+	// Agent é o id de um agente homologado; vazio, vale o padrão.
+	Agent string `json:"agent"`
+}
+
+type createdSession struct {
+	Name string `json:"name"`
+}
+
 // handleCreateSession abre uma sessão com o agente do blueprint. O corpo só
 // aceita o nome: o comando nunca vem do navegador (sem shell na sandbox).
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name string `json:"name"`
-		// Agent é o id de um agente homologado; vazio, vale o padrão.
-		Agent string `json:"agent"`
-	}
+	var req newSession
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -547,7 +557,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.svc.Audit(r.Context(), UserFrom(r), "session.create", sb.ID, name)
-	writeJSON(w, http.StatusCreated, map[string]string{"name": name})
+	writeJSON(w, http.StatusCreated, createdSession{name})
 }
 
 // relayed confere a posse da sandbox, registra a ação e repassa ao Relay.

@@ -69,6 +69,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img"}),
 		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona"}, 0),
+		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
 	)
 	for _, err := range steps {
@@ -79,6 +80,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	return map[string]string{
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
+		"/tokens/": id("tok"),
 	}
 }
 
@@ -123,6 +125,7 @@ var routeAccess = map[string]struct {
 	"DELETE /connections/{id}":                     {"", []string{"dona"}},
 	"GET /connections/{id}/permissions":            {"", []string{"dona"}},
 	"GET /connections/{id}/usage":                  {"", []string{"dona"}},
+	"DELETE /tokens/{id}":                          {"", []string{"dona", "admin"}},
 	"GET /teams/{id}":                              {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"PUT /teams/{id}":                              {`{"name":"{team}"}`, []string{"admin"}},
 	"DELETE /teams/{id}":                           {"", []string{"admin"}},

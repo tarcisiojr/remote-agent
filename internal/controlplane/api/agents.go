@@ -9,12 +9,20 @@ import (
 // agentRoutes expõe os agentes homologados: todos veem, para escolher na
 // sessão; só o administrador muda.
 func (s *Server) agentRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/agents", s.User(s.handleAgents))
-	mux.Handle("PUT /api/v1/agents", s.User(s.Allowed(cp.ManageAgents, s.handleSetAgents)))
-	mux.Handle("DELETE /api/v1/agents", s.User(s.Allowed(cp.ManageAgents, s.handleResetAgents)))
-	mux.Handle("POST /api/v1/agents/custom", s.User(s.Allowed(cp.ManageAgents, s.handleSaveAgent(true))))
-	mux.Handle("PUT /api/v1/agents/custom/{id}", s.User(s.Allowed(cp.ManageAgents, s.handleSaveAgent(false))))
-	mux.Handle("DELETE /api/v1/agents/custom/{id}", s.User(s.Allowed(cp.ManageAgents, s.handleDeleteAgent)))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/agents", summary: "Lista os agentes cadastrados", handler: s.handleAgents, out: agentsView{}},
+		route{pattern: "PUT /api/v1/agents", summary: "Escolhe os agentes homologados e o padrão", handler: s.handleSetAgents, action: cp.ManageAgents, body: cp.AgentSettings{}, needs: []string{"enabled", "default"}},
+		route{pattern: "DELETE /api/v1/agents", summary: "Volta à escolha da instalação", handler: s.handleResetAgents, action: cp.ManageAgents},
+		route{
+			pattern: "POST /api/v1/agents/custom", summary: "Cadastra um agente", handler: s.handleSaveAgent(true), action: cp.ManageAgents,
+			body: cp.Agent{}, needs: []string{"id", "name", "args"}, status: http.StatusCreated, out: cp.Agent{},
+		},
+		route{
+			pattern: "PUT /api/v1/agents/custom/{id}", summary: "Altera um agente cadastrado", handler: s.handleSaveAgent(false), action: cp.ManageAgents,
+			body: cp.Agent{}, needs: []string{"name", "args"}, out: cp.Agent{},
+		},
+		route{pattern: "DELETE /api/v1/agents/custom/{id}", summary: "Apaga um agente cadastrado", handler: s.handleDeleteAgent, action: cp.ManageAgents},
+	)
 }
 
 // handleSaveAgent cadastra (create) ou altera um agente.
@@ -35,6 +43,10 @@ func (s *Server) handleSaveAgent(create bool) http.HandlerFunc {
 		}
 		writeJSON(w, status, publicAgent(saved, true))
 	}
+}
+
+type agentsView struct {
+	Items []cp.Agent `json:"items"`
 }
 
 // publicAgent tira o endereço interno da imagem e, para quem não administra,
@@ -65,7 +77,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	for i := range agents {
 		agents[i] = publicAgent(agents[i], admin)
 	}
-	writeJSON(w, http.StatusOK, map[string][]cp.Agent{"items": agents})
+	writeJSON(w, http.StatusOK, agentsView{agents})
 }
 
 func (s *Server) handleSetAgents(w http.ResponseWriter, r *http.Request) {

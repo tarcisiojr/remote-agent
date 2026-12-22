@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http"
 
+	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/connections"
+	"remote-agents/internal/controlplane/scm"
 	"remote-agents/internal/controlplane/secrets"
 )
 
@@ -17,18 +19,37 @@ type Integrations struct {
 
 // Register adiciona as rotas.
 func (in *Integrations) Register(mux *http.ServeMux, s *Server) {
-	mux.Handle("GET /api/v1/secrets", s.User(in.listSecrets))
-	mux.Handle("PUT /api/v1/secrets/{name}", s.User(in.putSecret(s)))
-	mux.Handle("DELETE /api/v1/secrets/{name}", s.User(in.deleteSecret(s)))
-	mux.Handle("GET /api/v1/connections", s.User(in.listConnections))
-	mux.Handle("POST /api/v1/connections", s.User(in.createConnection))
-	mux.Handle("GET /api/v1/connections/match", s.User(in.matchConnection))
-	mux.Handle("GET /api/v1/connections/servers", s.User(in.connectionServers))
-	mux.Handle("PATCH /api/v1/connections/{id}", s.User(in.patchConnection))
-	mux.Handle("DELETE /api/v1/connections/{id}", s.User(in.deleteConnection))
-	mux.Handle("GET /api/v1/connections/{id}/permissions", s.User(in.connectionPermissions))
-	mux.Handle("GET /api/v1/connections/{id}/usage", s.User(in.connectionUsage))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/secrets", summary: "Lista os nomes das variáveis da pessoa", handler: in.listSecrets, list: &secretList, out: secretName{}},
+		route{pattern: "PUT /api/v1/secrets/{name}", summary: "Guarda uma variável", handler: in.putSecret(s), body: secretValue{}, needs: []string{"value"}},
+		route{pattern: "DELETE /api/v1/secrets/{name}", summary: "Apaga uma variável", handler: in.deleteSecret(s)},
+
+		// As contas de código são credenciais: nenhuma rota delas aceita token.
+		route{pattern: "GET /api/v1/connections", summary: "Lista as contas de código da pessoa", handler: in.listConnections, list: &connectionList, out: cp.Connection{}},
+		route{
+			pattern: "POST /api/v1/connections", summary: "Conecta uma conta de código", handler: in.createConnection,
+			body: connections.Request{}, needs: []string{"provider", "token"}, status: http.StatusCreated, out: cp.Connection{},
+		},
+		route{
+			pattern: "GET /api/v1/connections/match", summary: "Diz qual conta um repositório usaria", handler: in.matchConnection,
+			query: []param{{name: "repoUrl", about: "Endereço do repositório", required: true}}, out: connections.Match{},
+		},
+		route{pattern: "GET /api/v1/connections/servers", summary: "Lista os servidores de código da instalação", handler: in.connectionServers, out: connectionServers{}},
+		route{pattern: "PATCH /api/v1/connections/{id}", summary: "Muda uma conta de código", handler: in.patchConnection, body: connections.Patch{}, out: cp.Connection{}},
+		route{pattern: "DELETE /api/v1/connections/{id}", summary: "Desconecta uma conta de código", handler: in.deleteConnection},
+		route{pattern: "GET /api/v1/connections/{id}/permissions", summary: "Confere o que o token da conta permite", handler: in.connectionPermissions, out: scm.TokenReport{}},
+		route{pattern: "GET /api/v1/connections/{id}/usage", summary: "Mostra o que usa a conta", handler: in.connectionUsage, out: connections.Usage{}},
+	)
 }
+
+type (
+	secretName struct {
+		Name string `json:"name"`
+	}
+	secretValue struct {
+		Value string `json:"value"`
+	}
+)
 
 func (in *Integrations) listSecrets(w http.ResponseWriter, r *http.Request) {
 	names, err := in.Secrets.EnvNames(r.Context(), UserFrom(r).ID)
@@ -36,18 +57,16 @@ func (in *Integrations) listSecrets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "secrets_unavailable", err.Error())
 		return
 	}
-	items := make([]map[string]string, 0, len(names))
+	items := make([]secretName, 0, len(names))
 	for _, n := range names {
-		items = append(items, map[string]string{"name": n})
+		items = append(items, secretName{n})
 	}
 	writeList(w, r, secretList, items)
 }
 
 func (in *Integrations) putSecret(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Value string `json:"value"`
-		}
+		var body secretValue
 		if !DecodeJSON(w, r, &body) {
 			return
 		}

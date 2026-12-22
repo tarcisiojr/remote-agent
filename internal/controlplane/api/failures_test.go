@@ -100,7 +100,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 		&Integrations{Secrets: sec, Connections: connections.New(db, sec, registry, svc, log)}, &AutomationRoutes{Automation: auto},
 		&LoginRoutes{Logins: access.New(svc, db, sec), Secret: sec.LoginSecret},
 		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
-	ts := httptest.NewServer(srv.Handler())
+	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
 }

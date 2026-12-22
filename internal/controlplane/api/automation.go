@@ -20,13 +20,20 @@ type AutomationRoutes struct {
 // Register adiciona as rotas.
 func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 	a.server, s.automation = s, a.Automation
-	mux.Handle("GET /api/v1/triggers", s.User(a.listTriggers))
-	mux.Handle("POST /api/v1/triggers", s.User(a.createTrigger))
-	mux.Handle("GET /api/v1/triggers/{id}/webhook", s.User(a.triggerWebhook))
-	mux.Handle("PATCH /api/v1/triggers/{id}", s.User(a.patchTrigger))
-	mux.Handle("DELETE /api/v1/triggers/{id}", s.User(a.deleteTrigger))
+	read, write := []cp.Scope{cp.TriggersRead}, []cp.Scope{cp.TriggersWrite}
+	s.routes(mux,
+		route{pattern: "GET /api/v1/triggers", summary: "Lista os gatilhos", handler: a.listTriggers, scopes: read, list: &triggerList, out: triggerView{}},
+		route{
+			pattern: "POST /api/v1/triggers", summary: "Cria um gatilho", handler: a.createTrigger, scopes: write,
+			note: "O `secret` do webhook só volta pelo navegador: um token de API não o recebe.",
+			body: automation.CreateTriggerRequest{}, needs: []string{"blueprint"}, status: http.StatusCreated, out: triggerView{},
+		},
+		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},
+		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador.", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
+		route{pattern: "DELETE /api/v1/triggers/{id}", summary: "Apaga um gatilho", handler: a.deleteTrigger, scopes: write},
+		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
+	)
 	a.scheduleRoutes(mux, s)
-	mux.Handle("GET /api/v1/tasks", s.User(a.listTasks))
 	// Chamados de fora: autenticados pelo segredo do gatilho, não por sessão.
 	mux.HandleFunc("POST /api/hooks/{provider}/{id}", a.repoHook)
 	mux.HandleFunc("POST /api/hooks/events/{id}", a.toolHook)
@@ -57,7 +64,7 @@ func (a *AutomationRoutes) view(r *http.Request, t cp.Trigger, owner string) tri
 
 // ownConnection é a conta de código do gatilho, vazia para quem não a escolhe.
 func ownConnection(r *http.Request, t cp.Trigger) string {
-	if cp.Can(UserFrom(r), cp.LendTrigger, t.Resource()) {
+	if cp.Can(UserFrom(r), cp.ChooseTriggerAccount, t.Resource()) {
 		return t.ConnectionID
 	}
 	return ""
@@ -87,7 +94,9 @@ func (a *AutomationRoutes) createTrigger(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	view := a.view(r, t, UserFrom(r).Name)
-	view.Secret = secret
+	if cp.Can(UserFrom(r), cp.ReadTriggerSecret, t.Resource()) {
+		view.Secret = secret
+	}
 	writeJSON(w, http.StatusCreated, view)
 }
 

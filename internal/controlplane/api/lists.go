@@ -65,6 +65,13 @@ var (
 		sort:    []string{"name", "email"},
 		key:     "userId",
 	}
+	tokenList = listSpec{
+		filters: map[string]fieldKind{
+			"name": textField, "ownerId": textField, "owner": textField, "ownerEmail": textField, "expired": boolField,
+			"createdAt": timeField, "expiresAt": timeField, "lastUsedAt": timeField,
+		},
+		sort: []string{"name", "owner", "createdAt", "expiresAt", "lastUsedAt"},
+	}
 	personList = listSpec{
 		filters: map[string]fieldKind{
 			"name": textField, "email": textField, "role": textField, "origin": textField, "disabled": boolField, "createdAt": timeField,
@@ -81,7 +88,7 @@ var (
 		sort: []string{"createdAt"},
 	}
 	auditList = listSpec{
-		filters: map[string]fieldKind{"actorId": textField, "actor": textField, "action": textField, "target": textField, "at": timeField},
+		filters: map[string]fieldKind{"actorId": textField, "actor": textField, "action": textField, "target": textField, "tokenId": textField, "at": timeField},
 		sort:    []string{"at"},
 	}
 )

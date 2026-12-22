@@ -120,6 +120,10 @@ kube-check: ## Instala o chart num cluster kind descartável e testa tudo
 	docker build -q -t remote-agents/web:dev -f deploy/images/web.Dockerfile .
 	sh deploy/k8s/test.sh
 
+.PHONY: openapi
+openapi: ## Regrava docs/api/openapi.json a partir das rotas (o go-check confere)
+	go test ./internal/controlplane/api -run '^TestEspecificacaoEmDia$$' -count=1 -update
+
 .PHONY: migrations-check
 migrations-check: ## Reprova mudança em migração do banco já presente na main (BASE=commit para comparar com outro)
 	python3 -m unittest scripts/test_migrations_check.py

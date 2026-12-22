@@ -20,10 +20,12 @@ type NetworkRoutes struct {
 
 // Register adiciona as rotas.
 func (n *NetworkRoutes) Register(mux *http.ServeMux, s *Server) {
-	mux.Handle("GET /api/v1/network/hosts", s.User(s.Allowed(cp.ManageNetwork, n.handleHosts)))
-	mux.Handle("POST /api/v1/network/hosts", s.User(s.Allowed(cp.ManageNetwork, n.handleAllow)))
-	mux.Handle("DELETE /api/v1/network/hosts/{host}", s.User(s.Allowed(cp.ManageNetwork, n.handleRemove)))
-	mux.Handle("GET /api/v1/network/blocks", s.User(s.Allowed(cp.ManageNetwork, n.handleBlocks)))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/network/hosts", summary: "Lista os destinos da internet", handler: n.handleHosts, action: cp.ManageNetwork, list: &networkHostList, out: network.Host{}},
+		route{pattern: "POST /api/v1/network/hosts", summary: "Libera um destino", handler: n.handleAllow, action: cp.ManageNetwork, body: hostBody{}, needs: []string{"host"}, status: http.StatusCreated, out: network.Host{}},
+		route{pattern: "DELETE /api/v1/network/hosts/{host}", summary: "Bloqueia um destino", handler: n.handleRemove, action: cp.ManageNetwork},
+		route{pattern: "GET /api/v1/network/blocks", summary: "Lista as tentativas recusadas", handler: n.handleBlocks, action: cp.ManageNetwork, list: &networkBlockList, out: cp.NetworkBlock{}},
+	)
 	mux.HandleFunc("POST "+protocol.EgressPolicyPath, n.handleEgressSync)
 }
 
@@ -36,10 +38,12 @@ func (n *NetworkRoutes) handleHosts(w http.ResponseWriter, r *http.Request) {
 	writeList(w, r, networkHostList, hosts)
 }
 
+type hostBody struct {
+	Host string `json:"host"`
+}
+
 func (n *NetworkRoutes) handleAllow(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Host string `json:"host"`
-	}
+	var body hostBody
 	if !DecodeJSON(w, r, &body) {
 		return
 	}

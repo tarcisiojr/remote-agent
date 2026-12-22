@@ -13,13 +13,27 @@ import (
 )
 
 func (s *Server) memoryRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/memories", s.User(s.handleListMemories))
-	mux.Handle("POST /api/v1/memories", s.User(s.handleSaveMemory(http.StatusCreated)))
-	mux.Handle("GET /api/v1/memory-settings", s.User(s.handleMemorySettings))
-	mux.Handle("PUT /api/v1/memory-settings", s.User(s.handleEnableMemory))
-	mux.Handle("GET /api/v1/memories/{id}", s.User(s.handleGetMemory))
-	mux.Handle("PUT /api/v1/memories/{id}", s.User(s.handleSaveMemory(http.StatusOK)))
-	mux.Handle("DELETE /api/v1/memories/{id}", s.User(s.handleDeleteMemory))
+	read, write := []cp.Scope{cp.MemoriesRead}, []cp.Scope{cp.MemoriesWrite}
+	needs := []string{"title", "summary", "content"}
+	s.routes(mux,
+		route{pattern: "GET /api/v1/memories", summary: "Lista as notas da memória, sem o conteúdo", handler: s.handleListMemories, scopes: read, list: &memoryList, out: memoryView{}},
+		route{
+			pattern: "POST /api/v1/memories", summary: "Cria uma nota", handler: s.handleSaveMemory(http.StatusCreated), scopes: write,
+			body: memory.SaveRequest{}, needs: needs, status: http.StatusCreated, out: cp.Memory{},
+		},
+		route{pattern: "GET /api/v1/memory-settings", summary: "Diz se os agentes da pessoa usam a memória", handler: s.handleMemorySettings, scopes: read, out: memorySettings{}},
+		route{pattern: "PUT /api/v1/memory-settings", summary: "Liga ou desliga a memória", handler: s.handleEnableMemory, scopes: write, body: memorySettings{}, needs: []string{"enabled"}},
+		route{pattern: "GET /api/v1/memories/{id}", summary: "Mostra uma nota", handler: s.handleGetMemory, scopes: read, out: cp.Memory{}},
+		route{
+			pattern: "PUT /api/v1/memories/{id}", summary: "Edita uma nota", handler: s.handleSaveMemory(http.StatusOK), scopes: write,
+			body: memory.SaveRequest{}, needs: needs, out: cp.Memory{},
+		},
+		route{pattern: "DELETE /api/v1/memories/{id}", summary: "Apaga uma nota", handler: s.handleDeleteMemory, scopes: write},
+	)
+}
+
+type memorySettings struct {
+	Enabled bool `json:"enabled"`
 }
 
 // memoryView é a nota com o autor e o que quem pediu pode fazer nela.
@@ -48,13 +62,11 @@ func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"enabled": on})
+	writeJSON(w, http.StatusOK, memorySettings{on})
 }
 
 func (s *Server) handleEnableMemory(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
+	var req memorySettings
 	if !DecodeJSON(w, r, &req) {
 		return
 	}

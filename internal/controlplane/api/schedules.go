@@ -10,11 +10,18 @@ import (
 
 // scheduleRoutes expõe as tarefas agendadas.
 func (a *AutomationRoutes) scheduleRoutes(mux *http.ServeMux, s *Server) {
-	mux.Handle("GET /api/v1/schedules", s.User(a.listSchedules))
-	mux.Handle("POST /api/v1/schedules", s.User(a.createSchedule))
-	mux.Handle("PUT /api/v1/schedules/{id}", s.User(a.updateSchedule))
-	mux.Handle("POST /api/v1/schedules/{id}/run", s.User(a.runSchedule))
-	mux.Handle("DELETE /api/v1/schedules/{id}", s.User(a.deleteTrigger))
+	read, write := []cp.Scope{cp.SchedulesRead}, []cp.Scope{cp.SchedulesWrite}
+	needs := []string{"name", "blueprint", "instructions", "cron", "timeZone"}
+	s.routes(mux,
+		route{pattern: "GET /api/v1/schedules", summary: "Lista as tarefas agendadas", handler: a.listSchedules, scopes: read, list: &scheduleList, out: scheduleView{}},
+		route{
+			pattern: "POST /api/v1/schedules", summary: "Cria uma tarefa agendada", handler: a.createSchedule, scopes: write,
+			body: automation.ScheduleRequest{}, needs: needs, status: http.StatusCreated, out: scheduleView{},
+		},
+		route{pattern: "PUT /api/v1/schedules/{id}", summary: "Altera, pausa ou retoma", note: "Trocar a conta de código (`connectionId`) é só pelo navegador; vazio, segue a atual.", handler: a.updateSchedule, scopes: write, body: automation.ScheduleRequest{}, needs: needs, out: scheduleView{}},
+		route{pattern: "POST /api/v1/schedules/{id}/run", summary: "Executa agora", handler: a.runSchedule, scopes: write, status: http.StatusAccepted},
+		route{pattern: "DELETE /api/v1/schedules/{id}", summary: "Apaga uma tarefa agendada", handler: a.deleteTrigger, scopes: write},
+	)
 }
 
 type scheduleView struct {

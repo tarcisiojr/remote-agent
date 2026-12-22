@@ -31,20 +31,66 @@ func (l *LoginRoutes) Register(mux *http.ServeMux, s *Server) {
 	l.server, s.logins = s, l
 	mux.HandleFunc("GET /api/auth/options", l.handleOptions)
 	mux.HandleFunc("POST /api/auth/password", l.handlePassword)
-	mux.Handle("PUT /api/v1/me/password", s.User(l.handleChangePassword))
-
-	admin := func(h http.HandlerFunc) http.Handler { return s.User(s.Allowed(cp.ManageAccess, h)) }
-	mux.Handle("GET /api/v1/access", admin(l.handleAccess))
-	mux.Handle("PATCH /api/v1/access", admin(l.handleLocal))
-	mux.Handle("GET /api/v1/access/providers", admin(l.handleProviders))
-	mux.Handle("GET /api/v1/access/people", admin(l.handlePeople))
-	mux.Handle("POST /api/v1/access/providers", admin(l.handleSaveProvider(http.StatusCreated)))
-	mux.Handle("PUT /api/v1/access/providers/{id}", admin(l.handleSaveProvider(http.StatusOK)))
-	mux.Handle("DELETE /api/v1/access/providers/{id}", admin(l.handleDeleteProvider))
-	mux.Handle("POST /api/v1/access/people", admin(l.handleCreatePerson))
-	mux.Handle("PUT /api/v1/access/people/{id}", admin(l.handleSetAccess))
-	mux.Handle("POST /api/v1/access/people/{id}/password", admin(l.handleResetPassword))
+	s.routes(mux,
+		route{pattern: "PUT /api/v1/me/password", summary: "Troca a própria senha", handler: l.handleChangePassword, body: passwordChange{}, needs: []string{"current", "new"}},
+		route{pattern: "GET /api/v1/access", summary: "Mostra como se entra na plataforma", handler: l.handleAccess, action: cp.ManageAccess, out: accessView{}},
+		route{pattern: "PATCH /api/v1/access", summary: "Liga ou desliga o login com senha", handler: l.handleLocal, action: cp.ManageAccess, body: localLogin{}, needs: []string{"local"}},
+		route{pattern: "GET /api/v1/access/providers", summary: "Lista os provedores de login", handler: l.handleProviders, action: cp.ManageAccess, list: &providerList, out: cp.LoginProvider{}},
+		route{pattern: "GET /api/v1/access/people", summary: "Lista as pessoas", handler: l.handlePeople, action: cp.ManageAccess, list: &personList, out: personView{}},
+		route{
+			pattern: "POST /api/v1/access/providers", summary: "Cadastra um provedor de login", handler: l.handleSaveProvider(http.StatusCreated), action: cp.ManageAccess,
+			body: providerBody{}, needs: []string{"name", "kind", "clientId"}, status: http.StatusCreated, out: cp.LoginProvider{},
+		},
+		route{
+			pattern: "PUT /api/v1/access/providers/{id}", summary: "Altera um provedor de login", handler: l.handleSaveProvider(http.StatusOK), action: cp.ManageAccess,
+			body: providerBody{}, needs: []string{"name", "kind", "clientId"}, out: cp.LoginProvider{},
+		},
+		route{pattern: "DELETE /api/v1/access/providers/{id}", summary: "Apaga um provedor de login", handler: l.handleDeleteProvider, action: cp.ManageAccess},
+		route{
+			pattern: "POST /api/v1/access/people", summary: "Cria uma conta com senha provisória", handler: l.handleCreatePerson, action: cp.ManageAccess,
+			body: newPerson{}, needs: []string{"email", "name", "role"}, status: http.StatusCreated, out: personCreated{},
+		},
+		route{pattern: "PUT /api/v1/access/people/{id}", summary: "Muda o papel e o bloqueio", handler: l.handleSetAccess, action: cp.ManageAccess, body: personAccess{}, needs: []string{"role"}},
+		route{pattern: "POST /api/v1/access/people/{id}/password", summary: "Gera outra senha provisória", handler: l.handleResetPassword, action: cp.ManageAccess, out: newPassword{}},
+	)
 }
+
+// Corpos e respostas das rotas de acesso.
+type (
+	passwordChange struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	accessView struct {
+		Local         bool   `json:"local"`
+		LocalRequired bool   `json:"localRequired"`
+		SSO           bool   `json:"sso"`
+		CallbackURL   string `json:"callbackUrl"`
+	}
+	localLogin struct {
+		Local *bool `json:"local"`
+	}
+	providerBody struct {
+		cp.LoginProvider
+		ClientSecret string `json:"clientSecret"`
+	}
+	newPerson struct {
+		Email string  `json:"email"`
+		Name  string  `json:"name"`
+		Role  cp.Role `json:"role"`
+	}
+	personCreated struct {
+		Person   personView `json:"person"`
+		Password string     `json:"password"`
+	}
+	personAccess struct {
+		Role     cp.Role `json:"role"`
+		Disabled bool    `json:"disabled"`
+	}
+	newPassword struct {
+		Password string `json:"password"`
+	}
+)
 
 func (l *LoginRoutes) callbackURL() string {
 	return strings.TrimRight(l.server.cfg.PublicURL, "/") + "/api/auth/callback"
@@ -139,10 +185,7 @@ func (l *LoginRoutes) handlePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (l *LoginRoutes) handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Current string `json:"current"`
-		New     string `json:"new"`
-	}
+	var req passwordChange
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -186,10 +229,7 @@ func (l *LoginRoutes) handleAccess(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"local": local, "localRequired": l.Logins.LocalRequired, "sso": l.server.auth != nil,
-		"callbackUrl": l.callbackURL(),
-	})
+	writeJSON(w, http.StatusOK, accessView{Local: local, LocalRequired: l.Logins.LocalRequired, SSO: l.server.auth != nil, CallbackURL: l.callbackURL()})
 }
 
 func (l *LoginRoutes) handleProviders(w http.ResponseWriter, r *http.Request) {
@@ -215,9 +255,7 @@ func (l *LoginRoutes) handlePeople(w http.ResponseWriter, r *http.Request) {
 }
 
 func (l *LoginRoutes) handleLocal(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Local *bool `json:"local"`
-	}
+	var req localLogin
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -236,10 +274,7 @@ func (l *LoginRoutes) handleLocal(w http.ResponseWriter, r *http.Request) {
 // confirmar, se estiver ligado, que ele responde.
 func (l *LoginRoutes) handleSaveProvider(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			cp.LoginProvider
-			ClientSecret string `json:"clientSecret"`
-		}
+		var req providerBody
 		if !DecodeJSON(w, r, &req) {
 			return
 		}
@@ -288,11 +323,7 @@ func (l *LoginRoutes) handleDeleteProvider(w http.ResponseWriter, r *http.Reques
 }
 
 func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Email string  `json:"email"`
-		Name  string  `json:"name"`
-		Role  cp.Role `json:"role"`
-	}
+	var req newPerson
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -301,14 +332,11 @@ func (l *LoginRoutes) handleCreatePerson(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"person": toPersonView(u), "password": password})
+	writeJSON(w, http.StatusCreated, personCreated{toPersonView(u), password})
 }
 
 func (l *LoginRoutes) handleSetAccess(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Role     cp.Role `json:"role"`
-		Disabled bool    `json:"disabled"`
-	}
+	var req personAccess
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
@@ -325,7 +353,7 @@ func (l *LoginRoutes) handleResetPassword(w http.ResponseWriter, r *http.Request
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"password": password})
+	writeJSON(w, http.StatusOK, newPassword{password})
 }
 
 // loginFailed volta à interface com o motivo: quem está entrando vê a tela de

@@ -8,9 +8,16 @@ import (
 
 // limitRoutes expõe ao administrador os tempos e limites da plataforma.
 func (s *Server) limitRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleLimits)))
-	mux.Handle("PUT /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleSetLimits)))
-	mux.Handle("DELETE /api/v1/limits", s.User(s.Allowed(cp.ManageLimits, s.handleResetLimits)))
+	s.routes(mux,
+		route{pattern: "GET /api/v1/limits", summary: "Mostra os tempos e limites", handler: s.handleLimits, action: cp.ManageLimits, out: limitsView{}},
+		route{pattern: "PUT /api/v1/limits", summary: "Troca os tempos e limites", handler: s.handleSetLimits, action: cp.ManageLimits, body: cp.Limits{}},
+		route{pattern: "DELETE /api/v1/limits", summary: "Volta aos limites da instalação", handler: s.handleResetLimits, action: cp.ManageLimits},
+	)
+}
+
+type limitsView struct {
+	Limits   cp.Limits `json:"limits"`
+	Defaults cp.Limits `json:"defaults"`
 }
 
 func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {
@@ -19,7 +26,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]cp.Limits{"limits": limits, "defaults": s.svc.DefaultLimits()})
+	writeJSON(w, http.StatusOK, limitsView{limits, s.svc.DefaultLimits()})
 }
 
 func (s *Server) handleSetLimits(w http.ResponseWriter, r *http.Request) {

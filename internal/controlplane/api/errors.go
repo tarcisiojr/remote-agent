@@ -88,6 +88,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeErrorDetails(w, refused)
 	case errors.Is(err, cp.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "não encontrado")
+	case errors.Is(err, cp.ErrTokenForbidden):
+		writeError(w, http.StatusForbidden, "token_not_allowed", err.Error())
 	case errors.Is(err, cp.ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "sem permissão")
 	case errors.Is(err, cp.ErrInvalidInput):

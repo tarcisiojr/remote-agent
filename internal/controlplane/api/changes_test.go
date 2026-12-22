@@ -10,7 +10,7 @@ import (
 type workspaceStub struct{}
 
 func (workspaceStub) Workspace(_ context.Context, _, path string, out any) error {
-	return json.Unmarshal([]byte(`{"repo":true,"path":"`+path+`"}`), out)
+	return json.Unmarshal([]byte(`{"path":"`+path+`","patch":"+x"}`), out)
 }
 
 func TestMudancasPelaAPI(t *testing.T) {
@@ -22,7 +22,7 @@ func TestMudancasPelaAPI(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &sb)
 	h.svc.Wait()
 	status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/changes?path=a.go", "", nil)
-	if status != http.StatusOK || body != `{"repo":true,"path":"a.go"}` {
+	if status != http.StatusOK || body != `{"path":"a.go","patch":"+x"}` {
 		t.Fatalf("mudanças: %d %s", status, body)
 	}
 	if status, _ := do(t, h.login(t, bia), http.MethodGet, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/changes", "", nil); status != http.StatusNotFound {

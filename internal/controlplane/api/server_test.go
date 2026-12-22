@@ -26,6 +26,7 @@ import (
 	"remote-agents/internal/controlplane/secrets"
 	"remote-agents/internal/controlplane/teams"
 	"remote-agents/internal/controlplane/themes"
+	"remote-agents/internal/controlplane/tokens"
 )
 
 type nopProvider struct{}
@@ -92,7 +93,7 @@ func testServices(cfg cp.Config, db cp.Store, live cp.LiveSource, secrets cp.Use
 	svc := cp.NewService(cfg, db, nopProvider{}, live, secrets, library, log)
 	return Services{
 		Sandboxes: svc, Blueprints: blueprints.New(cfg, library, db, nopProvider{}, svc, secrets, log),
-		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc),
+		Memories: memory.New(db, svc, secrets), Sessions: access.NewSessions(db, svc, log), Themes: themes.New(db, svc, log), Teams: teams.New(db, svc), Tokens: tokens.New(db, svc, log),
 	}
 }
 
@@ -119,7 +120,7 @@ func newHarnessLive(t *testing.T, cfg Config, live cp.LiveSource) harness {
 	logins := &LoginRoutes{Logins: access.New(svc, store, vault), Secret: vault.LoginSecret}
 	srv := New(cfg, services, authn, relay, log, Themes{}, AgentTools{Token: relayToken}, logins,
 		&NetworkRoutes{Network: network.New(store, svc, log), Token: relayToken})
-	ts := httptest.NewServer(srv.Handler())
+	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return harness{logins: logins, ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, relay: relay, authn: authn}
 }

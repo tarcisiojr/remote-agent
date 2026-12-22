@@ -58,7 +58,7 @@ func notificationsHarness(t *testing.T) (harness, *chatVault, *chatSpace) {
 	authn := auth.NewDev("/api/auth/callback")
 	vault, space := &chatVault{hooks: map[string]string{}}, &chatSpace{}
 	srv := New(Config{}, services, authn, &fakeRelay{}, log, &NotificationRoutes{Secrets: vault, Chat: space})
-	ts := httptest.NewServer(srv.Handler())
+	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
 	return harness{ts: ts, svc: services.Sandboxes, store: store, authn: authn}, vault, space
 }
