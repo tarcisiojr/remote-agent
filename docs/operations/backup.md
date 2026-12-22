@@ -58,6 +58,25 @@ O age garante que o pacote está inteiro e que só o dono da chave o lê, mas **
 
 `make backup` copia com a plataforma no ar, para `backups/` (`BACKUP_DIR` muda). Envie o pacote para fora da máquina: no mesmo disco, ele some junto com o resto.
 
+### Depois de atualizar, espere a importação das contas
+
+Ao receber a versão com várias contas de GitLab e GitHub por pessoa, a plataforma [importa as que já existiam](versoes.md#contas-de-código). **Não faça backup enquanto ela não terminar**, no Compose ou no Kubernetes: a cópia do banco e a do cofre são de momentos diferentes, e uma conta importada entre as duas pode faltar no pacote, ou ficar sem o token. O backup de antes da atualização continua valendo.
+
+A importação terminou quando esta consulta ao banco responde `0`:
+
+```sql
+SELECT count(*) FROM users WHERE git_import_pending;
+```
+
+No Compose:
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM users WHERE git_import_pending"'
+```
+
+Se o número não chegar a zero, o motivo está no log do control plane, em `as contas de código antigas ainda não foram importadas`, com o ID de cada pessoa.
+
 ### Restaurar numa instalação nova
 
 1. Baixe o código **na mesma versão** da instalação de origem, ou numa mais nova.

@@ -141,7 +141,7 @@ A interface só responde depois que todas as migrações terminam, e elas rodam 
 
 A versão que traz várias contas de GitLab e GitHub por pessoa importa as que já estavam conectadas quando o control plane inicia. **Faça o backup antes**: depois de copiar cada token, ela apaga o do formato antigo, que é o único que uma versão anterior lê.
 
-Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 30 segundos. Até terminar, sandboxes e gatilhos antigos respondem que as contas ainda estão sendo importadas, e o log repete `as contas de código antigas ainda não foram importadas`. O fim aparece como `contas de código importadas`. Se o motivo for um 404 do cofre, confira o `CP_OPENBAO_URL` e se o motor KV v2 está em `secret/`.
+Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 30 segundos. Até terminar, sandboxes e gatilhos antigos respondem que as contas ainda estão sendo importadas, e o log repete `as contas de código antigas ainda não foram importadas`. O segredo ilegível de uma pessoa não segura as outras. Veja em [Backup](backup.md#depois-de-atualizar-espere-a-importação-das-contas) como saber se terminou, antes de fazer o próximo. Se o motivo for um 404 do cofre, confira o `CP_OPENBAO_URL` e se o motor KV v2 está em `secret/`.
 
 ### O que acontece com as sandboxes em uso
 
