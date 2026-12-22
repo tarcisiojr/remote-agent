@@ -12,6 +12,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Só pega teste travado. Um que preenche um formulário inteiro leva 1 s, e
+    // passava dos 5 s do padrão numa máquina carregada.
+    testTimeout: 20_000,
     coverage: {
       provider: "v8",
       include: ["src/lib/**/*.ts", "src/features/**/*.{ts,tsx}"],
