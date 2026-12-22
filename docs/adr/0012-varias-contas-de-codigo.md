@@ -14,7 +14,7 @@ Cada pessoa tinha no máximo uma conta do GitLab e uma do GitHub. Quem trabalha 
 - **A identidade não muda sozinha.** Sandbox, gatilho e agendamento guardam a conta com que nasceram. O que nasceu antes de haver uma fica com a do primeiro uso. Se ela for apagada, eles param e pedem outra, mesmo que haja uma só sobrando.
 - **Trocar o token mantém a conta e quem a usa.** Se o token novo é de outro usuário ou servidor, a API responde 409 até a pessoa confirmar.
 - **Um token só vai ao endereço para o qual foi informado.** Mudar o endereço exige informar o token de novo.
-- **O alcance é preferência, não permissão.** O que a conta pode fazer é o que o token dela permite.
+- **O alcance é preferência, não permissão.** O que a conta pode fazer é o que o token dela permite, dentro das [listas de repositórios](0017-repositorios-permitidos.md), que vieram depois.
 - **As contas antigas são importadas** quando o control plane inicia. A importação pode ser interrompida e repetida, e continua em segundo plano se o cofre não responder. Enquanto ela não termina, o que não tem conta escolhida espera: agir com uma conta recém-conectada trocaria a identidade. Se a conta importada já virou de outro usuário ou servidor, o token antigo é descartado, com registro na auditoria.
 
 ## Alternativas consideradas

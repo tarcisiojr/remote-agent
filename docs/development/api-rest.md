@@ -168,8 +168,9 @@ pode mudar. `details` aparece quando se sabe qual campo foi recusado.
 | 400 | `invalid_parameter`, `invalid_request` | Query ou JSON que não dá para interpretar |
 | 401 | `unauthenticated`, `wrong_password`, `invalid_token` | Falta login, ou o token não vale |
 | 403 | `forbidden`, `csrf`, `origin`, `password_change_required`, `insufficient_scope`, `token_not_allowed` | Sem permissão |
+| 403 | `repository_not_allowed` | A lista da organização, do time ou da conta não libera o repositório; `message` diz qual delas e quem pode mudar |
 | 404 | `not_found` | Não existe, ou é de outra pessoa |
-| 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite |
+| 409 | `conflict`, `invalid_state`, `not_running` | O estado atual não permite, ou mudou desde que se leu |
 | 409 | `running_limit` | A pessoa já tem o máximo de sandboxes ligadas; `sandboxes` traz o `id` e o `title` delas, para suspender uma |
 | 409 | `connection_ambiguous`, `identity_change` | Falta a pessoa escolher a conta de código, ou confirmar que ela passa a ser outra |
 | 412 | `gitlab_not_connected`, `github_not_connected`, `scm_not_connected` | Falta conectar uma conta |
@@ -238,12 +239,12 @@ Endereços relativos a `/api/v1`.
 | `POST /blueprint-proposals/{id}/approve` | Aprova |
 | `DELETE /blueprint-proposals/{id}` | Recusa |
 | `GET /tasks` | Tarefas abertas por gatilhos e agendamentos; `task:follow` em `can` diz quem abre a sessão |
-| `GET /triggers` | Lista |
+| `GET /triggers` | Lista; `blocked` diz por que o gatilho está parado, quando uma lista não libera o repositório dele |
 | `POST /triggers` | Cria; a resposta traz o segredo, menos para um token de API. `repoUrl` é obrigatório sem `source`. `teamId` o põe num time, e as sandboxes dele também ficam nesse time. `agent` escolhe um agente homologado para as tarefas (vazio, o do ambiente). `connectionId` escolhe a conta de código com que ele age (vazio, a do repositório) |
 | `PATCH /triggers/{id}` | Muda `allowedUsers` e `connectionId` (só o dono: é a conta dele que se empresta, e um token de API não a troca; as sandboxes das tarefas acompanham a troca), `instructions`, `listen`, `mention`, `agent` e `warm` (sandboxes de reserva, de 0 a 2: ficam clonadas, preparadas e desligadas à espera das tarefas; cada uma conta no limite de sandboxes do dono e não aparece na lista) |
 | `GET /triggers/{id}/webhook` | Endereço e segredo, só para o dono |
 | `DELETE /triggers/{id}` | Apaga |
-| `GET /schedules` | Tarefas agendadas |
+| `GET /schedules` | Tarefas agendadas, com `blocked`, como nos gatilhos |
 | `POST /schedules` | Cria; aceita `agent`, `teamId` e `connectionId`, como os gatilhos |
 | `PUT /schedules/{id}` | Altera, pausa ou retoma; só o dono troca o `teamId` e o `connectionId` (vazio, segue o atual; um token de API não troca a conta) |
 | `POST /schedules/{id}/run` | Executa agora (202) |
@@ -261,13 +262,15 @@ Endereços relativos a `/api/v1`.
 | `GET /notifications` | Onde a pessoa recebe os avisos (`{googleChat: bool}`); o webhook não volta |
 | `PUT /notifications/google-chat` | Liga os avisos num espaço do Google Chat (`{url}`, só `https://chat.googleapis.com/v1/spaces/.../messages`). Manda uma mensagem de boas-vindas e só guarda o webhook, no cofre, se o espaço aceitar (422 se recusar) |
 | `DELETE /notifications/google-chat` | Desliga os avisos |
-| `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`). O token nunca volta |
-| `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`) e `token`; opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
-| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`), e `candidates`, as contas do servidor dele |
+| `GET /connections` | Contas de código de quem pede (`id`, `provider`, `name`, `baseUrl`, `username`, `scopes`, `default`, `repositories`). O token nunca volta |
+| `POST /connections` | Conecta uma conta: `provider` (`gitlab` ou `github`), `token` e `repositories` (a [lista de repositórios](#listas-de-repositórios) em que ela pode ser usada); opcionais, `baseUrl` (o endereço sugerido), `name` ("usuário em servidor"), `scopes` (grupos ou organizações para os quais ela é a preferida, como `acme` ou `acme/web`) e `default`. O token é conferido no servidor antes (422 `<provider>_rejected` se ele recusar). Até 20 por pessoa |
+| `GET /connections/match` | Qual conta o repositório de `repoUrl` usaria: `connectionId`, ou `reason` (`not_connected`, `connection_ambiguous`, `repository_not_allowed`), e `candidates`, as contas do servidor dele. `blocked` diz qual lista não libera o repositório (vazio, todas liberam), contando o time de `teamId` e a conta de `connectionId`, se vierem |
 | `GET /connections/servers` | Servidores em que dá para conectar uma conta (`provider`, `name` e `baseUrl`, o endereço sugerido) |
-| `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token`. Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
+| `PATCH /connections/{id}` | Muda `name`, `scopes`, `default`, `token` e `baseUrl`; o id e quem usa a conta não mudam. `baseUrl` novo exige `token` e, se a conta tem uma lista de repositórios, a lista nova. `repositories` ausente mantém a atual; para trocá-la, leva também [`previous`](#listas-de-repositórios). Se a conta passar a ser de outro usuário ou servidor, responde 409 `identity_change` até vir `confirm: true` |
 | `DELETE /connections/{id}` | Apaga a conta e o token. Quem a usava passa a pedir outra (`connection_gone`) |
 | `GET /connections/{id}/usage` | O que usa a conta: `sandboxes` e `triggers` (com `schedule` nos agendamentos) |
+| `GET /connections/{id}/repositories` | Procura, com o token da conta, os repositórios que ela alcança: `search` (até 100 caracteres), `page` e `teamId`. Responde `{items: [{name, url, allowed}], nextPage}`; `allowed` diz se as listas o liberam. Uma página pode vir vazia e ainda ter `nextPage`. Só o dono, e só pelo navegador |
+| `POST /connections/{id}/repositories/impact` | O que usa a conta e perderia o repositório com a lista enviada, no formato de `usage`; não muda nada |
 | `GET /connections/{id}/permissions` | Confere ao vivo o que o token permite (`{kind, permissions: [{key, state, detail}]}`, com `state` `granted`, `missing` ou `unknown`). Num token fine-grained do GitHub, sonda os repositórios das automações da pessoa que usam a conta com pedidos incompletos, que não criam nada |
 | `GET /limits` | Tempos, limites e catálogo de tamanhos (administrador). `usage` conta as sandboxes ligadas, suspensas, com data para serem apagadas (`scheduled`) e guardadas por terem, ou poderem ter, trabalho não enviado (`held`) |
 | `POST /limits/preview` | O efeito dos valores enviados, sem salvar: quantas seriam suspensas (`suspended`), avisadas e apagadas em 7 dias (`deleted`), apagadas sem aviso por serem de tarefas concluídas, com tudo enviado, no prazo que já valia (`silent`), guardadas mesmo assim (`held`), que mudariam de recursos ao retomar (`resized`), e quantas pessoas já têm mais ligadas que o limite (`overRunning`) |
@@ -282,6 +285,9 @@ Endereços relativos a `/api/v1`.
 | `DELETE /agents/custom/{id}` | Apaga um agente cadastrado e o tira da homologação; o padrão não sai |
 | `GET /organization` | Nome e regras (`policy`) da organização |
 | `PUT /organization` | Altera (administrador). `policy.maintainersEdit` (desligada) diz se os maintainers alteram, retomam e executam o que é dos colegas de time; suspender e apagar eles sempre podem. `policy.noWebhooks` fecha os [webhooks](webhooks.md) de time e pessoais ao que é de um time; vale se a organização ou o time a ligar. Sem `noWebhooks` no pedido, fica o valor atual; sem `maintainersEdit`, ela é desligada |
+| `GET /organization/repositories` | Lista de repositórios da organização (administrador) |
+| `PUT /organization/repositories` | Troca a lista inteira (administrador); vale na hora |
+| `POST /organization/repositories/impact` | Quantas `sandboxes`, `triggers` e `schedules` perderiam o repositório com a lista enviada; não muda nada |
 | `GET /teams` | Times de quem pede; o administrador vê todos |
 | `POST /teams` | Cria (administrador) |
 | `GET /teams/{id}` | Detalhe |
@@ -291,6 +297,9 @@ Endereços relativos a `/api/v1`.
 | `POST /teams/{id}/members` | Inclui uma pessoa que já entrou na plataforma, pelo `email`, com `role` `maintainer` ou `member` |
 | `PUT /teams/{id}/members/{userId}` | Muda o papel no time |
 | `DELETE /teams/{id}/members/{userId}` | Tira do time; os recursos dessa pessoa no time voltam a ser só dela |
+| `GET /teams/{id}/repositories` | Lista de repositórios do time (quem é dele e o administrador) |
+| `PUT /teams/{id}/repositories` | Troca a lista inteira (administrador); vale junto com a da organização |
+| `POST /teams/{id}/repositories/impact` | Como o da organização, só com o que está no time |
 | `GET /access` | Como se entra na plataforma (administrador) |
 | `PATCH /access` | Liga ou desliga o login com senha (`local`) |
 | `GET /access/providers` | Provedores de login |
@@ -346,3 +355,19 @@ nível faz está em [Perfis e skills](../operations/perfis-e-skills.md).
    e ID.
 3. Acrescente a rota e os filtros nesta página. `TestDocumentacaoCobreAsRotas`
    falha se a rota ficar de fora.
+
+## Listas de repositórios
+
+A organização, cada time e cada conta de código têm uma lista dos repositórios em que os agentes podem trabalhar, e o repositório precisa passar nas três. O formato é um só:
+
+```json
+{ "all": false, "only": ["gitlab.example.com/acme", "github.com/acme/api"] }
+```
+
+- Os dois campos são obrigatórios: sem um deles, a resposta é 422, para um pedido incompleto não abrir uma lista fechada.
+- Para trocar uma lista (`PUT` e `PATCH`), mande junto, em `previous`, a que você leu. Se ela já não é a que vale, a resposta é 409 `conflict` e nada muda. Ao conectar uma conta e nas rotas de impacto, `previous` não existe.
+- `all: true` libera todos, com `only` vazio. `all: false` com `only` vazio não libera nenhum.
+- Cada entrada é `servidor/caminho` (ou a URL `https://`) de um repositório ou de um grupo, até 200 por lista. Na lista de uma conta, o servidor pode faltar, e só o dela é lido como servidor. Nas outras, um servidor sem ponto no nome leva `https://`, e volta assim.
+- As rotas das listas e da busca não aceitam token de API.
+
+O que muda para quem usa: [repositórios liberados](../operations/repositorios.md).

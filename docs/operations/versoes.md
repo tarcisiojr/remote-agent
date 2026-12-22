@@ -143,6 +143,10 @@ A versão que traz várias contas de GitLab e GitHub por pessoa importa as que j
 
 Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 30 segundos. Até terminar, sandboxes e gatilhos antigos respondem que as contas ainda estão sendo importadas, e o log repete `as contas de código antigas ainda não foram importadas`. O segredo ilegível de uma pessoa não segura as outras. Veja em [Backup](backup.md#depois-de-atualizar-espere-a-importação-das-contas) como saber se terminou, antes de fazer o próximo. Se o motivo for um 404 do cofre, confira o `CP_OPENBAO_URL` e se o motor KV v2 está em `secret/`.
 
+### Repositórios liberados
+
+A versão que traz as [listas de repositórios](repositorios.md) não muda nenhum acesso: a organização, os times e as contas que já existem ficam em "todos". Na API, `POST /connections` passa a exigir `repositories`: um script que conecta contas precisa mandar `{"all": true, "only": []}` para continuar como antes.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.

@@ -25,6 +25,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
+| [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Backup e restauração](operations/backup.md) | O que copiar, o que guardar à parte, agendar, restaurar no Compose e no Kubernetes |
 
 ## Desenvolvimento
@@ -54,5 +55,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0010](adr/0010-preview-de-portas-da-sandbox.md) | Preview das portas da sandbox: um endereço por sandbox e porta, pelo Relay, só para o dono |
 | [0015](adr/0015-webhooks-de-saida.md) | Webhooks de saída: fila no banco, assinatura no Standard Webhooks e destino conferido na conexão | Aceito |
 | [0016](adr/0016-perfis-e-skills.md) | Perfis e skills em três níveis, entregues pela plataforma em pastas só dela | Aceito |
+| [0017](adr/0017-repositorios-permitidos.md) | Repositórios permitidos em três listas, da organização, do time e da conta, com uma decisão só | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

@@ -20,6 +20,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Backup | ✅ Banco e segredos num pacote cifrado, com restauração testada em outra instalação a cada mudança (`make backup-check`): [backup](../operations/backup.md) | Agendar e testar todo mês na instalação de verdade; backup contínuo do banco |
 | GitLab | 🟡 Tokens pessoais: cada pessoa conecta quantas contas usar, e a plataforma escolhe a do repositório | OAuth e tokens de curta duração; testar com projeto real |
 | GitHub | 🟡 Tokens pessoais, com várias contas como no GitLab: clone, push e PR draft, testado com servidor simulado | Testar com repositório real e Enterprise Server; GitHub App |
+| Repositórios liberados | ✅ A organização, o time e a conta de código dizem em quais repositórios os agentes trabalham, com busca nos formulários ([como usar](../operations/repositorios.md), ADR 0017). Testado com servidor simulado | Testar a busca com GitLab e GitHub reais; lista própria nas contas de time, quando existirem |
 | Agentes autônomos | 🟡 Issue → MR ou PR → conversa pelos comentários, no GitLab e no GitHub, acionado pelo dono do gatilho e por quem ele liberar, com instruções próprias por gatilho; alertas do Grafana, do Datadog e de qualquer ferramenta com webhook; tarefas agendadas; o agente move o cartão da issue no GitHub Projects e no quadro do GitLab. GitHub testado com webhook real | Testar com Grafana e Datadog reais |
 | Webhooks de saída | ✅ Eventos de tarefas, sandboxes, sessões e pedidos de revisão enviados a um programa da pessoa ou do time, assinados, com novas tentativas e histórico | Ver o uso com integrações reais |
 | API | ✅ Tokens pessoais com escopos e validade, e especificação OpenAPI: [tokens](../development/api-tokens.md) | Ver o uso com scripts e CI reais |
@@ -36,16 +37,15 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 
 **Primeiro**
 
-1. Escolher quais repositórios a plataforma pode usar, por organização, time e conta.
-2. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
-3. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
-4. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
-5. Token do `agentd` de vida curta, com renovação e revogação.
-6. Políticas de segurança customizáveis por organização e por time.
-7. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
-8. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
-9. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
-10. Painel de uso e, a partir dele, quotas e orçamento por time.
+1. Recuperar uma sandbox cujo container sumiu, a partir do workspace guardado.
+2. Mostrar no git o que foi feito pelo agente, sozinho ou com a pessoa: em commits, MRs, PRs e comentários.
+3. Trabalhar pelo quadro do GitHub e do GitLab: mover o cartão para uma coluna abre a tarefa, a conversa segue pela issue e pelo MR ou PR, e o cartão anda até a conclusão.
+4. Token do `agentd` de vida curta, com renovação e revogação.
+5. Políticas de segurança customizáveis por organização e por time.
+6. Segurança dos blueprints: verificação e assinatura da imagem, e destinos de rede por blueprint.
+7. Conexões de Git do time, com uma conta de robô compartilhada sem mostrar o token.
+8. Compartilhar uma sessão com outra pessoa ou com o time, para acompanhar, sugerir ou conduzir, só quando o dono permitir.
+9. Painel de uso e, a partir dele, quotas e orçamento por time.
 
 **Depois**
 
