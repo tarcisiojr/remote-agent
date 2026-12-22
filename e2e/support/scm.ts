@@ -23,6 +23,12 @@ export function readsFromScm(): Promise<GitRead[]> {
   return ask(platform.run, "leituras")
 }
 
+/** A mensagem do último commit do branch, como chegou ao servidor. */
+export async function commitMessage(repo: string, branch: string): Promise<string> {
+  const log = ["git", "-C", `/repos/${repo}.git`, "log", "-1", "--format=%B", branch]
+  return (await docker("exec", `${platform.run}-scm-1`, ...log)).trim()
+}
+
 /** Um webhook de saída que chegou ao receptor, com o corpo como veio. */
 export interface HookDelivery {
   name: string

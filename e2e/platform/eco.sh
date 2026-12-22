@@ -9,7 +9,22 @@
 #   ferramentas     o que as ferramentas da plataforma respondem a um cliente MCP
 #   trabalhar N     passa N segundos sem escrever nada, como uma compilação
 #   enviar          faz um commit e um push num branch novo
+#   publicar BRANCH commita, envia o branch e abre o MR com a ferramenta da plataforma
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
+# Como qualquer cliente MCP: o endereço e a chave estão na configuração, e o nome
+# da sessão, no ambiente. $1 é o pedido, e o resto, opções do curl.
+plataforma() {
+  local config=$HOME/.remote-agents/mcp.json request=$1 url key
+  shift
+  url=$(grep -o 'http://127[^"]*' "$config") key=$(sed -n 's/.*"X-Remote-Agents-Local": "\(.*\)".*/\1/p' "$config")
+  curl -s --noproxy '*' --max-time 20 -H "X-Remote-Agents-Local: $key" -H "X-Remote-Agents-Session: $AGENTD_SESSION" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$request" "$@" "$url"
+}
+publicar() {
+  git switch -qc "$1" && echo "$1" > mudanca.txt && git add -A && git commit -qm "fix: corrigir o total" || return
+  git push -q origin "$1" || return
+  plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_merge_request","arguments":{"source_branch":"'"$1"'","target_branch":"main","title":"Corrige o total","description":"Aplica o desconto."}}}'
+}
 echo "eco pronto em $PWD"
 [ $# -eq 0 ] || printf 'tarefa: %s\n' "$*"
 while IFS= read -r -p 'eco> ' line; do
@@ -27,17 +42,15 @@ while IFS= read -r -p 'eco> ' line; do
       ;;
     buscar) git fetch 2>&1 && echo "busca concluída" ;;
     ferramentas)
-      config=$HOME/.remote-agents/mcp.json
-      url=$(grep -o 'http://127[^"]*' "$config") key=$(sed -n 's/.*"X-Remote-Agents-Local": "\(.*\)".*/\1/p' "$config")
-      curl -s --noproxy '*' -o /dev/null --max-time 20 -w 'ferramentas: %{http_code}\n' -H "X-Remote-Agents-Local: $key" \
-        -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$url" \
-        -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"eco","version":"1"}}}'
+      plataforma '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"eco","version":"1"}}}' \
+        -o /dev/null -w 'ferramentas: %{http_code}\n'
       ;;
     "trabalhar "*) sleep "${line#trabalhar }" && echo "trabalho concluído" ;;
     enviar)
       git -c user.name=Eco -c user.email=eco@example.com commit -q --allow-empty -m "teste: envio" &&
         git push -q origin "HEAD:refs/heads/envio-$RANDOM" 2>&1 && echo "envio concluído"
       ;;
+    "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
