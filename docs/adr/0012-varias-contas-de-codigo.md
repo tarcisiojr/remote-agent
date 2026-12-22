@@ -1,6 +1,6 @@
 # 0012 — Várias contas de código por pessoa
 
-- **Status:** Aceito
+- **Status:** Aceito; ampliado pela [ADR 0022](0022-contas-de-codigo-do-time.md), com as contas de time
 - **Data:** 2026-12-22
 
 ## Contexto

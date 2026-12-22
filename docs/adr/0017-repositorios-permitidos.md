@@ -1,6 +1,6 @@
 # 0017 — Repositórios permitidos
 
-- **Status:** Aceito
+- **Status:** Aceito; ampliado pela [ADR 0022](0022-contas-de-codigo-do-time.md), em que a conta de time tem a lista própria
 - **Data:** 2026-12-22
 
 ## Contexto

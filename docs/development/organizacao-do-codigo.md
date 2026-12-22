@@ -41,7 +41,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `teams` | Organização, times e membros |
 | `tokens` | Tokens de API e as regras deles |
 | `webhooks` | Webhooks de saída: quem cria, a assinatura, a conferência do destino e a entrega. Quem põe os eventos na fila é o store |
-| `connections` | Contas de código: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
+| `connections` | Contas de código, da pessoa e do time: conectar, trocar o token, apagar, onde são usadas e a importação do formato antigo |
 | `automation` | Gatilhos, webhooks, tarefas, agendamentos e comentários |
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `memory` | Notas dos agentes |

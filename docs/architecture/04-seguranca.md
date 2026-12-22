@@ -73,6 +73,13 @@ A sandbox é operada **pelo agente**, não por um terminal livre:
   - Só o dono vê e escolhe a conta, e conectar, mudar, apagar ou trocar vai para a auditoria (`connection.*`, `sandbox.connection`, `trigger.connection`), sem o token.
   - O token guardado nunca vai a outro endereço: mudar o do servidor exige informar o token de novo. Se o novo for de outro usuário ou servidor, é preciso confirmar.
   - O alcance de uma conta ("Preferida em") só ajuda a escolher. O que limita o agente são as permissões do token e as listas de repositórios: crie um token por servidor, com o mínimo.
+- **Contas de time** ([ADR 0022](../adr/0022-contas-de-codigo-do-time.md), [como usar](../operations/contas-de-time.md)): um robô que os membros usam sem ver o token. É uma ampliação de acesso, e nasce desligada.
+  - O administrador permite, o maintainer cadastra e escreve a lista, e o membro usa, só em sandbox do time. O administrador que não é membro não usa. Um token de API não alcança nada disso.
+  - Associação, política e listas são conferidas a cada uso da credencial: sair do time corta o próximo git e o próximo MR, com a sandbox ligada. O que já foi clonado fica.
+  - A conta pessoal vence, e a do time nunca entra no lugar de uma pessoal recusada.
+  - O membro não descobre o que o robô alcança fora da lista: a busca dele só pergunta ao servidor pelo que está nela.
+  - O MR e os commits dizem a pedido de quem foram feitos, sem opção de desligar, e cada push e MR vai para a auditoria com a conta e o time. O push que abre MR por opção do git é recusado.
+  - **O que a lista não limita**: o que o token faz dentro do repositório. Dê ao robô o papel mínimo de escrita.
 - **Repositórios liberados** ([ADR 0017](../adr/0017-repositorios-permitidos.md), [como usar](../operations/repositorios.md)): a organização, o time e o dono da conta dizem, cada um, em quais repositórios os agentes trabalham, e valem as três listas juntas. O padrão é "todos"; "só estes" com a lista vazia recusa tudo.
   - Uma função só decide, e a credencial só sai do cofre depois dela: criar, mover e editar, cada clone, fetch e push pela plataforma, abrir MR, comentar, receber evento e executar agendamento passam por ali.
   - Retirar um repositório vale no próximo uso, sem apagar nada.

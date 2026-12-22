@@ -9,10 +9,11 @@ Quem conecta uma conta de código entrega à plataforma tudo o que o token dela 
 | Da organização | **Configurações → Times → Organização** | Administrador |
 | Do time | **Configurações → Times**, dentro do time | Administrador |
 | Da conta | **Configurações → Contas de código**, botão **Repositórios** | O dono da conta |
+| Da [conta do time](contas-de-time.md) | **Configurações → Times**, dentro do time, botão **Repositórios** | Maintainer do time ou administrador |
 
 Cada uma é **todos** ou **só estes**, e o repositório precisa passar em todas as que valem para ele. Um time não libera o que a organização recusa. Quem está em dois times segue a lista do time em que pôs a sandbox, o gatilho ou o agendamento; sem time, valem a da organização e a da conta.
 
-Tudo começa em **todos**. **Só estes** com a lista vazia não libera nenhum repositório.
+Tudo começa em **todos**, menos a conta do time, que começa sem nenhum repositório. **Só estes** com a lista vazia não libera nenhum repositório.
 
 ## O que escrever
 
@@ -64,5 +65,6 @@ Com **só estes** na organização ou no time, uma dependência pública que o g
 | a organização não deixa os agentes trabalharem no repositório | O administrador, na lista da organização |
 | o time não deixa | O administrador, na lista do time |
 | a conta de código não está liberada | O dono da conta, no botão **Repositórios** |
+| a conta do time não está liberada | Um maintainer do time ou o administrador, no botão **Repositórios** dela |
 
-Na auditoria, procure `organization.repositories`, `team.repositories` e `connection.update`.
+Na auditoria, procure `organization.repositories`, `team.repositories`, `connection.update` e `team.connection_update`.
