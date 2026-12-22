@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,10 +59,13 @@ func (f *faultyKV) Write(ctx context.Context, path string, data map[string]strin
 }
 
 // brokenSessions é um Relay que recusa tudo.
-type brokenSessions struct{ fakeRelay }
+type brokenSessions struct {
+	fakeRelay
+	err error // vazio, o Relay está fora do ar
+}
 
-func (*brokenSessions) CreateSession(context.Context, string, string, cp.AgentLaunch, []string) (string, error) {
-	return "", errors.New("relay fora do ar")
+func (b *brokenSessions) CreateSession(context.Context, string, string, cp.AgentLaunch, []string) (string, error) {
+	return "", cmp.Or(b.err, errors.New("relay fora do ar"))
 }
 
 func (*brokenSessions) SendInput(context.Context, string, string, string) error {
@@ -73,7 +77,9 @@ type faultyHarness struct {
 	db    *storetest.Faulty
 	vault *faultyKV
 	auto  *automation.Service
-	gl    *httptest.Server
+	// broken é o Relay, que recusa tudo.
+	broken *brokenSessions
+	gl     *httptest.Server
 }
 
 func newFaultyHarness(t *testing.T) faultyHarness {
@@ -103,7 +109,7 @@ func newFaultyHarness(t *testing.T) faultyHarness {
 		&NetworkRoutes{Network: network.New(db, svc, log), Token: relayToken})
 	ts := httptest.NewServer(handler(t, srv))
 	t.Cleanup(ts.Close)
-	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, gl: glServer}
+	return faultyHarness{harness: harness{ts: ts, svc: svc, blueprints: services.Blueprints, memories: services.Memories, store: store, authn: authn}, db: db, vault: vault, auto: auto, broken: relay, gl: glServer}
 }
 
 func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
@@ -213,6 +219,10 @@ func TestBancoForaDoArRespondeErroSemVazarDetalhes(t *testing.T) {
 	h.db.Fail()
 	if status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"a"}`, csrf); status != http.StatusBadGateway {
 		t.Errorf("Relay fora do ar: %d %s", status, body)
+	}
+	h.broken.err = cp.ErrSandboxOutdated
+	if status, body := do(t, c, http.MethodPost, h.ts.URL+"/api/v1/sandboxes/"+sb.ID+"/sessions", `{"name":"a"}`, csrf); status != http.StatusConflict || !strings.Contains(body, "crie uma sandbox nova") {
+		t.Errorf("sandbox que não separa os agentes: %d %s", status, body)
 	}
 }
 

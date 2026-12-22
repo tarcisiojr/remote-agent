@@ -29,6 +29,16 @@ func postJSON(t *testing.T, url, body string) (int, string) {
 	return resp.StatusCode, string(data)
 }
 
+// O agentd declara ao conectar que separa os agentes de mesmo comando.
+func TestAgentdDeclaraQueSeparaOsAgentes(t *testing.T) {
+	srv, ts := startRelay(t)
+	startAgent(t, srv, ts, newFakeSpawner())
+	status, body := postJSON(t, ts.URL+"/v1/sandboxes/sbx-1/sessions", `{"name":"a","requires":["`+protocol.FeatureSessionAgent+`"]}`)
+	if status != http.StatusCreated {
+		t.Fatalf("sessão que exige o recurso: %d %s", status, body)
+	}
+}
+
 func TestCriarEEncerrarSessaoPeloRelay(t *testing.T) {
 	srv, ts := startRelay(t)
 	sessions := startAgent(t, srv, ts, newFakeSpawner())

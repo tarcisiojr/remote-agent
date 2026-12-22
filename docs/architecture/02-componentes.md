@@ -123,7 +123,7 @@ Definido em `internal/protocol`. Duas famílias de conexão WebSocket, ambas abe
 
 | Conexão | Mensagens |
 |---|---|
-| Controle (`/v1/agent/connect`) | `hello`, `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
+| Controle (`/v1/agent/connect`) | `hello` (com os recursos que o `agentd` conhece, em `features`), `sessions` (relatório a cada 2 s, só quando muda, com as portas em escuta), `reply` (agentd → Relay); `open_terminal`, `create_session`, `kill_session`, `send_input`, `open_upload`, `open_port`, `set_env`, `workspace` (Relay → agentd) |
 | Fluxo (`/v1/agent/streams/{id}`) | Terminal: frames binários com os bytes do PTY e `resize` em texto. Upload: frames binários com o conteúdo, `eof`, e a resposta `upload_done`/`upload_error`. Porta: frames binários com os bytes da conexão TCP, nos dois sentidos |
 
 Pedidos HTTP do `agentd` ao Relay, sempre com o token da sandbox, menos o primeiro:

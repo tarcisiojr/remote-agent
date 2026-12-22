@@ -153,6 +153,47 @@ func TestCriarSessaoDizOAgente(t *testing.T) {
 	}
 }
 
+// Um agentd antigo ignoraria o agente e rodaria o de mesmo comando: o pedido nem
+// chega a ele.
+func TestSessaoQueExigeUmRecursoNaoVaiAoAgentdQueNaoOTem(t *testing.T) {
+	srv, ts := newTestServer(t, 0)
+	ctx := testCtx(t)
+	old := startFakeAgent(t, ctx, srv, ts, "sbx-1")
+	asked := make(chan struct{}, 1)
+	old.reply = func(m protocol.ControlMessage) protocol.ControlMessage {
+		asked <- struct{}{}
+		return protocol.NewReply(m.RequestID, "s1", "")
+	}
+	open := func(sandbox string) (*http.Response, []byte) {
+		return doJSON(t, http.MethodPost, ts.URL+"/v1/sandboxes/"+sandbox+"/sessions",
+			strings.NewReader(`{"command":"acme","requires":["`+protocol.FeatureSessionAgent+`"]}`))
+	}
+	if resp, data := open("sbx-1"); resp.StatusCode != http.StatusConflict || errorCode(t, data) != codeSandboxOutdated || len(asked) != 0 {
+		t.Fatalf("agentd antigo: %d %s", resp.StatusCode, data)
+	}
+	if resp, data := open("sbx-9"); resp.StatusCode != http.StatusNotFound || errorCode(t, data) != codeSandboxNotFound {
+		t.Fatalf("sem conexão: %d %s", resp.StatusCode, data)
+	}
+	conn, _, err := websocket.Dial(ctx, wsURL(ts, "/v1/agent/connect"), authHeader(tok("sbx-2")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	if err := wsjson.Write(ctx, conn, protocol.NewHello("sbx-2", "teste", protocol.FeatureSessionAgent)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return srv.Hub().Has("sbx-2") })
+	go func() {
+		var m protocol.ControlMessage
+		if wsjson.Read(ctx, conn, &m) == nil {
+			_ = wsjson.Write(ctx, conn, protocol.NewReply(m.RequestID, "s1", ""))
+		}
+	}()
+	if resp, data := open("sbx-2"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("agentd novo: %d %s", resp.StatusCode, data)
+	}
+}
+
 func TestCriarSessaoRecusaEntradaInvalida(t *testing.T) {
 	srv, ts := newTestServer(t, 0)
 	startFakeAgent(t, testCtx(t), srv, ts, "sbx-1")

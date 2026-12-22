@@ -158,6 +158,15 @@ A versão que traz o [token de vida curta](chave-dos-agentes.md) não desconecta
 
 Atualize o Relay e o control plane juntos, como o chart e o Compose fazem.
 
+### Agentes com a mesma pasta de estado
+
+Antes, dois agentes com a mesma variável da pasta de estado (`stateEnv`, como `ACME_HOME`) dividiam uma pasta só, e o login de um servia ao outro. Agora cada um tem a sua:
+
+- Confira se cada um tem o próprio comando de login em **Configurações → Agentes homologados**. Sem ele, não há como entrar no que perdeu o login do outro.
+- Cada pessoa entra de novo no agente que ficou com a pasta vazia, por **Nova sessão → "&lt;agente&gt;: entrar"**.
+
+Se dois agentes homologados têm também o mesmo comando, as sandboxes criadas antes da atualização recusam sessões, gatilhos e tarefas agendadas com eles, porque não sabem separá-los. Crie uma sandbox nova. Se ela também recusar, o blueprint usa a imagem base antiga: salve uma versão nova dele.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.

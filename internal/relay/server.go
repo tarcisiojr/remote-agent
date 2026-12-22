@@ -211,7 +211,7 @@ func (s *Server) readHello(ctx context.Context, conn *websocket.Conn) (*agentSes
 		ConnectedAt: time.Now().UTC(),
 		Sessions:    []protocol.SessionInfo{},
 	}
-	return &agentSession{info: info, conn: conn, expires: make(chan time.Time, 1)}, nil
+	return &agentSession{info: info, conn: conn, features: msg.Features, expires: make(chan time.Time, 1)}, nil
 }
 
 // serveAgent lê as mensagens do agentd (relatórios de sessões e respostas a

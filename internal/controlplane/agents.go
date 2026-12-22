@@ -77,6 +77,9 @@ type Agent struct {
 	Custom    bool      `json:"custom"`
 	UpdatedBy string    `json:"updatedBy,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	// CreatedAt desempata agentes de mesmo comando (ver blueprintAgent). Vazia nos
+	// da plataforma e nos cadastrados antes de ela existir.
+	CreatedAt time.Time `json:"createdAt,omitzero"`
 	// Enabled diz se o administrador o homologou; Default, se é o das sessões
 	// abertas sem escolha.
 	Enabled bool `json:"enabled"`
@@ -153,19 +156,51 @@ func KnownAgentCommand(command string) bool {
 	return slices.ContainsFunc(builtinAgents, func(a Agent) bool { return a.Command == command })
 }
 
-// agentOfCommand diz de qual agente do catálogo é um comando já aceito: o
-// próprio comando do agente, seguido ou não de opções. Vale o mais longo e, entre
-// iguais, o primeiro do catálogo (os da plataforma). Serve ao que não guarda o
-// agente, como o comando do blueprint; uma sessão usa o id.
-func agentOfCommand(catalog []Agent, command string) (Agent, bool) {
+// agentsOfCommand diz de quais agentes do catálogo é um comando já aceito: o
+// próprio comando do agente, seguido ou não de opções. Vale o mais longo, que mais
+// de um agente pode ter. Serve ao que não guarda o agente, como o comando do
+// blueprint; uma sessão usa o id.
+func agentsOfCommand(catalog []Agent, command string) []Agent {
 	command = strings.TrimSpace(command)
-	var found Agent
+	var found []Agent
 	for _, a := range catalog {
-		if (command == a.Command || strings.HasPrefix(command, a.Command+" ")) && len(a.Command) > len(found.Command) {
-			found = a
+		if command != a.Command && !strings.HasPrefix(command, a.Command+" ") {
+			continue
+		}
+		switch {
+		case len(found) == 0 || len(a.Command) > len(found[0].Command):
+			found = []Agent{a}
+		case len(a.Command) == len(found[0].Command):
+			found = append(found, a)
 		}
 	}
-	return found, found.ID != ""
+	return found
+}
+
+// blueprintAgent escolhe, entre os agentes do comando do blueprint, o da sessão
+// aberta sem escolha: só os homologados, e entre eles o padrão ou, sem ele, o mais
+// antigo. O nome não conta: uma cópia não toma o lugar do original por vir antes na
+// lista. Os sem data (da plataforma ou cadastrados antes de ela existir) são os mais
+// antigos. Vazio se nenhum está homologado.
+func (a AgentSettings) blueprintAgent(candidates []Agent) string {
+	var chosen Agent
+	for _, c := range candidates {
+		if c.LoginOf != "" || !a.enabled(c) {
+			continue
+		}
+		if c.ID == a.Default {
+			return c.ID
+		}
+		if chosen.ID == "" || c.CreatedAt.Before(chosen.CreatedAt) {
+			chosen = c
+		}
+	}
+	return chosen.ID
+}
+
+// enabled diz se o agente está homologado; a entrada de login acompanha o dela.
+func (a AgentSettings) enabled(agent Agent) bool {
+	return slices.Contains(a.Enabled, cmp.Or(agent.LoginOf, agent.ID))
 }
 
 func (a AgentSettings) check(catalog []Agent) error {
@@ -212,8 +247,7 @@ func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 		return nil, err
 	}
 	for i := range agents {
-		// A entrada de login acompanha a homologação do agente dela.
-		agents[i].Enabled = slices.Contains(settings.Enabled, cmp.Or(agents[i].LoginOf, agents[i].ID))
+		agents[i].Enabled = settings.enabled(agents[i])
 		agents[i].Default = agents[i].ID == settings.Default
 	}
 	return agents, nil
@@ -295,19 +329,27 @@ func (s *Service) AgentHosts(ctx context.Context) ([]string, error) {
 	return hosts, nil
 }
 
+// ErrSandboxOutdated recusa a sessão numa sandbox cujo agentd não separa agentes de
+// mesmo comando: ela poderia rodar a produção no lugar da homologação.
+var ErrSandboxOutdated = fmt.Errorf("%w: esta sandbox é de uma versão anterior da plataforma e não separa agentes com o mesmo comando; "+
+	"crie uma sandbox nova e, se ela também for recusada, salve uma versão nova do blueprint", ErrConflict)
+
 // AgentLaunch é o que uma sessão abre: a linha de comando e o agente dela. O
 // agente vai junto porque a linha não o identifica: dois podem ter a mesma.
 type AgentLaunch struct {
 	Command string
 	// Agent é o que o agentd precisa saber para rodar a instalação e o login dele.
 	Agent *protocol.SessionAgent
+	// Ambiguous diz que outro agente homologado tem o mesmo comando: um agentd que
+	// não conhece Agent poderia rodar o outro, e a sessão precisa ser recusada.
+	Ambiguous bool
 
 	agent Agent
 }
 
 // sessionAgentCommand escolhe o comando de uma sessão. Sem escolha, vale o
-// agente do blueprint ou, se ele não tiver um homologado, o padrão. Escolhido
-// o agente do próprio blueprint, ficam as opções dele.
+// agente do blueprint ou, se ele não tiver um homologado, o padrão. As opções do
+// blueprint valem para todo agente que tem o comando dele.
 func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent string) (AgentLaunch, error) {
 	settings, err := s.agentSettings(ctx)
 	if err != nil {
@@ -317,20 +359,23 @@ func (s *Service) sessionAgentCommand(ctx context.Context, bp Blueprint, agent s
 	if err != nil {
 		return AgentLaunch{}, err
 	}
-	fromBlueprint, hasBlueprintAgent := agentOfCommand(catalog, bp.SessionInit)
-	if agent == "" && hasBlueprintAgent && slices.Contains(settings.Enabled, fromBlueprint.ID) {
-		agent = fromBlueprint.ID
-	}
-	agent = cmp.Or(agent, settings.Default)
+	fromBlueprint := agentsOfCommand(catalog, bp.SessionInit)
+	agent = cmp.Or(agent, settings.blueprintAgent(fromBlueprint), settings.Default)
 	i := slices.IndexFunc(catalog, func(a Agent) bool { return a.ID == agent })
-	if i < 0 || !slices.Contains(settings.Enabled, cmp.Or(catalog[i].LoginOf, agent)) {
+	if i < 0 || !settings.enabled(catalog[i]) {
 		return AgentLaunch{}, fmt.Errorf("%w: o agente %q não está homologado", ErrInvalidInput, agent)
 	}
-	launch := AgentLaunch{Command: withBaseOptions(catalog[i]), Agent: s.sessionAgent(catalog, catalog[i]), agent: catalog[i]}
-	if hasBlueprintAgent && fromBlueprint.ID == agent {
-		launch.Command = strings.TrimSpace(bp.SessionInit)
+	chosen := catalog[i]
+	command := chosen.Command
+	if slices.ContainsFunc(fromBlueprint, func(a Agent) bool { return a.ID == agent }) {
+		command = strings.TrimSpace(bp.SessionInit)
 	}
-	return launch, nil
+	return AgentLaunch{
+		Command: withBaseOptions(chosen, command), Agent: s.sessionAgent(catalog, chosen), agent: chosen,
+		Ambiguous: slices.ContainsFunc(catalog, func(a Agent) bool {
+			return a.ID != agent && a.Command == chosen.Command && settings.enabled(a)
+		}),
+	}, nil
 }
 
 // sessionAgent descreve o agente ao agentd. A entrada de login roda com a
@@ -346,13 +391,13 @@ func (s *Service) sessionAgent(catalog []Agent, a Agent) *protocol.SessionAgent 
 	return &run
 }
 
-// withBaseOptions acrescenta o que o agente-base precisa para falar com a
-// plataforma (ex.: um launcher do Claude Code repassa o Platform MCP).
-func withBaseOptions(a Agent) string {
+// withBaseOptions acrescenta ao comando do agente o que o agente-base precisa para
+// falar com a plataforma (ex.: um launcher do Claude Code repassa o Platform MCP).
+func withBaseOptions(a Agent, command string) string {
 	if options := adapterOf(a).LauncherOptions(); a.Custom && options != "" {
-		return a.Command + " " + options
+		return command + " " + options
 	}
-	return a.Command
+	return command
 }
 
 // withPrompt acrescenta a mensagem ao comando do agente a, no formato dele.

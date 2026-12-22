@@ -146,7 +146,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version)); err != nil {
+	if err := wsjson.Write(ctx, conn, protocol.NewHello(a.cfg.SandboxID, a.cfg.Version, protocol.FeatureSessionAgent)); err != nil {
 		return fmt.Errorf("enviando hello: %w", err)
 	}
 	a.backoff.Reset()

@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"github.com/coder/websocket"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/protocol"
@@ -84,11 +86,35 @@ func TestSessaoLevaOAgente(t *testing.T) {
 	defer relay.Close()
 	c, _ := New(relay.URL, "tok", "")
 	want := protocol.SessionAgent{ID: "acme-copia", Installed: true}
-	if _, err := c.CreateSession(context.Background(), "sbx-1", "", cp.AgentLaunch{Command: "acme", Agent: &want}); err != nil {
+	if _, err := c.CreateSession(context.Background(), "sbx-1", "", cp.AgentLaunch{Command: "acme", Agent: &want}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got.Command != "acme" || got.Agent == nil || *got.Agent != want {
 		t.Fatalf("o Relay recebeu %+v", got)
+	}
+}
+
+// Só a sessão que pode ser confundida com outra exige um agentd que as separe.
+func TestSessaoAmbiguaExigeAgentdQueSepareOsAgentes(t *testing.T) {
+	var requires []string
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Requires []string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if requires = body.Requires; len(requires) > 0 {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"sandbox_outdated","message":"x"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"name":"s1"}`))
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	if _, err := c.CreateSession(context.Background(), "sbx-1", "", cp.AgentLaunch{Command: "acme"}, nil); err != nil || requires != nil {
+		t.Fatalf("sem ambiguidade: %v %v", err, requires)
+	}
+	_, err := c.CreateSession(context.Background(), "sbx-1", "", cp.AgentLaunch{Command: "acme", Ambiguous: true}, nil)
+	if !errors.Is(err, cp.ErrSandboxOutdated) || !slices.Equal(requires, []string{protocol.FeatureSessionAgent}) {
+		t.Fatalf("ambígua: %v %v", err, requires)
 	}
 }
 

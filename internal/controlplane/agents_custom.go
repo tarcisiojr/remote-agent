@@ -53,6 +53,10 @@ func (s *Service) SaveAgent(ctx context.Context, user User, a Agent, create bool
 		return Agent{}, err
 	}
 	a.Custom, a.UpdatedBy, a.UpdatedAt = true, user.Name, s.now()
+	a.CreatedAt = prev.CreatedAt
+	if create {
+		a.CreatedAt = a.UpdatedAt
+	}
 	if err := s.store.SaveCustomAgent(ctx, a); err != nil {
 		return Agent{}, err
 	}

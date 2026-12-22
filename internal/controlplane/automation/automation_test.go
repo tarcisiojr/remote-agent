@@ -113,6 +113,19 @@ func TestTarefaFalhaQuandoASandboxFalha(t *testing.T) {
 	}
 }
 
+// A tarefa não roda a produção no lugar da homologação, e diz o que fazer.
+func TestTarefaRecusadaEmSandboxAntigaDizOMotivo(t *testing.T) {
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	a.Sessions.CreateErr = cp.ErrSandboxOutdated
+	tr, _ := cptest.NewTrigger(t, a)
+	_, _ = a.Auto.StartIssueTask(context.Background(), tr, automation.IssueInput{Project: "grupo/api", IID: 1, Author: "ana"})
+	a.Auto.Wait()
+	got, _ := a.Store.FindTaskByIssue(context.Background(), tr.ID, 1)
+	if got.State != cp.TaskFailed || !strings.Contains(got.Detail, "salve uma versão nova do blueprint") {
+		t.Fatalf("tarefa: %+v", got)
+	}
+}
+
 func TestTarefaFalhaAoAbrirSessao(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	a.Sessions.CreateErr = errors.New("relay fora")

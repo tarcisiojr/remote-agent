@@ -576,6 +576,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		mark = s.svc.SessionMark(r.Context(), sb, "")
 	}
 	name, err := s.svc.OpenSession(r.Context(), s.relay, sb, cp.SessionRequest{Name: req.Name, Launch: cmd, Mark: mark})
+	if errors.Is(err, cp.ErrSandboxOutdated) {
+		writeDomainError(w, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "agent_error", err.Error())
 		return

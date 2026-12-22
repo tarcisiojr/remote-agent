@@ -33,6 +33,8 @@ type SandboxInfo struct {
 type agentSession struct {
 	info SandboxInfo
 	conn *websocket.Conn
+	// features são os recursos que o agentd declarou ao conectar.
+	features []string
 	// expires recebe a nova validade quando o agentd renova o token.
 	expires chan time.Time
 }

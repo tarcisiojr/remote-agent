@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"remote-agents/internal/agenttoken"
 	cp "remote-agents/internal/controlplane"
@@ -434,5 +435,22 @@ func TestAgentesDaPlataformaVemDaImagemPropria(t *testing.T) {
 	}
 	if got, err := cp.ParseAgentImages(""); err != nil || len(got) != 0 {
 		t.Fatalf("sem imagens, os agentes vêm do blueprint: %v %v", got, err)
+	}
+}
+
+// A data de cadastro desempata agentes de mesmo comando: mudar um não o torna o
+// mais novo, e quem chama a API não a escolhe.
+func TestDataDeCadastroNaoMudaComOAgente(t *testing.T) {
+	ctx := context.Background()
+	e := cptest.Setup(t, nil, nil)
+	forged := acmeLauncher("")
+	forged.CreatedAt = time.Unix(1, 0)
+	created, err := e.Svc.SaveAgent(ctx, e.Admin, forged, true)
+	if err != nil || created.CreatedAt.IsZero() || created.CreatedAt.Equal(forged.CreatedAt) {
+		t.Fatalf("cadastro: %v %v", created.CreatedAt, err)
+	}
+	forged.Name = "Outro nome"
+	if changed, err := e.Svc.SaveAgent(ctx, e.Admin, forged, false); err != nil || !changed.CreatedAt.Equal(created.CreatedAt) {
+		t.Fatalf("mudança: %v %v, quero %v", changed.CreatedAt, err, created.CreatedAt)
 	}
 }

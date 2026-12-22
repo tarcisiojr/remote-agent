@@ -153,8 +153,10 @@ func (s *Service) agentState(agents []Agent) map[string]string {
 	return env
 }
 
-// sandboxAgents são os agentes cadastrados e homologados, em JSON, para o agentd
-// reabrir as conversas de cada um depois de suspender (AGENTD_AGENTS).
+// sandboxAgents são os agentes cadastrados e homologados, em JSON (AGENTD_AGENTS).
+// Com eles, o agentd reabre depois de suspender uma sessão com a instalação e o
+// login do agente dela. Só voltam as abertas com a linha exata do Claude Code: a de
+// um cadastrado baseado nele leva opções a mais (LauncherOptions) e não é retomada.
 func (s *Service) sandboxAgents(agents []Agent) string {
 	var list []protocol.SessionAgent
 	for _, a := range agents {

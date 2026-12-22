@@ -69,6 +69,13 @@ const (
 	TypeUploadError = "upload_error"
 )
 
+// Recursos que o agentd declara no hello (ControlMessage.Features). Um agentd antigo
+// não declara nada: quem depende de um recurso confere antes de pedir.
+const (
+	// FeatureSessionAgent: a sessão roda a instalação e o login de SessionAgent.
+	FeatureSessionAgent = "session-agent"
+)
+
 // Códigos de erro das respostas do agentd (ControlMessage.ErrorCode).
 const (
 	ErrCodeSessionExists   = "session_exists"
@@ -162,6 +169,8 @@ type ControlMessage struct {
 	RequestID string `json:"requestId,omitempty"`
 	Session   string `json:"session,omitempty"`
 	Command   string `json:"command,omitempty"`
+	// Features, em hello, são os recursos que o agentd conhece (Feature*).
+	Features []string `json:"features,omitempty"`
 	// Agent, em create_session, é o agente que roda o comando.
 	Agent     *SessionAgent `json:"agent,omitempty"`
 	Text      string        `json:"text,omitempty"`
@@ -187,7 +196,8 @@ type ControlMessage struct {
 }
 
 // SessionAgent diz ao agentd qual agente a sessão abre. O comando não basta: dois
-// agentes podem ter o mesmo. Um agentd antigo ignora o campo e segue o PATH.
+// agentes podem ter o mesmo. Um agentd sem FeatureSessionAgent ignora o campo e
+// segue o PATH.
 type SessionAgent struct {
 	ID string `json:"id"`
 	// Base é o agente da plataforma de que este herda a integração.
@@ -263,9 +273,10 @@ func ValidSize(cols, rows uint16) bool {
 		rows >= MinTerminalSize && rows <= MaxTerminalSize
 }
 
-// NewHello cria a mensagem de apresentação enviada pelo agentd ao conectar.
-func NewHello(sandboxID, version string) ControlMessage {
-	return ControlMessage{Type: TypeHello, SandboxID: sandboxID, Version: version}
+// NewHello cria a mensagem de apresentação enviada pelo agentd ao conectar, com os
+// recursos que ele conhece.
+func NewHello(sandboxID, version string, features ...string) ControlMessage {
+	return ControlMessage{Type: TypeHello, SandboxID: sandboxID, Version: version, Features: features}
 }
 
 // ValidFilename informa se name é um nome de arquivo simples aceito para anexos

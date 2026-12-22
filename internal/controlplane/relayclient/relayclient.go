@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/logging"
+	"remote-agents/internal/protocol"
 	"remote-agents/internal/tlsconf"
 )
 
@@ -109,11 +111,12 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 	if resp.StatusCode >= 300 {
 		var e struct {
 			Error struct {
+				Code    string `json:"code"`
 				Message string `json:"message"`
 			} `json:"error"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&e)
-		return &StatusError{Status: resp.StatusCode, Message: e.Error.Message}
+		return &StatusError{Status: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -121,14 +124,22 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 	return nil
 }
 
-// CreateSession abre na sandbox uma sessão com o agente e o comando informados;
-// trailers são as linhas dos commits dela.
+// CreateSession abre na sandbox uma sessão com o agente e o comando informados. Se
+// outro agente tem o mesmo comando, exige um agentd que saiba separá-los. trailers
+// são as linhas dos commits dela.
 func (c *Client) CreateSession(ctx context.Context, sandboxID, name string, launch cp.AgentLaunch, trailers []string) (string, error) {
 	var out struct {
 		Name string `json:"name"`
 	}
-	err := c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/sessions",
-		map[string]any{"name": name, "command": launch.Command, "agent": launch.Agent, "trailers": trailers}, &out)
+	body := map[string]any{"name": name, "command": launch.Command, "agent": launch.Agent, "trailers": trailers}
+	if launch.Ambiguous {
+		body["requires"] = []string{protocol.FeatureSessionAgent}
+	}
+	err := c.call(ctx, http.MethodPost, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/sessions", body, &out)
+	var refused *StatusError
+	if errors.As(err, &refused) && refused.Code == "sandbox_outdated" {
+		return "", cp.ErrSandboxOutdated
+	}
 	return out.Name, err
 }
 
@@ -198,6 +209,7 @@ func (c *Client) DialPort(ctx context.Context, sandboxID string, port int) (net.
 // StatusError é a recusa do Relay, com o status HTTP dela.
 type StatusError struct {
 	Status  int
+	Code    string
 	Message string
 }
 

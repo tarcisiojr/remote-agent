@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 // agentStore só responde os agentes homologados e os cadastrados.
@@ -61,6 +62,49 @@ func TestComandoDaSessaoSegueOAgenteEscolhido(t *testing.T) {
 	}
 }
 
+// A cópia vem antes do original na lista, que é por nome.
+func TestCopiaNaoTomaOLugarDoOriginalNoBlueprint(t *testing.T) {
+	now := time.Now()
+	agent := func(id, name string, created time.Time) Agent {
+		return Agent{ID: id, Name: name, Args: []string{"acme"}, Command: "acme", Custom: true, CreatedAt: created,
+			Login: []string{"acme", "login"}}
+	}
+	original := agent("acme", "Acme", time.Time{}) // de antes de a data existir
+	older, copied := agent("acme-producao", "Acme produção", now), agent("acme-homologacao", "Acme homologação", now.Add(time.Hour))
+	fromClaude := Agent{ID: "a-claude", Name: "A Claude", Args: []string{"claude"}, Command: "claude", Base: "claude", Custom: true, CreatedAt: now}
+	bp := Blueprint{SessionInit: "acme --modo rápido"}
+	for name, c := range map[string]struct {
+		custom    []Agent
+		enabled   []string
+		def       string
+		bp        Blueprint
+		agent     string
+		want      string
+		command   string
+		ambiguous bool
+	}{
+		"cópia fora da homologação": {[]Agent{older, copied}, []string{"claude", older.ID}, "claude", bp, "", older.ID, bp.SessionInit, false},
+		"original é o padrão":       {[]Agent{older, copied}, []string{older.ID, copied.ID}, older.ID, bp, "", older.ID, bp.SessionInit, true},
+		"cópia é o padrão":          {[]Agent{older, copied}, []string{older.ID, copied.ID}, copied.ID, bp, "", copied.ID, bp.SessionInit, true},
+		"nenhum é o padrão":         {[]Agent{older, copied}, []string{"claude", older.ID, copied.ID}, "claude", bp, "", older.ID, bp.SessionInit, true},
+		"original sem data":         {[]Agent{original, older}, []string{"claude", original.ID, older.ID}, "claude", bp, "", original.ID, bp.SessionInit, true},
+		"só a cópia homologada":     {[]Agent{older, copied}, []string{"claude", copied.ID}, "claude", bp, "", copied.ID, bp.SessionInit, false},
+		"nenhum homologado":         {[]Agent{older, copied}, []string{"claude"}, "claude", bp, "", "claude", "claude", false},
+		"escolhido leva as opções":  {[]Agent{older, copied}, []string{"claude", older.ID, copied.ID}, "claude", bp, older.ID, older.ID, bp.SessionInit, true},
+		"a cópia também":            {[]Agent{older, copied}, []string{"claude", older.ID, copied.ID}, "claude", bp, copied.ID, copied.ID, bp.SessionInit, true},
+		"login de dois iguais":      {[]Agent{older, copied}, []string{older.ID, copied.ID}, older.ID, bp, copied.ID + "-login", copied.ID + "-login", "acme login", true},
+		"agente da plataforma":      {[]Agent{fromClaude}, []string{"opencode", "claude", fromClaude.ID}, "opencode", Blueprint{SessionInit: "claude --model opus"}, "", "claude", "claude --model opus", true},
+		"cópia dele fala com a plataforma": {[]Agent{fromClaude}, []string{"opencode", "claude", fromClaude.ID}, "opencode", Blueprint{SessionInit: "claude --model opus"},
+			fromClaude.ID, fromClaude.ID, `claude --model opus --mcp-config="$AGENTD_MCP_CONFIG"`, true},
+	} {
+		svc := &Service{store: agentStore{custom: c.custom, settings: &AgentSettings{Enabled: c.enabled, Default: c.def}}}
+		got, err := svc.sessionAgentCommand(context.Background(), c.bp, c.agent)
+		if err != nil || got.agent.ID != c.want || got.Command != c.command || got.Ambiguous != c.ambiguous {
+			t.Errorf("%s: %s %q ambíguo=%v %v; quero %s %q", name, got.agent.ID, got.Command, got.Ambiguous, err, c.want, c.command)
+		}
+	}
+}
+
 func TestSoComandoExatoDeAgenteEntraNoBlueprint(t *testing.T) {
 	for command, want := range map[string]bool{
 		"claude": true, "opencode": true,
@@ -87,7 +131,10 @@ func TestPromptNoFormatoDeCadaAgente(t *testing.T) {
 		"acme launch claude":  "acme launch claude",
 		"desconhecido --x":    "desconhecido --x $'faça o deploy\\n'",
 	} {
-		a, _ := agentOfCommand(catalog, command)
+		var a Agent
+		if found := agentsOfCommand(catalog, command); len(found) > 0 {
+			a = found[0]
+		}
 		if got := withPrompt(a, command, "faça o deploy\n"); got != want {
 			t.Errorf("%q: %s", command, got)
 		}

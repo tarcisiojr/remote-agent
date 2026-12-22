@@ -10,6 +10,7 @@ const (
 	codeInvalidRequest  = "invalid_request"
 	codeSandboxNotFound = "sandbox_not_found"
 	codeSessionNotFound = "session_not_found"
+	codeSandboxOutdated = "sandbox_outdated"
 	codeSessionExists   = "session_exists"
 	codeTooLarge        = "too_large"
 	codeLengthRequired  = "length_required"

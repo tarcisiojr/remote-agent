@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"remote-agents/internal/ids"
 	"remote-agents/internal/protocol"
@@ -19,6 +20,9 @@ type createSessionRequest struct {
 	Agent   *protocol.SessionAgent `json:"agent"`
 	// Trailers marcam os commits da sessão.
 	Trailers []string `json:"trailers"`
+	// Requires são os recursos (protocol.Feature*) sem os quais a sessão rodaria
+	// outra coisa: se o agentd não os declara, o Relay recusa.
+	Requires []string `json:"requires"`
 }
 
 // handleCreateSession pede ao agentd uma nova sessão e devolve o nome criado.
@@ -42,6 +46,19 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		if err := req.Agent.Validate(); err != nil {
 			writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 			return
+		}
+	}
+	if len(req.Requires) > 0 {
+		agent, err := s.hub.agent(r.PathValue("id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, codeSandboxNotFound, err.Error())
+			return
+		}
+		for _, feature := range req.Requires {
+			if !slices.Contains(agent.features, feature) {
+				writeError(w, http.StatusConflict, codeSandboxOutdated, "o agentd desta sandbox não conhece o recurso "+feature)
+				return
+			}
 		}
 	}
 	reply, ok := s.sessionCommand(w, r, func(requestID string) protocol.ControlMessage {

@@ -105,7 +105,8 @@ func TestCopiaSemHomologacaoNaoAbre(t *testing.T) {
 }
 
 // A cópia de um agente da plataforma tem o mesmo comando dele: o blueprint, que
-// só guarda o comando, continua apontando para o original.
+// só guarda o comando, continua apontando para o original, a não ser que o
+// administrador faça da cópia o padrão.
 func TestCopiaDeAgenteDaPlataforma(t *testing.T) {
 	ctx := context.Background()
 	e := cptest.Setup(t, nil, nil)
@@ -116,8 +117,14 @@ func TestCopiaDeAgenteDaPlataforma(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb := cptest.RunningSandbox(t, e)
+	if launch, err := e.Svc.SessionCommand(ctx, sb, "", ""); err != nil || launch.Agent.ID != "claude-homolog" {
+		t.Fatalf("sem escolha, a cópia que é o padrão: %+v %v", launch.Agent, err)
+	}
+	if err := e.Svc.SetAgents(ctx, e.Admin, &cp.AgentSettings{Enabled: []string{"opencode", "claude", "claude-homolog"}, Default: "opencode"}); err != nil {
+		t.Fatal(err)
+	}
 	if launch, err := e.Svc.SessionCommand(ctx, sb, "", ""); err != nil || launch.Agent.ID != "claude" {
-		t.Fatalf("sem escolha, o do blueprint: %+v %v", launch.Agent, err)
+		t.Fatalf("sem escolha e sem padrão entre eles, o original: %+v %v", launch.Agent, err)
 	}
 	launch, err := e.Svc.SessionCommand(ctx, sb, "", "claude-homolog")
 	if err != nil || *launch.Agent != (protocol.SessionAgent{ID: "claude-homolog", Base: "claude"}) {
