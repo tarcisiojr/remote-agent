@@ -64,9 +64,7 @@ export class TerminalPage {
   }
 
   /**
-   * Digita uma linha e tecla Enter, como a pessoa: depois de ver o prompt. Um
-   * terminal recém-aberto começa vazio, e o que se digita antes de ele conectar
-   * se perde.
+   * Digita uma linha e tecla Enter, como a pessoa: depois de ver o prompt.
    */
   async type(line: string) {
     // Cada agente simulado tem o seu: "eco>", "claude>".
