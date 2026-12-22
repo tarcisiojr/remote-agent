@@ -26,6 +26,8 @@ import {
 import { cn } from "@/lib/utils"
 import { LoadError } from "../load-error"
 import { SettingsSection } from "../settings-section"
+import { BudgetsBlock } from "./budgets-block"
+import { TeamBudgetSummary } from "./team-budget"
 import { UsageByDay } from "./usage-by-day"
 import { UsageByTeam } from "./usage-by-team"
 import { UsageSources, UsageSummary } from "./usage-summary"
@@ -129,6 +131,8 @@ export function UsageSection() {
           <UsageResult report={report} query={query} />
         </div>
       )}
+      {query.teamId && <TeamBudgetSummary teamId={query.teamId} />}
+      {scope === ORGANIZATION && allows(me, "budgets:manage") && <BudgetsBlock />}
     </SettingsSection>
   )
 }
@@ -162,12 +166,13 @@ function UsageResult({ report, query }: { report: UsageReport; query: UsageQuery
               <AlertTitle>vCPU·h e GB·h estão incompletos</AlertTitle>
               <AlertDescription>
                 De algumas sandboxes só se sabe o tempo ligada, e não os recursos que reservaram.
+                {report.currency !== undefined && " O custo real é maior."}
               </AlertDescription>
             </Alert>
           )}
-          <UsageSummary totals={report.totals} />
+          <UsageSummary totals={report.totals} currency={report.currency} />
           <UsageSources totals={report.totals} />
-          {report.teams && <UsageByTeam teams={report.teams} />}
+          {report.teams && <UsageByTeam teams={report.teams} currency={report.currency} />}
           {report.days && <UsageByDay days={report.days} />}
           <ExportButton query={query} />
         </>

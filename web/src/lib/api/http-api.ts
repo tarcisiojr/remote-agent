@@ -243,6 +243,19 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     getUsage: (query) => request(`/v1/usage?${usage(query)}`, undefined, fetcher),
     exportUsage: async (query) => (await send(`/v1/usage/export?${usage(query)}`, undefined, fetcher)).blob(),
+    getBudgets: () => request("/v1/budgets", undefined, fetcher),
+    setUsagePrice: (price, confirmCurrency) =>
+      mutate("/v1/budgets/price", "PUT", { ...price, confirmCurrency }, fetcher),
+    deleteUsagePrice: () => mutate("/v1/budgets/price", "DELETE", undefined, fetcher),
+    getTeamBudget: (teamId) => request(`${team(teamId)}/budget`, undefined, fetcher),
+    setTeamBudget: (teamId, amount) =>
+      mutate(
+        `${team(teamId)}/budget`,
+        amount === null ? "DELETE" : "PUT",
+        amount === null ? undefined : { amount },
+        fetcher
+      ),
+    getSandboxCost: (sandboxId) => request(`${sbx(sandboxId)}/cost`, undefined, fetcher),
     saveBlueprint: (sandboxId, req) => mutate(`${sbx(sandboxId)}/blueprints`, "POST", req, fetcher),
     deleteBlueprint: (id) => mutate(`/v1/blueprints/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getBlueprint: (id) => request(`/v1/blueprints/${encodeURIComponent(id)}`, undefined, fetcher),

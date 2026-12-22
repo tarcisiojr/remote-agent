@@ -1,11 +1,12 @@
 import type { UsageTotals } from "@/lib/api"
+import { formatMoney } from "@/lib/money"
 import { count, formatCount, formatGBHours, formatHours, formatShare } from "@/lib/usage"
 import { SettingsGroupBlock } from "../settings-section"
 
 const list = (parts: (string | false)[]) => parts.filter(Boolean).join(", ")
 
 /** Os totais do período, um por linha. */
-export function UsageSummary({ totals }: { totals: UsageTotals }) {
+export function UsageSummary({ totals, currency }: { totals: UsageTotals; currency?: string }) {
   const { sessions, tasks } = totals
   const rows: { label: string; value: string; details?: string[] }[] = [
     ...(totals.activePeople === undefined
@@ -37,6 +38,7 @@ export function UsageSummary({ totals }: { totals: UsageTotals }) {
     { label: "Tempo ligada", value: `${formatHours(totals.runSeconds)} h`, details: ["Soma de todas as sandboxes"] },
     { label: "Processador", value: `${formatHours(totals.cpuSeconds)} vCPU·h` },
     { label: "Memória", value: `${formatGBHours(totals.memoryMbSeconds)} GB·h` },
+    ...(currency === undefined ? [] : [{ label: "Custo estimado", value: formatMoney(totals.cost ?? 0, currency) }]),
   ]
   return (
     <SettingsGroupBlock title="Resumo">
@@ -56,6 +58,12 @@ export function UsageSummary({ totals }: { totals: UsageTotals }) {
       <p className="max-w-[65ch] text-sm text-muted-foreground">
         Processador e memória são o que as sandboxes reservaram enquanto ligadas, não o que consumiram.
       </p>
+      {currency !== undefined && (
+        <p className="max-w-[65ch] text-sm text-muted-foreground">
+          Custo estimado: o que as sandboxes reservaram ligadas, pelo preço atual. Não inclui o uso do modelo, disco nem
+          rede.
+        </p>
+      )}
     </SettingsGroupBlock>
   )
 }

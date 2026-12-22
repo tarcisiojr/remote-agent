@@ -1,4 +1,12 @@
-import { ApiError, type UsageDay, type UsageQuery, type UsageReport, type UsageTeam, type UsageTotals } from "./types"
+import {
+  ApiError,
+  type UsageDay,
+  type UsagePrice,
+  type UsageQuery,
+  type UsageReport,
+  type UsageTeam,
+  type UsageTotals,
+} from "./types"
 
 const HOUR = 3600
 const DAY_MS = 86_400_000
@@ -138,4 +146,22 @@ export function demoUsageReport(q: UsageQuery, now: number): UsageReport {
   const teams = GROUPS.map((g) => ({ kind: g.kind, teamId: g.teamId, name: g.name, ...totals(g, measured) }))
   // Quem está em dois times conta uma vez só.
   return { ...base, totals: add(teams, measured.length ? 16 : 0), teams, days: daysOf(GROUPS) }
+}
+
+/** O mesmo uso, com o custo de cada grupo e dia. */
+export function withCost(report: UsageReport, price: UsagePrice | undefined): UsageReport {
+  if (!price) {
+    return report
+  }
+  const priced = <T extends { cpuSeconds: number; memoryMbSeconds: number }>(t: T) => ({
+    ...t,
+    cost: Math.round((t.cpuSeconds * price.cpuHour + (t.memoryMbSeconds / 1024) * price.gbHour) / HOUR),
+  })
+  return {
+    ...report,
+    currency: price.currency,
+    totals: priced(report.totals),
+    days: report.days?.map(priced),
+    teams: report.teams?.map(priced),
+  }
 }

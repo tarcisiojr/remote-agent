@@ -45,6 +45,7 @@ export const OWNER_CAN = {
   sandbox: [
     "account",
     "activity",
+    "cost",
     "delete",
     "keep",
     "open",
@@ -68,6 +69,7 @@ export const ADMIN_CAN = [
   "agents:manage",
   "agents:use",
   "audit:read",
+  "budgets:manage",
   "limits:manage",
   "network:manage",
   "organization:manage",

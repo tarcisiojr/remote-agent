@@ -69,7 +69,13 @@ export const queryKeys = {
   webhookList: ["webhooks", "list"],
   webhookPolicy: ["webhooks", "policy"],
   webhookDeliveries: (id: string) => ["webhooks", "deliveries", id],
+  /** Alcança todos os períodos e alcances. */
+  usageReports: ["usage"],
   usage: (query: unknown) => ["usage", query] as const,
+  /** Alcança o orçamento de cada time. */
+  budgets: ["budgets"],
+  teamBudget: (teamId: string) => ["budgets", teamId],
+  sandboxCost: (sandboxId: string) => ["sandbox-cost", sandboxId],
   work: (sandboxId: string) => ["work", sandboxId],
   changes: (sandboxId: string) => ["changes", sandboxId],
   /** Fica sob changes: atualizar as mudanças atualiza os diffs. */

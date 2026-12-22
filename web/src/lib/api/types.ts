@@ -1076,6 +1076,8 @@ export interface UsageTotals {
   byKind: { person: number; task: number; reserve: number }
   sessions: { total: number; assisted: number; autonomous: number; byAgent: { agent: string; count: number }[] }
   tasks: { total: number; done: number; failed: number; stopped: number; active: number }
+  /** Em milionésimos da moeda; só com um preço definido. */
+  cost?: number
 }
 
 export interface UsageDay {
@@ -1083,6 +1085,7 @@ export interface UsageDay {
   runSeconds: number
   cpuSeconds: number
   memoryMbSeconds: number
+  cost?: number
 }
 
 export interface UsageTeam extends UsageTotals {
@@ -1097,11 +1100,47 @@ export interface UsageReport extends UsageQuery {
   measuredSince: string
   /** Há tempo ligado sem os recursos: vCPU·h e GB·h estão incompletos. */
   unknownResources: boolean
+  /** A moeda dos custos; ausente sem um preço definido. */
+  currency?: string
   totals: UsageTotals
   /** Só no próprio uso e no da organização. */
   days?: UsageDay[]
   /** Só no da organização. */
   teams?: UsageTeam[]
+}
+
+/** O preço do recurso reservado, um só para a organização, em milionésimos da moeda. */
+export interface UsagePrice {
+  /** Texto livre, como aparece nas telas. */
+  currency: string
+  cpuHour: number
+  gbHour: number
+  /** O fuso em que o mês começa. */
+  timeZone: string
+}
+
+/** O mês de um time. Sem preço, não há moeda nem gasto; sem orçamento, não há `amount`. */
+export interface TeamBudget {
+  teamId: string
+  teamName: string
+  /** AAAA-MM. */
+  month?: string
+  currency?: string
+  amount?: number
+  spent?: number
+}
+
+export interface Budgets {
+  price?: UsagePrice
+  teams: TeamBudget[]
+}
+
+/** Vazio sem um preço definido. */
+export interface SandboxCost {
+  cost?: number
+  currency?: string
+  /** O custo é só o dos últimos dias, porque o uso mais antigo foi apagado. */
+  keptDays?: number
 }
 
 /** Um token de API. O valor só vem na criação; `hint` são os 4 últimos caracteres. */
@@ -1541,6 +1580,17 @@ export interface PlatformApi {
   getUsage(query: UsageQuery): Promise<UsageReport>
   /** O mesmo em CSV, uma linha por time. */
   exportUsage(query: UsageQuery): Promise<Blob>
+  /** O preço e o orçamento de cada time no mês. */
+  getBudgets(): Promise<Budgets>
+  /** Recusa com "currency_change" se a moeda muda e há orçamentos, até alguém confirmar. */
+  setUsagePrice(price: UsagePrice, confirmCurrency: boolean): Promise<void>
+  /** Os orçamentos ficam guardados. */
+  deleteUsagePrice(): Promise<void>
+  getTeamBudget(teamId: string): Promise<TeamBudget>
+  /** null deixa o time sem orçamento. */
+  setTeamBudget(teamId: string, amount: number | null): Promise<void>
+  /** Só para quem é dono da sandbox. */
+  getSandboxCost(sandboxId: string): Promise<SandboxCost>
   createMergeRequest(sandboxId: string, req: MergeRequestRequest): Promise<{ iid: number; webUrl: string }>
   /** Só para quem é dono da sandbox. */
   getSessionShares(sandboxId: string, session: string): Promise<SessionShares>
