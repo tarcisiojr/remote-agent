@@ -137,6 +137,12 @@ A interface só responde depois que todas as migrações terminam, e elas rodam 
 - dê ao Helm um prazo igual ou maior, com `--timeout 90m`, por exemplo. O dele, de 5 minutos por padrão, só encerra a espera do comando: a migração continua no cluster;
 - acompanhe pelo Postgres, em `pg_stat_activity`, antes de concluir que travou.
 
+### Contas de código
+
+A versão que traz várias contas de GitLab e GitHub por pessoa importa as que já estavam conectadas quando o control plane inicia. **Faça o backup antes**: depois de copiar cada token, ela apaga o do formato antigo, que é o único que uma versão anterior lê.
+
+Se o cofre não responder, a plataforma sobe assim mesmo e tenta de novo a cada 30 segundos. Até terminar, sandboxes e gatilhos antigos respondem que as contas ainda estão sendo importadas, e o log repete `as contas de código antigas ainda não foram importadas`. O fim aparece como `contas de código importadas`. Se o motivo for um 404 do cofre, confira o `CP_OPENBAO_URL` e se o motor KV v2 está em `secret/`.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.

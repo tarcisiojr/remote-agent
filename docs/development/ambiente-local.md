@@ -156,7 +156,7 @@ Em **Configurações → Contas de código**, conecte as contas do GitLab e do G
 1. a que tem o grupo do repositório em **Preferida em** (`acme/web` vale mais que `acme`);
 2. sem nenhuma, a **Padrão** do servidor.
 
-Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O que foi criado continua com a mesma conta, mesmo que a padrão mude; para trocar, use **Trocar conta de código** no menu da sandbox, ou o nome da conta na lista de gatilhos. Apagar uma conta mostra antes o que a usa.
+Se ainda houver dúvida, **Nova sandbox** e **Novo gatilho** pedem a escolha. O que foi criado continua com a mesma conta, mesmo que a padrão mude, e o que nasceu sem conta fica com a do primeiro uso; para trocar, use **Trocar conta de código** no menu da sandbox, ou o nome da conta na lista de gatilhos. Apagar uma conta mostra antes o que a usa.
 
 ### GitLab e automação
 
@@ -186,7 +186,7 @@ A sandbox não recebe o token do GitLab nem do GitHub. O `git` dela passa pela p
 
 - Para abrir o MR ou PR, o agente usa a ferramenta `open_merge_request`; `glab` e `gh` não têm credencial e o `glab` saiu da imagem.
 - Dependências privadas em outros repositórios e o Git LFS não funcionam por esse caminho. Se precisar, guarde em **Variáveis** um token próprio, restrito a eles: esse valor fica visível na sandbox.
-- A conta é consultada a cada operação: trocar ou revogar o token vale na hora. Uma sandbox criada sem nenhuma conta do servidor dela não passa a usar a que você conectar depois: crie outra.
+- A conta é consultada a cada operação: trocar ou revogar o token vale na hora. O `git` de uma sandbox criada sem nenhuma conta do servidor dela não passa a usar a que você conectar depois: crie outra.
 - Imagens de blueprint próprias precisam ser construídas de novo para ter o `agentd` que conhece esse caminho.
 
 ### Atenção: acesso ao Docker

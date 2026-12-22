@@ -11,11 +11,11 @@ Cada pessoa tinha no máximo uma conta do GitLab e uma do GitHub. Quem trabalha 
 
 - **A conta vira um recurso da pessoa** (`git_connections`), com nome, servidor, usuário, alcance e padrão. O banco guarda a descrição; o cofre, só o token, num caminho do ID da conta. O token não volta por nenhuma rota.
 - **Um lugar só escolhe a conta** (`PickConnection`), nesta ordem: a do recurso; a de alcance mais específico para o repositório; a padrão do servidor, ou a única. Na dúvida, recusa e pede a escolha. A interface pergunta à plataforma (`GET /connections/match`) em vez de repetir a regra.
-- **A identidade não muda sozinha.** Sandbox, gatilho e agendamento guardam a conta com que nasceram. Se ela for apagada, eles param e pedem outra, mesmo que haja uma só sobrando.
+- **A identidade não muda sozinha.** Sandbox, gatilho e agendamento guardam a conta com que nasceram. O que nasceu antes de haver uma fica com a do primeiro uso. Se ela for apagada, eles param e pedem outra, mesmo que haja uma só sobrando.
 - **Trocar o token mantém a conta e quem a usa.** Se o token novo é de outro usuário ou servidor, a API responde 409 até a pessoa confirmar.
 - **Um token só vai ao endereço para o qual foi informado.** Mudar o endereço exige informar o token de novo.
 - **O alcance é preferência, não permissão.** O que a conta pode fazer é o que o token dela permite.
-- **As contas antigas são importadas** quando o control plane inicia. A importação pode ser interrompida e repetida, e continua em segundo plano se o cofre não responder.
+- **As contas antigas são importadas** quando o control plane inicia. A importação pode ser interrompida e repetida, e continua em segundo plano se o cofre não responder. Enquanto ela não termina, o que não tem conta escolhida espera: agir com uma conta recém-conectada trocaria a identidade. Se a conta importada já virou de outro usuário ou servidor, o token antigo é descartado, com registro na auditoria.
 
 ## Alternativas consideradas
 
@@ -29,5 +29,7 @@ Cada pessoa tinha no máximo uma conta do GitLab e uma do GitHub. Quem trabalha 
 - Só o dono vê e troca a conta de um recurso, e a troca vai para a auditoria. O maintainer continua sem emprestar a conta dos outros.
 - Quem comanda um gatilho pelo servidor é o usuário da conta do gatilho, e não o de outra conta do dono.
 - Uma sandbox criada sem conta para o servidor continua sem passar o git pela plataforma, porque retomá-la não refaz o ambiente: conectada a conta, é preciso criar outra.
+- O clone em cache que acelera as sandboxes novas é separado por pessoa, repositório e blueprint, e não por conta: a sandbox pode partir de uma cópia que outra conta da mesma pessoa leu. As duas são dela, e buscar ou publicar usa sempre a conta da sandbox. Quem precisar separar isso terá de pôr a conta na chave do cache.
+- Uma versão anterior da plataforma não lê as contas no formato novo: voltar atrás exige o backup de antes da atualização.
 - As rotas `/integrations/*` deixam de existir; no lugar, `/connections`.
 - Contas de time, com um robô, e a troca do token pessoal por GitHub App ou OAuth cabem no mesmo modelo, mas não fazem parte desta decisão.
