@@ -20,6 +20,7 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 - **Avisos** quando o agente precisa da pessoa, também pelo Google Chat.
 - **Administração** na interface: tempos, limites, destinos de rede liberados, temas da empresa e auditoria.
 - **Backup** do banco e dos segredos num pacote cifrado, com verificação e restauração para o Docker Compose e o Kubernetes: [como usar](docs/operations/backup.md).
+- **Proteção do banco na troca de versão**: o control plane não inicia num banco migrado por uma versão mais nova, ou por uma migração com outro conteúdo, e não muda nada nele: [o que fazer](docs/operations/versoes.md#quando-o-control-plane-recusa-o-banco).
 - **Instalação** por um chart Helm, com imagens para `linux/amd64` e `linux/arm64` publicadas por digest, assinadas e com SBOM e proveniência. As imagens dos agentes não são publicadas: cada instalação constrói as suas.
 
 ### Segurança

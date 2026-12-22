@@ -127,6 +127,8 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 4. **Atualize** com o comando de [instalar](#instalar) e a versão nova. Não use `--reuse-values`: ele manteria as imagens da versão antiga. As imagens dos agentes e as copiadas para o registry do cluster também precisam da versão nova.
 5. **Confira** a interface e uma sandbox nova.
 
+Se o control plane não subir, veja o motivo com `kubectl -n ra-control logs deploy/controlplane`. Uma migração que falha é desfeita inteira, junto com as que rodaram antes dela na mesma subida.
+
 ### O que acontece com as sandboxes em uso
 
 - A interface fica fora por alguns segundos, porque control plane e Relay têm uma réplica cada. Os agentes continuam trabalhando, e os terminais reconectam.
@@ -136,7 +138,7 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
 
 ## Voltar atrás
 
-O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode gravar dados errados: volte sempre com o backup, que devolve o banco e o cofre ao mesmo instante.
+O control plane antigo **não inicia** num banco já migrado por uma versão mais nova, porque poderia gravar dados errados: ele termina com erro, diz qual é a última migração do banco e não muda nada nele. Se a versão nova não trouxe migração, basta instalar a anterior. Se trouxe, volte com o backup, que devolve o banco e o cofre ao mesmo instante.
 
 1. Faça outro backup, do estado atual, para poder desistir da volta.
 2. Pare o control plane: `kubectl -n ra-control scale deploy/controlplane --replicas 0`.
@@ -150,6 +152,17 @@ O control plane antigo **inicia sem reclamar** num banco já migrado, mas pode g
    ```
 
 O que foi criado depois da cópia some do banco, mas não do cluster: [ache as sandboxes sem par](backup.md#antes-de-ligar-a-plataforma) e apague à mão, em `ra-exec`, as que não têm trabalho a salvar.
+
+### Quando o control plane recusa o banco
+
+Ao iniciar, ele compara as migrações aplicadas com as suas, antes de aplicar qualquer uma.
+
+| O log diz | Aconteceu | O que fazer |
+|---|---|---|
+| "o banco foi migrado por outra versão da plataforma" | O banco tem uma migração que esta versão não conhece | Instale a versão que o migrou, ou [volte com o backup](#voltar-atrás) |
+| "o conteúdo de … mudou depois de aplicado neste banco" | O arquivo da migração não é o que rodou no banco: um dos dois veio de um código alterado | Instale uma versão publicada. Se o erro continuar, foi o banco que recebeu a migração alterada: restaure um backup de antes dela |
+
+Não há opção para ignorar a conferência: o esquema que o código espera e o do banco seriam diferentes, e o estrago só apareceria no uso. Bancos migrados antes de ela existir são aceitos, e o conteúdo das migrações passa a ser conferido a partir da primeira subida.
 
 ## Lançar uma versão
 

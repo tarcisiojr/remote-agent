@@ -59,8 +59,21 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 |---|---|
 | Servidor de código | Um pacote que devolva `scm.Provider` e uma linha no registro de `cmd/controlplane`. Na interface, `web/src/lib/scm.ts` e `scm-section.tsx` |
 | Operação no banco | A interface do assunto em `store.go`, `pgstore`, `memstore`, `storetest` (a suíte roda nos dois) e, para simular falhas, `storetest/faulty.go` |
+| Tabela ou coluna | Uma [migração](#migrações-do-banco) nova |
 | Lista na API | Ver [API REST](api-rest.md#para-criar-uma-lista) |
 | Outro agente além do Claude Code | Ainda não há uma interface: ela nasce com o segundo agente. `internal/claudecode` mostra o que precisa ser abstraído |
+
+### Migrações do banco
+
+Ficam em `internal/controlplane/pgstore/migrations`, embutidas no binário. O control plane aplica as que faltam ao iniciar, em ordem de nome e todas na mesma transação.
+
+1. Crie `NNNN_assunto.sql` com o número seguinte ao da última da `main`. Se outra branch usar o mesmo número antes, renumere a sua.
+2. Escreva só o caminho de ida, para um banco com dados: uma coluna obrigatória precisa de valor padrão. Comandos que não rodam em transação, como `CREATE INDEX CONCURRENTLY`, não servem.
+3. Se ela transforma dados, teste com um banco populado na versão anterior, como em `teams_test.go`.
+
+**Migração que já está na `main` não muda, não troca de nome e não some**: para corrigir, crie outra. O `make migrations-check` confere isso nos commits da branch, e o CI também. O control plane guarda o SHA-256 de cada uma em `schema_migrations` e [recusa o banco](../operations/versoes.md#quando-o-control-plane-recusa-o-banco) se o conteúdo mudou ou se não conhece alguma.
+
+Isso vale também para o seu banco local: ele será recusado se você editar uma migração depois de aplicá-la, ou voltar para uma branch que não a tem. Enquanto ela muda, rode os testes do `pgstore`, que criam um banco para cada teste, e só suba a plataforma quando ela estiver pronta.
 
 ### Limite conhecido
 
