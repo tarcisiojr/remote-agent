@@ -56,6 +56,9 @@ services:
       CP_LOST_AFTER: ${CP_LOST_AFTER:-2m}
       # As faixas de onde o Docker tira as redes: é onde está o receptor dos testes.
       CP_WEBHOOK_ALLOWED_CIDRS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # A base de falhas é a de e2e/vulndb, que o run.ts põe no volume desta instância.
+      CP_SCAN_DB_REPOSITORY: "off"
+      CP_SCAN_NETWORK: ${COMPOSE_PROJECT_NAME}-scan
       # Confia no certificado do servidor de código simulado.
       SSL_CERT_FILE: /scm.crt
     volumes:
@@ -97,3 +100,5 @@ networks:
     name: ${COMPOSE_PROJECT_NAME}-platform
   sandboxes:
     name: ${COMPOSE_PROJECT_NAME}-sandboxes
+  scan:
+    name: ${COMPOSE_PROJECT_NAME}-scan

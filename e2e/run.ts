@@ -161,6 +161,23 @@ async function buildSandbox(base: string): Promise<string> {
   return tag
 }
 
+/**
+ * A base de falhas com que esta execução verifica as imagens. Ela sai com a data de
+ * hoje, porque uma antiga não vale.
+ */
+async function seedVulnerabilities(image: string) {
+  const volume = `ra-vulndb-${id}`
+  const now = Date.now()
+  const at = (days: number) => new Date(now + days * 86_400_000).toISOString()
+  const metadata = JSON.stringify({ Version: 2, NextUpdate: at(1), UpdatedAt: at(0), DownloadedAt: at(0) })
+  const script = `cd /db && mkdir -p current/db && gzip -dc /seed/trivy.db.gz > current/db/trivy.db && printf %s "$METADATA" > current/db/metadata.json`
+  await docker(["volume", "create", "--label", `remote-agents.instance=${id}`, volume])
+  await docker([
+    "run", "--rm", "--network", "none", "--user", "0:0", "--label", `remote-agents.instance=${id}`, "-e", `METADATA=${metadata}`,
+    "-v", `${volume}:/db`, "-v", `${join(import.meta.dirname, "vulndb")}:/seed:ro`, "--entrypoint", "sh", image, "-c", script,
+  ])
+}
+
 /** Certificado do servidor de código simulado, que só o control plane aceita. */
 async function writeCertificate() {
   const [crt, key] = ["scm.crt", "scm.key"].map((f) => join(platformDir, f))
@@ -301,6 +318,7 @@ async function main(playwrightArgs: string[]) {
     writeCertificate(),
   ])
   const image = await step("imagem da sandbox", () => buildSandbox(base))
+  await step("base de falhas", () => seedVulnerabilities(image))
   const port = await freePort()
   const url = `http://localhost:${port}`
   const adminPassword = randomBytes(16).toString("hex")
