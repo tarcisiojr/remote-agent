@@ -21,6 +21,9 @@ import (
 // ErrUnauthorized indica token inválido ou sem permissão.
 var ErrUnauthorized = errors.New("token inválido ou sem permissão")
 
+// ErrRateLimited indica que o servidor pediu para esperar.
+var ErrRateLimited = errors.New("limite de uso do servidor atingido")
+
 // MergeRequest é o pedido de abertura de MR (GitLab) ou PR (GitHub).
 type MergeRequest struct {
 	SourceBranch string `json:"sourceBranch"`
@@ -104,8 +107,15 @@ func (e *HTTPError) denied() bool {
 	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
 }
 
-// Is faz errors.Is(err, ErrUnauthorized) valer para 401 e 403.
-func (e *HTTPError) Is(target error) bool { return target == ErrUnauthorized && e.denied() }
+// limited diz se foi o limite de uso: 429 ou, no GitHub, um 403 que o cita.
+func (e *HTTPError) limited() bool {
+	return e.Status == http.StatusTooManyRequests || e.Status == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "rate limit")
+}
+
+// Is faz errors.Is valer para ErrUnauthorized (401 e 403) e ErrRateLimited.
+func (e *HTTPError) Is(target error) bool {
+	return target == ErrUnauthorized && e.denied() || target == ErrRateLimited && e.limited()
+}
 
 // StatusOf devolve o código HTTP de um erro do servidor, ou 0.
 func StatusOf(err error) int {

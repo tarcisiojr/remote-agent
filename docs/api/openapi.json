@@ -2012,6 +2012,36 @@
           "patch"
         ]
       },
+      "Flow": {
+        "type": "object",
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "boardName": {
+            "type": "string"
+          },
+          "boardUrl": {
+            "type": "string"
+          },
+          "stages": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScmColumn"
+            }
+          },
+          "anyMover": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "boardId",
+          "boardName",
+          "boardUrl",
+          "stages",
+          "anyMover"
+        ]
+      },
       "HostBodyInput": {
         "type": "object",
         "properties": {
@@ -4161,6 +4191,21 @@
           "blocked"
         ]
       },
+      "ScmColumn": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "ScmCreatedMR": {
         "type": "object",
         "properties": {
@@ -4889,6 +4934,12 @@
           "noWebhooks": {
             "type": "boolean"
           },
+          "boardMovers": {
+            "type": "boolean"
+          },
+          "noBoardMovers": {
+            "type": "boolean"
+          },
           "authorship": {
             "$ref": "#/components/schemas/Authorship"
           },
@@ -4975,6 +5026,18 @@
             "type": "boolean"
           },
           "noWebhooks": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "boardMovers": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "noBoardMovers": {
             "type": [
               "null",
               "boolean"
@@ -5289,6 +5352,19 @@
             ],
             "format": "date-time"
           },
+          "flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Flow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flowError": {
+            "type": "string"
+          },
           "ownerName": {
             "type": "string"
           },
@@ -5329,6 +5405,8 @@
           "createdAt",
           "lastEvent",
           "lastEventAt",
+          "flow",
+          "flowError",
           "ownerName",
           "can",
           "webhookUrl",

@@ -67,6 +67,7 @@ type Store struct {
 	deliveries     []delivery // na ordem de criação
 	lastTeams      map[string]lastTeam
 	shares         []cp.SessionShare // na ordem de criação
+	flowCards      map[cardKey]cp.FlowCard
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
 	PublicURL string
@@ -77,6 +78,7 @@ type Store struct {
 func New() *Store {
 	return &Store{
 		users:        map[string]cp.User{},
+		flowCards:    map[cardKey]cp.FlowCard{},
 		sessions:     map[string]webSession{},
 		sandboxes:    map[string]cp.Sandbox{},
 		blueprints:   map[string]cp.Blueprint{},
@@ -655,6 +657,11 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 			delete(s.notes, task.ID)
 			delete(s.issueActions, task.ID)
 			delete(s.waiting, task.ID)
+		}
+	}
+	for key := range s.flowCards {
+		if key.trigger == id {
+			delete(s.flowCards, key)
 		}
 	}
 	s.keepTeam(id, t.TeamID)

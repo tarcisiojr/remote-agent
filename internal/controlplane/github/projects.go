@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -44,8 +43,16 @@ func graphqlFailure(list []graphqlError) error {
 	if denied {
 		return fmt.Errorf("%w (GitHub: %s)", scm.ErrUnauthorized, strings.Join(msgs, "; "))
 	}
-	return errors.New("GitHub: " + strings.Join(msgs, "; "))
+	if list[0].Type == "RATE_LIMITED" {
+		return fmt.Errorf("%w (GitHub: %s)", scm.ErrRateLimited, strings.Join(msgs, "; "))
+	}
+	return &queryError{kind: list[0].Type, text: "GitHub: " + strings.Join(msgs, "; ")}
 }
+
+// queryError é uma consulta que o GitHub entendeu e recusou.
+type queryError struct{ kind, text string }
+
+func (e *queryError) Error() string { return e.text }
 
 // statusField é o campo que o GitHub Projects usa como colunas do quadro.
 const statusField = "Status"

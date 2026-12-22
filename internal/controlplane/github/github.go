@@ -24,6 +24,7 @@ func Provider(base string, client *Client) scm.Provider {
 		ID: scm.GitHub, Name: "GitHub", BaseURL: base, PublicURL: PublicURL, GitUser: "x-access-token",
 		Change: "PR", Mark: "#", CreateAction: "pull_request.create",
 		Client: client, VerifyHook: verifyHook, ParseHook: parseHook,
+		PollBoards: true, // projects_v2_item só existe em webhooks de organização
 	}
 }
 

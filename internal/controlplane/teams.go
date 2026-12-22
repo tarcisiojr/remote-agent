@@ -35,6 +35,12 @@ type TeamPolicy struct {
 	// pessoais. É uma proibição, e não uma permissão, porque quem liga os webhooks
 	// é a organização (WebhookPolicy): sem escolha do time, vale o que ela diz.
 	NoWebhooks bool `json:"noWebhooks,omitempty"`
+	// BoardMovers deixa um gatilho obedecer a quem move cartões no quadro do git,
+	// mesmo fora da lista de quem o aciona. Só a organização permite.
+	BoardMovers bool `json:"boardMovers,omitempty"`
+	// NoBoardMovers é o time recusando o que a organização permite. É uma
+	// proibição para que o time sem escolha siga a organização.
+	NoBoardMovers bool `json:"noBoardMovers,omitempty"`
 	// Authorship é o que aparece no git do que o agente faz (ver
 	// EffectiveAuthorship).
 	Authorship Authorship `json:"authorship,omitzero"`
@@ -59,6 +65,7 @@ func (org TeamPolicy) Restrict(team TeamPolicy) TeamPolicy {
 		TeamAccounts:        accounts.Enabled,
 		TeamAccountsAnyRepo: accounts.AnyRepo,
 		NoTeamAccounts:      team.NoTeamAccounts,
+		BoardMovers:         org.BoardMovers && !org.NoBoardMovers && !team.NoBoardMovers,
 	}
 }
 

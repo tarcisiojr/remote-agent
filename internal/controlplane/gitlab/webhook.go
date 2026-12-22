@@ -85,6 +85,27 @@ func titles(ls []label) []string {
 	return out
 }
 
+// entered são as colunas em que o cartão pode ter entrado: as das labels novas,
+// Closed, e Open quando a issue abriu ou perdeu uma label. Arrastar no quadro
+// usa o mesmo serviço do GitLab que mudar as labels, e o evento é o mesmo.
+func entered(p payload, gained []string) []string {
+	out := []string{}
+	for _, l := range gained {
+		out = append(out, labelColumn(l))
+	}
+	now, lost := titles(p.Changes.Labels.Current), false
+	for _, l := range titles(p.Changes.Labels.Previous) {
+		lost = lost || !containsFold(now, l)
+	}
+	switch action := p.ObjectAttributes.Action; {
+	case action == "close":
+		return []string{closedColumn}
+	case action == "open" || action == "reopen" || lost:
+		out = append(out, openColumn)
+	}
+	return out
+}
+
 // verifyHook confere, em tempo constante, o segredo que o GitLab envia.
 func verifyHook(secret scm.HookSecret, header http.Header, _ []byte) bool {
 	sum := sha256.Sum256([]byte(header.Get("X-Gitlab-Token")))
@@ -111,6 +132,7 @@ func parseHook(_ http.Header, body []byte) (any, error) {
 				ev.Labels = append(ev.Labels, label)
 			}
 		}
+		ev.Entered = entered(p, ev.Labels)
 		return ev, nil
 	case "merge_request":
 		a := p.ObjectAttributes

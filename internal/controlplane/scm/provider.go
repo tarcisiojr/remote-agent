@@ -15,6 +15,7 @@ const (
 // Client fala com a API de um servidor de código com o token de uma pessoa.
 // base é o endereço do servidor da conta dela.
 type Client interface {
+	BoardClient
 	// CurrentUser devolve o usuário dono do token (valida o token).
 	CurrentUser(ctx context.Context, base, token string) (string, error)
 	// CreateMergeRequest abre o MR ou PR sempre como rascunho.
@@ -67,6 +68,9 @@ type Provider struct {
 	CreateAction string
 
 	Client Client
+	// PollBoards indica que o servidor não avisa quando um cartão muda de coluna:
+	// a plataforma consulta o quadro.
+	PollBoards bool
 	// VerifyHook confere quem chamou o webhook.
 	VerifyHook func(secret HookSecret, header http.Header, body []byte) bool
 	// ParseHook devolve *IssueEvent, *NoteEvent, *CloseEvent ou nil, para os

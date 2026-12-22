@@ -18,6 +18,7 @@ const (
 
 // board é um quadro do projeto; cada lista é uma label.
 type board struct {
+	ID    int    `json:"id"`
 	Name  string `json:"name"`
 	Lists []struct {
 		Label *struct {
@@ -45,6 +46,7 @@ func (b board) title() string {
 
 // issueState é o que importa de uma issue para movê-la.
 type issueState struct {
+	IID    int      `json:"iid"`
 	State  string   `json:"state"`
 	Labels []string `json:"labels"`
 }

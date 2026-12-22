@@ -385,9 +385,11 @@ func (f *Commenter) LabelMergeRequest(_ context.Context, _, _, project string, i
 
 // Commenter é um servidor de código que guarda os comentários.
 type Commenter struct {
+	FakeBoard
 	mu       sync.Mutex
 	Err      error
 	Comments []string
+	Opener   string // quem escreveu as issues; vazio, "visitante"
 }
 
 func (f *Commenter) CommentMergeRequest(_ context.Context, _, _, project string, _ int, text string) error {
@@ -404,7 +406,7 @@ func (f *Commenter) GetIssue(_ context.Context, _, _, project string, iid int) (
 	if f.Err != nil {
 		return scm.Issue{}, f.Err
 	}
-	out := scm.Issue{Title: "Bug", Body: strings.Repeat("x", 30000), State: scm.IssueOpen, Labels: []string{"agent"}, Author: "visitante", URL: fmt.Sprintf("https://%s/issues/%d", project, iid)}
+	out := scm.Issue{Title: "Bug", Body: strings.Repeat("x", 30000), State: scm.IssueOpen, Labels: []string{"agent"}, Author: cmp.Or(f.Opener, "visitante"), URL: fmt.Sprintf("https://%s/issues/%d", project, iid)}
 	for _, c := range f.Comments {
 		out.Comments = append(out.Comments, scm.IssueComment{Author: "ana", Body: c})
 	}

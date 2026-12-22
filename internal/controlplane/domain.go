@@ -353,6 +353,10 @@ type Trigger struct {
 	// LastEvent diz o que aconteceu com o último evento recebido.
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
+	// Flow acompanha as tarefas pelo quadro do git; nil, não acompanha.
+	Flow *Flow `json:"flow"`
+	// FlowError diz o que impede o fluxo de andar e o que fazer.
+	FlowError string `json:"flowError"`
 	// Cron, TimeZone e NextRunAt são das tarefas agendadas. Sem NextRunAt, a
 	// tarefa está pausada.
 	Cron      string     `json:"-"`

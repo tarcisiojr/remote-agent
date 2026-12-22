@@ -19,6 +19,9 @@ type IssueEvent struct {
 	Labels []string
 	Author string // quem abriu a issue ou pôs a label
 	Opener string // quem escreveu a issue; vazio se o evento não diz
+	// Entered são os IDs das colunas em que o cartão pode ter entrado com este
+	// evento, nos servidores em que ele diz isso.
+	Entered []string
 }
 
 // HasLabel informa se o evento trouxe a label (sem diferenciar maiúsculas).

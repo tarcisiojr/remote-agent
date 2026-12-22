@@ -54,3 +54,14 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("HasLabel")
 	}
 }
+
+func TestLimiteDeUso(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusTooManyRequests: true, http.StatusForbidden: true, http.StatusConflict: false} {
+		if err := (&HTTPError{Status: status, Message: "API rate limit exceeded"}); errors.Is(err, ErrRateLimited) != want {
+			t.Errorf("%d: %v", status, !want)
+		}
+	}
+	if errors.Is(&HTTPError{Status: http.StatusForbidden, Message: "sem acesso"}, ErrRateLimited) {
+		t.Error("um 403 comum não é limite de uso")
+	}
+}
