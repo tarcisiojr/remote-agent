@@ -16,13 +16,18 @@ preview:
 existingSecret: ""
 
 images:
-  controlplane: remote-agents/controlplane:0.1.0
-  relay: remote-agents/relay:0.1.0
-  egress: remote-agents/egress:0.1.0
-  web: remote-agents/web:0.1.0
-  sandbox: remote-agents/sandbox:0.1.0
-  dockerd: remote-agents/dockerd:0.1.0
-  # Imagens do Claude Code e do OpenCode (deploy/images/agent-*.Dockerfile),
+  # O chart publicado aponta cada uma destas por digest (docs/operations/versoes.md).
+  controlplane: ghcr.io/tarcisiojr/remote-agents/controlplane:0.1.0
+  relay: ghcr.io/tarcisiojr/remote-agents/relay:0.1.0
+  egress: ghcr.io/tarcisiojr/remote-agents/egress:0.1.0
+  web: ghcr.io/tarcisiojr/remote-agents/web:0.1.0
+  sandbox: ghcr.io/tarcisiojr/remote-agents/sandbox:0.1.0
+  dockerd: ghcr.io/tarcisiojr/remote-agents/dockerd:0.1.0
+  # Imagens do dockerd de versões anteriores que a política de admissão ainda
+  # aceita: as sandboxes com Docker já criadas continuam na delas.
+  previousDockerd: []
+  # Imagens do Claude Code e do OpenCode (deploy/images/agent-*.Dockerfile). Não
+  # são publicadas: construa as suas (docs/operations/versoes.md). Elas são
   # montadas só para leitura em cada sandbox nova. Vazia, o agente precisa estar
   # na imagem do blueprint. Com sandboxes.docker, a política de admissão só
   # aceita as do registry do cluster (<registry>/remote-agents/agent-*).

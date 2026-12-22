@@ -32,7 +32,7 @@ spec:
         object.spec.containers.all(c, !has(c.volumeDevices) && c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0))
       message: "dispositivos e portas do host não são aceitos"
     - expression: >-
-        object.spec.containers.all(c, (c.name == 'dockerd' && c.image == {{ required "images.dockerd é obrigatório" .Values.images.dockerd | squote }})
+        object.spec.containers.all(c, (c.name == 'dockerd' && c.image in [{{ range .Values.images.previousDockerd }}{{ . | squote }}, {{ end }}{{ required "images.dockerd é obrigatório" .Values.images.dockerd | squote }}])
         || (c.?securityContext.?privileged.orValue(false) == false
         && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false
         && c.?securityContext.?capabilities.?drop.orValue([]).exists(d, d == 'ALL')

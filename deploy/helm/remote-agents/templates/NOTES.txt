@@ -1,0 +1,11 @@
+Remote Agents {{ .Chart.AppVersion }} em {{ .Values.publicURL }}
+{{- if not (or .Values.images.agents.claude .Values.images.agents.opencode) }}
+
+AVISO: images.agents está vazio. As sandboxes só terão agente se a imagem do
+blueprint já trouxer um. Como construir as imagens: docs/operations/versoes.md.
+{{- end }}
+{{- if not .Values.sandboxes.runtimeClass }}
+
+AVISO: sem sandboxes.runtimeClass, as sandboxes dividem o kernel com o nó. Não
+use assim em produção.
+{{- end }}
