@@ -105,6 +105,7 @@ func (s *Store) MoveRun(_ context.Context, r cp.BlueprintRun, from string) (bool
 		return false, nil
 	}
 	run.State, run.StateAt, run.SandboxID, run.Attempts, run.StartedAt, run.Error = r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt, r.Error
+	run.Commit, run.Log = cmp.Or(r.Commit, run.Commit), cmp.Or(r.Log, run.Log)
 	return true, nil
 }
 
@@ -114,6 +115,17 @@ func (s *Store) FinishRun(_ context.Context, r cp.BlueprintRun, end cp.RunEnd) (
 	run := s.activeRun(r.ID)
 	if run == nil {
 		return false, nil
+	}
+	if end.Workspace != "" {
+		b, ok := s.blueprints[r.BlueprintID]
+		v := s.version(r.BlueprintID, r.Version)
+		if !ok || v == nil || v.Status != cp.VersionTesting || run.State != cp.RunSaving {
+			return false, nil
+		}
+		s.oldWorkspaces[b.TemplateVolume] = *r.FinishedAt
+		delete(s.oldWorkspaces, end.Workspace)
+		b.TemplateVolume, v.Workspace = end.Workspace, end.Workspace
+		s.blueprints[b.ID] = b
 	}
 	run.State, run.StateAt, run.FinishedAt, run.Commit, run.Error, run.Log = r.State, *r.FinishedAt, r.FinishedAt, r.Commit, r.Error, r.Log
 	if v := s.version(r.BlueprintID, r.Version); v != nil && end.Version != "" &&
@@ -186,4 +198,37 @@ func (s *Store) RejectedBlueprints(context.Context) ([]string, error) {
 	}
 	maps.DeleteFunc(newest, func(_ string, v cp.BlueprintVersion) bool { return v.Status != cp.VersionRejected })
 	return slices.Sorted(maps.Keys(newest)), nil
+}
+
+func (s *Store) AddOldWorkspace(_ context.Context, volume string, since time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.oldWorkspaces[volume] = since
+	return nil
+}
+
+func (s *Store) OldWorkspaces(_ context.Context, before time.Time) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []string{}
+	for volume, since := range s.oldWorkspaces {
+		used := false
+		for _, b := range s.blueprints {
+			used = used || b.TemplateVolume == volume
+		}
+		if since.Before(before) && !used {
+			out = append(out, volume)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		return cmp.Or(s.oldWorkspaces[a].Compare(s.oldWorkspaces[b]), cmp.Compare(a, b))
+	})
+	return out, nil
+}
+
+func (s *Store) DropOldWorkspace(_ context.Context, volume string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.oldWorkspaces, volume)
+	return nil
 }

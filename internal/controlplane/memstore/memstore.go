@@ -33,6 +33,7 @@ type Store struct {
 	versions       []cp.BlueprintVersion           // na ordem de criação
 	upkeep         map[string]cp.Upkeep            // por blueprint
 	runs           []cp.BlueprintRun               // na ordem de criação
+	oldWorkspaces  map[string]time.Time            // volumes a apagar, e desde quando
 	imageScans     map[string]cp.ImageScan         // por digest
 	exceptions     []cp.ImageException             // na ordem de criação
 	cleanup        cp.ImageCleanup
@@ -97,20 +98,21 @@ type Store struct {
 // New cria um Store vazio.
 func New() *Store {
 	return &Store{
-		users:        map[string]cp.User{},
-		upkeep:       map[string]cp.Upkeep{},
-		prints:       map[string][]savedPrint{},
-		flowCards:    map[cardKey]cp.FlowCard{},
-		reviews:      map[string]cp.Review{},
-		fixes:        map[string]cp.ChangeFix{},
-		sessions:     map[string]webSession{},
-		sandboxes:    map[string]cp.Sandbox{},
-		blueprints:   map[string]cp.Blueprint{},
-		proposals:    map[string]cp.BlueprintProposal{},
-		triggers:     map[string]cp.Trigger{},
-		tasks:        map[string]cp.Task{},
-		notes:        map[string][]time.Time{},
-		issueActions: map[string]int{}, waiting: map[string]time.Time{},
+		users:         map[string]cp.User{},
+		upkeep:        map[string]cp.Upkeep{},
+		prints:        map[string][]savedPrint{},
+		flowCards:     map[cardKey]cp.FlowCard{},
+		reviews:       map[string]cp.Review{},
+		fixes:         map[string]cp.ChangeFix{},
+		sessions:      map[string]webSession{},
+		sandboxes:     map[string]cp.Sandbox{},
+		blueprints:    map[string]cp.Blueprint{},
+		proposals:     map[string]cp.BlueprintProposal{},
+		oldWorkspaces: map[string]time.Time{},
+		triggers:      map[string]cp.Trigger{},
+		tasks:         map[string]cp.Task{},
+		notes:         map[string][]time.Time{},
+		issueActions:  map[string]int{}, waiting: map[string]time.Time{},
 		memories:    map[string]cp.Memory{},
 		memoryOn:    map[string]bool{},
 		passwords:   map[string]string{},

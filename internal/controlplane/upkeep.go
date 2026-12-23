@@ -17,7 +17,9 @@ type Upkeep struct {
 	Refresh        bool
 	Cron, TimeZone string
 	NextRunAt      *time.Time
-	// OnFix também a refaz quando surge a correção de uma falha dela.
+	// Workspace também leva o workspace salvo no blueprint ao código de agora.
+	Workspace bool
+	// OnFix também refaz a imagem quando surge a correção de uma falha dela.
 	OnFix bool
 	// ResponsibleID é a pessoa cujos limites e contas as atualizações usam. Approved é o
 	// resumo dos arquivos (ImageSource) que ela aceitou rodar assim: mudados por outra
@@ -34,6 +36,9 @@ type Upkeep struct {
 const (
 	RunTest  = "test"  // testa uma versão
 	RunImage = "image" // refaz a imagem e testa
+	// RunWorkspace leva o workspace salvo ao código de agora, testa e o salva de novo; com
+	// Dockerfile, refaz a imagem antes.
+	RunWorkspace = "workspace"
 
 	RunByEdit     = "edit"
 	RunBySchedule = "schedule"
@@ -48,6 +53,7 @@ const (
 	RunScanning = "scanning"
 	RunWaiting  = "waiting" // sem vaga para o teste, da responsável ou do time, ou sem a verba dele
 	RunTesting  = "testing"
+	RunSaving   = "saving" // passou no teste, e o workspace está sendo salvo
 	RunDone     = "done"
 	RunFailed   = "failed"
 	RunCanceled = "canceled"
@@ -59,6 +65,7 @@ const (
 	StepBuild = "build"
 	StepScan  = "scan"
 	StepTest  = "test"
+	StepSave  = "save"
 )
 
 // RunsKept é quantas rodadas terminadas de cada blueprint ficam guardadas.
@@ -102,6 +109,8 @@ func (r BlueprintRun) Step() string {
 		return StepBuild
 	case RunScanning:
 		return StepScan
+	case RunSaving:
+		return StepSave
 	}
 	return StepTest
 }
@@ -115,7 +124,10 @@ type RunEnd struct {
 	// Approved é o resumo dos arquivos que a rodada pôs para valer, se foi a responsável
 	// pela manutenção que os salvou: ela já aceita rodá-los.
 	Approved string
-	Facts    []Fact
+	// Workspace é o volume que passa a ser o workspace do blueprint, junto da versão. O
+	// anterior vira sobra. Só vale se a rodada ainda está em RunSaving.
+	Workspace string
+	Facts     []Fact
 }
 
 // UpkeepStore guarda a manutenção dos blueprints e as rodadas dela.
@@ -133,9 +145,11 @@ type UpkeepStore interface {
 	// StartRun abre a rodada e, com v, cria a versão dela: as duas ou nenhuma.
 	// ErrConflict se o blueprint já tem uma em curso, ou se o número já existe.
 	StartRun(ctx context.Context, run BlueprintRun, v *BlueprintVersion) error
-	// MoveRun grava o andamento da rodada, se ela ainda está em from, e diz se gravou.
+	// MoveRun grava o andamento da rodada, se ela ainda está em from, e diz se gravou. O
+	// commit e a saída vazios ficam como estavam.
 	MoveRun(ctx context.Context, run BlueprintRun, from string) (bool, error)
 	// FinishRun encerra a rodada junto da versão dela, e diz se ela ainda estava em curso.
+	// Com end.Workspace, também diz que não se a versão ou o blueprint não existem mais.
 	FinishRun(ctx context.Context, run BlueprintRun, end RunEnd) (bool, error)
 	ActiveRuns(ctx context.Context) ([]BlueprintRun, error)
 	// ListRuns traz as rodadas do blueprint, da mais nova para a mais antiga, sem a saída.
@@ -145,4 +159,11 @@ type UpkeepStore interface {
 	UntestedVersions(ctx context.Context) ([]BlueprintVersion, error)
 	// RejectedBlueprints são os ids daqueles cuja versão mais nova foi recusada: o teste falhou ou foi cancelado.
 	RejectedBlueprints(ctx context.Context) ([]string, error)
+
+	// AddOldWorkspace anota um volume a apagar, antes de ele existir. FinishRun tira da lista o
+	// que passa a valer.
+	AddOldWorkspace(ctx context.Context, volume string, since time.Time) error
+	// OldWorkspaces são os anotados antes de before que nenhum blueprint usa.
+	OldWorkspaces(ctx context.Context, before time.Time) ([]string, error)
+	DropOldWorkspace(ctx context.Context, volume string) error
 }

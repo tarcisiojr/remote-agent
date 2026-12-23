@@ -24,7 +24,7 @@ func (s *Service) fixToApply(ctx context.Context, u cp.Upkeep) (string, error) {
 		return "", err
 	}
 	digest := b.Proof.Digest
-	if _, _, err := s.refreshable(ctx, b.ID); digest == "" || errors.Is(err, ErrNoRefresh) {
+	if v, _, err := s.refreshable(ctx, b); digest == "" || errors.Is(err, ErrNoRefresh) || err == nil && v.Dockerfile == "" {
 		return "", nil
 	} else if err != nil {
 		return "", err

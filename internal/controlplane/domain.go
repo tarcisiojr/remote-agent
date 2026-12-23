@@ -188,7 +188,9 @@ type BlueprintVersion struct {
 	// NeedsTest é decidido ao salvar: desligar o teste depois não a publica.
 	NeedsTest bool `json:"-"`
 	// Automatic é a que a manutenção fez, com os mesmos arquivos da que valia.
-	Automatic bool      `json:"automatic,omitempty"`
+	Automatic bool `json:"automatic,omitempty"`
+	// Workspace é o volume que ela pôs para valer; vazio, vale o do blueprint.
+	Workspace string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 

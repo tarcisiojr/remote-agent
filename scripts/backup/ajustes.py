@@ -73,6 +73,8 @@ SEMPRE = [
     ("image_cleanup", "mode", """UPDATE public.image_cleanup SET mode = 'off', last_run_at = NULL, last_error = '',
         compact_at = NULL"""),
     ("image_leftovers", "ref", "DELETE FROM public.image_leftovers"),
+    # O banco antigo não sabe quais workspaces de blueprint passaram a valer depois.
+    ("workspace_leftovers", "volume", "DELETE FROM public.workspace_leftovers"),
     # O resultado da rodada em curso se perdeu com a sandbox dela, e a imagem pode não
     # existir mais: a versão em vigor continua valendo, e quem edita salva de novo.
     ("blueprint_versions", "needs_test", "UPDATE public.blueprint_versions SET status = 'rejected' WHERE status = 'testing'"),
@@ -107,6 +109,7 @@ SEM_AUTOMACAO = [
       END LOOP"""),
     # As atualizações usariam as contas de código das pessoas.
     ("blueprint_upkeep", "refresh", "UPDATE public.blueprint_upkeep SET refresh = false, on_fix = false, next_run_at = NULL"),
+    ("blueprint_upkeep", "workspace", "UPDATE public.blueprint_upkeep SET workspace = false"),
     # A cópia para testes avisaria os programas de verdade do que só acontece nela.
     ("webhooks", "audit_gap_since", """UPDATE public.webhooks SET audit_gap_since = CASE WHEN audit_gap_until > now() - interval '7 days' THEN audit_gap_since ELSE now() END, audit_gap_until = NULL
         WHERE state = 'active' AND scope = 'organization' AND 'audit.recorded' = ANY (events) AND (audit_gap_since IS NULL OR audit_gap_until IS NOT NULL)

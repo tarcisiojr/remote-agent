@@ -325,6 +325,18 @@ func (f *Faulty) SetAgentProof(ctx context.Context, id, image string, p cp.Image
 	return run(f, "SetAgentProof", func() error { return f.Store.SetAgentProof(ctx, id, image, p) })
 }
 
+func (f *Faulty) AddOldWorkspace(ctx context.Context, volume string, since time.Time) error {
+	return run(f, "AddOldWorkspace", func() error { return f.Store.AddOldWorkspace(ctx, volume, since) })
+}
+
+func (f *Faulty) OldWorkspaces(ctx context.Context, before time.Time) ([]string, error) {
+	return query(f, "OldWorkspaces", func() ([]string, error) { return f.Store.OldWorkspaces(ctx, before) })
+}
+
+func (f *Faulty) DropOldWorkspace(ctx context.Context, volume string) error {
+	return run(f, "DropOldWorkspace", func() error { return f.Store.DropOldWorkspace(ctx, volume) })
+}
+
 func (f *Faulty) DeleteAutomaticVersions(ctx context.Context, id string, versions []int) error {
 	return run(f, "DeleteAutomaticVersions", func() error { return f.Store.DeleteAutomaticVersions(ctx, id, versions) })
 }

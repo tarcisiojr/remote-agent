@@ -19,7 +19,7 @@ func testUpkeep(t *testing.T, s cp.Store) {
 	at := time.Date(2026, 12, 20, 6, 0, 0, 0, time.UTC)
 	later := at.Add(24 * time.Hour)
 	full := cp.Upkeep{
-		BlueprintID: "bp-1", Test: true, Refresh: true, Cron: "0 3 * * 0", TimeZone: "America/Sao_Paulo", NextRunAt: &later, OnFix: true,
+		BlueprintID: "bp-1", Test: true, Refresh: true, Workspace: true, Cron: "0 3 * * 0", TimeZone: "America/Sao_Paulo", NextRunAt: &later, OnFix: true,
 		ResponsibleID: ana.ID, Approved: "sha256:a", RepoURL: "https://git.example.com/acme/api", RepoBranch: "main", ConnectionID: "con-1", UpdatedAt: at,
 	}
 	early := cp.Upkeep{BlueprintID: "bp-2", Test: true, Refresh: true, Cron: "0 3 * * *", TimeZone: "UTC", NextRunAt: &at, UpdatedAt: at}
@@ -220,5 +220,110 @@ func testRuns(t *testing.T, s cp.Store) {
 	u, _ := s.Upkeep(ctx, "bp-1")
 	if list, _ := s.ListRuns(ctx, "bp-1"); len(list) != 0 || u.Test {
 		t.Fatalf("a manutenção sai com o blueprint: %+v %+v", u, list)
+	}
+}
+
+// Um workspace atualizado passa a valer junto da versão, ou nada muda.
+func testSavedWorkspace(t *testing.T, s cp.Store) {
+	ana, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|w1", Email: "w1@x.com", Name: "Ana", Role: cp.RoleDev})
+	if err := s.CreateBlueprint(ctx, cp.Blueprint{ID: "bp-w", Name: "Api", Source: cp.BlueprintSnapshot, TemplateVolume: "antigo", CreatedBy: ana.ID}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 20, 6, 0, 0, 0, time.UTC)
+	start := func(id string, version int, state string) cp.BlueprintRun {
+		t.Helper()
+		run := cp.BlueprintRun{ID: id, BlueprintID: "bp-w", Kind: cp.RunWorkspace, Reason: cp.RunByHand, State: cp.RunQueued, Version: version, ResponsibleID: ana.ID, CreatedAt: at}
+		if err := s.StartRun(ctx, run, &cp.BlueprintVersion{BlueprintID: "bp-w", Version: version, Status: cp.VersionTesting, Automatic: true}); err != nil {
+			t.Fatal(err)
+		}
+		run.State, run.StateAt, run.Commit, run.Log = state, at, "abc", "saída"
+		if ok, err := s.MoveRun(ctx, run, cp.RunQueued); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		run.Commit, run.Log = "", "" // como a lista a traz
+		run.SandboxID = "sbx-1"
+		if ok, err := s.MoveRun(ctx, run, state); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if got, err := s.GetRun(ctx, "bp-w", id); err != nil || got.Commit != "abc" || got.Log != "saída" {
+			t.Fatalf("andar não apaga o commit nem a saída: %+v %v", got, err)
+		}
+		return run
+	}
+	finish := func(run cp.BlueprintRun, volume string) bool {
+		t.Helper()
+		end := at.Add(time.Hour)
+		run.State, run.FinishedAt = cp.RunDone, &end
+		ok, err := s.FinishRun(ctx, run, cp.RunEnd{Version: cp.VersionReady, Workspace: volume})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	inUse := func() string {
+		t.Helper()
+		list, err := s.ListBlueprints(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list[slices.IndexFunc(list, func(b cp.Blueprint) bool { return b.ID == "bp-w" })].TemplateVolume
+	}
+	old := func(before time.Time) []string {
+		t.Helper()
+		list, err := s.OldWorkspaces(ctx, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if err := s.AddOldWorkspace(ctx, "novo", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddOldWorkspace(ctx, "antigo", at.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := old(at.Add(time.Second)); !slices.Equal(got, []string{"novo"}) {
+		t.Fatalf("o que um blueprint usa nunca sai: %v", got)
+	}
+	if finish(start("run-w1", 1, cp.RunTesting), "novo") || inUse() != "antigo" {
+		t.Fatal("só vale o que terminou de ser salvo")
+	}
+	run, _ := s.GetRun(ctx, "bp-w", "run-w1")
+	run.State, run.StateAt = cp.RunSaving, at
+	if ok, err := s.MoveRun(ctx, run, cp.RunTesting); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if !finish(run, "novo") || inUse() != "novo" {
+		t.Fatal("deveria valer")
+	}
+	ready, err := s.ReadyBlueprintVersions(ctx)
+	if err != nil || len(ready) != 1 || ready[0].Workspace != "novo" {
+		t.Fatalf("a versão traz o workspace dela: %+v %v", ready, err)
+	}
+	if got := old(at.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("o anterior fica pela carência: %v", got)
+	}
+	if got := old(at.Add(2 * time.Hour)); !slices.Equal(got, []string{"antigo"}) {
+		t.Fatalf("depois dela, sai: %v", got)
+	}
+	if err := s.DropOldWorkspace(ctx, "antigo"); err != nil || len(old(at.Add(2*time.Hour))) != 0 {
+		t.Fatal("apagado, sai da lista", err)
+	}
+
+	run = start("run-w2", 2, cp.RunSaving)
+	if err := s.DeleteBlueprintVersions(ctx, "bp-w"); err != nil {
+		t.Fatal(err)
+	}
+	if finish(run, "tarde") || inUse() != "novo" {
+		t.Fatal("sem a versão, nada muda, e o workspace atual fica")
+	}
+	if active, err := s.ActiveRuns(ctx); err != nil || len(active) != 1 {
+		t.Fatalf("a rodada continua, para ser cancelada: %+v %v", active, err)
+	}
+	if err := s.DeleteBlueprint(ctx, "bp-w"); err != nil {
+		t.Fatal(err)
+	}
+	if finish(run, "tarde") {
+		t.Fatal("sem o blueprint, nada termina")
 	}
 }

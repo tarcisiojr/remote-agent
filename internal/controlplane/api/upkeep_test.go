@@ -50,6 +50,15 @@ func TestManutencaoPelaAPI(t *testing.T) {
 			t.Errorf("sem Dockerfile, %s %s: %d %s", r[0], r[1], status, body)
 		}
 	}
+	if status, body := do(t, c, http.MethodGet, bp+"/workspace", "", nil); status != http.StatusNotFound {
+		t.Errorf("sem workspace salvo: %d %s", status, body)
+	}
+	if err := h.store.CreateBlueprint(t.Context(), cp.Blueprint{ID: "salvo", Name: "Salvo", Source: cp.BlueprintSnapshot, TemplateVolume: "ra-tpl-salvo", CreatedBy: run.ResponsibleID}); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints/salvo/workspace", "", nil); status != http.StatusOK || !strings.Contains(body, `"bytes":0`) {
+		t.Errorf("o tamanho: %d %s", status, body)
+	}
 	_ = h.store.CreateBlueprintVersion(t.Context(), cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 1, Devcontainer: "{}", Status: cp.VersionRejected})
 	if status, body := do(t, c, http.MethodGet, h.ts.URL+"/api/v1/blueprints", "", nil); status != http.StatusOK || !strings.Contains(body, `"attention":"rejected"`) {
 		t.Fatalf("a lista marca o que falhou: %d %s", status, body)

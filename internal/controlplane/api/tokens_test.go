@@ -92,7 +92,7 @@ var tokenRoutes = map[string][]cp.Scope{
 // browserRoutes nunca aceitam um token, nem com todos os escopos.
 var browserRoutes = []string{
 	// Ligar o teste, testar e emprestar a conta de código à manutenção.
-	"PUT /blueprints/{id}/upkeep", "POST /blueprints/{id}/runs", "DELETE /blueprints/{id}/runs/{run}",
+	"PUT /blueprints/{id}/upkeep", "POST /blueprints/{id}/runs", "DELETE /blueprints/{id}/runs/{run}", "GET /blueprints/{id}/workspace",
 	// O que dá acesso à tela, aos arquivos e às portas da sandbox.
 	"GET /sandboxes/{id}/prints", "GET /sandboxes/{id}/prints/{print}", "DELETE /sandboxes/{id}/prints/{print}",
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",

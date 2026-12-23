@@ -23,8 +23,17 @@ const trialPool = "test:"
 // Trial diz se é uma sandbox de teste.
 func (sb Sandbox) Trial() bool { return strings.HasPrefix(sb.Pool, trialPool) }
 
+// trialSaves termina o Pool da sandbox de teste cujo workspace será salvo no blueprint.
+const trialSaves = "+workspace"
+
 // TrialRun é a rodada que a sandbox de teste confere.
-func (sb Sandbox) TrialRun() string { return strings.TrimPrefix(sb.Pool, trialPool) }
+func (sb Sandbox) TrialRun() string {
+	return strings.TrimSuffix(strings.TrimPrefix(sb.Pool, trialPool), trialSaves)
+}
+
+// TrialSaves diz se o workspace da sandbox de teste será salvo no blueprint: o agentd traz
+// o código de agora sem descartar nada do que veio com ele.
+func (sb Sandbox) TrialSaves() bool { return sb.Trial() && strings.HasSuffix(sb.Pool, trialSaves) }
 
 // Trial é o pedido de uma sandbox de teste.
 type Trial struct {
@@ -36,6 +45,8 @@ type Trial struct {
 	// RepoURL é o que ela clona; vazio, o workspace começa vazio ou com a cópia salva.
 	// ConnectionID vazio escolhe entre as contas da pessoa.
 	RepoURL, Branch, ConnectionID string
+	// Saves pede que o workspace salvo receba o código de agora, para ser salvo de novo.
+	Saves bool
 }
 
 // ErrTrialUnsupported é a imagem da plataforma com um agentd que não conhece o teste.
@@ -68,9 +79,13 @@ func (s *Service) StartTrial(ctx context.Context, t Trial) (Sandbox, error) {
 	}
 	quota := limits.quota(0)
 	quota.Reserve = true
+	pool := trialPool + t.RunID
+	if t.Saves {
+		pool += trialSaves
+	}
 	sb := Sandbox{
 		ID: ids.New("sbx-"), OwnerID: t.User.ID, TeamID: teamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam,
-		Blueprint: bp.ID, RepoURL: t.RepoURL, Branch: t.Branch, Pool: trialPool + t.RunID, Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, State: StateProvisioning,
+		Blueprint: bp.ID, RepoURL: t.RepoURL, Branch: t.Branch, Pool: pool, Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, State: StateProvisioning,
 	}
 	if err := s.store.CreateSandbox(ctx, sb, quota); err != nil {
 		return Sandbox{}, err
@@ -137,6 +152,16 @@ func (s *Service) TrialConnection(ctx context.Context, user User, teamID, repoUR
 	return conn, err
 }
 
+// SuspendTrial desliga a sandbox de teste para o workspace dela ser copiado parado. A que
+// está no meio de uma operação fica para a próxima passada de quem chama.
+func (s *Service) SuspendTrial(ctx context.Context, sb Sandbox) error {
+	err := s.SuspendReserve(ctx, platformUser, sb)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalidTransition) {
+		return nil
+	}
+	return err
+}
+
 // Trials são as sandboxes de teste que existem agora.
 func (s *Service) Trials(ctx context.Context) ([]Sandbox, error) {
 	return s.poolSandboxes(ctx, Sandbox.Trial)
@@ -189,11 +214,14 @@ var personalEnv = []string{"AGENTD_CONTEXT", "AGENTD_CONTEXT_ORG", "AGENTD_GIT_N
 
 // trialEnv tira da sandbox de teste o que é da pessoa e diz ao agentd o que conferir. Os
 // comandos são de quem edita o blueprint, que pode ser outra pessoa.
-func trialEnv(env map[string]string, bp Blueprint) {
+func trialEnv(env map[string]string, sb Sandbox, bp Blueprint) {
 	for _, name := range personalEnv {
 		delete(env, name)
 	}
 	env["AGENTD_TRIAL"] = "true"
+	if sb.TrialSaves() {
+		env["AGENTD_TRIAL_SAVED"] = "true"
+	}
 	if len(bp.Checks) > 0 {
 		data, _ := json.Marshal(bp.Checks) // só textos: não falha
 		env["AGENTD_CHECKS"] = string(data)
@@ -201,8 +229,8 @@ func trialEnv(env map[string]string, bp Blueprint) {
 }
 
 // trialSpec é trialEnv para o resto da descrição: o login dos agentes não é montado.
-func trialSpec(spec *provider.Spec, bp Blueprint) {
-	trialEnv(spec.Env, bp)
+func trialSpec(spec *provider.Spec, sb Sandbox, bp Blueprint) {
+	trialEnv(spec.Env, sb, bp)
 	spec.LoginVolume = ""
 }
 

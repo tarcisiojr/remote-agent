@@ -33,13 +33,14 @@ type Service struct {
 	now       func() time.Time
 	meter     Meter
 	builds    builds
+	sizes     *sizes
 	woken     chan struct{} // uma rodada mudou
 }
 
 // New cria o serviço. secrets pode ser nil: o agente não vê os nomes
 // das variáveis da pessoa.
 func New(cfg cp.Config, library *Library, store Store, prov provider.Provider, sandboxes *cp.Service, secrets cp.UserSecrets, log *slog.Logger) *Service {
-	return &Service{Library: library, cfg: cfg, store: store, prov: prov, sandboxes: sandboxes, secrets: secrets, log: log, now: time.Now, meter: noMeter{}, woken: make(chan struct{}, 1)}
+	return &Service{Library: library, cfg: cfg, store: store, prov: prov, sandboxes: sandboxes, secrets: secrets, log: log, now: time.Now, meter: noMeter{}, sizes: newSizes(), woken: make(chan struct{}, 1)}
 }
 
 // Reconcile marca como falhas as construções que um reinício interrompeu.

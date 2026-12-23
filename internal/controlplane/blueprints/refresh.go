@@ -15,8 +15,9 @@ import (
 	"remote-agents/internal/ids"
 )
 
-// Este arquivo refaz a imagem de um blueprint com os mesmos arquivos, na data escolhida ou
-// quando surge a correção de uma falha dela. A versão nova passa pelo mesmo caminho de uma
+// Este arquivo atualiza um blueprint com os mesmos arquivos: refaz a imagem dele, na data
+// escolhida ou quando surge a correção de uma falha dela, e leva o workspace salvo ao
+// código de agora. A versão nova passa pelo mesmo caminho de uma
 // edição: construção, verificação e teste.
 
 const (
@@ -41,8 +42,9 @@ var pausedText = map[string]string{
 	PausedChanged:  "outra pessoa mudou os arquivos, e quem empresta a conta precisa confirmar",
 }
 
-// ErrNoRefresh é a recusa de atualizar um blueprint que não tem uma imagem a refazer.
-var ErrNoRefresh = errors.New("este blueprint usa uma imagem pronta: não há o que refazer")
+// ErrNoRefresh é a recusa de atualizar um blueprint que não tem nem uma imagem a refazer nem
+// um workspace salvo.
+var ErrNoRefresh = errors.New("este blueprint usa uma imagem pronta e não guarda um workspace: não há o que atualizar")
 
 // inForce é a edição que vale; false, vale o original.
 func inForce(versions []cp.BlueprintVersion) (cp.BlueprintVersion, bool) {
@@ -59,17 +61,50 @@ func editedAfter(versions []cp.BlueprintVersion, version int) bool {
 	return slices.ContainsFunc(versions, func(v cp.BlueprintVersion) bool { return !v.Automatic && v.Version > version })
 }
 
-// refreshable é a versão que uma atualização refaria; ErrNoRefresh, se não há uma.
-func (s *Service) refreshable(ctx context.Context, id string) (cp.BlueprintVersion, []cp.BlueprintVersion, error) {
-	versions, err := s.store.ListBlueprintVersions(ctx, id)
+// refreshable é a versão que uma atualização refaria; ErrNoRefresh, se não há uma. Num
+// blueprint salvo que ninguém editou, ela tem o número 0 e os arquivos do original.
+func (s *Service) refreshable(ctx context.Context, b cp.Blueprint) (cp.BlueprintVersion, []cp.BlueprintVersion, error) {
+	versions, err := s.store.ListBlueprintVersions(ctx, b.ID)
 	if err != nil {
 		return cp.BlueprintVersion{}, nil, err
 	}
 	v, ok := inForce(versions)
-	if !ok || v.Dockerfile == "" {
+	if v.Dockerfile == "" && b.TemplateVolume == "" {
 		return cp.BlueprintVersion{}, versions, ErrNoRefresh
 	}
+	if !ok {
+		v = cp.BlueprintVersion{BlueprintID: b.ID, Devcontainer: s.render(b), Status: cp.VersionReady}
+	}
 	return v, versions, nil
+}
+
+// kindOf é o que a atualização automática faz. Uma correção só pede a imagem nova.
+func kindOf(u cp.Upkeep, reason string) string {
+	if u.Workspace && reason != cp.RunByFix {
+		return cp.RunWorkspace
+	}
+	return cp.RunImage
+}
+
+// checkKind recusa a atualização que não tem o que fazer naquela versão.
+func checkKind(kind string, b cp.Blueprint, v cp.BlueprintVersion, repoURL string) error {
+	switch {
+	case kind == cp.RunImage && v.Dockerfile == "" && b.TemplateVolume != "":
+		return fmt.Errorf("%w: sem Dockerfile, o que dá para atualizar é o código do workspace salvo", cp.ErrInvalidInput)
+	case kind == cp.RunImage && v.Dockerfile == "", kind == cp.RunWorkspace && b.TemplateVolume == "":
+		return ErrNoRefresh
+	case kind == cp.RunWorkspace && repoURL == "":
+		return fmt.Errorf("%w: escolha o repositório de onde vem o código do workspace salvo", cp.ErrInvalidInput)
+	}
+	return nil
+}
+
+// latestOf é o número da versão mais nova; 0, se ninguém editou.
+func latestOf(versions []cp.BlueprintVersion) int {
+	if len(versions) == 0 {
+		return 0
+	}
+	return versions[0].Version
 }
 
 func sourceOf(v cp.BlueprintVersion) string { return cp.ImageSource(v.Devcontainer, v.Dockerfile) }
@@ -78,7 +113,7 @@ func sourceOf(v cp.BlueprintVersion) string { return cp.ImageSource(v.Devcontain
 // instalação: elas constroem sem cache, e uma por vez não disputa a máquina.
 func (s *Service) refreshDue(ctx context.Context, active []cp.BlueprintRun) error {
 	// A que espera uma vaga já construiu, e pode esperar dias: não segura as outras.
-	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind == cp.RunImage && r.State != cp.RunWaiting }) {
+	if slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.Kind != cp.RunTest && r.State != cp.RunWaiting }) {
 		return nil
 	}
 	list, err := s.store.ListUpkeep(ctx) // a mais atrasada vem antes
@@ -142,8 +177,9 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 	if err != nil {
 		return false, err
 	}
-	current, versions, err := s.refreshable(ctx, b.ID)
-	if errors.Is(err, ErrNoRefresh) { // a tela diz
+	current, versions, err := s.refreshable(ctx, b)
+	kind := kindOf(u, reason)
+	if errors.Is(err, ErrNoRefresh) || err == nil && checkKind(kind, b, current, u.RepoURL) != nil { // a tela diz
 		return false, nil
 	}
 	if err != nil {
@@ -164,7 +200,7 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 		return false, cmp.Or(err, s.skipBlocked(ctx, u, b, reason, why))
 	}
 	run, err := s.rebuild(ctx, b, current, edition{
-		by: user, reason: reason, fixDigest: digest, repo: trialRepo{u.RepoURL, u.RepoBranch, u.ConnectionID}, after: versions[0].Version,
+		by: user, kind: kind, reason: reason, fixDigest: digest, repo: trialRepo{u.RepoURL, u.RepoBranch, u.ConnectionID}, after: latestOf(versions),
 	})
 	switch {
 	case errors.Is(err, cp.ErrConflict): // alguém salvou neste instante
@@ -178,13 +214,14 @@ func (s *Service) refresh(ctx context.Context, u cp.Upkeep, reason, digest strin
 	return true, nil
 }
 
-// rebuild refaz a imagem de current, sem cache, como uma versão automática.
+// rebuild refaz current como uma versão automática, com a imagem sem cache. e.kind diz se o
+// workspace salvo também recebe o código de agora.
 func (s *Service) rebuild(ctx context.Context, b cp.Blueprint, current cp.BlueprintVersion, e edition) (cp.BlueprintRun, error) {
 	f, _, err := devcontainer.Parse([]byte(current.Devcontainer))
 	if err != nil {
 		return cp.BlueprintRun{}, fmt.Errorf("%w: %w", cp.ErrInvalidInput, err)
 	}
-	e.kind, e.automatic, e.test = cp.RunImage, true, true
+	e.automatic, e.test = true, true
 	e.devcontainer, e.dockerfile = current.Devcontainer, current.Dockerfile
 	_, run, _, err := s.publish(ctx, b, f, e)
 	return run, err
@@ -230,7 +267,7 @@ func (s *Service) lender(ctx context.Context, u cp.Upkeep, b cp.Blueprint, sourc
 // lent diz se a pessoa ainda empresta o que a rodada automática usa: a conta dela, para
 // aqueles arquivos, naquele repositório.
 func lent(u cp.Upkeep, run cp.BlueprintRun, v cp.BlueprintVersion) bool {
-	return u.Refresh && u.ResponsibleID == run.ResponsibleID && u.Approved == sourceOf(v) &&
+	return u.Refresh && (u.Workspace || run.Kind != cp.RunWorkspace) && u.ResponsibleID == run.ResponsibleID && u.Approved == sourceOf(v) &&
 		u.RepoURL == run.RepoURL && u.RepoBranch == run.RepoBranch && u.ConnectionID == run.ConnectionID
 }
 
@@ -319,7 +356,7 @@ func blockedFix(r cp.BlueprintRun) bool { return r.Reason == cp.RunByFix && r.Fi
 // skip deixa no histórico a atualização que não aconteceu.
 func (s *Service) skip(ctx context.Context, u cp.Upkeep, b cp.Blueprint, reason, digest, why string) error {
 	run := cp.BlueprintRun{
-		ID: ids.New("run-"), BlueprintID: u.BlueprintID, Kind: cp.RunImage, Reason: reason, FixDigest: digest, State: cp.RunQueued, Version: b.Version,
+		ID: ids.New("run-"), BlueprintID: u.BlueprintID, Kind: kindOf(u, reason), Reason: reason, FixDigest: digest, State: cp.RunQueued, Version: b.Version,
 		ResponsibleID: u.ResponsibleID, CreatedAt: s.now().UTC(),
 	}
 	err := s.store.StartRun(ctx, run, nil)

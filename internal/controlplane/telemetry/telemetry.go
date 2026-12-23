@@ -58,7 +58,7 @@ var (
 
 	runBuckets = []float64{30, 60, 120, 300, 600, 1200, 2400, 3600, 7200, 21600, 86400}
 
-	runKinds = []string{cp.RunTest, cp.RunImage}
+	runKinds = []string{cp.RunTest, cp.RunImage, cp.RunWorkspace}
 
 	sandboxStates = []string{
 		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),

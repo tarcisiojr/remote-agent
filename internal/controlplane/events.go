@@ -180,7 +180,7 @@ type ChangeEventData struct {
 type EventBlueprint struct {
 	ID      string `json:"id"`
 	Version int    `json:"version"`
-	// Step é onde parou, em blueprint.update_failed: build, scan ou test.
+	// Step é onde parou, em blueprint.update_failed: build, scan, test ou save.
 	Step string `json:"step,omitempty"`
 }
 

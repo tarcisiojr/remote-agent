@@ -50,10 +50,11 @@ func (s *Service) UseMeter(m Meter) { s.meter = m }
 // UseClock troca o relógio, para os testes.
 func (s *Service) UseClock(now func() time.Time) { s.now = now }
 
-// builds são as construções deste processo, para uma edição poder encerrá-las.
+// builds são as construções e as cópias de workspace deste processo, para uma edição poder
+// encerrá-las.
 type builds struct {
 	mu      sync.Mutex
-	cancels map[string]context.CancelFunc // por imagem
+	cancels map[string]context.CancelFunc // por imagem, ou pelo id da rodada que salva
 }
 
 func (b *builds) start(ctx context.Context, image string) (context.Context, func()) {
@@ -67,6 +68,14 @@ func (b *builds) start(ctx context.Context, image string) (context.Context, func
 	return ctx, func() {
 		b.stop(image)
 	}
+}
+
+// has diz se há um trabalho em curso com esse nome neste processo.
+func (b *builds) has(name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.cancels[name]
+	return ok
 }
 
 // stop encerra a construção da imagem, se ela é deste processo.
@@ -149,7 +158,7 @@ func (s *Service) Round(ctx context.Context) (int, error) {
 			errs = append(errs, fmt.Errorf("blueprint %s: %w", run.BlueprintID, err))
 		}
 	}
-	errs = append(errs, s.refreshDue(ctx, runs))
+	errs = append(errs, s.refreshDue(ctx, runs), s.dropOldWorkspaces(ctx))
 	// Uma rodada que acabou, aqui ou por um cancelamento, não deixa a sandbox dela.
 	active, err := s.store.ActiveRuns(ctx)
 	if err != nil {
@@ -316,6 +325,9 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 	if trial == nil {
 		return s.openTrial(ctx, run, about, fail)
 	}
+	if run.State == cp.RunSaving {
+		return s.save(ctx, run, about, *trial)
+	}
 	if run.State != cp.RunTesting && trial.State != cp.StateDeleting {
 		return s.move(ctx, run, cp.RunTesting, trial.ID) // um reinício no meio não a tinha anotado
 	}
@@ -323,13 +335,7 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 	case cp.StateDeleting: // cedeu a vaga: quando sair, a rodada espera outra
 		return s.move(ctx, run, cp.RunWaiting, "")
 	case cp.StateFailed, cp.StateSuspended:
-		if err := s.sandboxes.DropLocked(ctx, *trial); err != nil {
-			return err
-		}
-		if run.Attempts++; run.Attempts >= maxAttempts {
-			return fail("a sandbox de teste caiu antes de responder", trial.LastError)
-		}
-		return s.move(ctx, run, cp.RunWaiting, "")
+		return s.again(ctx, run, *trial, fail)
 	}
 	if s.now().Sub(trial.CreatedAt) > trialLimit {
 		return fail(fmt.Sprintf("o teste passou de %d minutos", int(trialLimit.Minutes())), "")
@@ -361,7 +367,30 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 			done.log = cleanLog([]byte(result.Error + "\n\n" + result.Output))
 		}
 	}
+	if run.Kind == cp.RunWorkspace && !result.Updated {
+		if result.Passed { // o agentd não conhece o recurso: o código pode ser o antigo
+			return fail(cp.ErrTrialUnsupported.Error(), "")
+		}
+		if result.Step == protocol.TrialPrepare {
+			done.reason = "o workspace salvo não recebeu o código novo; a saída diz por quê"
+		}
+	}
+	if run.Kind == cp.RunWorkspace && result.Passed {
+		run.Commit, run.Log = done.commit, cleanLog([]byte(done.log))
+		return s.move(ctx, run, cp.RunSaving, trial.ID)
+	}
 	return s.finish(ctx, run, about, done)
+}
+
+// again troca a sandbox de teste que caiu, até maxAttempts.
+func (s *Service) again(ctx context.Context, run cp.BlueprintRun, trial cp.Sandbox, fail func(reason, log string) error) error {
+	if err := s.sandboxes.DropLocked(ctx, trial); err != nil {
+		return err
+	}
+	if run.Attempts++; run.Attempts >= maxAttempts {
+		return fail("a sandbox de teste caiu antes de responder", trial.LastError)
+	}
+	return s.move(ctx, run, cp.RunWaiting, "")
 }
 
 var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -393,7 +422,7 @@ func (s *Service) openTrial(ctx context.Context, run cp.BlueprintRun, about subj
 	if err != nil {
 		return err
 	}
-	req := cp.Trial{RunID: run.ID, User: user, Blueprint: about.blueprint, RepoURL: run.RepoURL, Branch: run.RepoBranch, ConnectionID: run.ConnectionID}
+	req := cp.Trial{RunID: run.ID, User: user, Blueprint: about.blueprint, RepoURL: run.RepoURL, Branch: run.RepoBranch, ConnectionID: run.ConnectionID, Saves: run.Kind == cp.RunWorkspace}
 	sb, err := s.sandboxes.StartTrial(ctx, req)
 	switch {
 	case cp.NoRoom(err):
@@ -465,13 +494,21 @@ type outcome struct {
 	state, step, reason, commit, log string
 	// version é a situação nova da versão; vazio, decide-se pelo estado.
 	version, note string
+	// workspace é o volume que passa a valer com a versão.
+	workspace string
 }
 
 // finish encerra a rodada: a versão que passou no teste vale, e a que falhou fica de fora.
 func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject, done outcome) error {
+	_, err := s.settle(ctx, run, about, done)
+	return err
+}
+
+// settle é finish, e diz se foi ela que encerrou: outra pode ter chegado antes.
+func (s *Service) settle(ctx context.Context, run cp.BlueprintRun, about subject, done outcome) (bool, error) {
 	now := s.now().UTC()
 	done.reason, done.log = cleanLog([]byte(done.reason)), cleanLog([]byte(done.log))
-	end := cp.RunEnd{Version: done.version, Note: done.note}
+	end := cp.RunEnd{Version: done.version, Note: done.note, Workspace: done.workspace}
 	if done.version == "" && about.version.Status == cp.VersionTesting {
 		if end.Version = cp.VersionRejected; done.state == cp.RunDone {
 			end.Version = cp.VersionReady
@@ -485,7 +522,7 @@ func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject
 	end.Facts = runFacts(run, about.blueprint, owner, done.step)
 	finished, err := s.store.FinishRun(ctx, run, end)
 	if err != nil || !finished {
-		return err
+		return false, err
 	}
 	s.meter.BlueprintRun(run.Kind, run.Reason, run.State, now.Sub(run.CreatedAt))
 	switch run.State {
@@ -499,7 +536,7 @@ func (s *Service) finish(ctx context.Context, run cp.BlueprintRun, about subject
 			s.published(ctx, run)
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // pauseIfFailing para as atualizações que só falham. Se não der agora, a próxima confere.
@@ -583,6 +620,8 @@ func (s *Service) tellFailure(ctx context.Context, run cp.BlueprintRun, about su
 		text = fmt.Sprintf("a imagem da %s não foi construída.", version)
 	case cp.StepScan:
 		text = fmt.Sprintf("as regras impediram a imagem da %s.", version)
+	case cp.StepSave:
+		text = fmt.Sprintf("a %s passou no teste, mas o workspace não foi salvo: %s.", version, done.reason)
 	}
 	switch {
 	case about.current == run.Version:
@@ -654,6 +693,7 @@ func (s *Service) cancel(ctx context.Context, run cp.BlueprintRun, reason string
 		return err
 	}
 	s.builds.stop(about.version.Image) // depois de gravar: o que ela disser já não vale
-	s.wake()                           // a próxima passada apaga a sandbox
+	s.builds.stop(run.ID)
+	s.wake() // a próxima passada apaga a sandbox
 	return nil
 }

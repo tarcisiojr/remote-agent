@@ -19,6 +19,10 @@ func (s *Server) upkeepRoutes(mux *http.ServeMux) {
 			body: blueprints.UpkeepRequest{}, needs: []string{"test"}, out: blueprints.Upkeep{},
 		},
 		route{
+			pattern: "GET /api/v1/blueprints/{id}/workspace", summary: "Mede o workspace salvo num blueprint", handler: s.handleSavedWorkspace, out: blueprints.SavedWorkspace{},
+			note: "Para quem edita o blueprint. A primeira medida pode demorar.",
+		},
+		route{
 			pattern: "GET /api/v1/blueprints/{id}/runs", summary: "Lista as últimas rodadas da manutenção", handler: s.handleRuns, scopes: read, list: &runList, out: cp.BlueprintRun{},
 			note: "As 20 últimas, sem a saída.",
 		},
@@ -46,6 +50,10 @@ func (s *Server) handleSetUpkeep(w http.ResponseWriter, r *http.Request) {
 	if DecodeJSON(w, r, &req) {
 		respond(w, http.StatusOK)(s.blueprints.SetUpkeep(r.Context(), UserFrom(r), r.PathValue("id"), req))
 	}
+}
+
+func (s *Server) handleSavedWorkspace(w http.ResponseWriter, r *http.Request) {
+	respond(w, http.StatusOK)(s.blueprints.SavedWorkspace(r.Context(), UserFrom(r), r.PathValue("id")))
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {

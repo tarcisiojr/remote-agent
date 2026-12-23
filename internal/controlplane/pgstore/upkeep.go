@@ -11,7 +11,7 @@ import (
 )
 
 const upkeepCols = `blueprint_id, test, refresh, cron, time_zone, next_run_at, on_fix, coalesce(responsible_id::text, ''),
-	approved_source, repo_url, repo_branch, connection_id, paused_reason, updated_at`
+	approved_source, repo_url, repo_branch, connection_id, paused_reason, updated_at, workspace`
 
 func (s *Store) upkeep(ctx context.Context, rest string, args ...any) ([]cp.Upkeep, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+upkeepCols+" FROM blueprint_upkeep "+rest, args...)
@@ -20,7 +20,7 @@ func (s *Store) upkeep(ctx context.Context, rest string, args ...any) ([]cp.Upke
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (u cp.Upkeep, err error) {
 		return u, row.Scan(&u.BlueprintID, &u.Test, &u.Refresh, &u.Cron, &u.TimeZone, &u.NextRunAt, &u.OnFix, &u.ResponsibleID,
-			&u.Approved, &u.RepoURL, &u.RepoBranch, &u.ConnectionID, &u.PausedReason, &u.UpdatedAt)
+			&u.Approved, &u.RepoURL, &u.RepoBranch, &u.ConnectionID, &u.PausedReason, &u.UpdatedAt, &u.Workspace)
 	})
 }
 
@@ -38,12 +38,12 @@ func (s *Store) ListUpkeep(ctx context.Context) ([]cp.Upkeep, error) {
 
 func (s *Store) SaveUpkeep(ctx context.Context, u cp.Upkeep) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO blueprint_upkeep (blueprint_id, test, refresh, cron, time_zone, next_run_at, on_fix, responsible_id,
-			approved_source, repo_url, repo_branch, connection_id, paused_reason, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8, '')::uuid, $9, $10, $11, $12, $13, $14)
+			approved_source, repo_url, repo_branch, connection_id, paused_reason, updated_at, workspace)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8, '')::uuid, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (blueprint_id) DO UPDATE SET test = $2, refresh = $3, cron = $4, time_zone = $5, next_run_at = $6, on_fix = $7,
-			responsible_id = nullif($8, '')::uuid, approved_source = $9, repo_url = $10, repo_branch = $11, connection_id = $12, paused_reason = $13, updated_at = $14`,
+			responsible_id = nullif($8, '')::uuid, approved_source = $9, repo_url = $10, repo_branch = $11, connection_id = $12, paused_reason = $13, updated_at = $14, workspace = $15`,
 		u.BlueprintID, u.Test, u.Refresh, u.Cron, u.TimeZone, u.NextRunAt, u.OnFix, u.ResponsibleID,
-		u.Approved, u.RepoURL, u.RepoBranch, u.ConnectionID, u.PausedReason, u.UpdatedAt)
+		u.Approved, u.RepoURL, u.RepoBranch, u.ConnectionID, u.PausedReason, u.UpdatedAt, u.Workspace)
 	return mapErr(err)
 }
 
@@ -73,8 +73,9 @@ func (s *Store) StartRun(ctx context.Context, r cp.BlueprintRun, v *cp.Blueprint
 }
 
 func (s *Store) MoveRun(ctx context.Context, r cp.BlueprintRun, from string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE blueprint_runs SET state = $3, state_at = $4, sandbox_id = $5, attempts = $6, started_at = $7, error = $8
-		WHERE id = $1 AND state = $2 AND finished_at IS NULL`, r.ID, from, r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt, r.Error)
+	tag, err := s.pool.Exec(ctx, `UPDATE blueprint_runs SET state = $3, state_at = $4, sandbox_id = $5, attempts = $6, started_at = $7, error = $8,
+			commit_sha = coalesce(nullif($9, ''), commit_sha), log = coalesce(nullif($10, ''), log)
+		WHERE id = $1 AND state = $2 AND finished_at IS NULL`, r.ID, from, r.State, r.StateAt, r.SandboxID, r.Attempts, r.StartedAt, r.Error, r.Commit, r.Log)
 	return err == nil && tag.RowsAffected() > 0, err
 }
 
@@ -82,15 +83,24 @@ func (s *Store) FinishRun(ctx context.Context, r cp.BlueprintRun, end cp.RunEnd)
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		finished = false
 		tag, err := tx.Exec(ctx, `UPDATE blueprint_runs SET state = $2, state_at = $3, finished_at = $3, commit_sha = $4, error = $5, log = $6
-			WHERE id = $1 AND finished_at IS NULL`, r.ID, r.State, r.FinishedAt, r.Commit, r.Error, r.Log)
+			WHERE id = $1 AND finished_at IS NULL AND ($7 = '' OR state = $8)`, r.ID, r.State, r.FinishedAt, r.Commit, r.Error, r.Log, end.Workspace, cp.RunSaving)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		if end.Version != "" {
-			if _, err := tx.Exec(ctx, `UPDATE blueprint_versions SET status = $3, log = log || $4
+			tag, err := tx.Exec(ctx, `UPDATE blueprint_versions SET status = $3, log = log || $4, workspace = $8
 				WHERE blueprint_id = $1 AND version = $2 AND status IN ($5, $6, $7)`,
-				r.BlueprintID, r.Version, end.Version, end.Note, cp.VersionBuilding, cp.VersionScanning, cp.VersionTesting); err != nil {
+				r.BlueprintID, r.Version, end.Version, end.Note, cp.VersionBuilding, cp.VersionScanning, cp.VersionTesting, end.Workspace)
+			if err != nil {
 				return err
+			}
+			if end.Workspace != "" {
+				if tag.RowsAffected() == 0 {
+					return errNoWorkspace
+				}
+				if err := swapWorkspace(ctx, tx, r, end.Workspace); err != nil {
+					return err
+				}
 			}
 		}
 		if end.Approved != "" {
@@ -107,7 +117,58 @@ func (s *Store) FinishRun(ctx context.Context, r cp.BlueprintRun, end cp.RunEnd)
 		finished = true
 		return s.emit(ctx, tx, end.Facts)
 	})
+	if errors.Is(err, errNoWorkspace) {
+		return false, nil
+	}
 	return finished && err == nil, err
+}
+
+// errNoWorkspace desfaz o fim da rodada cujo workspace não tem mais onde valer.
+var errNoWorkspace = errors.New("a versão ou o blueprint não existem mais")
+
+// swapWorkspace põe o volume novo no blueprint e deixa o anterior para ser apagado.
+func swapWorkspace(ctx context.Context, tx pgx.Tx, r cp.BlueprintRun, volume string) error {
+	var old string
+	err := tx.QueryRow(ctx, "SELECT template_volume FROM blueprints WHERE id = $1 FOR UPDATE", r.BlueprintID).Scan(&old)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNoWorkspace
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE blueprints SET template_volume = $2 WHERE id = $1", r.BlueprintID, volume); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM workspace_leftovers WHERE volume = $1", volume); err != nil {
+		return err
+	}
+	return addOldWorkspace(ctx, tx, old, *r.FinishedAt)
+}
+
+func addOldWorkspace(ctx context.Context, db execer, volume string, since time.Time) error {
+	if volume == "" {
+		return nil
+	}
+	_, err := db.Exec(ctx, "INSERT INTO workspace_leftovers (volume, since) VALUES ($1, $2) ON CONFLICT (volume) DO UPDATE SET since = $2", volume, since)
+	return err
+}
+
+func (s *Store) AddOldWorkspace(ctx context.Context, volume string, since time.Time) error {
+	return addOldWorkspace(ctx, s.pool, volume, since)
+}
+
+func (s *Store) OldWorkspaces(ctx context.Context, before time.Time) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT volume FROM workspace_leftovers l WHERE since < $1
+		AND NOT EXISTS (SELECT 1 FROM blueprints b WHERE b.template_volume = l.volume) ORDER BY since, volume`, before)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Store) DropOldWorkspace(ctx context.Context, volume string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM workspace_leftovers WHERE volume = $1", volume)
+	return err
 }
 
 func (s *Store) runs(ctx context.Context, log, rest string, args ...any) ([]cp.BlueprintRun, error) {

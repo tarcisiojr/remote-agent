@@ -41,6 +41,7 @@ type upkeepEnv struct {
 	err    error
 	told   []string
 	clock  time.Duration
+	ctx    context.Context // do teste, para quem age no meio de uma chamada
 }
 
 func (e *upkeepEnv) Workspace(_ context.Context, _, _ string, out any) error {

@@ -115,7 +115,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		TemplateVolume: bp.TemplateVolume, Agents: installs, Browser: browser,
 	}
 	if sb.Trial() {
-		trialSpec(&spec, bp)
+		trialSpec(&spec, sb, bp)
 	}
 	if sb.Reviewer() {
 		s.reviewerSpec(&spec, sb, bp, policy.Review)

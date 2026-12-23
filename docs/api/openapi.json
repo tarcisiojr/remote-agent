@@ -1663,6 +1663,21 @@
         },
         "additionalProperties": false
       },
+      "BlueprintsSavedWorkspace": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "shared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bytes",
+          "shared"
+        ]
+      },
       "BlueprintsUpdateRequestInput": {
         "type": "object",
         "properties": {
@@ -1703,10 +1718,16 @@
             ],
             "format": "date-time"
           },
+          "workspace": {
+            "type": "boolean"
+          },
           "onFix": {
             "type": "boolean"
           },
           "refreshable": {
+            "type": "boolean"
+          },
+          "saved": {
             "type": "boolean"
           },
           "inForce": {
@@ -1764,8 +1785,10 @@
         "required": [
           "test",
           "refresh",
+          "workspace",
           "onFix",
           "refreshable",
+          "saved",
           "checks",
           "editable"
         ]
@@ -1786,6 +1809,9 @@
             "type": "string"
           },
           "onFix": {
+            "type": "boolean"
+          },
+          "workspace": {
             "type": "boolean"
           },
           "repoUrl": {
@@ -13448,6 +13474,49 @@
           }
         ],
         "summary": "Pede para verificar de novo a imagem de uma versão",
+        "tags": [
+          "blueprints"
+        ]
+      }
+    },
+    "/api/v1/blueprints/{id}/workspace": {
+      "get": {
+        "description": "Para quem edita o blueprint. A primeira medida pode demorar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getBlueprintsByIdWorkspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintsSavedWorkspace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mede o workspace salvo num blueprint",
         "tags": [
           "blueprints"
         ]

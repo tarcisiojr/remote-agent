@@ -67,6 +67,9 @@ func editable(b cp.Blueprint, user cp.User) bool {
 
 // applyVersion sobrepõe ao blueprint a edição em vigor.
 func applyVersion(b cp.Blueprint, v cp.BlueprintVersion) (cp.Blueprint, error) {
+	if v.Workspace != "" { // b pode ter sido lido antes de a versão trazer um novo
+		b.TemplateVolume = v.Workspace
+	}
 	f, _, err := devcontainer.Parse([]byte(v.Devcontainer))
 	if err != nil {
 		return b, err

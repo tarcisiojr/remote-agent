@@ -90,7 +90,7 @@ Todas têm o rótulo `component`. Nenhuma leva e-mail, id, título, repositório
 | `remote_agents_image_leftover_bytes` | Quanto elas ocupam |
 | `remote_agents_images_removed_total` | Imagens sem uso apagadas, pela rotina ou por alguém |
 | `remote_agents_registry_stopped` | 1 enquanto o registry do cluster está parado para recuperar o disco |
-| `remote_agents_blueprint_runs_total` | Rodadas da [manutenção dos blueprints](manutencao-dos-blueprints.md), por `kind` (`test`, `image`), `reason` (`edit`, `schedule`, `fix`, `manual`) e `result` (`done`, `failed`, `canceled`, `skipped`) |
+| `remote_agents_blueprint_runs_total` | Rodadas da [manutenção dos blueprints](manutencao-dos-blueprints.md), por `kind` (`test`, `image`, `workspace`), `reason` (`edit`, `schedule`, `fix`, `manual`) e `result` (`done`, `failed`, `canceled`, `skipped`) |
 | `remote_agents_blueprint_run_duration_seconds` | Duração das rodadas, por `kind`, com a espera por uma vaga |
 | `remote_agents_blueprint_runs_waiting` | Rodadas que esperam uma vaga agora |
 | `remote_agents_blueprint_upkeep_paused` | Blueprints cuja atualização automática parou e espera uma pessoa |
