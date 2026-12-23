@@ -29,6 +29,7 @@ const (
 	RoutineImageCleanup = "image_cleanup"
 	RoutineUpkeep       = "blueprint_upkeep"
 	RoutineNetwork      = "network"
+	RoutinePrints       = "prints"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

@@ -70,6 +70,6 @@ func catalogBlueprint(id string, data []byte) (cp.Blueprint, error) {
 	}
 	return cp.Blueprint{
 		ID: id, Name: f.Name, Description: f.Description, Image: f.Image, SessionInit: f.Agent,
-		Context: f.Instructions, Setup: f.Setup, MemoryMB: f.MemoryMB, CPUs: f.CPUs, DiskGB: f.DiskGB, Size: f.Size, Docker: f.Docker, Source: cp.BlueprintBuiltin,
+		Context: f.Instructions, Setup: f.Setup, MemoryMB: f.MemoryMB, CPUs: f.CPUs, DiskGB: f.DiskGB, Size: f.Size, Docker: f.Docker, Browser: f.Browser, Source: cp.BlueprintBuiltin,
 	}, nil
 }

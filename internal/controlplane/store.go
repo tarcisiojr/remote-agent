@@ -423,6 +423,20 @@ type TaskStore interface {
 	DoneTasks(ctx context.Context) ([]Task, error)
 }
 
+// PrintStore guarda os prints do navegador das sandboxes. Eles somem com a sandbox.
+type PrintStore interface {
+	// AddPrint guarda o print e apaga os mais antigos da sandbox, além de keep;
+	// ErrNotFound se ela não existe.
+	AddPrint(ctx context.Context, p Print, image []byte, keep int) error
+	// Prints e PrintImage só trazem os tirados depois de since. A lista vai do mais novo
+	// para o mais antigo.
+	Prints(ctx context.Context, sandboxID string, since time.Time) ([]Print, error)
+	PrintImage(ctx context.Context, sandboxID, id string, since time.Time) (Print, []byte, error)
+	DeletePrint(ctx context.Context, sandboxID, id string) error
+	// PrunePrints apaga os tirados até before nas sandboxes do time; vazio, nas pessoais.
+	PrunePrints(ctx context.Context, teamID string, before time.Time) error
+}
+
 // Store é a persistência completa, que pgstore e memstore implementam. Só quem
 // monta a aplicação e os testes dos stores dependem dela.
 type Store interface {
@@ -439,6 +453,7 @@ type Store interface {
 	SuggestionStore
 	DriveStore
 	HandoffStore
+	PrintStore
 	LinkStore
 	AuthorshipStore
 	RepoBaseStore

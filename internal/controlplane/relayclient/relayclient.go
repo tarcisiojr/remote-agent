@@ -203,6 +203,24 @@ func (c *Client) Workspace(ctx context.Context, sandboxID, path string, out any)
 	return c.call(ctx, http.MethodGet, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/workspace?path="+url.QueryEscape(path), nil, out)
 }
 
+// Browser pede uma ação no navegador da sandbox; ver cp.BrowserDriver.
+func (c *Client) Browser(ctx context.Context, sandboxID, session string, req protocol.BrowserRequest) (protocol.BrowserReply, error) {
+	var out protocol.BrowserReply
+	path := "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/browser?session=" + url.QueryEscape(session)
+	err := c.call(ctx, http.MethodPost, path, req, &out)
+	if refused, ok := errors.AsType[*StatusError](err); ok {
+		switch refused.Code {
+		case protocol.ErrCodeBrowser, protocol.ErrCodeBrowserMemory, "invalid_request":
+			return out, &cp.BrowserError{Message: refused.Message}
+		case "sandbox_outdated":
+			return out, cp.ErrNoBrowser
+		case "agent_timeout":
+			return out, &cp.BrowserError{Message: "o navegador não respondeu a tempo; tente de novo"}
+		}
+	}
+	return out, err
+}
+
 func envPath(sandboxID, name string) string {
 	return "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/env/" + url.PathEscape(name)
 }

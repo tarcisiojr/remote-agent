@@ -83,9 +83,12 @@ type Config struct {
 	// imagem), montada como a dos cadastrados. Sem ela, o agente precisa
 	// estar na imagem do blueprint.
 	AgentImages map[string]string
-	OrgContext  string        // instruções da empresa entregues a todo agente
-	MaxPerUser  int           // padrão de Limits.SandboxesPerUser
-	IdleTimeout time.Duration // padrão de Limits.IdleSuspend
+	// BrowserImage é a imagem do navegador, montada nas sandboxes dos blueprints que o
+	// ligam; vazia, esta instalação não o oferece.
+	BrowserImage string
+	OrgContext   string        // instruções da empresa entregues a todo agente
+	MaxPerUser   int           // padrão de Limits.SandboxesPerUser
+	IdleTimeout  time.Duration // padrão de Limits.IdleSuspend
 	// LostAfter é há quanto tempo a sandbox precisa estar sem conexão para se
 	// perguntar por ela ao provider.
 	LostAfter      time.Duration
@@ -153,6 +156,7 @@ type ServiceStore interface {
 	AgentCredentialStore
 	RepoBaseStore
 	LinkStore
+	PrintStore
 	AuthorshipStore
 	DriveStore
 	LimitStore
@@ -201,6 +205,7 @@ type Service struct {
 	blueprints BlueprintSource
 	env        EnvCommands
 	workspace  WorkspaceReader
+	browser    BrowserDriver
 	access     AgentAccess
 	images     ImageGuard
 	network    NetworkGuard

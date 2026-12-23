@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -40,6 +41,9 @@ type ImageUse struct {
 
 // what é como se fala da imagem num erro.
 func (u ImageUse) what() string {
+	if u.Platform && u.ID == BrowserImageID {
+		return "do navegador das sandboxes"
+	}
 	if u.Kind == imagesign.KindAgent {
 		return "do agente " + u.ID
 	}
@@ -62,6 +66,30 @@ func (v BlueprintVersion) ImageUse(teamID string) ImageUse {
 // imagem anterior.
 func (a Agent) ImageUse() ImageUse {
 	return ImageUse{Kind: imagesign.KindAgent, ID: a.ID, Image: a.Image, Proof: a.Proof, Platform: !a.Custom}
+}
+
+// BrowserImageID identifica a imagem do navegador entre as da plataforma.
+const BrowserImageID = "browser"
+
+// PlatformImages são as imagens que vêm com a instalação e são montadas nas sandboxes: a
+// de cada agente e a do navegador.
+func (c Config) PlatformImages() map[string]string {
+	images := maps.Clone(c.AgentImages)
+	if c.BrowserImage != "" {
+		if images == nil {
+			images = map[string]string{}
+		}
+		images[BrowserImageID] = c.BrowserImage
+	}
+	return images
+}
+
+// resolveBrowser confere a imagem do navegador com as regras da organização.
+func (s *Service) resolveBrowser(ctx context.Context, rules Rules) (string, error) {
+	if s.cfg.BrowserImage == "" {
+		return "", fmt.Errorf("%w: esta instalação não oferece o navegador que o blueprint liga; tire-o do blueprint ou peça a quem a opera que o configure (CP_BROWSER_IMAGE)", ErrInvalidInput)
+	}
+	return s.images.Resolve(ctx, ImageUse{Kind: imagesign.KindAgent, ID: BrowserImageID, Image: s.cfg.BrowserImage, Platform: true}, rules)
 }
 
 // ImageSource resume os arquivos de que a imagem saiu.
@@ -237,6 +265,11 @@ func (s *Service) Images() ImageGuard { return s.images }
 func (s *Service) checkImages(ctx context.Context, bp Blueprint, agent string, rules Rules) error {
 	if bp.Image != "" {
 		if _, err := s.images.Resolve(ctx, bp.ImageUse(), rules); err != nil {
+			return err
+		}
+	}
+	if bp.Browser {
+		if _, err := s.resolveBrowser(ctx, rules); err != nil {
 			return err
 		}
 	}

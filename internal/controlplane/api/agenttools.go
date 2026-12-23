@@ -183,6 +183,10 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	if remembers {
 		instructions = memoryInstructions + instructions
 	}
+	browses := s.svc.AgentHasBrowser(ctx, sandboxID)
+	if browses {
+		instructions += browserInstructions
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "remote-agents", Version: "1"},
 		&mcp.ServerOptions{Instructions: instructions})
 	closed, additive := false, false
@@ -318,6 +322,9 @@ func (s *Server) agentServer(ctx context.Context, sandboxID, session string) *mc
 	s.addTitleTool(srv, sandboxID)
 	s.addHumanTools(srv, sandboxID, session)
 	s.addPreviewTool(srv, sandboxID)
+	if browses {
+		s.addBrowserTools(srv, sandboxID, session)
+	}
 	s.addLinkTool(srv, sandboxID)
 	s.addMergeRequestTool(srv, sandboxID, session)
 	if s.automation != nil {
@@ -441,7 +448,7 @@ func (s *Server) agentError(ctx context.Context, sandboxID string, err error) er
 	var missing *cp.AccountMissingError
 	var rejected *cp.SCMError
 	var off *cp.PreviewOffError
-	if errors.As(err, &off) || cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
+	if errors.As(err, &off) || browserRefusal(err) || cp.RepoDenied(err) || errors.As(err, &missing) || errors.As(err, &rejected) || errors.Is(err, cp.ErrInvalidInput) || errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) {
 		return err
 	}
 	s.log.ErrorContext(ctx, "ferramenta do agente falhou", "sandbox", sandboxID, "erro", err)

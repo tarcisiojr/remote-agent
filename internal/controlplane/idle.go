@@ -74,6 +74,7 @@ func (s *Service) WatchIdle(ctx context.Context, interval time.Duration) {
 			_, err := s.SuspendIdle(ctx)
 			s.routineDone(ctx, RoutineIdle, "verificação de ociosidade falhou", err)
 			s.routineDone(ctx, RoutineRepoBases, "limpeza das bases de repositório falhou", s.PruneRepoBases(ctx))
+			s.routineDone(ctx, RoutinePrints, "limpeza dos prints falhou", s.PrunePrints(ctx))
 			// Cada tentativa lê o uso de todas as imagens, e uma sobra pode ficar presa meses.
 			err = nil
 			if now := s.now(); now.Sub(pruned) >= agentImagesEvery {

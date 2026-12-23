@@ -43,6 +43,7 @@ func TestEscreveELeDeVolta(t *testing.T) {
 		{Name: "Completo", Description: "a & b", Image: "img:1", Setup: "a\nb", MemoryMB: 1536, CPUs: 3, Agent: "claude", Instructions: "uma linha"},
 		{Name: "Só processadores", CPUs: 1},
 		{Name: "Só disco", DiskGB: 40},
+		{Name: "Com navegador", Browser: true},
 		{Name: "Build", Build: true, Docker: true, MemoryMB: 2048, Instructions: "duas\nlinhas"},
 		{Name: "Conferido", Checks: []string{`test -f "a & b"`, "false"}},
 	} {

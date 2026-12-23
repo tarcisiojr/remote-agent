@@ -129,11 +129,11 @@ func envList(env map[string]string) []string {
 	return out
 }
 
-// agentMounts monta a imagem de cada agente só para leitura (exige o Docker 28).
-func agentMounts(agents []AgentImage) []map[string]any {
-	mounts := make([]map[string]any, 0, len(agents))
-	for _, a := range agents {
-		mounts = append(mounts, map[string]any{"Type": "image", "Source": a.Image, "Target": agentMount(a), "ReadOnly": true})
+// mountImages monta cada imagem só para leitura (exige o Docker 28).
+func mountImages(images []imageMount) []map[string]any {
+	mounts := make([]map[string]any, 0, len(images))
+	for _, m := range images {
+		mounts = append(mounts, map[string]any{"Type": "image", "Source": m.image, "Target": m.path, "ReadOnly": true})
 	}
 	return mounts
 }
@@ -220,7 +220,7 @@ func (d *Docker) run(ctx context.Context, spec Spec) (string, error) {
 		"StopTimeout": stopTimeoutSec,
 		"HostConfig": map[string]any{
 			"Binds":  binds,
-			"Mounts": append([]map[string]any{markedMount(spec.WorkspaceVolume, spec.WorkspaceMount, false)}, agentMounts(spec.Agents)...),
+			"Mounts": append([]map[string]any{markedMount(spec.WorkspaceVolume, spec.WorkspaceMount, false)}, mountImages(spec.imageMounts())...),
 			"Memory": int64(spec.MemoryMB) << 20,
 			// NanoCpus recusaria um limite acima dos processadores da máquina.
 			"CpuPeriod":     cpuPeriod,

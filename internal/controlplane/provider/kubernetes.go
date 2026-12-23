@@ -294,13 +294,12 @@ func (k *Kubernetes) podSpec(container object, volumes []object) object {
 	return spec
 }
 
-// addAgents monta a imagem de cada agente só para leitura (volume de imagem).
-func addAgents(pod object, agents []AgentImage) {
+// addImages monta cada imagem só para leitura (volume de imagem).
+func addImages(pod object, images []imageMount) {
 	agent := pod["containers"].([]object)[0]
-	for _, a := range agents {
-		name := "agent-" + a.ID
-		pod["volumes"] = append(pod["volumes"].([]object), object{"name": name, "image": object{"reference": a.Image, "pullPolicy": "IfNotPresent"}})
-		agent["volumeMounts"] = append(agent["volumeMounts"].([]object), object{"name": name, "mountPath": agentMount(a), "readOnly": true})
+	for _, m := range images {
+		pod["volumes"] = append(pod["volumes"].([]object), object{"name": m.name, "image": object{"reference": m.image, "pullPolicy": "IfNotPresent"}})
+		agent["volumeMounts"] = append(agent["volumeMounts"].([]object), object{"name": m.name, "mountPath": m.path, "readOnly": true})
 	}
 }
 
@@ -350,7 +349,7 @@ func (k *Kubernetes) sandbox(ref string, spec Spec, labels map[string]string, al
 		agent["volumeMounts"] = append(agent["volumeMounts"].([]object), object{"name": "login", "mountPath": spec.LoginMount})
 		pod["volumes"] = append(pod["volumes"].([]object), claimVolume("login", spec.LoginVolume))
 	}
-	addAgents(pod, spec.Agents)
+	addImages(pod, spec.imageMounts())
 	pod["hostname"] = spec.SandboxID
 	pod["hostAliases"] = aliases
 	// Nada escuta ali: a consulta falha na hora, em vez de esperar o bloqueio.

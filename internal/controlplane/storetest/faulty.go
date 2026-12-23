@@ -866,3 +866,15 @@ func (f *Faulty) BlockedBlueprints(ctx context.Context) (map[string][]string, er
 func (f *Faulty) CloseNetworkHost(ctx context.Context, host string, rule *cp.NetworkRule) ([]cp.NetworkGrant, error) {
 	return query(f, "CloseNetworkHost", func() ([]cp.NetworkGrant, error) { return f.Store.CloseNetworkHost(ctx, host, rule) })
 }
+
+func (f *Faulty) AddPrint(ctx context.Context, p cp.Print, image []byte, keep int) error {
+	return run(f, "AddPrint", func() error { return f.Store.AddPrint(ctx, p, image, keep) })
+}
+
+func (f *Faulty) Prints(ctx context.Context, sandboxID string, since time.Time) ([]cp.Print, error) {
+	return query(f, "Prints", func() ([]cp.Print, error) { return f.Store.Prints(ctx, sandboxID, since) })
+}
+
+func (f *Faulty) PrunePrints(ctx context.Context, teamID string, before time.Time) error {
+	return run(f, "PrunePrints", func() error { return f.Store.PrunePrints(ctx, teamID, before) })
+}

@@ -429,9 +429,9 @@ func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 			}
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team, size, account_team, digest, signature, adoptable, checks)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18, $19, $20, $21, $22, $23, coalesce($24::text[], '{}'))`,
-			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam, b.Size, b.AccountTeam, b.Proof.Digest, b.Proof.Signature, b.Proof.Adoptable, b.Checks)
+			INSERT INTO blueprints (id, name, description, image, session_init, context, setup, memory_mb, template_volume, source, created_by, docker, cpus, disk_gb, private, repo, team_id, origin_team, size, account_team, digest, signature, adoptable, checks, browser)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, ''), $18, $19, $20, $21, $22, $23, coalesce($24::text[], '{}'), $25)`,
+			b.ID, b.Name, b.Description, b.Image, b.SessionInit, b.Context, b.Setup, b.MemoryMB, b.TemplateVolume, b.Source, b.CreatedBy, b.Docker, b.CPUs, b.DiskGB, b.Private, b.Repo, b.TeamID, b.OriginTeam, b.Size, b.AccountTeam, b.Proof.Digest, b.Proof.Signature, b.Proof.Adoptable, b.Checks, b.Browser)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -441,7 +441,7 @@ func (s *Store) CreateBlueprint(ctx context.Context, b cp.Blueprint) error {
 
 func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, description, image, session_init, context, setup, memory_mb,
-		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team, size, account_team, digest, signature, adoptable, checks FROM blueprints ORDER BY id`)
+		template_volume, source, created_by, created_at, docker, cpus, disk_gb, private, repo, coalesce(team_id, ''), origin_team, size, account_team, digest, signature, adoptable, checks, browser FROM blueprints ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +450,7 @@ func (s *Store) ListBlueprints(ctx context.Context) ([]cp.Blueprint, error) {
 	for rows.Next() {
 		var b cp.Blueprint
 		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Image, &b.SessionInit, &b.Context, &b.Setup, &b.MemoryMB,
-			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam, &b.Size, &b.AccountTeam, &b.Proof.Digest, &b.Proof.Signature, &b.Proof.Adoptable, &b.Checks); err != nil {
+			&b.TemplateVolume, &b.Source, &b.CreatedBy, &b.CreatedAt, &b.Docker, &b.CPUs, &b.DiskGB, &b.Private, &b.Repo, &b.TeamID, &b.OriginTeam, &b.Size, &b.AccountTeam, &b.Proof.Digest, &b.Proof.Signature, &b.Proof.Adoptable, &b.Checks, &b.Browser); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

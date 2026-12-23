@@ -375,3 +375,31 @@ func TestSugestaoPeloCliente(t *testing.T) {
 		}
 	}
 }
+
+func TestNavegador(t *testing.T) {
+	status, body, got := http.StatusOK, `{"title":"Loja"}`, ""
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.URL.RequestURI() + " " + string(sent)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	req := protocol.BrowserRequest{Action: protocol.BrowserRead, Target: "e1"}
+	reply, err := c.Browser(context.Background(), "sbx-1", "a b", req)
+	if err != nil || reply.Title != "Loja" || got != `POST /v1/sandboxes/sbx-1/browser?session=a+b {"action":"read","target":"e1"}`+"\n" && got != `POST /v1/sandboxes/sbx-1/browser?session=a+b {"action":"read","target":"e1"}` {
+		t.Fatalf("%q %+v %v", got, reply, err)
+	}
+	for code, want := range map[string]string{
+		protocol.ErrCodeBrowser: "motivo", protocol.ErrCodeBrowserMemory: "motivo", "invalid_request": "motivo",
+		"sandbox_outdated": cp.ErrNoBrowser.Error(), "agent_timeout": "não respondeu a tempo", "agent_error": "",
+	} {
+		status, body = http.StatusConflict, `{"error":{"code":"`+code+`","message":"motivo"}}`
+		_, err := c.Browser(context.Background(), "sbx-1", "s1", req)
+		var known *cp.BrowserError
+		if errors.As(err, &known) != (want != "") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+}

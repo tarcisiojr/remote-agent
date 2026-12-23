@@ -37,6 +37,8 @@ type File struct {
 	DiskGB   int
 	// Docker pede um Docker próprio da sandbox (feature docker-in-docker).
 	Docker bool
+	// Browser pede o navegador das sandboxes, que o agente usa pela plataforma.
+	Browser bool
 	// Agent é o programa das sessões; vazio mantém o atual.
 	Agent        string
 	Instructions string
@@ -279,6 +281,8 @@ func (p *parser) customizations(raw json.RawMessage) {
 			p.decode(name, mine[key], &p.file.Agent, "um texto")
 		case "size":
 			p.decode(name, mine[key], &p.file.Size, "um texto")
+		case "browser":
+			p.decode(name, mine[key], &p.file.Browser, "true ou false")
 		case "instructions":
 			p.file.Instructions = p.lines(name, mine[key])
 		case "checks":
@@ -334,6 +338,7 @@ func Render(f File) string {
 		Description  string   `json:"description,omitempty"`
 		Agent        string   `json:"agent,omitempty"`
 		Size         string   `json:"size,omitempty"`
+		Browser      bool     `json:"browser,omitempty"`
 		Instructions any      `json:"instructions,omitempty"`
 		Checks       []string `json:"checks,omitempty"`
 	}
@@ -364,7 +369,7 @@ func Render(f File) string {
 	if f.DiskGB > 0 {
 		out.Requirements.Disk = strconv.Itoa(f.DiskGB) + "gb"
 	}
-	c := custom{Description: f.Description, Agent: f.Agent, Size: f.Size, Checks: f.Checks}
+	c := custom{Description: f.Description, Agent: f.Agent, Size: f.Size, Browser: f.Browser, Checks: f.Checks}
 	if text := strings.TrimSpace(f.Instructions); strings.Contains(text, "\n") {
 		c.Instructions = strings.Split(text, "\n")
 	} else if text != "" {

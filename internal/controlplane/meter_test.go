@@ -78,7 +78,7 @@ func TestMedeAsRotinas(t *testing.T) {
 	defer cancel()
 	go e.Svc.WatchIdle(ctx, time.Millisecond)
 	go e.Svc.WatchAlerts(ctx, time.Millisecond)
-	missing := map[string]bool{cp.RoutineIdle: true, cp.RoutineRepoBases: true, cp.RoutineAgentImages: true, cp.RoutineAlerts: true}
+	missing := map[string]bool{cp.RoutineIdle: true, cp.RoutinePrints: true, cp.RoutineRepoBases: true, cp.RoutineAgentImages: true, cp.RoutineAlerts: true}
 	for deadline := time.Now().Add(5 * time.Second); len(missing) > 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		for _, name := range m.take() {
 			delete(missing, name)

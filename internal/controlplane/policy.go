@@ -60,6 +60,7 @@ type TeamLimits struct {
 	KeepSuspended *int64 `json:"keepSuspended,omitempty"`
 	KeepOnMax     *int64 `json:"keepOnMax,omitempty"`
 	AgentTokenTTL *int64 `json:"agentTokenTTL,omitempty"`
+	PrintKeep     *int64 `json:"printKeep,omitempty"`
 	// Sizes são os nomes dos tamanhos que o time usa; vazio herda todos.
 	Sizes []string `json:"sizes,omitempty"`
 }
@@ -69,6 +70,7 @@ func (t TeamLimits) Check() error {
 	ranges := Limits{}.ranges()
 	for name, value := range map[string]*int64{
 		"idleSuspend": t.IdleSuspend, "doneSuspend": t.DoneSuspend, "doneKeep": t.DoneKeep, "keepSuspended": t.KeepSuspended, "keepOnMax": t.KeepOnMax, "agentTokenTTL": t.AgentTokenTTL,
+		"printKeep": t.PrintKeep,
 	} {
 		if value == nil {
 			continue
@@ -113,6 +115,7 @@ type Policy struct {
 	KeepSuspended Setting `json:"keepSuspended"`
 	KeepOnMax     Setting `json:"keepOnMax"`
 	AgentTokenTTL Setting `json:"agentTokenTTL"`
+	PrintKeep     Setting `json:"printKeep"`
 	// Os limites por pessoa somam as sandboxes dela em todos os times: o time
 	// não os muda.
 	SandboxesPerUser Setting `json:"sandboxesPerUser"`
@@ -138,6 +141,7 @@ func EffectivePolicy(org Limits, origin PolicyOrigin, team *TeamLimits) Policy {
 		KeepSuspended:    sooner(set(org.KeepSuspended), team.KeepSuspended),
 		KeepOnMax:        atMost(set(org.KeepOnMax), team.KeepOnMax),
 		AgentTokenTTL:    atMost(set(org.AgentTokenTTL), team.AgentTokenTTL),
+		PrintKeep:        atMost(set(org.PrintKeep), team.PrintKeep),
 		SandboxesPerUser: set(int64(org.SandboxesPerUser)),
 		RunningPerUser:   set(int64(org.RunningPerUser)),
 		PinnedPerUser:    set(int64(org.PinnedPerUser)),

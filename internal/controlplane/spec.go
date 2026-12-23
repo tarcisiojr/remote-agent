@@ -76,6 +76,13 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if err != nil {
 		return provider.Spec{}, err
 	}
+	browser := ""
+	// A sandbox refeita sem o navegador ainda serve; a nova já foi recusada antes daqui.
+	if s.browserAllowed(bp, policy.Sandbox) {
+		if browser, err = s.resolveBrowser(ctx, rules); err != nil {
+			return provider.Spec{}, err
+		}
+	}
 	res := policy.Resources(bp, sb.Size)
 	// As da plataforma vêm depois: as da pessoa não podem imitá-las.
 	for _, vars := range []map[string]string{s.agentState(agents), {"AGENTD_AGENTS": s.sandboxAgents(agents)}, s.agentEnv(user, sb, bp, res, policy.Sandbox), s.authorshipEnv(ctx, sb), s.networkEnv()} {
@@ -92,7 +99,7 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 		WorkspaceVolume: WorkspaceVolume(sb.ID), WorkspaceMount: s.cfg.WorkspaceMount,
 		HomeVolume: HomeVolume(sb.ID), HomeMount: s.cfg.HomeMount,
 		LoginVolume: LoginVolume(user.ID), LoginMount: s.cfg.LoginMount,
-		TemplateVolume: bp.TemplateVolume, Agents: installs,
+		TemplateVolume: bp.TemplateVolume, Agents: installs, Browser: browser,
 	}
 	if sb.Trial() {
 		trialSpec(&spec, bp)
@@ -178,7 +185,11 @@ func (s *Service) AgentContext(bp Blueprint, res Resources, allowed SandboxPolic
 	if bp.Docker {
 		docker = dockerContext
 	}
-	return JoinContext(s.cfg.OrgContext, bp.Context, docker, ResourcesContext(bp.Name, res), s.previewContext(allowed))
+	browser := ""
+	if s.browserAllowed(bp, allowed) {
+		browser = browserContext
+	}
+	return JoinContext(s.cfg.OrgContext, bp.Context, docker, browser, ResourcesContext(bp.Name, res), s.previewContext(allowed))
 }
 
 // OrgContext são as instruções da instalação, que vêm antes de todas.
@@ -293,6 +304,10 @@ A pessoa abre no navegador, pela plataforma, as portas que você sobe nesta sand
 - passe a ela o endereço da interface, que list_preview_urls informa (só ela abre);
 - a aplicação recebe "Host: localhost:<porta>", como no notebook;
 - uma chamada do navegador para outra porta por endereço absoluto (ex.: http://localhost:8090/api) não funciona no preview: use caminhos relativos e o proxy do servidor de desenvolvimento (ex.: server.proxy do Vite).`
+
+const browserContext = `## Navegador
+
+Esta sandbox tem um navegador sem tela, nas ferramentas browser_* da plataforma. Depois de mudar uma tela, abra a aplicação nele (http://localhost:<porta>), confira o console e a rede com browser_logs e tire um print com browser_screenshot: a pessoa vê os prints na sessão.`
 
 func (s *Service) previewContext(allowed SandboxPolicy) string {
 	if !s.cfg.Preview || !allowed.Preview.Value {

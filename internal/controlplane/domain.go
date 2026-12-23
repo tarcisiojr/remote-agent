@@ -95,6 +95,8 @@ type Blueprint struct {
 	Size string `json:"size,omitempty"`
 	// Docker dá à sandbox um Docker só dela; exige isolamento por microVM.
 	Docker bool `json:"docker,omitempty"`
+	// Browser dá ao agente um navegador sem tela, para ver e testar a aplicação.
+	Browser bool `json:"browser,omitempty"`
 	// TemplateVolume é o volume com o workspace configurado (só em snapshots).
 	TemplateVolume string `json:"-"`
 	Source         string `json:"source"` // "builtin" ou "snapshot"

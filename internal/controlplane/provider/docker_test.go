@@ -224,7 +224,7 @@ func TestSandboxSemOLoginDaPessoa(t *testing.T) {
 func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 	d, fake := setup(t)
 	withAgent := spec()
-	withAgent.Agents = []AgentImage{{ID: "acme", Image: "remote-agents/agent-acme:1"}}
+	withAgent.Agents, withAgent.Browser = []AgentImage{{ID: "acme", Image: "remote-agents/agent-acme:1"}}, "remote-agents/browser:1"
 	ref, err := d.Create(context.Background(), withAgent)
 	if err != nil || ref != "c1" {
 		t.Fatalf("Create = %q, %v", ref, err)
@@ -252,9 +252,12 @@ func TestCreateMontaContainerSeguroEIniciado(t *testing.T) {
 	if m := mounts[0].(map[string]any); m["Type"] != "volume" || m["Source"] != "ra-ws-sbx-abc" || m["Target"] != "/home/dev/workspace" || m["ReadOnly"] != false {
 		t.Fatalf("workspace: %v", m)
 	}
-	if m := mounts[1].(map[string]any); len(mounts) != 2 || m["Type"] != "image" || m["Source"] != "remote-agents/agent-acme:1" ||
+	if m := mounts[1].(map[string]any); len(mounts) != 3 || m["Type"] != "image" || m["Source"] != "remote-agents/agent-acme:1" ||
 		m["Target"] != "/opt/agents/acme" || m["ReadOnly"] != true {
 		t.Fatalf("o agente é montado só para leitura: %v", mounts)
+	}
+	if m := mounts[2].(map[string]any); m["Type"] != "image" || m["Source"] != "remote-agents/browser:1" || m["Target"] != "/opt/browser" || m["ReadOnly"] != true {
+		t.Fatalf("o navegador é montado só para leitura: %v", m)
 	}
 	if !fake.has("POST /containers/c1/start") {
 		t.Fatal("container deveria ser iniciado")

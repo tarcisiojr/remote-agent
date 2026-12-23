@@ -66,7 +66,8 @@ type Deps struct {
 	Log      *slog.Logger
 	// SandboxImage é a imagem base da plataforma.
 	SandboxImage string
-	// AgentImages são as imagens dos agentes que vêm com a instalação, por agente.
+	// AgentImages são as imagens que vêm com a instalação para montar nas sandboxes: a
+	// de cada agente, pelo id dele, e a do navegador (cp.Config.PlatformImages).
 	AgentImages map[string]string
 	// Notify avisa uma pessoa; nil não avisa.
 	Notify func(userID, text string)

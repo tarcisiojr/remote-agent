@@ -94,7 +94,7 @@ func (e *Env) Build(cfg cp.Config, db cp.Store, prov provider.Provider, live cp.
 	}
 	e.Images = images.New(images.Deps{
 		Store: db, Library: library, Policies: e.Svc, Keys: e.Keys, Provider: prov, Audit: e.Svc, Notify: e.Svc.Notify, Log: QuietLog(),
-		SandboxImage: cfg.SandboxImage, AgentImages: cfg.AgentImages,
+		SandboxImage: cfg.SandboxImage, AgentImages: cfg.PlatformImages(),
 	})
 	e.Svc.UseImages(e.Images)
 	e.Blueprints = blueprints.New(cfg, library, db, prov, e.Svc, userSecrets, QuietLog())

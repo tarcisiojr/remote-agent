@@ -79,6 +79,9 @@ type Spec struct {
 	// Agents são os agentes cadastrados instalados, cada um montado só para
 	// leitura em protocol.AgentsDir/<ID>, sem que o blueprint mude.
 	Agents []AgentImage
+	// Browser é a imagem do navegador, montada em protocol.BrowserDir; vazia, a sandbox
+	// não o tem.
+	Browser string
 }
 
 // AgentImage é a imagem com a instalação de um agente cadastrado.
@@ -87,8 +90,20 @@ type AgentImage struct {
 	Image string
 }
 
-// agentMount é onde a imagem do agente aparece na sandbox.
-func agentMount(a AgentImage) string { return protocol.AgentsDir + "/" + a.ID }
+// imageMount é uma imagem montada só para leitura na sandbox.
+type imageMount struct{ name, image, path string }
+
+// imageMounts são as imagens que a sandbox monta: a de cada agente e a do navegador.
+func (s Spec) imageMounts() []imageMount {
+	var mounts []imageMount
+	for _, a := range s.Agents {
+		mounts = append(mounts, imageMount{"agent-" + a.ID, a.Image, protocol.AgentsDir + "/" + a.ID})
+	}
+	if s.Browser != "" {
+		mounts = append(mounts, imageMount{"browser", s.Browser, protocol.BrowserDir})
+	}
+	return mounts
+}
 
 // Size são os recursos de uma sandbox que já existe.
 type Size struct {

@@ -71,6 +71,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.PutHandoff(ctx, handoff(id("hof"), id("sbx"), owner, s.users["convidada"].ID)),
 		invite(ctx, store, cp.SessionShare{ID: id("shr"), SandboxID: id("sbx"), Session: "s1", OwnerID: owner, UserID: s.users["convidada"].ID}),
 		store.PutSuggestion(ctx, cp.Suggestion{ID: id("sug"), ShareID: id("shr"), Text: "x", Digest: "d", State: cp.SuggestionPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}, cp.SuggestionLimits{PendingPerShare: 1, PendingPerSession: 1, PerHour: 1000}),
+		store.AddPrint(ctx, cp.Print{ID: id("prt"), SandboxID: id("sbx"), MediaType: "image/png", CreatedAt: time.Now()}, []byte("x"), 1),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
@@ -96,7 +97,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
-		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"),
+		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
 	}
 }
 
@@ -127,6 +128,9 @@ var routeAccess = map[string]struct {
 }{
 	"GET /sandboxes/{id}":                                     {"", []string{"dona", "membro", "maintainer", "admin"}},
 	"GET /sandboxes/{id}/changes":                             {"", []string{"dona"}},
+	"GET /sandboxes/{id}/prints":                              {"", []string{"dona"}},
+	"GET /sandboxes/{id}/prints/{print}":                      {"", []string{"dona"}},
+	"DELETE /sandboxes/{id}/prints/{print}":                   {"", []string{"dona"}},
 	"PATCH /sandboxes/{id}":                                   {`{"title":"x"}`, []string{"dona"}},
 	"POST /sandboxes/{id}/suspend":                            {"", []string{"dona", "maintainer", "admin"}},
 	"POST /sandboxes/{id}/resume":                             {"", []string{"dona"}},
@@ -438,7 +442,7 @@ func checkRoutes(t *testing.T, edit bool) {
 					path = strings.NewReplacer("{id}", id, "{level}", id).Replace(path)
 				}
 			}
-			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
+			path = strings.NewReplacer("{name}", "s1", "{run}", ids["{run}"], "{print}", ids["{print}"], "{n}", "0", "{deliveryId}", "whd-1", "{connectionId}", fmt.Sprintf("bot-%d", s.n), "{shareId}", ids["{shareId}"], "{suggestionId}", ids["{suggestionId}"], "{userId}", s.users["membro"].ID).Replace(path)
 			status, body := call(name, path, strings.ReplaceAll(rule.body, "{team}", ids["/teams/"]), who)
 			// A convidada é de fora do time: a política recusa o controle, e a rota, não.
 			byPolicy := strings.Contains(body, `"code":"drive_not_allowed"`)

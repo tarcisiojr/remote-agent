@@ -78,6 +78,7 @@ type Store struct {
 	drives         []cp.SessionDrive // na ordem de criação
 	handoffs       []cp.Handoff      // na ordem de criação
 	briefs         map[string]cp.SandboxBrief
+	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
 	flowCards      map[cardKey]cp.FlowCard
 
 	// PublicURL é o endereço da interface, para os links dos eventos.
@@ -93,6 +94,7 @@ func New() *Store {
 	return &Store{
 		users:        map[string]cp.User{},
 		upkeep:       map[string]cp.Upkeep{},
+		prints:       map[string][]savedPrint{},
 		flowCards:    map[cardKey]cp.FlowCard{},
 		sessions:     map[string]webSession{},
 		sandboxes:    map[string]cp.Sandbox{},
@@ -308,6 +310,7 @@ func (s *Store) DeleteSandbox(_ context.Context, id string) error {
 	s.dropHandoffs(func(h cp.Handoff) bool { return h.SandboxID == id })
 	delete(s.briefs, id)
 	delete(s.links, id)
+	delete(s.prints, id)
 	delete(s.agentAccess, id)
 	delete(s.marks, id)
 	s.keepTeam(id, last.TeamID)

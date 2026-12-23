@@ -92,6 +92,7 @@ var browserRoutes = []string{
 	// Ligar o teste, testar e emprestar a conta de código à manutenção.
 	"PUT /blueprints/{id}/upkeep", "POST /blueprints/{id}/runs", "DELETE /blueprints/{id}/runs/{run}",
 	// O que dá acesso à tela, aos arquivos e às portas da sandbox.
+	"GET /sandboxes/{id}/prints", "GET /sandboxes/{id}/prints/{print}", "DELETE /sandboxes/{id}/prints/{print}",
 	"GET /sandboxes/{id}/sessions/{name}/terminal", "POST /sandboxes/{id}/uploads",
 	"GET /sandboxes/{id}/sessions/{name}/shares", "POST /sandboxes/{id}/sessions/{name}/shares", "DELETE /sandboxes/{id}/sessions/{name}/shares",
 	"DELETE /sandboxes/{id}/shares/{shareId}", "GET /shared-sessions", "GET /shared-sessions/{id}/terminal",

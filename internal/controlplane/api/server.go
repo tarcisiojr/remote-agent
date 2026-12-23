@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	s.table = nil
 	s.spec = sync.OnceValues(func() ([]byte, error) { return openAPI(s.table) })
 	s.sandboxRoutes(mux)
+	s.printRoutes(mux)
 	s.shareRoutes(mux)
 	s.handoffRoutes(mux)
 	s.blueprintRoutes(mux)

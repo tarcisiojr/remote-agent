@@ -73,7 +73,7 @@ func applyVersion(b cp.Blueprint, v cp.BlueprintVersion) (cp.Blueprint, error) {
 	}
 	b.Name, b.Description, b.Image, b.Version = f.Name, f.Description, v.Image, v.Version
 	b.Proof, b.ImageSource = v.Proof, cp.ImageSource(v.Devcontainer, v.Dockerfile)
-	b.Context, b.Setup, b.Checks, b.MemoryMB, b.CPUs, b.DiskGB, b.Docker, b.Size = f.Instructions, f.Setup, f.Checks, f.MemoryMB, f.CPUs, f.DiskGB, f.Docker, f.Size
+	b.Context, b.Setup, b.Checks, b.MemoryMB, b.CPUs, b.DiskGB, b.Docker, b.Browser, b.Size = f.Instructions, f.Setup, f.Checks, f.MemoryMB, f.CPUs, f.DiskGB, f.Docker, f.Browser, f.Size
 	if f.Agent != "" {
 		b.SessionInit = f.Agent
 	}
@@ -214,7 +214,7 @@ func (s *Service) render(b cp.Blueprint) string {
 		image = ""
 	}
 	return devcontainer.Render(devcontainer.File{
-		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, CPUs: b.CPUs, DiskGB: b.DiskGB, Docker: b.Docker,
+		Name: b.Name, Description: b.Description, Image: image, Setup: b.Setup, MemoryMB: b.MemoryMB, CPUs: b.CPUs, DiskGB: b.DiskGB, Docker: b.Docker, Browser: b.Browser,
 		Agent: b.SessionInit, Instructions: b.Context, Size: b.Size, Checks: b.Checks,
 	})
 }

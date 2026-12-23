@@ -3,7 +3,7 @@ package api
 // O que cada lista da API filtra e ordena. Ver docs/development/api-rest.md.
 var (
 	blueprintList = listSpec{
-		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "private": boolField, "teamId": textField, "repo": textField, "createdAt": timeField},
+		filters: map[string]fieldKind{"id": textField, "name": textField, "source": textField, "docker": boolField, "browser": boolField, "private": boolField, "teamId": textField, "repo": textField, "createdAt": timeField},
 		sort:    []string{"name", "createdAt"},
 	}
 	proposalList = listSpec{
@@ -97,6 +97,10 @@ var (
 	handoffList = listSpec{
 		filters: map[string]fieldKind{"ownerName": textField, "title": textField, "createdAt": timeField, "expiresAt": timeField},
 		sort:    []string{"createdAt", "expiresAt"},
+	}
+	printList = listSpec{
+		filters: map[string]fieldKind{"session": textField, "createdAt": timeField},
+		sort:    []string{"createdAt"},
 	}
 	tokenList = listSpec{
 		filters: map[string]fieldKind{

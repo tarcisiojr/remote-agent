@@ -219,6 +219,7 @@ func run(log *slog.Logger) error {
 		Network:       env("CP_SANDBOX_NETWORK", "remote-agents-sandboxes"),
 		SandboxImage:  env("CP_SANDBOX_IMAGE", "remote-agents/sandbox:dev"),
 		AgentImages:   agentImages,
+		BrowserImage:  os.Getenv("CP_BROWSER_IMAGE"),
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,
@@ -229,10 +230,11 @@ func run(log *slog.Logger) error {
 	svc.UseMeter(measures)
 	svc.UseEnv(relay) // variável salva chega às sandboxes ligadas
 	svc.UseWorkspace(relay)
+	svc.UseBrowser(relay)
 	svc.UseAgentAccess(relay)
 	imageService := images.New(images.Deps{
 		Store: store, Library: library, Policies: svc, Keys: signingKeys(kv, userSecrets, log), Provider: prov, Audit: svc, Notify: svc.Notify,
-		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: agentImages,
+		Meter: measures, Log: log, SandboxImage: cfg.SandboxImage, AgentImages: cfg.PlatformImages(),
 	})
 	svc.UseImages(imageService)
 	networks := networkService(store, svc, library, prov, cfg, measures, log)

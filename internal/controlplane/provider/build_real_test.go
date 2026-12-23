@@ -83,7 +83,7 @@ func TestDockerApagaPorNomeDeVerdade(t *testing.T) {
 	if digests[0] != digests[1] {
 		t.Fatal("com o cache, os dois nomes deviam ter o mesmo conteúdo")
 	}
-	container, err := d.createContainer(ctx, "", map[string]any{"Image": image, "HostConfig": map[string]any{"Mounts": agentMounts([]AgentImage{{ID: "acme", Image: digests[0]}})}})
+	container, err := d.createContainer(ctx, "", map[string]any{"Image": image, "HostConfig": map[string]any{"Mounts": mountImages(Spec{Agents: []AgentImage{{ID: "acme", Image: digests[0]}}}.imageMounts())}})
 	if err != nil {
 		t.Fatal(err)
 	}

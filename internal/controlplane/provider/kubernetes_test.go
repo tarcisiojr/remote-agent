@@ -204,7 +204,7 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 	ctx := context.Background()
 	k, fake := setupKube(t)
 	withAgent := kubeSpec
-	withAgent.Agents = []AgentImage{{ID: "acme", Image: "10.43.250.250:5000/remote-agents/agent-acme:1"}}
+	withAgent.Agents, withAgent.Browser = []AgentImage{{ID: "acme", Image: "10.43.250.250:5000/remote-agents/agent-acme:1"}}, "remote-agents/browser:1"
 	ref, err := k.Create(ctx, withAgent)
 	if err != nil || ref != "ra-sbx-1" {
 		t.Fatalf("Create = %q, %v", ref, err)
@@ -220,6 +220,8 @@ func TestKubernetesCicloDeVida(t *testing.T) {
 		`"secretRef":{"name":"ra-sbx-1"}`, `"dnsPolicy":"None"`, `"hostAliases":[{"hostnames":["relay.ra.svc"],"ip":"10.43.0.7"}]`,
 		`{"image":{"pullPolicy":"IfNotPresent","reference":"10.43.250.250:5000/remote-agents/agent-acme:1"},"name":"agent-acme"}`,
 		`{"mountPath":"/opt/agents/acme","name":"agent-acme","readOnly":true}`,
+		`{"image":{"pullPolicy":"IfNotPresent","reference":"remote-agents/browser:1"},"name":"browser"}`,
+		`{"mountPath":"/opt/browser","name":"browser","readOnly":true}`,
 	} {
 		if !strings.Contains(set, want) {
 			t.Errorf("faltou %s em %s", want, set)

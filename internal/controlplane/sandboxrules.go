@@ -17,12 +17,15 @@ type SandboxRules struct {
 	Docker *bool `json:"docker,omitempty"`
 	// Preview deixa a pessoa abrir no navegador as portas da sandbox dela.
 	Preview *bool `json:"preview,omitempty"`
+	// Browser deixa o agente usar o navegador da sandbox, nos blueprints que o ligam.
+	Browser *bool `json:"browser,omitempty"`
 }
 
 // SandboxPolicy é o que as sandboxes podem ter, com a origem de cada valor.
 type SandboxPolicy struct {
 	Docker  Toggle `json:"docker"`
 	Preview Toggle `json:"preview"`
+	Browser Toggle `json:"browser"`
 }
 
 // EffectiveSandbox junta a organização e o time. team nil é um recurso pessoal.
@@ -34,7 +37,7 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 		value, origin := effective(true, org, nil)
 		return onlyOff(Toggle{value, origin}, team)
 	}
-	return SandboxPolicy{Docker: rule(org.Docker, team.Docker), Preview: rule(org.Preview, team.Preview)}
+	return SandboxPolicy{Docker: rule(org.Docker, team.Docker), Preview: rule(org.Preview, team.Preview), Browser: rule(org.Browser, team.Browser)}
 }
 
 // CheckBlueprint recusa uma sandbox nova de um blueprint com o que as regras não
@@ -42,6 +45,9 @@ func EffectiveSandbox(org SandboxRules, team *SandboxRules) SandboxPolicy {
 func (p SandboxPolicy) CheckBlueprint(bp Blueprint) error {
 	if bp.Docker && !p.Docker.Value { // a mesma recusa ao criar, trocar e refazer
 		return fmt.Errorf("%w: %s não deixa criar sandboxes com Docker; escolha um blueprint sem ele", ErrInvalidInput, p.Docker.Origin.who())
+	}
+	if bp.Browser && !p.Browser.Value {
+		return fmt.Errorf("%w: %s não deixa usar o navegador nas sandboxes; escolha um blueprint sem ele", ErrInvalidInput, p.Browser.Origin.who())
 	}
 	return nil
 }

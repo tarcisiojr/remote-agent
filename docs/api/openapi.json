@@ -894,6 +894,9 @@
           "docker": {
             "type": "boolean"
           },
+          "browser": {
+            "type": "boolean"
+          },
           "source": {
             "type": "string"
           },
@@ -961,6 +964,9 @@
             "type": "string"
           },
           "docker": {
+            "type": "boolean"
+          },
+          "browser": {
             "type": "boolean"
           },
           "source": {
@@ -1318,6 +1324,9 @@
             "type": "string"
           },
           "docker": {
+            "type": "boolean"
+          },
+          "browser": {
             "type": "boolean"
           },
           "source": {
@@ -3359,6 +3368,9 @@
           "agentTokenTTL": {
             "type": "integer"
           },
+          "printKeep": {
+            "type": "integer"
+          },
           "notesPerHour": {
             "type": "integer"
           },
@@ -3377,6 +3389,7 @@
           "pinnedPerUser",
           "sizes",
           "agentTokenTTL",
+          "printKeep",
           "notesPerHour",
           "eventsPerHour"
         ]
@@ -3446,6 +3459,9 @@
             }
           },
           "agentTokenTTL": {
+            "type": "integer"
+          },
+          "printKeep": {
             "type": "integer"
           },
           "notesPerHour": {
@@ -4587,6 +4603,9 @@
           "agentTokenTTL": {
             "$ref": "#/components/schemas/Setting"
           },
+          "printKeep": {
+            "$ref": "#/components/schemas/Setting"
+          },
           "sandboxesPerUser": {
             "$ref": "#/components/schemas/Setting"
           },
@@ -4644,6 +4663,7 @@
           "keepSuspended",
           "keepOnMax",
           "agentTokenTTL",
+          "printKeep",
           "sandboxesPerUser",
           "runningPerUser",
           "pinnedPerUser",
@@ -4722,6 +4742,48 @@
           }
         },
         "additionalProperties": false
+      },
+      "Print": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sandboxId",
+          "url",
+          "mediaType",
+          "width",
+          "height",
+          "createdAt"
+        ]
       },
       "ProfileItem": {
         "type": "object",
@@ -5665,11 +5727,15 @@
           },
           "preview": {
             "$ref": "#/components/schemas/Toggle"
+          },
+          "browser": {
+            "$ref": "#/components/schemas/Toggle"
           }
         },
         "required": [
           "docker",
-          "preview"
+          "preview",
+          "browser"
         ]
       },
       "SandboxRules": {
@@ -5682,6 +5748,12 @@
             ]
           },
           "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "browser": {
             "type": [
               "null",
               "boolean"
@@ -5699,6 +5771,12 @@
             ]
           },
           "preview": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "browser": {
             "type": [
               "null",
               "boolean"
@@ -7087,6 +7165,12 @@
               "integer"
             ]
           },
+          "printKeep": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "sizes": {
             "type": "array",
             "items": {
@@ -7129,6 +7213,12 @@
             ]
           },
           "agentTokenTTL": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "printKeep": {
             "type": [
               "null",
               "integer"
@@ -10454,6 +10544,14 @@
             "name": "_sort",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "browser",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -18238,6 +18336,273 @@
           }
         ],
         "summary": "Endereço fixo de uma porta",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/prints": {
+      "get": {
+        "description": "Só o dono os vê. Somem no prazo de `printKeep`, ou com a sandbox.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdPrints",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: createdAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "createdAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "createdAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "createdAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "createdAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "createdAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "createdAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "session__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "session__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/Print"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lista os prints que o agente tirou no navegador",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/api/v1/sandboxes/{id}/prints/{print}": {
+      "delete": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "deleteSandboxesByIdPrintsByPrint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apaga um print",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getSandboxesByIdPrintsByPrint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra um print",
         "tags": [
           "sandboxes"
         ]
