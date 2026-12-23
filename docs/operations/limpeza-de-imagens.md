@@ -24,7 +24,7 @@ A lixeira ao lado de uma imagem a apaga antes da hora.
 - Outro nome do mesmo conteúdo: no registry, apagar um nome leva todos os que têm o mesmo digest.
 - As imagens da plataforma, e qualquer nome que ela não reconheça como blueprint ou agente seu.
 
-O uso é conferido de novo antes de cada imagem. Se o banco, o Docker ou o registry não responde, a passada para sem apagar, e a tela mostra o motivo. Cada passada apaga até 50 imagens; o resto fica para o dia seguinte. A auditoria guarda quem mudou o modo e o que foi apagado.
+O uso é conferido de novo antes de cada imagem. Sem conseguir conferi-lo, a plataforma não apaga. A imagem que falha não segura as outras: a tela mostra o motivo, e a limpeza tenta de novo em uma hora. Se alguém copia um blueprint enquanto a imagem dele é trocada, a cópia é desfeita, com um aviso para tentar de novo. Cada passada apaga até 50 imagens; o resto fica para o dia seguinte. A auditoria guarda quem mudou o modo e o que foi apagado.
 
 Para voltar a uma versão antiga de um blueprint, depois, é preciso construí-la de novo.
 
@@ -40,13 +40,17 @@ registry:
     enabled: true
 ```
 
-O control plane passa a poder mudar o número de réplicas do Deployment `registry`, e nada mais. Na tela, escolha **Só quando eu pedir** ou uma hora do dia; nela, o registry só para se houver o que recuperar.
+> **Experimental.** A coleta e o cadeado foram provados num registry 2.8.3 de verdade, mas a parada do Deployment ainda não foi testada num cluster: a permissão, os dois pods no mesmo volume e o `helm upgrade` com o registry parado. Teste antes numa instalação que possa ficar sem o registry.
+
+O control plane passa a poder mudar o número de réplicas do Deployment `registry`, e nada mais. Na tela, escolha **Só quando eu pedir** ou uma hora do dia; nela, o registry só para se houver o que recuperar e se a limpeza não estiver desligada. A pedido, ele para em qualquer modo.
 
 O que acontece:
 
 1. A plataforma espera a hora em que nenhuma imagem está sendo construída, verificada ou apagada, e segura as próximas.
 2. O registry vai a zero réplicas e volta a uma. A coleta roda no contêiner `compact`, antes de ele subir.
-3. A plataforma confere que o conteúdo apagado sumiu mesmo do disco. Se não sumiu, a tela diz.
+3. A plataforma confere que o conteúdo apagado sumiu mesmo do disco. Se não sumiu, a tela diz. Depois de duas tentativas seguidas sem o disco voltar, ela não para mais o registry sozinha: veja o motivo e peça por ali.
+
+A recuperação aparece como **não conferida** quando não há como saber: as imagens apagadas só tinham partes divididas com outras, ou o registry não respondeu à pergunta. Isso é comum depois de uma troca de versão, e não quer dizer que falhou. Os registros do contêiner `compact` dizem.
 
 Enquanto ele está parado, as sandboxes ligadas continuam. As novas e as que retomam só esperam se o nó ainda não tiver a imagem. Com a opção ligada, toda partida do registry começa pela coleta, também depois de um `helm upgrade` ou da troca de nó, e por isso demora mais.
 
