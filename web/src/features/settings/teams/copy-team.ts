@@ -2,7 +2,7 @@ import { api, type Team, type TeamPolicy, type TeamProfilePolicy } from "@/lib/a
 import { ALL_REPOS } from "@/lib/repo-rule"
 
 /** Só a organização as define: num time, o servidor as recusa. */
-type OrganizationOnly = "teamAccounts" | "teamAccountsAnyRepo" | "boardMovers"
+type OrganizationOnly = "login" | "teamAccounts" | "teamAccountsAnyRepo" | "boardMovers"
 
 /**
  * As regras que a cópia de um time leva. Pessoas, administradores e o que é do time

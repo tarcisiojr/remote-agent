@@ -3,6 +3,8 @@ import {
   type Access,
   type ApiToken,
   type ApiTokenPolicy,
+  type LoginPlace,
+  type LoginTime,
   type BoardChoice,
   type Blueprint,
   type BlueprintProposal,
@@ -1157,6 +1159,27 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   }
+  const place = (id: string, device: string, age: number, unused: number): LoginPlace => ({
+    id,
+    device,
+    createdAt: new Date(t0 - age).toISOString(),
+    lastSeenAt: new Date(t0 - unused).toISOString(),
+    endsAt: new Date(t0 - age + 12 * 3_600_000).toISOString(),
+    current: id === "lgn-1",
+  })
+  let loginPlaces = [
+    place("lgn-1", "Chrome no macOS", 7_200_000, 0),
+    place("lgn-2", "Safari no iPad", 18_000_000, 10_800_000),
+    place("lgn-3", "", 36_000_000, 30_000_000),
+  ]
+  const demoLoginTime = (): LoginTime => {
+    const { maxSeconds, idleSeconds } = effectiveRules(organization.policy).login
+    return {
+      endsIn: maxSeconds.value,
+      idleSeconds: idleSeconds.value,
+      ...(idleSeconds.value > 0 && { idleIn: idleSeconds.value }),
+    }
+  }
   let tokenPolicy: ApiTokenPolicy = { enabled: true, maxDays: 90, loginDays: 30 }
   const demoToken = (t: Pick<ApiToken, "id" | "name" | "scopes" | "hint"> & Partial<ApiToken>): ApiToken => ({
     ownerId: "demo",
@@ -1467,6 +1490,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       return { local: access.local, sso: access.sso, providers: access.providers.filter((p) => p.enabled) }
     },
     async loginWithPassword() {},
+    async getLoginTime() {
+      return demoLoginTime()
+    },
+    async touchLogin() {
+      return demoLoginTime()
+    },
+    async listLoginPlaces() {
+      return structuredClone(loginPlaces)
+    },
+    async endLoginPlace(id) {
+      loginPlaces = loginPlaces.filter((p) => p.id !== id)
+    },
+    async endLoginPlaces(others) {
+      loginPlaces = loginPlaces.filter((p) => others && p.current)
+    },
     async changePassword(_current, _next, revokeTokens) {
       if (revokeTokens) apiTokens = apiTokens.filter((t) => t.ownerId !== "demo")
     },
@@ -1776,6 +1814,10 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async setPersonAccess(id, change) {
       Object.assign(findPerson(id), change)
+    },
+    async endPersonLogins(id) {
+      if (!access.people.some((p) => p.id === id)) throw new ApiError(404, "not_found", "não encontrado")
+      return { ended: id === "bia" ? 2 : 0 }
     },
     async resetPersonPassword(id) {
       findPerson(id)

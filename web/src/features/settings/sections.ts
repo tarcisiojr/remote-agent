@@ -3,6 +3,7 @@ import { allows } from "@/lib/permissions"
 
 export type SettingsSectionId =
   | "password"
+  | "logins"
   | "connections"
   | "secrets"
   | "notifications"
@@ -35,6 +36,7 @@ const PERSONAL: SettingsGroup = {
     { id: "secrets", label: "Variáveis de ambiente" },
     { id: "notifications", label: "Avisos" },
     { id: "tokens", label: "Tokens de API" },
+    { id: "logins", label: "Logins" },
   ],
 }
 const USAGE: SettingsGroup["items"][number] = { id: "usage", label: "Uso" }

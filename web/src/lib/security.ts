@@ -1,7 +1,7 @@
 import type { BlockFrom, Level, Policy, PolicyOrigin, Setting, TeamPolicy } from "./api/types"
 import { effectiveAuthorship } from "./authorship"
 import { effectiveSharing } from "./sharing"
-import { DAY } from "./duration"
+import { DAY, formatDuration, HOUR } from "./duration"
 
 /** Do mais aberto ao mais fechado. */
 export const LEVELS: readonly Level[] = ["off", "tasks", "all"]
@@ -35,6 +35,11 @@ export const FIX_FACTORY = { enabled: true, pipelineFiles: false, maxAttempts: 5
   string,
   boolean | number
 >
+
+/** O mesmo, do login no navegador. */
+export const LOGIN_FACTORY = { maxSeconds: 12 * HOUR, idleSeconds: 0 }
+/** Zero é sem limite, e portanto o maior. */
+export const longer = (a: number, b: number) => (a || Infinity) > (b || Infinity)
 
 export type Rules = Omit<
   Policy,
@@ -122,12 +127,16 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       maxAttempts: fixLimit("maxAttempts"),
       logKB: fixLimit("logKB"),
     },
+    login: {
+      maxSeconds: chosen(LOGIN_FACTORY.maxSeconds, org.login?.maxSeconds),
+      idleSeconds: chosen(LOGIN_FACTORY.idleSeconds, org.login?.idleSeconds),
+    },
   }
 }
 
 /** O que está mais aberto do que numa instalação nova. */
 export function looserThanFactory(rules: Rules): string[] {
-  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix } = rules
+  const { git, sharing, teamAccounts, maintainersEdit, boardMovers, blueprints, review, fix, login } = rules
   const { protectDefault, pushOptions } = git
   return [
     protectDefault.value === "off" && "Os agentes podem publicar direto no branch padrão, sem revisão.",
@@ -152,6 +161,8 @@ export function looserThanFactory(rules: Rules): string[] {
     sharing.watch.value &&
       sharing.attachments.value &&
       "O dono pode deixar quem acompanha baixar os anexos da sessão, que podem ter segredos.",
+    login.maxSeconds.value > LOGIN_FACTORY.maxSeconds &&
+      `Um login no navegador vale por ${formatDuration(login.maxSeconds.value)}, e um computador esquecido aberto também.`,
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",
   ].filter((text) => text !== false)
 }

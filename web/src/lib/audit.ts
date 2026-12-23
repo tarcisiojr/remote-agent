@@ -1,5 +1,6 @@
 const ACTIONS: Record<string, string> = {
   "auth.login": "entrou",
+  "auth.logout_place": "encerrou logins próprios",
   "login.password_change": "trocou a própria senha",
   "login.local_enable": "ligou o login com senha",
   "login.local_disable": "desligou o login com senha",
@@ -10,6 +11,7 @@ const ACTIONS: Record<string, string> = {
   "person.access": "mudou o acesso de",
   "person.last_admin": "manteve como administrador, por ser o último ativo,",
   "person.password_reset": "gerou nova senha para",
+  "person.logins_end": "encerrou os logins de",
   "token.create": "criou o token de API",
   "token.revoke": "revogou o token de API",
   "token.policy": "mudou as regras dos tokens de API",

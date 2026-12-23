@@ -135,6 +135,7 @@ export interface Policy extends Record<LimitedTime, Setting<number>> {
   budget?: { month: string; returnsOn: string }
   review: ReviewPolicy
   fix: FixPolicy
+  login: Record<keyof LoginRules, Setting<number>>
 }
 
 /** O que um revisor de código pode; o que falta herda. O time só desliga e diminui. */
@@ -566,6 +567,34 @@ export interface TeamPolicy {
   /** Ausente ao salvar, fica como está. */
   review?: ReviewRules
   fix?: FixRules
+  /** Só na organização. Ausente ao salvar, fica como está. */
+  login?: LoginRules
+}
+
+/** Até quando vale um login no navegador, em segundos; o que falta herda. */
+export interface LoginRules {
+  maxSeconds?: number
+  /** Zero não limita o tempo sem uso. */
+  idleSeconds?: number
+}
+
+/** Quanto falta para o login deste navegador acabar, em segundos. */
+export interface LoginTime {
+  endsIn: number
+  /** Ausente sem limite de tempo sem uso. */
+  idleIn?: number
+  idleSeconds: number
+}
+
+/** Um navegador em que a pessoa entrou. */
+export interface LoginPlace {
+  id: string
+  /** "Chrome no macOS"; vazio se o navegador não se identificou. */
+  device: string
+  createdAt: string
+  lastSeenAt: string
+  endsAt: string
+  current: boolean
 }
 
 /** Quem pode acompanhar a sessão de quem; o que falta herda. O time só restringe. */
@@ -2147,6 +2176,14 @@ export interface PlatformApi {
   loginWithPassword(email: string, password: string, newPassword?: string): Promise<void>
   /** Troca a própria senha e encerra as outras sessões abertas; `revokeTokens` apaga também os tokens de API. */
   changePassword(current: string, next: string, revokeTokens?: boolean): Promise<void>
+  /** Só consulta: perguntar não conta como uso. */
+  getLoginTime(): Promise<LoginTime>
+  /** Diz que a pessoa está usando a interface. */
+  touchLogin(): Promise<LoginTime>
+  listLoginPlaces(): Promise<LoginPlace[]>
+  endLoginPlace(id: string): Promise<void>
+  /** Sai de todos os navegadores ou, com `others`, de todos menos deste. */
+  endLoginPlaces(others: boolean): Promise<void>
   getLimits(): Promise<{ limits: Limits; defaults: Limits; usage: LimitsUsage }>
   /** O efeito de salvar estes valores; não muda nada. */
   previewLimits(limits: Limits): Promise<LimitsEffect>
@@ -2196,6 +2233,8 @@ export interface PlatformApi {
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>
   resetPersonPassword(id: string): Promise<{ password: string }>
+  /** Tira a pessoa de todos os navegadores e diz de quantos. */
+  endPersonLogins(id: string): Promise<{ ended: number }>
   listApiTokens(): Promise<ApiToken[]>
   /** Os de todas as pessoas, para quem administra. */
   listAllApiTokens(): Promise<ApiToken[]>

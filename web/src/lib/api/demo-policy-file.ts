@@ -25,6 +25,8 @@ const nest = (rules: Tree): Tree => {
 const STANDARD = flat(profiles.standard)
 /** Nestas, ligar fecha. */
 const PROHIBITIONS = ["noWebhooks", "blueprints.unfixed", "blueprints.unverified"]
+/** Nestas, zero é sem prazo. */
+const ZERO_IS_NEVER = ["apiTokens.loginDays", "login.idleSeconds"]
 /** Do mais aberto ao mais fechado. */
 const SCALES = [
   ["off", "tasks", "all"],
@@ -34,7 +36,7 @@ const SCALES = [
 /** Quanto a regra deixa passar, para comparar dois valores dela. */
 function openness(rule: string, value: unknown): number {
   if (typeof value === "boolean") return Number(value !== PROHIBITIONS.includes(rule))
-  if (typeof value === "number") return rule === "apiTokens.loginDays" && value === 0 ? Infinity : value
+  if (typeof value === "number") return ZERO_IS_NEVER.includes(rule) && value === 0 ? Infinity : value
   const scale = SCALES.find((s) => s.includes(String(value)))
   return scale ? -scale.indexOf(String(value)) : 0
 }
@@ -75,6 +77,12 @@ export function demoPolicyFile(
   const now = async () => ({ ...STANDARD, ...flat(await load()) })
   const compare = async (source: PolicySource): Promise<PolicyComparison> => {
     const [before, file] = [await now(), read(source)]
+    // Este perfil só fecha: a regra que já é mais fechada fica como está.
+    if ("profile" in source && source.profile === "restricted") {
+      for (const rule of Object.keys(file)) {
+        if (direction(rule, before[rule], file[rule]) === "loosened") delete file[rule]
+      }
+    }
     const same = (rule: string) => JSON.stringify(file[rule]) === JSON.stringify(before[rule])
     const rules = Object.keys(STANDARD)
     const brought = rules.filter((rule) => rule in file)

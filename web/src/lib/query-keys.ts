@@ -58,6 +58,9 @@ export const queryKeys = {
   networkHosts: ["network", "hosts"],
   networkBlocks: ["network", "blocks"],
   loginOptions: ["login-options"],
+  loginTime: ["login-time"],
+  /** Onde a pessoa está conectada. */
+  loginPlaces: ["login-places"],
   me: ["me"],
   memories: ["memories"],
   memory: (id: string) => ["memories", id],

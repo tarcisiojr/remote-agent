@@ -14,6 +14,7 @@ import {
   type ImageFinding,
   type Connection,
   type ConnectionServer,
+  type LoginPlace,
   type LoginProvider,
   type Memory,
   type NetworkBlock,
@@ -161,6 +162,11 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
       mutate("/auth/password", "POST", { email, password, newPassword }, fetcher),
     changePassword: (current, next, revokeTokens = false) =>
       mutate("/v1/me/password", "PUT", { current, new: next, revokeTokens }, fetcher),
+    getLoginTime: () => request("/v1/me/login", undefined, fetcher),
+    touchLogin: () => mutate("/v1/me/login/activity", "POST", undefined, fetcher),
+    listLoginPlaces: () => listAll<LoginPlace>("/v1/me/logins", fetcher),
+    endLoginPlace: (id) => mutate(`/v1/me/logins/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    endLoginPlaces: (others) => mutate(`/v1/me/logins${others ? "?others=true" : ""}`, "DELETE", undefined, fetcher),
     getLimits: () => request("/v1/limits", undefined, fetcher),
     listAgents: async () => (await request<{ items: Agent[] }>("/v1/agents", undefined, fetcher)).items,
     setAgents: (settings) => mutate("/v1/agents", "PUT", settings, fetcher),
@@ -221,6 +227,7 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>
       mutate(`/v1/access/people/${encodeURIComponent(id)}/password`, "POST", undefined, fetcher),
+    endPersonLogins: (id) => mutate(`/v1/access/people/${encodeURIComponent(id)}/logins`, "DELETE", undefined, fetcher),
     listApiTokens: () => listAll<ApiToken>("/v1/tokens", fetcher),
     listAllApiTokens: () => listAll<ApiToken>("/v1/access/tokens", fetcher),
     createApiToken: (req) => mutate("/v1/tokens", "POST", req, fetcher),

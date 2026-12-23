@@ -47,6 +47,24 @@ export function rememberLink(hash: string, storage: Storage = sessionStorage) {
   if (parseSessionLink(hash)) storage.setItem(PENDING, hash)
 }
 
+const SETTINGS = "remote-agents:settings"
+let openSettings: string | null = null
+
+/** A seção das configurações que está na tela; elas não têm endereço próprio. */
+export function noteSettings(section: string | null) {
+  openSettings = section
+}
+
+/** O login acabou: guarda onde a pessoa estava, porque entrar de novo pode passar por outro site. */
+export function rememberPlace(hash: string, storage: Storage = sessionStorage) {
+  rememberLink(hash, storage)
+  if (openSettings) storage.setItem(SETTINGS, openSettings)
+}
+
+/** A seção guardada; fica até `forgetSettings`. */
+export const rememberedSettings = (storage: Storage = sessionStorage) => storage.getItem(SETTINGS)
+export const forgetSettings = (storage: Storage = sessionStorage) => storage.removeItem(SETTINGS)
+
 /** Devolve o endereço guardado, uma vez só. */
 export function takeLink(storage: Storage = sessionStorage): AppLink | null {
   const hash = storage.getItem(PENDING)

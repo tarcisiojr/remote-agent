@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleAlertIcon, LogInIcon } from "lucide-react"
+import { CircleAlertIcon, ClockIcon, LogInIcon } from "lucide-react"
 
 import { Brand } from "@/components/brand"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -11,19 +11,31 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { api, ApiError, type LoginOptions } from "@/lib/api"
 import { API_BASE } from "@/lib/api/http-api"
+import { rememberPlace } from "@/lib/session-link"
 import { loginErrorMessage } from "./login-error"
 import { MIN_PASSWORD, PasswordInput } from "./password-input"
 import { useProductName } from "./use-product-name"
 import { queryKeys } from "@/lib/query-keys"
 
 /** Entrada da plataforma, com as formas de login que o administrador ligou. */
-export function LoginScreen() {
+export function LoginScreen({
+  ended,
+  onEntered,
+  onCancel,
+}: {
+  /** A pessoa estava usando a plataforma, e o login acabou. */
+  ended?: boolean
+  onEntered?: () => void
+  /** Voltar sem entrar de novo, enquanto o login atual ainda vale. */
+  onCancel?: () => void
+}) {
+  useEffect(() => rememberPlace(window.location.hash), [])
   const productName = useProductName()
   const options = useQuery({ queryKey: queryKeys.loginOptions, queryFn: () => api.getLoginOptions() })
   const [error] = useState(() => loginErrorMessage(window.location.search))
   // Sem isso, recarregar a página repetiria um erro antigo.
   useEffect(() => {
-    if (error) window.history.replaceState(null, "", window.location.pathname)
+    if (error) window.history.replaceState(null, "", window.location.pathname + window.location.hash)
   }, [error])
 
   return (
@@ -35,6 +47,15 @@ export function LoginScreen() {
           </h1>
           <p className="text-sm text-muted-foreground">Seus agentes de código rodando em ambientes da empresa.</p>
         </div>
+        {(ended || onCancel) && (
+          <Alert role="status">
+            <ClockIcon />
+            <AlertTitle>{ended ? "Seu login acabou" : "Entre de novo para renovar o login"}</AlertTitle>
+            <AlertDescription>
+              Os agentes e os terminais continuam nas sandboxes. Depois de entrar, você volta para onde estava.
+            </AlertDescription>
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive">
             <CircleAlertIcon />
@@ -50,8 +71,13 @@ export function LoginScreen() {
             </Button>
           </div>
         )}
-        {options.data?.local && <PasswordForm />}
+        {options.data?.local && <PasswordForm onEntered={onEntered} />}
         {options.data && <ProviderLinks options={options.data} />}
+        {onCancel && (
+          <Button variant="ghost" className="pointer-coarse:h-11" onClick={onCancel}>
+            Agora não
+          </Button>
+        )}
       </div>
     </main>
   )
@@ -87,7 +113,7 @@ function ProviderLinks({ options }: { options: LoginOptions }) {
   )
 }
 
-function PasswordForm() {
+function PasswordForm({ onEntered }: { onEntered?: () => void }) {
   const queryClient = useQueryClient()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -95,7 +121,12 @@ function PasswordForm() {
   const [mustChange, setMustChange] = useState(false)
   const login = useMutation({
     mutationFn: () => api.loginWithPassword(email.trim(), password, mustChange ? next : undefined),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+    onSuccess: async () => {
+      // Quem entra agora pode não ser quem estava aqui: nada do que se leu antes fica.
+      queryClient.removeQueries({ type: "inactive" })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
+      onEntered?.()
+    },
     onError: (err) => {
       if (err instanceof ApiError && err.code === "password_change_required") setMustChange(true)
     },

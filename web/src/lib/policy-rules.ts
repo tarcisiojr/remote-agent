@@ -53,6 +53,9 @@ const blockFromRisk = (to: BlockFrom) =>
     : `Só as falhas da faixa “${BLOCK_NAMES[to].toLowerCase()}” impedirão uma versão. As mais leves viram aviso.`
 
 /** Pelo nome na API. Uma regra do perfil Padrão que falte aqui reprova os testes. */
+/** Zero não limita. */
+export const idleLimit = (seconds: number) => (seconds === 0 ? "Sem limite" : `Até ${formatDuration(seconds)}`)
+
 export const POLICY_RULES: Record<string, PolicyRule> = {
   "git.protectDefault": {
     label: "Proteger o branch padrão",
@@ -99,6 +102,20 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
       "As sessões novas abrem sem elas; as já abertas continuam com os valores até terminar. Ninguém guarda outra, e as que existem podem ser removidas.",
     opening:
       "As sandboxes de cada time voltam a receber as variáveis guardadas nele. O agente e quem conduz a sessão conseguem ler os valores.",
+  },
+  "login.maxSeconds": {
+    label: "Validade do login no navegador",
+    value: formatDuration,
+    closing:
+      "Vale também para quem já entrou: um login mais antigo que o novo prazo acaba em até 1 minuto. O que roda nas sandboxes continua.",
+    opening: "Um navegador esquecido aberto, ou um cookie copiado, dará acesso por mais tempo.",
+  },
+  "login.idleSeconds": {
+    label: "Login sem uso",
+    value: idleLimit,
+    closing:
+      "Vale também para quem já entrou: um login parado há mais que isso acaba em até 1 minuto. O que roda nas sandboxes continua.",
+    opening: "Um navegador que ninguém está usando continuará com acesso por mais tempo.",
   },
   "review.enabled": {
     label: "Revisor de código",

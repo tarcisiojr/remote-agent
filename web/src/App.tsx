@@ -18,6 +18,7 @@ import type { SettingsSectionId } from "@/features/settings/sections"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { useProposals } from "@/features/settings/use-proposals"
 import { isDemo } from "@/lib/api"
+import { forgetSettings, noteSettings, rememberedSettings } from "@/lib/session-link"
 import { sessionKey } from "@/lib/session-status"
 import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
 import {
@@ -46,8 +47,12 @@ const driveFactory = isDemo ? driveDemo : driveByWebSocket
 export function App() {
   useVisibleHeight()
   const { query, sandboxes, now, markSeen } = useSessionViews()
-  const [mode, setMode] = useState<Mode>("overview")
-  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("connections")
+  // Quem estava nas configurações quando o login acabou volta a elas.
+  const [returning] = useState(rememberedSettings)
+  const [mode, setMode] = useState<Mode>(returning ? "settings" : "overview")
+  const [settingsSection, setSettingsSection] = useState((returning ?? "connections") as SettingsSectionId)
+  useEffect(() => forgetSettings(), [])
+  useEffect(() => noteSettings(mode === "settings" ? settingsSection : null), [mode, settingsSection])
   // Nome pedido pelo agente, para o formulário de variáveis já abrir com ele.
   const [secretDraft, setSecretDraft] = useState("")
   const [selection, setSelection] = useState<Selection | null>(null)

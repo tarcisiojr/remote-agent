@@ -21,9 +21,10 @@ import {
   type Team,
   type TeamPolicy,
 } from "@/lib/api"
-import { BLOCK_NAMES, dockerInUse, LEVEL_NAMES, openingOf } from "@/lib/policy-rules"
+import { DAY, formatDuration, HOUR, MINUTE } from "@/lib/duration"
+import { BLOCK_NAMES, dockerInUse, idleLimit, LEVEL_NAMES, openingOf } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
-import { BLOCK_FROM, blocksMore, FACTORY, FIX_FACTORY, isStricter, LEVELS } from "@/lib/security"
+import { BLOCK_FROM, blocksMore, FACTORY, FIX_FACTORY, isStricter, LEVELS, LOGIN_FACTORY, longer } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "../teams/use-refresh-teams"
@@ -123,6 +124,9 @@ const FIX_LIMITS: Record<"maxAttempts" | "logKB", LimitText> = {
   },
 }
 
+const LOGIN_MAX = [HOUR, 4 * HOUR, 8 * HOUR, 12 * HOUR, DAY, 7 * DAY, 30 * DAY]
+const LOGIN_IDLE = [15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, 0]
+
 /** As regras que se mudam aqui: as da organização ou, com `team`, as do time. */
 export function EditableRules({
   organization,
@@ -170,7 +174,7 @@ export function EditableRules({
     queryFn: () => api.countDockerSandboxes(team?.id),
     enabled: counts,
   })
-  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {} } = chosen
+  const { git = {}, sandbox = {}, blueprints = {}, review = {}, fix = {}, login = {} } = chosen
   const aboveIs = team ? "Da organização" : "Padrão"
 
   const level = (key: "protectDefault" | "pushOptions") => {
@@ -319,6 +323,24 @@ export function EditableRules({
       own: fix[key],
       to: (value) => ({ fix: { ...fix, [key]: value } }),
     })
+  const loginRule = (key: "maxSeconds" | "idleSeconds", names: (seconds: number) => string, steps: number[]) => {
+    const { value } = policy.login[key]
+    return {
+      names,
+      setting: policy.login[key],
+      above: LOGIN_FACTORY[key],
+      aboveIs,
+      // Pela API, o valor pode ser outro que não os da lista.
+      options: editable ? [...new Set([...steps, value])].sort((a, b) => (longer(a, b) ? 1 : -1)) : undefined,
+      chosen: login[key],
+      disabled,
+      onChoose: (to: number | undefined) =>
+        change(
+          { login: { ...login, [key]: to } },
+          longer(to ?? LOGIN_FACTORY[key], value) ? openingOf(`login.${key}`, to, value) : undefined
+        ),
+    }
+  }
   const dockerOn = policy.sandbox.docker.value
   const own = git.protected ?? []
 
@@ -416,6 +438,22 @@ export function EditableRules({
           <ChoiceRule {...image("unverified")} />
         </RuleList>
       </SettingsGroupBlock>
+      {!team && (
+        <SettingsGroupBlock title="Login no navegador">
+          <RuleList>
+            <ChoiceRule
+              label="Validade do login"
+              help="Passado esse tempo desde que entrou, a pessoa entra de novo, mesmo que esteja usando. Ela é avisada antes, e o que roda nas sandboxes continua."
+              {...loginRule("maxSeconds", formatDuration, LOGIN_MAX)}
+            />
+            <ChoiceRule
+              label="Tempo sem uso"
+              help="Conta o que a pessoa digita, clica ou rola nesta interface. Uma tela aberta que só recebe texto não conta, nem o uso de um preview."
+              {...loginRule("idleSeconds", idleLimit, LOGIN_IDLE)}
+            />
+          </RuleList>
+        </SettingsGroupBlock>
+      )}
       <AlertDialog open={!!risk} onOpenChange={(open) => !open && setRisk(undefined)}>
         <AlertDialogContent finalFocus={takeFocus}>
           <AlertDialogHeader>

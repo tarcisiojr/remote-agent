@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { BanIcon, KeyRoundIcon, PlusIcon } from "lucide-react"
+import { BanIcon, KeyRoundIcon, LogOutIcon, PlusIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -145,7 +146,12 @@ function PersonRow({
     onSuccess: ({ password }) => onPassword({ email: person.email, password }),
     onError: toastError("Não foi possível gerar a senha"),
   })
-  const busy = change.isPending || reset.isPending
+  const end = useMutation({
+    mutationFn: () => api.endPersonLogins(person.id),
+    onSuccess: ({ ended }) => toast.success(endedText(person.name || person.email, ended)),
+    onError: toastError("Não foi possível encerrar os logins"),
+  })
+  const busy = change.isPending || reset.isPending || end.isPending
   return (
     <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -167,6 +173,18 @@ function PersonRow({
             onChange={(role) => change.mutate({ role })}
           />
         </span>
+        {!isMe && !person.disabled && (
+          <ConfirmDeleteButton
+            label={`Encerrar os logins de ${person.name}`}
+            title={`Encerrar os logins de ${person.name}?`}
+            description="A pessoa sai na hora de todos os navegadores, com os terminais e previews abertos neles, e pode entrar de novo. Os agentes continuam nas sandboxes, e os tokens de API continuam valendo. Para impedir que ela volte, bloqueie."
+            confirmLabel="Encerrar logins"
+            icon={<LogOutIcon />}
+            className=""
+            disabled={busy}
+            onConfirm={() => end.mutate()}
+          />
+        )}
         {!isMe && person.origin === "local" && !person.disabled && (
           <ConfirmDeleteButton
             label={`Gerar nova senha para ${person.name}`}
@@ -205,6 +223,11 @@ function PersonRow({
       </div>
     </li>
   )
+}
+
+function endedText(name: string, ended: number): string {
+  if (ended === 0) return `${name} não estava em nenhum navegador`
+  return ended === 1 ? `${name} saiu de 1 navegador` : `${name} saiu de ${ended} navegadores`
 }
 
 function NewPersonForm({

@@ -19,6 +19,7 @@ import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
 import { ConnectionsSection } from "./connections/connections-section"
 import { LimitsSection } from "./limits-section"
+import { LoginsSection } from "./logins-section"
 import { MemorySection } from "./memory-section"
 import { NetworkSection } from "./network/network-section"
 import { PasswordSection } from "./password-section"
@@ -65,6 +66,7 @@ export function SettingsPage({
         {current === "secrets" && <SecretsSection key={secretName} initialName={secretName} />}
         {current === "notifications" && <NotificationsSection />}
         {current === "tokens" && <ApiTokensSection />}
+        {current === "logins" && <LoginsSection />}
         {current === "blueprints" && <BlueprintsSection />}
         {current === "automation" && (
           <AutomationSection onOpenSession={onOpenSession} onOpenConnections={() => onSectionChange("connections")} />
