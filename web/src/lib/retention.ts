@@ -30,7 +30,7 @@ export function daysOptions(presets: number[], min: number, current: number, sta
 export function retentionTexts(e: RetentionEffect): string[] {
   return [
     e.audit && count(e.audit, "registro da auditoria", "registros da auditoria"),
-    e.tasks && count(e.tasks, "tarefa encerrada", "tarefas encerradas"),
+    e.tasks && count(e.tasks, "tarefa ou revisão encerrada", "tarefas e revisões encerradas"),
     e.usage && count(e.usage, "registro de execução", "registros de execução"),
   ].filter((text) => text !== 0)
 }

@@ -43,10 +43,18 @@ func (s *Store) SetDataRetention(ctx context.Context, r cp.DataRetention, change
 const endedTasks = `state NOT IN ('starting', 'waiting') AND NOT EXISTS (SELECT 1 FROM sandboxes s WHERE s.id = tasks.sandbox_id)`
 
 // expired são as partes de cada tipo: a tabela, a chave, a data e o que mais o
-// registro precisa para sair.
+// registro precisa para sair. O que vive na sandbox some com ela e não está aqui: quem
+// conduziu a sessão e os prints, que têm prazo próprio.
 var expired = map[cp.ExpiredKind][]struct{ table, key, at, and string }{
-	cp.ExpiredAudit: {{"audit_log", "id", "at", "true"}},
-	cp.ExpiredTasks: {{"tasks", "id", "updated_at", endedTasks}},
+	cp.ExpiredAudit: {
+		{"audit_log", "id", "at", "true"},
+		// Quem pediu um destino de rede, por quê e quem respondeu. O pendente fica.
+		{"network_requests", "id", "decided_at", "status <> 'pending'"},
+	},
+	cp.ExpiredTasks: {
+		{"tasks", "id", "updated_at", endedTasks},
+		{"reviews", "id", "updated_at", "state IN ('done', 'failed') AND NOT EXISTS (SELECT 1 FROM sandboxes s WHERE s.id = reviews.sandbox_id)"},
+	},
 	// Um trecho aberto não tem fim, e fica.
 	cp.ExpiredUsage: {{"usage_runs", "id", "ended_at", "true"}, {"usage_sessions", "id", "opened_at", "true"}, {"usage_tasks", "task_id", "created_at", "true"}},
 }

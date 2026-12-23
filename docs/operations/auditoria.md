@@ -87,11 +87,11 @@ Em **Configurações → Retenção de dados**. Enquanto ninguém mexe, vale o p
 
 | Registro | Padrão | Mínimo | O que é |
 |---|---|---|---|
-| Auditoria | Para sempre | 180 dias | O que cada pessoa e cada agente fez |
-| Tarefas encerradas | Para sempre | 7 dias | Conta do último movimento. A que está em andamento, ou ainda tem sandbox, fica |
+| Auditoria | Para sempre | 180 dias | O que cada pessoa e cada agente fez, e os pedidos de [rede](rede.md) já respondidos |
+| Tarefas e revisões encerradas | Para sempre | 7 dias | As tarefas e as [revisões de código](revisor-de-codigo.md), a contar do último movimento. O que está em andamento, ou ainda tem sandbox, fica. Um push num MR cuja revisão já saiu recebe um resumo novo, em vez de atualizar o anterior |
 | Registros de execução | 400 dias | 91 dias | Quando cada sandbox ficou ligada, e as sessões e tarefas que abriram. O [painel de uso](uso.md) e o [custo](orcamento.md) saem daqui |
 
-**Conversas e anexos não estão aqui**: ficam no disco da sandbox e somem com ela. O prazo deles é o de **Configurações → Tempos e limites**.
+**Conversas, anexos, [prints](navegador.md) e quem [conduziu uma sessão](compartilhar-sessao.md#dar-o-controle) não estão aqui**: somem com a sandbox, no prazo de **Configurações → Tempos e limites**, onde os prints têm também o deles. O registro de quem conduziu e quando fica na auditoria.
 
 Diminuir um prazo **apaga registros sem volta**. A tela mostra antes quantos sairiam e pede confirmação. Se outra pessoa mudou os prazos nesse meio-tempo, nada é salvo, e a tela mostra os de agora.
 

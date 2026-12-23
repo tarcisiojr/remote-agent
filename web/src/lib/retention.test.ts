@@ -21,7 +21,7 @@ it("oferece só prazos que a instalação aceita, com o de hoje e o padrão", ()
 it("conta o que sai, só do que há", () => {
   expect(retentionTexts({ audit: 1200, tasks: 1, usage: 0, shortens: true })).toEqual([
     "1.200 registros da auditoria",
-    "1 tarefa encerrada",
+    "1 tarefa ou revisão encerrada",
   ])
   expect(retentionTexts({ audit: 0, tasks: 0, usage: 0, shortens: true })).toEqual([])
 })

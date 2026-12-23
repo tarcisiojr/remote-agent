@@ -69,7 +69,7 @@ test("quem administra baixa a auditoria e muda os prazos vendo o que sairia", as
   const { retention } = await admin.send<{ retention: object }>("GET", "/api/v1/retention")
   try {
     await nav.getByRole("button", { name: "Retenção de dados", exact: true }).click()
-    const field = page.getByRole("combobox", { name: "Tarefas encerradas" })
+    const field = page.getByRole("combobox", { name: "Tarefas e revisões encerradas" })
     await field.click()
     await page.getByRole("option", { name: "2 anos" }).click()
     await expect(page.getByText("Salvar não apaga nada agora.")).toBeVisible()

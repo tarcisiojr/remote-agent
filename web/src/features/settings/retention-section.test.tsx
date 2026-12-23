@@ -57,7 +57,7 @@ it("salva direto um prazo maior", async () => {
 it("não deixa salvar sem saber o que sai, e deixa desistir", async () => {
   api.previewRetention.mockRejectedValue(new Error("banco fora"))
   renderWithQuery(<RetentionSection onOpenLimits={vi.fn()} />)
-  await choose("Tarefas encerradas", "90 dias")
+  await choose("Tarefas e revisões encerradas", "90 dias")
   expect(await screen.findByText(/Não foi possível calcular.*banco fora/)).toBeTruthy()
   expect(button("Salvar").disabled).toBe(true)
   await userEvent.click(button("Descartar mudanças"))

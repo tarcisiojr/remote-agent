@@ -127,6 +127,7 @@ func TestAuditoriaParaForaSemConteudo(t *testing.T) {
 		{"acao.que.ninguem.classificou", "segredo", "", true},
 		{"session.create", "corrigir-login", "", true},
 		{"session.kill", "corrigir-login", "", true},
+		{"session.control_give", "sessão=corrigir-login com=bia@example.com até=x", "sessão=oculta com=bia@example.com até=x", false},
 	} {
 		got := cp.AuditEntry{Action: c.action, Detail: c.detail}.Outside()
 		if got.Detail != c.want || got.DetailHidden != c.hidden {

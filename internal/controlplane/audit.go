@@ -12,7 +12,7 @@ var Platform = User{Name: "Plataforma"}
 // openDetails são as ações cujo detalhe qualquer leitor da atividade ou da
 // auditoria vê: nomes, endereços e valores de configuração. O detalhe das
 // outras pode trazer texto das sessões, das tarefas ou das notas, e só quem fez
-// a ação o lê. Uma ação nova fica do lado fechado até alguém a pôr aqui.
+// a ação o lê, na lista fechada abaixo.
 var openDetails = []string{
 	"sandbox.create", "sandbox.claim", "sandbox.move", "sandbox.delete", "sandbox.preview",
 	"sandbox.delete_notice", "sandbox.delete_hold", "sandbox.delete_expired", "sandbox.keep_on", "sandbox.resize", "sandbox.access_reused", "sandbox.access_stale", "sandbox.access_repeated",
@@ -23,7 +23,7 @@ var openDetails = []string{
 	"git.push", "merge_request.create", "pull_request.create",
 	"blueprint.create", "blueprint.choose", "blueprint.update", "blueprint.duplicate", "blueprint.delete", "blueprint.network",
 	"schedule.create", "schedule.update", "schedule.delete", "schedule.run",
-	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm",
+	"trigger.create", "trigger.delete", "trigger.users", "trigger.listen", "trigger.agent", "trigger.warm", "trigger.review", "review.publish",
 	"task.start", "task.issue", "task.done", "task.rejected", "task.move_sandbox", "task.wait",
 	"person.create", "person.access", "person.last_admin", "person.password_reset", "login.password_change", "login.provider_create", "login.provider_update", "login.provider_delete",
 	"organization.update", "organization.repositories", "team.repositories", "team.create", "team.update", "team.delete", "team.member_add", "team.member_role", "team.member_remove",
@@ -35,6 +35,30 @@ var openDetails = []string{
 	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.lost", "webhook.policy",
 	// As do perfil pessoal (profile.personal_*) ficam de fora.
 	"profile.create", "profile.update", "profile.restore", "profile.state", "profile.delete", "profile.policy", "sandbox.profile",
+}
+
+// closedDetails são as outras ações: o detalhe pode trazer texto de alguém, ou ainda
+// não se decidiu abri-lo. Toda ação está numa das duas listas, e um teste confere.
+var closedDetails = []string{
+	"agent.ask", "agent.progress", "agent.secret_request",
+	"agents.delete",
+	"attachment.upload",
+	"auth.login",
+	"blueprint.blocked", "blueprint.propose", "blueprint.refresh", "blueprint.reject", "blueprint.restore", "blueprint.run_cancel", "blueprint.scan", "blueprint.test", "blueprint.test_failed", "blueprint.unblocked", "blueprint.upkeep", "blueprint.upkeep_paused",
+	"connection.create", "connection.delete", "connection.import", "connection.update",
+	"image.new_flaw", "image.signature_failed",
+	"image_exception.create", "image_exception.expire", "image_exception.revoke",
+	"login.local_disable", "login.local_enable",
+	"memory.create", "memory.delete", "memory.disable", "memory.enable", "memory.update",
+	"profile.personal_create", "profile.personal_delete", "profile.personal_restore", "profile.personal_state", "profile.personal_update",
+	"sandbox.connection", "sandbox.delete_cancel", "sandbox.lost", "sandbox.lost_all", "sandbox.pin", "sandbox.profile_failed", "sandbox.recover", "sandbox.rename", "sandbox.resume", "sandbox.stopped_outside", "sandbox.suspend", "sandbox.suspend_access", "sandbox.suspend_done", "sandbox.suspend_idle", "sandbox.unpin",
+	"secret.delete", "secret.put",
+	"session.suggest", "session.suggest_accept", "session.suggest_refuse", "session.suggest_withdraw",
+	"signing_key.rotate",
+	"task.comment", "task.instruction", "task.move",
+	"team.connection_create", "team.connection_delete", "team.connection_update",
+	"theme.activate", "theme.delete",
+	"trigger.connection", "trigger.flow", "trigger.instructions", "trigger.secret",
 }
 
 func openDetail(action string) bool {

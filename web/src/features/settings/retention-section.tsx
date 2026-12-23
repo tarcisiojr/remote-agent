@@ -82,11 +82,13 @@ function RetentionForm({ retention, defaults, ...min }: RetentionView) {
     >
       <FieldGroup>
         <DurationField label="Auditoria" {...field("auditDays", AUDIT_DAYS, min.auditMinDays)}>
-          O que cada pessoa e cada agente fez. O menor prazo é de {daysText(min.auditMinDays).toLowerCase()}, e só quem
-          opera a instalação o muda. Para guardar por mais tempo em outro lugar, exporte ou envie por um webhook.
+          O que cada pessoa e cada agente fez, e os pedidos de rede já respondidos. O menor prazo é de{" "}
+          {daysText(min.auditMinDays).toLowerCase()}, e só quem opera a instalação o muda. Para guardar por mais tempo
+          em outro lugar, exporte ou envie por um webhook.
         </DurationField>
-        <DurationField label="Tarefas encerradas" {...field("taskDays", TASK_DAYS, min.taskMinDays)}>
-          Conta do último movimento. A tarefa em andamento, e a que ainda tem sandbox, ficam.
+        <DurationField label="Tarefas e revisões encerradas" {...field("taskDays", TASK_DAYS, min.taskMinDays)}>
+          Tarefas e revisões de código, a contar do último movimento. O que está em andamento, ou ainda tem sandbox,
+          fica.
         </DurationField>
         <DurationField label="Registros de execução" {...field("usageDays", USAGE_DAYS, min.usageMinDays)}>
           Quando cada sandbox ficou ligada, e as sessões e tarefas que abriram. O painel de uso e o custo saem daqui.

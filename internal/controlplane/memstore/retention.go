@@ -45,11 +45,21 @@ func (s *Store) sweep(kind cp.ExpiredKind, before time.Time, drop func(part int)
 	switch kind {
 	case cp.ExpiredAudit:
 		s.audit = slices.DeleteFunc(s.audit, func(e cp.AuditEntry) bool { return old(0, e.At) })
+		for id, r := range s.network.requests {
+			if r.Status != cp.RequestPending && old(1, r.DecidedAt) {
+				delete(s.network.requests, id)
+			}
+		}
 	case cp.ExpiredTasks:
 		for id, t := range s.tasks {
 			if _, alive := s.sandboxes[t.SandboxID]; !alive && t.State != cp.TaskStarting && t.State != cp.TaskWaiting && old(0, t.UpdatedAt) {
 				delete(s.tasks, id)
 				delete(s.notes, id)
+			}
+		}
+		for id, r := range s.reviews {
+			if _, alive := s.sandboxes[r.SandboxID]; !alive && !r.Open() && old(1, r.UpdatedAt) {
+				delete(s.reviews, id)
 			}
 		}
 	case cp.ExpiredUsage:

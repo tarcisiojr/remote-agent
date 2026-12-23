@@ -16,7 +16,7 @@ A auditoria só se lia na tela. Quem responde por segurança precisa dela no pr�
 - **Exportar tem ação e escopo próprios** (`audit:export`): baixar a história inteira é mais do que ler a tela. Um token pode fazê-lo, porque a carga periódica é o uso principal. A exportação é registrada antes do primeiro byte.
 - **Os prazos são da organização** e de fábrica não mudam nada. O mínimo da auditoria é da instalação, e não da tela. Nenhum token muda prazos.
 - **A limpeza apaga e registra na mesma transação**, em lotes, e confere em cada um se os prazos ainda são os que leu. Quem aumenta um prazo no meio da limpeza é atendido no lote seguinte.
-- **Tarefas encerradas são apagadas de verdade**, e só as que não têm mais sandbox.
+- **Tarefas e revisões de código encerradas são apagadas de verdade**, e só as que não têm mais sandbox. Os pedidos de rede respondidos seguem o prazo da auditoria: também dizem quem pediu e quem decidiu.
 
 ## Alternativas consideradas
 
@@ -30,5 +30,5 @@ A auditoria só se lia na tela. Quem responde por segurança precisa dela no pr�
 - Cada registro faz uma consulta a mais, a dos webhooks da organização, na mesma transação.
 - Pausar o webhook, ou desligar os webhooks da organização, abre um buraco sem aviso: foi alguém que o pediu, e está na auditoria. O arquivo o preenche.
 - O webhook para se quem o criou deixa a administração. O aviso diz isso.
-- Uma ação nova precisa ser classificada em `openDetail`, ou sai sem o detalhe.
+- Toda ação está em `openDetails` ou em `closedDetails`. Um teste lê o código e falha se uma nova ficar fora das duas.
 - Uma restauração de backup guarda tudo até alguém definir os prazos de novo.

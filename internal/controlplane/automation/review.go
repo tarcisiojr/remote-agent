@@ -119,8 +119,8 @@ func (a *Service) queueReview(ctx context.Context, t cp.Trigger, iid int, head, 
 			r.TriggerID, r.State, r.Detail, r.Tries, r.Unready = t.ID, cp.ReviewWaiting, "", 0, 0
 			r.RequestedBy = cmp.Or(by, r.RequestedBy)
 		}
-		if _, err = a.store.PutReview(ctx, r); errors.Is(err, cp.ErrConflict) {
-			continue // outro evento do mesmo MR chegou junto
+		if _, err = a.store.PutReview(ctx, r); errors.Is(err, cp.ErrConflict) || errors.Is(err, cp.ErrNotFound) && r.Version > 0 {
+			continue // outro evento do mesmo MR chegou junto, ou a limpeza a apagou
 		} else if err != nil {
 			return Outcome{}, err
 		}

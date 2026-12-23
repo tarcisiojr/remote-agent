@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,4 +129,38 @@ func TestBancoForaNaRodada(t *testing.T) {
 	}
 	e.round()
 	e.state(cp.ReviewRunning, "")
+}
+
+// cleaning apaga a revisão encerrada logo antes de a primeira gravação chegar.
+type cleaning struct {
+	cp.Store
+	once sync.Once
+}
+
+func (c *cleaning) PutReview(ctx context.Context, r cp.Review) (int, error) {
+	var err error
+	c.once.Do(func() {
+		_, err = c.PurgeExpired(ctx, cp.ExpiredTasks, time.Now().Add(time.Hour), 10, 0, func(int) cp.AuditEntry { return cp.AuditEntry{} })
+	})
+	if err != nil {
+		return 0, err
+	}
+	return c.Store.PutReview(ctx, r)
+}
+
+// Um push num MR parado há muito tempo não se perde se a limpeza passa junto.
+func TestPushDuranteALimpezaRevisa(t *testing.T) {
+	e := setupReview(t, cp.TriggerReview{EveryPush: true})
+	ctx := context.Background()
+	old := cp.Review{ID: "rev-antiga", Repo: "gitlab.com/grupo/api", IID: 7, TriggerID: e.tr.ID, State: cp.ReviewDone, Head: "c0", Reviewed: "c0"}
+	if _, err := e.Store.PutReview(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	e.BuildAuto(&cleaning{Store: e.Store}, cptest.Accounts{Username: "ana"})
+	if out := e.open("c1111111aaaa"); !strings.HasPrefix(out, "ok") {
+		t.Fatalf("%q", out)
+	}
+	if r := e.review(); r.ID == old.ID || r.Head != "c1111111aaaa" {
+		t.Errorf("%+v", r)
+	}
 }

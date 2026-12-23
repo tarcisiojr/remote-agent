@@ -11,9 +11,9 @@ import (
 // Conversas e anexos não estão aqui: eles vivem na sandbox e somem com ela, no
 // prazo de Limits.
 type DataRetention struct {
-	// AuditDays é o da auditoria. Abaixo do mínimo da instalação, vale o mínimo.
+	// AuditDays é o da auditoria e dos pedidos de rede respondidos. Abaixo do mínimo da instalação, vale o mínimo.
 	AuditDays int `json:"auditDays"`
-	// TaskDays é o das tarefas que terminaram e já não têm sandbox.
+	// TaskDays é o das tarefas e das revisões que terminaram e já não têm sandbox.
 	TaskDays int `json:"taskDays"`
 	// UsageDays é o dos registros de execução: quando cada sandbox ficou ligada, e
 	// as sessões e tarefas que abriram.
@@ -231,7 +231,7 @@ func daysText(days int) string {
 	return fmt.Sprintf("%dd", days)
 }
 
-var expiredNames = map[ExpiredKind]string{ExpiredAudit: "auditoria", ExpiredTasks: "tarefas", ExpiredUsage: "execução"}
+var expiredNames = map[ExpiredKind]string{ExpiredAudit: "auditoria", ExpiredTasks: "tarefas e revisões", ExpiredUsage: "execução"}
 
 // WatchRetention apaga a cada interval o que passou do prazo, até ctx terminar.
 func (s *Service) WatchRetention(ctx context.Context, interval time.Duration) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,12 +74,26 @@ func testRetention(t *testing.T, s cp.Store) {
 	} {
 		h.must(s.CreateTask(ctx, cp.Task{ID: fmt.Sprintf("tsk-%d", i), TriggerID: "trg-r", OwnerID: h.ana.ID, IssueIID: i + 1, State: c.state, SandboxID: c.sandbox}))
 	}
+	for i, c := range []struct{ state, sandbox string }{
+		{cp.ReviewDone, ""}, {cp.ReviewFailed, "sbx-gone"}, // terminadas
+		{cp.ReviewDone, "sbx-viva"}, {cp.ReviewWaiting, ""}, // ficam
+	} {
+		_, err := s.PutReview(ctx, cp.Review{ID: fmt.Sprintf("rev-%d", i), Repo: "git.example.com/acme/api", IID: i + 1, TriggerID: "trg-r", State: c.state, SandboxID: c.sandbox})
+		h.must(err)
+	}
+	now := time.Now().UTC()
+	for _, id := range []string{"nrq-respondido", "nrq-pendente"} {
+		_, err := s.CreateNetworkRequest(ctx, cp.NetworkRequest{ID: id, BlueprintID: "linux", Host: id + ".example.com", Reason: "preciso", RequestedBy: h.ana.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, 9)
+		h.must(err)
+	}
+	_, err = s.DecideNetworkRequest(ctx, "nrq-respondido", cp.NetworkDecision{Status: cp.RequestRejected, By: "Ops", At: now})
+	h.must(err)
 	soon := time.Now().Add(time.Hour)
 	note := func(n int) cp.AuditEntry {
 		return cp.AuditEntry{Actor: "Plataforma", Action: "retention.purge", Detail: fmt.Sprint(n)}
 	}
 	n, err := s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: soon, cp.ExpiredAudit: soon})
-	h.check(fmt.Sprintf("a contagem: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 3 && n[cp.ExpiredAudit] == 2)
+	h.check(fmt.Sprintf("a contagem: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 5 && n[cp.ExpiredAudit] == 3)
 	n, err = s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: time.Now().Add(-time.Hour)})
 	h.check("nada é tão antigo", err == nil && n[cp.ExpiredTasks] == 0)
 
@@ -91,9 +106,12 @@ func testRetention(t *testing.T, s cp.Store) {
 	h.check("os prazos mudaram no meio", errors.Is(err, cp.ErrConflict))
 	purge(cp.ExpiredTasks, time.Now().Add(-time.Hour), 10, 0)
 	h.check("nada a contar, nada na auditoria", len(trail()) == 2)
-	purge(cp.ExpiredTasks, soon, 2, 2)
+	purge(cp.ExpiredTasks, soon, 2, 4) // o lote vale para cada parte
 	purge(cp.ExpiredTasks, soon, 2, 1)
 	purge(cp.ExpiredTasks, soon, 2, 0)
+	reviews, err := s.TriggerReviews(ctx, "trg-r", time.Time{}, 10)
+	h.must(err)
+	h.check(fmt.Sprintf("ficam a revisão aberta e a que tem sandbox: %+v", reviews), len(reviews) == 2 && !slices.ContainsFunc(reviews, func(r cp.Review) bool { return r.ID == "rev-0" || r.ID == "rev-1" }))
 	left, err := s.ListTasks(ctx, h.ana.ID)
 	h.must(err)
 	ids := []string{}
@@ -103,7 +121,10 @@ func testRetention(t *testing.T, s cp.Store) {
 	h.check(fmt.Sprintf("ficam as que não terminaram e a que tem sandbox: %v", ids), len(ids) == 3 && !strings.Contains(strings.Join(ids, " "), "tsk-0") &&
 		!strings.Contains(strings.Join(ids, " "), "tsk-1") && !strings.Contains(strings.Join(ids, " "), "tsk-2"))
 	// Dois registros de mudança e dois de limpeza; os mais antigos saem primeiro.
-	purge(cp.ExpiredAudit, soon, 3, 3)
+	purge(cp.ExpiredAudit, soon, 3, 4)
+	requests, err := s.NetworkRequests(ctx, cp.NetworkRequestFilter{})
+	h.must(err)
+	h.check(fmt.Sprintf("fica o pedido pendente: %+v", requests), len(requests) == 1 && requests[0].ID == "nrq-pendente")
 	list := trail()
-	h.check(fmt.Sprintf("a auditoria da limpeza: %+v", list), len(list) == 2 && list[0].Detail == "1" && list[1].Detail == "3" && list[1].Action == "retention.purge")
+	h.check(fmt.Sprintf("a auditoria da limpeza: %+v", list), len(list) == 2 && list[0].Detail == "1" && list[1].Detail == "4" && list[1].Action == "retention.purge")
 }
