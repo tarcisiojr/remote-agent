@@ -168,7 +168,7 @@ func (s *Service) pointsInside(ctx context.Context, user cp.User, of cp.NetworkT
 		return false, err
 	}
 	for _, sb := range own {
-		if sb.Trial() {
+		if sb.Locked() {
 			continue
 		}
 		blocks, err := s.store.SandboxBlocks(ctx, sb.ID)

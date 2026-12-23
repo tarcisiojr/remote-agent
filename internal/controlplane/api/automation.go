@@ -31,6 +31,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		},
 		route{pattern: "GET /api/v1/triggers/{id}/webhook", summary: "Mostra ao dono o endereço e o segredo do webhook", handler: a.triggerWebhook, out: triggerView{}},
 		route{pattern: "PATCH /api/v1/triggers/{id}", summary: "Muda os campos enviados", note: "Trocar a conta de código (`connectionId`) é só pelo navegador. Se o gatilho age com a conta do time, um token de API não o altera (403).", handler: a.patchTrigger, scopes: write, body: automation.TriggerPatch{}, out: triggerView{}},
+		route{pattern: "GET /api/v1/triggers/{id}/reviews", summary: "Lista as últimas revisões de código de um gatilho", handler: a.listReviews, scopes: read, list: &reviewList, out: reviewView{}},
 		route{pattern: "DELETE /api/v1/triggers/{id}", summary: "Apaga um gatilho", handler: a.deleteTrigger, scopes: write},
 		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
 	)

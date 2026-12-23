@@ -691,6 +691,16 @@
           },
           "teamId": {
             "type": "string"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerReviewInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -857,6 +867,19 @@
               "null",
               "string"
             ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerReviewInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewOff": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -4761,6 +4784,9 @@
           "blueprints": {
             "$ref": "#/components/schemas/BlueprintPolicy"
           },
+          "review": {
+            "$ref": "#/components/schemas/ReviewPolicy"
+          },
           "budget": {
             "anyOf": [
               {
@@ -4792,7 +4818,8 @@
           "teamAccounts",
           "boardMovers",
           "sharing",
-          "blueprints"
+          "blueprints",
+          "review"
         ]
       },
       "PreviewLinkView": {
@@ -5486,6 +5513,150 @@
           }
         },
         "additionalProperties": false
+      },
+      "ReviewPolicy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "forkLogin": {
+            "$ref": "#/components/schemas/Toggle"
+          },
+          "maxDiffKB": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "maxMinutes": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "maxComments": {
+            "$ref": "#/components/schemas/Setting"
+          }
+        },
+        "required": [
+          "enabled",
+          "forkLogin",
+          "maxDiffKB",
+          "maxMinutes",
+          "maxComments"
+        ]
+      },
+      "ReviewRules": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "forkLogin": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxDiffKB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maxMinutes": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maxComments": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        }
+      },
+      "ReviewRulesInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "forkLogin": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "maxDiffKB": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maxMinutes": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maxComments": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReviewView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "title",
+          "url",
+          "state",
+          "commit",
+          "comments",
+          "updatedAt"
+        ]
       },
       "RotateBodyInput": {
         "type": "object",
@@ -7390,6 +7561,9 @@
           },
           "blueprints": {
             "$ref": "#/components/schemas/BlueprintRules"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewRules"
           }
         },
         "required": [
@@ -7558,6 +7732,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BlueprintRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewRulesInput"
               },
               {
                 "type": "null"
@@ -7762,6 +7946,26 @@
           "needsLogin"
         ]
       },
+      "TriggerReview": {
+        "type": "object",
+        "properties": {
+          "everyPush": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "everyPush"
+        ]
+      },
+      "TriggerReviewInput": {
+        "type": "object",
+        "properties": {
+          "everyPush": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "TriggerView": {
         "type": "object",
         "properties": {
@@ -7840,6 +8044,16 @@
           "flowError": {
             "type": "string"
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ownerName": {
             "type": "string"
           },
@@ -7897,6 +8111,7 @@
           "lastEventAt",
           "flow",
           "flowError",
+          "review",
           "ownerName",
           "can",
           "webhookUrl",
@@ -24345,6 +24560,185 @@
           }
         ],
         "summary": "Confere um fluxo sem ligá-lo",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/api/v1/triggers/{id}/reviews": {
+      "get": {
+        "description": "Token de API com `triggers:read`.",
+        "operationId": "getTriggersByIdReviews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: updatedAt",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "state__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "state__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "updatedAt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "updatedAt__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "updatedAt__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "updatedAt__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "updatedAt__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "updatedAt__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/ReviewView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:read"
+            ]
+          }
+        ],
+        "summary": "Lista as últimas revisões de código de um gatilho",
         "tags": [
           "triggers"
         ]

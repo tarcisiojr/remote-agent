@@ -157,7 +157,7 @@ func (s *Service) Round(ctx context.Context) (int, error) {
 	}
 	for _, sb := range trials {
 		if !slices.ContainsFunc(active, func(r cp.BlueprintRun) bool { return r.ID == sb.TrialRun() }) {
-			errs = append(errs, s.sandboxes.DropTrial(ctx, sb))
+			errs = append(errs, s.sandboxes.DropLocked(ctx, sb))
 		}
 	}
 	waiting := 0
@@ -323,7 +323,7 @@ func (s *Service) try(ctx context.Context, run cp.BlueprintRun, about subject, t
 	case cp.StateDeleting: // cedeu a vaga: quando sair, a rodada espera outra
 		return s.move(ctx, run, cp.RunWaiting, "")
 	case cp.StateFailed, cp.StateSuspended:
-		if err := s.sandboxes.DropTrial(ctx, *trial); err != nil {
+		if err := s.sandboxes.DropLocked(ctx, *trial); err != nil {
 			return err
 		}
 		if run.Attempts++; run.Attempts >= maxAttempts {

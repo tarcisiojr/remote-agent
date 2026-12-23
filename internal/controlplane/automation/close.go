@@ -96,7 +96,7 @@ func (a *Service) Reconcile(ctx context.Context) error {
 		errs = append(errs, a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskFailed, "a plataforma reiniciou antes de o agente começar; acione de novo"))
 		a.inBackground(func(ctx context.Context) { a.stageFailed(ctx, task) })
 	}
-	return errors.Join(append(errs, a.endLeft(ctx))...)
+	return errors.Join(append(errs, a.endLeft(ctx), a.recoverReviews(ctx))...)
 }
 
 // SweepDone suspende as sandboxes das tarefas concluídas e apaga as que ninguém
@@ -124,7 +124,7 @@ func (a *Service) SweepDone(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Watch executa as tarefas agendadas, acompanha os quadros, começa as que esperavam
+// Watch executa as tarefas agendadas, acompanha os quadros e as revisões, começa as que esperavam
 // uma vaga e limpa as concluídas a cada interval até ctx terminar.
 func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
@@ -145,6 +145,9 @@ func (a *Service) Watch(ctx context.Context, interval time.Duration) {
 			}
 			if err := a.StartWaiting(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("as tarefas em espera não começaram", "erro", err)
+			}
+			if err := a.Reviews(ctx); err != nil && ctx.Err() == nil {
+				a.log.Warn("as revisões não foram acompanhadas", "erro", err)
 			}
 			if err := a.SweepDone(ctx); err != nil && ctx.Err() == nil {
 				a.log.Warn("limpeza das tarefas concluídas falhou", "erro", err)

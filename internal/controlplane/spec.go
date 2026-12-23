@@ -46,6 +46,9 @@ func (s *Service) newSpec(ctx context.Context, user User, sb Sandbox, bp Bluepri
 // buildSpec descreve a sandbox ao provider, sem a credencial dela, que create e
 // remake acrescentam. blocks aplica as regras sobre as falhas das imagens.
 func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Blueprint, blocks bool) (provider.Spec, error) {
+	if sb.Reviewer() {
+		bp = reviewerBlueprint(bp)
+	}
 	// A lista pode ter mudado entre o pedido e a criação.
 	if err := s.accounts.CheckRepo(ctx, sb.RepoUse()); err != nil {
 		return provider.Spec{}, err
@@ -104,6 +107,9 @@ func (s *Service) buildSpec(ctx context.Context, user User, sb Sandbox, bp Bluep
 	if sb.Trial() {
 		trialSpec(&spec, bp)
 	}
+	if sb.Reviewer() {
+		s.reviewerSpec(&spec, sb, bp, policy.Review)
+	}
 	return spec, nil
 }
 
@@ -113,7 +119,7 @@ func (s *Service) userEnv(ctx context.Context, user User, sb Sandbox) (map[strin
 	if s.secrets == nil {
 		return env, nil
 	}
-	if !sb.Trial() {
+	if !sb.Locked() {
 		saved, err := s.secrets.Env(ctx, user.ID)
 		if err != nil {
 			return nil, fmt.Errorf("lendo os secrets do usuário: %w", err)

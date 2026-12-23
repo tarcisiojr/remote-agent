@@ -119,8 +119,8 @@ func (s *Service) occupying(ctx context.Context, list []Sandbox, user User, acti
 // YieldReserves suspende as reservas prontas do dono que, com as sandboxes dele,
 // passam do limite de ligadas. A que ainda não conectou está clonando ou sendo
 // preparada: ela é apagada, porque pela metade não serve a nenhuma tarefa. A que
-// ainda está subindo cede na próxima rodada. As de teste cedem antes das outras, e são
-// sempre apagadas: a rodada abre outra quando houver vaga.
+// ainda está subindo cede na próxima rodada. As de teste e as de revisor cedem antes das
+// outras, e são sempre apagadas: quem as abriu abre outra quando houver vaga.
 func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 	limits, err := s.Limits(ctx)
 	if err != nil || limits.RunningPerUser == 0 {
@@ -136,9 +136,9 @@ func (s *Service) YieldReserves(ctx context.Context, ownerID string) error {
 // yieldOver cede as reservas prontas de list até sobrarem limit ligadas.
 func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) error {
 	slices.SortStableFunc(list, func(a, b Sandbox) int {
-		if a.Trial() == b.Trial() {
+		if a.Locked() == b.Locked() {
 			return 0
-		} else if a.Trial() {
+		} else if a.Locked() {
 			return -1
 		}
 		return 1
@@ -158,7 +158,7 @@ func (s *Service) yieldOver(ctx context.Context, list []Sandbox, limit int) erro
 		}
 		var err error
 		connected := false
-		if !sb.Trial() {
+		if !sb.Locked() {
 			_, connected, err = s.Live(ctx, sb.ID)
 		}
 		if err == nil && connected {

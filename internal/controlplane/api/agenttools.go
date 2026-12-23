@@ -54,7 +54,11 @@ type AgentTools struct {
 // Register adiciona a rota, fora de /api: a interface web não a publica.
 func (a AgentTools) Register(mux *http.ServeMux, s *Server) {
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return s.agentServer(r.Context(), r.Header.Get(protocol.SandboxHeader), r.Header.Get(protocol.SessionHeader))
+		sandboxID := r.Header.Get(protocol.SandboxHeader)
+		if srv := s.reviewerServer(r.Context(), sandboxID); srv != nil {
+			return srv
+		}
+		return s.agentServer(r.Context(), sandboxID, r.Header.Get(protocol.SessionHeader))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodySize})
 
 	git := s.gitProxy()

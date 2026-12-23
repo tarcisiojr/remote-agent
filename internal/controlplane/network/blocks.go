@@ -68,7 +68,7 @@ func (s *Service) ownSandbox(ctx context.Context, user cp.User, id string) (cp.S
 	if err != nil {
 		return cp.Sandbox{}, err
 	}
-	if sb.Trial() { // como no resto da API, a de teste não existe para ninguém
+	if sb.Locked() { // como no resto da API, a de teste e a de revisor não existem para ninguém
 		return cp.Sandbox{}, cp.ErrNotFound
 	}
 	return sb, cp.Authorize(user, cp.ViewSandboxNetwork, sb.Resource())

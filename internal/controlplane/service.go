@@ -144,7 +144,7 @@ type CreateSandboxRequest struct {
 	// Agent é o agente da tarefa que a sandbox vai rodar; vazio, com Auto, é o do
 	// ambiente. Sem ele, a sandbox não serve.
 	Agent string `json:"-"`
-	// Pool cria a sandbox como reserva do gatilho (só a automação).
+	// Pool cria a sandbox como reserva do gatilho ou de um revisor (só a automação).
 	Pool string `json:"-"`
 	// Handoff é a oferta aceita de que ela nasce (só o pacote sharing).
 	Handoff *AcceptedHandoff `json:"-"`
@@ -332,6 +332,9 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	id := ids.New("sbx-")
 	sb := Sandbox{ID: id, OwnerID: user.ID, TeamID: req.TeamID, ConnectionID: conn.ID, OriginTeam: bp.Origin(), AccountTeam: bp.AccountTeam, Title: title, TitleByUser: title != "" && !req.Auto, Blueprint: bp.ID, RepoURL: req.RepoURL, Branch: req.Branch, SaveWIP: req.SaveWIP && req.RepoURL != "", Pool: req.Pool, Size: req.Size, Docker: &bp.Docker, Browser: bp.Browser, ImageDigest: bp.Proof.Digest, State: StateProvisioning}
 	sb.ReadWith(conn.TeamID)
+	if sb.Reviewer() {
+		sb.NetworkLimit, sb.Docker = []string{}, new(false) // só os destinos do agente
+	}
 	save := func() error { return s.store.CreateSandbox(ctx, sb, quota) }
 	if h := req.Handoff; h != nil {
 		sb.OriginTeam, sb.AccountTeam = JoinOrigins(sb.OriginTeam, h.OriginTeam), JoinOrigins(sb.AccountTeam, h.AccountTeam)
@@ -418,7 +421,7 @@ func (s *Service) Get(ctx context.Context, user User, action Action, id string) 
 	if err != nil {
 		return Sandbox{}, err
 	}
-	if sb.Trial() && user.ID != platformUser.ID {
+	if sb.Locked() && user.ID != platformUser.ID {
 		return Sandbox{}, ErrNotFound // ninguém entra na sandbox de teste, nem quem empresta a vaga
 	}
 	if err := Authorize(user, action, sb.Resource()); err != nil {
@@ -624,6 +627,9 @@ func (s *Service) AgentSandbox(ctx context.Context, sandboxID string) (Sandbox, 
 	}
 	if sb.Trial() {
 		return Sandbox{}, User{}, errTrial
+	}
+	if sb.Reviewer() {
+		return Sandbox{}, User{}, errReviewer
 	}
 	if sb.State != StateRunning {
 		return Sandbox{}, User{}, fmt.Errorf("%w: a sandbox não está rodando", ErrConflict)

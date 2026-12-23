@@ -13,8 +13,9 @@ import (
 	"remote-agents/internal/protocol"
 )
 
-// composition monta o que uma sandbox da pessoa, neste time, recebe.
-func (s *Service) composition(ctx context.Context, owner cp.User, teamID string, files bool) (Composition, error) {
+// composition monta o que uma sandbox da pessoa, neste time, recebe. Sem personal, é a de
+// um revisor: vale só o que é da organização e do time, também o que a pessoa dispensou.
+func (s *Service) composition(ctx context.Context, owner cp.User, teamID string, files, personal bool) (Composition, error) {
 	refs := []cp.ProfileRef{{Level: cp.ProfileOrg}}
 	names := labels{person: owner.Name}
 	// Quem saiu do time não recebe mais nada dele.
@@ -29,7 +30,9 @@ func (s *Service) composition(ctx context.Context, owner cp.User, teamID string,
 	} else {
 		teamID = ""
 	}
-	refs = append(refs, cp.ProfileRef{Level: cp.ProfilePerson, OwnerID: owner.ID})
+	if personal {
+		refs = append(refs, cp.ProfileRef{Level: cp.ProfilePerson, OwnerID: owner.ID})
+	}
 	policy, err := s.effectivePolicy(ctx, teamID)
 	if err != nil {
 		return Composition{}, err
@@ -41,6 +44,9 @@ func (s *Service) composition(ctx context.Context, owner cp.User, teamID string,
 	dismissed, err := s.store.DismissedProfileItems(ctx, owner.ID)
 	if err != nil {
 		return Composition{}, err
+	}
+	if !personal {
+		dismissed = nil
 	}
 	return compose(items, dismissed, policy, names), nil
 }
@@ -62,7 +68,7 @@ func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint s
 	if err != nil {
 		return Preview{}, err
 	}
-	c, err := s.composition(ctx, user, teamID, true)
+	c, err := s.composition(ctx, user, teamID, true, true)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -84,7 +90,7 @@ func (s *Service) ForSandbox(ctx context.Context, sandboxID string) (protocol.Pr
 	if err != nil {
 		return protocol.Profile{}, err
 	}
-	c, err := s.composition(ctx, owner, sb.TeamID, true)
+	c, err := s.composition(ctx, owner, sb.TeamID, true, !sb.Reviewer())
 	if err != nil {
 		return protocol.Profile{}, err
 	}
@@ -199,7 +205,7 @@ func (s *Service) SandboxStatus(ctx context.Context, user cp.User, id string) (S
 	if err != nil && !errors.Is(err, cp.ErrNotFound) {
 		return SandboxView{}, err
 	}
-	c, err := s.composition(ctx, user, sb.TeamID, false)
+	c, err := s.composition(ctx, user, sb.TeamID, false, true)
 	if err != nil {
 		return SandboxView{}, err
 	}

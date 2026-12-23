@@ -139,22 +139,26 @@ func (s *Service) TrialConnection(ctx context.Context, user User, teamID, repoUR
 
 // Trials são as sandboxes de teste que existem agora.
 func (s *Service) Trials(ctx context.Context) ([]Sandbox, error) {
+	return s.poolSandboxes(ctx, Sandbox.Trial)
+}
+
+func (s *Service) poolSandboxes(ctx context.Context, match func(Sandbox) bool) ([]Sandbox, error) {
 	list, err := s.store.ListSandboxes(ctx, Everything)
 	if err != nil {
 		return nil, err
 	}
 	out := []Sandbox{}
 	for _, sb := range list {
-		if sb.Trial() {
+		if match(sb) {
 			out = append(out, sb)
 		}
 	}
 	return out, nil
 }
 
-// DropTrial apaga a sandbox de teste. A que está no meio de uma operação fica para a
+// DropLocked apaga uma sandbox de teste ou de revisor. A que está no meio de uma operação fica para a
 // próxima passada de quem chama.
-func (s *Service) DropTrial(ctx context.Context, sb Sandbox) error {
+func (s *Service) DropLocked(ctx context.Context, sb Sandbox) error {
 	if sb.State.Busy() {
 		return nil
 	}
@@ -180,10 +184,13 @@ func (s *Service) TrialResult(ctx context.Context, sandboxID string) (protocol.T
 	return result, err == nil, err
 }
 
+// personalEnv são as variáveis da plataforma que falam da pessoa.
+var personalEnv = []string{"AGENTD_CONTEXT", "AGENTD_CONTEXT_ORG", "AGENTD_GIT_NAME", "AGENTD_GIT_EMAIL", "AGENTD_GIT_TRAILERS"}
+
 // trialEnv tira da sandbox de teste o que é da pessoa e diz ao agentd o que conferir. Os
 // comandos são de quem edita o blueprint, que pode ser outra pessoa.
 func trialEnv(env map[string]string, bp Blueprint) {
-	for _, name := range []string{"AGENTD_CONTEXT", "AGENTD_CONTEXT_ORG", "AGENTD_GIT_NAME", "AGENTD_GIT_EMAIL", "AGENTD_GIT_TRAILERS"} {
+	for _, name := range personalEnv {
 		delete(env, name)
 	}
 	env["AGENTD_TRIAL"] = "true"

@@ -41,6 +41,10 @@ var (
 		filters: map[string]fieldKind{"provider": textField, "ownerId": textField, "teamId": textField, "repoUrl": textField, "blueprint": textField, "createdAt": timeField},
 		sort:    []string{"createdAt"},
 	}
+	reviewList = listSpec{
+		filters: map[string]fieldKind{"state": textField, "updatedAt": timeField},
+		sort:    []string{"updatedAt"},
+	}
 	boardList = listSpec{
 		filters: map[string]fieldKind{"name": textField},
 		sort:    []string{"name"},

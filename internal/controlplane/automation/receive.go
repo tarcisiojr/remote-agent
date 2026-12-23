@@ -63,6 +63,8 @@ func (a *Service) ReceiveRepo(ctx context.Context, providerID, triggerID string,
 			return a.receiveNote(ctx, t, *ev)
 		case *scm.CloseEvent:
 			return a.receiveClose(ctx, t, *ev)
+		case *scm.ChangeEvent:
+			return a.receiveChange(ctx, t, *ev)
 		}
 		return unrelated(t), nil
 	})
@@ -231,6 +233,9 @@ func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEv
 }
 
 func (a *Service) receiveNote(ctx context.Context, t cp.Trigger, ev scm.NoteEvent) (Outcome, error) {
+	if t.Review != nil && ev.MRIID > 0 && sameProject(t, ev.Project) && asksReview(t, ev.Body) {
+		return a.receiveReviewRequest(ctx, t, ev)
+	}
 	if ev.Fork {
 		return done("ignorado: o pedido de revisão vem de um fork")
 	}

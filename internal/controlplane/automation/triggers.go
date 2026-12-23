@@ -41,6 +41,8 @@ type CreateTriggerRequest struct {
 	Mention string `json:"mention"`
 	// TeamID é o time que vê o gatilho e as sandboxes dele; vazio, é pessoal.
 	TeamID string `json:"teamId"`
+	// Review liga o revisor de MRs e PRs; ausente, ele fica desligado.
+	Review *cp.TriggerReview `json:"review"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -182,7 +184,12 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, ConnectionID: conn.ID, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
-		Instructions: instructions, Listen: listen, Mention: mention,
+		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review,
+	}
+	if t.Review != nil {
+		if err := a.checkReview(ctx, t); err != nil {
+			return cp.Trigger{}, "", err
+		}
 	}
 	if err := a.checkCommanders(ctx, t, conn); err != nil {
 		return cp.Trigger{}, "", err
@@ -208,6 +215,10 @@ type TriggerPatch struct {
 	Warm *int `json:"warm"`
 	// ConnectionID troca a conta de código do gatilho e das sandboxes dele.
 	ConnectionID *string `json:"connectionId"`
+	// Review liga ou muda o revisor de MRs e PRs.
+	Review *cp.TriggerReview `json:"review"`
+	// ReviewOff desliga o revisor.
+	ReviewOff bool `json:"reviewOff"`
 }
 
 // UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
@@ -253,6 +264,14 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		}
 		t.Agent = *p.Agent
 	}
+	if p.Review != nil {
+		if p.ReviewOff {
+			return cp.Trigger{}, fmt.Errorf("%w: envie review ou reviewOff, e não os dois", cp.ErrInvalidInput)
+		}
+		if err := a.checkReview(ctx, t); err != nil {
+			return cp.Trigger{}, err
+		}
+	}
 	if p.Warm != nil && (*p.Warm < 0 || *p.Warm > cp.MaxWarm) {
 		return cp.Trigger{}, fmt.Errorf("%w: as reservas vão de 0 a %d", cp.ErrInvalidInput, cp.MaxWarm)
 	}
@@ -293,6 +312,17 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 			return cp.Trigger{}, err
 		}
 		a.svc.Audit(ctx, user, "trigger.agent", id, t.Agent)
+	}
+	if p.Review != nil || p.ReviewOff {
+		if err := a.store.SetTriggerReview(ctx, id, p.Review); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.Review = p.Review
+		detail := "desligado"
+		if t.Review != nil {
+			detail = fmt.Sprintf("ligado, a cada push: %t", t.Review.EveryPush)
+		}
+		a.svc.Audit(ctx, user, "trigger.review", id, detail)
 	}
 	return t, nil
 }

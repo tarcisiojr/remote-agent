@@ -53,7 +53,7 @@ func (s *Service) PushEnv(ctx context.Context, user User, name string, value *st
 	var delivered atomic.Int32
 	var wg sync.WaitGroup
 	for _, sb := range sbs {
-		if sb.State != StateRunning {
+		if sb.State != StateRunning || sb.Locked() {
 			continue
 		}
 		wg.Go(func() {

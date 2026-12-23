@@ -34,6 +34,8 @@ type UsageRun struct {
 func RunOf(sb Sandbox) (UsageRun, bool) {
 	kind := UsageByPerson
 	switch {
+	case sb.Reviewer():
+		kind = UsageByTask
 	case sb.Pool != "":
 		kind = UsageByReserve
 	case sb.OriginTask != "":

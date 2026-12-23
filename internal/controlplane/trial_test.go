@@ -198,7 +198,7 @@ func TestApagarASandboxDeTeste(t *testing.T) {
 		t.Fatalf("testes: %+v %v", list, err)
 	}
 	for range 2 { // a segunda já não acha nada
-		if err := e.Svc.DropTrial(ctx, list[0]); err != nil {
+		if err := e.Svc.DropLocked(ctx, list[0]); err != nil {
 			t.Fatal(err)
 		}
 		e.Svc.Wait()
@@ -206,7 +206,7 @@ func TestApagarASandboxDeTeste(t *testing.T) {
 	if list, err := e.Svc.Trials(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("sobrou: %+v %v", list, err)
 	}
-	if err := e.Svc.DropTrial(ctx, cp.Sandbox{State: cp.StateProvisioning}); err != nil {
+	if err := e.Svc.DropLocked(ctx, cp.Sandbox{State: cp.StateProvisioning}); err != nil {
 		t.Fatalf("a que ainda sobe fica para depois: %v", err)
 	}
 }

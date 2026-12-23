@@ -33,7 +33,7 @@ type GitAccess struct {
 	Connection Connection
 	Username   string
 	Token      string
-	// ReadOnly recusa o push: a sandbox de teste só lê o repositório.
+	// ReadOnly recusa o push: as sandboxes de teste e de revisor só leem o repositório.
 	ReadOnly bool
 }
 
@@ -64,7 +64,7 @@ func (s *Service) AgentGit(ctx context.Context, sandboxID string) (GitAccess, er
 	if err != nil {
 		return GitAccess{}, err
 	}
-	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token, ReadOnly: sb.Trial()}, nil
+	return GitAccess{SandboxID: sb.ID, TeamID: sb.TeamID, Owner: owner, RepoURL: sb.RepoURL, BaseURL: account.BaseURL, Connection: account.Connection, Username: p.GitUser, Token: account.Token, ReadOnly: sb.Locked()}, nil
 }
 
 // CheckGitRead diz se o git da sandbox pode ler, sem credencial, outro
