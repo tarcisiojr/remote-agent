@@ -93,7 +93,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 			ID: id("plb"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Kind: cp.ProfilePlaybook, Name: "p", Enabled: true,
 			Version: 1, Files: cp.Playbook{Name: "p", Text: "faça"}.Files(),
 		}, cp.DefaultProfilePolicy),
-		store.SetFirstPrompt(ctx, id("sbx"), "faça"),
+		store.SetFirstPrompt(ctx, id("sbx"), cp.FirstPrompt{Text: "faça"}),
 	)
 	for _, v := range []cp.Variable{{ID: id("own"), OwnerID: owner, Repo: "gitlab.com/g/p", Name: strings.ToUpper(strings.ReplaceAll(id("own"), "-", "_"))}, {ID: id("var"), TeamID: id("team"), Name: "TOKEN"}} {
 		_, _, err := store.PutVariable(ctx, v, 1000)

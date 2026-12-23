@@ -239,7 +239,7 @@ func TestAuxiliares(t *testing.T) {
 	if text, _ := automation.NoteText(cp.Trigger{}, strings.Repeat("ç", 3000)); !strings.Contains(text, "truncado") {
 		t.Fatal("comentário longo deveria ser truncado")
 	}
-	long := automation.IssuePrompt(automation.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b", "")
+	long := automation.IssuePrompt(automation.IssueInput{IID: 1, Description: strings.Repeat("x", 7000)}, "b", "", 0)
 	if !strings.Contains(long, "descrição truncada") {
 		t.Fatal("descrição longa deveria ser truncada")
 	}

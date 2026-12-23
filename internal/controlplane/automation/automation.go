@@ -160,6 +160,8 @@ type IssueInput struct {
 	AskedAt time.Time
 	// Outsider indica que o texto não é, com certeza, de quem comanda o agente.
 	Outsider bool
+	// Partial indica que a descrição vazia é porque não veio, e não porque a issue não tem.
+	Partial bool
 }
 
 // TaskBranch é o branch de trabalho de uma issue.

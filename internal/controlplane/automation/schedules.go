@@ -85,6 +85,11 @@ func (a *Service) fill(ctx context.Context, user, owner cp.User, t *cp.Trigger, 
 	if name == "" || utf8.RuneCountInString(name) > maxTriggerName || strings.ContainsFunc(name, cp.HiddenRune) {
 		return fmt.Errorf("%w: dê um nome de até %d caracteres", cp.ErrInvalidInput, maxTriggerName)
 	}
+	if t.ID != "" && req.TeamID != t.TeamID {
+		if err := a.movesPlaybook(ctx, owner, *t, req); err != nil {
+			return err
+		}
+	}
 	var err error
 	if !req.keepsText(*t) || t.ID == "" {
 		if req.Playbook != nil {
@@ -215,7 +220,7 @@ func (a *Service) CreateSchedule(ctx context.Context, user cp.User, req Schedule
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, err
 	}
-	a.svc.Audit(ctx, user, "schedule.create", t.ID, t.Name+a.accountNote(ctx, t.ConnectionID))
+	a.svc.Audit(ctx, user, "schedule.create", t.ID, t.Name+createdWith(t.Playbook)+a.accountNote(ctx, t.ConnectionID))
 	return a.store.GetTrigger(ctx, t.ID)
 }
 

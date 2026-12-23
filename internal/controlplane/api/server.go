@@ -531,20 +531,16 @@ func bodyError(err error) *apiError {
 // newSandboxRequest é o pedido de uma sandbox, com o playbook de onde o texto saiu.
 type newSandboxRequest struct {
 	cp.CreateSandboxRequest
-	// PlaybookID só conta o uso: o que vale é o texto de prompt.
+	// PlaybookID conta o uso e traz o agente sugerido: o que vale é o texto de prompt.
 	PlaybookID string `json:"playbookId,omitempty"`
 }
 
-// usablePlaybook confere se a pessoa pode usar o playbook que diz ter usado.
-func (s *Server) usablePlaybook(w http.ResponseWriter, r *http.Request, id, teamID string) bool {
+// usablePlaybook é o playbook que a pessoa diz ter usado, se puder usá-lo; vazio, sem id.
+func (s *Server) usablePlaybook(r *http.Request, id, teamID string) (cp.Playbook, error) {
 	if id == "" {
-		return true
+		return cp.Playbook{}, nil
 	}
-	if _, err := s.profiles.Playbook(r.Context(), UserFrom(r), id, 0, teamID); err != nil {
-		writeDomainError(w, err)
-		return false
-	}
-	return true
+	return s.profiles.Playbook(r.Context(), UserFrom(r), id, 0, teamID)
 }
 
 func (s *Server) countPlaybook(r *http.Request, id string) {
@@ -558,9 +554,12 @@ func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
 	if !DecodeJSON(w, r, &req) {
 		return
 	}
-	if !s.usablePlaybook(w, r, req.PlaybookID, req.TeamID) {
+	p, err := s.usablePlaybook(r, req.PlaybookID, req.TeamID)
+	if err != nil {
+		writeDomainError(w, err)
 		return
 	}
+	req.PromptAgent = p.Agent
 	sb, err := s.svc.CreateSandbox(r.Context(), UserFrom(r), req.CreateSandboxRequest)
 	if err != nil {
 		writeDomainError(w, err)
@@ -676,8 +675,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	giveBack := func() {}
 	if !background {
-		if cmd, err = s.firstPrompt(r, sb, req, cmd); err != nil {
+		if cmd, giveBack, err = s.firstPrompt(r, sb, req, cmd); err != nil {
 			writeDomainError(w, err)
 			return
 		}
@@ -689,6 +689,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		mark = s.svc.SessionMark(r.Context(), sb, "")
 	}
 	name, err := s.svc.OpenSession(r.Context(), s.relay, sb, cp.SessionRequest{Name: req.Name, Launch: cmd, Mark: mark})
+	if err != nil {
+		giveBack()
+	}
 	if errors.Is(err, cp.ErrSandboxOutdated) {
 		writeDomainError(w, err)
 		return
@@ -696,9 +699,6 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "agent_error", err.Error())
 		return
-	}
-	if req.WithPrompt && !background {
-		s.svc.PromptDelivered(r.Context(), sb.ID)
 	}
 	if !background {
 		s.countPlaybook(r, req.PlaybookID)
@@ -708,7 +708,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // firstPrompt põe na sessão o pedido da pessoa: o guardado com a sandbox ou o de agora.
-func (s *Server) firstPrompt(r *http.Request, sb cp.Sandbox, req newSession, launch cp.AgentLaunch) (cp.AgentLaunch, error) {
+// giveBack devolve o guardado, se a sessão não abrir.
+func (s *Server) firstPrompt(r *http.Request, sb cp.Sandbox, req newSession, launch cp.AgentLaunch) (_ cp.AgentLaunch, giveBack func(), err error) {
 	starts := 0
 	for _, asked := range []bool{req.WithBrief, req.WithPrompt, req.Prompt != ""} {
 		if asked {
@@ -716,31 +717,27 @@ func (s *Server) firstPrompt(r *http.Request, sb cp.Sandbox, req newSession, lau
 		}
 	}
 	if starts > 1 {
-		return launch, fmt.Errorf("%w: a sessão começa com um texto só: o resumo, o pedido guardado ou um novo", cp.ErrInvalidInput)
+		return launch, nil, fmt.Errorf("%w: a sessão começa com um texto só: o resumo, o pedido guardado ou um novo", cp.ErrInvalidInput)
 	}
-	user, text := UserFrom(r), req.Prompt
-	if req.PlaybookID != "" {
-		if _, err := s.profiles.Playbook(r.Context(), user, req.PlaybookID, 0, sb.TeamID); err != nil {
-			return launch, err
-		}
+	if _, err := s.usablePlaybook(r, req.PlaybookID, sb.TeamID); err != nil {
+		return launch, nil, err
 	}
+	text, giveBack := req.Prompt, func() {}
 	if req.WithPrompt {
-		saved, err := s.svc.FirstPrompt(r.Context(), user, sb.ID)
-		if errors.Is(err, cp.ErrNotFound) {
-			err = fmt.Errorf("%w: o pedido desta sandbox já foi usado", cp.ErrConflict)
+		if text, giveBack, err = s.svc.TakeFirstPrompt(r.Context(), sb.ID); err != nil {
+			return launch, nil, err
 		}
-		if err != nil {
-			return launch, err
-		}
-		text = saved
 	}
-	return s.svc.WithPrompt(user, launch, text)
+	if launch, err = s.svc.WithPrompt(UserFrom(r), launch, text); err != nil {
+		giveBack()
+	}
+	return launch, giveBack, err
 }
 
 // handleFirstPrompt mostra o pedido que a sandbox ainda não recebeu.
 func (s *Server) handleFirstPrompt(w http.ResponseWriter, r *http.Request) {
-	text, err := s.svc.FirstPrompt(r.Context(), UserFrom(r), r.PathValue("id"))
-	respond(w, http.StatusOK)(renderedPlaybook{text}, err)
+	p, err := s.svc.FirstPrompt(r.Context(), UserFrom(r), r.PathValue("id"))
+	respond(w, http.StatusOK)(p, err)
 }
 
 // relayed confere a posse da sandbox, registra a ação e repassa ao Relay.

@@ -58,7 +58,7 @@ func (s *Server) sandboxRoutes(mux *http.ServeMux) {
 		},
 		route{
 			pattern: "GET /api/v1/sandboxes/{id}/prompt", summary: "Mostra o pedido com que a primeira sessão começa", handler: s.handleFirstPrompt,
-			note: "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado.", out: renderedPlaybook{},
+			note: "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado. `agent` é o que o playbook sugeriu, se sugeriu algum.", out: cp.FirstPrompt{},
 		},
 		route{pattern: "DELETE /api/v1/sandboxes/{id}/sessions/{name}", summary: "Encerra uma sessão", handler: s.handleKillSession, scopes: write},
 		route{

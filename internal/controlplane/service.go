@@ -148,6 +148,8 @@ type CreateSandboxRequest struct {
 	Size string `json:"size"`
 	// Prompt é o pedido com que a primeira sessão dela começa; só pelo navegador.
 	Prompt string `json:"prompt"`
+	// PromptAgent é o agente que o playbook do pedido sugere.
+	PromptAgent string `json:"-"`
 	// Auto marca o título que veio de uma tarefa: o agente pode melhorá-lo.
 	Auto bool `json:"-"`
 	// Agent é o agente da tarefa que a sandbox vai rodar; vazio, com Auto, é o do
@@ -375,7 +377,7 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 		return Sandbox{}, s.nameRunning(ctx, user, user.ID, sb.TeamID, err)
 	}
 	if prompt != "" { // ela já existe: sem o pedido, a pessoa ainda pode escrevê-lo na sessão
-		if err := s.store.SetFirstPrompt(ctx, id, prompt); err != nil {
+		if err := s.store.SetFirstPrompt(ctx, id, FirstPrompt{Text: prompt, Agent: req.PromptAgent}); err != nil {
 			s.log.ErrorContext(ctx, "o pedido da sandbox não foi guardado", "sandbox", id, "erro", err)
 		}
 	}

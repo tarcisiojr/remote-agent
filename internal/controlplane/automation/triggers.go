@@ -230,7 +230,7 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	if err := a.store.CreateTrigger(ctx, t); err != nil {
 		return cp.Trigger{}, "", err
 	}
-	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL)+cp.TeamAccountNote(conn))
+	a.svc.Audit(ctx, user, "trigger.create", t.ID, strings.TrimSpace(req.Name+" "+req.RepoURL)+createdWith(t.Playbook)+cp.TeamAccountNote(conn))
 	created, err := a.store.GetTrigger(ctx, t.ID)
 	return created, secret, err
 }
@@ -281,6 +281,7 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	if err := a.checkToken(ctx, user, t); err != nil {
 		return cp.Trigger{}, err
 	}
+	old := t
 	if p.AllowedUsers != nil {
 		if err := cp.Authorize(user, cp.LendTrigger, t.Resource()); err != nil {
 			return cp.Trigger{}, err
@@ -384,7 +385,11 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		a.svc.Audit(ctx, user, "trigger.users", id, strings.Join(t.AllowedUsers, " "))
 	}
 	if p.Instructions != nil || p.Playbook != nil {
-		if err := a.store.SetTriggerInstructions(ctx, id, t.Instructions, t.Playbook); err != nil {
+		err := a.store.SetTriggerInstructions(ctx, old, t.Instructions, t.Playbook)
+		if errors.Is(err, cp.ErrConflict) {
+			err = fmt.Errorf("%w: o playbook deste gatilho mudou enquanto você editava; abra de novo", cp.ErrConflict)
+		}
+		if err != nil {
 			return cp.Trigger{}, err
 		}
 		a.svc.Audit(ctx, user, "trigger.instructions", id, playbookNote(t.Playbook))

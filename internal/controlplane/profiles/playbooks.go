@@ -70,25 +70,32 @@ func (s *Service) savePlaybook(ctx context.Context, user cp.User, item cp.Profil
 
 var errNoPersonalPlaybooks = fmt.Errorf("%w: as regras da organização ou do time não aceitam playbooks pessoais", cp.ErrInvalidInput)
 
+// errOtherTeam recusa levar o playbook de um time para fora dele: quem vê a sandbox ou
+// o gatilho leria um texto que não é do time dela.
+var errOtherTeam = fmt.Errorf("%w: este playbook é de um time e só vale no que é dele", cp.ErrInvalidInput)
+
 // Playbook é o playbook na versão pedida (zero: a em vigor), se a pessoa puder usá-lo
-// no time (vazio: no que é só dela).
-func (s *Service) Playbook(ctx context.Context, user cp.User, id string, version int, teamID string) (UsablePlaybook, error) {
+// no time (vazio: no que é só dela, onde o de um time também não vale).
+func (s *Service) Playbook(ctx context.Context, user cp.User, id string, version int, teamID string) (cp.Playbook, error) {
 	i, err := s.item(ctx, user, cp.ReadProfile, id, version)
 	if err != nil {
-		return UsablePlaybook{}, err
+		return cp.Playbook{}, err
 	}
-	if i.Level == cp.ProfilePerson {
+	switch i.Level {
+	case cp.ProfileTeam:
+		if i.TeamID != teamID {
+			return cp.Playbook{}, errOtherTeam
+		}
+	case cp.ProfilePerson:
 		policy, err := s.effectivePolicy(ctx, teamID)
 		if err != nil {
-			return UsablePlaybook{}, err
+			return cp.Playbook{}, err
 		}
 		if !policy.PersonalPlaybooks {
-			return UsablePlaybook{}, errNoPersonalPlaybooks
+			return cp.Playbook{}, errNoPersonalPlaybooks
 		}
 	}
-	p, err := cp.PlaybookOf(i)
-	i.Files = nil
-	return UsablePlaybook{i, p}, err
+	return cp.PlaybookOf(i)
 }
 
 // Playbooks lista os que a pessoa pode escolher: os dela, os dos times e os da
@@ -140,7 +147,7 @@ func (s *Service) Render(ctx context.Context, user cp.User, id string, req Rende
 	if err != nil {
 		return "", err
 	}
-	text, err := p.Playbook.Render(req.Values, nil)
+	text, err := p.Render(req.Values, nil)
 	if err != nil {
 		return "", err
 	}

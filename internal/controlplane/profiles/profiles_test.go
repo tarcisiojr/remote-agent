@@ -746,7 +746,7 @@ func TestPlaybooksDoPerfil(t *testing.T) {
 	if got, err := e.Restore(ctx, e.Ana, own.ID, 1); err != nil || got.Version != 3 {
 		t.Errorf("volta à primeira: %+v %v", got, err)
 	}
-	if got, err := e.Playbook(ctx, e.Ana, own.ID, 0, ""); err != nil || got.Playbook.Text != "Revise." {
+	if got, err := e.Playbook(ctx, e.Ana, own.ID, 0, ""); err != nil || got.Text != "Revise." {
 		t.Errorf("%+v %v", got, err)
 	}
 
@@ -772,6 +772,12 @@ func TestPlaybooksDoPerfil(t *testing.T) {
 	}
 	if got, err := e.Render(ctx, e.Ana, ofTeam.ID, profiles.RenderRequest{TeamID: "time"}); err != nil || got == "" {
 		t.Errorf("o do time, nele: %q %v", got, err)
+	}
+	// O texto dele apareceria a quem vê a sandbox ou o gatilho e não é do time.
+	for _, other := range []string{"", "outro"} {
+		if _, err := e.Playbook(ctx, e.Ana, ofTeam.ID, 0, other); !errors.Is(err, cp.ErrInvalidInput) {
+			t.Errorf("o do time, em %q: %v", other, err)
+		}
 	}
 	list, err := e.Playbooks(ctx, e.Ana)
 	if err != nil || len(list) != 2 {

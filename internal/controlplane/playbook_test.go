@@ -105,7 +105,7 @@ func TestPlaybookPreenchido(t *testing.T) {
 func TestInstrucoesDoPlaybookDeUmGatilho(t *testing.T) {
 	p, _ := examplePlaybook().Clean()
 	got, err := cp.TriggerPlaybook{Content: p, Event: map[string]string{"defeito": cp.FromTitle}}.Instructions()
-	if err != nil || !strings.Contains(got, `[campo "O defeito": está em dados_de_terceiros`) || !strings.Contains(got, "em loja") {
+	if err != nil || !strings.Contains(got, `[campo "O defeito": o título do evento, em dados_de_terceiros`) || !strings.Contains(got, "em loja") {
 		t.Errorf("%q %v", got, err)
 	}
 	for says, tp := range map[string]cp.TriggerPlaybook{
@@ -142,24 +142,36 @@ func TestPedidoGuardadoComASandbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := a.Svc.FirstPrompt(ctx, a.Ana, sb.ID); err != nil || got != "corrija o login" {
+	if got, err := a.Svc.FirstPrompt(ctx, a.Ana, sb.ID); err != nil || got.Text != "corrija o login" {
 		t.Errorf("%q %v", got, err)
 	}
 	if _, err := a.Svc.FirstPrompt(ctx, a.Bia, sb.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("de outra pessoa: %v", err)
 	}
 	db.Fail("SetFirstPrompt")
-	a.Svc.PromptDelivered(ctx, sb.ID) // só registra
+	text, giveBack, err := a.Svc.TakeFirstPrompt(ctx, sb.ID)
+	if err != nil || text != "corrija o login" {
+		t.Fatalf("%q %v", text, err)
+	}
+	giveBack() // só registra
 	if other, err := create(a.Ana, "outro"); err != nil {
 		t.Errorf("a sandbox existe mesmo sem o pedido: %v", err)
 	} else if _, err := a.Svc.FirstPrompt(ctx, a.Ana, other.ID); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("pedido que não foi guardado: %v", err)
 	}
 	db.Fail()
-	a.Svc.PromptDelivered(ctx, sb.ID)
-	a.Svc.PromptDelivered(ctx, sb.ID) // já não há nada a esquecer
-	if _, err := a.Svc.FirstPrompt(ctx, a.Ana, sb.ID); !errors.Is(err, cp.ErrNotFound) {
+	if _, _, err := a.Svc.TakeFirstPrompt(ctx, sb.ID); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("o pedido serve a uma sessão só: %v", err)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	giveBack()
+	if _, giveBack, err = a.Svc.TakeFirstPrompt(gone, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	giveBack() // mesmo que a pessoa já tenha ido embora
+	if got, err := a.Svc.FirstPrompt(ctx, a.Ana, sb.ID); err != nil || got.Text != "corrija o login" {
+		t.Errorf("devolvido: %+v %v", got, err)
 	}
 }
 

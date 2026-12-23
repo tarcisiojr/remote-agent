@@ -408,6 +408,9 @@ func (a *Service) openReviewer(ctx context.Context, j *reviewJob, sb cp.Sandbox)
 		return err
 	}
 	_, err = a.svc.OpenSession(ctx, a.sessions, sb, cp.SessionRequest{Name: "revisao", Launch: cmd, Mark: a.reviewMark(ctx, *j)})
+	if err == nil {
+		a.countPlaybook(ctx, j.trigger)
+	}
 	return err
 }
 

@@ -15,5 +15,6 @@ CREATE INDEX triggers_playbook ON triggers ((playbook ->> 'id')) WHERE playbook 
 -- O pedido com que a primeira sessão da sandbox começa. Some ao ser usado.
 CREATE TABLE sandbox_prompts (
     sandbox_id text PRIMARY KEY REFERENCES sandboxes (id) ON DELETE CASCADE,
-    text       text NOT NULL
+    text       text NOT NULL,
+    agent      text NOT NULL DEFAULT '' -- o que o playbook sugeriu
 );

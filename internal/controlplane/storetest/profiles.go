@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -194,19 +195,40 @@ func testPlaybooks(t *testing.T, s cp.Store) {
 	check("apagar", s.DeleteProfileItem(ctx, "p-1") == nil)
 	kept, _ := s.GetTrigger(ctx, "trg-p")
 	check("o gatilho guarda a cópia", kept.Playbook != nil && kept.Playbook.Content.Name == "igual")
-	check("solta o playbook", s.SetTriggerInstructions(ctx, "trg-p", "y", nil) == nil)
+	newer := *pinned
+	newer.Version = 2
+	check("aceita a versão nova", s.SetTriggerInstructions(ctx, kept, "x2", &newer) == nil)
+	check("quem leu a versão antes não a desfaz", errors.Is(s.SetTriggerInstructions(ctx, kept, "x", pinned), cp.ErrConflict))
+	moved := kept
+	moved.Name = "outro"
+	check("nem pelo agendamento", errors.Is(s.UpdateSchedule(ctx, kept, moved), cp.ErrConflict))
+	kept, _ = s.GetTrigger(ctx, "trg-p")
+	check("segue na nova", kept.Instructions == "x2" && kept.Playbook.Version == 2)
+	check("solta o playbook", s.SetTriggerInstructions(ctx, kept, "y", nil) == nil)
+	check("quem a leu com playbook não grava mais", errors.Is(s.SetTriggerInstructions(ctx, kept, "x", &newer), cp.ErrConflict))
 	kept, _ = s.GetTrigger(ctx, "trg-p")
 	check("sem playbook", kept.Playbook == nil && kept.Instructions == "y")
 
-	check("pedido de uma sandbox que não existe", errors.Is(s.SetFirstPrompt(ctx, "nao", "x"), cp.ErrNotFound))
+	check("pedido de uma sandbox que não existe", errors.Is(s.SetFirstPrompt(ctx, "nao", cp.FirstPrompt{Text: "x"}), cp.ErrNotFound))
 	check("sandbox", s.CreateSandbox(ctx, cp.Sandbox{ID: "sbx-pedido", OwnerID: owner.ID, Blueprint: "linux", State: cp.StateRunning}, cp.Quota{}) == nil)
 	_, err = s.FirstPrompt(ctx, "sbx-pedido")
 	check("sem pedido", errors.Is(err, cp.ErrNotFound))
-	check("guarda e troca", s.SetFirstPrompt(ctx, "sbx-pedido", "um") == nil && s.SetFirstPrompt(ctx, "sbx-pedido", "dois") == nil)
-	text, _ := s.FirstPrompt(ctx, "sbx-pedido")
-	check("o último", text == "dois")
-	check("apaga uma vez", s.SetFirstPrompt(ctx, "sbx-pedido", "") == nil && errors.Is(s.SetFirstPrompt(ctx, "sbx-pedido", ""), cp.ErrNotFound))
-	_ = s.SetFirstPrompt(ctx, "sbx-pedido", "três")
+	one, two := cp.FirstPrompt{Text: "um"}, cp.FirstPrompt{Text: "dois", Agent: "claude"}
+	check("guarda e troca", s.SetFirstPrompt(ctx, "sbx-pedido", one) == nil && s.SetFirstPrompt(ctx, "sbx-pedido", two) == nil)
+	saved, _ := s.FirstPrompt(ctx, "sbx-pedido")
+	check("o último", saved == two)
+	var taken atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if p, err := s.TakeFirstPrompt(ctx, "sbx-pedido"); err == nil && p == two {
+				taken.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	check("só uma sessão o retira", taken.Load() == 1)
+	_ = s.SetFirstPrompt(ctx, "sbx-pedido", one)
 	check("some com a sandbox", s.DeleteSandbox(ctx, "sbx-pedido") == nil)
 	_, err = s.FirstPrompt(ctx, "sbx-pedido")
 	check("sumiu", errors.Is(err, cp.ErrNotFound))

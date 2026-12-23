@@ -381,7 +381,7 @@ func (a *Service) startWaiting(ctx context.Context, waiting cp.Task) {
 	default:
 		prompt := task.Pending + c.news
 		if task.SandboxID != "" { // apagada com a conversa enquanto a tarefa esperava
-			issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, URL: task.IssueURL, Outsider: true}
+			issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, URL: task.IssueURL, Outsider: true, Partial: true}
 			prompt = RestartPrompt(t, task, issue, prompt)
 		}
 		_ = a.run(ctx, owner, t, task, sessionName(task), prompt) // a falha já está na tarefa

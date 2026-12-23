@@ -74,7 +74,7 @@ func TestInstrucaoQueNaoPodeSerEntregue(t *testing.T) {
 }
 
 func TestDescricaoTruncadaNaoQuebraAcentos(t *testing.T) {
-	got := automation.IssuePrompt(automation.IssueInput{Description: "x" + strings.Repeat("ç", 4000)}, "b", "")
+	got := automation.IssuePrompt(automation.IssueInput{Description: "x" + strings.Repeat("ç", 4000)}, "b", "", 0)
 	if strings.ToValidUTF8(got, "") != got || !strings.Contains(got, "descrição truncada") {
 		t.Fatal("o corte deveria respeitar os caracteres")
 	}

@@ -376,7 +376,8 @@ type TriggerStore interface {
 	ListTriggers(ctx context.Context, reach Reach) ([]Trigger, error)
 	SetTriggerUsers(ctx context.Context, id string, users []string) error
 	// SetTriggerInstructions troca, juntos, as instruções e o playbook de onde saíram (nil, nenhum).
-	SetTriggerInstructions(ctx context.Context, id, text string, p *TriggerPlaybook) error
+	// ErrConflict se o playbook ou a versão não são mais os de old.
+	SetTriggerInstructions(ctx context.Context, old Trigger, text string, p *TriggerPlaybook) error
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	SetTriggerAgent(ctx context.Context, id, agent string) error
 	SetTriggerWarm(ctx context.Context, id string, warm int) error

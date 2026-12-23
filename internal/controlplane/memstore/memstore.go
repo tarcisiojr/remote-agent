@@ -76,9 +76,9 @@ type Store struct {
 	drives         []cp.SessionDrive // na ordem de criação
 	handoffs       []cp.Handoff      // na ordem de criação
 	briefs         map[string]cp.SandboxBrief
-	prompts        map[string]string       // por sandbox
-	prints         map[string][]savedPrint // por sandbox, do mais antigo para o mais novo
-	printPosts     []cp.PrintPost          // na ordem de criação
+	prompts        map[string]cp.FirstPrompt // por sandbox
+	prints         map[string][]savedPrint   // por sandbox, do mais antigo para o mais novo
+	printPosts     []cp.PrintPost            // na ordem de criação
 	flowCards      map[cardKey]cp.FlowCard
 	reviews        map[string]cp.Review
 	fixes          map[string]cp.ChangeFix
@@ -97,7 +97,7 @@ func New() *Store {
 	return &Store{
 		users:         map[string]cp.User{},
 		upkeep:        map[string]cp.Upkeep{},
-		prompts:       map[string]string{},
+		prompts:       map[string]cp.FirstPrompt{},
 		prints:        map[string][]savedPrint{},
 		flowCards:     map[cardKey]cp.FlowCard{},
 		reviews:       map[string]cp.Review{},
@@ -542,7 +542,7 @@ func (s *Store) UpdateSchedule(_ context.Context, old, next cp.Trigger) error {
 	if !ok {
 		return cp.ErrNotFound
 	}
-	if t.TeamID != old.TeamID || t.RepoURL != old.RepoURL || t.ConnectionID != old.ConnectionID || t.Blueprint != old.Blueprint || t.PermissionMode != old.PermissionMode {
+	if t.TeamID != old.TeamID || t.RepoURL != old.RepoURL || t.ConnectionID != old.ConnectionID || t.Blueprint != old.Blueprint || t.PermissionMode != old.PermissionMode || !t.SamePlaybook(old) {
 		return cp.ErrConflict
 	}
 	if err := s.checkTeam(next.TeamID, t.OwnerID); err != nil {
@@ -593,15 +593,18 @@ func (s *Store) SetTriggerUsers(_ context.Context, id string, users []string) er
 	return nil
 }
 
-func (s *Store) SetTriggerInstructions(_ context.Context, id, text string, p *cp.TriggerPlaybook) error {
+func (s *Store) SetTriggerInstructions(_ context.Context, old cp.Trigger, text string, p *cp.TriggerPlaybook) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.triggers[id]
+	t, ok := s.triggers[old.ID]
 	if !ok {
 		return cp.ErrNotFound
 	}
+	if !t.SamePlaybook(old) {
+		return cp.ErrConflict
+	}
 	t.Instructions, t.Playbook = text, p
-	s.triggers[id] = t
+	s.triggers[t.ID] = t
 	return nil
 }
 

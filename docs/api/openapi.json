@@ -3414,6 +3414,20 @@
           "blocking"
         ]
       },
+      "FirstPrompt": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
       "FixPolicy": {
         "type": "object",
         "properties": {
@@ -23369,7 +23383,7 @@
     },
     "/api/v1/sandboxes/{id}/prompt": {
       "get": {
-        "description": "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Só para quem é dono dela; 404 se não há pedido ou se ele já foi usado. `agent` é o que o playbook sugeriu, se sugeriu algum.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getSandboxesByIdPrompt",
         "parameters": [
           {
@@ -23386,7 +23400,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RenderedPlaybook"
+                  "$ref": "#/components/schemas/FirstPrompt"
                 }
               }
             },

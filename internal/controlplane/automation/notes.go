@@ -354,7 +354,7 @@ func (a *Service) deliverBy(ctx context.Context, owner cp.User, t cp.Trigger, ta
 	}
 	session := sessionName(task)
 	if gone {
-		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL, Outsider: in.Outsider}
+		issue := IssueInput{Project: task.Project, IID: task.IssueIID, Title: task.Title, Description: in.Description, URL: task.IssueURL, Outsider: in.Outsider, Partial: true}
 		return a.run(ctx, owner, t, task, session, RestartPrompt(t, task, issue, prompt))
 	}
 	if err := a.reopen(ctx, owner, t, task, session, prompt); err != nil && !a.waits(ctx, task, prompt, err) {

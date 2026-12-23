@@ -547,12 +547,13 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, from, to time.Ti
 }
 
 func (s *Store) UpdateSchedule(ctx context.Context, old, t cp.Trigger) error {
+	pin, version := pinOf(old)
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE triggers SET name = $2, repo_url = $3, blueprint = $4, permission_mode = $5, instructions = $6,
 			cron = $7, time_zone = $8, next_run_at = $9, agent = $10, team_id = NULLIF($11, ''), connection_id = $16, playbook = $18
-			WHERE id = $1 AND repo_url = $12 AND blueprint = $13 AND permission_mode = $14 AND coalesce(team_id, '') = $15 AND connection_id = $17`,
+			WHERE id = $1 AND repo_url = $12 AND blueprint = $13 AND permission_mode = $14 AND coalesce(team_id, '') = $15 AND connection_id = $17 AND `+fmt.Sprintf(samePlaybook, 19, 20),
 			t.ID, t.Name, t.RepoURL, t.Blueprint, t.PermissionMode, t.Instructions, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID,
-			old.RepoURL, old.Blueprint, old.PermissionMode, old.TeamID, t.ConnectionID, old.ConnectionID, t.Playbook)
+			old.RepoURL, old.Blueprint, old.PermissionMode, old.TeamID, t.ConnectionID, old.ConnectionID, t.Playbook, pin, version)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -617,10 +618,6 @@ func (s *Store) SetTriggerWaitDays(ctx context.Context, id string, days int) err
 
 func (s *Store) SetTriggerWarm(ctx context.Context, id string, warm int) error {
 	return s.changeOne(ctx, "UPDATE triggers SET warm = $2 WHERE id = $1", id, warm)
-}
-
-func (s *Store) SetTriggerInstructions(ctx context.Context, id, text string, p *cp.TriggerPlaybook) error {
-	return s.changeOne(ctx, "UPDATE triggers SET instructions = $2, playbook = $3 WHERE id = $1", id, text, p)
 }
 
 func (s *Store) SetTriggerEvent(ctx context.Context, id, result string) error {

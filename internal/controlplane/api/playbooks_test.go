@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	cp "remote-agents/internal/controlplane"
@@ -73,7 +75,7 @@ func TestPlaybooksPelaAPI(t *testing.T) {
 func TestSessaoComPedidoPelaAPI(t *testing.T) {
 	s := newSharedScene(t)
 	var p struct{ ID string }
-	_ = json.Unmarshal([]byte(s.call(s.ana, http.MethodPost, "/profiles/me/playbooks", fixPlaybook, 201)), &p)
+	_ = json.Unmarshal([]byte(s.call(s.ana, http.MethodPost, "/profiles/me/playbooks", strings.Replace(fixPlaybook, `{"name"`, `{"agent":"claude","name"`, 1), 201)), &p)
 	var sb cp.Sandbox
 	s.call(s.ana, http.MethodPost, "/sandboxes", `{"blueprint":"linux-claude","prompt":"x","playbookId":"nao"}`, 404)
 	_ = json.Unmarshal([]byte(s.call(s.ana, http.MethodPost, "/sandboxes", `{"blueprint":"linux-claude","prompt":"corrija o login","playbookId":"`+p.ID+`"}`, 202)), &sb)
@@ -84,7 +86,21 @@ func TestSessaoComPedidoPelaAPI(t *testing.T) {
 	}
 	s.call(s.ana, http.MethodPost, at+"/sessions", `{"withPrompt":true,"prompt":"outro"}`, 422)
 	s.call(s.ana, http.MethodPost, at+"/sessions", `{"prompt":"x","playbookId":"nao"}`, 404)
-	s.call(s.ana, http.MethodPost, at+"/sessions", `{"withPrompt":true}`, 201)
+	refuse := func(err error) { s.relay.mu.Lock(); defer s.relay.mu.Unlock(); s.relay.refuse = err }
+	refuse(errors.New("relay fora do ar"))
+	s.call(s.ana, http.MethodPost, at+"/sessions", `{"withPrompt":true}`, 502)
+	refuse(nil)
+	if got := s.call(s.ana, http.MethodGet, at+"/prompt", "", 200); !strings.Contains(got, `"agent":"claude"`) {
+		t.Errorf("a sessão que não abriu devolve o pedido: %s", got)
+	}
+	// Duas abas ao mesmo tempo: uma abre, a outra sabe que já foi.
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			_, _ = do(t, s.ana, http.MethodPost, s.ts.URL+"/api/v1"+at+"/sessions", `{"withPrompt":true}`, csrf)
+		})
+	}
+	wg.Wait()
 	s.call(s.ana, http.MethodGet, at+"/prompt", "", 404)
 	s.call(s.ana, http.MethodPost, at+"/sessions", `{"withPrompt":true}`, 409)
 	s.call(s.ana, http.MethodPost, at+"/sessions", `{"prompt":"revise os testes","playbookId":"`+p.ID+`"}`, 201)

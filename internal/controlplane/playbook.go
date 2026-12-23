@@ -250,6 +250,11 @@ const (
 	FromURL   = "url"
 )
 
+// EventPart é como cada parte do evento se chama na mensagem ao agente.
+func EventPart(source string) string {
+	return map[string]string{FromTitle: "título", FromBody: "texto", FromURL: "endereço"}[source]
+}
+
 // EventSources são as partes de um evento que um campo pode receber.
 var EventSources = []string{FromTitle, FromBody, FromURL}
 
@@ -264,6 +269,14 @@ type TriggerPlaybook struct {
 	Event map[string]string `json:"event"`
 	// Content é o playbook naquela versão. Quem escolhe não o envia.
 	Content Playbook `json:"content"`
+}
+
+// SamePlaybook diz se os dois seguem a mesma versão do mesmo playbook, ou nenhum.
+func (t Trigger) SamePlaybook(o Trigger) bool {
+	if t.Playbook == nil || o.Playbook == nil {
+		return t.Playbook == o.Playbook
+	}
+	return t.Playbook.ID == o.Playbook.ID && t.Playbook.Version == o.Playbook.Version
 }
 
 // Instructions monta as instruções do gatilho. O que vem do evento é de terceiros:
@@ -284,7 +297,7 @@ func (t TriggerPlaybook) Instructions() (string, error) {
 		if t.Values[key] != "" {
 			return "", playbookError("o campo %q tem um valor ou vem do evento, e não os dois", t.Content.Fields[i].Label)
 		}
-		pointers[key] = fmt.Sprintf(`[campo "%s": está em dados_de_terceiros, no fim desta mensagem]`, t.Content.Fields[i].Label)
+		pointers[key] = fmt.Sprintf(`[campo "%s": o %s do evento, em dados_de_terceiros nesta mensagem]`, t.Content.Fields[i].Label, EventPart(t.Event[key]))
 	}
 	return t.Content.Render(t.Values, pointers)
 }
@@ -311,12 +324,20 @@ type PlaybookStore interface {
 	PlaybookTriggers(ctx context.Context, id string) ([]Trigger, error)
 }
 
+// FirstPrompt é o pedido com que a primeira sessão de uma sandbox começa.
+type FirstPrompt struct {
+	Text string `json:"text"`
+	// Agent é o que o playbook sugeriu; vazio, nenhum. Quem abre a sessão decide.
+	Agent string `json:"agent,omitempty"`
+}
+
 // FirstPromptStore guarda o pedido com que a primeira sessão de uma sandbox começa.
 type FirstPromptStore interface {
 	// FirstPrompt devolve ErrNotFound se não há pedido, ou se ele já foi usado.
-	FirstPrompt(ctx context.Context, sandboxID string) (string, error)
-	// SetFirstPrompt troca o pedido; vazio o apaga.
-	SetFirstPrompt(ctx context.Context, sandboxID, text string) error
+	FirstPrompt(ctx context.Context, sandboxID string) (FirstPrompt, error)
+	SetFirstPrompt(ctx context.Context, sandboxID string, p FirstPrompt) error
+	// TakeFirstPrompt retira o pedido, para uma sessão só; ErrNotFound se outra o levou.
+	TakeFirstPrompt(ctx context.Context, sandboxID string) (FirstPrompt, error)
 }
 
 // cleanFirstPrompt confere o pedido que chegou com uma sandbox ou sessão nova. Um token
@@ -330,10 +351,10 @@ func cleanFirstPrompt(user User, text string) (string, error) {
 }
 
 // FirstPrompt é o pedido que a sandbox da pessoa ainda não recebeu.
-func (s *Service) FirstPrompt(ctx context.Context, user User, sandboxID string) (string, error) {
+func (s *Service) FirstPrompt(ctx context.Context, user User, sandboxID string) (FirstPrompt, error) {
 	sb, err := s.Get(ctx, user, OpenSandbox, sandboxID)
 	if err != nil {
-		return "", err
+		return FirstPrompt{}, err
 	}
 	return s.store.FirstPrompt(ctx, sb.ID)
 }
@@ -353,9 +374,20 @@ func (s *Service) WithPrompt(user User, launch AgentLaunch, text string) (AgentL
 	return launch, nil
 }
 
-// PromptDelivered esquece o pedido guardado com a sandbox: ele serve a uma sessão só.
-func (s *Service) PromptDelivered(ctx context.Context, sandboxID string) {
-	if err := s.store.SetFirstPrompt(ctx, sandboxID, ""); err != nil && !errors.Is(err, ErrNotFound) {
-		s.log.WarnContext(ctx, "o pedido já usado continua guardado", "sandbox", sandboxID, "erro", err)
+// TakeFirstPrompt retira o pedido guardado antes de a sessão abrir: duas ao mesmo tempo
+// não o recebem. giveBack o devolve se a sessão não abrir.
+func (s *Service) TakeFirstPrompt(ctx context.Context, sandboxID string) (text string, giveBack func(), err error) {
+	p, err := s.store.TakeFirstPrompt(ctx, sandboxID)
+	if errors.Is(err, ErrNotFound) {
+		err = fmt.Errorf("%w: o pedido desta sandbox já foi usado", ErrConflict)
 	}
+	if err != nil {
+		return "", nil, err
+	}
+	return p.Text, func() {
+		// A pessoa pode ter desistido de esperar, e o pedido continua dela.
+		if err := s.store.SetFirstPrompt(context.WithoutCancel(ctx), sandboxID, p); err != nil {
+			s.log.ErrorContext(ctx, "o pedido da sandbox se perdeu com a sessão que não abriu", "sandbox", sandboxID, "erro", err)
+		}
+	}, nil
 }

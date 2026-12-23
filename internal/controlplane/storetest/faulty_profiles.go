@@ -70,10 +70,14 @@ func (f *Faulty) PlaybookTriggers(ctx context.Context, id string) ([]cp.Trigger,
 	return query(f, "PlaybookTriggers", func() ([]cp.Trigger, error) { return f.Store.PlaybookTriggers(ctx, id) })
 }
 
-func (f *Faulty) FirstPrompt(ctx context.Context, sandboxID string) (string, error) {
-	return query(f, "FirstPrompt", func() (string, error) { return f.Store.FirstPrompt(ctx, sandboxID) })
+func (f *Faulty) FirstPrompt(ctx context.Context, sandboxID string) (cp.FirstPrompt, error) {
+	return query(f, "FirstPrompt", func() (cp.FirstPrompt, error) { return f.Store.FirstPrompt(ctx, sandboxID) })
 }
 
-func (f *Faulty) SetFirstPrompt(ctx context.Context, sandboxID, text string) error {
-	return run(f, "SetFirstPrompt", func() error { return f.Store.SetFirstPrompt(ctx, sandboxID, text) })
+func (f *Faulty) SetFirstPrompt(ctx context.Context, sandboxID string, p cp.FirstPrompt) error {
+	return run(f, "SetFirstPrompt", func() error { return f.Store.SetFirstPrompt(ctx, sandboxID, p) })
+}
+
+func (f *Faulty) TakeFirstPrompt(ctx context.Context, sandboxID string) (cp.FirstPrompt, error) {
+	return query(f, "TakeFirstPrompt", func() (cp.FirstPrompt, error) { return f.Store.TakeFirstPrompt(ctx, sandboxID) })
 }

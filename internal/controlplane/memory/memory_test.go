@@ -188,11 +188,11 @@ func TestInstrucoesDoGatilho(t *testing.T) {
 		t.Fatalf("%q %v", tr.Instructions, err)
 	}
 	in := automation.IssueInput{IID: 1, Title: "T", Description: "Texto da issue"}
-	got := automation.IssuePrompt(in, "b", tr.Instructions)
+	got := automation.IssuePrompt(in, "b", tr.Instructions, 0)
 	if strings.Index(got, "Texto da issue") > strings.Index(got, "Só analise") || strings.Contains(got, "%!") {
 		t.Errorf("prompt:\n%s", got)
 	}
-	if plain := automation.IssuePrompt(in, "b", ""); strings.Contains(plain, "configurou") || !strings.Contains(plain, "Siga estes passos:\n1.") {
+	if plain := automation.IssuePrompt(in, "b", "", 0); strings.Contains(plain, "configurou") || !strings.Contains(plain, "Siga estes passos:\n1.") {
 		t.Errorf("sem instruções:\n%s", plain)
 	}
 	if _, _, err := a.Auto.CreateTrigger(ctx, a.Ana, automation.CreateTriggerRequest{

@@ -21,26 +21,32 @@ func (s *Store) PlaybookTriggers(_ context.Context, id string) ([]cp.Trigger, er
 	return s.listTriggers(func(t cp.Trigger) bool { return t.Playbook != nil && t.Playbook.ID == id })
 }
 
-func (s *Store) FirstPrompt(_ context.Context, sandboxID string) (string, error) {
+func (s *Store) FirstPrompt(_ context.Context, sandboxID string) (cp.FirstPrompt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if text, ok := s.prompts[sandboxID]; ok {
-		return text, nil
+	if p, ok := s.prompts[sandboxID]; ok {
+		return p, nil
 	}
-	return "", cp.ErrNotFound
+	return cp.FirstPrompt{}, cp.ErrNotFound
 }
 
-func (s *Store) SetFirstPrompt(_ context.Context, sandboxID, text string) error {
+func (s *Store) SetFirstPrompt(_ context.Context, sandboxID string, p cp.FirstPrompt) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, had := s.prompts[sandboxID]
-	if _, ok := s.sandboxes[sandboxID]; !ok || text == "" && !had {
+	if _, ok := s.sandboxes[sandboxID]; !ok {
 		return cp.ErrNotFound
 	}
-	if text == "" {
-		delete(s.prompts, sandboxID)
-		return nil
-	}
-	s.prompts[sandboxID] = text
+	s.prompts[sandboxID] = p
 	return nil
+}
+
+func (s *Store) TakeFirstPrompt(_ context.Context, sandboxID string) (cp.FirstPrompt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.prompts[sandboxID]
+	if !ok {
+		return p, cp.ErrNotFound
+	}
+	delete(s.prompts, sandboxID)
+	return p, nil
 }

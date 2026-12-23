@@ -69,6 +69,7 @@ type fakeRelay struct {
 	mu      sync.Mutex
 	paths   []string
 	created []string
+	refuse  error            // o que a abertura de uma sessão responde
 	serve   http.HandlerFunc // atende no lugar da resposta de sempre
 	answer  int              // o status do que é repassado; zero é um que só o teste usa
 	// watch abre a tela para quem acompanha; nil é o Relay fora do ar.
@@ -78,6 +79,9 @@ type fakeRelay struct {
 func (f *fakeRelay) CreateSession(_ context.Context, sbx, name string, launch cp.AgentLaunch, _ []string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuse != nil {
+		return "", f.refuse
+	}
 	f.created = append(f.created, sbx+"|"+name+"|"+launch.Command)
 	if name == "" {
 		name = "s1"
