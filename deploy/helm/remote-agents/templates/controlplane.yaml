@@ -79,6 +79,7 @@ spec:
             {{- $agents := list }}
             {{- range $id, $image := .Values.images.agents }}{{ if $image }}{{ $agents = append $agents (printf "%s=%s" $id $image) }}{{ end }}{{ end }}
             - { name: CP_AGENT_IMAGES, value: {{ join "," $agents | quote }} }
+            - { name: CP_BROWSER_IMAGE, value: {{ .Values.images.browser | quote }} }
             - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
             - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
             - { name: CP_WEBHOOK_ALLOWED_CIDRS, value: {{ join "," .Values.webhooks.allowedCIDRs | quote }} }

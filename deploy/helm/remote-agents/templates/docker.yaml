@@ -20,8 +20,9 @@ spec:
       message: "o pod não pode usar a rede, os processos nem o IPC do host"
     - expression: >-
         object.spec.?volumes.orValue([]).all(v, has(v.persistentVolumeClaim) || has(v.emptyDir)
-        || (has(v.image) && v.image.?reference.orValue('').startsWith({{ printf "%s:%v/remote-agents/agent-" .Values.registry.clusterIP .Values.registry.port | squote }})))
-      message: "só volumes persistentes, temporários e as imagens de agentes do registry da plataforma são aceitos"
+        || (has(v.image) && (v.image.?reference.orValue('').startsWith({{ printf "%s:%v/remote-agents/agent-" .Values.registry.clusterIP .Values.registry.port | squote }})
+        || v.image.?reference.orValue('').matches({{ printf "^%s:%v/remote-agents/browser[:@]" (.Values.registry.clusterIP | replace "." "[.]") .Values.registry.port | squote }}))))
+      message: "só volumes persistentes, temporários e as imagens de agentes e do navegador do registry da plataforma são aceitos"
     - expression: >-
         !object.metadata.?annotations.orValue({}).exists(k, k.startsWith('io.katacontainers.'))
       message: "o pod não pode mudar a configuração da microVM"

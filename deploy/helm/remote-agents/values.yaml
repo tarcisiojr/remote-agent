@@ -36,6 +36,11 @@ images:
   agents:
     claude: ""
     opencode: ""
+  # Navegador sem tela das sandboxes (deploy/images/browser.Dockerfile), montado só nas
+  # dos blueprints que o ligam. Também é você que a constrói (docs/operations/navegador.md),
+  # e o registry do cluster vale do mesmo jeito (<registry>/remote-agents/browser). Vazia,
+  # ele não é oferecido.
+  browser: ""
   # Verifica as imagens dos blueprints e dos agentes, sempre por digest. Só com o
   # registry do cluster; vazia desliga.
   scanner: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

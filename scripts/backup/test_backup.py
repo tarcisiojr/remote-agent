@@ -307,6 +307,8 @@ class EstadoAntigo(Caso):
             INSERT INTO users (id, subject, email, name, role) VALUES ('{BIA}', 'bia', 'bia@example.com', 'Bia', 'dev');
             INSERT INTO session_shares (id, sandbox_id, session, owner_id, user_id, level, created_at, expires_at, session_created_at, by_name)
               VALUES ('shr-1', 'ligada', 's', '{ANA}', '{BIA}', 'watch', {VELHO}, now() + interval '1 day', {VELHO}, true);
+            INSERT INTO sandbox_prints (id, sandbox_id, session, url, title, media_type, width, height, image, created_at)
+              VALUES ('prt-1', 'ligada', 's', 'http://localhost:3000/', 'Entrar', 'image/png', 1, 1, 'x', {VELHO});
             INSERT INTO session_suggestions (id, share_id, session_created_at, text, digest, state, created_at, expires_at)
               VALUES ('sug-1', 'shr-1', {VELHO}, 'Sugestão de Bia: x', 'd', 'pending', {VELHO}, now() + interval '1 day');
             INSERT INTO session_drives (id, sandbox_id, session, share_id, user_id, created_at, expires_at, typed_at, ended_at, reason) VALUES
@@ -353,6 +355,8 @@ class EstadoAntigo(Caso):
                          ["drv-0|f|retomado|f", "drv-1|t|restaurada de um backup|t"])
         # Nem o que a pessoa convidada sugeriu.
         self.assertEqual([sql(b, "SELECT count(*) FROM session_suggestions") for b in ("origem", "destino")], [["1"], ["0"]])
+        # Nem um print do navegador, vencido ou que o dono apagou: ele nem entra no pacote.
+        self.assertEqual([sql(b, "SELECT count(*) FROM sandbox_prints") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
         self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])

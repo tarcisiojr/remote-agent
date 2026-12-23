@@ -161,6 +161,9 @@ services:
       CP_EGRESS_PROXY: http://egress:3128
       CP_SANDBOX_IMAGE: remote-agents/sandbox:dev
       CP_AGENT_IMAGES: claude=remote-agents/agent-claude:dev,opencode=remote-agents/agent-opencode:dev
+      # Navegador das sandboxes, dos blueprints que o ligam: construa a imagem com
+      # "make browser-image" e ponha remote-agents/browser:dev no .env.
+      CP_BROWSER_IMAGE: ${CP_BROWSER_IMAGE:-}
       CP_SANDBOX_NETWORK: remote-agents-sandboxes
       CP_BLUEPRINTS_DIR: /etc/remote-agents/blueprints
       CP_ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-5173},http://localhost:8090

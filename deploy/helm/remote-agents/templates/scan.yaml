@@ -58,6 +58,9 @@ spec:
 {{- fail (printf "sandboxes.requireDigest exige images.agents.%s por digest: %s seria recusada pelo cluster" $id $image) }}
 {{- end }}
 {{- end }}
+{{- if and (hasPrefix $built .Values.images.browser) (not (regexMatch "@sha256:[0-9a-f]{64}$" .Values.images.browser)) }}
+{{- fail (printf "sandboxes.requireDigest exige images.browser por digest: %s seria recusada pelo cluster" .Values.images.browser) }}
+{{- end }}
 ---
 # O registry do cluster não tem senha: quem chegasse a ele trocaria a imagem de uma
 # etiqueta. Por digest, a troca não vale.
@@ -77,9 +80,10 @@ spec:
         + object.spec.?volumes.orValue([]).filter(v, has(v.image)).map(v, v.image.?reference.orValue(''))
   validations:
     - expression: >-
-        variables.images.all(i, !(i.startsWith({{ printf "%sblueprint-" $built | squote }}) || i.startsWith({{ printf "%sagent-" $built | squote }}))
+        variables.images.all(i, !(i.startsWith({{ printf "%sblueprint-" $built | squote }}) || i.startsWith({{ printf "%sagent-" $built | squote }})
+        || i.startsWith({{ printf "%sbrowser" $built | squote }}))
         || i.matches('@sha256:[0-9a-f]{64}$'))
-      message: "as imagens de blueprints e de agentes só são aceitas por digest"
+      message: "as imagens de blueprints, de agentes e do navegador só são aceitas por digest"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
