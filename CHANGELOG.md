@@ -41,9 +41,13 @@ O agente corrige sozinho o CI que falhou no MR ou PR dele; variáveis passam a v
 - **Variáveis de ambiente por time e por repositório.** Os maintainers guardam em **Configurações → Times** as que as sandboxes do time recebem, de qualquer membro, sem ninguém ver o valor. As suas e as do time podem valer em um repositório só. Quando o nome se repete, a sua vence a do time, e **Variáveis**, no menu da sandbox, mostra de onde vem cada uma e por quê. As do time nunca chegam a uma sandbox pessoal, ao revisor de código nem ao teste de blueprint, e as sessões novas de quem sai do time abrem sem elas. A organização pode proibi-las em **Configurações → Segurança**: [como usar](docs/operations/variaveis.md).
 - **Mostrar as mudanças e os anexos de uma sessão compartilhada**: em **Compartilhar**, o dono escolhe, por pessoa ou para todos de um time convidado, quem também lê os commits e os diffs da sandbox e quem baixa os arquivos enviados na sessão. É só leitura, e desligar interrompe até um download no meio. Todo convite, novo ou antigo, nasce sem as duas. A organização decide o que pode ser oferecido, e o time só restringe: as mudanças vêm ligadas, e **os anexos, desligados**, porque podem ter segredos. As mudanças são da sandbox inteira, também as das outras sessões e as que não foram commitadas: um `.env` fora do `.gitignore` aparece. A auditoria registra quem mostrou, deixou de mostrar e baixou. Nas sandboxes criadas antes, os anexos não podem ser mostrados: [como usar](docs/operations/compartilhar-sessao.md#mostrar-mudanças-e-anexos).
 - **Correção do CI**: quando o CI do MR ou PR que uma tarefa abriu falha, o agente recebe a falha com o fim dos logs, corrige e envia outro commit no mesmo branch. Liga-se em cada gatilho, com 1 a 5 tentativas por MR ou PR. A plataforma para e chama uma pessoa se a mesma falha volta, se as tentativas acabam ou se a definição do pipeline muda; uma falha que não é do código não conta. A organização e o time definem os limites em **Configurações → Segurança**. No GitHub, um token fine-grained precisa também da permissão **Actions**, de leitura. Vem desligada, e foi testada com serviços simulados, ainda não com contas reais: [como usar](docs/operations/correcao-do-ci.md).
+- **Ver e tirar tarefas da fila**, em **Configurações → Automação → Na fila**: o que espera uma vaga ou a verba do time, por gatilho, há quanto tempo, por quê e até quando, com as revisões e as correções do CI na mesma lista. O dono do gatilho e quem mantém o time tiram uma tarefa ou todas, e a issue recebe uma resposta. Cada gatilho tem um prazo de espera, de 1 a 90 dias: [como funciona](docs/operations/tarefas-em-espera.md).
 
 ### Alterado
 
+- **A plataforma confere a issue antes de começar uma tarefa que esperou.** Se ela foi fechada, perdeu a label ou ganhou um MR ou PR enquanto esperava, a tarefa sai da fila com o motivo. Se o texto mudou, o agente recebe o de agora.
+- **A vaga alterna entre os gatilhos.** Antes, um gatilho com muitas issues segurava os outros.
+- **Somar o gasto de um time grande não atrasa mais os eventos dos outros gatilhos.**
 - **Um branch protegido com um caractere invisível no nome é recusado.** Ele parecia protegido, e a regra não valia para nenhum. O que já estiver gravado assim continua lido: tire-o e escreva o nome de novo.
 - **A auditoria marca como afrouxamento** ligar o endereço da sessão no git e deixar cada time mudar a identificação do agente.
 - **Uma sessão nova abre com as variáveis de agora**, inclusive sem as que você removeu. Antes, a removida só sumia ao suspender e retomar a sandbox.
@@ -60,6 +64,9 @@ O agente corrige sozinho o CI que falhou no MR ou PR dele; variáveis passam a v
 - O agente que recebe uma issue é instruído a continuar do branch dela, se ele já existir no servidor.
 - **As sandboxes que já existem não recebem variáveis de time nem de repositório.** A tela delas avisa: crie outra. As suas, que valem em todos os repositórios, continuam chegando.
 - **Um backup não leva os valores das variáveis de time e de repositório.** Depois de restaurar, guarde-as de novo.
+- **Uma tarefa espera na fila por no máximo 35 dias**, ou pelo prazo do gatilho. As que já esperavam contam desde quando entraram.
+- **Uma tarefa que esperava na hora do backup volta à fila**, em vez de falhar, e só começa depois que uma pessoa a confirma.
+- Os webhooks ganham o evento `task.canceled`, e o estado de uma tarefa na API, o valor `canceled`.
 
 ## [0.3.0] - 2026-12-23
 

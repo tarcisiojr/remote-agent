@@ -59,7 +59,7 @@ Ao mudar o orçamento de um time, marque **Impedir novas sandboxes ao atingir o 
 | O que está ligado | Continua. Nada é desligado nem apagado |
 | Criar no time, também ao aceitar um trabalho passado adiante | Recusado, com a data em que volta. Sem time, a pessoa ainda cria |
 | Retomar | A pessoa retoma, para salvar o trabalho, e a tela conta que o time já passou |
-| Tarefa de issue, comentário ou quadro | Espera na fila e começa sozinha. O motivo aparece em **Configurações → Automação**, e a issue recebe um comentário só, sem o motivo |
+| Tarefa de issue, comentário ou quadro | Espera na fila e começa sozinha. O motivo aparece em **Configurações → Automação → [Na fila](tarefas-em-espera.md)**, de onde dá para tirá-la, e a issue recebe um comentário só, sem o motivo |
 | Alerta de uma ferramenta | Ignorado, com o motivo no gatilho |
 | Agendamento | Pulado, com o motivo no gatilho. Se a sandbox dele já está ligada, roda |
 | Reserva de gatilho | Não abre |
@@ -80,7 +80,7 @@ O gasto ainda pode passar da verba, pelo que já estava ligado.
 
 - Vale ao criar e ao retomar. Quem tem uma ligada no time pode suspendê-la ali mesmo e seguir; quem não tem espera uma vaga. O maintainer e a administração veem também as das outras pessoas, com o nome do dono, e confirmam antes de suspender uma delas.
 - Diminuir o limite não desliga nenhuma.
-- As tarefas da automação esperam na fila do time, sem segurar as da mesma pessoa em outros times.
+- As tarefas da automação esperam [na fila](tarefas-em-espera.md) do time, sem segurar as da mesma pessoa em outros times. A vaga alterna entre os gatilhos.
 - Reservas, testes de blueprint e revisões de código só usam vaga que sobra, e cedem quando uma pessoa precisa. **Com o limite de 1, nenhum deles abre.**
 - O limite de cada pessoa, em **Configurações → Tempos e limites**, continua valendo junto.
 

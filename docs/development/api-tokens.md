@@ -110,7 +110,7 @@ O de escrita inclui a leitura do mesmo recurso. Não existe um escopo "tudo".
 | `sandboxes:read` | Ver as sandboxes, as sessões, os vínculos, a atividade e o que mudou no workspace. O fim da tela e o aviso de cada sessão (`preview` e `alert`) não vêm: pode haver um segredo neles |
 | `sandboxes:write` | Ver também `preview` e `alert`; criar, renomear, suspender, retomar e apagar sandboxes; abrir e encerrar sessões; abrir MR e PR |
 | `tasks:read` | Ver as tarefas dos gatilhos e agendamentos |
-| `triggers:read`, `triggers:write` | Ver; criar, alterar e apagar gatilhos. O segredo do webhook só sai pela interface |
+| `triggers:read`, `triggers:write` | Ver; criar, alterar e apagar gatilhos, e ver, tirar e confirmar o que espera [na fila](../operations/tarefas-em-espera.md) deles. O segredo do webhook só sai pela interface |
 | `schedules:read`, `schedules:write` | Ver; criar, alterar, executar e apagar agendamentos |
 | `blueprints:read`, `blueprints:write` | Ver; editar, duplicar e apagar blueprints. Salvar uma sandbox como blueprint pede também `sandboxes:write` |
 | `memories:read`, `memories:write` | Ver; criar, editar e apagar notas, e ligar a memória |

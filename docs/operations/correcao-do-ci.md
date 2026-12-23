@@ -41,7 +41,7 @@ Só quando tudo isto vale, conferido na API do servidor e nunca pelo que o webho
 - há lugar no limite de sandboxes ligadas, e verba no [orçamento do time](orcamento.md);
 - ninguém está usando a sessão. Se o agente não informa quando está livre, a plataforma espera a sessão ser fechada e a tela ficar um minuto parada.
 
-Enquanto espera, a tarefa mostra o motivo, e a tentativa não é gasta. O cartão do quadro só vai para "Trabalhando" quando o agente recebe a falha.
+Enquanto espera, a tarefa mostra o motivo, e a tentativa não é gasta. Se falta vaga ou verba, a correção aparece também em [**Na fila**](tarefas-em-espera.md). O cartão do quadro só vai para "Trabalhando" quando o agente recebe a falha.
 
 **No meio da correção, nada se decide.** Se um commit parcial, do agente ou de outra pessoa, falha enquanto ele ainda trabalha ou espera uma resposta, a plataforma espera a rodada acabar para comparar a falha, contar as tentativas e parar.
 

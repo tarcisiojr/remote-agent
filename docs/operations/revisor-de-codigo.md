@@ -19,7 +19,7 @@ Num gatilho de time, a revisão também conta no time:
 - **Limite de ligadas do time:** vale a mesma regra, de sobrar outra vaga livre. Com o limite do time em 1, o revisor nunca começa.
 - **Orçamento que impede novas sandboxes:** com ele atingido, a revisão espera até o dia 1 ou até a administração aumentar o valor. A que já está lendo termina.
 
-Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento.md#impedir-novas-sandboxes). A revisão que espera começa sozinha quando houver lugar, pela versão mais nova da mudança. O motivo da espera aparece nas últimas revisões; o MR ou PR não recebe aviso.
+Os dois se mudam em **Configurações → Uso**: [preço e orçamento](orcamento.md#impedir-novas-sandboxes). A revisão que espera começa sozinha quando houver lugar, pela versão mais nova da mudança. O motivo da espera aparece nas últimas revisões e em [**Na fila**](tarefas-em-espera.md); o MR ou PR não recebe aviso.
 
 Se dois gatilhos do mesmo repositório têm o revisor ligado, só um revisa cada mudança.
 

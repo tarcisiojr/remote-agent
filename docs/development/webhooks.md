@@ -52,6 +52,7 @@ Há programas prontos em Go, Node, Python e shell em [`examples/webhooks`](../..
 | `task.waiting` | Uma tarefa espera a pessoa, com o mesmo `reason` de `session.waiting`, ou um lugar na fila: `limit`, uma vaga entre as sandboxes dela; `team_limit`, uma entre as ligadas do time; ou `team_budget`, o orçamento do time. Sai um evento por espera, com o motivo do começo dela, mesmo que ele mude depois |
 | `task.completed` | Uma tarefa terminou |
 | `task.failed` | Uma tarefa falhou |
+| `task.canceled` | Uma tarefa [saiu da fila](../operations/tarefas-em-espera.md) sem começar: alguém a tirou, o prazo venceu ou a issue não pede mais o trabalho |
 | `sandbox.created` | Uma sandbox foi criada |
 | `sandbox.ready` | Uma sandbox ficou pronta, nova ou retomada |
 | `sandbox.suspended` | Uma sandbox foi suspensa |

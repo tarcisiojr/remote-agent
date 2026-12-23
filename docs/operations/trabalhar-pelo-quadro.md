@@ -43,7 +43,7 @@ O GitHub só avisa dos movimentos em projetos de organização, e por outro webh
 ## No dia a dia
 
 - **Começar:** ponha o cartão na fila. Ele precisa ser de uma issue do repositório do gatilho; rascunhos do GitHub Projects não servem.
-- **Vários de uma vez:** o primeiro começa, e os outros esperam a vez, na ordem em que entraram, conforme o seu limite de sandboxes.
+- **Vários de uma vez:** o primeiro começa, e os outros esperam a vez, na ordem em que entraram, conforme o seu limite de sandboxes. Se você tirar o cartão da fila, a tarefa não começa; veja [tarefas em espera](tarefas-em-espera.md).
 - **Responder ou pedir ajustes:** comente na issue ou no MR ou PR.
 - **Retomar:** arraste o cartão de volta para a fila ou para **Trabalhando**. O agente relê os comentários e continua. Um comentário numa tarefa concluída também a retoma. Se a issue estava fechada, a plataforma a reabre no GitLab, onde uma issue fechada não sai de **Closed**; no GitHub, ela continua fechada.
 - **Concluir à mão:** leve o cartão para a coluna de **Concluída** ou feche a issue. A tarefa termina, e a sandbox segue a [regra das concluídas](../architecture/03-fluxos.md#c-revisão).

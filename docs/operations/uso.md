@@ -20,7 +20,7 @@ Ninguém vê o uso de outra pessoa, nem o administrador: a tela, a API e o CSV s
 |---|---|
 | Pessoas ativas | Quem teve uma sandbox própria ligada no período, ou abriu uma sessão. Tarefas e reservas não contam. Quem usou em dois times conta em cada um, e uma vez só na organização |
 | Sessões | As abertas no período, pelo agente e pelo modo: acompanhada por alguém ou autônoma. As que voltam sozinhas ao retomar a sandbox não contam de novo |
-| Tarefas | As criadas no período, pelo estado que têm agora. Recomeçar uma tarefa não cria outra |
+| Tarefas | As criadas no período, pelo estado que têm agora. As que [saíram da fila](tarefas-em-espera.md) sem começar contam à parte das que falharam. Recomeçar uma tarefa não cria outra |
 | Tempo ligada | A soma do tempo de cada sandbox: duas ligadas por 1 hora são 2 horas. Criar, retomar e suspender não contam |
 | Processador (vCPU·h) e memória (GB·h) | O tempo ligada vezes o que a sandbox **reservou**, não o que consumiu. Uma sandbox de 2 vCPU e 4 GB ligada por 2 horas são 4 vCPU·h e 8 GB·h, mesmo parada |
 | Custo estimado | Só com um [preço definido](orcamento.md): o que foi reservado vezes o preço atual. Não inclui o uso do modelo, disco nem rede |
