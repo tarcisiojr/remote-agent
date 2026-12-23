@@ -55,7 +55,7 @@ test("no GitLab, o revisor comenta na linha, sem publicar código, e atualiza a 
   await test.step("a mesma versão não é revisada de novo, nem a pedido", async () => {
     const { notes, lines } = await repo.see(iid)
     await repo.comment(iid, "/agent revisar")
-    expect((await repo.review(iid))?.state).toBe("done")
+    await repo.reviewed(iid)
     const now = await repo.see(iid)
     expect(now.lines).toEqual(lines)
     expect(now.notes).toHaveLength(notes.length + 1)
@@ -65,7 +65,8 @@ test("no GitLab, o revisor comenta na linha, sem publicar código, e atualiza a 
     await app.getByRole("button", { name: /^Revisa MRs e PRs a cada push/ }).click()
     const reviews = app.getByRole("region", { name: "Últimas revisões" })
     await expect(reviews.getByRole("link", { name: title })).toBeVisible()
-    // Só o que continua valendo. await expect(reviews.getByText("publicada, 1 comentário")).toBeVisible()
+    // Só o que continua valendo.
+    await expect(reviews.getByText("publicada, 1 comentário")).toBeVisible()
     const { results } = await person.api.send<{ results: unknown[] }>("GET", "/api/v1/sandboxes")
     expect(results).toEqual([])
   })
@@ -79,12 +80,15 @@ test("no GitHub, um fork só é revisado a pedido de quem administra o repositó
   await test.step("nem ao abrir, nem a pedido de quem só escreve no repositório", async () => {
     expect(await repo.review(fork)).toBeUndefined()
     await repo.comment(fork, "/agent revisar", "bia")
-    expect(await repo.review(fork)).toBeUndefined()
-    expect((await repo.see(fork)).lines).toEqual([])
+    await expect.poll(async () => (await repo.review(fork))?.detail).toContain("bia não administra")
+    const { lines, notes } = await repo.see(fork)
+    expect(lines).toEqual([])
+    expect(notes).toHaveLength(1) // só o pedido
   })
 
   await test.step("quem administra pede, e a revisão sai", async () => {
     await repo.comment(fork, "/agent revisar")
+    await expect.poll(async () => (await repo.review(fork))?.state).not.toBe("failed")
     const { lines, notes, others } = await repo.reviewed(fork)
     expect(lines.map((l) => l.line)).toEqual([2, 3])
     expect(notes.at(-1)?.body).toContain("envio recusado, mudança lida pelo git")
@@ -106,5 +110,22 @@ test("no GitHub, um fork só é revisado a pedido de quem administra o repositó
     expect(notes[0].body).toContain("total.py")
     expect(notes[0].body).toContain("linha 3")
     expect(others).toEqual([])
+  })
+
+  await test.step("e as conversas abertas antes disso são resolvidas na revisão seguinte", async () => {
+    await repo.comment(fork, "/agent revisar")
+    const { lines, notes, others } = await repo.reviewed(fork)
+    expect(lines.map((l) => l.resolved)).toEqual([true, true])
+    expect(notes.some((n) => n.body.includes("ignora a moeda"))).toBe(true)
+    expect(others).toEqual([])
+  })
+
+  await test.step("um PR fechado no meio da revisão não recebe nada", async () => {
+    const iid = await repo.open("Desistir da soma", FIRST)
+    await expect.poll(async () => (await repo.review(iid))?.state, { timeout: 60_000 }).toBe("running")
+    await repo.close(iid)
+    await expect.poll(async () => (await repo.review(iid))?.detail).toContain("fechada ou mesclada")
+    const { lines, notes } = await repo.see(iid)
+    expect([...lines, ...notes]).toEqual([])
   })
 })

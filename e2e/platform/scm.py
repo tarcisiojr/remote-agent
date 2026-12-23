@@ -102,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         account, data = account.removeprefix("token-"), json.loads(body or b"{}")
         with quadros.lock:
             if path == "/api/graphql":
-                answer = revisoes.graphql(data["query"]) or quadros.graphql(data["query"], data["variables"], account)
+                answer = revisoes.graphql(data["query"], data.get("variables")) or quadros.graphql(data["query"], data["variables"], account)
                 return self.reply(200, {"data": answer})
             path = path.removeprefix("/api/v3")
             status, answer = revisoes.github(method, path, data, account) or quadros.github(method, path, data, account)

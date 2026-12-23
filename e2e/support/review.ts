@@ -76,6 +76,10 @@ export class ReviewedRepo {
     await this.ask("pronto", { iid })
   }
 
+  async close(iid: number) {
+    await this.ask("fechar", { iid })
+  }
+
   async comment(iid: number, text: string, by = "ana") {
     await this.ask("comentar", { iid, text, by })
   }
