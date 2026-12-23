@@ -104,6 +104,13 @@ func TestConectarPelaAplicacaoNaAPI(t *testing.T) {
 
 	back = begin(mine, fresh, "ana")
 	back.Set("next", "https://malicioso.example.com") // nada na URL muda para onde se volta
+	// Renovar o login em outra aba troca o cookie, e a autorização continua.
+	h.authn.Identity = ana
+	if resp, err := mine.Get(h.ts.URL + "/api/auth/login"); err != nil {
+		t.Fatal(err)
+	} else {
+		resp.Body.Close()
+	}
 	id := h.goBack(t, mine, back).Get("connection")
 	var got connections.Authorization
 	if status, body = do(t, mine, "GET", api+"/connection-authorizations/"+id, "", nil); json.Unmarshal([]byte(body), &got) != nil || status != 200 || got.State != connections.AuthorizationConnected {
