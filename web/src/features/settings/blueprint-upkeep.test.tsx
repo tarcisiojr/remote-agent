@@ -542,7 +542,7 @@ describe("workspace salvo", () => {
     api.startRun.mockResolvedValue(run({ kind: "workspace" }))
     api.setUpkeep.mockImplementation(async (_id: string, req: Partial<BlueprintUpkeep>) => saved0(req))
     mount()
-    expect(await screen.findByText(/O workspace tem 3 GB/)).toHaveTextContent("precisa desse espaço livre outra vez")
+    expect(await screen.findByText(/O workspace tem 3 GB/)).toHaveTextContent("precisa do dobro disso livre")
     expect(screen.getByText(/Um commit não enviado ou um conflito/)).toBeTruthy()
     expect(screen.getByText(/com o workspace inteiro/)).toBeTruthy()
     await userEvent.click(screen.getByRole("switch", { name: AUTO }))
@@ -562,6 +562,31 @@ describe("workspace salvo", () => {
     expect(screen.getByRole("switch", { name: AUTO })).toHaveAttribute("aria-disabled", "true")
     expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull()
     expect(api.getSavedWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("ligada só para a imagem, e sem Dockerfile, pede a confirmação do workspace", async () => {
+    const paused = { reason: "workspace" as const, message: "falta confirmar" }
+    const waiting = (p: Partial<BlueprintUpkeep> = {}) => refreshing({ ...saved0(), refresh: true, paused, ...p })
+    api.getUpkeep.mockResolvedValue(waiting())
+    const first = mount()
+    expect(await screen.findByText("Pausada: falta confirmar.")).toBeTruthy()
+    expect(screen.getByText(/o workspace salvo passa a receber o código novo/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar e retomar" }))
+    await saved({ assume: true, workspace: true, filesDigest: "d0" })
+    first.unmount()
+
+    api.getUpkeep.mockResolvedValue(waiting({ repoUrl: "" }))
+    const second = mount()
+    expect(await screen.findByText(/Escolha acima o repositório de onde o workspace veio/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Confirmar e retomar" })).toBeNull()
+    second.unmount()
+
+    api.getUpkeep.mockResolvedValue(waiting({ responsible: { name: "Bia", me: false } }))
+    mount()
+    const alert = (await screen.findByText(/^Pausada/)).closest<HTMLElement>("[role=alert]")!
+    await userEvent.click(within(alert).getByRole("button", { name: "Assumir com a minha conta" }))
+    await userEvent.click(screen.getByRole("button", { name: "Assumir a manutenção" }))
+    await saved({ assume: true, workspace: true })
   })
 
   it("com Dockerfile, o workspace é uma escolha à parte", async () => {

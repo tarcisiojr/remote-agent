@@ -135,13 +135,13 @@ function WorkspaceNote({ blueprintId }: { blueprintId: string }) {
     disk = `O workspace tem ${sizeText(size.data.bytes)}. `
     disk += size.data.shared
       ? "A cópia nova divide o disco com a atual: só o que muda ocupa mais."
-      : "Cada atualização precisa desse espaço livre outra vez, e a cópia anterior é apagada depois de uma hora."
+      : "Cada atualização precisa do dobro disso livre: uma cópia para o teste e outra para o resultado. A anterior é apagada depois de uma hora."
   }
   const facts = [
     ["Espaço", disk],
     [
       "Mudanças locais",
-      "Continuam no workspace. Um commit não enviado ou um conflito com o código novo faz a atualização falhar, e nada se perde.",
+      "Continuam no workspace, com o que a preparação mudar. Um commit não enviado ou um conflito com o código novo faz a atualização falhar, e nada se perde.",
     ],
     [
       "Quem recebe",
@@ -250,6 +250,13 @@ function Paused({
   if (reason === "changed") {
     next = "Leia os arquivos em vigor antes de confirmar: eles vão rodar com a sua conta."
   }
+  // Sem Dockerfile, retomar é aceitar que o workspace receba o código novo.
+  const only = onlyWorkspace(upkeep)
+  const noRepo = only && !upkeep.repoUrl
+  if (reason === "workspace") {
+    next = "Ao confirmar, o workspace salvo passa a receber o código novo, com a sua conta."
+    if (noRepo) next = "Escolha acima o repositório de onde o workspace veio e confirme."
+  }
   if (reason === "account") next = "Escolha outra conta de código para continuar."
   if (reason === "person") next = "Para continuar, alguém que edita o blueprint assume com a própria conta."
   return (
@@ -264,18 +271,21 @@ function Paused({
             Assumir com a minha conta
           </Button>
         )}
-        {upkeep.editable && !lentByOther && reason !== "account" && (
+        {upkeep.editable && !lentByOther && reason !== "account" && !noRepo && (
           <Button
             variant="outline"
             size="sm"
             className="text-foreground pointer-coarse:h-11"
             disabled={save.isPending}
             onClick={() =>
-              save.mutate({ assume: true }, { onSuccess: () => toast.success("Atualização automática retomada") })
+              save.mutate(
+                { assume: true, ...(only && { workspace: true }) },
+                { onSuccess: () => toast.success("Atualização automática retomada") }
+              )
             }
           >
             {save.isPending && <Spinner data-icon="inline-start" />}
-            {reason === "changed" ? "Confirmar e retomar" : "Retomar com a minha conta"}
+            {reason === "changed" || reason === "workspace" ? "Confirmar e retomar" : "Retomar com a minha conta"}
           </Button>
         )}
       </AlertDescription>

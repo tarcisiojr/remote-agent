@@ -426,7 +426,7 @@ export interface BlueprintUpkeep {
   /** Os arquivos que uma atualização roda: quem empresta a conta os lê antes de aceitar. */
   inForce?: { version: number; devcontainer: string; dockerfile: string; digest: string }
   /** Por que as atualizações pararam; ausente, seguem. */
-  paused?: { reason: "person" | "account" | "failures" | "changed"; message: string }
+  paused?: { reason: "person" | "account" | "failures" | "changed" | "workspace"; message: string }
   /** Os comandos do teste, do devcontainer.json em vigor. */
   checks: string[]
   /** O que o teste clona; só para quem edita. */

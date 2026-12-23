@@ -259,6 +259,8 @@ function RepoForm({
             branch: repoUrl ? branch.trim() : "",
             connectionId,
             assume: assume || undefined,
+            // Sem Dockerfile, é o que há para atualizar.
+            ...(assume && upkeep.refresh && onlyWorkspace(upkeep) && { workspace: true }),
           },
           {
             onSuccess: () => {
