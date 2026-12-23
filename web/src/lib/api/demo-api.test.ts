@@ -1032,3 +1032,17 @@ it("um time usa o App instalado, e a conta dele passa do token para o App", asyn
     username: "acme-agentes[bot]",
   })
 })
+
+it("grupos do login: guarda as ligações, que respondem por quem veio delas", async () => {
+  const api = createDemoApi()
+  const fixed = async () => (await api.listTeamMembers("team-pagamentos")).find((m) => m.userId === "bia")?.fixed
+  expect(await fixed()).toBe(true)
+  const { claim, adminGroup, links } = await api.getLoginGroups("sso")
+  await api.setLoginGroups("sso", { claim: "", adminGroup, links })
+  expect(await fixed()).toBe(false)
+  await api.setLoginGroups("sso", { claim, adminGroup, links })
+  expect(await fixed()).toBe(true)
+  await api.deleteTeam("team-pagamentos")
+  expect((await api.getLoginGroups("sso")).links).toEqual([])
+  expect(await api.getLoginGroups("idp-x")).toEqual({ provider: "idp-x", claim: "", adminGroup: "", links: [] })
+})

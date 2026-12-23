@@ -7,6 +7,8 @@ const ACTIONS: Record<string, string> = {
   "login.provider_create": "cadastrou o provedor de login",
   "login.provider_update": "editou o provedor de login",
   "login.provider_delete": "removeu o provedor de login",
+  "login.groups_update": "mudou os grupos ligados a times em",
+  "login.groups_unread": "entrou sem que os grupos do provedor pudessem ser lidos em",
   "person.create": "criou a conta de",
   "person.access": "mudou o acesso de",
   "person.last_admin": "manteve como administrador, por ser o último ativo,",

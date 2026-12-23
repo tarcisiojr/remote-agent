@@ -104,6 +104,21 @@ it("cuida dos membros", async () => {
   await waitFor(() => expect(api.removeTeamMember).toHaveBeenCalledWith("team-web", "ana"))
 })
 
+it("quem veio do grupo do provedor só muda por ele, enquanto o grupo responde pela pessoa", async () => {
+  api.listTeamMembers.mockResolvedValue([
+    { userId: "bia", name: "Bia", email: "bia@example.com", role: "member", fromGroup: true, fixed: true },
+    { userId: "caio", name: "Caio", email: "caio@example.com", role: "member", fromGroup: true, fixed: false },
+  ])
+  renderWithQuery(<TeamsSection {...links} />, { ...admin, teams: [{ ...TEAM_WEB, role: "maintainer", can: ALL }] })
+  await openTeam()
+  expect(await screen.findByText("pelo grupo")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Tirar Bia do time" })).toBeNull()
+  expect(screen.queryByRole("combobox", { name: "Papel de Bia no time" })).toBeNull()
+  expect(screen.getByText(/muda de papel ou sai do time pelo grupo/)).toBeInTheDocument()
+  expect(screen.getByText("pelo grupo, sem confirmação")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Tirar Caio do time" })).toBeInTheDocument()
+})
+
 it("mostra o time a um membro sem deixar mudar nada", async () => {
   api.listTeams.mockResolvedValue([web({ can: ["team:share", "team:view"] })])
   renderWithQuery(<TeamsSection {...links} />, { teams: [TEAM_WEB] })

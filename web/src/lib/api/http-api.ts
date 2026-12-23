@@ -228,6 +228,9 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
         ? mutate(`/v1/access/providers/${encodeURIComponent(id)}`, "PUT", req, fetcher)
         : mutate("/v1/access/providers", "POST", req, fetcher),
     deleteLoginProvider: (id) => mutate(`/v1/access/providers/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getLoginGroups: (provider) => request(`/v1/access/groups/${encodeURIComponent(provider)}`, undefined, fetcher),
+    setLoginGroups: (provider, groups) =>
+      mutate(`/v1/access/groups/${encodeURIComponent(provider)}`, "PUT", groups, fetcher),
     createPerson: (req) => mutate("/v1/access/people", "POST", req, fetcher),
     setPersonAccess: (id, access) => mutate(`/v1/access/people/${encodeURIComponent(id)}`, "PUT", access, fetcher),
     resetPersonPassword: (id) =>

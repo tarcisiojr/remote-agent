@@ -7,6 +7,7 @@ import { api, type Access } from "@/lib/api"
 import { CodeAppsBlock } from "./code-apps-block"
 import { ApiTokensBlock } from "./api-tokens-block"
 import { LoadError } from "./load-error"
+import { LoginGroupsBlock } from "./login-groups-block"
 import { LoginProvidersBlock } from "./login-providers-block"
 import { PeopleBlock } from "./people-block"
 import { SettingsGroupBlock, SettingsSection } from "./settings-section"
@@ -35,6 +36,7 @@ export function AccessSection() {
             <LocalLogin access={access.data} />
           </SettingsGroupBlock>
           <LoginProvidersBlock providers={access.data.providers} callbackUrl={access.data.callbackUrl} />
+          <LoginGroupsBlock access={access.data} />
           <CodeAppsBlock />
           <PeopleBlock access={access.data} />
           <ApiTokensBlock />

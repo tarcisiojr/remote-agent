@@ -906,6 +906,10 @@ export interface TeamMember {
   name: string
   email: string
   role: TeamRole
+  /** Entrou pelo grupo do provedor de login. */
+  fromGroup?: boolean
+  /** O grupo ainda responde por ela, que só muda ou sai por ele. */
+  fixed?: boolean
 }
 
 /** O que a tela de login oferece. */
@@ -935,6 +939,32 @@ export interface LoginProvider {
 
 /** Dados para salvar um provedor; sem `clientSecret`, o atual é mantido. */
 export type LoginProviderInput = Omit<LoginProvider, "id"> & { clientSecret?: string }
+
+/** O SSO da instalação, onde se pede o ID de um provedor. */
+export const SSO_PROVIDER = "sso"
+
+export interface GroupLink {
+  /** Como o provedor escreve o grupo. */
+  group: string
+  teamId: string
+  role: TeamRole
+}
+
+/** Que times e papéis os grupos de um provedor dão. */
+export interface LoginGroupsInput {
+  /** O campo do token com os grupos; vazio, eles não valem. */
+  claim: string
+  /** Grupo que dá o papel de administrador; vazio, nenhum. */
+  adminGroup: string
+  links: GroupLink[]
+}
+
+export interface LoginGroups extends LoginGroupsInput {
+  provider: string
+  /** Por que o último login com problema veio sem os grupos. */
+  problem?: string
+  problemAt?: string
+}
 
 export interface Person {
   id: string
@@ -2636,6 +2666,9 @@ export interface PlatformApi {
   /** Sem ID, cria o provedor. */
   saveLoginProvider(id: string | null, req: LoginProviderInput): Promise<LoginProvider>
   deleteLoginProvider(id: string): Promise<void>
+  /** `provider` é o ID do provedor ou `SSO_PROVIDER`. */
+  getLoginGroups(provider: string): Promise<LoginGroups>
+  setLoginGroups(provider: string, groups: LoginGroupsInput): Promise<LoginGroups>
   /** A senha inicial só aparece nesta resposta. */
   createPerson(req: { email: string; name: string; role: Role }): Promise<{ person: Person; password: string }>
   setPersonAccess(id: string, access: { role: Role; disabled: boolean }): Promise<void>

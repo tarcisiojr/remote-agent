@@ -585,6 +585,8 @@ it("chama as rotas de acesso e de login", async () => {
   await api.saveLoginProvider(null, provider)
   await api.saveLoginProvider("idp-1", provider)
   await api.deleteLoginProvider("idp-1")
+  await api.getLoginGroups("sso")
+  await api.setLoginGroups("idp/1", { claim: "groups", adminGroup: "", links: [] })
   await api.createPerson({ name: "Ana", email: "ana@x.com", role: "dev" })
   await api.setPersonAccess("u1", { role: "dev", disabled: true })
   await api.resetPersonPassword("u1")
@@ -631,6 +633,8 @@ it("chama as rotas de acesso e de login", async () => {
     "POST /api/v1/access/providers",
     "PUT /api/v1/access/providers/idp-1",
     "DELETE /api/v1/access/providers/idp-1",
+    "GET /api/v1/access/groups/sso",
+    "PUT /api/v1/access/groups/idp%2F1",
     "POST /api/v1/access/people",
     "PUT /api/v1/access/people/u1",
     "POST /api/v1/access/people/u1/password",

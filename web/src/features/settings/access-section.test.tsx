@@ -23,6 +23,7 @@ const { api, toast } = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
+vi.mock("./login-groups-block", () => ({ LoginGroupsBlock: () => null }))
 vi.mock("./api-tokens-block", () => ({ ApiTokensBlock: () => null }))
 vi.mock("sonner", () => ({ toast }))
 vi.mock("@/features/auth/auth-gate", () => ({ useMe: () => ({ id: "u-admin" }) }))

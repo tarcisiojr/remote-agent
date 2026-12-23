@@ -15,12 +15,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 import { ConfirmDeleteButton } from "../confirm-delete-button"
 import { LoadError } from "../load-error"
+import { TEAM_ROLES } from "./team-roles"
 import { useRefreshTeams } from "./use-refresh-teams"
-
-const TEAM_ROLES: { value: TeamRole; label: string }[] = [
-  { value: "member", label: "Membro" },
-  { value: "maintainer", label: "Maintainer" },
-]
 
 /** Quem está no time; quem cuida dele inclui, tira e muda o papel. */
 export function TeamMembers({ team }: { team: Team }) {
@@ -43,6 +39,11 @@ export function TeamMembers({ team }: { team: Team }) {
             <MemberRow key={m.userId} team={team} member={m} manages={manages} />
           ))}
         </ul>
+      )}
+      {manages && members.data.some((m) => m.fixed) && (
+        <p className="max-w-[65ch] text-xs text-muted-foreground">
+          Quem está aqui pelo grupo do provedor de login muda de papel ou sai do time pelo grupo, e não por esta tela.
+        </p>
       )}
       {manages && <AddMemberForm team={team} />}
     </div>
@@ -70,10 +71,15 @@ function MemberRow({ team, member, manages }: { team: Team; member: TeamMember; 
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <span className="truncate">{name}</span>
           {isMe && <span className="shrink-0 text-xs text-muted-foreground">você</span>}
+          {member.fromGroup && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {member.fixed ? "pelo grupo" : "pelo grupo, sem confirmação"}
+            </span>
+          )}
         </span>
         <span className="truncate text-xs text-muted-foreground">{member.email}</span>
       </div>
-      {manages ? (
+      {manages && !member.fixed ? (
         <>
           <div className="w-32 shrink-0">
             <label htmlFor={roleId} className="sr-only">

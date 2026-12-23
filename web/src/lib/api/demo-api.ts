@@ -3,6 +3,7 @@ import {
   type Access,
   type ApiToken,
   type ApiTokenPolicy,
+  type LoginGroups,
   type LoginPlace,
   type LoginTime,
   type BoardChoice,
@@ -61,6 +62,7 @@ import {
   type Webhook,
   type WebhookDelivery,
   type WebhookPolicy,
+  SSO_PROVIDER,
 } from "./types"
 import {
   DEMO_DEFAULT_LIMITS,
@@ -459,7 +461,14 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           policy: { maintainersEdit: true, git: { protectDefault: "all" } },
         },
         members: [
-          { userId: "bia", name: "Bia Campos", email: "bia@example.com", role: "maintainer" },
+          {
+            userId: "bia",
+            name: "Bia Campos",
+            email: "bia@example.com",
+            role: "maintainer",
+            fromGroup: true,
+            fixed: true,
+          },
           { userId: "demo", name: "Dev Demonstração", email: "demo@localhost", role: "member" },
         ],
       },
@@ -1201,6 +1210,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       },
     ],
   }
+  const loginGroups = new Map<string, LoginGroups>([
+    [
+      SSO_PROVIDER,
+      {
+        provider: SSO_PROVIDER,
+        claim: "groups",
+        adminGroup: "",
+        links: [{ group: "/pagamentos/cuidam", teamId: "team-pagamentos", role: "maintainer" }],
+      },
+    ],
+  ])
+  const groupsOf = (provider: string) => loginGroups.get(provider) ?? { provider, claim: "", adminGroup: "", links: [] }
   const place = (id: string, device: string, age: number, unused: number): LoginPlace => ({
     id,
     device,
@@ -1780,6 +1801,19 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async deleteLoginProvider(id) {
       access.providers = access.providers.filter((p) => p.id !== id)
+      loginGroups.delete(id)
+    },
+    async getLoginGroups(provider) {
+      return structuredClone(groupsOf(provider))
+    },
+    async setLoginGroups(provider, groups) {
+      const saved = { provider, ...structuredClone(groups) }
+      loginGroups.set(provider, saved)
+      for (const { team, members } of teams.values()) {
+        const linked = provider === SSO_PROVIDER && saved.claim !== "" && saved.links.some((l) => l.teamId === team.id)
+        for (const m of members) if (m.fromGroup) m.fixed = linked
+      }
+      return structuredClone(saved)
     },
     async createPerson(req) {
       counter += 1
@@ -1927,6 +1961,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       findTeam(id)
       teams.delete(id)
       connections = connections.filter((c) => c.teamId !== id)
+      for (const g of loginGroups.values()) g.links = g.links.filter((l) => l.teamId !== id)
       for (const s of sandboxes.values()) {
         if (s.teamId === id) s.teamId = undefined
       }
@@ -1953,6 +1988,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         throw new ApiError(404, "not_found", "Pessoa não encontrada.")
       }
       member.role = role
+      delete member.fromGroup
       return { ...member }
     },
     async removeTeamMember(teamId, userId) {
