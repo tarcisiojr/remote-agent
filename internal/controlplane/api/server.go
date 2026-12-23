@@ -781,6 +781,8 @@ func (s *Server) relayed(action string) http.HandlerFunc {
 			held, release := s.sessions.Hold(r.Context(), user.ID, login.ID)
 			defer release()
 			r = r.WithContext(held)
+			// Só o dono chega aqui. O que ele faz com este login diz se está diante da sessão.
+			defer s.sharing.OwnerScreen(sb.ID, r.PathValue("name"), login.ID)()
 		}
 		s.relay.ServeHTTP(w, r)
 	}

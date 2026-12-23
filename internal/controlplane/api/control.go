@@ -21,7 +21,7 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	s.routes(mux,
 		route{
 			pattern: "POST /api/v1/sandboxes/{id}/shares/{shareId}/control", summary: "Dá a quem acompanha o controle da sessão, ou renova o prazo", handler: s.handleGiveControl,
-			note: "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away`, `sandbox_outdated` (a sandbox é de antes deste recurso) ou `session_unconfirmed`.",
+			note: "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away`, `sandbox_outdated` (a sandbox é de antes deste recurso), `platform_updating` (o Relay ainda é de uma versão anterior: tente em alguns minutos) ou `session_unconfirmed`. O controle acaba se quem é dono passa `sharing.driveIdleSeconds` sem usar a plataforma: `POST /me/login/activity` conta como uso.",
 			body: sharing.ControlRequest{}, needs: []string{"seconds"}, out: sharing.Control{},
 		},
 		route{
@@ -86,6 +86,13 @@ func (s *Server) handleDriveSession(w http.ResponseWriter, r *http.Request) {
 			if why, ok := relayEnds[refused.ErrorCode()]; ok {
 				drive.Ended(why)
 				viewer.Close(closeFor(why))
+				return
+			}
+			// Sem código, é a rota que o Relay de uma versão anterior não tem. O controle
+			// continua: a pessoa volta a ver e pode assumir de novo.
+			var status interface{ HTTPStatus() int }
+			if refused.ErrorCode() == "" && errors.As(err, &status) && status.HTTPStatus() == http.StatusNotFound {
+				viewer.Close(closeControlEnded, "A plataforma está sendo atualizada. Tente em alguns minutos.")
 				return
 			}
 		}

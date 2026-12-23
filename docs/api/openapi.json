@@ -9030,6 +9030,12 @@
               "null",
               "integer"
             ]
+          },
+          "driveIdleSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         }
       },
@@ -9087,6 +9093,12 @@
           },
           "connected": {
             "type": "boolean"
+          },
+          "idleIn": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -9228,6 +9240,12 @@
               "null",
               "integer"
             ]
+          },
+          "driveIdleSeconds": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false
@@ -9337,6 +9355,9 @@
           },
           "driveSeconds": {
             "$ref": "#/components/schemas/Setting"
+          },
+          "driveIdleSeconds": {
+            "$ref": "#/components/schemas/Setting"
           }
         },
         "required": [
@@ -9349,7 +9370,8 @@
           "outsideTeam",
           "maxSeconds",
           "drive",
-          "driveSeconds"
+          "driveSeconds",
+          "driveIdleSeconds"
         ]
       },
       "SharingReceived": {
@@ -24924,7 +24946,7 @@
         ]
       },
       "post": {
-        "description": "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away`, `sandbox_outdated` (a sandbox é de antes deste recurso) ou `session_unconfirmed`.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "Quem conduz digita com a conta, os segredos e as permissões de quem é dono da sandbox. Vem desligado: a organização o liga em `sharing.drive`. Uma pessoa por vez na sandbox, e só com o dono e ela na sessão. Responde 403 `drive_not_allowed` se a política não deixa, e 409 com `drive_taken`, `owner_away`, `guest_away`, `sandbox_outdated` (a sandbox é de antes deste recurso), `platform_updating` (o Relay ainda é de uma versão anterior: tente em alguns minutos) ou `session_unconfirmed`. O controle acaba se quem é dono passa `sharing.driveIdleSeconds` sem usar a plataforma: `POST /me/login/activity` conta como uso.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "postSandboxesByIdSharesByShareIdControl",
         "parameters": [
           {

@@ -144,6 +144,15 @@ var ruleLoosens = map[string]loosens{
 		}
 		return size(to) > size(from)
 	},
+	"sharing.driveIdleSeconds": func(from, to TeamPolicy, team bool) bool {
+		size := func(p TeamPolicy) int64 {
+			if team && p.Sharing.DriveIdleSeconds == nil {
+				return MaxDriveIdleSeconds
+			}
+			return EffectiveSharing(p.Sharing).DriveIdleSeconds.Value
+		}
+		return size(to) > size(from)
+	},
 	"limits.idleSuspend":   lasts(func(l TeamLimits) *int64 { return l.IdleSuspend }, true),
 	"limits.doneSuspend":   lasts(func(l TeamLimits) *int64 { return l.DoneSuspend }, true),
 	"limits.doneKeep":      lasts(func(l TeamLimits) *int64 { return l.DoneKeep }, true),

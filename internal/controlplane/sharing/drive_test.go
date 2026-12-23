@@ -16,7 +16,7 @@ func newDriveScene(t *testing.T) (c *scene, share Share, watch *Watch) {
 	t.Helper()
 	c = newScene(t)
 	c.policy(cp.Sharing{Drive: new(true)}, cp.Sharing{})
-	c.live.list[0].Terminals, c.live.list[0].Drives = map[string]int{"main": 1}, true
+	c.live.list[0].Terminals, c.live.list[0].Drives, c.live.list[0].RelayDrives = map[string]int{"main": 1}, true, true
 	share = c.invite("bia@x.com")
 	return c, share, c.open(c.Bia, share.ID)
 }
@@ -146,19 +146,25 @@ func TestQuandoNaoDaParaDarOControle(t *testing.T) {
 		"o dono não está":      {func(c *scene, _ *Watch) { c.live.list[0].Terminals = nil }, OwnerAway},
 		"o dono está em outra": {func(c *scene, _ *Watch) { c.live.list[0].Terminals = map[string]int{"outra": 1} }, OwnerAway},
 		"a sandbox é antiga":   {func(c *scene, _ *Watch) { c.live.list[0].Drives = false }, SandboxOutdated},
-		"ela não está vendo":   {func(_ *scene, w *Watch) { w.Close() }, GuestAway},
-		"sem o Relay":          {func(c *scene, _ *Watch) { c.live.err = errors.New("fora") }, SessionUnconfirmed},
+		"o Relay é anterior": {func(c *scene, _ *Watch) { // e não conta nada do que não conhece
+			c.live.list[0].Terminals, c.live.list[0].Drives, c.live.list[0].RelayDrives = nil, false, false
+		}, PlatformUpdating},
+		"ela não está vendo": {func(_ *scene, w *Watch) { w.Close() }, GuestAway},
+		"sem o Relay":        {func(c *scene, _ *Watch) { c.live.err = errors.New("fora") }, SessionUnconfirmed},
 	} {
 		c, share, watch := newDriveScene(t)
 		x.change(c, watch)
 		if _, err := c.give(share.ID, 900); refusalCode(err) != x.want {
 			t.Errorf("%s: %v", name, err)
 		}
+		if shares, err := c.Store.SessionShares(ctx, cp.ShareFilter{}); err != nil || len(shares) != 1 {
+			t.Errorf("%s: a recusa gastou o convite: %+v %v", name, shares, err)
+		}
 	}
 	// Quem não divide um time com o dono acompanha, e só.
 	c := newScene(t)
 	c.policy(cp.Sharing{Drive: new(true), OutsideTeam: new(true)}, cp.Sharing{})
-	c.live.list[0].Terminals, c.live.list[0].Drives = map[string]int{"main": 1}, true
+	c.live.list[0].Terminals, c.live.list[0].Drives, c.live.list[0].RelayDrives = map[string]int{"main": 1}, true, true
 	share := c.invite("duda@x.com")
 	c.open(c.duda, share.ID)
 	if _, err := c.give(share.ID, 900); refusalCode(err) != DriveNotAllowed {
@@ -233,6 +239,7 @@ func TestOQueCortaQuemConduz(t *testing.T) {
 		"o dono digitou": {func(_ *scene, d *Drive) { d.Ended(ControlTaken) }, ControlTaken, true},
 		"o dono saiu":    {func(_ *scene, d *Drive) { d.Ended(OwnerLeft) }, OwnerLeft, true},
 		"o dono sumiu":   {func(c *scene, _ *Drive) { c.live.list[0].Terminals = nil; c.must(c.s.Refresh(ctx)) }, OwnerLeft, true},
+		"o dono ausente": {func(c *scene, _ *Drive) { c.pass(5 * time.Minute); c.must(c.s.Refresh(ctx)) }, OwnerIdle, true},
 		"a política":     {func(c *scene, _ *Drive) { c.policy(cp.Sharing{}, cp.Sharing{}); c.must(c.s.Refresh(ctx)) }, ControlOff, true},
 		"parar convite":  {func(c *scene, d *Drive) { c.must(c.s.Stop(ctx, c.Ana, sbx, cp.ShareFilter{ID: d.Received.ID})) }, Revoked, false},
 		"sair do time":   {func(c *scene, _ *Drive) { c.must(c.Store.RemoveMember(ctx, "web", c.Bia.ID)); c.must(c.s.Refresh(ctx)) }, Lost, false},

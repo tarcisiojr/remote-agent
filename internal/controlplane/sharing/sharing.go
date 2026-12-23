@@ -28,6 +28,7 @@ type Store interface {
 	cp.SuggestionStore
 	cp.HandoffStore
 	cp.DriveStore
+	ListWebLogins(ctx context.Context, userID string) ([]cp.WebLogin, error)
 	GetSandbox(ctx context.Context, id string) (cp.Sandbox, error)
 	GetUser(ctx context.Context, id string) (cp.User, error)
 	ListUsers(ctx context.Context) ([]cp.User, error)
@@ -80,6 +81,8 @@ type Service struct {
 	watching watchers
 	// driving são as de quem conduz; ver drive.go.
 	driving driving
+	// screens são as telas do dono; ver presence.go.
+	screens screens
 	// notices são os avisos de sugestão ao dono; ver suggest.go.
 	notices notices
 }
@@ -412,7 +415,7 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 	if err != nil {
 		return Overview{}, err
 	}
-	controls, err := s.controls(ctx, cp.DriveFilter{SandboxID: sandboxID})
+	controls, err := s.inForce(ctx, cp.DriveFilter{SandboxID: sandboxID})
 	if err != nil {
 		return Overview{}, err
 	}
@@ -426,7 +429,11 @@ func (s *Service) Overview(ctx context.Context, user cp.User, sandboxID, session
 			return Overview{}, err
 		}
 		share := s.view(access)
-		share.Control = controls[o.ID]
+		if d, ok := controls[o.ID]; ok {
+			if share.Control, err = s.ownerControl(ctx, access, d); err != nil {
+				return Overview{}, err
+			}
+		}
 		out, valid = append(out, share), append(valid, access)
 	}
 	live, err := look.live(ctx, sandboxID)
@@ -446,9 +453,9 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 	if err != nil || user.ID == "" {
 		return nil, err
 	}
-	var controls map[string]*Control
+	var controls map[string]cp.SessionDrive
 	if len(shares) > 0 {
-		if controls, err = s.controls(ctx, cp.DriveFilter{}); err != nil {
+		if controls, err = s.inForce(ctx, cp.DriveFilter{}); err != nil {
 			return nil, err
 		}
 	}
@@ -462,8 +469,8 @@ func (s *Service) Received(ctx context.Context, user cp.User) ([]Received, error
 			return nil, err
 		}
 		received := access.received()
-		if c := controls[o.ID]; c != nil && access.drives {
-			received.ControlUntil = &c.ExpiresAt
+		if d, ok := controls[o.ID]; ok && access.drives {
+			received.ControlUntil = &d.ExpiresAt
 		}
 		out = append(out, received)
 	}
@@ -571,6 +578,8 @@ type access struct {
 	// da sessão que o Relay viu acabar.
 	outdated bool
 	driveEnd protocol.DriveEnd
+	// updating diz que o Relay é de uma versão anterior, e não sabe se a sandbox é.
+	updating bool
 	// noAttachments diz que a sandbox não sabe mostrar os anexos.
 	noAttachments bool
 	// ports são as portas abertas na sandbox agora.
@@ -625,7 +634,8 @@ func (s *Service) check(ctx context.Context, look *lookup, o cp.SessionShare) (a
 			return access{}, SessionEnded
 		}
 		got.confirmed, got.ownerHere = true, live.Terminals[o.Session] > 0
-		got.outdated, got.driveEnd = !live.Drives, live.DriveEnds[o.Session]
+		got.outdated, got.driveEnd = !live.Drives && live.RelayDrives, live.DriveEnds[o.Session]
+		got.updating = !live.Drives && !live.RelayDrives
 	}
 	got.noAttachments, got.ports = !takesAttachments(live), live.Ports
 	return got, nil

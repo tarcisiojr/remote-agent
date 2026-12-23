@@ -59,3 +59,12 @@ const (
 	MaxDriveSeconds     = 3600
 	defaultDriveSeconds = 30 * 60
 )
+
+// Por quanto tempo o dono pode ficar sem usar a plataforma com outra pessoa no controle, em
+// segundos. O uso chega uma vez por minuto, e a tela pergunta no último: menos que o mínimo
+// perguntaria a quem está usando.
+const (
+	MinDriveIdleSeconds     = 3 * 60
+	MaxDriveIdleSeconds     = 15 * 60
+	defaultDriveIdleSeconds = 5 * 60
+)

@@ -167,9 +167,21 @@ func TestConduzirRecusadoPelaAPI(t *testing.T) {
 		}
 		s.give(share, http.StatusOK)
 	}
+	// O Relay de uma versão anterior não tem a rota: o controle espera por ele.
+	refuse(oldRelay{})
+	refused(closeControlEnded, "A plataforma está sendo atualizada. Tente em alguns minutos.")
+	if left, err := s.store.SessionDrives(context.Background(), cp.DriveFilter{}); err != nil || len(left) != 1 {
+		t.Errorf("a atualização gastou o controle: %+v %v", left, err)
+	}
 	s.call(s.bia, http.MethodDelete, "/shared-sessions/"+share+"/control", "", http.StatusNoContent)
 	refused(closeControlEnded, string(sharing.ControlOff))
 }
+
+type oldRelay struct{}
+
+func (oldRelay) Error() string     { return "404" }
+func (oldRelay) HTTPStatus() int   { return http.StatusNotFound }
+func (oldRelay) ErrorCode() string { return "" }
 
 type relayRefusal struct {
 	conflict

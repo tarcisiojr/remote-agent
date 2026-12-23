@@ -42,7 +42,7 @@ func (l *liveSession) List(context.Context) ([]cp.LiveSandbox, error) {
 	if open := l.ports.Load(); open != nil {
 		ports = *open
 	}
-	return []cp.LiveSandbox{{ID: "sbx-1", Ports: ports, Drives: true, Attachments: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
+	return []cp.LiveSandbox{{ID: "sbx-1", Ports: ports, Drives: true, RelayDrives: true, Attachments: true, Terminals: terminals, Reported: true, Sessions: []protocol.SessionInfo{{Name: "s1", CreatedAt: time.Unix(l.born.Load(), 0), Preview: []string{}, Suggestions: 7}}}}, nil
 }
 
 // sharedScene é a sandbox da Ana, no time web com a Bia, e a tela dela.
