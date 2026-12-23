@@ -83,7 +83,7 @@ function Summary({ webhook }: { webhook: Webhook }) {
   const about = [
     webhook.ownerId !== me.id && `de ${webhook.owner}`,
     webhook.scope === "personal" && webhook.ownerId === me.id ? "seus recursos" : scopeLabel(webhook, me),
-    eventCount(webhook.events),
+    eventCount(webhook.events, webhook.scope),
   ].filter(Boolean)
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">

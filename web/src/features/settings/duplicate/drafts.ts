@@ -193,7 +193,7 @@ export function tokenCopy(t: ApiToken, all: ApiToken[], resources: ScopeResource
   const levels: Record<string, ScopeLevel> = {}
   for (const { id, writable } of resources) {
     if (writable && t.scopes.includes(`${id}:write`)) levels[id] = "write"
-    else if (t.scopes.includes(`${id}:read`)) levels[id] = "read"
+    else if (t.scopes.includes(`${id}:read`) || t.scopes.includes(id)) levels[id] = "read"
   }
   return { name: copyName(t.name, names(all), 60), levels }
 }

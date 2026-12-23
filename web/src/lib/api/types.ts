@@ -1350,6 +1350,34 @@ export interface LimitsEffect {
   resized: number
 }
 
+/** Por quantos dias cada registro fica guardado; 0 guarda para sempre. */
+export interface Retention {
+  auditDays: number
+  taskDays: number
+  usageDays: number
+  /** Muda a cada gravação: quem salva não desfaz a mudança de outra pessoa sem ver. */
+  revision: number
+}
+
+export interface RetentionView {
+  retention: Retention
+  defaults: Retention
+  auditMinDays: number
+  taskMinDays: number
+  usageMinDays: number
+}
+
+/** Quantos registros sairiam na próxima limpeza. */
+export interface RetentionEffect {
+  audit: number
+  tasks: number
+  usage: number
+  /** Algum prazo diminui: salvar exige confirmar. */
+  shortens: boolean
+}
+
+export type AuditExportFormat = "csv" | "jsonl"
+
 /** Client de agente que a plataforma sabe operar; o agente é escolhido na sessão. */
 export interface Agent extends AgentInput {
   /** Linha que a plataforma digita na sessão, montada dos argumentos. */
@@ -2182,6 +2210,13 @@ export interface PlatformApi {
   /** Endereço do CSS do tema ativo (null) ou de um tema específico, para prévia. */
   themeCssUrl(id: string | null): string
   listAudit(cursor?: string): Promise<Page<AuditEntry>>
+  /** As ações de `from` até antes de `before`, da mais antiga para a mais nova. */
+  exportAudit(query: { format: AuditExportFormat; from: string; before: string }): Promise<Blob>
+  getRetention(): Promise<RetentionView>
+  /** O que os prazos apagariam; não muda nada. */
+  previewRetention(next: Retention): Promise<RetentionEffect>
+  /** Um prazo menor é recusado sem `confirm`. */
+  setRetention(next: Retention, confirm: boolean): Promise<void>
   getUsage(query: UsageQuery): Promise<UsageReport>
   /** O mesmo em CSV, uma linha por time. */
   exportUsage(query: UsageQuery): Promise<Blob>

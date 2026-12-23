@@ -11,6 +11,8 @@ export interface ScopeResource {
   hint: string
   /** Níveis além de ver; alguns recursos só se leem. */
   writable: boolean
+  /** O nome do acesso, quando não é "Ver". */
+  verb?: string
 }
 
 const AGENTS: ScopeResource[] = [
@@ -43,6 +45,15 @@ const AUDIT: ScopeResource = {
   hint: "Ler o que as pessoas e os agentes fizeram.",
   writable: false,
 }
+/** O escopo que baixa a auditoria inteira, à parte do que a lê na tela. */
+const EXPORT_SCOPE = "audit:export"
+const AUDIT_EXPORT: ScopeResource = {
+  id: EXPORT_SCOPE,
+  label: "Exportar a auditoria",
+  hint: "Baixar em arquivo tudo o que as pessoas e os agentes fizeram, de qualquer período.",
+  writable: false,
+  verb: "Exportar",
+}
 const USAGE: ScopeResource = {
   id: "usage",
   label: "Uso",
@@ -52,18 +63,25 @@ const USAGE: ScopeResource = {
 
 /** Recursos que servem a esta pessoa: o token nunca pode mais do que ela. */
 export function scopeResources(me: Pick<Me, "can">): ScopeResource[] {
-  return [...(allows(me, "agents:use") ? AGENTS : []), ...(allows(me, "audit:read") ? [AUDIT] : []), USAGE]
+  return [
+    ...(allows(me, "agents:use") ? AGENTS : []),
+    ...(allows(me, "audit:read") ? [AUDIT] : []),
+    ...(allows(me, EXPORT_SCOPE) ? [AUDIT_EXPORT] : []),
+    USAGE,
+  ]
 }
 
 /** Os escopos da API para os níveis escolhidos. */
 export function toScopes(levels: Record<string, ScopeLevel>): string[] {
-  return Object.entries(levels).flatMap(([id, level]) => (level === "none" ? [] : [`${id}:${level}`]))
+  return Object.entries(levels).flatMap(([id, level]) =>
+    level === "none" ? [] : [id === EXPORT_SCOPE ? id : `${id}:${level}`]
+  )
 }
 
 /** Os escopos em palavras: "ver e alterar sandboxes, ver tarefas". */
 export function describeScopes(scopes: string[]): string {
   const levels = new Map<string, string>()
-  for (const scope of scopes) {
+  for (const scope of scopes.filter((s) => s !== EXPORT_SCOPE)) {
     const [id, level] = scope.split(":")
     if (levels.get(id) !== "write") levels.set(id, level)
   }
@@ -73,10 +91,10 @@ export function describeScopes(scopes: string[]): string {
     { verb: "ver e alterar", what: list("write") },
     { verb: "ver", what: list("read") },
   ]
-  return parts
-    .filter((p) => p.what.length > 0)
-    .map((p) => `${p.verb} ${p.what.join(", ")}`)
-    .join("; ")
+  return [
+    ...parts.filter((p) => p.what.length > 0).map((p) => `${p.verb} ${p.what.join(", ")}`),
+    ...(scopes.includes(EXPORT_SCOPE) ? ["exportar a auditoria"] : []),
+  ].join("; ")
 }
 
 const VALIDITIES = [7, 30, 60, 90, 180, 365]

@@ -14,6 +14,7 @@ import { AccessSection } from "./access-section"
 import { AgentsSection } from "./agents-section"
 import { ApiTokensSection } from "./api-tokens-section"
 import { AuditSection } from "./audit-section"
+import { RetentionSection } from "./retention-section"
 import { AutomationSection } from "./automation/automation-section"
 import { BlueprintsSection } from "./blueprints-section"
 import { ConnectionsSection } from "./connections/connections-section"
@@ -82,6 +83,7 @@ export function SettingsPage({
         {current === "network" && <NetworkSection />}
         {current === "theme" && <ThemesSection />}
         {current === "audit" && <AuditSection />}
+        {current === "retention" && <RetentionSection onOpenLimits={() => onSectionChange("limits")} />}
         {current === "usage" && <UsageSection />}
       </div>
     </div>

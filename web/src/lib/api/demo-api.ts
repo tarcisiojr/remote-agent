@@ -71,6 +71,7 @@ import { demoProfiles } from "./demo-profiles"
 import { commandersOf } from "../commanders"
 import { demoPrints, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
+import { demoRetention } from "./demo-retention"
 import { effectiveRules } from "../security"
 import { effectiveSharing } from "../sharing"
 import { ALL_REPOS, covers, repoName, sameRule } from "../repo-rule"
@@ -1383,6 +1384,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   const api: PlatformApi = {
     ...demoProfiles(now),
     ...budgets,
+    ...demoRetention(),
     async me() {
       return {
         id: "demo",
@@ -1394,6 +1396,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "access:manage",
           "agents:manage",
           "agents:use",
+          "audit:export",
           "audit:read",
           "budgets:manage",
           "images:exceptions",
@@ -1404,6 +1407,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           "organization:manage",
           "organization:profile",
           "organization:profile_edit",
+          "retention:manage",
           "teams:create",
           "themes:manage",
           "usage:read",
@@ -1852,6 +1856,15 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
       themes = themes.filter((t) => t.id !== id)
     },
     themeCssUrl: () => "data:text/css,",
+    async exportAudit({ format, from, before }) {
+      const { items } = await this.listAudit()
+      const rows = items.filter((e) => e.at >= from && e.at < before)
+      const text =
+        format === "jsonl"
+          ? rows.map((e) => JSON.stringify(e))
+          : ["timestamp,actor_name,action,target", ...rows.map((e) => [e.at, e.actor, e.action, e.target].join(","))]
+      return new Blob([text.join("\n")])
+    },
     async listAudit() {
       const at = new Date(t0 - 2_400_000).toISOString()
       const items = [

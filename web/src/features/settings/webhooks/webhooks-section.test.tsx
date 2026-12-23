@@ -326,3 +326,28 @@ it("não duplica com os webhooks desligados pela organização", async () => {
   expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Duplicar CI" })).toBeNull()
 })
+
+it("oferece a auditoria só no webhook da organização, e a esquece ao trocar", async () => {
+  api.createWebhook.mockResolvedValue({ ...hook(), secret: "whsec_x" })
+  renderWithQuery(<WebhooksSection />, ADMIN)
+  await click("Novo webhook")
+  await userEvent.type(screen.getByLabelText("Nome"), "SIEM")
+  await userEvent.type(screen.getByLabelText("Endereço"), "https://siem.example.com")
+  const pick = async (name: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "De quem são os eventos" }))
+    await userEvent.click(await screen.findByRole("option", { name }))
+  }
+  const audit = { name: "Uma ação entrou na auditoria" }
+  expect(screen.queryByRole("checkbox", audit)).toBeNull()
+  await pick("Toda a organização")
+  await userEvent.click(screen.getByRole("checkbox", audit))
+  expect(screen.getByText(/tenta por 72 horas/)).toBeTruthy()
+  await userEvent.click(screen.getByRole("checkbox", { name: "Uma tarefa falhou" }))
+  await pick("Meus recursos")
+  await click("Criar webhook")
+  await waitFor(() =>
+    expect(api.createWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({ events: ["task.failed"], scope: "personal" })
+    )
+  )
+})

@@ -9,6 +9,7 @@ import {
   deliveryOutcome,
   EVENT_GROUPS,
   eventCount,
+  eventGroups,
   eventLabel,
   parseHosts,
   prettyBody,
@@ -57,9 +58,14 @@ it("mostra os exemplos do repositório como estão", () => {
 it("descreve os eventos em palavras", () => {
   expect(eventLabel("ping")).toBe("Teste")
   expect(eventLabel("sandbox.novo")).toBe("sandbox.novo")
-  expect(eventCount(["task.failed"])).toBe("Uma tarefa falhou")
-  expect(eventCount(["task.failed", "task.started"])).toBe("2 eventos")
-  expect(eventCount(EVENT_GROUPS.flatMap((g) => g.events.map((e) => e.type)))).toBe("todos os eventos")
+  expect(eventCount(["task.failed"], "personal")).toBe("Uma tarefa falhou")
+  expect(eventCount(["task.failed", "task.started"], "team")).toBe("2 eventos")
+  // A auditoria só existe no da organização: nos outros, "todos" não a promete.
+  for (const scope of ["personal", "team", "organization"]) {
+    const all = eventGroups(scope).flatMap((g) => g.events.map((e) => e.type))
+    expect(all.includes("audit.recorded")).toBe(scope === "organization")
+    expect(eventCount(all, scope)).toBe("todos os eventos")
+  }
 })
 
 it("oferece o time só a quem o cuida, e a organização só a quem a administra", () => {

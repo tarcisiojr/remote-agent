@@ -1,12 +1,18 @@
 import { useState } from "react"
+import { DownloadIcon } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { useMe } from "@/features/auth/auth-gate"
 import { api, type AuditEntry } from "@/lib/api"
 import { auditLabel, HIDDEN_DETAIL } from "@/lib/audit"
+import { allows } from "@/lib/permissions"
+import { queryKeys } from "@/lib/query-keys"
 import { usePages } from "@/lib/use-pages"
+import { AuditExport } from "./audit-export"
 import { LoadError } from "./load-error"
 import { LoadMore } from "./load-more"
 import { SettingsSection } from "./settings-section"
@@ -25,7 +31,9 @@ function matches(e: AuditEntry, filter: string): boolean {
 
 /** Últimas ações registradas na plataforma (administradores e auditores). */
 export function AuditSection() {
-  const list = usePages(["audit"], (cursor) => api.listAudit(cursor), 15_000)
+  const list = usePages(queryKeys.audit, (cursor) => api.listAudit(cursor), 15_000)
+  const canExport = allows(useMe(), "audit:export")
+  const [exporting, setExporting] = useState<boolean | null>(null)
   const [filter, setFilter] = useState("")
   const shown = (list.items ?? []).filter((e) => matches(e, filter.trim().toLowerCase()))
 
@@ -41,16 +49,31 @@ export function AuditSection() {
       )}
       {list.items && (
         <>
-          <Field className="max-w-xs">
-            <FieldLabel htmlFor="audit-filter">Filtrar</FieldLabel>
-            <Input
-              id="audit-filter"
-              type="search"
-              placeholder="Pessoa, ação ou sandbox"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          </Field>
+          {exporting && <AuditExport onDone={() => setExporting(false)} />}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Field className="max-w-xs">
+              <FieldLabel htmlFor="audit-filter">Filtrar</FieldLabel>
+              <Input
+                id="audit-filter"
+                type="search"
+                placeholder="Pessoa, ação ou sandbox"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </Field>
+            {canExport && !exporting && (
+              <Button
+                variant="outline"
+                className="pointer-coarse:h-11"
+                // Quem fecha o formulário volta ao botão que o abriu.
+                autoFocus={exporting === false}
+                onClick={() => setExporting(true)}
+              >
+                <DownloadIcon data-icon="inline-start" />
+                Exportar
+              </Button>
+            )}
+          </div>
           {shown.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {filter ? "Nenhuma das ações carregadas corresponde ao filtro." : "Nenhuma ação registrada ainda."}

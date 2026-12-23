@@ -11,7 +11,7 @@ import { useMe } from "@/features/auth/auth-gate"
 import { api, type CreatedWebhook, type Webhook, type WebhookPolicy } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
-import { EVENT_GROUPS, scopeOptions } from "@/lib/webhooks"
+import { AUDIT_EVENT, eventGroups, scopeOptions } from "@/lib/webhooks"
 import type { WebhookDraft } from "../duplicate/drafts"
 
 interface WebhookFormProps {
@@ -35,7 +35,10 @@ export function WebhookForm({ policy, webhook, copy, onCancel, onCreated, onSave
   const [url, setUrl] = useState(from?.url ?? "")
   // O alcance do original pode não ser mais um que a pessoa escolhe.
   const [scope, setScope] = useState((scopes.find((s) => s.value === copy?.draft.scope) ?? scopes[0]).value)
-  const [events, setEvents] = useState<string[]>(from?.events ?? [])
+  const [picked, setEvents] = useState<string[]>(from?.events ?? [])
+  const groups = eventGroups(webhook?.scope ?? scope)
+  // Mudar de quem são os eventos esconde alguns: os escondidos não vão no pedido.
+  const events = picked.filter((type) => type !== AUDIT_EVENT || groups.some((g) => g.organization))
   const save = useMutation({
     mutationFn: async () => {
       const fields = { name: name.trim(), url: url.trim(), events }
@@ -120,7 +123,7 @@ export function WebhookForm({ policy, webhook, copy, onCancel, onCreated, onSave
         <FieldSet>
           <FieldLegend variant="label">Avisar quando</FieldLegend>
           <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-            {EVENT_GROUPS.map((g) => (
+            {groups.map((g) => (
               <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-1">
                 <p aria-hidden className="text-xs font-medium text-muted-foreground">
                   {g.label}
@@ -142,6 +145,12 @@ export function WebhookForm({ policy, webhook, copy, onCancel, onCreated, onSave
               </div>
             ))}
           </div>
+          {events.includes(AUDIT_EVENT) && (
+            <FieldDescription>
+              Leva cada ação da auditoria, com quem a fez, e sem textos digitados. Se o destino cair, a plataforma tenta
+              por 72 horas e avisa a administração do que se perder. Pausar o webhook descarta a fila.
+            </FieldDescription>
+          )}
         </FieldSet>
         <div className="flex gap-2">
           <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={!ready || save.isPending}>

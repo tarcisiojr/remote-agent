@@ -814,3 +814,19 @@ it("pede o nome completo para um time, aprova e encerra", async () => {
   await api.revokeTeamHost(teamId, host)
   expect((await api.getTeamNetwork(teamId)).hosts.map((h) => h.host)).not.toContain(host)
 })
+
+it("exporta a auditoria e pede confirmação para guardar por menos tempo", async () => {
+  const api = createDemoApi()
+  const period = { from: "2000-01-01T00:00:00.000Z", before: "2100-01-01T00:00:00.000Z" }
+  expect((await (await api.exportAudit({ format: "csv", ...period })).text()).split("\n").length).toBeGreaterThan(1)
+  expect(
+    JSON.parse((await (await api.exportAudit({ format: "jsonl", ...period })).text()).split("\n")[0])
+  ).toHaveProperty("id")
+  const { retention } = await api.getRetention()
+  const next = { ...retention, auditDays: 365, taskDays: 90, usageDays: 180 }
+  expect(await api.previewRetention(next)).toMatchObject({ shortens: true })
+  await expect(api.setRetention(next, false)).rejects.toThrow("confirme")
+  await api.setRetention(next, true)
+  await expect(api.setRetention(next, true)).rejects.toThrow("outra pessoa")
+  expect((await api.getRetention()).retention).toEqual({ ...next, revision: 1 })
+})

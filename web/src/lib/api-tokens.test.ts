@@ -20,6 +20,9 @@ describe("tokens de API", () => {
     expect(describeScopes(["sandboxes:read", "sandboxes:write", "tasks:read", "audit:read", "usage:read"])).toBe(
       "ver e alterar sandboxes; ver tarefas, auditoria, uso"
     )
+    expect(toScopes({ "audit:export": "read", audit: "read" })).toEqual(["audit:export", "audit:read"])
+    expect(describeScopes(["audit:read", "audit:export"])).toBe("ver auditoria; exportar a auditoria")
+    expect(scopeResources({ can: ["audit:read", "audit:export"] }).map((r) => r.id)).toContain("audit:export")
     expect(describeScopes(["novo:read"])).toBe("ver novo")
   })
 

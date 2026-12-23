@@ -20,6 +20,7 @@ export type SettingsSectionId =
   | "network"
   | "theme"
   | "audit"
+  | "retention"
   | "usage"
 
 export interface SettingsGroup {
@@ -57,6 +58,7 @@ const COMPANY: GuardedItem[] = [
   { id: "network", label: "Rede", action: "network:manage" },
   { id: "theme", label: "Tema", action: "themes:manage" },
   { id: "audit", label: "Auditoria", action: "audit:read" },
+  { id: "retention", label: "Retenção de dados", action: "retention:manage" },
   { ...USAGE, action: "usage:read" },
 ]
 

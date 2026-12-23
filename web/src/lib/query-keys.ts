@@ -10,6 +10,7 @@ export const queryKeys = {
   apiTokenPolicy: ["api-tokens", "policy"],
   myApiTokens: ["api-tokens", "mine"],
   allApiTokens: ["api-tokens", "all"],
+  audit: ["audit"],
   blueprints: ["blueprints"],
   blueprint: (id: string) => ["blueprints", id],
   imageFindings: (id: string, version: number) => ["blueprints", id, "findings", version],
@@ -34,6 +35,8 @@ export const queryKeys = {
     ["connections", "search", term, connectionIds, teamId] as const,
   limits: ["limits"],
   limitsPreview: (limits: unknown) => ["limits", "preview", limits],
+  retention: ["retention"],
+  retentionPreview: (days: unknown) => ["retention", "preview", days],
   /** Todas as políticas em vigor; a de cada time vem depois. */
   policy: ["policy"],
   policyOf: (teamId: string) => ["policy", teamId],

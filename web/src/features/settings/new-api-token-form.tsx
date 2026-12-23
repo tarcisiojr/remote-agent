@@ -123,7 +123,9 @@ interface ScopeFieldProps {
 
 function ScopeField({ resource, value, onChange }: ScopeFieldProps) {
   const id = `token-scope-${resource.id}`
-  const levels = resource.writable ? LEVELS : LEVELS.slice(0, 2)
+  const levels = resource.writable
+    ? LEVELS
+    : LEVELS.slice(0, 2).map((l) => (l.value === "read" && resource.verb ? { ...l, label: resource.verb } : l))
   return (
     <div className="flex items-center gap-3 py-2">
       <div className="min-w-0 flex-1">

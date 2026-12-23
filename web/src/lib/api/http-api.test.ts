@@ -857,3 +857,25 @@ it("lê e encerra os destinos de um time", async () => {
     "DELETE /api/v1/teams/t%2F1/network/.example.com",
   ])
 })
+
+it("exporta a auditoria e muda os prazos dos registros", async () => {
+  const fetcher = vi.fn(async (url: string) =>
+    url.includes("export") ? new Response("linha") : jsonResponse(200, { shortens: true })
+  )
+  const api = createHttpApi(fetcher as never)
+  const next = { auditDays: 180, taskDays: 0, usageDays: 400, revision: 2 }
+  const file = await api.exportAudit({ format: "csv", from: "2026-03-01T03:00:00Z", before: "2026-04-01T03:00:00Z" })
+  await expect(file.text()).resolves.toBe("linha")
+  await api.getRetention()
+  await expect(api.previewRetention(next)).resolves.toEqual({ shortens: true })
+  await api.setRetention(next, true)
+  const calls = fetcher.mock.calls as unknown as [string, RequestInit?][]
+  expect(
+    calls.map(([url, init]) => [`${init?.method ?? "GET"} ${url}`, init?.body && JSON.parse(String(init.body))])
+  ).toEqual([
+    ["GET /api/v1/audit/export?format=csv&at__gte=2026-03-01T03%3A00%3A00Z&at__lt=2026-04-01T03%3A00%3A00Z", undefined],
+    ["GET /api/v1/retention", undefined],
+    ["POST /api/v1/retention/preview", { auditDays: 180, taskDays: 0, usageDays: 400 }],
+    ["PUT /api/v1/retention", { ...next, confirm: true }],
+  ])
+})

@@ -1,12 +1,16 @@
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { renderWithQuery } from "@/test/render"
 import { AuditSection } from "./audit-section"
 
-const { api } = vi.hoisted(() => ({ api: { listAudit: vi.fn() } }))
+const { api, toast } = vi.hoisted(() => ({
+  api: { listAudit: vi.fn(), exportAudit: vi.fn() },
+  toast: { error: vi.fn() },
+}))
 vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast }))
 
 const entry = (id: string, actor: string, action: string, target: string, detail?: string) => ({
   id,
@@ -87,4 +91,39 @@ it("diz por qual token de API a pessoa agiu", async () => {
   expect(screen.getByText(/criou o token de API/)).toBeTruthy()
   await userEvent.type(screen.getByLabelText("Filtrar"), "ci")
   expect(screen.getByText("sbx-ci")).toBeTruthy()
+})
+
+it("exporta o período escolhido, com os dias inteiros", async () => {
+  const link = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+  URL.createObjectURL = vi.fn(() => "blob:x")
+  URL.revokeObjectURL = vi.fn()
+  api.exportAudit.mockResolvedValueOnce(new Blob(["x"])).mockRejectedValueOnce(new Error("a conexão caiu"))
+  renderWithQuery(<AuditSection />, { can: ["audit:read", "audit:export"] })
+  await userEvent.click(await screen.findByRole("button", { name: "Exportar" }))
+  const [from, to] = [screen.getByLabelText("De"), screen.getByLabelText("Até")]
+  expect(document.activeElement).toBe(from)
+  fireEvent.change(from, { target: { value: "2026-03-01" } })
+  fireEvent.change(to, { target: { value: "2026-03-31" } })
+  await userEvent.click(screen.getByRole("combobox", { name: "Formato" }))
+  await userEvent.click(await screen.findByRole("option", { name: /JSON Lines/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo" }))
+  await waitFor(() => expect(link).toHaveBeenCalledOnce())
+  expect((link.mock.instances[0] as HTMLAnchorElement).download).toBe("auditoria_2026-03-01_2026-03-31.jsonl")
+  expect(api.exportAudit).toHaveBeenCalledWith({
+    format: "jsonl",
+    from: new Date(2026, 2, 1).toISOString(),
+    before: new Date(2026, 3, 1).toISOString(),
+  })
+  // O arquivo cortado não vira um download pela metade.
+  await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo" }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  expect(link).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole("button", { name: "Fechar" }))
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Exportar" }))
+})
+
+it("não oferece exportar a quem só lê", async () => {
+  renderWithQuery(<AuditSection />, { can: ["audit:read"] })
+  await screen.findByText("pypi.org")
+  expect(screen.queryByRole("button", { name: "Exportar" })).toBeNull()
 })

@@ -1,4 +1,5 @@
 import {
+  ArchiveIcon,
   BellIcon,
   BotIcon,
   BoxesIcon,
@@ -42,6 +43,7 @@ const ICONS: Record<SettingsSectionId, ComponentType<{ className?: string }>> = 
   network: GlobeLockIcon,
   theme: PaletteIcon,
   audit: ScrollTextIcon,
+  retention: ArchiveIcon,
   usage: ChartNoAxesColumnIcon,
 }
 

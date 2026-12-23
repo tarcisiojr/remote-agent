@@ -278,6 +278,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     listAudit(cursor) {
       return listPage<AuditEntry>("/v1/audit", cursor, fetcher)
     },
+    exportAudit: async ({ format, from, before }) => {
+      const query = new URLSearchParams({ format, at__gte: from, at__lt: before })
+      return (await send(`/v1/audit/export?${query}`, undefined, fetcher)).blob()
+    },
+    getRetention: () => request("/v1/retention", undefined, fetcher),
+    previewRetention: ({ auditDays, taskDays, usageDays }) =>
+      mutate("/v1/retention/preview", "POST", { auditDays, taskDays, usageDays }, fetcher),
+    setRetention: (next, confirm) => mutate("/v1/retention", "PUT", { ...next, confirm }, fetcher),
     getUsage: (query) => request(`/v1/usage?${usage(query)}`, undefined, fetcher),
     exportUsage: async (query) => (await send(`/v1/usage/export?${usage(query)}`, undefined, fetcher)).blob(),
     getBudgets: () => request("/v1/budgets", undefined, fetcher),

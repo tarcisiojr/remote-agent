@@ -1,8 +1,18 @@
 import type { Me, Webhook, WebhookDelivery, WebhookScope } from "./api"
 import { allows } from "./permissions"
 
+/** O evento que só um webhook da organização recebe. */
+export const AUDIT_EVENT = "audit.recorded"
+
+interface EventGroup {
+  label: string
+  events: { type: string; label: string }[]
+  /** Só aparece no webhook de toda a organização. */
+  organization?: boolean
+}
+
 /** Os eventos em linguagem comum, por assunto. */
-export const EVENT_GROUPS = [
+export const EVENT_GROUPS: EventGroup[] = [
   {
     label: "Tarefas",
     events: [
@@ -37,6 +47,11 @@ export const EVENT_GROUPS = [
       { type: "blueprint.update_failed", label: "Uma versão não passou na manutenção" },
     ],
   },
+  {
+    label: "Auditoria",
+    events: [{ type: AUDIT_EVENT, label: "Uma ação entrou na auditoria" }],
+    organization: true,
+  },
 ]
 const EVENTS = EVENT_GROUPS.flatMap((g) => g.events)
 
@@ -46,8 +61,12 @@ export function eventLabel(type: string): string {
   return EVENTS.find((e) => e.type === type)?.label ?? type
 }
 
-export function eventCount(events: string[]): string {
-  if (events.length === EVENTS.length) return "todos os eventos"
+/** Os grupos que um webhook deste alcance pode receber. */
+export const eventGroups = (scope: string) => EVENT_GROUPS.filter((g) => !g.organization || scope === "organization")
+
+/** `scope` diz quais eventos existem para o webhook. */
+export function eventCount(events: string[], scope: string): string {
+  if (events.length === eventGroups(scope).flatMap((g) => g.events).length) return "todos os eventos"
   return events.length === 1 ? eventLabel(events[0]) : `${events.length} eventos`
 }
 
@@ -95,7 +114,9 @@ export function webhookHealth(hook: Webhook): { health: WebhookHealth; text: str
     return {
       health: "stopped",
       text: "desligado por falhas",
-      help: "O destino falhou por dias seguidos. Corrija-o e ligue de novo; os eventos desse intervalo não são enviados.",
+      help:
+        "O destino falhou por dias seguidos. Corrija-o e ligue de novo; os eventos desse intervalo não são enviados." +
+        (hook.events.includes(AUDIT_EVENT) ? " Os registros que faltaram estão em Auditoria → Exportar." : ""),
     }
   }
   if (hook.state === "gone") {
@@ -107,7 +128,9 @@ export function webhookHealth(hook: Webhook): { health: WebhookHealth; text: str
     return {
       health: "failing",
       text: "falhando",
-      help: "As últimas entregas falharam. A plataforma tenta de novo por 24 horas; veja o motivo no histórico.",
+      help: `As últimas entregas falharam. A plataforma tenta de novo por ${
+        hook.events.includes(AUDIT_EVENT) ? "24 horas, e os registros da auditoria por 72" : "24 horas"
+      }; veja o motivo no histórico.`,
     }
   }
   return hook.lastDeliveredAt ? { health: "ok", text: "entregando" } : { health: "new", text: "nada enviado ainda" }

@@ -12,6 +12,7 @@ describe("seções das configurações", () => {
     expect(labels(admin)).toEqual(["Sua conta", "Agentes", "Empresa"])
     expect(labels(ANA)).toEqual(["Sua conta", "Agentes", "Empresa"])
     expect(labels(auditor)).toEqual(["Sua conta", "Empresa"])
+    expect(settingsGroups(admin)[2].items.map((i) => i.id)).toContain("retention")
     expect(settingsGroups(auditor)[1].items.map((i) => i.id)).toEqual(["security", "audit", "usage"])
   })
 
