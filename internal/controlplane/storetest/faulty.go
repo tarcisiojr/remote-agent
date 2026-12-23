@@ -859,8 +859,8 @@ func (f *Faulty) DeleteNetworkRequest(ctx context.Context, id, requestedBy strin
 	return run(f, "DeleteNetworkRequest", func() error { return f.Store.DeleteNetworkRequest(ctx, id, requestedBy) })
 }
 
-func (f *Faulty) SweepNetworkRequests(ctx context.Context, now, old time.Time) ([]cp.NetworkRequest, error) {
-	return query(f, "SweepNetworkRequests", func() ([]cp.NetworkRequest, error) { return f.Store.SweepNetworkRequests(ctx, now, old) })
+func (f *Faulty) SweepNetworkRequests(ctx context.Context, now time.Time) ([]cp.NetworkRequest, error) {
+	return query(f, "SweepNetworkRequests", func() ([]cp.NetworkRequest, error) { return f.Store.SweepNetworkRequests(ctx, now) })
 }
 
 func (f *Faulty) NetworkGrants(ctx context.Context, of cp.NetworkTarget) ([]cp.NetworkGrant, error) {

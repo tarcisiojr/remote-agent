@@ -335,6 +335,12 @@ class EstadoAntigo(Caso):
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
+            INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at, removed) VALUES
+              ('whk-siem', '{ANA}', 'organization', 'SIEM', 'https://siem.example.com', 'siem.example.com', '{{audit.recorded}}', 'active', {VELHO}, false),
+              ('whk-apagado', '{ANA}', 'organization', 'Antigo', 'https://siem.example.com', 'siem.example.com', '{{audit.recorded}}', 'paused', {VELHO}, true);
+            INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, status, next_attempt_at, created_at) VALUES
+              ('auditoria', 'whk-siem', 'e4', 'audit.recorded', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, {VELHO}),
+              ('ultima', 'whk-apagado', 'e4', 'audit.recorded', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, {VELHO});
             INSERT INTO webhook_deliveries (id, webhook_id, event_id, type, body, owner_id, team_id, sandbox_id, trigger_id, status, next_attempt_at, last_attempt_at, created_at) VALUES
               ('nova', 'whk-1', 'e1', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, NULL, {VELHO}),
               ('tentada', 'whk-1', 'e2', 'task.failed', 'corpo', '{ANA}', '', '', '', 'pending', {VELHO}, {VELHO}, {VELHO}),
@@ -380,8 +386,10 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT target_id, hosts FROM network_lists"), ["linux|{}"])
         self.assertEqual(sql("destino", "SELECT network_limit FROM sandboxes WHERE id = 'suspensa'"), ["{}"])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
-        self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
-        self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])
+        self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["auditoria|discarded|", "entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
+        self.assertEqual(sql("destino", "SELECT id, enabled, state FROM webhook_policy, webhooks ORDER BY id"), ["whk-1|t|active", "whk-siem|t|active"])
+        # A auditoria que esperava vira um período que falta no destino, à vista de quem administra.
+        self.assertEqual(sql("destino", "SELECT audit_gap_since < now() - interval '29 days', audit_gap_until > now() - interval '1 day' FROM webhooks WHERE id = 'whk-siem'"), ["t|t"])
         # Um prazo antigo não apaga registros logo depois da restauração.
         self.assertEqual(sql("destino", "SELECT audit_days, task_days, usage_days, revision FROM data_retention"), ["0|0|0|5"])
         # A limpeza não apaga imagens com base num banco que não conhece as mais novas.
@@ -399,6 +407,7 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT test, refresh, on_fix FROM blueprint_upkeep"), ["t|f|f"])
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE warm > 0 OR next_run_at IS NOT NULL OR secret_hash <> ''"), ["0"])
         self.assertEqual(sql("destino", "SELECT enabled FROM webhook_policy"), ["f"])
+        self.assertEqual(sql("destino", "SELECT audit_gap_since IS NOT NULL, audit_gap_until IS NULL FROM webhooks WHERE id = 'whk-siem'"), ["t|t"])
         # O webhook antigo não acha mais o gatilho, e o histórico continua ligado a ele.
         self.assertEqual(sql("destino", "SELECT count(*) FROM triggers WHERE id = 'trg-issue'"), ["0"])
         self.assertEqual(sql("destino", "SELECT k.id, t.provider FROM tasks k JOIN triggers t ON t.id = k.trigger_id ORDER BY k.id"),

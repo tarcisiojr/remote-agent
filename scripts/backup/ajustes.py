@@ -70,6 +70,14 @@ SEMPRE = [
     ("blueprint_runs", "finished_at", "DELETE FROM public.blueprint_runs WHERE finished_at IS NULL"),
     # A data vencida faria todas as atualizações começarem de uma vez.
     ("blueprint_upkeep", "next_run_at", "UPDATE public.blueprint_upkeep SET next_run_at = NULL"),
+    # A auditoria que esperava não sai mais: o período fica no webhook, para quem administra
+    # completar o destino pelo arquivo. Antes do ajuste da fila, que a descarta.
+    ("webhooks", "audit_gap_since", """UPDATE public.webhooks w SET audit_gap_since = least(w.audit_gap_since, d.since),
+        audit_gap_until = CASE WHEN w.audit_gap_since IS NOT NULL AND w.audit_gap_until IS NULL THEN NULL ELSE now() END
+        FROM (SELECT webhook_id, min(created_at) AS since FROM public.webhook_deliveries
+              WHERE type = 'audit.recorded' AND NOT manual AND status = 'pending' GROUP BY webhook_id) d WHERE d.webhook_id = w.id"""),
+    # O apagado só esperava a fila dele acabar.
+    ("webhooks", "removed", "DELETE FROM public.webhooks WHERE removed"),
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),
@@ -91,6 +99,9 @@ SEM_AUTOMACAO = [
     # As atualizações usariam as contas de código das pessoas.
     ("blueprint_upkeep", "refresh", "UPDATE public.blueprint_upkeep SET refresh = false, on_fix = false, next_run_at = NULL"),
     # A cópia para testes avisaria os programas de verdade do que só acontece nela.
+    ("webhooks", "audit_gap_since", """UPDATE public.webhooks SET audit_gap_since = CASE WHEN audit_gap_until > now() - interval '7 days' THEN audit_gap_since ELSE now() END, audit_gap_until = NULL
+        WHERE state = 'active' AND scope = 'organization' AND 'audit.recorded' = ANY (events) AND (audit_gap_since IS NULL OR audit_gap_until IS NOT NULL)
+        AND EXISTS (SELECT 1 FROM public.webhook_policy WHERE enabled)"""),
     ("webhook_policy", "enabled", "UPDATE public.webhook_policy SET enabled = false"),
     ("triggers", "last_event", "UPDATE public.triggers SET last_event = 'desligado ao restaurar um backup', last_event_at = now()"),
 ]

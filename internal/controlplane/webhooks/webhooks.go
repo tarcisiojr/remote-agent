@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cp "remote-agents/internal/controlplane"
+	"remote-agents/internal/controlplane/notify"
 	"remote-agents/internal/ids"
 )
 
@@ -76,7 +77,6 @@ type Service struct {
 	log      *slog.Logger
 	now      func() time.Time
 	queue
-	losses
 }
 
 // New cria o serviço. meter pode ser nil.
@@ -386,10 +386,11 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Updat
 	if err != nil {
 		return View{}, err
 	}
-	if err := s.store.UpdateWebhook(ctx, w); err != nil {
+	change, err := s.store.UpdateWebhook(ctx, w, cp.AuditBy(user, "webhook.update", w.ID, describe(w)+", "+string(w.State)))
+	if err != nil {
 		return View{}, err
 	}
-	s.platform.Audit(ctx, user, "webhook.update", w.ID, describe(w)+", "+string(w.State))
+	s.left(ctx, user, change)
 	return s.view(user, w, block), nil
 }
 
@@ -399,16 +400,28 @@ func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteWebhook(ctx, id); err != nil {
-		return err
-	}
-	s.forgetSecret(ctx, id)
 	detail := describe(w)
 	if w.OwnerID != user.ID {
 		detail += ", de " + w.Owner
 	}
-	s.platform.Audit(ctx, user, "webhook.delete", id, detail)
+	change, err := s.store.DeleteWebhook(ctx, id, cp.AuditBy(user, "webhook.delete", id, detail))
+	if err != nil {
+		return err
+	}
+	if !change.Draining { // senão, ele ainda assina os últimos registros da auditoria
+		s.forgetSecret(ctx, id)
+	}
+	s.left(ctx, user, change)
 	return nil
+}
+
+// left avisa a administração de que um destino deixou de receber a auditoria: quem quer
+// esconder o que faz também pode desligar a cópia dela.
+func (s *Service) left(ctx context.Context, user cp.User, change cp.WebhookChange) {
+	for _, w := range change.Left {
+		s.platform.NotifyAdmins(ctx, fmt.Sprintf("*Um destino deixou de receber a auditoria* · webhook %s, para %s, por uma mudança de %s. O que já estava na fila ainda sai. Se não foi combinado, confira em Configurações > Auditoria.",
+			notify.Plain(w.Name), w.Host, notify.Plain(user.Name)))
+	}
 }
 
 // RotateSecret troca o segredo e devolve o novo. O antigo também assina por mais
@@ -513,9 +526,6 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.WebhookPolic
 	if err := p.Check(); err != nil {
 		return cp.WebhookPolicy{}, err
 	}
-	if err := s.store.SetWebhookPolicy(ctx, p); err != nil {
-		return cp.WebhookPolicy{}, err
-	}
 	state, hosts := "desligados", "qualquer destino"
 	if p.Enabled {
 		state = "ligados"
@@ -523,6 +533,10 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.WebhookPolic
 	if len(p.Hosts) > 0 {
 		hosts = "só para " + strings.Join(p.Hosts, " ")
 	}
-	s.platform.Audit(ctx, user, "webhook.policy", "", state+", "+hosts)
+	change, err := s.store.SetWebhookPolicy(ctx, p, cp.AuditBy(user, "webhook.policy", "", state+", "+hosts))
+	if err != nil {
+		return cp.WebhookPolicy{}, err
+	}
+	s.left(ctx, user, change)
 	return p, nil
 }

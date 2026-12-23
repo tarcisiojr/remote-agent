@@ -52,7 +52,7 @@ func (s *Store) sweep(kind cp.ExpiredKind, before time.Time, drop func(part int)
 		}
 	case cp.ExpiredTasks:
 		for id, t := range s.tasks {
-			if _, alive := s.sandboxes[t.SandboxID]; !alive && t.State != cp.TaskStarting && t.State != cp.TaskWaiting && old(0, t.UpdatedAt) {
+			if _, alive := s.sandboxes[t.SandboxID]; !alive && t.State != cp.TaskStarting && t.State != cp.TaskWaiting && !s.flowCards[cardKey{t.TriggerID, t.IssueIID}].Change && old(0, t.UpdatedAt) {
 				delete(s.tasks, id)
 				delete(s.notes, id)
 			}

@@ -33,8 +33,31 @@ func newHooks(t *testing.T, s cp.Store) hooks {
 	h.must(s.CreateTeam(ctx, cp.Team{ID: "team-w", Name: "Pagamentos", Policy: cp.Unrestricted}))
 	h.must(s.AddMember(ctx, "team-w", h.ana.ID, cp.TeamMember))
 	h.must(s.AddMember(ctx, "team-w", h.bia.ID, cp.TeamMaintainer))
-	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true}))
+	h.must(SetPolicy(s, cp.WebhookPolicy{Enabled: true}))
 	return h
+}
+
+// SetPolicy, UpdateHook e deleteHook fazem a mudança com um registro qualquer.
+func SetPolicy(s cp.WebhookStore, p cp.WebhookPolicy) error {
+	_, err := s.SetWebhookPolicy(ctx, p, cp.AuditEntry{Actor: "Ops", Action: "webhook.policy"})
+	return err
+}
+
+func UpdateHook(s cp.WebhookStore, w cp.Webhook) error {
+	_, err := s.UpdateWebhook(ctx, w, cp.AuditEntry{Actor: "Ops", Action: "webhook.update", Target: w.ID})
+	return err
+}
+
+func deleteHook(s cp.WebhookStore, id string) error {
+	_, err := s.DeleteWebhook(ctx, id, cp.AuditEntry{Actor: "Ops", Action: "webhook.delete", Target: id})
+	return err
+}
+
+func (h hooks) purge(before time.Time) []string {
+	h.Helper()
+	ended, err := h.s.PurgeDeliveries(ctx, before)
+	h.must(err)
+	return ended
 }
 
 func (h hooks) must(err error) {
@@ -105,7 +128,7 @@ func testWebhooks(t *testing.T, s cp.Store) {
 		t.Fatalf("os webhooks nascem desligados: %+v %v", off, err)
 	}
 	h := newHooks(t, s)
-	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true, Hosts: []string{".example.com"}}))
+	h.must(SetPolicy(s, cp.WebhookPolicy{Enabled: true, Hosts: []string{".example.com"}}))
 	on, err := s.WebhookPolicy(ctx)
 	h.check("regras trocadas", err == nil && on.Enabled && slices.Equal(on.Hosts, []string{".example.com"}))
 
@@ -127,19 +150,19 @@ func testWebhooks(t *testing.T, s cp.Store) {
 	}
 
 	mine.Name, mine.Events, mine.State = "Outro", []cp.EventType{cp.EventTaskFailed}, cp.WebhookPaused
-	h.must(s.UpdateWebhook(ctx, mine))
+	h.must(UpdateHook(s, mine))
 	got, _ = s.GetWebhook(ctx, "whk-1")
 	h.check("editado", got.Name == "Outro" && len(got.Events) == 1 && got.State == cp.WebhookPaused)
 	mine.ID = "nao"
-	h.check("editar o que não existe", errors.Is(s.UpdateWebhook(ctx, mine), cp.ErrNotFound))
+	h.check("editar o que não existe", errors.Is(UpdateHook(s, mine), cp.ErrNotFound))
 
 	h.must(s.DeleteTeam(ctx, "team-w"))
 	got, err = s.GetWebhook(ctx, "whk-2")
 	h.check("o webhook de um time apagado fica sem time", err == nil && got.TeamID == "" && got.Scope == cp.WebhookTeam)
 	h.sandbox("sbx-w0", h.bia, "")
 	h.check("e não recebe nada", len(h.history("whk-2")) == 0)
-	h.must(s.DeleteWebhook(ctx, "whk-1"))
-	h.check("apagar de novo", errors.Is(s.DeleteWebhook(ctx, "whk-1"), cp.ErrNotFound))
+	h.must(deleteHook(s, "whk-1"))
+	h.check("apagar de novo", errors.Is(deleteHook(s, "whk-1"), cp.ErrNotFound))
 }
 
 // Cada mudança gera os eventos dela, para quem os alcança.
@@ -151,10 +174,10 @@ func testEvents(t *testing.T, s cp.Store) {
 	h.add("whk-org", h.rui, cp.WebhookOrganization, "org.example.com")
 	paused := h.add("whk-pausado", h.ana, cp.WebhookPersonal, "p.example.com")
 	paused.State = cp.WebhookPaused
-	h.must(s.UpdateWebhook(ctx, paused))
+	h.must(UpdateHook(s, paused))
 	few := h.add("whk-poucos", h.ana, cp.WebhookPersonal, "f.example.com")
 	few.Events = []cp.EventType{cp.EventSandboxDeleted}
-	h.must(s.UpdateWebhook(ctx, few))
+	h.must(UpdateHook(s, few))
 
 	h.sandbox("sbx-e1", h.ana, "team-w")
 	step := func(from, to cp.SandboxState) {
@@ -230,7 +253,7 @@ func testEvents(t *testing.T, s cp.Store) {
 		h.check("sem o erro nem o e-mail: "+d.Body, !strings.Contains(d.Body, "senha=") && !strings.Contains(d.Body, "@x.com"))
 	}
 
-	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))
+	h.must(SetPolicy(s, cp.WebhookPolicy{}))
 	h.check("desligar descarta a fila", !slices.ContainsFunc(h.history("whk-ana"), func(d cp.Delivery) bool { return d.Status != cp.DeliveryDiscarded || d.Body != "" }))
 	h.sandbox("sbx-e2", h.ana, "")
 	h.check("e, desligados, nada é gravado", len(h.history("whk-ana")) == len(all))
@@ -320,9 +343,9 @@ func testDeliveries(t *testing.T, s cp.Store) {
 	h.check("de volta à fila", len(again) == 7)
 	finish := func(d cp.Delivery, r cp.DeliveryResult) bool {
 		t.Helper()
-		stopped, err := s.FinishDelivery(ctx, d, r)
+		end, err := s.FinishDelivery(ctx, d, r)
 		h.must(err)
-		return stopped
+		return end.Stopped
 	}
 	read := func(d cp.Delivery) cp.Delivery {
 		t.Helper()
@@ -375,7 +398,7 @@ func testDeliveries(t *testing.T, s cp.Store) {
 
 	page, err := s.PageDeliveries(ctx, "whk-lento", cp.PageQuery{Limit: 2, Filters: []cp.Filter{{Field: "status", Op: cp.OpEq, Values: []any{"failed"}}}})
 	h.check(fmt.Sprintf("filtro: %d %v", len(page), err), err == nil && len(page) == 2)
-	h.must(s.PurgeDeliveries(ctx, later.Add(time.Hour)))
+	h.purge(later.Add(time.Hour))
 	h.check("a limpeza leva também o que ficou preso", len(h.history("whk-lento")) == 0 && len(h.history("whk-bom")) == 0)
 }
 
@@ -439,10 +462,10 @@ func testLastTeams(t *testing.T, s cp.Store) {
 	want("do time", "sbx-1", "team-w", nil)
 	want("pessoal", "sbx-2", "", nil)
 	want("gatilho", "trg-1", "team-w", nil)
-	h.must(s.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))
+	h.must(SetPolicy(s, cp.WebhookPolicy{}))
 	h.must(s.DeleteSandbox(ctx, "sbx-3"))
 	want("com os webhooks desligados", "sbx-3", "", cp.ErrNotFound)
-	h.must(s.PurgeDeliveries(ctx, time.Now().Add(time.Hour)))
+	h.purge(time.Now().Add(time.Hour))
 	want("depois da limpeza", "sbx-1", "", cp.ErrNotFound)
 }
 
@@ -494,8 +517,8 @@ func (f *Faulty) WebhookPolicy(ctx context.Context) (cp.WebhookPolicy, error) {
 	return query(f, "WebhookPolicy", func() (cp.WebhookPolicy, error) { return f.Store.WebhookPolicy(ctx) })
 }
 
-func (f *Faulty) SetWebhookPolicy(ctx context.Context, p cp.WebhookPolicy) error {
-	return run(f, "SetWebhookPolicy", func() error { return f.Store.SetWebhookPolicy(ctx, p) })
+func (f *Faulty) SetWebhookPolicy(ctx context.Context, p cp.WebhookPolicy, e cp.AuditEntry) (cp.WebhookChange, error) {
+	return query(f, "SetWebhookPolicy", func() (cp.WebhookChange, error) { return f.Store.SetWebhookPolicy(ctx, p, e) })
 }
 
 func (f *Faulty) CreateWebhook(ctx context.Context, w cp.Webhook, limit int) error {
@@ -510,12 +533,12 @@ func (f *Faulty) ListWebhooks(ctx context.Context, reach cp.Reach) ([]cp.Webhook
 	return query(f, "ListWebhooks", func() ([]cp.Webhook, error) { return f.Store.ListWebhooks(ctx, reach) })
 }
 
-func (f *Faulty) UpdateWebhook(ctx context.Context, w cp.Webhook) error {
-	return run(f, "UpdateWebhook", func() error { return f.Store.UpdateWebhook(ctx, w) })
+func (f *Faulty) UpdateWebhook(ctx context.Context, w cp.Webhook, e cp.AuditEntry) (cp.WebhookChange, error) {
+	return query(f, "UpdateWebhook", func() (cp.WebhookChange, error) { return f.Store.UpdateWebhook(ctx, w, e) })
 }
 
-func (f *Faulty) DeleteWebhook(ctx context.Context, id string) error {
-	return run(f, "DeleteWebhook", func() error { return f.Store.DeleteWebhook(ctx, id) })
+func (f *Faulty) DeleteWebhook(ctx context.Context, id string, e cp.AuditEntry) (cp.WebhookChange, error) {
+	return query(f, "DeleteWebhook", func() (cp.WebhookChange, error) { return f.Store.DeleteWebhook(ctx, id, e) })
 }
 
 func (f *Faulty) EmitEvents(ctx context.Context, facts ...cp.Fact) error {
@@ -530,12 +553,12 @@ func (f *Faulty) ClaimDeliveries(ctx context.Context, now time.Time, lease time.
 	return query(f, "ClaimDeliveries", func() ([]cp.ClaimedDelivery, error) { return f.Store.ClaimDeliveries(ctx, now, lease, limits) })
 }
 
-func (f *Faulty) FinishDelivery(ctx context.Context, d cp.Delivery, r cp.DeliveryResult) (bool, error) {
-	return query(f, "FinishDelivery", func() (bool, error) { return f.Store.FinishDelivery(ctx, d, r) })
+func (f *Faulty) FinishDelivery(ctx context.Context, d cp.Delivery, r cp.DeliveryResult) (cp.DeliveryEnd, error) {
+	return query(f, "FinishDelivery", func() (cp.DeliveryEnd, error) { return f.Store.FinishDelivery(ctx, d, r) })
 }
 
-func (f *Faulty) PurgeDeliveries(ctx context.Context, before time.Time) error {
-	return run(f, "PurgeDeliveries", func() error { return f.Store.PurgeDeliveries(ctx, before) })
+func (f *Faulty) PurgeDeliveries(ctx context.Context, before time.Time) ([]string, error) {
+	return query(f, "PurgeDeliveries", func() ([]string, error) { return f.Store.PurgeDeliveries(ctx, before) })
 }
 
 func (f *Faulty) LastTeam(ctx context.Context, id string) (string, error) {

@@ -32,7 +32,7 @@ var openDetails = []string{
 	"notifications.google_chat", "theme.install",
 	"usage.export", "audit.export", "retention.update", "retention.purge", "budget.price", "budget.team", "budget.notice",
 	"token.create", "token.revoke", "token.policy",
-	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.lost", "webhook.policy",
+	"webhook.create", "webhook.update", "webhook.delete", "webhook.secret", "webhook.ping", "webhook.resend", "webhook.stop", "webhook.lost", "webhook.resume", "webhook.policy",
 	// As do perfil pessoal (profile.personal_*) ficam de fora.
 	"profile.create", "profile.update", "profile.restore", "profile.state", "profile.delete", "profile.policy", "sandbox.profile",
 }

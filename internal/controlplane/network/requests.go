@@ -19,7 +19,8 @@ import (
 const (
 	// requestLife é quanto um pedido espera resposta.
 	requestLife = 30 * 24 * time.Hour
-	// requestKept é por quanto tempo quem pediu ainda vê a resposta.
+	// requestKept é por quanto tempo a tela mostra a resposta. O pedido fica guardado pelo
+	// prazo da auditoria.
 	requestKept = 30 * 24 * time.Hour
 	// maxPending é quantos pedidos uma pessoa deixa à espera.
 	maxPending             = 20
@@ -268,7 +269,7 @@ func (a audience) split() (blueprint, team string) {
 
 // Requests traz todos os pedidos a quem decide, e a cada pessoa os dela.
 func (s *Service) Requests(ctx context.Context, user cp.User) ([]Request, error) {
-	filter := cp.NetworkRequestFilter{}
+	filter := cp.NetworkRequestFilter{Since: s.now().Add(-requestKept)}
 	if !cp.Can(user, cp.ManageNetwork, cp.OrgWide) {
 		filter.RequestedBy = user.ID
 	}

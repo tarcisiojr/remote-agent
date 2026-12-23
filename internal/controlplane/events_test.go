@@ -34,7 +34,7 @@ func TestAlertaViraEvento(t *testing.T) {
 	}
 	must(db.CreateTrigger(ctx, cp.Trigger{ID: "trg-1", OwnerID: sb.OwnerID, Provider: "gitlab"}))
 	must(db.CreateTask(ctx, cp.Task{ID: "tsk-1", TriggerID: "trg-1", OwnerID: sb.OwnerID, SandboxID: sb.ID, Session: "s1", State: cp.TaskStarting}))
-	must(db.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true}))
+	must(storetest.SetPolicy(db, cp.WebhookPolicy{Enabled: true}))
 	must(db.CreateWebhook(ctx, cp.Webhook{ID: "whk-1", OwnerID: sb.OwnerID, Scope: cp.WebhookPersonal, State: cp.WebhookActive, Events: cp.EventTypes,
 		CreatedAt: time.Now().Add(-48 * time.Hour)}, 1))
 	now := time.Now()

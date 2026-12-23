@@ -602,7 +602,7 @@ func TestEmprestarAContaEAssumir(t *testing.T) {
 
 func TestEventosDaManutencao(t *testing.T) {
 	ctx, e := t.Context(), upkeepSetup(t, nil)
-	if err := e.Store.SetWebhookPolicy(ctx, cp.WebhookPolicy{Enabled: true}); err != nil {
+	if err := storetest.SetPolicy(e.Store, cp.WebhookPolicy{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Store.CreateWebhook(ctx, cp.Webhook{ID: "whk-1", Scope: cp.WebhookPersonal, OwnerID: e.Ana.ID, State: cp.WebhookActive, Events: []cp.EventType{cp.EventBlueprintUpdated, cp.EventBlueprintUpdateFailed}}, 10); err != nil {

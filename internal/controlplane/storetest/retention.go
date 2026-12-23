@@ -26,10 +26,10 @@ func testAuditEvents(t *testing.T, s cp.Store) {
 		}
 		h.must(s.CreateWebhook(ctx, other, 100))
 	}
+	skip := len(auditTrail(h)) // as regras dos webhooks
 	h.must(s.AppendAudit(ctx, cp.AuditEntry{ActorID: h.ana.ID, Actor: "Ana", Action: "team.create", Target: "t9", Detail: "Vendas"}))
 	h.must(s.AppendAudit(ctx, cp.AuditEntry{Actor: "Plataforma", Action: "webhook.stop", Target: "whk-1"}))
-	list, err := s.PageAudit(ctx, cp.PageQuery{Limit: 10, Asc: true})
-	h.must(err)
+	list := auditTrail(h)[skip:]
 	sent := h.history("whk-aud")
 	if len(sent) != 2 || len(list) != 2 {
 		t.Fatalf("um evento por registro, também sem uma pessoa e com o relógio do banco atrás: %+v", sent)
@@ -42,9 +42,16 @@ func testAuditEvents(t *testing.T, s cp.Store) {
 	}
 	h.check("só a organização recebe", len(h.history("whk-personal")) == 0 && len(h.history("whk-team")) == 0)
 	w.State = cp.WebhookPaused
-	h.must(s.UpdateWebhook(ctx, w))
+	h.must(UpdateHook(s, w))
 	h.must(s.AppendAudit(ctx, cp.AuditEntry{Actor: "Ana", Action: "team.update"}))
-	h.check("pausado não recebe", len(h.history("whk-aud")) == 2)
+	h.check("pausado recebe o registro da pausa, e mais nenhum", len(h.history("whk-aud")) == 3)
+}
+
+func auditTrail(h hooks) []cp.AuditEntry {
+	h.Helper()
+	list, err := h.s.PageAudit(ctx, cp.PageQuery{Limit: 100, Asc: true})
+	h.must(err)
+	return list
 }
 
 func testRetention(t *testing.T, s cp.Store) {
@@ -60,9 +67,7 @@ func testRetention(t *testing.T, s cp.Store) {
 	r, err = s.DataRetention(ctx)
 	h.check(fmt.Sprintf("gravados: %+v", r), err == nil && *r == cp.DataRetention{TaskDays: 31, UsageDays: 100, Revision: 2})
 	trail := func() []cp.AuditEntry {
-		list, err := s.PageAudit(ctx, cp.PageQuery{Limit: 100, Asc: true})
-		h.must(err)
-		return list
+		return slices.DeleteFunc(auditTrail(h), func(e cp.AuditEntry) bool { return e.Action == "webhook.policy" })
 	}
 	h.check("só as que valeram entram na auditoria", len(trail()) == 2)
 
@@ -92,8 +97,18 @@ func testRetention(t *testing.T, s cp.Store) {
 	note := func(n int) cp.AuditEntry {
 		return cp.AuditEntry{Actor: "Plataforma", Action: "retention.purge", Detail: fmt.Sprint(n)}
 	}
-	n, err := s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: soon, cp.ExpiredAudit: soon})
-	h.check(fmt.Sprintf("a contagem: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 5 && n[cp.ExpiredAudit] == 3)
+	// A tarefa com o MR aberto fica: sem ela, ninguém ouve o comentário nem move o cartão.
+	open := cp.FlowCard{TriggerID: "trg-r", IssueIID: 1, Change: true}
+	h.must(s.PutFlowCard(ctx, open))
+	n, err := s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: soon})
+	h.check(fmt.Sprintf("com o MR aberto: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 4)
+	open.Change = false
+	h.must(s.PutFlowCard(ctx, open))
+	// A varredura da rede não leva o respondido: o prazo dele é o da auditoria.
+	_, err = s.SweepNetworkRequests(ctx, now.Add(time.Minute))
+	h.must(err)
+	n, err = s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: soon, cp.ExpiredAudit: soon})
+	h.check(fmt.Sprintf("a contagem: %v %v", n, err), err == nil && n[cp.ExpiredTasks] == 5 && n[cp.ExpiredAudit] == 4)
 	n, err = s.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredTasks: time.Now().Add(-time.Hour)})
 	h.check("nada é tão antigo", err == nil && n[cp.ExpiredTasks] == 0)
 
@@ -120,11 +135,11 @@ func testRetention(t *testing.T, s cp.Store) {
 	}
 	h.check(fmt.Sprintf("ficam as que não terminaram e a que tem sandbox: %v", ids), len(ids) == 3 && !strings.Contains(strings.Join(ids, " "), "tsk-0") &&
 		!strings.Contains(strings.Join(ids, " "), "tsk-1") && !strings.Contains(strings.Join(ids, " "), "tsk-2"))
-	// Dois registros de mudança e dois de limpeza; os mais antigos saem primeiro.
-	purge(cp.ExpiredAudit, soon, 3, 4)
+	// O das regras, dois de mudança e dois de limpeza; os mais antigos saem primeiro.
+	purge(cp.ExpiredAudit, soon, 4, 5)
 	requests, err := s.NetworkRequests(ctx, cp.NetworkRequestFilter{})
 	h.must(err)
 	h.check(fmt.Sprintf("fica o pedido pendente: %+v", requests), len(requests) == 1 && requests[0].ID == "nrq-pendente")
 	list := trail()
-	h.check(fmt.Sprintf("a auditoria da limpeza: %+v", list), len(list) == 2 && list[0].Detail == "1" && list[1].Detail == "4" && list[1].Action == "retention.purge")
+	h.check(fmt.Sprintf("a auditoria da limpeza: %+v", list), len(list) == 2 && list[0].Detail == "1" && list[1].Detail == "5" && list[1].Action == "retention.purge")
 }

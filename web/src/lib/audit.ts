@@ -183,6 +183,7 @@ const ACTIONS: Record<string, string> = {
   "webhook.resend": "reenviou um evento ao webhook",
   "webhook.stop": "desligou, pela plataforma, o webhook",
   "webhook.lost": "avisou que registros da auditoria não chegaram ao webhook",
+  "webhook.resume": "retomou, com registros faltando, a cópia da auditoria no webhook",
   "webhook.policy": "mudou as regras dos webhooks",
   "audit.export": "exportou a auditoria",
   "retention.update": "mudou os prazos dos registros",

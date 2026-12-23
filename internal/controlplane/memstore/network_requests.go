@@ -57,7 +57,8 @@ func (s *Store) NetworkRequests(_ context.Context, f cp.NetworkRequestFilter) ([
 	out := []cp.NetworkRequest{}
 	for _, r := range s.network.requests {
 		if (f.ID == "" || r.ID == f.ID) && (f.RequestedBy == "" || r.RequestedBy == f.RequestedBy) &&
-			(f.BlueprintID == "" || r.BlueprintID == f.BlueprintID) && (f.TeamID == "" || r.TeamID == f.TeamID) && (f.Status == "" || r.Status == f.Status) {
+			(f.BlueprintID == "" || r.BlueprintID == f.BlueprintID) && (f.TeamID == "" || r.TeamID == f.TeamID) && (f.Status == "" || r.Status == f.Status) &&
+			(f.Since.IsZero() || r.Status == cp.RequestPending || !r.DecidedAt.Before(f.Since)) {
 			out = append(out, r)
 		}
 	}
@@ -98,14 +99,14 @@ func (s *Store) DeleteNetworkRequest(_ context.Context, id, requestedBy string) 
 	return nil
 }
 
-func (s *Store) SweepNetworkRequests(_ context.Context, now, old time.Time) ([]cp.NetworkRequest, error) {
+func (s *Store) SweepNetworkRequests(_ context.Context, now time.Time) ([]cp.NetworkRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var expired []cp.NetworkRequest
 	for id, r := range s.network.requests {
 		pending := r.Status == cp.RequestPending
 		switch {
-		case !pending && r.DecidedAt.Before(old), pending && s.users[r.RequestedBy].Disabled:
+		case pending && s.users[r.RequestedBy].Disabled:
 			delete(s.network.requests, id)
 		case pending && !r.ExpiresAt.After(now):
 			r.Status, r.DecidedAt = cp.RequestExpired, now

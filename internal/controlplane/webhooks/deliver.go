@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,10 +30,9 @@ const (
 
 	firstRetry = 10 * time.Second
 	maxRetry   = 4 * time.Hour
-	// giveUp é por quanto tempo uma entrega é tentada. A da auditoria insiste mais:
-	// um fim de semana com o destino fora do ar não pode abrir um buraco nela.
+	// giveUp é por quanto tempo uma entrega é tentada. A da auditoria insiste mais.
 	giveUp      = 24 * time.Hour
-	auditGiveUp = 72 * time.Hour
+	auditGiveUp = cp.AuditPatience
 	// stopAfter é há quanto tempo o destino falha, sem nenhuma entrega boa,
 	// quando a plataforma desiste dele.
 	stopAfter = 3 * 24 * time.Hour
@@ -94,8 +92,12 @@ func (s *Service) Wait() { s.background.Wait() }
 func (s *Service) Deliver(ctx context.Context) error {
 	now := s.now()
 	if now.Sub(s.purgedAt) >= purgeEvery {
-		if err := s.store.PurgeDeliveries(ctx, now.Add(-history)); err != nil {
+		ended, err := s.store.PurgeDeliveries(ctx, now.Add(-history))
+		if err != nil {
 			return err
+		}
+		for _, id := range ended {
+			s.forgetSecret(ctx, id)
 		}
 		s.purgedAt = now
 	}
@@ -126,72 +128,62 @@ func (s *Service) deliver(ctx context.Context, c cp.ClaimedDelivery) {
 		// Quanto uma conexão leva para falhar diz se há algo naquele endereço.
 		result.Duration = 0
 	}
-	stopped, err := s.store.FinishDelivery(ctx, c.Delivery, result)
+	why := s.whyLost(ctx, c, result)
+	if result.Lost = why != ""; result.Lost {
+		result.LostEntry = cp.AuditBy(cp.Platform, "webhook.lost", c.WebhookID, fmt.Sprintf("%s: %s, o de %s", c.Webhook.Name, why, c.CreatedAt.UTC().Format(time.RFC3339)))
+	}
+	if result.StopAs != "" {
+		result.StopEntry = cp.AuditBy(cp.Platform, "webhook.stop", c.WebhookID, c.Webhook.Name+": "+whyStopped(result.StopAs))
+	}
+	end, err := s.store.FinishDelivery(ctx, c.Delivery, result)
 	if err != nil {
 		// Sem gravar o fim, a entrega volta quando o prazo dela acaba: quem recebe
 		// a reconhece pelo id.
 		s.log.WarnContext(ctx, "resultado da entrega não gravado", "webhook", c.WebhookID, "entrega", c.ID, "erro", err)
 	}
 	switch {
-	case stopped:
+	case end.Stopped:
 		s.stopped(ctx, c.Webhook, result.StopAs)
-	case err == nil && c.Type == cp.EventAuditRecorded && !c.Manual && (result.Status == cp.DeliveryFailed || result.Status == cp.DeliveryDiscarded):
-		s.lost(ctx, c, result)
+	case end.Told:
+		s.platform.NotifyAdmins(ctx, fmt.Sprintf("*Registros da auditoria não entregues* · webhook %s: %s. O período está em Configurações > Webhooks. Baixe-o em Configurações > Auditoria para completar o destino.", notify.Plain(c.Webhook.Name), why))
 	}
 }
 
-// lossNotice é de quanto em quanto tempo se avisa de novo que um webhook perde
-// registros da auditoria.
-const lossNotice = 24 * time.Hour
-
-// losses lembra quando cada webhook avisou que perdeu um registro.
-type losses struct {
-	lossMu sync.Mutex
-	lostAt map[string]time.Time
+// halted diz que a plataforma desligou o webhook. O que ainda vem dele é a auditoria que
+// venceu esperando alguém o religar.
+func halted(c cp.ClaimedDelivery) bool {
+	return !c.Parting() && (c.Webhook.State == cp.WebhookFailed || c.Webhook.State == cp.WebhookGone)
 }
 
-// first diz se já é hora de avisar deste webhook.
-func (l *losses) first(webhookID string, now time.Time) bool {
-	l.lossMu.Lock()
-	defer l.lossMu.Unlock()
-	if at, ok := l.lostAt[webhookID]; ok && now.Sub(at) < lossNotice {
-		return false
+// whyLost diz por que um registro da auditoria não vai mais chegar ao destino; vazio, ele
+// não se perdeu. O arquivo exportado preenche o buraco.
+func (s *Service) whyLost(ctx context.Context, c cp.ClaimedDelivery, r cp.DeliveryResult) string {
+	if c.Type != cp.EventAuditRecorded || c.Manual {
+		return ""
 	}
-	if l.lostAt == nil {
-		l.lostAt = map[string]time.Time{}
-	}
-	l.lostAt[webhookID] = now
-	return true
-}
-
-// lost avisa que um registro da auditoria não vai mais chegar ao destino. Quem
-// administra precisa saber do buraco: o arquivo exportado o preenche.
-func (s *Service) lost(ctx context.Context, c cp.ClaimedDelivery, r cp.DeliveryResult) {
-	why := "o destino recusou um registro até o prazo acabar"
 	switch {
-	case r.Status == cp.DeliveryDiscarded:
-		block, err := s.blocked(ctx, c.Webhook)
-		if err != nil {
-			s.log.WarnContext(ctx, "sem o motivo de um registro não entregue", "webhook", c.WebhookID, "erro", err)
-		}
-		switch block {
-		case BlockPolicy: // alguém da administração os desligou, e a tela diz o que isso faz
-			return
-		case BlockAccess:
-			why = "quem o criou não administra mais a organização"
-		case BlockHost:
-			why = "o destino saiu da lista da organização"
-		default:
-			why = "um registro esperou demais para sair"
-		}
-	case r.Error == cp.ErrorPlatform:
-		why = "a plataforma não conseguiu enviar um registro a tempo"
+	case r.Status == cp.DeliveryFailed && r.Error == cp.ErrorPlatform:
+		return "a plataforma não conseguiu enviar um registro a tempo"
+	case r.Status == cp.DeliveryFailed:
+		return "o destino recusou um registro até o prazo acabar"
+	case r.Status != cp.DeliveryDiscarded:
+		return ""
+	case halted(c):
+		return "um registro venceu com o webhook desligado"
 	}
-	if !s.first(c.WebhookID, s.now()) {
-		return
+	block, err := s.blocked(ctx, c.Webhook)
+	if err != nil {
+		s.log.WarnContext(ctx, "sem o motivo de um registro não entregue", "webhook", c.WebhookID, "erro", err)
 	}
-	s.platform.Audit(ctx, cp.Platform, "webhook.lost", c.WebhookID, c.Webhook.Name+": "+why)
-	s.platform.NotifyAdmins(ctx, fmt.Sprintf("*Registros da auditoria não entregues* · webhook %s: %s. Baixe o período em Configurações > Auditoria para completar o destino.", notify.Plain(c.Webhook.Name), why))
+	switch {
+	case block == BlockAccess:
+		return "quem o criou não administra mais a organização"
+	case block == BlockHost && !c.Parting():
+		return "o destino saiu da lista da organização"
+	case block == BlockPolicy && !c.Parting():
+		return "a organização desligou os webhooks"
+	}
+	return "um registro esperou demais para sair"
 }
 
 func resultOf(status cp.DeliveryStatus) string {
@@ -210,7 +202,7 @@ func resultOf(status cp.DeliveryStatus) string {
 func (s *Service) attempt(ctx context.Context, c cp.ClaimedDelivery) cp.DeliveryResult {
 	// O que esperou tanto sem sair ficou preso num webhook parado, ou com a
 	// plataforma fora do ar: não é mais notícia.
-	if c.LastAttemptAt.IsZero() && s.now().Sub(c.CreatedAt) > patience(c.Type) {
+	if halted(c) || c.LastAttemptAt.IsZero() && s.now().Sub(c.CreatedAt) > patience(c.Type) {
 		return cp.DeliveryResult{Status: cp.DeliveryDiscarded, At: s.now().UTC()}
 	}
 	allowed, err := s.reaches(ctx, c.Webhook, c.Delivery)
@@ -231,12 +223,16 @@ func (s *Service) attempt(ctx context.Context, c cp.ClaimedDelivery) cp.Delivery
 	if err != nil {
 		return s.platformFailed(ctx, c, err)
 	}
-	r := s.sender.send(ctx, c.Webhook.URL, c.Webhook.Host, c.EventID, c.Body, signature, at)
+	url, host := c.Webhook.URL, c.Webhook.Host
+	if c.Parting() {
+		url, host = c.LastURL, c.LastHost
+	}
+	r := s.sender.send(ctx, url, host, c.EventID, c.Body, signature, at)
 	result := cp.DeliveryResult{Status: cp.DeliveryDelivered, At: at, StatusCode: r.status, Duration: r.took, Error: r.err}
 	if r.ok() {
 		return result
 	}
-	result.Blames = c.Type != cp.EventPing
+	result.Blames = c.Type != cp.EventPing && !c.Parting() // o destino antigo não conta contra o de agora
 	return s.retry(c, result)
 }
 
@@ -265,9 +261,11 @@ func stopLimit(typ cp.EventType) time.Duration {
 func (s *Service) retry(c cp.ClaimedDelivery, r cp.DeliveryResult) cp.DeliveryResult {
 	deadline := c.CreatedAt.Add(patience(c.Type))
 	switch {
+	case r.StatusCode == 410 && c.Parting():
+		r.Status = cp.DeliveryFailed
 	case r.StatusCode == 410:
 		r.Status, r.StopAs = cp.DeliveryFailed, cp.WebhookGone
-	case c.Manual:
+	case c.Manual && !c.Parting():
 		r.Status = cp.DeliveryFailed
 	case r.At.Before(deadline):
 		r.Status, r.NextAttemptAt = cp.DeliveryPending, r.At.Add(wait(c.Attempts))
@@ -299,6 +297,12 @@ func wait(attempts int) time.Duration {
 // reaches confere, na hora da entrega, se quem criou o webhook ainda pode
 // receber este evento.
 func (s *Service) reaches(ctx context.Context, w cp.Webhook, d cp.Delivery) (bool, error) {
+	if d.Parting() {
+		// As regras de agora já não aceitam o destino, ou o webhook parou, e estes são os
+		// registros de antes disso. Quem deixou a administração não os recebe nem assim.
+		owner, err := s.store.GetUser(ctx, w.OwnerID)
+		return err == nil && entitled(owner, w) == nil, ignoreMissing(err)
+	}
 	block, err := s.blocked(ctx, w)
 	if err != nil || block != "" {
 		return false, ignoreMissing(err)
@@ -374,18 +378,20 @@ func ignoreMissing(err error) error {
 	return err
 }
 
+func whyStopped(as cp.WebhookState) string {
+	if as == cp.WebhookGone {
+		return "o destino respondeu que não quer mais eventos (410)"
+	}
+	return "o destino falha há dias"
+}
+
 // stopped conta a quem criou que a plataforma desligou o webhook.
 func (s *Service) stopped(ctx context.Context, w cp.Webhook, as cp.WebhookState) {
-	why := "o destino falha há dias"
-	if as == cp.WebhookGone {
-		why = "o destino respondeu que não quer mais eventos (410)"
-	}
-	s.platform.Audit(ctx, cp.Platform, "webhook.stop", w.ID, w.Name+": "+why)
-	text := fmt.Sprintf("*Webhook desligado* · %s: %s. Confira o destino e ligue de novo em Configurações > Webhooks.", notify.Plain(w.Name), why)
+	text := fmt.Sprintf("*Webhook desligado* · %s: %s. Confira o destino e ligue de novo em Configurações > Webhooks.", notify.Plain(w.Name), whyStopped(as))
 	if !slices.Contains(w.Events, cp.EventAuditRecorded) {
 		s.platform.Notify(w.OwnerID, text)
 		return
 	}
 	// Quem o criou pode nem estar mais na empresa.
-	s.platform.NotifyAdmins(ctx, text+" Ele levava a auditoria para fora: o que faltou está em Configurações > Auditoria, em Exportar.")
+	s.platform.NotifyAdmins(ctx, text+" Ele levava a auditoria para fora: ao ligar, saem os registros das últimas 72 horas que estavam na fila, e o resto se baixa em Configurações > Auditoria, em Exportar.")
 }

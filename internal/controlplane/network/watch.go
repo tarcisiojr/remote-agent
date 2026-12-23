@@ -43,7 +43,7 @@ func (s *Service) Maintain(ctx context.Context) error {
 
 func (s *Service) expireRequests(ctx context.Context) error {
 	now := s.now().UTC()
-	expired, err := s.store.SweepNetworkRequests(ctx, now, now.Add(-requestKept))
+	expired, err := s.store.SweepNetworkRequests(ctx, now)
 	for _, q := range expired {
 		s.tell(ctx, q.Target(), q.RequestedBy, fmt.Sprintf("O pedido de %s venceu sem resposta. Se ainda precisa, peça de novo.", q.Host))
 	}

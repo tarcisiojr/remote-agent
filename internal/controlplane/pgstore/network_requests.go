@@ -64,7 +64,8 @@ func (s *Store) CreateNetworkRequest(ctx context.Context, r cp.NetworkRequest, m
 func (s *Store) NetworkRequests(ctx context.Context, f cp.NetworkRequestFilter) ([]cp.NetworkRequest, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+networkRequestCols+` FROM network_requests r JOIN users u ON u.id = r.requested_by
 		WHERE ($1 = '' OR r.id = $1) AND ($2 = '' OR r.requested_by::text = $2) AND ($3 = '' OR r.blueprint_id = $3) AND ($4 = '' OR r.status = $4) AND ($5 = '' OR r.team_id = $5)
-		ORDER BY r.created_at DESC, r.id`, f.ID, f.RequestedBy, f.BlueprintID, f.Status, f.TeamID)
+			AND ($6::timestamptz IS NULL OR r.status = 'pending' OR r.decided_at >= $6)
+		ORDER BY r.created_at DESC, r.id`, f.ID, f.RequestedBy, f.BlueprintID, f.Status, f.TeamID, orNull(f.Since))
 	if err != nil {
 		return nil, err
 	}
@@ -105,10 +106,9 @@ func (s *Store) DeleteNetworkRequest(ctx context.Context, id, requestedBy string
 	return err
 }
 
-func (s *Store) SweepNetworkRequests(ctx context.Context, now, old time.Time) (expired []cp.NetworkRequest, err error) {
+func (s *Store) SweepNetworkRequests(ctx context.Context, now time.Time) (expired []cp.NetworkRequest, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM network_requests r USING users u WHERE u.id = r.requested_by
-			AND (r.status <> 'pending' AND r.decided_at < $1 OR r.status = 'pending' AND u.disabled)`, old); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM network_requests r USING users u WHERE u.id = r.requested_by AND r.status = 'pending' AND u.disabled`); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `UPDATE network_requests r SET status = 'expired', decided_at = $1 FROM users u

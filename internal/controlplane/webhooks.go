@@ -63,6 +63,11 @@ type Webhook struct {
 	FailingSince    time.Time `json:"failingSince,omitzero"`
 	LastDeliveredAt time.Time `json:"lastDeliveredAt,omitzero"`
 	CreatedAt       time.Time `json:"createdAt"`
+	// AuditGap é o que faltou da auditoria no destino, se ele a recebe.
+	AuditGap AuditGap `json:"auditGap,omitzero"`
+	// Removed indica que a pessoa o apagou, e ele só termina de entregar a auditoria
+	// que já estava na fila. Ninguém mais o vê.
+	Removed bool `json:"-"`
 }
 
 // Resource descreve o webhook para a autorização.
@@ -126,7 +131,7 @@ type WebhookSecret struct {
 // WebhookPolicy são as regras da organização para os webhooks.
 type WebhookPolicy struct {
 	// Enabled deixa criar e entregar. Desligar para tudo na hora e esquece o que
-	// esperava na fila; os webhooks ficam.
+	// esperava na fila, menos a auditoria já registrada; os webhooks ficam.
 	Enabled bool `json:"enabled"`
 	// Hosts são os destinos aceitos; vazio aceita qualquer um da internet. Um
 	// que começa com ponto vale também para os subdomínios.
@@ -223,6 +228,21 @@ type Delivery struct {
 	TeamID    string `json:"-"`
 	SandboxID string `json:"-"`
 	TriggerID string `json:"-"`
+
+	// LastURL e LastHost são o destino de um registro da auditoria que já estava na
+	// fila quando a cópia parou ou mudou de endereço: ele ainda sai, e para lá. Vazios,
+	// vale o destino do webhook.
+	LastURL  string `json:"-"`
+	LastHost string `json:"-"`
+}
+
+// Parting diz se a entrega é uma das últimas a um destino que a auditoria deixou.
+func (d Delivery) Parting() bool { return d.LastURL != "" }
+
+// KeepsAudit diz se a entrega é um registro da auditoria à espera, que só sai da fila
+// entregue ou contado como perda.
+func (d Delivery) KeepsAudit() bool {
+	return d.Type == EventAuditRecorded && !d.Manual && d.Status == DeliveryPending
 }
 
 // ClaimedDelivery é uma entrega que um processo pegou para fazer.
@@ -250,8 +270,13 @@ type DeliveryResult struct {
 	NextAttemptAt time.Time
 	// Blames diz que a falha é do destino: conta em FailingSince.
 	Blames bool
-	// StopAs desliga o webhook e descarta o que esperava; vazio o mantém.
-	StopAs WebhookState
+	// StopAs desliga o webhook e descarta o que esperava, menos a auditoria; vazio o
+	// mantém. StopEntry é o registro disso.
+	StopAs    WebhookState
+	StopEntry AuditEntry
+	// Lost diz que um registro da auditoria não vai mais chegar, e LostEntry o conta.
+	Lost      bool
+	LostEntry AuditEntry
 }
 
 // WebhookStore guarda os webhooks, as regras e a fila de entregas. Os segredos
@@ -259,8 +284,12 @@ type DeliveryResult struct {
 type WebhookStore interface {
 	// WebhookPolicy nasce desligada e sem destinos.
 	WebhookPolicy(ctx context.Context) (WebhookPolicy, error)
-	// SetWebhookPolicy, ao desligar, descarta o que está na fila.
-	SetWebhookPolicy(ctx context.Context, p WebhookPolicy) error
+	// SetWebhookPolicy, UpdateWebhook e DeleteWebhook gravam e na mesma transação. Se um
+	// webhook deixa de levar a auditoria, ele ainda entrega o que já estava na fila, com
+	// e no fim, e passa a contar o que falta. Se volta, recebe o período que faltou.
+	//
+	// SetWebhookPolicy, ao desligar, descarta o resto da fila.
+	SetWebhookPolicy(ctx context.Context, p WebhookPolicy, e AuditEntry) (WebhookChange, error)
 	// CreateWebhook devolve ErrConflict se a pessoa já tem limit webhooks. A
 	// conferência e a criação são uma coisa só.
 	CreateWebhook(ctx context.Context, w Webhook, limit int) error
@@ -268,9 +297,9 @@ type WebhookStore interface {
 	// ListWebhooks traz os mais novos primeiro.
 	ListWebhooks(ctx context.Context, reach Reach) ([]Webhook, error)
 	// UpdateWebhook grava nome, endereço, eventos e estado. Fora de
-	// WebhookActive, descarta o que está na fila; ao voltar, esquece as falhas.
-	UpdateWebhook(ctx context.Context, w Webhook) error
-	DeleteWebhook(ctx context.Context, id string) error
+	// WebhookActive, descarta o resto da fila; ao voltar, esquece as falhas.
+	UpdateWebhook(ctx context.Context, w Webhook, e AuditEntry) (WebhookChange, error)
+	DeleteWebhook(ctx context.Context, id string, e AuditEntry) (WebhookChange, error)
 
 	// EmitEvents põe na fila os eventos dos fatos, para os webhooks que os
 	// querem. As mudanças de sandbox, tarefa e vínculo já fazem isso sozinhas, na
@@ -283,20 +312,24 @@ type WebhookStore interface {
 	// filtra por status, type, eventId e createdAt.
 	GetDelivery(ctx context.Context, webhookID, id string) (Delivery, error)
 	PageDeliveries(ctx context.Context, webhookID string, q PageQuery) ([]Delivery, error)
-	// ClaimDeliveries pega as entregas vencidas de webhooks ativos, por lease.
+	// ClaimDeliveries pega as entregas vencidas de webhooks ativos, por lease. Da
+	// auditoria, também as de um webhook pausado e, para contar a perda, as que passaram
+	// de AuditPatience num desligado por falhas.
 	// Dois processos nunca pegam a mesma; a de quem morreu volta quando o lease
 	// acaba. Cada pega conta uma tentativa. A vez é de quem tem menos entregas no
 	// ar: a fila de uma pessoa não atrasa a das outras.
 	ClaimDeliveries(ctx context.Context, now time.Time, lease time.Duration, limits DeliveryLimits) ([]ClaimedDelivery, error)
 	// FinishDelivery grava o fim da tentativa d.Attempts. Se outra já começou ou
-	// a entrega não espera mais, nada muda. stopped diz se esta chamada desligou
-	// o webhook.
-	FinishDelivery(ctx context.Context, d Delivery, r DeliveryResult) (stopped bool, err error)
+	// a entrega não espera mais, nada muda. O registro de um desligamento ou de uma
+	// perda entra junto.
+	FinishDelivery(ctx context.Context, d Delivery, r DeliveryResult) (DeliveryEnd, error)
 	// LastTeam é o time que uma sandbox ou um gatilho apagado tinha no fim, vazio
 	// se era só da pessoa. ErrNotFound se ninguém o guardou: com os webhooks
 	// desligados, ou apagado há mais tempo que o histórico.
 	LastTeam(ctx context.Context, id string) (string, error)
 	// PurgeDeliveries apaga as entregas que nasceram antes de before, também as
-	// que ficaram presas num webhook parado, e os times guardados antes disso.
-	PurgeDeliveries(ctx context.Context, before time.Time) error
+	// que ficaram presas num webhook parado, e os times guardados antes disso. A
+	// auditoria à espera fica: ela sai pela tentativa. Devolve os webhooks apagados que
+	// terminaram de entregar.
+	PurgeDeliveries(ctx context.Context, before time.Time) (ended []string, err error)
 }

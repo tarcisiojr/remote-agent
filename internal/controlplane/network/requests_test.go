@@ -637,3 +637,38 @@ func TestRotinaDosPrazos(t *testing.T) {
 func endpoint(sandbox, ip string) provider.Endpoint {
 	return provider.Endpoint{IPs: []string{ip}, Sandbox: sandbox}
 }
+
+// A resposta some da tela em 30 dias, e o pedido fica pelo prazo da auditoria.
+func TestPedidoRespondidoFicaPeloPrazoDaAuditoria(t *testing.T) {
+	ctx := context.Background()
+	o := newOffice(t)
+	q := o.ask(t, o.bia, "bp-api", "resposta.example.com")
+	o.approve(t, q.ID, Approval{})
+	shown := func() int {
+		t.Helper()
+		if err := o.Maintain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		list, err := o.Requests(ctx, o.bia)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	o.clock = o.clock.Add(requestKept - time.Hour)
+	if n := shown(); n != 1 {
+		t.Fatalf("antes de 30 dias: %d", n)
+	}
+	o.clock = o.clock.Add(2 * time.Hour)
+	if n := shown(); n != 0 {
+		t.Fatalf("depois de 30 dias: %d", n)
+	}
+	kept := map[cp.ExpiredKind]time.Time{cp.ExpiredAudit: o.clock}
+	before, err := o.store.CountExpired(ctx, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := o.store.NetworkRequests(ctx, cp.NetworkRequestFilter{ID: q.ID}); err != nil || len(list) != 1 || before[cp.ExpiredAudit] == 0 {
+		t.Fatalf("guardado: %+v %v %v", list, before, err)
+	}
+}

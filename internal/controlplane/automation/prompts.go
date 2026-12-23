@@ -85,6 +85,9 @@ func (a *Service) notePrompt(t cp.Trigger, in NoteInput, task cp.Task, text stri
 // startPrompt monta a primeira mensagem da tarefa de uma issue.
 func startPrompt(t cp.Trigger, task cp.Task, in IssueInput, note string) string {
 	prompt := IssuePrompt(in, task.Branch, t.Instructions)
+	// A tarefa anterior desta issue pode ter saído da plataforma, pelo prazo de guarda,
+	// com o branch e o MR ainda no servidor.
+	prompt += "\n\n" + continueBranch(task.Branch)
 	if t.Listen == cp.ListenAll {
 		prompt += "\n\n" + judge
 	}
@@ -137,6 +140,10 @@ func resumedPrompt(f cp.Flow, iid int, by string) string {
 		"Se nada disser o que mudou, siga do ponto em que parou. Ao terminar, responda na issue #%d com a ferramenta comment_issue.", by, iid, boardText(f.BoardName), iid)
 }
 
+func continueBranch(branch string) string {
+	return fmt.Sprintf("Se o branch %s já existir no servidor, continue a partir dele, e use o MR que ele já tiver em vez de abrir outro.", branch)
+}
+
 // RestartPrompt recomeça uma tarefa cuja conversa se perdeu com a sandbox.
 func RestartPrompt(t cp.Trigger, task cp.Task, issue IssueInput, note string) string {
 	prompt := fmt.Sprintf("Você continua a tarefa \"%s\" do projeto %s. %s", task.Title, task.Project, unattended)
@@ -144,8 +151,8 @@ func RestartPrompt(t cp.Trigger, task cp.Task, issue IssueInput, note string) st
 		prompt = startPrompt(t, task, issue, "")
 	}
 	prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
-	if task.Branch != "" {
-		prompt += fmt.Sprintf(" Se o branch %s já existir no servidor, continue a partir dele.", task.Branch)
+	if task.IssueIID == 0 && task.Branch != "" {
+		prompt += " " + continueBranch(task.Branch)
 	}
 	if note != "" {
 		prompt += " O que motivou a retomada, e vale mais que os passos acima:\n\n" + note

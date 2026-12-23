@@ -45,7 +45,12 @@ type NetworkRequest struct {
 func (r NetworkRequest) Target() NetworkTarget { return NetworkTarget{r.BlueprintID, r.TeamID} }
 
 // NetworkRequestFilter escolhe pedidos; campo vazio não filtra.
-type NetworkRequestFilter struct{ ID, RequestedBy, BlueprintID, TeamID, Status string }
+type NetworkRequestFilter struct {
+	ID, RequestedBy, BlueprintID, TeamID, Status string
+	// Since deixa de fora os respondidos antes dele. Eles ficam guardados pelo prazo da
+	// auditoria.
+	Since time.Time
+}
 
 // NetworkDecision é a resposta a um pedido.
 type NetworkDecision struct {
@@ -109,9 +114,10 @@ type NetworkRequestStore interface {
 	// DeleteNetworkRequest retira um pedido que ainda espera; ErrNotFound se não é da
 	// pessoa ou já foi respondido.
 	DeleteNetworkRequest(ctx context.Context, id, requestedBy string) error
-	// SweepNetworkRequests vence os que passaram do prazo e os devolve. Apaga os respondidos
-	// antes de old e os que esperam, de quem foi desativado.
-	SweepNetworkRequests(ctx context.Context, now, old time.Time) ([]NetworkRequest, error)
+	// SweepNetworkRequests vence os que passaram do prazo e os devolve. Apaga os que
+	// esperam, de quem foi desativado. Os respondidos saem por PurgeExpired, com a
+	// auditoria.
+	SweepNetworkRequests(ctx context.Context, now time.Time) ([]NetworkRequest, error)
 
 	// CloseNetworkHost fecha o destino para a organização: grava rule, ou apaga a que há se
 	// rule for nil. Encerra junto as liberações que o alcançam e as devolve. ErrNotFound se

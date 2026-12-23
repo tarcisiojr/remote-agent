@@ -27,6 +27,7 @@ var ctx = context.Background()
 
 // platform guarda a auditoria e os avisos.
 type platform struct {
+	db      cp.Store
 	mu      sync.Mutex
 	entries []string
 	notices []string
@@ -46,10 +47,16 @@ func (p *platform) Notify(userID, text string) {
 
 func (p *platform) NotifyAdmins(_ context.Context, text string) { p.Notify("administração", text) }
 
+// trail são os registros que a plataforma e o banco gravaram, e os avisos.
 func (p *platform) trail() string {
+	saved, err := p.db.PageAudit(ctx, cp.PageQuery{Limit: 1000, Asc: true})
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return strings.Join(p.entries, "\n") + strings.Join(p.notices, "\n")
+	lines := slices.Clone(p.entries)
+	for _, e := range saved {
+		lines = append(lines, strings.Join([]string{e.Actor, e.Action, e.Target, e.Detail}, "|"))
+	}
+	return fmt.Sprint(strings.Join(append(lines, p.notices...), "\n"), err)
 }
 
 // vault é o cofre em memória; com err, está fora do ar.
@@ -159,7 +166,7 @@ func newStore(t *testing.T) cp.Store {
 func setup(t *testing.T) *env {
 	t.Helper()
 	db := storetest.NewFaulty(newStore(t))
-	e := &env{t: t, db: db, platform: &platform{}, vault: &vault{secrets: map[string]cp.WebhookSecret{}}, meter: &meter{}, logs: &syncBuffer{}}
+	e := &env{t: t, db: db, platform: &platform{db: db}, vault: &vault{secrets: map[string]cp.WebhookSecret{}}, meter: &meter{}, logs: &syncBuffer{}}
 	person := func(name string, role cp.Role) cp.User {
 		u, err := db.UpsertUser(ctx, cp.User{Subject: "kc|" + name, Email: name + "@x.com", Name: name, Role: role})
 		e.must(err)

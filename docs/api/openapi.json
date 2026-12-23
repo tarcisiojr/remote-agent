@@ -531,6 +531,22 @@
           "entry"
         ]
       },
+      "AuditGap": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "since"
+        ]
+      },
       "AuditRecord": {
         "type": "object",
         "properties": {
@@ -8875,6 +8891,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "auditGap": {
+            "$ref": "#/components/schemas/AuditGap"
+          },
           "blocked": {
             "type": "string",
             "enum": [
@@ -9038,6 +9057,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "auditGap": {
+            "$ref": "#/components/schemas/AuditGap"
           },
           "blocked": {
             "type": "string",

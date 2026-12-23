@@ -158,7 +158,7 @@ func forgetTeams(e *env) error {
 	if err != nil {
 		return err
 	}
-	if err := e.db.PurgeDeliveries(ctx, time.Now().Add(time.Hour)); err != nil {
+	if _, err := e.db.PurgeDeliveries(ctx, time.Now().Add(time.Hour)); err != nil {
 		return err
 	}
 	for _, d := range []cp.Delivery{
@@ -254,7 +254,7 @@ func TestHistoricoDeQuemPerdeuOAcesso(t *testing.T) {
 			e.must(c.lose(e))
 			e.check("sem acesso, só vê que houve", read().Body == "" && read().Status == cp.DeliveryDelivered)
 			// Nem com os webhooks desligados, que é outro motivo para nada sair.
-			e.must(e.db.SetWebhookPolicy(ctx, cp.WebhookPolicy{}))
+			e.must(storetest.SetPolicy(e.db, cp.WebhookPolicy{}))
 			e.check("com tudo desligado também", read().Body == "")
 		})
 	}
@@ -528,8 +528,8 @@ func TestOutroProcessoAssume(t *testing.T) {
 	e.pass(lease)
 	e.round()
 	e.check("o segundo entregou", len(e.taken()) == 1)
-	stopped, err := e.db.FinishDelivery(ctx, dead[0].Delivery, cp.DeliveryResult{Status: cp.DeliveryFailed, At: e.now(), StopAs: cp.WebhookFailed})
-	e.check("o que o primeiro diz não vale", err == nil && !stopped && e.state(w.ID) == cp.WebhookActive && e.history(w.ID)[0].Status == cp.DeliveryDelivered)
+	end, err := e.db.FinishDelivery(ctx, dead[0].Delivery, cp.DeliveryResult{Status: cp.DeliveryFailed, At: e.now(), StopAs: cp.WebhookFailed})
+	e.check("o que o primeiro diz não vale", err == nil && !end.Stopped && e.state(w.ID) == cp.WebhookActive && e.history(w.ID)[0].Status == cp.DeliveryDelivered)
 }
 
 // slowPurge é um banco em que a limpeza demora.
@@ -538,7 +538,7 @@ type slowPurge struct {
 	e *env
 }
 
-func (s slowPurge) PurgeDeliveries(ctx context.Context, before time.Time) error {
+func (s slowPurge) PurgeDeliveries(ctx context.Context, before time.Time) ([]string, error) {
 	s.e.pass(lease)
 	return s.Store.PurgeDeliveries(ctx, before)
 }

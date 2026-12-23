@@ -32,23 +32,78 @@ func (s *Store) WebhookPolicy(context.Context) (cp.WebhookPolicy, error) {
 }
 
 // SetWebhookPolicy troca as regras; ao desligar, descarta a fila.
-func (s *Store) SetWebhookPolicy(_ context.Context, p cp.WebhookPolicy) error {
+func (s *Store) SetWebhookPolicy(_ context.Context, p cp.WebhookPolicy, e cp.AuditEntry) (cp.WebhookChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.webhookPolicy = cp.WebhookPolicy{Enabled: p.Enabled, Hosts: slices.Clone(p.Hosts)}
-	if !p.Enabled {
-		s.discardQueue("")
-	}
-	return nil
+	return s.changeWebhooks(e, func() {
+		s.webhookPolicy = cp.WebhookPolicy{Enabled: p.Enabled, Hosts: slices.Clone(p.Hosts)}
+		if !p.Enabled {
+			s.discardQueue("")
+		}
+	}), nil
 }
 
-// discardQueue tira da fila o que espera, de um webhook ou de todos (vazio).
+// discardQueue tira da fila o que espera, de um webhook ou de todos (vazio), menos a
+// auditoria.
 func (s *Store) discardQueue(webhookID string) {
 	for i := range s.deliveries {
 		d := &s.deliveries[i]
-		if d.Status == cp.DeliveryPending && (webhookID == "" || d.WebhookID == webhookID) {
+		if d.Status == cp.DeliveryPending && (webhookID == "" || d.WebhookID == webhookID) && !d.KeepsAudit() && !d.Parting() {
 			d.discard()
 		}
+	}
+}
+
+func (s *Store) auditCopies() cp.AuditCopies {
+	out := cp.AuditCopies{Policy: s.webhookPolicy, Webhooks: map[string]cp.Webhook{}}
+	for id := range s.webhooks {
+		if w, _ := s.webhook(id); !w.Removed {
+			out.Webhooks[id] = w
+		}
+	}
+	return out
+}
+
+// changeWebhooks faz a mudança e o registro dela, como no Postgres.
+func (s *Store) changeWebhooks(e cp.AuditEntry, change func()) cp.WebhookChange {
+	before := s.auditCopies()
+	s.appendAudit(e)
+	change()
+	now := time.Now().UTC()
+	stopped, moved, back := before.Compare(s.auditCopies())
+	for _, w := range stopped {
+		for i := range s.deliveries {
+			if d := &s.deliveries[i]; d.WebhookID == w.ID && d.KeepsAudit() && !d.Parting() {
+				d.LastURL, d.LastHost = w.URL, w.Host
+			}
+		}
+		s.setAuditGap(w.ID, w.AuditGap.Open(now))
+	}
+	for _, w := range moved {
+		for _, d := range slices.Clone(s.deliveries) {
+			if d.WebhookID == w.ID && d.KeepsAudit() && !d.Parting() {
+				s.deliveries = append(s.deliveries, delivery{Delivery: cp.Delivery{
+					ID: ids.New("whd-"), WebhookID: w.ID, EventID: d.EventID, Type: d.Type, Status: cp.DeliveryPending, Manual: true, Body: d.Body,
+					CreatedAt: d.CreatedAt, NextAttemptAt: now, OwnerID: d.OwnerID, LastURL: w.URL, LastHost: w.Host,
+				}})
+			}
+		}
+	}
+	for _, w := range back {
+		if w.AuditGap.Since.IsZero() || !w.AuditGap.Until.IsZero() {
+			continue
+		}
+		s.appendAudit(cp.ResumeEntry(w, now))
+		w.AuditGap.Until = now
+		s.setAuditGap(w.ID, w.AuditGap)
+	}
+	return cp.WebhookChange{Left: append(stopped, moved...)}
+}
+
+func (s *Store) setAuditGap(id string, g cp.AuditGap) {
+	if w, ok := s.webhooks[id]; ok {
+		w.AuditGap = g
+		s.webhooks[id] = w
 	}
 }
 
@@ -65,7 +120,7 @@ func (s *Store) CreateWebhook(_ context.Context, w cp.Webhook, limit int) error 
 	defer s.mu.Unlock()
 	mine := 0
 	for _, o := range s.webhooks {
-		if o.OwnerID == w.OwnerID {
+		if o.OwnerID == w.OwnerID && !o.Removed {
 			mine++
 		}
 	}
@@ -90,7 +145,7 @@ func (s *Store) GetWebhook(_ context.Context, id string) (cp.Webhook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.webhook(id)
-	if !ok {
+	if !ok || w.Removed {
 		return cp.Webhook{}, cp.ErrNotFound
 	}
 	return w, nil
@@ -102,7 +157,7 @@ func (s *Store) ListWebhooks(_ context.Context, reach cp.Reach) ([]cp.Webhook, e
 	defer s.mu.Unlock()
 	out := []cp.Webhook{}
 	for id := range s.webhooks {
-		if w, _ := s.webhook(id); reach.Includes(w.Resource()) {
+		if w, _ := s.webhook(id); !w.Removed && reach.Includes(w.Resource()) {
 			out = append(out, w)
 		}
 	}
@@ -113,34 +168,57 @@ func (s *Store) ListWebhooks(_ context.Context, reach cp.Reach) ([]cp.Webhook, e
 }
 
 // UpdateWebhook grava o que a pessoa edita.
-func (s *Store) UpdateWebhook(_ context.Context, w cp.Webhook) error {
+func (s *Store) UpdateWebhook(_ context.Context, w cp.Webhook, e cp.AuditEntry) (cp.WebhookChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old, ok := s.webhooks[w.ID]
-	if !ok {
-		return cp.ErrNotFound
+	if old, ok := s.webhooks[w.ID]; !ok || old.Removed {
+		return cp.WebhookChange{}, cp.ErrNotFound
 	}
-	if old.State != cp.WebhookActive {
-		old.FailingSince = time.Time{}
-	}
-	old.Name, old.URL, old.Host, old.Events, old.State = w.Name, w.URL, w.Host, slices.Clone(w.Events), w.State
-	s.webhooks[w.ID] = old
-	if w.State != cp.WebhookActive {
-		s.discardQueue(w.ID)
-	}
-	return nil
+	return s.changeWebhooks(e, func() {
+		old := s.webhooks[w.ID]
+		if old.State != cp.WebhookActive {
+			old.FailingSince = time.Time{}
+		}
+		old.Name, old.URL, old.Host, old.Events, old.State = w.Name, w.URL, w.Host, slices.Clone(w.Events), w.State
+		s.webhooks[w.ID] = old
+		if w.State != cp.WebhookActive {
+			s.discardQueue(w.ID)
+		}
+	}), nil
 }
 
-// DeleteWebhook apaga o webhook, a fila e o histórico dele.
-func (s *Store) DeleteWebhook(_ context.Context, id string) error {
+// DeleteWebhook apaga o webhook, a fila e o histórico dele, ou o esconde até a auditoria
+// na fila sair.
+func (s *Store) DeleteWebhook(_ context.Context, id string, e cp.AuditEntry) (cp.WebhookChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.webhooks[id]; !ok {
-		return cp.ErrNotFound
+	if w, ok := s.webhooks[id]; !ok || w.Removed {
+		return cp.WebhookChange{}, cp.ErrNotFound
 	}
-	delete(s.webhooks, id)
-	s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.WebhookID == id })
-	return nil
+	draining := false
+	out := s.changeWebhooks(e, func() {
+		s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.WebhookID == id && !d.KeepsAudit() && !d.Parting() })
+		w := s.webhooks[id]
+		w.Removed, w.State = true, cp.WebhookPaused
+		s.webhooks[id] = w
+		draining = len(s.endRemoved()) == 0
+	})
+	out.Draining = draining
+	return out, nil
+}
+
+// endRemoved apaga os webhooks removidos que não têm mais o que entregar.
+func (s *Store) endRemoved() []string {
+	ended := []string{}
+	for id, w := range s.webhooks {
+		if !w.Removed || slices.ContainsFunc(s.deliveries, func(d delivery) bool { return d.WebhookID == id && d.Status == cp.DeliveryPending }) {
+			continue
+		}
+		delete(s.webhooks, id)
+		s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.WebhookID == id })
+		ended = append(ended, id)
+	}
+	return ended
 }
 
 // EmitEvents põe na fila os eventos dos fatos.
@@ -169,7 +247,7 @@ func (s *Store) emit(facts []cp.Fact) {
 		for id := range s.webhooks {
 			w, _ := s.webhook(id)
 			again := slices.ContainsFunc(s.deliveries, func(d delivery) bool { return d.WebhookID == id && d.EventID == body.ID })
-			if again || !w.Wants(f) {
+			if again || !w.Wants(f) || f.Audit != nil && !s.webhookPolicy.Allows(w.Host) {
 				continue
 			}
 			now := time.Now().UTC()
@@ -190,7 +268,7 @@ func (s *Store) AddDelivery(_ context.Context, d cp.Delivery, limit int) error {
 	}
 	waiting := 0
 	for _, o := range s.deliveries {
-		if o.WebhookID == d.WebhookID && o.Manual && o.Status == cp.DeliveryPending {
+		if o.WebhookID == d.WebhookID && o.Manual && !o.Parting() && o.Status == cp.DeliveryPending {
 			waiting++
 		}
 	}
@@ -244,7 +322,7 @@ func (s *Store) ClaimDeliveries(_ context.Context, now time.Time, lease time.Dur
 		case d.lease.After(now):
 			hosts[w.Host]++
 			owners[w.OwnerID]++
-		case w.State == cp.WebhookActive && !d.NextAttemptAt.After(now):
+		case (w.State == cp.WebhookActive || d.Parting() || d.KeepsAudit() && (w.State == cp.WebhookPaused || d.CreatedAt.Before(now.Add(-cp.AuditPatience)))) && !d.NextAttemptAt.After(now):
 			due = append(due, d)
 		}
 	}
@@ -272,14 +350,14 @@ func (s *Store) ClaimDeliveries(_ context.Context, now time.Time, lease time.Dur
 }
 
 // FinishDelivery grava o fim de uma tentativa.
-func (s *Store) FinishDelivery(_ context.Context, done cp.Delivery, r cp.DeliveryResult) (bool, error) {
+func (s *Store) FinishDelivery(_ context.Context, done cp.Delivery, r cp.DeliveryResult) (end cp.DeliveryEnd, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.deliveries, func(d delivery) bool {
 		return d.ID == done.ID && d.Attempts == done.Attempts && d.Status == cp.DeliveryPending
 	})
 	if i < 0 {
-		return false, nil
+		return end, nil
 	}
 	d := &s.deliveries[i]
 	d.StatusCode, d.DurationMs, d.Error = r.StatusCode, int(r.Duration.Milliseconds()), r.Error
@@ -290,29 +368,34 @@ func (s *Store) FinishDelivery(_ context.Context, done cp.Delivery, r cp.Deliver
 	}
 	w := s.webhooks[d.WebhookID]
 	switch {
-	case r.Status == cp.DeliveryDelivered:
+	case r.Status == cp.DeliveryDelivered && !d.Parting():
 		w.FailingSince, w.LastDeliveredAt = time.Time{}, r.At
 	case r.Blames && w.FailingSince.IsZero():
 		w.FailingSince = r.At
 	}
-	stopped := r.StopAs != "" && w.State == cp.WebhookActive
-	if stopped {
+	end.Stopped = r.StopAs != "" && w.State == cp.WebhookActive
+	var notes []cp.AuditEntry
+	w.AuditGap, notes, end.Told = r.Aftermath(w, d.Delivery, end.Stopped, time.Now().UTC())
+	for _, e := range notes {
+		s.appendAudit(e)
+	}
+	if end.Stopped {
 		w.State = r.StopAs
 	}
 	s.webhooks[w.ID] = w
-	if stopped {
+	if end.Stopped {
 		s.discardQueue(w.ID)
 	}
-	return stopped, nil
+	return end, nil
 }
 
-// PurgeDeliveries apaga o que ficou velho.
-func (s *Store) PurgeDeliveries(_ context.Context, before time.Time) error {
+// PurgeDeliveries apaga o que ficou velho e os webhooks apagados que já entregaram tudo.
+func (s *Store) PurgeDeliveries(_ context.Context, before time.Time) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.CreatedAt.Before(before) })
+	s.deliveries = slices.DeleteFunc(s.deliveries, func(d delivery) bool { return d.CreatedAt.Before(before) && !d.KeepsAudit() })
 	maps.DeleteFunc(s.lastTeams, func(_ string, t lastTeam) bool { return t.at.Before(before) })
-	return nil
+	return s.endRemoved(), nil
 }
 
 // keepTeam guarda o time do que está sendo apagado, se há webhooks para usá-lo.

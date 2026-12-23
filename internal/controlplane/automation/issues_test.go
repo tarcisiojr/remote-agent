@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	cp "remote-agents/internal/controlplane"
 	"remote-agents/internal/controlplane/automation"
@@ -143,6 +144,33 @@ func TestComentarioRecomecaATarefaSemSandbox(t *testing.T) {
 	}
 }
 
+// Com a tarefa apagada pelo prazo de guarda, a issue recomeça, e o branch que já está no
+// servidor não é refeito do zero.
+func TestTarefaApagadaPeloPrazoContinuaDoBranch(t *testing.T) {
+	ctx := context.Background()
+	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
+	tr := cptest.StartedTask(t, a)
+	old, err := a.Store.FindTaskByIssue(ctx, tr.ID, 7)
+	if err == nil {
+		err = a.Store.DeleteSandbox(ctx, old.SandboxID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := a.Store.PurgeExpired(ctx, cp.ExpiredTasks, time.Now().Add(time.Hour), 10, 0, func(int) cp.AuditEntry { return cp.AuditEntry{Action: "retention.purge"} })
+	if err != nil || n != 1 {
+		t.Fatalf("saíram %d: %v", n, err)
+	}
+	if _, err := a.Auto.StartIssueTask(ctx, tr, automation.IssueInput{Project: "grupo/api", IID: 7, Title: "De novo", Author: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Auto.Wait()
+	prompt := a.Sessions.Created[len(a.Sessions.Created)-1]
+	if strings.Count(prompt, "Se o branch agent/issue-7 já existir no servidor, continue a partir dele") != 1 {
+		t.Fatal(prompt)
+	}
+}
+
 func TestConversaEmLacoTemLimite(t *testing.T) {
 	a := cptest.SetupAuto(t, cptest.Accounts{Username: "ana"})
 	tr := cptest.StartedTask(t, a)
@@ -160,7 +188,7 @@ func TestConversaEmLacoTemLimite(t *testing.T) {
 
 func TestRecomecoDeTarefaDeFerramenta(t *testing.T) {
 	got := automation.RestartPrompt(cp.Trigger{}, cp.Task{Title: "CPU alta", Project: "Alertas", Branch: "agent/evento-1"}, automation.IssueInput{}, "Novo comentário")
-	if !strings.Contains(got, "CPU alta") || !strings.Contains(got, "agent/evento-1") || strings.Contains(got, "issue #0") {
+	if strings.Count(got, "já existir no servidor") != 1 || !strings.Contains(got, "CPU alta") || !strings.Contains(got, "agent/evento-1") || strings.Contains(got, "issue #0") {
 		t.Fatal(got)
 	}
 }

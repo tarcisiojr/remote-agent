@@ -332,22 +332,24 @@ func testNetworkRequests(t *testing.T, s cp.Store, ana cp.User, at time.Time) {
 	testNetworkGrants(t, s, grant, at)
 	testTeamNetwork(t, s, ana, bia, at)
 
-	// O pedido vence, e o respondido some depois de um tempo.
+	// O pedido vence, e o respondido fica: quem o apaga é o prazo da auditoria.
 	must(ask("nrq-4", "bp", "c.example", bia.ID))
-	if got, err := s.SweepNetworkRequests(ctx, at, at.Add(-time.Hour)); err != nil || len(got) != 0 {
+	if got, err := s.SweepNetworkRequests(ctx, at); err != nil || len(got) != 0 {
 		t.Fatalf("cedo demais: %+v %v", got, err)
 	}
-	if got, err := s.SweepNetworkRequests(ctx, at.Add(time.Hour), at.Add(time.Minute)); err != nil || len(got) != 1 || got[0].ID != "nrq-4" || got[0].Status != cp.RequestExpired {
+	if got, err := s.SweepNetworkRequests(ctx, at.Add(time.Hour)); err != nil || len(got) != 1 || got[0].ID != "nrq-4" || got[0].Status != cp.RequestExpired {
 		t.Fatalf("vencidos: %+v %v", got, err)
 	}
-	count(cp.NetworkRequestFilter{ID: "nrq-1"}, 0)
+	count(cp.NetworkRequestFilter{ID: "nrq-1"}, 1)
+	count(cp.NetworkRequestFilter{ID: "nrq-1", Since: at.Add(time.Minute)}, 0) // guardado, e fora da tela
+	count(cp.NetworkRequestFilter{ID: "nrq-1", Since: at}, 1)
 	count(cp.NetworkRequestFilter{Status: cp.RequestExpired}, 1)
 	// O de quem foi desativado não espera mais ninguém.
 	must(ask("nrq-5", "bp", "d.example", bia.ID))
 	if err := s.SetUserAccess(ctx, bia.ID, cp.RoleDev, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SweepNetworkRequests(ctx, at, at); err != nil || len(got) != 0 {
+	if got, err := s.SweepNetworkRequests(ctx, at); err != nil || len(got) != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	count(cp.NetworkRequestFilter{Status: cp.RequestPending}, 0)
