@@ -546,6 +546,13 @@ func TestEmprestarAContaEAssumir(t *testing.T) {
 	if err := set(e.Admin, blueprints.UpkeepRequest{RepoURL: upkeepRepo, Branch: "dev"}); err != nil {
 		t.Errorf("desligar o teste não pede a conta: %v", err)
 	}
+	// Nem quando a conta de quem a emprestou já não existe.
+	if err := e.Store.DeleteConnection(ctx, mine.ConnectionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(e.Ana, blueprints.UpkeepRequest{RepoURL: upkeepRepo, Branch: "dev", ConnectionID: mine.ConnectionID}); err != nil {
+		t.Errorf("a responsável sem a conta: %v", err)
+	}
 	if u, _ := e.Store.Upkeep(ctx, e.id); u.Test || u.ConnectionID != mine.ConnectionID {
 		t.Errorf("desligar não troca a conta: %+v", u)
 	}
@@ -776,3 +783,39 @@ func TestManutencaoDeQuemNaoExiste(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+func TestAListaDizOQuePedeAtencao(t *testing.T) {
+	ctx, e := t.Context(), upkeepSetup(t, nil)
+	attention := func(user cp.User) string {
+		t.Helper()
+		out, err := e.Blueprints.Attention(ctx, user, []cp.Blueprint{e.detail(t).Blueprint})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out[e.id]
+	}
+	if got := attention(e.Ana); got != "" {
+		t.Fatalf("nada a fazer: %q", got)
+	}
+	e.answer(protocol.Trial{Step: protocol.TrialChecks, Command: "npm test", ExitCode: 1})
+	e.save(t, e.Ana, 0, onlyFiles, "")
+	e.pass(t, 3)
+	if attention(e.Ana) != blueprints.AttentionTest || attention(e.Bia) != "" {
+		t.Fatalf("só quem edita vê: %q %q", attention(e.Ana), attention(e.Bia))
+	}
+	u, _ := e.Store.Upkeep(ctx, e.id)
+	u.PausedReason = "a conta de código foi removida"
+	if err := e.Store.SaveUpkeep(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if got := attention(e.Ana); got != blueprints.AttentionPaused {
+		t.Fatalf("a pausa vem antes: %q", got)
+	}
+	for _, method := range []string{"RejectedBlueprints", "ListUpkeep"} {
+		e.db.Fail(method)
+		if _, err := e.Blueprints.Attention(ctx, e.Ana, nil); !errors.Is(err, storetest.ErrInjected) {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	e.db.Fail()
+}

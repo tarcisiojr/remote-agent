@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,6 +149,18 @@ func testRuns(t *testing.T, s cp.Store) {
 	}
 	if list, err := s.UntestedVersions(ctx); err != nil || len(list) != 1 || list[0].Version != 2 || !list[0].Automatic {
 		t.Fatalf("sem teste: %+v %v", list, err)
+	}
+	if ids, err := s.RejectedBlueprints(ctx); err != nil || len(ids) != 0 {
+		t.Fatalf("nenhuma recusada: %v %v", ids, err)
+	}
+	if ok, err := s.SetVersionStatus(ctx, "bp-1", 2, cp.VersionTesting, cp.VersionRejected); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if ids, err := s.RejectedBlueprints(ctx); err != nil || !slices.Equal(ids, []string{"bp-1"}) {
+		t.Fatalf("a mais nova foi recusada: %v %v", ids, err)
+	}
+	if ok, err := s.SetVersionStatus(ctx, "bp-1", 2, cp.VersionRejected, cp.VersionTesting); err != nil || !ok {
+		t.Fatal(ok, err)
 	}
 	for i := range cp.RunsKept + 3 {
 		r := run(fmt.Sprintf("run-x%02d", i), 2)

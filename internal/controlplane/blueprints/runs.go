@@ -81,7 +81,11 @@ var platform = cp.User{ID: "platform", Name: "Plataforma"}
 type TrialRunningError struct{ Version int }
 
 func (e *TrialRunningError) Error() string {
-	return fmt.Sprintf("a versão %d ainda está sendo testada; espere o resultado ou cancele o teste", e.Version)
+	version := "versão " + strconv.Itoa(e.Version)
+	if e.Version == 0 {
+		version = "versão original"
+	}
+	return "a " + version + " ainda está sendo testada; espere o resultado ou cancele o teste"
 }
 
 func (e *TrialRunningError) Unwrap() error { return cp.ErrConflict }

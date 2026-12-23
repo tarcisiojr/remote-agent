@@ -38,6 +38,41 @@ type Responsible struct {
 	Me bool `json:"me"`
 }
 
+// Por que um blueprint pede a atenção de quem o edita.
+const (
+	AttentionTest   = "test_failed" // a versão mais nova não passou no teste
+	AttentionPaused = "paused"      // as atualizações pararam
+)
+
+// Attention diz quais blueprints esperam algo de quem pergunta, pelo id. Quem só vê não
+// tem o que fazer, e não aparece.
+func (s *Service) Attention(ctx context.Context, user cp.User, list []cp.Blueprint) (map[string]string, error) {
+	rejected, err := s.store.RejectedBlueprints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	upkeep, err := s.store.ListUpkeep(ctx)
+	if err != nil {
+		return nil, err
+	}
+	why := map[string]string{}
+	for _, id := range rejected {
+		why[id] = AttentionTest
+	}
+	for _, u := range upkeep {
+		if u.PausedReason != "" {
+			why[u.BlueprintID] = AttentionPaused
+		}
+	}
+	out := map[string]string{}
+	for _, b := range list {
+		if reason := why[b.ID]; reason != "" && editable(b, user) {
+			out[b.ID] = reason
+		}
+	}
+	return out, nil
+}
+
 // UpkeepRequest muda a manutenção de um blueprint.
 type UpkeepRequest struct {
 	Test    bool   `json:"test"`
@@ -104,18 +139,21 @@ func (s *Service) SetUpkeep(ctx context.Context, user cp.User, id string, req Up
 	moved := req.RepoURL != u.RepoURL || req.Branch != u.RepoBranch
 	mine := u.ResponsibleID == user.ID
 	switch {
-	case req.Assume, mine, u.ResponsibleID == "" && moved:
+	// Sem mudar o que é lido, a conta não é conferida: quem a perdeu ainda desliga o teste.
+	case req.Assume, mine && (moved || req.ConnectionID != u.ConnectionID), u.ResponsibleID == "" && moved:
 		if err := s.lend(ctx, user, b, req, &u); err != nil {
 			return Upkeep{}, err
 		}
-	case moved, req.ConnectionID != "":
+	case moved, !mine && req.ConnectionID != "":
 		return Upkeep{}, fmt.Errorf("%w: o repositório é lido com a conta de outra pessoa; assuma a manutenção para trocá-lo", cp.ErrConflict)
 	}
 	u.UpdatedAt = s.now().UTC()
 	if err := s.store.SaveUpkeep(ctx, u); err != nil {
 		return Upkeep{}, err
 	}
-	s.sandboxes.Audit(ctx, user, "blueprint.upkeep", id, describeUpkeep(before, u))
+	if changed := describeUpkeep(before, u); changed != "" {
+		s.sandboxes.Audit(ctx, user, "blueprint.upkeep", id, changed)
+	}
 	return s.viewUpkeep(ctx, user, b, u)
 }
 

@@ -1350,6 +1350,9 @@
           },
           "blocked": {
             "type": "string"
+          },
+          "attention": {
+            "type": "string"
           }
         },
         "required": [

@@ -134,4 +134,6 @@ type UpkeepStore interface {
 	GetRun(ctx context.Context, blueprintID, id string) (BlueprintRun, error)
 	// UntestedVersions são as que esperam um teste sem nenhuma rodada em curso.
 	UntestedVersions(ctx context.Context) ([]BlueprintVersion, error)
+	// RejectedBlueprints são os ids daqueles cuja versão mais nova não passou no teste.
+	RejectedBlueprints(ctx context.Context) ([]string, error)
 }

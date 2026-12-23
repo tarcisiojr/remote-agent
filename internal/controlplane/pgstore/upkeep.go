@@ -140,6 +140,15 @@ func (s *Store) UntestedVersions(ctx context.Context) ([]cp.BlueprintVersion, er
 		AND NOT EXISTS (SELECT 1 FROM blueprint_runs r WHERE r.blueprint_id = v.blueprint_id AND r.finished_at IS NULL) ORDER BY blueprint_id, version`, cp.VersionTesting)
 }
 
+func (s *Store) RejectedBlueprints(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT blueprint_id FROM blueprint_versions v WHERE status = $1
+		AND NOT EXISTS (SELECT 1 FROM blueprint_versions n WHERE n.blueprint_id = v.blueprint_id AND n.version > v.version) ORDER BY blueprint_id`, cp.VersionRejected)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // dropUpkeep apaga a manutenção e o histórico do blueprint que sai.
 func dropUpkeep(ctx context.Context, tx pgx.Tx, blueprintID string) error {
 	_, err := tx.Exec(ctx, "DELETE FROM blueprint_upkeep WHERE blueprint_id = $1", blueprintID)

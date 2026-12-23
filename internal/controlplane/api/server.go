@@ -393,6 +393,8 @@ type blueprintView struct {
 	Can []cp.Action `json:"can"`
 	// Blocked é por que as regras impedem abrir sandboxes dele.
 	Blocked string `json:"blocked,omitempty"`
+	// Attention é o que a manutenção espera de quem edita: test_failed ou paused.
+	Attention string `json:"attention,omitempty"`
 }
 
 func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
@@ -406,9 +408,14 @@ func (s *Server) handleBlueprints(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	attention, err := s.blueprints.Attention(r.Context(), UserFrom(r), list)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	items := make([]blueprintView, 0, len(list))
 	for _, b := range list {
-		items = append(items, blueprintView{b, cp.Allowed(UserFrom(r), "blueprint:", b.Resource()), blocked[b.ID]})
+		items = append(items, blueprintView{b, cp.Allowed(UserFrom(r), "blueprint:", b.Resource()), blocked[b.ID], attention[b.ID]})
 	}
 	writeList(w, r, blueprintList, items)
 }

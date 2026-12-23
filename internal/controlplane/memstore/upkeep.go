@@ -170,3 +170,16 @@ func (s *Store) UntestedVersions(context.Context) ([]cp.BlueprintVersion, error)
 		return v.Status != cp.VersionTesting || s.hasRun(v.BlueprintID)
 	}), nil
 }
+
+func (s *Store) RejectedBlueprints(context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	newest := map[string]cp.BlueprintVersion{}
+	for _, v := range s.versions {
+		if v.Version >= newest[v.BlueprintID].Version {
+			newest[v.BlueprintID] = v
+		}
+	}
+	maps.DeleteFunc(newest, func(_ string, v cp.BlueprintVersion) bool { return v.Status != cp.VersionRejected })
+	return slices.Sorted(maps.Keys(newest)), nil
+}

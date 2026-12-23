@@ -54,3 +54,7 @@ func (f *Faulty) GetRun(ctx context.Context, blueprintID, id string) (cp.Bluepri
 func (f *Faulty) UntestedVersions(ctx context.Context) ([]cp.BlueprintVersion, error) {
 	return query(f, "UntestedVersions", func() ([]cp.BlueprintVersion, error) { return f.Store.UntestedVersions(ctx) })
 }
+
+func (f *Faulty) RejectedBlueprints(ctx context.Context) ([]string, error) {
+	return query(f, "RejectedBlueprints", func() ([]string, error) { return f.Store.RejectedBlueprints(ctx) })
+}
