@@ -19,19 +19,38 @@ test("a sandbox não alcança as métricas do Relay nem do proxy de saída", asy
   await expectConnected(app, "Curiosa")
   const inside = (await sandboxResources(sandbox.id)).containers[0]
 
-  for (const [service, port] of [["relay", 8080], ["egress", 3128]] as const) {
+  for (const [service, port, attached] of [["relay", 8080, 2], ["egress", 3128, 3]] as const) {
     // Quem está na rede da plataforma coleta: a recusa seguinte não é porta desligada.
     const metrics = await docker("exec", container("scm"), "curl", "-sf", "--noproxy", "*", `http://${service}-metrics:${PORT}/metrics`)
     expect(metrics).toContain(`remote_agents_build_info{component="${service}"`)
 
     const networks = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
     const ips = (await docker("inspect", "-f", networks, container(service))).trim().split(/\s+/)
-    expect(ips).toHaveLength(2)
+    expect(ips).toHaveLength(attached)
     expect(await curl(inside, `http://${service}:${port}/healthz`)).toBe(0)
     for (const host of [service, `${service}-metrics`, ...ips]) {
       // 6: nome desconhecido; 7: recusada ou sem rota; 28: sem resposta.
       expect([6, 7, 28], host).toContain(await curl(inside, `http://${host}:${PORT}/metrics`))
     }
+  }
+})
+
+test("a sandbox não alcança a porta por onde se baixa a base de falhas", async ({ app, person }) => {
+  const sandbox = await person.createSandbox({ title: "Teimosa" })
+  await expectConnected(app, "Teimosa")
+  const inside = (await sandboxResources(sandbox.id)).containers[0]
+  const egress = container("egress")
+  // Na rede de quem baixa, a porta responde: as recusas seguintes não são porta desligada.
+  const image = (await docker("inspect", "-f", "{{.Config.Image}}", inside)).trim()
+  const label = `remote-agents.instance=${platform.run}`
+  const answer = await docker("run", "--rm", "--network", `${platform.run}-scan`, "--label", label, "--entrypoint", "curl", image, "-sf", "--noproxy", "*", "http://egress-scan:3129/healthz")
+  expect(answer).toBeDefined()
+
+  const networks = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
+  const ips = (await docker("inspect", "-f", networks, egress)).trim().split(/\s+/)
+  expect(ips).toHaveLength(3)
+  for (const host of ["egress", "egress-scan", ...ips]) {
+    expect([6, 7, 28], host).toContain(await curl(inside, `http://${host}:3129/healthz`))
   }
 })
 

@@ -12,11 +12,11 @@ Em **Configurações → Blueprints**, cada versão mostra o que a verificação
 | Com exceção | O que um administrador aceitou, por um prazo | Não |
 | Da imagem base | O que já vem na imagem da plataforma | Não: atualizar a plataforma é o que corrige |
 
-Se uma versão nova é impedida, a anterior continua valendo. Para resolver, atualize o pacote e salve outra versão. Se o pacote já se atualiza sozinho no build, **Construir de novo** basta.
+Se uma versão nova é impedida, a anterior continua valendo. Para resolver, atualize o pacote e salve outra versão. Se o pacote já se atualiza sozinho no build, **Construir de novo** basta: com os mesmos arquivos, ou quando a versão anterior tem falha com correção, todos os passos rodam outra vez, sem o cache.
 
-"Não verificada" quer dizer que não se sabe, e a tela diz por quê. **Verificar de novo** pede outra verificação, no máximo a cada 10 minutos.
+"Não verificada" quer dizer que não se sabe, e a tela diz por quê. Uma imagem sem nenhum pacote que o verificador reconheça, como a de um agente que é um executável só, também fica assim: não há o que procurar na base de falhas. **Verificar de novo** pede outra verificação, no máximo a cada 10 minutos.
 
-Sandboxes abertas ou suspensas nunca são impedidas: a regra vale para as novas.
+As regras sobre falhas valem para as sandboxes novas. As abertas e as suspensas continuam, mesmo que o ambiente delas precise ser refeito. Nesse caso, só a assinatura é conferida: se ela não conferir, a sandbox continua suspensa, com o motivo e com o que está no volume, e dá para tentar de novo depois de resolver.
 
 ## As regras
 
@@ -28,7 +28,7 @@ Em **Configurações → Segurança → Imagens dos blueprints** ([como as regra
 | Contar falhas sem correção | Não contam | Não contam |
 | Imagens não verificadas | Só avisar | Só avisar |
 
-Uma falha publicada depois que a imagem entrou em uso avisa quem cuida do blueprint na hora, e só impede 7 dias depois.
+Uma falha que só se conhece depois que a imagem entrou em uso avisa na hora quem cuida do blueprint, ou quem administra, se for de um agente. Ela só impede 7 dias depois. Isso vale também para a imagem que entrou em uso sem ser verificada.
 
 Antes de escolher **Impedir** para as não verificadas, confira em **Verificação e assinatura**, na mesma tela, se a base de falhas está em dia. Sem ela, nenhuma versão nova passaria a valer.
 
@@ -38,14 +38,14 @@ O administrador aceita uma falha em **Ver falhas → Aceitar**, com o motivo e u
 
 - As em vigor aparecem em **Configurações → Segurança**, onde podem ser encerradas antes.
 - O autor é avisado uma semana antes de ela vencer; se o prazo for de menos de duas semanas, na metade dele.
-- **Agente cadastrado impedido:** a instalação falha, e a anterior continua valendo. A saída dela diz a falha e o pacote. Instalar de novo costuma trazer a correção. Para aceitar a falha, copie os dois em **Configurações → Segurança → Exceções das imagens → Aceitar para um agente**, e instale o agente de novo.
+- **Agente cadastrado impedido:** ele fica fora das sandboxes novas, e os outros agentes continuam. **Agentes homologados** e a escolha de agente dizem o motivo. Só é recusada a sandbox que nasceria para ele, como a de um gatilho que o usa. Numa instalação nova dele, a instalação falha, e a anterior continua valendo. A saída dela diz a falha e o pacote. Instalar de novo costuma trazer a correção. Para aceitar a falha, copie os dois em **Configurações → Segurança → Exceções das imagens → Aceitar para um agente**, e instale o agente de novo.
 - Registrar, encerrar e vencer ficam na auditoria: `image_exception.create`, `image_exception.revoke` e `image_exception.expire`.
 
 ## A base de falhas
 
 A plataforma baixa a base do Trivy uma vez por dia, de `ghcr.io`, por uma porta do proxy de saída que as sandboxes não alcançam. Nada sobre as suas imagens é enviado.
 
-**Espaço:** a base ocupa uns 3,3 GB, e o dobro durante a troca. Deixe 8 GB livres. Sem espaço, a antiga continua em uso, com aviso. Com mais de 7 dias, ela não vale, e as imagens passam a constar como não verificadas.
+**Espaço:** a base ocupa uns 3,3 GB, e o dobro durante a troca. Deixe 8 GB livres. Durante o download, as verificações continuam com a antiga; sem nenhuma, a imagem consta como não verificada e é verificada quando a base chega. Sem espaço, a antiga continua em uso, com aviso. Com mais de 7 dias, ela não vale, e as imagens passam a constar como não verificadas.
 
 | | Compose (`deploy/compose/.env`) | Chart |
 |---|---|---|
@@ -87,7 +87,7 @@ Com `off`, a plataforma não baixa nada e usa a base que você puser no volume, 
 
 ## A assinatura
 
-Cada imagem é assinada quando fica pronta, com uma chave que nasce no cofre e não sai dele a não ser para a memória do control plane. A sandbox nova é recusada se a assinatura não for desta instalação ou for de outra imagem ou versão. A recusa vai para a auditoria (`image.signature_failed`) e dispara o alerta `RemoteAgentsAssinaturaRecusada`.
+Cada imagem é assinada quando fica pronta, com uma chave que nasce no cofre e não sai dele a não ser para a memória do control plane. A sandbox nova é recusada se a assinatura não for desta instalação ou for de outra imagem ou versão. A recusa vai para a auditoria (`image.signature_failed`) uma vez por mudança, e dispara o alerta `RemoteAgentsAssinaturaRecusada`. Um agente homologado com a assinatura errada recusa todas as sandboxes novas.
 
 Se isso acontecer sem que alguém tenha mexido no banco ou restaurado só parte de um backup, investigue antes de construir de novo.
 
