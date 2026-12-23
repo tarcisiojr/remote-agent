@@ -85,14 +85,15 @@ func ownNetworks() (netguard.Ranges, error) {
 
 // connect abre a conexão com o destino. Cada endereço é conferido na hora de conectar, já
 // depois do DNS: conferir antes deixaria o nome mudar no meio. De um nome com vários, só os
-// permitidos são usados.
-func (p *Proxy) connect(ctx context.Context, network, addr string, exact bool) (net.Conn, error) {
+// permitidos são usados. byName diz que o que respondeu só é permitido pelo nome completo.
+func (p *Proxy) connect(ctx context.Context, network, addr string, exact bool) (conn net.Conn, byName bool, err error) {
 	if p.Dial != nil {
-		return p.Dial(ctx, network, addr)
+		conn, err = p.Dial(ctx, network, addr)
+		return conn, false, err
 	}
 	own, err := p.networks()
 	if err != nil {
-		return nil, fmt.Errorf("sem saber as redes do proxy: %w", err)
+		return nil, false, fmt.Errorf("sem saber as redes do proxy: %w", err)
 	}
 	var (
 		mu      sync.Mutex // IPv4 e IPv6 são tentados ao mesmo tempo
@@ -127,16 +128,19 @@ func (p *Proxy) connect(ctx context.Context, network, addr string, exact bool) (
 		}
 		return nil
 	}
-	conn, err := dialer.DialContext(ctx, network, addr)
+	conn, err = p.dial(ctx, &dialer, network, addr)
 	mu.Lock()
 	defer mu.Unlock()
 	switch {
-	case err == nil || refused == nil:
-		return conn, err
+	case err == nil:
+		to, parseErr := netip.ParseAddrPort(conn.RemoteAddr().String())
+		return conn, exact && (parseErr != nil || refusal(to.Addr(), own, p.Declared, false) != ""), nil
+	case refused == nil:
+		return nil, false, err
 	case tried: // o erro que chega é o do primeiro endereço, que pode ser o recusado
-		return nil, errNoAnswerFromAllowed
+		return nil, false, errNoAnswerFromAllowed
 	}
-	return nil, refused
+	return nil, false, refused
 }
 
 // denyAddress recusa um destino liberado que leva para dentro. O endereço fica nos

@@ -120,6 +120,8 @@ type Proxy struct {
 
 	dialer   net.Dialer // o Control dele roda depois da conferência do endereço
 	networks func() (netguard.Ranges, error)
+	// dial abre a conexão com o discador já com a conferência; os testes o trocam.
+	dial     func(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error)
 	goClient *http.Client
 	policy   atomic.Pointer[policy]
 	callers  atomic.Pointer[callers] // nil sem control plane: a lista é uma só
@@ -136,14 +138,23 @@ type policy struct {
 	narrowed bool
 }
 
+// names diz se quem administra liberou o destino pelo nome completo, para todos ou para quem
+// se conecta.
+func (p *policy) names(caller protocol.EgressCaller, host string) bool {
+	return p.allow.named(host) || parseHosts(caller.Granted).named(host)
+}
+
 // New cria o proxy com o discador padrão.
 func New(allow Allowlist, log *slog.Logger) *Proxy {
-	p := &Proxy{Log: log, Timeout: 30 * time.Second, dialer: net.Dialer{Timeout: 10 * time.Second}, networks: ownNetworks}
+	p := &Proxy{Log: log, Timeout: 30 * time.Second, dialer: net.Dialer{Timeout: 10 * time.Second}, networks: ownNetworks, dial: func(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error) {
+		return d.DialContext(ctx, network, addr)
+	}}
 	p.SetAllowlist(allow)
 	p.goClient = &http.Client{CheckRedirect: checkGoRedirect, Transport: &http.Transport{
 		// Os dois destinos do espelho são da internet: nenhum conta como nome exato.
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return p.connect(ctx, network, addr, false)
+			conn, _, err := p.connect(ctx, network, addr, false)
+			return conn, err
 		},
 		ResponseHeaderTimeout: p.Timeout,
 	}}
@@ -205,7 +216,7 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 	v.addr = net.JoinHostPort(host, port)
 	// A lista do blueprint não conta: com ela, quem cuida dele faria de um curinga da
 	// organização um nome exato.
-	v.exact = v.policy.allow.named(host)
+	v.exact = v.policy.names(protocol.EgressCaller{}, host)
 	if !v.policy.narrowed && v.policy.allow.Allowed(host) {
 		return v
 	}
@@ -222,7 +233,7 @@ func (p *Proxy) decide(ctx context.Context, remote, hostport, defaultPort string
 		v.denied = DecisionDeniedCaller
 		return v
 	case parseHosts(caller.Allow).Allowed(host):
-		v.exact = v.exact || parseHosts(caller.Granted).named(host)
+		v.exact = v.policy.names(caller, host)
 		return v
 	default:
 		v.denied, v.cause = DecisionDeniedHost, causeOf(caller, host)
@@ -281,7 +292,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	addr := v.addr
 	f, done := p.start(r.Context(), v)
 	defer done()
-	upstream, err := p.connect(r.Context(), "tcp", addr, v.exact)
+	upstream, byName, err := p.connect(r.Context(), "tcp", addr, v.exact)
 	if inside, ok := errors.AsType[*addressError](err); ok {
 		p.denyAddress(w, r, v, inside)
 		return
@@ -307,6 +318,9 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = client.Close()
 		_ = upstream.Close()
 	})
+	if byName {
+		p.reached(r.Context(), f, v)
+	}
 	_, _ = client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
 	// Vários sites dividem o mesmo servidor (CDN): com outro nome no TLS, um
 	// domínio liberado levaria a qualquer um deles.
@@ -377,7 +391,11 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return p.connect(ctx, network, addr, v.exact)
+			conn, byName, err := p.connect(ctx, network, addr, v.exact)
+			if byName {
+				p.reached(ctx, f, v)
+			}
+			return conn, err
 		},
 		ResponseHeaderTimeout: p.Timeout,
 	}

@@ -3,8 +3,10 @@ package egress
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -353,4 +355,137 @@ func TestNomeExatoComListas(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// remoteAs é uma conexão que diz vir de outro endereço: o teste não alcança a rede interna.
+type remoteAs struct {
+	net.Conn
+	addr net.Addr
+}
+
+func (c remoteAs) RemoteAddr() net.Addr { return c.addr }
+
+// Um curinga cobre o nome, mas quem abriu a conexão para a rede interna foi o nome completo:
+// sem ele, ela é cortada. A que não precisou dele continua.
+func TestCortaQuemPerdeuONomeCompleto(t *testing.T) {
+	const me, host, inside, outside = "127.0.0.1", "git.corp.example", "10.7.7.7", "8.8.8.8"
+	narrowed := func(allow ...string) protocol.EgressPolicy {
+		return protocol.EgressPolicy{Allow: allow, Narrowed: true}
+	}
+	granted := func(hosts ...string) protocol.EgressCaller {
+		c := sandboxCaller("sbx-a", []string{".corp.example"}, nil, nil)
+		c.Granted = hosts
+		return c
+	}
+	wide, all := narrowed(".corp.example"), protocol.EgressPolicy{Allow: []string{".corp.example"}}
+	for name, c := range map[string]struct {
+		before, after protocol.EgressPolicy
+		who, then     protocol.EgressCaller
+		ip, declared  string
+		during, open  bool // a mudança chega com a conexão abrindo; o túnel continua
+	}{
+		"liberação encerrada":         {before: wide, after: wide, who: granted(host), then: granted(), ip: inside},
+		"durante a abertura":          {before: wide, after: wide, who: granted(host), then: granted(), ip: inside, during: true},
+		"a última liberação":          {before: wide, after: all, who: granted(host), ip: inside},
+		"a organização tira o nome":   {before: protocol.EgressPolicy{Allow: []string{".corp.example", host}}, after: all, ip: inside},
+		"a organização ainda o tem":   {before: narrowed(".corp.example", host), after: narrowed(".corp.example", host), who: granted(host), then: granted(), ip: inside, open: true},
+		"nada mudou":                  {before: wide, after: wide, who: granted(host), then: granted(host), ip: inside, open: true},
+		"o nome leva à internet":      {before: wide, after: wide, who: granted(host), then: granted(), ip: outside, open: true},
+		"a faixa interna é declarada": {before: wide, after: wide, who: granted(host), then: granted(), ip: inside, declared: "10.0.0.0/8", open: true},
+	} {
+		for _, plain := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, http %v", name, plain), func(t *testing.T) {
+				cp := &controlPlane{policy: c.before, callers: map[string]protocol.EgressCaller{me: c.who}}
+				f := newFollower(t, cp, "")
+				change := func() {
+					cp.change(func() { cp.policy, cp.callers[me] = c.after, c.then })
+					if err := f.syncOnce(context.Background(), f.src); err != nil {
+						t.Error(err)
+					}
+				}
+				target := echo(t)
+				if plain {
+					target = dripping(t)
+				}
+				f.Dial = nil
+				f.networks = func() (netguard.Ranges, error) { return nil, nil }
+				f.Declared, _ = ParseRanges(c.declared)
+				f.dial = func(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error) {
+					_, port, _ := net.SplitHostPort(addr)
+					to := netip.MustParseAddrPort(net.JoinHostPort(c.ip, port))
+					if err := d.Control(network, to.String(), nil); err != nil {
+						return nil, err
+					}
+					conn, err := (&net.Dialer{}).DialContext(ctx, network, target)
+					if err != nil {
+						return nil, err
+					}
+					if c.during {
+						change()
+					}
+					return remoteAs{conn, net.TCPAddrFromAddrPort(to)}, nil
+				}
+				proxy := httptest.NewServer(f)
+				defer proxy.Close()
+				alive, stop := tunnelAlive(t, proxy, host)
+				if plain {
+					alive, stop = downloadAlive(t, proxy, host)
+				}
+				defer stop()
+				if !c.during {
+					if !alive() {
+						t.Fatal("não abriu")
+					}
+					change()
+				}
+				if got := alive(); got != c.open {
+					t.Fatalf("aberta = %v, esperado %v", got, c.open)
+				}
+			})
+		}
+	}
+}
+
+// tunnelAlive abre um túnel TLS e devolve quem diz se ele ainda responde.
+func tunnelAlive(t *testing.T, proxy *httptest.Server, host string) (alive func() bool, stop func()) {
+	t.Helper()
+	raw, err := net.Dial("tcp", proxy.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(raw, "CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n", host, host)
+	head := make([]byte, len("HTTP/1.1 200 Connection Established\r\n\r\n"))
+	_, _ = io.ReadFull(raw, head)
+	c := tls.Client(raw, &tls.Config{ServerName: host, InsecureSkipVerify: true}) //nolint:gosec // certificado de teste
+	return func() bool { return says(c) }, func() { _ = raw.Close() }
+}
+
+// downloadAlive começa um download que não acaba e devolve quem diz se ele ainda chega.
+func downloadAlive(t *testing.T, proxy *httptest.Server, host string) (alive func() bool, stop func()) {
+	t.Helper()
+	raw, err := net.Dial("tcp", proxy.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(raw, "GET http://%s/ HTTP/1.1\r\nHost: %s\r\n\r\n", host, host)
+	return func() bool { // mais do que cabe nos buffers do caminho
+		_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, err := io.CopyN(io.Discard, raw, 32<<20)
+		return err == nil && n == 32<<20
+	}, func() { _ = raw.Close() }
+}
+
+// dripping é um servidor HTTP cuja resposta não acaba.
+func dripping(t *testing.T) string {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 64<<10)
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(func() { ts.CloseClientConnections(); ts.Close() })
+	return ts.Listener.Addr().String()
 }

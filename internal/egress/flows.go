@@ -9,7 +9,7 @@ import (
 
 // Motivos de cortar uma conexão aberta.
 const (
-	// CutList: o destino saiu da lista de quem o usava.
+	// CutList: o destino saiu da lista de quem o usava, ou o nome completo que o abria.
 	CutList = "list"
 	// CutCaller: o endereço passou a ser de outra sandbox, ou de ninguém.
 	CutCaller = "caller"
@@ -25,8 +25,17 @@ type flow struct {
 
 	mu    sync.Mutex
 	owner string // de quem era ao abrir; vazio, ainda não se sabe
-	cut   bool
-	stop  func()
+	// byName diz que o destino está na rede interna e só abriu porque quem administra liberou
+	// o nome completo: sem ele, um curinga que cubra o nome não segura a conexão.
+	byName bool
+	cut    bool
+	stop   func()
+}
+
+func (f *flow) needsName() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.byName
 }
 
 // onCut diz como interromper. Se já era para interromper, interrompe agora.
@@ -117,6 +126,17 @@ func (p *Proxy) start(ctx context.Context, v verdict) (f *flow, done func()) {
 	return f, func() { p.flows.remove(f) }
 }
 
+// reached registra que a conexão só abriu pelo nome completo. A política pode ter mudado
+// durante a abertura, quando ainda não se sabia disso.
+func (p *Proxy) reached(ctx context.Context, f *flow, v verdict) {
+	f.mu.Lock()
+	f.byName = true
+	f.mu.Unlock()
+	if p.policy.Load() != v.policy {
+		p.reviewSource(ctx, v.ip, []*flow{f})
+	}
+}
+
 // maxReviews é quantos endereços se conferem ao mesmo tempo.
 const maxReviews = 16
 
@@ -149,7 +169,7 @@ func (p *Proxy) reviewSource(ctx context.Context, ip string, flows []*flow) {
 		switch {
 		case policy.narrowed && (!owned(caller) || !f.belongsTo(caller)):
 			reason = CutCaller
-		case !allow.Allowed(f.host):
+		case !allow.Allowed(f.host), f.needsName() && !policy.names(caller, f.host):
 			reason = CutList
 		default:
 			continue

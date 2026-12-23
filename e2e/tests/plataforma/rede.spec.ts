@@ -264,6 +264,15 @@ test("um serviço da empresa liberado por curinga é pedido pelo nome completo",
     await row.getByRole("button", { name: `Aprovar ${WILDCARD} para o blueprint ${blueprint.name}` }).click()
     await page.getByRole("button", { name: "Aprovar pedido" }).click()
     await expect.poll(() => proxyAnswer(id, WILDCARD), APPLIED).toBe(200)
+
+    await test.step("encerrar corta a conexão aberta, embora o curinga ainda cubra o nome", async () => {
+      const tunnel = await openTunnel(id, WILDCARD)
+      await page.getByRole("button", { name: `Encerrar ${WILDCARD} no blueprint ${blueprint.name}` }).click()
+      expect(tunnel.closed(), "antes de encerrar").toBe(false)
+      await page.getByRole("button", { name: "Encerrar", exact: true }).click()
+      await expect.poll(() => tunnel.closed(), APPLIED).toBe(true)
+      expect(await refusalText(id, WILDCARD)).toContain("peça o nome completo")
+    })
   } finally {
     await context.close()
     await boss.api.fetch("DELETE", `/api/v1/network/grants/${blueprint.id}/${WILDCARD}`)
