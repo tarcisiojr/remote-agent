@@ -519,6 +519,10 @@ export interface Sharing {
   handoff?: boolean
   /** Também quem não divide um time com o dono. */
   outsideTeam?: boolean
+  /** O dono pode dar o controle da sessão a quem a acompanha. */
+  drive?: boolean
+  /** O maior prazo do controle. */
+  driveSeconds?: number
   /** O maior prazo de um convite. */
   maxSeconds?: number
 }
@@ -530,6 +534,9 @@ export interface SharingPolicy {
   suggest: Setting<boolean>
   handoff: Setting<boolean>
   outsideTeam: Setting<boolean>
+  /** Só tem efeito com `watch`. */
+  drive: Setting<boolean>
+  driveSeconds: Setting<number>
   maxSeconds: Setting<number>
 }
 
@@ -600,6 +607,15 @@ export interface SessionShare {
   expiresAt: string
   /** A pessoa está vendo a sessão agora. */
   watching: boolean
+  /** Ausente, a pessoa não está no controle da sessão. */
+  control?: SessionControl
+}
+
+/** O controle de uma sessão, dado pelo dono a quem a acompanha. */
+export interface SessionControl {
+  expiresAt: string
+  /** A pessoa já o assumiu. */
+  connected: boolean
 }
 
 export interface SessionShares {
@@ -649,6 +665,8 @@ export interface SharedSession {
   expiresAt: string
   /** Quem recebeu pode escrever sugestões. */
   canSuggest: boolean
+  /** Até quando quem recebeu pode conduzir a sessão, se o dono deixou. */
+  controlUntil?: string
 }
 
 /** As partes da autoria que se ligam e desligam. */
@@ -2069,6 +2087,11 @@ export interface PlatformApi {
   shareSession(sandboxId: string, session: string, req: ShareRequest): Promise<SessionShare[]>
   stopSharing(sandboxId: string, session: string): Promise<void>
   stopShare(sandboxId: string, shareId: string): Promise<void>
+  /** Dá o controle da sessão a quem a acompanha, ou troca o prazo, a contar de agora. */
+  giveControl(sandboxId: string, shareId: string, seconds: number): Promise<SessionControl>
+  takeControl(sandboxId: string, shareId: string): Promise<void>
+  /** Devolve o controle recebido por um convite. */
+  returnControl(shareId: string): Promise<void>
   listSharedSessions(): Promise<SharedSession[]>
   /** Só para quem é dono da sandbox. */
   getHandoff(sandboxId: string): Promise<HandoffOverview>

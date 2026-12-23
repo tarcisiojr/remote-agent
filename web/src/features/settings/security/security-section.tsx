@@ -168,6 +168,17 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
           <p className="text-sm">{sharing.watch.value ? invited : "Proibido"}</p>
         </RuleRow>
         <RuleRow
+          label="Dar o controle de uma sessão"
+          help="Quem acompanha digita no terminal do dono, com as contas dele, por pouco tempo e com o dono presente."
+          origin={sharing.watch.value ? sharing.drive.origin : sharing.watch.origin}
+        >
+          <p className="text-sm">
+            {sharing.watch.value && sharing.drive.value
+              ? `Só a quem é do time, por até ${formatDuration(sharing.driveSeconds.value)}`
+              : "Proibido"}
+          </p>
+        </RuleRow>
+        <RuleRow
           label="Passar o trabalho adiante"
           help="Vão o branch e um resumo. A outra pessoa continua numa sandbox dela, com as contas dela."
           origin={sharing.handoff.origin}

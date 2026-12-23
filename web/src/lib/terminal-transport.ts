@@ -109,15 +109,24 @@ export function createDemoTransport(target: TerminalTarget, handlers: TransportH
   }
 }
 
-/** Como a tela de outra pessoa chega. Não há como enviar nada por ela. */
+/** Como a tela de outra pessoa chega. */
 export interface WatchHandlers {
   onSize(size: { cols: number; rows: number }): void
   onOutput(data: Uint8Array): void
   onClose(code: number, reason: string): void
 }
 
-/** Abre a tela de um convite. Devolve a função que a fecha. */
+/** Abre a tela de um convite. Devolve a função que a fecha: não há como enviar nada por ela. */
 export type WatchFactory = (shareId: string, handlers: WatchHandlers) => () => void
+
+/** A tela de quem está no controle da sessão, que também recebe teclas. */
+export interface DriveTransport {
+  /** Devolve false se a tela ainda não abriu ou já fechou: nada fica guardado. */
+  send(data: string): boolean
+  close(): void
+}
+
+export type DriveFactory = (shareId: string, handlers: WatchHandlers) => DriveTransport
 
 /** Transporte real de quem acompanha. */
 export function watchByWebSocket(
@@ -126,7 +135,44 @@ export function watchByWebSocket(
   location: Pick<Location, "protocol" | "host"> = window.location,
   WS: typeof WebSocket = WebSocket
 ): () => void {
-  const ws = new WS(watchUrl(location, shareId))
+  return openScreen(new WS(watchUrl(location, shareId, "terminal")), handlers)
+}
+
+/** Transporte real de quem conduz. */
+export function driveByWebSocket(
+  shareId: string,
+  handlers: WatchHandlers,
+  location: Pick<Location, "protocol" | "host"> = window.location,
+  WS: typeof WebSocket = WebSocket
+): DriveTransport {
+  const ws = new WS(watchUrl(location, shareId, "control"))
+  let live = false
+  const close = openScreen(ws, {
+    ...handlers,
+    onOutput: (data) => {
+      live = true // antes disso, a pessoa digitaria no escuro
+      handlers.onOutput(data)
+    },
+    onClose: (code, reason) => {
+      live = false
+      handlers.onClose(code, reason)
+    },
+  })
+  return {
+    send: (data) => {
+      if (live && data) {
+        ws.send(encoder.encode(data))
+      }
+      return live
+    },
+    close: () => {
+      live = false
+      close()
+    },
+  }
+}
+
+function openScreen(ws: WebSocket, handlers: WatchHandlers): () => void {
   ws.binaryType = "arraybuffer"
   ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
     if (typeof event.data !== "string") {
@@ -153,7 +199,7 @@ export function watchDemo(_shareId: string, handlers: WatchHandlers): () => void
       handlers.onSize({ cols: 120, rows: 36 })
       handlers.onOutput(
         encoder.encode(
-          "\x1b[2mModo demonstração: a tela de outra pessoa, só para ver.\x1b[0m\r\n\r\n" +
+          "\x1b[2mModo demonstração: a tela de outra pessoa.\x1b[0m\r\n\r\n" +
             "$ make relatorio MES=2026-11\r\n\x1b[32m✓\x1b[0m 1.204 linhas em relatorio-2026-11.csv\r\n$ "
         )
       )
@@ -161,5 +207,23 @@ export function watchDemo(_shareId: string, handlers: WatchHandlers): () => void
   })
   return () => {
     closed = true
+  }
+}
+
+/** Condução de demonstração: eco local. */
+export function driveDemo(shareId: string, handlers: WatchHandlers): DriveTransport {
+  let live = true
+  const close = watchDemo(shareId, handlers)
+  return {
+    send: (data) => {
+      if (live) {
+        handlers.onOutput(encoder.encode(data === "\r" ? "\r\n$ " : data))
+      }
+      return live
+    },
+    close: () => {
+      live = false
+      close()
+    },
   }
 }

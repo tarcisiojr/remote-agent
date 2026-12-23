@@ -47,7 +47,8 @@ export function TouchControls({
   onAttach,
 }: {
   terminal: RefObject<TerminalHandle | null>
-  onAttach: () => void
+  /** Ausente, não dá para anexar. */
+  onAttach?: () => void
 }) {
   const [text, setText] = useState("")
   const send = () => {
@@ -98,10 +99,12 @@ export function TouchControls({
         </TouchKey>
         <LinksPopover terminal={terminal} />
         <TouchKeys keys={MORE_KEYS} terminal={terminal} />
-        <TouchKey label="Anexar arquivo" onPress={onAttach}>
-          <PaperclipIcon data-icon="inline-start" />
-          Anexar
-        </TouchKey>
+        {onAttach && (
+          <TouchKey label="Anexar arquivo" onPress={onAttach}>
+            <PaperclipIcon data-icon="inline-start" />
+            Anexar
+          </TouchKey>
+        )}
       </div>
     </div>
   )

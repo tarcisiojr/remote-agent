@@ -9,6 +9,8 @@ import { toastError } from "@/lib/toast-error"
 
 /** Com convites em vigor, quem entrou ou saiu aparece neste intervalo. */
 const PRESENCE_MS = 5_000
+/** Com alguém no controle, o dono precisa ver logo quem é e quando acaba. */
+const CONTROL_MS = 2_000
 const RECEIVED_MS = 15_000
 
 /**
@@ -21,7 +23,12 @@ export function useSessionShares(sandboxId: string, session: string, { enabled =
     queryKey: queryKeys.sessionShares(sandboxId, session),
     queryFn: () => api.getSessionShares(sandboxId, session),
     enabled,
-    refetchInterval: ({ state }) => (waiting > 0 || state.data?.shares.length ? PRESENCE_MS : false),
+    refetchInterval: ({ state }) => {
+      const { shares = [], policy } = state.data ?? {}
+      if (shares.some((s) => s.control)) return CONTROL_MS
+      // O controle pode ter sido dado em outra janela, e o dono precisa vê-lo em todas.
+      return waiting > 0 || shares.length > 0 || policy?.drive.value ? PRESENCE_MS : false
+    },
   })
 }
 
@@ -38,12 +45,23 @@ export function useStopSharing(sandboxId: string, session: string) {
   })
 }
 
-/** Sessões de outras pessoas que esta pode acompanhar. */
-export function useSharedSessions() {
+/** Dá o controle da sessão, ou o renova. */
+export function useGiveControl(sandboxId: string, session: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ share, seconds }: { share: SessionShare; seconds: number }) =>
+      api.giveControl(sandboxId, share.id, seconds),
+    onError: toastError("Não foi possível dar o controle"),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) }),
+  })
+}
+
+/** Sessões de outras pessoas que esta pode acompanhar. watching: com uma delas aberta. */
+export function useSharedSessions({ watching = false } = {}) {
   return useQuery({
     queryKey: queryKeys.sharedSessions,
     queryFn: () => api.listSharedSessions(),
-    refetchInterval: RECEIVED_MS,
+    refetchInterval: watching ? PRESENCE_MS : RECEIVED_MS,
   })
 }
 

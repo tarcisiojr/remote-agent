@@ -8,11 +8,15 @@ import { renderWithQuery } from "@/test/render"
 import { SharedWithMe } from "./shared-with-me"
 import { WatchView } from "./watch-view"
 
-const { api, terms } = vi.hoisted(() => ({
-  api: { listSharedSessions: vi.fn(), listSuggestions: vi.fn() },
+const { api, terms, toast, touch } = vi.hoisted(() => ({
+  api: { listSharedSessions: vi.fn(), listSuggestions: vi.fn(), returnControl: vi.fn() },
+  toast: { info: vi.fn(), error: vi.fn() },
   terms: [] as Record<string, unknown>[],
+  touch: { value: false },
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
+vi.mock("@/hooks/use-touch", () => ({ useIsTouch: () => touch.value }))
+vi.mock("sonner", () => ({ toast }))
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80
@@ -21,6 +25,8 @@ vi.mock("@xterm/xterm", () => ({
     onData = vi.fn()
     focus = vi.fn()
     blur = vi.fn()
+    paste = vi.fn()
+    buffer = { active: { getLine: () => undefined } }
     write = vi.fn()
     reset = vi.fn()
     dispose = vi.fn()
@@ -62,8 +68,12 @@ const connect = vi.fn((_id: string, handlers: WatchHandlers) => {
   return close
 })
 
+const send = vi.fn(() => true)
+const drive = vi.fn((id: string, handlers: WatchHandlers) => ({ send, close: connect(id, handlers) }))
+
 beforeEach(() => {
   opened = []
+  touch.value = false
   terms.length = 0
   vi.clearAllMocks()
   api.listSharedSessions.mockResolvedValue([received])
@@ -86,7 +96,7 @@ afterEach(() => {
 
 async function watch() {
   const onLeave = vi.fn()
-  const view = renderWithQuery(<WatchView shareId="shr1" now={now} connect={connect} onLeave={onLeave} />)
+  const view = renderWithQuery(<WatchView shareId="shr1" now={now} connect={connect} drive={drive} onLeave={onLeave} />)
   await waitFor(() => expect(opened).toHaveLength(1))
   return { ...view, onLeave }
 }
@@ -183,4 +193,70 @@ it("com um convite para sugerir, diz isso e mostra o campo", async () => {
   await watch()
   expect(await screen.findByText("Você está acompanhando a sessão de Ana. Pode ver e sugerir, até 16:00.")).toBeTruthy()
   expect(screen.getByRole("textbox", { name: "Sugerir um texto para o agente" })).toBeTruthy()
+})
+
+it("com o controle, digita, devolve e volta a só ver", async () => {
+  api.returnControl.mockResolvedValue(undefined)
+  const controlUntil = new Date(2026, 11, 22, 14, 15).toISOString()
+  api.listSharedSessions.mockResolvedValue([{ ...received, controlUntil }])
+  await watch()
+  expect(await screen.findByText("Ana deixou você digitar nesta sessão até 14:15.")).toBeTruthy()
+  expect(drive).not.toHaveBeenCalled()
+
+  await userEvent.click(screen.getByRole("button", { name: "Assumir o controle" }))
+  await waitFor(() => expect(drive).toHaveBeenCalledOnce())
+  expect(opened[0].close).toHaveBeenCalled() // uma tela só
+  expect(
+    screen.getByText("Você está digitando na sessão de Ana até 14:15. O que você fizer sai com as contas de Ana.")
+  ).toBeTruthy()
+  const term = terms.at(-1) as unknown as {
+    options: Record<string, unknown>
+    onData: ReturnType<typeof vi.fn>
+    keys?: unknown
+  }
+  expect(term.options.disableStdin).toBe(false)
+  expect(term.keys).toBeUndefined()
+  term.onData.mock.calls[0][0]("ls")
+  expect(send).toHaveBeenCalledWith("ls")
+
+  await userEvent.click(screen.getByRole("button", { name: "Devolver o controle" }))
+  expect(api.returnControl).toHaveBeenCalledWith("shr1")
+  api.listSharedSessions.mockResolvedValue([received])
+  act(() => opened[1].handlers.onClose(4410, "Você devolveu o controle."))
+  await waitFor(() => expect(connect).toHaveBeenCalledTimes(3)) // a tela de antes, a do controle e esta
+  expect(toast.info).toHaveBeenCalledWith("Você não está mais no controle", {
+    description: "Você devolveu o controle. Você continua vendo a sessão.",
+  })
+  expect(await screen.findByText("Você está acompanhando a sessão de Ana. Só leitura, até 16:00.")).toBeTruthy()
+  term.onData.mock.calls[0][0]("tarde")
+  expect(send).not.toHaveBeenCalledWith("tarde")
+})
+
+it("a barra lateral diz quando dá para digitar", async () => {
+  api.listSharedSessions.mockResolvedValue([
+    { ...received, controlUntil: new Date(2026, 11, 22, 14, 15).toISOString() },
+  ])
+  renderWithQuery(<SharedWithMe now={now} selected={null} onSelect={vi.fn()} />)
+  expect(await screen.findByText("Digite até 14:15, Ana")).toBeTruthy()
+})
+
+it("no toque, escreve e tecla pelos controles, e a queda não perde o controle", async () => {
+  touch.value = true
+  api.listSharedSessions.mockResolvedValue([
+    { ...received, controlUntil: new Date(2026, 11, 22, 14, 15).toISOString() },
+  ])
+  await watch()
+  await userEvent.click(await screen.findByRole("button", { name: "Assumir o controle" }))
+  await waitFor(() => expect(drive).toHaveBeenCalledOnce())
+  expect(screen.queryByRole("button", { name: "Anexar arquivo" })).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Esc" }))
+  expect(send).toHaveBeenCalledWith("\x1b")
+  await userEvent.click(screen.getByRole("button", { name: "Links" }))
+  await userEvent.type(screen.getByPlaceholderText("Escreva para o agente"), "rode os testes")
+  await userEvent.click(screen.getByRole("button", { name: "Enviar" }))
+  expect((terms.at(-1) as unknown as { paste: unknown }).paste).toHaveBeenCalledWith("rode os testes")
+  await waitFor(() => expect(send).toHaveBeenCalledWith("\r"))
+
+  act(() => opened[1].handlers.onClose(1006, ""))
+  await waitFor(() => expect(drive).toHaveBeenCalledTimes(2), { timeout: 3000 })
 })

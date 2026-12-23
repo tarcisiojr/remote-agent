@@ -717,12 +717,18 @@ it("chama as rotas de compartilhar sessões", async () => {
   await expect(api.shareSession("s1", "fix", { teamId: "t1", seconds: 60 })).resolves.toEqual(made)
   await api.stopSharing("s1", "fix")
   await api.stopShare("s1", "shr1")
+  await api.giveControl("s1", "shr1", 900)
+  await api.takeControl("s1", "shr1")
+  await api.returnControl("shr1")
   await expect(api.listSharedSessions()).resolves.toEqual(made)
   expect(fetcher.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)).toEqual([
     "GET /api/v1/sandboxes/s1/sessions/issue%207%2Fb/shares",
     "POST /api/v1/sandboxes/s1/sessions/fix/shares",
     "DELETE /api/v1/sandboxes/s1/sessions/fix/shares",
     "DELETE /api/v1/sandboxes/s1/shares/shr1",
+    "POST /api/v1/sandboxes/s1/shares/shr1/control",
+    "DELETE /api/v1/sandboxes/s1/shares/shr1/control",
+    "DELETE /api/v1/shared-sessions/shr1/control",
     "GET /api/v1/shared-sessions?_limit=200",
   ])
   expect(fetcher.mock.calls[1][1]?.body).toBe('{"teamId":"t1","seconds":60}')

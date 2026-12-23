@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest"
 import {
   createDemoTransport,
   createWebSocketTransport,
+  driveByWebSocket,
+  driveDemo,
   watchByWebSocket,
   watchDemo,
   type TransportHandlers,
@@ -188,11 +190,43 @@ describe("quem acompanha", () => {
     const close = watchDemo("shr1", h)
     await Promise.resolve()
     expect(h.onSize).toHaveBeenCalled()
-    expect(decode(h.onOutput.mock.calls[0][0])).toContain("só para ver")
+    expect(decode(h.onOutput.mock.calls[0][0])).toContain("a tela de outra pessoa")
     close()
     const closed = watcher()
     watchDemo("shr1", closed)()
     await Promise.resolve()
     expect(closed.onOutput).not.toHaveBeenCalled()
+  })
+
+  it("quem conduz só envia com a tela aberta", () => {
+    const h = watcher()
+    const drive = driveByWebSocket(
+      "shr/1",
+      h,
+      { protocol: "https:", host: "ra.example.com" },
+      FakeWebSocket as unknown as typeof WebSocket
+    )
+    const ws = FakeWebSocket.instances.at(-1)!
+    expect(ws.url).toBe("wss://ra.example.com/api/v1/shared-sessions/shr%2F1/control")
+    expect(drive.send("cedo")).toBe(false)
+    ws.onmessage?.({ data: new TextEncoder().encode("$ ").buffer })
+    expect(drive.send("ls")).toBe(true)
+    expect(drive.send("")).toBe(true) // só pergunta se dá
+    expect(ws.sent.map((d) => decode(d as Uint8Array))).toEqual(["ls"])
+    ws.onclose?.({ code: 4410, reason: "O dono retomou o controle." })
+    expect(h.onClose).toHaveBeenCalledWith(4410, "O dono retomou o controle.")
+    expect(drive.send("tarde")).toBe(false)
+    drive.close()
+    expect(ws.closedWith).toBe(1000)
+  })
+
+  it("na demonstração, quem conduz vê o próprio eco", () => {
+    const h = watcher()
+    const drive = driveDemo("shr1", h)
+    drive.send("ls")
+    drive.send("\r")
+    expect(h.onOutput.mock.calls.map(([d]) => decode(d))).toEqual(["ls", "\r\n$ "])
+    drive.close()
+    expect(drive.send("x")).toBe(false)
   })
 })

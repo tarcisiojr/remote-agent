@@ -85,3 +85,28 @@ it("passar adiante tem a escolha dele, na organização e no time", async () => 
   await choose("Deixar passar o trabalho adiante", "Desligado")
   expect(onChange).toHaveBeenLastCalledWith({ handoff: false })
 })
+
+it("dar o controle vem desligado, e o time só o fecha ou encurta", async () => {
+  const onOrganization = vi.fn()
+  const { unmount } = render(<OrganizationSharing disabled={false} onChange={onOrganization} />)
+  const drive = screen.getByRole("switch", { name: "Deixar dar o controle" })
+  expect(drive).not.toBeChecked()
+  expect(screen.queryByLabelText("Prazo máximo do controle")).toBeNull()
+  await userEvent.click(drive)
+  expect(onOrganization).toHaveBeenLastCalledWith({ drive: true })
+  unmount()
+
+  openTeam()
+  expect(screen.queryByLabelText("Deixar dar o controle")).toBeNull()
+
+  const opened = render(<OrganizationSharing sharing={{ drive: true }} disabled={false} onChange={onOrganization} />)
+  await choose("Prazo máximo do controle", "1 hora")
+  expect(onOrganization).toHaveBeenLastCalledWith({ drive: true, driveSeconds: 3600 })
+  opened.unmount()
+
+  const onChange = openTeam({ drive: true })
+  await choose("Prazo máximo do controle", "5 minutos")
+  expect(onChange).toHaveBeenLastCalledWith({ driveSeconds: 300 })
+  await choose("Deixar dar o controle", "Desligado")
+  expect(onChange).toHaveBeenLastCalledWith({ drive: false })
+})

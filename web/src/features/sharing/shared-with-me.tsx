@@ -1,4 +1,4 @@
-import { EyeIcon } from "lucide-react"
+import { EyeIcon, KeyboardIcon } from "lucide-react"
 
 import { untilText } from "@/lib/sharing"
 import { cn } from "@/lib/utils"
@@ -35,13 +35,19 @@ export function SharedWithMe({
               )}
               onClick={() => onSelect(s.id)}
             >
-              <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              {s.controlUntil ? (
+                <KeyboardIcon aria-hidden className="size-4 shrink-0 text-primary" />
+              ) : (
+                <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              )}
               <span className="min-w-0">
                 <span className="block truncate text-sm" title={`${s.sandboxTitle}, sessão ${s.session}`}>
                   {s.sandboxTitle}
                 </span>
                 <span className="block truncate text-xs font-normal text-muted-foreground">
-                  {s.ownerName}, até {untilText(s.expiresAt, now)}
+                  {s.controlUntil
+                    ? `Digite até ${untilText(s.controlUntil, now)}, ${s.ownerName}`
+                    : `${s.ownerName}, até ${untilText(s.expiresAt, now)}`}
                 </span>
               </span>
             </button>

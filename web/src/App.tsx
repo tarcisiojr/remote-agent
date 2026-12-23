@@ -20,7 +20,14 @@ import { useProposals } from "@/features/settings/use-proposals"
 import { isDemo } from "@/lib/api"
 import { sessionKey } from "@/lib/session-status"
 import { matchShortcut, type ShortcutAction } from "@/lib/shortcuts"
-import { createDemoTransport, createWebSocketTransport, watchByWebSocket, watchDemo } from "@/lib/terminal-transport"
+import {
+  createDemoTransport,
+  createWebSocketTransport,
+  driveByWebSocket,
+  driveDemo,
+  watchByWebSocket,
+  watchDemo,
+} from "@/lib/terminal-transport"
 
 // O terminal (xterm) é o maior pedaço do bundle: só carrega ao abrir uma sessão.
 const FocusView = lazy(() => import("@/features/terminal/focus-view"))
@@ -34,6 +41,7 @@ interface Selection {
 
 const transportFactory = isDemo ? createDemoTransport : createWebSocketTransport
 const watchFactory = isDemo ? watchDemo : watchByWebSocket
+const driveFactory = isDemo ? driveDemo : driveByWebSocket
 
 export function App() {
   useVisibleHeight()
@@ -250,12 +258,19 @@ export function App() {
                 shareId={watched}
                 now={now}
                 connect={watchFactory}
+                drive={driveFactory}
                 onLeave={() => setMode("overview")}
               />
             </Suspense>
           ) : focused ? (
             <Suspense fallback={<TerminalSkeleton />}>
-              <FocusView ref={focusRef} session={selected} requested={selection} transportFactory={transportFactory} />
+              <FocusView
+                now={now}
+                ref={focusRef}
+                session={selected}
+                requested={selection}
+                transportFactory={transportFactory}
+              />
             </Suspense>
           ) : (
             <Overview

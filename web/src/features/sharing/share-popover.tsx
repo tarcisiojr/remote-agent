@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { EyeIcon, UserRoundPlusIcon } from "lucide-react"
+import { EyeIcon, KeyboardIcon, UserRoundPlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { OptionSelect } from "@/components/option-select"
@@ -16,6 +16,7 @@ import { api, type SessionShare, type ShareLevel, type SharingPolicy, type Share
 import { queryKeys } from "@/lib/query-keys"
 import { changeLevel, shareTimes, untilText, watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
+import { GiveControl } from "./give-control"
 import { useArrivals, useSessionShares, useStopSharing } from "./use-sharing"
 
 interface Shared {
@@ -83,7 +84,9 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
                 {data.policy.watch.origin === "team" ? "O time" : "A organização"} não deixa compartilhar sessões.
               </p>
             )}
-            {shares.length > 0 && <ShareList {...shared} shares={shares} policy={data.policy} />}
+            {shares.length > 0 && (
+              <ShareList {...shared} shares={shares} policy={data.policy} onGiven={() => setOpen(false)} />
+            )}
           </>
         ) : (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -234,7 +237,8 @@ function ShareList({
   now,
   shares,
   policy,
-}: Shared & { shares: SessionShare[]; policy: SharingPolicy }) {
+  onGiven,
+}: Shared & { shares: SessionShare[]; policy: SharingPolicy; onGiven: () => void }) {
   const id = useId()
   const stop = useStopSharing(sandboxId, session)
   const queryClient = useQueryClient()
@@ -245,6 +249,8 @@ function ShareList({
     onError: toastError("Não foi possível mudar o convite"),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) }),
   })
+  const canDrive = (s: SessionShare) => policy.watch.value && policy.drive.value && !!s.teamId && !s.control
+  const busy = shares.some((s) => s.control)
   const canSuggest = (s: SessionShare) => policy.suggest.value && s.level === "suggest"
   return (
     <section aria-labelledby={id} className="border-t border-border pt-3">
@@ -266,14 +272,20 @@ function ShareList({
       </div>
       <ul>
         {shares.map((s) => (
-          <li key={s.id} className="flex items-center gap-2 py-1">
+          <li key={s.id} className="flex flex-wrap items-center gap-2 py-1">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm" title={s.email}>
                 {s.name}
               </p>
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                {s.watching && <EyeIcon aria-hidden className="size-3.5 shrink-0" />}
-                {s.watching ? "Acompanhando, até" : "Até"} {untilText(s.expiresAt, now)}
+                {s.control ? (
+                  <KeyboardIcon aria-hidden className="size-3.5 shrink-0" />
+                ) : (
+                  s.watching && <EyeIcon aria-hidden className="size-3.5 shrink-0" />
+                )}
+                {s.control
+                  ? `No controle, até ${untilText(s.control.expiresAt, now)}`
+                  : `${s.watching ? "Acompanhando, até" : "Até"} ${untilText(s.expiresAt, now)}`}
               </p>
               {canSuggest(s) && <p className="text-xs text-muted-foreground">Pode sugerir</p>}
             </div>
@@ -299,6 +311,22 @@ function ShareList({
             >
               Parar
             </Button>
+            {canDrive(s) && (
+              <GiveControl
+                sandboxId={sandboxId}
+                session={session}
+                share={s}
+                max={policy.driveSeconds.value}
+                blocked={
+                  busy
+                    ? "Outra pessoa está no controle."
+                    : s.watching
+                      ? ""
+                      : "Só dá para dar o controle a quem está vendo."
+                }
+                onGiven={onGiven}
+              />
+            )}
           </li>
         ))}
       </ul>

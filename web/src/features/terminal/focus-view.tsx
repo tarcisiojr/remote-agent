@@ -5,6 +5,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { useIsTouch } from "@/hooks/use-touch"
 import { filesFrom } from "@/lib/attachments"
 import type { TransportFactory } from "@/lib/terminal-transport"
+import { ControlStrip } from "@/features/sharing/control-strip"
 import { LoginNotice } from "@/features/sharing/login-notice"
 import type { SessionView } from "../sessions/model"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
@@ -22,6 +23,7 @@ export interface FocusViewProps {
   /** Sessão pedida, mesmo que ela não exista mais. */
   requested: { sandboxId: string; name: string }
   transportFactory: TransportFactory
+  now: Date
   ref?: Ref<FocusHandle>
 }
 
@@ -29,7 +31,7 @@ export interface FocusViewProps {
  * Uma sessão em tela cheia: só o terminal. Nome, status e ações ficam no
  * cabeçalho da aplicação, para não gastar altura do terminal com duas barras.
  */
-export function FocusView({ session, requested, transportFactory, ref }: FocusViewProps) {
+export function FocusView({ session, requested, transportFactory, now, ref }: FocusViewProps) {
   if (!session) {
     return (
       <Empty className="h-full">
@@ -46,12 +48,13 @@ export function FocusView({ session, requested, transportFactory, ref }: FocusVi
       </Empty>
     )
   }
-  return <FocusSession key={session.key} session={session} transportFactory={transportFactory} ref={ref} />
+  return <FocusSession key={session.key} session={session} transportFactory={transportFactory} now={now} ref={ref} />
 }
 
 function FocusSession({
   session,
   transportFactory,
+  now,
   ref,
 }: Omit<FocusViewProps, "session" | "requested"> & { session: SessionView }) {
   const terminalRef = useRef<TerminalHandle>(null)
@@ -106,6 +109,7 @@ function FocusSession({
           e.target.value = ""
         }}
       />
+      <ControlStrip sandboxId={session.sandboxId} session={session.name} now={now} />
       <TerminalView
         ref={terminalRef}
         sandboxId={session.sandboxId}

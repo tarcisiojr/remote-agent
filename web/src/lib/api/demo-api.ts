@@ -121,7 +121,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep network open preview rename resume share suspend view"
+  "account activity cost delete handoff keep lend network open preview rename resume share suspend view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -540,10 +540,17 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   }
   const sharingPolicyOf = (sbx: DemoSandbox) =>
     effectiveSharing(organization.policy.sharing, sbx.teamId ? findTeam(sbx.teamId).team.policy.sharing : undefined)
-  const toShare = ({ since, ...share }: SessionShare & { since: number }): SessionShare => ({
+  const toShare = ({ since, control, ...share }: SessionShare & { since: number }): SessionShare => ({
     ...share,
     watching: now() - since > 3_000,
+    ...(control && Date.parse(control.expiresAt) > now() && { control: { ...control, connected: true } }),
   })
+  const shareOf = (sandboxId: string, shareId: string) => {
+    const found = [...shares].flatMap(([key, list]) => (key.startsWith(`${sandboxId}/`) ? list : []))
+    return found.find((s) => s.id === shareId)
+  }
+  // Na sessão que a pessoa acompanha, a dona dá o controle por um tempo.
+  let demoControl: string | undefined = new Date(t0 + 15 * 60_000).toISOString()
 
   let connections: TeamAccount[] = [
     {
@@ -2611,6 +2618,21 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         }
       }
     },
+    async giveControl(sandboxId, shareId, seconds) {
+      const share = shareOf(sandboxId, shareId)
+      if (!share) throw new ApiError(404, "not_found", "não encontrado")
+      if (!sharingPolicyOf(find(sandboxId)).drive.value) {
+        throw new ApiError(403, "drive_not_allowed", "a organização ou o time não deixa dar o controle de uma sessão")
+      }
+      share.control = { expiresAt: new Date(now() + seconds * 1000).toISOString(), connected: false }
+      return { ...share.control }
+    },
+    async takeControl(sandboxId, shareId) {
+      delete shareOf(sandboxId, shareId)?.control
+    },
+    async returnControl() {
+      demoControl = undefined
+    },
     async listSharedSessions() {
       return [
         {
@@ -2620,6 +2642,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           ownerName: "Bia Campos",
           expiresAt: new Date(t0 + 2 * 3_600_000).toISOString(),
           canSuggest: true,
+          ...(demoControl && Date.parse(demoControl) > now() && { controlUntil: demoControl }),
         },
       ]
     },

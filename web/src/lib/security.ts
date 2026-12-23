@@ -99,6 +99,9 @@ export function looserThanFactory(rules: Rules): string[] {
       "Uma imagem com falha crítica, já corrigida por quem fez o pacote, só gera um aviso.",
     boardMovers.value && "Um gatilho pode obedecer a qualquer pessoa que mova cartões no quadro.",
     sharing.outsideTeam.value && "Dá para convidar para uma sessão, ou passar um trabalho a, quem é de fora do time.",
+    sharing.watch.value &&
+      sharing.drive.value &&
+      "O dono pode deixar outra pessoa digitar na sessão dele, com as contas dele.",
     sharing.maxSeconds.value > DAY && "Um convite para uma sessão pode durar mais de um dia.",
   ].filter((text) => text !== false)
 }

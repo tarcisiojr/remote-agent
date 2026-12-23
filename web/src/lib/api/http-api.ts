@@ -138,6 +138,8 @@ const sbx = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
 const usage = (query: UsageQuery) => new URLSearchParams(Object.entries(query).filter(([, value]) => value))
 
 const received = (shareId: string) => `/v1/shared-sessions/${encodeURIComponent(shareId)}/suggestions`
+const control = (sandboxId: string, shareId: string) =>
+  `${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}/control`
 const suggestion = (sandboxId: string, id: string) => `${sbx(sandboxId)}/suggestions/${encodeURIComponent(id)}`
 const handoff = (sandboxId: string) => `${sbx(sandboxId)}/handoff`
 const receivedHandoff = (id: string) => `/v1/handoffs/${encodeURIComponent(id)}`
@@ -445,6 +447,10 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     stopSharing: (sandboxId, session) => mutate(shares(sandboxId, session), "DELETE", undefined, fetcher),
     stopShare: (sandboxId, shareId) =>
       mutate(`${sbx(sandboxId)}/shares/${encodeURIComponent(shareId)}`, "DELETE", undefined, fetcher),
+    giveControl: (sandboxId, shareId, seconds) => mutate(control(sandboxId, shareId), "POST", { seconds }, fetcher),
+    takeControl: (sandboxId, shareId) => mutate(control(sandboxId, shareId), "DELETE", undefined, fetcher),
+    returnControl: (shareId) =>
+      mutate(`/v1/shared-sessions/${encodeURIComponent(shareId)}/control`, "DELETE", undefined, fetcher),
     listSharedSessions: () => listAll<SharedSession>("/v1/shared-sessions", fetcher),
     getHandoff: (sandboxId) => request(handoff(sandboxId), undefined, fetcher),
     offerHandoff: (sandboxId, req) => mutate(handoff(sandboxId), "POST", req, fetcher),

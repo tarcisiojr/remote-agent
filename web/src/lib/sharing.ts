@@ -5,6 +5,10 @@ import { DAY, formatDuration, HOUR, MINUTE } from "./duration"
 export const SHARE_TIMES = [30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, DAY, 3 * DAY, 7 * DAY]
 /** O prazo proposto: dá para uma conversa, e ninguém fica com acesso esquecido. */
 const PROPOSED = 2 * HOUR
+/** Os prazos do controle; o mais longo é o limite da API. */
+export const DRIVE_TIMES = [5 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR]
+/** O que se propõe para o controle, e quanto "Mais tempo" dá. */
+export const DRIVE_PROPOSED = 15 * MINUTE
 
 const setting = <T>(value: T, organization?: T): Setting<T> =>
   organization === undefined ? { value, origin: "installation" } : { value: organization, origin: "organization" }
@@ -16,23 +20,35 @@ export function effectiveSharing(organization: Sharing = {}, team: Sharing = {})
   const suggest = setting(true, organization.suggest)
   const handoff = setting(true, organization.handoff)
   const outsideTeam = setting(false, organization.outsideTeam)
+  const drive = setting(false, organization.drive)
+  const driveSeconds = setting(30 * MINUTE, organization.driveSeconds)
   const maxSeconds = setting(DAY, organization.maxSeconds)
   return {
     watch: watch.value && team.watch === false ? byTeam(false) : watch,
     suggest: suggest.value && team.suggest === false ? byTeam(false) : suggest,
     handoff: handoff.value && team.handoff === false ? byTeam(false) : handoff,
     outsideTeam: outsideTeam.value && team.outsideTeam === false ? byTeam(false) : outsideTeam,
+    drive: drive.value && team.drive === false ? byTeam(false) : drive,
+    driveSeconds:
+      team.driveSeconds !== undefined && team.driveSeconds < driveSeconds.value
+        ? byTeam(team.driveSeconds)
+        : driveSeconds,
     maxSeconds:
       team.maxSeconds !== undefined && team.maxSeconds < maxSeconds.value ? byTeam(team.maxSeconds) : maxSeconds,
   }
 }
 
 /** Os prazos que cabem na política, com o máximo dela entre eles, e o que se propõe. */
-export function shareTimes(max: number): { options: { value: string; label: string }[]; proposed: number } {
-  const times = [...new Set([...SHARE_TIMES.filter((s) => s < max), max])]
+export const shareTimes = (max: number) => timesUpTo(max, SHARE_TIMES, PROPOSED)
+
+/** O mesmo, para o controle. */
+export const driveTimes = (max: number) => timesUpTo(max, DRIVE_TIMES, DRIVE_PROPOSED)
+
+function timesUpTo(max: number, offered: number[], proposed: number) {
+  const times = [...new Set([...offered.filter((s) => s < max), max])]
   return {
     options: times.map((s) => ({ value: String(s), label: formatDuration(s) })),
-    proposed: Math.min(PROPOSED, max),
+    proposed: Math.min(proposed, max),
   }
 }
 

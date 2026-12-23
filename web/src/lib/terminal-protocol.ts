@@ -13,6 +13,8 @@ export const CLOSE_NORMAL = 1000
 /** O acesso de quem acompanha acabou, ou a sessão acabou: o motivo vem no texto. */
 export const CLOSE_ACCESS_ENDED = 4403
 export const CLOSE_SESSION_ENDED = 4404
+/** Só o controle acabou: a pessoa volta a acompanhar. */
+export const CLOSE_CONTROL_ENDED = 4410
 /** A sandbox é de antes do acompanhamento de sessões. */
 export const CLOSE_UNSUPPORTED = 4409
 /** Gente ou janela demais na mesma sessão: só dá quando alguém sair. */
@@ -42,10 +44,14 @@ export function terminalUrl(
   return `${scheme}//${location.host}${path}?cols=${cols}&rows=${rows}`
 }
 
-/** URL WebSocket da sessão que um convite deixa ver. O tamanho é o da tela do dono. */
-export function watchUrl(location: Pick<Location, "protocol" | "host">, shareId: string): string {
+/** URL WebSocket da sessão que um convite deixa ver, ou conduzir. O tamanho é o da tela do dono. */
+export function watchUrl(
+  location: Pick<Location, "protocol" | "host">,
+  shareId: string,
+  channel: "terminal" | "control"
+): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:"
-  return `${scheme}//${location.host}${API_BASE}/v1/shared-sessions/${encodeURIComponent(shareId)}/terminal`
+  return `${scheme}//${location.host}${API_BASE}/v1/shared-sessions/${encodeURIComponent(shareId)}/${channel}`
 }
 
 /** O tamanho da tela do dono, se a mensagem de controle for essa. */

@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 import { ApiError, type SessionShare, type SessionShares, type TeamMember } from "@/lib/api"
 import { effectiveSharing } from "@/lib/sharing"
 import { renderWithQuery, TEAM_WEB } from "@/test/render"
+import { ControlStrip } from "./control-strip"
 import { LoginNotice } from "./login-notice"
 import { SharePopover } from "./share-popover"
 
@@ -14,6 +15,8 @@ const { api, toast } = vi.hoisted(() => ({
     shareSession: vi.fn(),
     stopSharing: vi.fn(),
     stopShare: vi.fn(),
+    giveControl: vi.fn(),
+    takeControl: vi.fn(),
     listTeamMembers: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -195,4 +198,50 @@ it("com sugerir desligado, não oferece o nível nem a troca", async () => {
   expect(panel.queryByLabelText("O que a pessoa pode fazer")).toBeNull()
   expect(panel.queryByText("Pode sugerir")).toBeNull()
   expect(panel.queryByRole("button", { name: /^Deixar/ })).toBeNull()
+})
+
+it("dá o controle a quem está vendo, depois de dizer o que isso significa", async () => {
+  api.giveControl.mockResolvedValue({ expiresAt: until, connected: false })
+  api.getSessionShares.mockResolvedValue(
+    overview([share({ watching: true }), share({ id: "shr2", name: "Bia", watching: false })], { drive: true })
+  )
+  await open()
+  await userEvent.click(await button("Dar o controle a Duda"))
+  expect(screen.queryByRole("button", { name: "Dar o controle a Bia" })).toBeNull()
+  expect(screen.getByText("Só dá para dar o controle a quem está vendo.")).toBeTruthy()
+  const dialog = await screen.findByRole("alertdialog", { name: "Dar o controle a Duda?" })
+  expect(dialog).toHaveTextContent("publicar com as suas contas")
+  expect(dialog).toHaveTextContent("não se desfaz")
+  expect(api.giveControl).not.toHaveBeenCalled()
+  await userEvent.click(within(dialog).getByRole("button", { name: "Dar o controle" }))
+  expect(api.giveControl).toHaveBeenCalledWith("sbx-1", "shr1", 900)
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+it.each([
+  ["a regra desligada", {}, {}],
+  ["quem é de fora do time", { drive: true, outsideTeam: true }, { teamId: undefined }],
+])("não oferece o controle com %s", async (_, organization, guest) => {
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, ...guest })], organization))
+  await open()
+  expect(await button("Parar de compartilhar com Duda")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /Dar o controle/ })).toBeNull()
+})
+
+it("mostra quem está no controle, dá mais tempo, retoma e avisa quando volta", async () => {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 5).toISOString(), connected: true }
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
+  api.giveControl.mockResolvedValue(control)
+  api.takeControl.mockResolvedValue(undefined)
+  renderWithQuery(<ControlStrip sandboxId="sbx-1" session="fix" now={now} />)
+  expect(await screen.findByRole("status")).toHaveTextContent("Duda está no controle até 14:05. Digite para retomar.")
+  await userEvent.click(await button("Mais tempo"))
+  expect(api.giveControl).toHaveBeenCalledWith("sbx-1", "shr1", 900)
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
+  await userEvent.click(await button("Retomar o controle"))
+  expect(api.takeControl).toHaveBeenCalledWith("sbx-1", "shr1")
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+  expect(toast.info).toHaveBeenCalledWith("O controle da sessão voltou para você", {
+    description: "Confira o que Duda fez. Na dúvida, troque as senhas e chaves que a sandbox alcança.",
+  })
 })

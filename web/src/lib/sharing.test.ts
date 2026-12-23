@@ -1,7 +1,12 @@
 import { expect, it } from "vitest"
 
 import { DAY, HOUR, MINUTE } from "./duration"
-import { answerText, changeLevel, effectiveSharing, shareTimes, untilText, watchingText } from "./sharing"
+import { answerText, changeLevel, driveTimes, effectiveSharing, shareTimes, untilText, watchingText } from "./sharing"
+
+const noDrive = {
+  drive: { value: false, origin: "installation" },
+  driveSeconds: { value: 30 * MINUTE, origin: "installation" },
+}
 
 it("o time desliga e encurta; o que ampliaria não conta", () => {
   expect(effectiveSharing()).toEqual({
@@ -9,6 +14,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
+    ...noDrive,
     maxSeconds: { value: DAY, origin: "installation" },
   })
   expect(
@@ -18,6 +24,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "team" },
+    ...noDrive,
     maxSeconds: { value: HOUR, origin: "team" },
   })
   expect(effectiveSharing({ watch: false }, { watch: true, outsideTeam: true, maxSeconds: 7 * DAY })).toEqual({
@@ -25,6 +32,7 @@ it("o time desliga e encurta; o que ampliaria não conta", () => {
     suggest: { value: true, origin: "installation" },
     handoff: { value: true, origin: "installation" },
     outsideTeam: { value: false, origin: "installation" },
+    ...noDrive,
     maxSeconds: { value: DAY, origin: "installation" },
   })
   expect(effectiveSharing({}, { watch: false }).watch).toEqual({ value: false, origin: "team" })
@@ -85,4 +93,22 @@ it.each([
 ] as const)("conta a quem sugeriu o que houve: %s %s", (state, delivery, text) => {
   const base = { id: "s", name: "Bia", text: "x", digest: "d", createdAt: "", expiresAt: "" }
   expect(answerText({ ...base, state, delivery }, "Ana")).toBe(text)
+})
+
+it("o controle vem desligado, e o time só o fecha", () => {
+  expect(effectiveSharing({}, { drive: true, driveSeconds: HOUR })).toMatchObject(noDrive)
+  const open = { drive: true, driveSeconds: HOUR }
+  expect(effectiveSharing(open)).toMatchObject({
+    drive: { value: true, origin: "organization" },
+    driveSeconds: { value: HOUR, origin: "organization" },
+  })
+  expect(effectiveSharing(open, { drive: false, driveSeconds: 5 * MINUTE })).toMatchObject({
+    drive: { value: false, origin: "team" },
+    driveSeconds: { value: 5 * MINUTE, origin: "team" },
+  })
+  expect(driveTimes(HOUR)).toMatchObject({ proposed: 15 * MINUTE })
+  expect(driveTimes(5 * MINUTE)).toEqual({
+    options: [{ value: String(5 * MINUTE), label: "5 minutos" }],
+    proposed: 5 * MINUTE,
+  })
 })

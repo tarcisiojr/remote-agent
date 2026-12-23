@@ -211,7 +211,9 @@ it("não oferece encerrar enquanto a sandbox está sem conexão", async () => {
 
 it("abre a sessão compartilhada pela barra lateral e pelo endereço", async () => {
   await openTerminal()
-  await userEvent.click(screen.getByRole("button", { name: /Relatório mensal em CSV.*Bia Campos, até/ }))
+  await userEvent.click(
+    screen.getByRole("button", { name: /Relatório mensal em CSV.*Digite até .*, Bia Campos/ })
+  )
   expect(await screen.findByText("tela de shrdemo")).toBeTruthy()
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sessão compartilhada")
   await waitFor(() => expect(window.location.hash).toBe("#/compartilhada/shrdemo"))

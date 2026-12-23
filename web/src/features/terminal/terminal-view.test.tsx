@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { makeSession } from "@/test/session"
 import type { TerminalTarget, TransportFactory, TransportHandlers } from "@/lib/terminal-transport"
 import { FocusView, type FocusHandle } from "./focus-view"
+import { renderWithQuery } from "@/test/render"
 import { TerminalView, type TerminalHandle } from "./terminal-view"
 
 const { toast, terms, touch, scrollTargets, upload } = vi.hoisted(() => ({
@@ -276,7 +277,14 @@ it("segue o tema da página e não abre o teclado no toque", async () => {
 
 it("diz quando a sessão não existe mais", () => {
   const { factory } = fakeFactory()
-  render(<FocusView session={null} requested={{ sandboxId: "sbx-1", name: "fix" }} transportFactory={factory} />)
+  render(
+    <FocusView
+      now={new Date()}
+      session={null}
+      requested={{ sandboxId: "sbx-1", name: "fix" }}
+      transportFactory={factory}
+    />
+  )
   expect(screen.getByText("Sessão encerrada")).toBeTruthy()
 })
 
@@ -284,8 +292,9 @@ it("anexa arquivos soltos, colados ou escolhidos, e mostra os controles de toque
   touch.value = true
   const { factory, opened } = fakeFactory()
   const ref = createRef<FocusHandle>()
-  const { container } = render(
+  const { container } = renderWithQuery(
     <FocusView
+      now={new Date()}
       ref={ref}
       session={makeSession({})}
       requested={{ sandboxId: "sbx-1", name: "fix" }}
