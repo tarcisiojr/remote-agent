@@ -136,7 +136,9 @@ it("renomeia, restringe e apaga um time", async () => {
       policy: { maintainersEdit: true, noWebhooks: true },
     })
   )
-  await confirm("Apagar o time Web", "Apagar time")
+  await userEvent.click(screen.getByRole("button", { name: "Apagar o time Web" }))
+  expect((await screen.findByRole("alertdialog")).textContent).toContain("As variáveis do time também são apagadas")
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Apagar time" }))
   await waitFor(() => expect(api.deleteTeam).toHaveBeenCalledWith("team-web"))
 })
 

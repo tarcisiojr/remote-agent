@@ -31,7 +31,7 @@ export function SecretsSection({ initialName = "" }: { initialName?: string }) {
     <SettingsSection
       id="secrets"
       title="Variáveis de ambiente"
-      description="Tokens e configurações de que o agente precisa, só nas suas sandboxes. Ao salvar, chegam também às ligadas, e o agente que pediu a variável é avisado. Os valores ficam no cofre e não são mostrados de novo aqui, mas o agente, e quem conduz uma sessão sua, consegue lê-los na sandbox."
+      description="Tokens e configurações de que o agente precisa, só nas suas sandboxes. Ao salvar, as sessões novas abrem com elas, e o agente que pediu a variável é avisado. Os valores ficam no cofre e não são mostrados de novo aqui, mas o agente, e quem conduz uma sessão sua, consegue lê-los na sandbox."
     >
       {list.isPending && <Skeleton className="h-16 w-full max-w-2xl" />}
       {list.isError && <LoadError what="as variáveis" error={list.error} onRetry={() => void list.refetch()} />}

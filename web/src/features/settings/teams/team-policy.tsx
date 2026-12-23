@@ -115,7 +115,7 @@ export function TeamSettings({
         <ConfirmDeleteButton
           label={`Apagar o time ${team.name}`}
           title={`Apagar o time ${team.name}?`}
-          description="Sandboxes, automações, blueprints e notas voltam a ser só dos donos. As contas de código do time são apagadas, com os tokens, e as sandboxes que as usavam pedem outra."
+          description="Sandboxes, automações, blueprints e notas voltam a ser só dos donos. As contas de código do time são apagadas, com os tokens, e as sandboxes que as usavam pedem outra. As variáveis do time também são apagadas, com os valores, e as sessões novas abrem sem elas."
           confirmLabel="Apagar time"
           text="Apagar o time"
           className=""

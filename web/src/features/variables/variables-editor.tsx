@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { PencilIcon } from "lucide-react"
+import { PencilIcon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { ConfirmDeleteButton } from "@/features/settings/confirm-delete-button"
 import { toastError } from "@/lib/toast-error"
-import { validateVariableName } from "./variable-name"
+import { PLATFORM_CA, validateVariableName } from "./variable-name"
 
 export interface VariableItem {
   /** Vazio na variável da pessoa que vale em todos os repositórios: o nome a identifica. */
@@ -17,6 +17,8 @@ export interface VariableItem {
   name: string
   /** Vazio, vale em todos os repositórios. */
   repo: string
+  /** Falso, o cofre não confirmou o valor. */
+  hasValue?: boolean
   savedBy?: string
 }
 
@@ -67,7 +69,7 @@ function VariableRow({
   onSave,
   onRemove,
 }: EditorActions & { item: VariableItem; readOnly: boolean; canSave: boolean }) {
-  const { name, repo, savedBy } = item
+  const { name, repo, savedBy, hasValue = true } = item
   const id = useId()
   const [editing, setEditing] = useState(false)
   // Fechado o formulário, o foco volta para o botão que o abriu.
@@ -81,7 +83,10 @@ function VariableRow({
   const save = useMutation({
     mutationFn: () => onSave({ name, value, repo }),
     onSuccess: () => {
-      toast.success(`${name} atualizada`, { description: "O valor novo chega também às sandboxes ligadas." })
+      toast.success(`${name} atualizada`, {
+        description:
+          "As sessões novas abrem com ele; as abertas continuam com o anterior. Se o segredo vazou, troque-o também no serviço que o criou.",
+      })
       close()
     },
     onError: toastError("Não foi possível salvar"),
@@ -134,8 +139,16 @@ function VariableRow({
           ) : (
             "em todos os repositórios"
           )}
-          {savedBy && ` · valor salvo por ${savedBy}`}
+          {hasValue && savedBy && ` · valor salvo por ${savedBy}`}
         </span>
+        {!hasValue && (
+          <span className="flex items-center gap-1.5 text-xs text-foreground">
+            <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+            {canSave && !readOnly
+              ? "Sem valor: salve de novo. Até lá, nenhuma sandbox a recebe."
+              : "Sem valor: nenhuma sandbox a recebe."}
+          </span>
+        )}
       </div>
       {!readOnly && (
         <div className="flex shrink-0 items-center gap-1">
@@ -247,6 +260,12 @@ export function NewVariableForm({
             aria-invalid={nameError ? true : undefined}
           />
           {nameError && <FieldError>{nameError}</FieldError>}
+          {name === PLATFORM_CA && (
+            <FieldDescription>
+              Quando a plataforma usa um certificado próprio, ela define este nome nas sandboxes, e o seu valor não
+              vale.
+            </FieldDescription>
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-value`}>Valor</FieldLabel>

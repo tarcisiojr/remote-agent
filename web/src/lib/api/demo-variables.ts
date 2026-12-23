@@ -52,6 +52,7 @@ export function demoVariables({ now, enabled, sandbox }: Deps): VariableApi {
     id,
     name,
     repo,
+    hasValue: true,
     savedBy,
     createdAt: at,
     updatedAt: at,

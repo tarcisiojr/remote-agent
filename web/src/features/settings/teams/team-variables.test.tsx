@@ -15,7 +15,13 @@ vi.mock("sonner", () => ({ toast }))
 
 const team = (...can: string[]) =>
   ({ id: "web", name: "Web", members: 2, policy: {}, can: ["team:variables", ...can] }) as unknown as Team
-const variable = (id: string, name: string, repo = "", savedBy?: string) => ({ id, name, repo, savedBy })
+const variable = (id: string, name: string, repo = "", savedBy?: string, hasValue = true) => ({
+  id,
+  name,
+  repo,
+  savedBy,
+  hasValue,
+})
 const seen = (items: ReturnType<typeof variable>[], value = true, origin = "installation", limit = 50) =>
   api.listTeamVariables.mockResolvedValue({ items, limit, enabled: { value, origin } })
 
@@ -77,6 +83,33 @@ it("quem cuida troca o valor e remove a do repositório certo", async () => {
   expect(dialog.getByText(/troque-o também no serviço/)).toBeTruthy()
   await userEvent.click(dialog.getByRole("button", { name: "Remover" }))
   await waitFor(() => expect(api.deleteTeamVariable).toHaveBeenCalledWith("web", "v1"))
+})
+
+it("a que ficou sem valor pede para salvar de novo, e o membro só fica sabendo", async () => {
+  seen([variable("v1", "TOKEN", "", "Bia", false)])
+  const { unmount } = renderWithQuery(<TeamVariables team={team("team:variables_manage")} />)
+  expect(await screen.findByText(/Sem valor: salve de novo/)).toBeTruthy()
+  expect(screen.queryByText(/valor salvo por/)).toBeNull()
+  unmount()
+  renderWithQuery(<TeamVariables team={team()} />)
+  expect(await screen.findByText("Sem valor: nenhuma sandbox a recebe.")).toBeTruthy()
+})
+
+it("ao trocar, diz que as sessões abertas ficam com o anterior", async () => {
+  seen([variable("v1", "TOKEN")])
+  renderWithQuery(<TeamVariables team={team("team:variables_manage")} />)
+  await userEvent.click(await screen.findByRole("button", { name: "Editar TOKEN" }))
+  await userEvent.type(screen.getByLabelText(/Novo valor de/), "outro{Enter}")
+  await waitFor(() => expect(toast.success).toHaveBeenCalled())
+  expect(toast.success.mock.calls[0][1].description).toMatch(/as abertas continuam com o anterior.*troque-o também/)
+})
+
+it("avisa do nome que a plataforma já define", async () => {
+  seen([])
+  renderWithQuery(<TeamVariables team={team("team:variables_manage")} />)
+  await userEvent.click(await screen.findByRole("button", { name: "Guardar variável do time" }))
+  await userEvent.type(screen.getByLabelText("Nome"), "node_extra_ca_certs")
+  expect(screen.getByText(/ela define este nome nas sandboxes/)).toBeTruthy()
 })
 
 it("desligadas, diz quem desligou e só deixa remover", async () => {

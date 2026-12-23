@@ -896,6 +896,8 @@ export interface Variable {
   name: string
   /** "servidor/caminho"; vazio, vale em todos os repositórios. */
   repo: string
+  /** Falso, o cofre não confirmou o valor: nenhuma sandbox a recebe até alguém salvar de novo. */
+  hasValue: boolean
   createdAt: string
   updatedAt: string
 }
