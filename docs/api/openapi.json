@@ -1206,6 +1206,9 @@
               "string"
             ]
           },
+          "origin": {
+            "type": "string"
+          },
           "base": {
             "type": "string"
           },

@@ -16,7 +16,7 @@ import (
 type sentWork struct{ commit string }
 
 func (w sentWork) Workspace(_ context.Context, _, _ string, out any) error {
-	raw, _ := json.Marshal(protocol.Changes{Repo: true, Branch: "login", Sent: &w.commit, Unsent: &protocol.Unsent{Files: 1}})
+	raw, _ := json.Marshal(protocol.Changes{Repo: true, Branch: "login", Sent: &w.commit, Origin: "https://git.example.com/acme/loja", Unsent: &protocol.Unsent{Files: 1}})
 	return json.Unmarshal(raw, out)
 }
 

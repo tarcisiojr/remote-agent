@@ -13,6 +13,9 @@ type Changes struct {
 	// Sent é o commit em que o servidor de código tem Branch, pelo que o repositório
 	// já sabe dele. Vazio, o servidor não a tem; ausente, o agentd é de antes disto.
 	Sent *string `json:"sent,omitempty"`
+	// Origin é o endereço do servidor de Sent, sem credencial; vazio quando não há um
+	// só, como num origin que lê de um repositório e envia a outro.
+	Origin string `json:"origin,omitempty"`
 	// Base é a branch com que se compara (ex.: origin/main); vazia, só as
 	// mudanças ainda não commitadas.
 	Base      string       `json:"base,omitempty"`

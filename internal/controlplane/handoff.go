@@ -103,17 +103,32 @@ func (s *Service) CheckHandoffSummary(ctx context.Context, ownerID, text string)
 		return "", fmt.Errorf("%w: o resumo pode ter até %d caracteres; emojis contam mais", ErrInvalidInput, MaxHandoffSummary)
 	case !utf8.ValidString(text) || hasHidden(text):
 		return "", fmt.Errorf("%w: o resumo tem caracteres que não aparecem para quem lê, como os que juntam emojis; tire-os e tente de novo", ErrInvalidInput)
-	case LooksLikeSecret(text):
-		return "", fmt.Errorf("%w: o resumo parece ter uma credencial; retire-a para continuar", ErrInvalidInput)
+	}
+	if err := s.checkNoSecret(ctx, ownerID, "o resumo", text); err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+// CheckHandoffTitle confere o título, que vai junto: o agente pode tê-lo escrito.
+func (s *Service) CheckHandoffTitle(ctx context.Context, ownerID, title string) error {
+	return s.checkNoSecret(ctx, ownerID, "o título da sandbox", title)
+}
+
+// checkNoSecret recusa o texto que tem algo no formato de uma credencial ou o valor de
+// uma variável da pessoa.
+func (s *Service) checkNoSecret(ctx context.Context, ownerID, what, text string) error {
+	if LooksLikeSecret(text) {
+		return fmt.Errorf("%w: %s parece ter uma credencial; retire-a para continuar", ErrInvalidInput, what)
 	}
 	name, err := SavedValueIn(ctx, s.secrets, ownerID, text)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if name != "" {
-		return "", fmt.Errorf("%w: o resumo tem o valor da variável %s; retire-o para continuar", ErrInvalidInput, name)
+		return fmt.Errorf("%w: %s tem o valor da variável %s; retire-o para continuar", ErrInvalidInput, what, name)
 	}
-	return text, nil
+	return nil
 }
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)

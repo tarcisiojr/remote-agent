@@ -701,6 +701,8 @@ export interface WorkspaceChanges {
   branch?: string
   /** O commit do branch no servidor de código. Vazio, ele não o tem; ausente, a sandbox não sabe dizer. */
   sent?: string
+  /** O endereço do servidor de `sent`, sem credencial; ausente, não há um só. */
+  origin?: string
   /** Branch com que se compara (ex.: origin/main); vazia, só o que não foi commitado. */
   base?: string
   commits: WorkspaceCommit[]

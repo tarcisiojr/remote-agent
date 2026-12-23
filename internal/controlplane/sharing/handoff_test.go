@@ -80,7 +80,7 @@ type handoffScene struct {
 func newHandoffScene(t *testing.T) *handoffScene {
 	t.Helper()
 	h := &handoffScene{scene: newScene(t), inbox: &inbox{}, log: &bytes.Buffer{}}
-	h.work = &workspace{Changes: protocol.Changes{Repo: true, Branch: "login", Sent: &tip, Unsent: &protocol.Unsent{}}}
+	h.work = &workspace{Changes: protocol.Changes{Repo: true, Branch: "login", Sent: &tip, Origin: "https://GIT.example.com" + strings.TrimPrefix(repo, "https://git.example.com") + ".git", Unsent: &protocol.Unsent{}}}
 	for _, u := range []cp.User{h.Ana, h.Bia, h.Admin, h.duda} {
 		h.connect(u, cp.AllRepos)
 	}
@@ -263,6 +263,17 @@ func TestOQueImpedeOferecer(t *testing.T) {
 		"repositório retirado": {func(h *handoffScene, _ *HandoffRequest) {
 			h.must(h.Store.SetOrganizationRepos(ctx, cp.AllRepos, cp.RepoRule{Only: []string{"git.example.com/acme/outro"}}))
 		}, nil, "", "a organização não deixa"},
+		"repositório que o time retirou": {func(h *handoffScene, _ *HandoffRequest) {
+			h.must(cptest.SetTeamRepos(ctx, h.Store, "web", cp.RepoRule{Only: []string{"git.example.com/acme/outro"}}))
+		}, nil, "", "o time"},
+		"credencial no título": {func(h *handoffScene, _ *HandoffRequest) {
+			h.edit(func(sb *cp.Sandbox) { sb.Title = "usar glpat-abcdefghijkl" })
+		}, cp.ErrInvalidInput, "", "o título da sandbox parece"},
+		"variável no título": {func(h *handoffScene, _ *HandoffRequest) {
+			h.edit(func(sb *cp.Sandbox) { sb.Title = "é variavel-de-" + h.Ana.ID })
+		}, cp.ErrInvalidInput, "", "o título da sandbox tem o valor da variável SEGREDO"},
+		"origin num fork":          {func(h *handoffScene, _ *HandoffRequest) { h.work.Origin = "https://git.example.com/ana/loja" }, cp.ErrConflict, "", "não é o repositório desta sandbox"},
+		"origin que não se sabe":   {func(h *handoffScene, _ *HandoffRequest) { h.work.Origin = "" }, cp.ErrConflict, "", "não é o repositório desta sandbox"},
 		"resumo vazio":             {func(_ *handoffScene, r *HandoffRequest) { r.Summary = " " }, cp.ErrInvalidInput, "", "escreva"},
 		"variável no resumo":       {func(h *handoffScene, r *HandoffRequest) { r.Summary = "é variavel-de-" + h.Ana.ID }, cp.ErrInvalidInput, "", "SEGREDO"},
 		"sandbox que não responde": {func(h *handoffScene, _ *HandoffRequest) { h.work.err = errors.New("fora") }, cp.ErrConflict, "", "não respondeu"},
@@ -421,6 +432,53 @@ func TestTimeDaSandboxNova(t *testing.T) {
 				t.Errorf("time %q, origem %q, conta %q", sb.TeamID, sb.OriginTeam, sb.AccountTeam)
 			}
 		})
+	}
+}
+
+// lostRead é o banco que cai logo depois de gravar o aceite.
+type lostRead struct{ *storetest.Faulty }
+
+func (l lostRead) AcceptHandoff(ctx context.Context, id string, now time.Time, sb cp.Sandbox, brief cp.SandboxBrief, quota cp.Quota) error {
+	err := l.Faulty.AcceptHandoff(ctx, id, now, sb, brief, quota)
+	l.Fail("GetSandbox")
+	return err
+}
+
+// O aceite gravado fica registrado e avisado, mesmo que não dê para ler a sandbox.
+func TestAceiteGravadoSemLeitura(t *testing.T) {
+	h := newHandoffScene(t)
+	h.Build(cp.Config{AgentKeys: agenttoken.Keys{Current: cptest.Key}, MaxPerUser: 5, SandboxImage: "img"}, lostRead{h.db}, h.Prov, h.live, vault{})
+	h.Svc.UseWorkspace(h.work)
+	h.Svc.UseNotifier(h.inbox, "https://app.example.com")
+	h.s.audit = h.Svc
+	offer := h.offer("bia@x.com")
+	sb, err := h.s.AcceptHandoff(ctx, h.Bia, offer.ID, HandoffAcceptance{})
+	h.db.Fail()
+	if err != nil || sb.ID == "" || sb.OwnerID != h.Bia.ID || sb.CreatedAt.IsZero() {
+		t.Fatalf("aceite: %+v %v", sb, err)
+	}
+	if !strings.Contains(h.trail(), "Bia sandbox.handoff_accept "+sbx) || !strings.Contains(h.trail(), "Bia sandbox.handoff_accept "+sb.ID) || !strings.Contains(h.notices(), "aceitou") {
+		t.Errorf("sem registro: %s\n%s", h.trail(), h.notices())
+	}
+}
+
+// Apagar a origem registra o fim da oferta antes de o banco a levar junto; suspender
+// não a encerra.
+func TestApagarAOrigemRegistraOFim(t *testing.T) {
+	h := newHandoffScene(t)
+	h.Svc.UseSharing(h.s.EndSession)
+	h.offer("bia@x.com")
+	_, err := h.Svc.Suspend(ctx, h.Ana, sbx)
+	h.must(err)
+	h.Svc.Wait()
+	if len(h.received(h.Bia)) != 1 {
+		t.Error("suspender encerrou a oferta")
+	}
+	h.must(h.Svc.Delete(ctx, h.Ana, sbx))
+	h.Svc.Wait()
+	h.must(h.s.Refresh(ctx))
+	if n := strings.Count(h.trail(), "sandbox.handoff_end "+sbx+" para=bia@x.com branch=login motivo="+string(handoffGone)); n != 1 {
+		t.Errorf("auditoria: %s", h.trail())
 	}
 }
 

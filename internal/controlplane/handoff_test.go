@@ -112,6 +112,20 @@ func TestSessaoComOResumo(t *testing.T) {
 			t.Errorf("%s: %q %v", name, got.Command, err)
 		}
 	}
+	// Um agente que abre sem mensagem não perde o resumo calado: a pessoa o copia.
+	if _, err := e.Svc.SaveAgent(context.Background(), e.Admin, cp.Agent{ID: "mudo", Name: "Mudo", Args: []string{"mudo"}, Prompt: cp.PromptNone}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Svc.SetAgents(context.Background(), e.Admin, &cp.AgentSettings{Enabled: []string{"claude", "mudo"}, Default: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	mute, err := e.Svc.SessionCommand(context.Background(), sb, "", "mudo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.Svc.WithBrief(context.Background(), e.Bia, sb.ID, mute); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "copie o resumo") || got.Command != "" {
+		t.Errorf("agente sem mensagem: %q %v", got.Command, err)
+	}
 	for _, user := range []cp.User{e.Ana, e.Admin} {
 		if _, err := e.Svc.Brief(context.Background(), user, sb.ID); !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s leu o resumo da Bia: %v", user.Name, err)

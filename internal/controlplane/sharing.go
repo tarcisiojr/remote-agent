@@ -183,7 +183,8 @@ func (s *Service) UseSharing(ended func(ctx context.Context, sandboxID, session 
 	s.sessionsEnded = ended
 }
 
-// endSessions encerra os convites das sessões. Uma falha não impede o que as
+// endSessions encerra os convites das sessões e, se a sandbox está sendo apagada, a
+// oferta do trabalho dela. Uma falha não impede o que as
 // encerrou: o convite só vale para a sessão em que foi feito, e a conferência
 // seguinte o apaga.
 func (s *Service) endSessions(ctx context.Context, sandboxID, session string) {
@@ -191,7 +192,7 @@ func (s *Service) endSessions(ctx context.Context, sandboxID, session string) {
 		return
 	}
 	if err := s.sessionsEnded(ctx, sandboxID, session); err != nil {
-		s.log.WarnContext(ctx, "os convites das sessões encerradas não foram apagados", "sandbox", sandboxID, "sessao", session, "erro", err)
+		s.log.WarnContext(ctx, "os convites ou a oferta não foram encerrados", "sandbox", sandboxID, "sessao", session, "erro", err)
 	}
 }
 

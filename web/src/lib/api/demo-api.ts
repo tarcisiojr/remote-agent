@@ -1869,6 +1869,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         repo: true,
         branch: "fix/login-timeout",
         sent: "3f2a7c1e9b04d5f6a7b8c9d0e1f2a3b4c5d6e7f8",
+        origin: find(sandboxId).repoUrl,
         base: "origin/main",
         commits: [{ hash: "3f2a7c1e9b", at: ago(12), subject: "Aumenta o tempo limite do login" }],
         files: [

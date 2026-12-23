@@ -50,6 +50,7 @@ type Platform interface {
 	Changes(ctx context.Context, user cp.User, sandboxID, path string) (json.RawMessage, error)
 	Accounts() cp.GitAccounts
 	CheckHandoffSummary(ctx context.Context, ownerID, text string) (string, error)
+	CheckHandoffTitle(ctx context.Context, ownerID, title string) error
 	CreateSandbox(ctx context.Context, user cp.User, req cp.CreateSandboxRequest) (cp.Sandbox, error)
 }
 
@@ -423,7 +424,8 @@ func (s *Service) Stop(ctx context.Context, user cp.User, sandboxID string, f cp
 }
 
 // EndSession encerra os convites de uma sessão que acabou, ou de outra com o
-// mesmo nome que vai abrir; session vazia é a sandbox toda.
+// mesmo nome que vai abrir; session vazia é a sandbox toda. Se ela está sendo apagada, a
+// oferta do trabalho acaba aqui: o banco a apaga junto, sem deixar registro.
 func (s *Service) EndSession(ctx context.Context, sandboxID, session string) error {
 	if sandboxID == "" {
 		return nil
@@ -431,6 +433,9 @@ func (s *Service) EndSession(ctx context.Context, sandboxID, session string) err
 	ctx, done := s.settle(ctx)
 	defer done()
 	_, err := s.end(ctx, cp.Platform, "session.share_end", cp.ShareFilter{SandboxID: sandboxID, Session: session}, SessionEnded)
+	if session == "" {
+		err = errors.Join(err, s.refreshHandoffs(ctx, s.look(), cp.HandoffFilter{SandboxID: sandboxID}))
+	}
 	return err
 }
 

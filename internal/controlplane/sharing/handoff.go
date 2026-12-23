@@ -161,6 +161,10 @@ func (s *Service) OfferHandoff(ctx context.Context, user cp.User, sandboxID stri
 	if err != nil {
 		return nil, err
 	}
+	title := handoffTitle(sb)
+	if err := s.audit.CheckHandoffTitle(ctx, owner.ID, title); err != nil {
+		return nil, err
+	}
 	if err := s.audit.Accounts().CheckShared(ctx, sb.TeamID, sb.RepoURL); err != nil {
 		return nil, err
 	}
@@ -170,7 +174,7 @@ func (s *Service) OfferHandoff(ctx context.Context, user cp.User, sandboxID stri
 	}
 	now := s.now().UTC().Truncate(time.Microsecond) // como o banco guarda
 	h := cp.Handoff{
-		ID: ids.New("hof-"), SandboxID: sb.ID, OwnerID: owner.ID, UserID: person.ID, TeamID: person.team, Title: handoffTitle(sb),
+		ID: ids.New("hof-"), SandboxID: sb.ID, OwnerID: owner.ID, UserID: person.ID, TeamID: person.team, Title: title,
 		Branch: req.Branch, Commit: commit, Summary: summary, CreatedAt: now, ExpiresAt: now.Add(handoffLife),
 	}
 	// A que já não vale pode ainda não ter sido apagada, e ocuparia o lugar.
@@ -215,6 +219,8 @@ func (s *Service) sentWork(ctx context.Context, user cp.User, sb cp.Sandbox, req
 		return "", &Refusal{BranchNotSent, "o trabalho não está em um branch; crie um, envie-o e tente de novo"}
 	case *work.Sent == "":
 		return "", &Refusal{BranchNotSent, "o servidor de código ainda não tem este branch; envie-o e tente de novo"}
+	case work.Origin == "" || cp.RepoKey(work.Origin) != cp.RepoKey(sb.RepoURL):
+		return "", fmt.Errorf("%w: o origin do git não é o repositório desta sandbox, e a pessoa receberia outro código; aponte-o de volta, envie o branch e tente de novo", cp.ErrConflict)
 	case work.Branch != req.Branch || *work.Sent != req.Commit:
 		return "", &Refusal{BranchChanged, "o branch mudou desde que você abriu esta tela; confira e tente de novo"}
 	}

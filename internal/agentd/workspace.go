@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,7 +112,7 @@ func (w Workspace) Summary(ctx context.Context) (Changes, error) {
 	c.Repo = true
 	branch, _ := w.git(ctx, "rev-parse", "--abbrev-ref", "HEAD")
 	c.Branch = strings.TrimSpace(string(branch))
-	c.Sent = new(w.sent(ctx, c.Branch))
+	c.Sent, c.Origin = new(w.sent(ctx, c.Branch)), w.origin(ctx)
 	base, mergeBase := w.base(ctx)
 	c.Base = base
 	var err error
@@ -142,6 +144,35 @@ func (w Workspace) sent(ctx context.Context, branch string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// scpAddress é a forma curta do SSH, "git@servidor:acme/loja".
+var scpAddress = regexp.MustCompile(`^(?:[^/@]+@)?([^/:@]+):([^/].*)$`)
+
+// origin é de onde o git lê e para onde envia o origin; vazio, se não há um endereço
+// só. A URL pode ter uma credencial, e por isso só o servidor e o caminho saem daqui.
+func (w Workspace) origin(ctx context.Context) string {
+	out, err := w.git(ctx, "config", "--get-regexp", `^remote\.origin\.(url|pushurl)$`)
+	if err != nil {
+		return ""
+	}
+	address := ""
+	for line := range strings.Lines(string(out)) {
+		_, raw, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if m := scpAddress.FindStringSubmatch(raw); m != nil {
+			raw = "ssh://" + m[1] + "/" + m[2]
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		clean := (&url.URL{Scheme: u.Scheme, Host: strings.ToLower(u.Host), Path: strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")}).String()
+		if address != "" && clean != address {
+			return ""
+		}
+		address = clean
+	}
+	return address
 }
 
 // base acha a branch padrão do remoto e o ponto em que a branch atual saiu

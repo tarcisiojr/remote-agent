@@ -318,8 +318,14 @@ func (s *Service) CreateSandbox(ctx context.Context, user User, req CreateSandbo
 	s.Audit(ctx, user, "sandbox.create", id, "blueprint="+bp.ID)
 	// Lida antes de começar: a resposta é sempre a sandbox sendo criada.
 	created, err := s.store.GetSandbox(ctx, id)
+	if err != nil { // ela já existe: um erro aqui diria a quem pediu que não
+		s.log.WarnContext(ctx, "a sandbox criada não foi lida de volta", "sandbox", id, "erro", err)
+		created = sb
+		created.CreatedAt = s.now().UTC()
+		created.UpdatedAt = created.CreatedAt
+	}
 	s.async(ctx, func(ctx context.Context) { s.provision(ctx, user, sb, bp) })
-	return created, err
+	return created, nil
 }
 
 func (s *Service) provision(ctx context.Context, user User, sb Sandbox, bp Blueprint) {

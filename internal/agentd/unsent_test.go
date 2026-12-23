@@ -295,6 +295,45 @@ func TestBranchQueOServidorTem(t *testing.T) {
 	}
 }
 
+// O endereço diz de quem é o branch enviado, e nunca leva a credencial.
+func TestEnderecoDoOrigin(t *testing.T) {
+	const want = "https://git.example.com/acme/Loja"
+	for name, c := range map[string]struct {
+		url, push, want string
+	}{
+		"simples":            {"https://git.example.com/acme/Loja", "", want},
+		"com .git e barra":   {"https://git.example.com/acme/Loja.git/", "", want},
+		"maiúsculas no host": {"https://Git.Example.com/acme/Loja", "", want},
+		"com credencial":     {"https://ana:senha-secreta@git.example.com/acme/Loja.git?token=senha-secreta#senha-secreta", "", want},
+		"SSH":                {"ssh://git@git.example.com/acme/Loja.git", "", "ssh://git.example.com/acme/Loja"},
+		"SSH curto":          {"git@git.example.com:acme/Loja.git", "", "ssh://git.example.com/acme/Loja"},
+		"envia ao mesmo":     {want, want + ".git", want},
+		"envia a outro":      {want, "https://git.example.com/ana/Loja", ""},
+		"pasta":              {"/tmp/loja", "", ""},
+		"não é um endereço":  {"https://ana:senha-secreta@git.example.com:porta/loja", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := cloned(t)
+			gitIn(t, dir, "remote", "set-url", "origin", c.url)
+			if c.push != "" {
+				gitIn(t, dir, "remote", "set-url", "--push", "origin", c.push)
+			}
+			got, err := Workspace{Dir: dir}.Summary(context.Background())
+			if err != nil || got.Origin != c.want {
+				t.Errorf("Origin = %q, esperado %q (%v)", got.Origin, c.want, err)
+			}
+			if raw, _ := json.Marshal(got); strings.Contains(string(raw), "senha-secreta") {
+				t.Errorf("a credencial saiu: %s", raw)
+			}
+		})
+	}
+	dir := cloned(t)
+	gitIn(t, dir, "remote", "remove", "origin")
+	if got, err := (Workspace{Dir: dir}).Summary(context.Background()); err != nil || got.Origin != "" {
+		t.Errorf("sem origin: %q %v", got.Origin, err)
+	}
+}
+
 // Os lugares em que o git não mostra a mudança sozinho. Em cada um, o trabalho é
 // contado, ou a resposta é que não dá para saber; nunca que tudo foi enviado.
 func TestTrabalhoQueOGitEsconde(t *testing.T) {
