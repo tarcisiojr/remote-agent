@@ -80,6 +80,9 @@ SEMPRE = [
     # E uma variável de time ou de um repositório, que pode ter sido apagada ou trocada. O valor
     # não está no pacote (cofre.py): quem cuida dela a guarda de novo.
     ("variables", "repo", "DELETE FROM public.variables"),
+    # E um servidor MCP, que pode ter sido apagado, desligado ou trocado de credencial. O cadastro
+    # fica, desligado e sem os cabeçalhos, que não estão no pacote: quem cuida dele o salva de novo.
+    ("mcp_servers", "ready", "UPDATE public.mcp_servers SET ready = false, enabled = false, unattended = false"),
     # A rede de onde foi restaurado pode ser outra: a plataforma confere de novo.
     ("network_identity", "state", "DELETE FROM public.network_identity"),
     # O banco não sabe das imagens construídas depois da cópia, nem de quem as usa.

@@ -193,6 +193,8 @@ services:
       # Webhooks de saída: redes internas liberadas e proxy (docs/development/webhooks.md).
       CP_WEBHOOK_ALLOWED_CIDRS: ${CP_WEBHOOK_ALLOWED_CIDRS:-}
       CP_WEBHOOK_PROXY: ${CP_WEBHOOK_PROXY:-}
+      CP_MCP_ALLOWED_CIDRS: ${CP_MCP_ALLOWED_CIDRS:-}
+      CP_MCP_PROXY: ${CP_MCP_PROXY:-}
       # Verificação das imagens (docs/operations/seguranca-blueprints.md). A base de
       # falhas ocupa uns 3,5 GB, e o dobro durante a troca; CP_SCAN_IMAGE vazia desliga.
       CP_SCAN_IMAGE: ${CP_SCAN_IMAGE-ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}

@@ -4,6 +4,7 @@ import { platform } from "./platform.ts"
 const NAME = `${platform.run}-fechado`
 const CHANGES: Record<string, string> = {
   CP_WEBHOOK_ALLOWED_CIDRS: "",
+  CP_MCP_ALLOWED_CIDRS: "",
   CP_INSTANCE_ID: NAME,
   CP_METRICS_ADDR: "",
 }
