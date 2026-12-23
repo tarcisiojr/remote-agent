@@ -51,7 +51,7 @@ As dependências seguem as setas, nunca o contrário. `controlplane` não conhec
 | `blueprints` | Catálogo, versões, imagens e propostas |
 | `images` | Verificação, assinatura e exceções das imagens; o que está em uso e a limpeza do que não está |
 | `memory` | Notas dos agentes |
-| `profiles` | Perfis e skills: gravação e versões, importação, composição e entrega às sandboxes |
+| `profiles` | Perfis, skills e playbooks: gravação e versões, importação, composição e entrega às sandboxes, e os exemplos de playbook. O formato e o preenchimento deles são de `controlplane` (`playbook.go`) |
 | `themes` | Temas da empresa |
 | `auth` | Conversa com os provedores de login (OpenID Connect) |
 | `scm`, `gitlab`, `github` | Servidores de código |

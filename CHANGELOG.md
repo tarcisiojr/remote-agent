@@ -4,6 +4,15 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Playbooks**, em **Configurações → Perfis e skills**: pedidos prontos, com campos a preencher, da organização, do time ou seus. Ao criar uma sandbox ou sessão, escolha um, preencha e leia o texto final antes de enviar, com qualquer agente que receba uma mensagem ao abrir. Há quatro exemplos para começar, e nenhum é criado sozinho. A organização pode desligar os pessoais: [como usar](docs/operations/playbooks.md).
+- **Gatilhos e agendamentos podem seguir um playbook**, preso a uma versão. A nova só vale quando o dono a aceita, vendo a diferença. O que vem de uma issue ou de um alerta entra marcado como texto de terceiros.
+
+### Alterado
+
+- **API:** `PUT /profile-policy` passa a exigir `personalPlaybooks` e `maxPlaybooks`, e `PUT /teams/{id}/profile-policy`, `personalPlaybooks`. As duas rotas só valem pelo navegador.
+
 ## [0.5.0] - 2026-12-23
 
 As contas do GitHub e do GitLab passam a ser conectadas sem colar token. Quem administra escolhe quanto tempo o login no navegador vale. A fila de tarefas ganha uma tela, e o que espera nela é conferido antes de começar. Os prints do navegador vão para o MR no GitLab, e os blueprints salvos se atualizam sozinhos.

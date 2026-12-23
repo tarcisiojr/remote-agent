@@ -25,6 +25,7 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [Versões](operations/versoes.md) | Instalar, conferir a assinatura, atualizar, voltar atrás e lançar uma versão |
 | [Observabilidade](operations/observabilidade.md) | Prontidão, métricas do Prometheus, alertas, painel e registros |
 | [Perfis e skills](operations/perfis-e-skills.md) | Instruções e skills da organização, do time e de cada pessoa: exemplo completo, regras e importação |
+| [Playbooks](operations/playbooks.md) | Pedidos prontos com campos a preencher: criar, usar numa sandbox ou sessão e prender a um gatilho ou agendamento |
 | [Repositórios liberados](operations/repositorios.md) | Limitar os repositórios em que os agentes trabalham, na organização, no time e na conta |
 | [Conectar contas de código sem colar token](operations/conectar-por-oauth.md) | Cadastrar a aplicação do GitLab e o GitHub App, as permissões de cada um, quando a conta pede para conectar de novo e como exigir |
 | [Contas de código do time](operations/contas-de-time.md) | Criar um robô para o time, limitar os repositórios dele, trocar o token e o que acontece quando alguém sai |
@@ -105,5 +106,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0045](adr/0045-login-no-navegador.md) | Login no navegador: prazos da organização, só a pessoa conta como uso, e o mínimo sobre o dispositivo | Aceito |
 | [0046](adr/0046-tarefas-em-espera.md) | Quem espera na fila é conferido na hora de começar, e a vaga alterna entre os gatilhos | Aceito |
 | [0047](adr/0047-print-no-mr.md) | O print no MR: o dono vê antes, e o agente só com o gatilho e a regra ligados; no GitHub ainda não dá | Aceito |
+| [0048](adr/0048-playbooks.md) | Playbooks: pedidos prontos nos perfis, texto final conferido antes de enviar e versão fixa na automação | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).

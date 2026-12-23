@@ -31,7 +31,7 @@ A plataforma completa roda no ambiente local com Docker Compose e, pelo chart He
 | Webhooks de saída | ✅ Eventos de tarefas, sandboxes, sessões e pedidos de revisão enviados a um programa da pessoa ou do time, assinados, com novas tentativas e histórico | Ver o uso com integrações reais |
 | API | ✅ Tokens pessoais com escopos e validade, e especificação OpenAPI: [tokens](../development/api-tokens.md) | Ver o uso com scripts e CI reais |
 | Memória dos agentes | ✅ Por pessoa, geral e por repositório, editável na interface | Ver o uso com agente real; memória de time |
-| Perfis e skills | ✅ Instruções e skills da organização, do time e da pessoa, com versões, importação e regras, entregues a qualquer agente ([uso](../operations/perfis-e-skills.md)); leitura conferida com o Claude Code 2.1.352 e o OpenCode 2.6.6 | Catálogo de MCPs; importar de um repositório, com aprovação |
+| Perfis e skills | ✅ Instruções e skills da organização, do time e da pessoa, com versões, importação e regras, entregues a qualquer agente ([uso](../operations/perfis-e-skills.md)); playbooks, os pedidos prontos com campos, para sandboxes, sessões, gatilhos e agendamentos ([uso](../operations/playbooks.md), ADR 0048); leitura conferida com o Claude Code 2.1.352 e o OpenCode 2.6.6 | Catálogo de MCPs; importar de um repositório, com aprovação |
 | Alertas | ✅ A sessão avisa quando pede permissão, pergunta, falha ou termina; testado com o Claude Code 2.1.352 e um modelo simulado. Com a plataforma fechada, o aviso vai para o espaço do Google Chat da pessoa (pedido do agente com link da sessão, MR ou PR aberto, tarefa autônoma que falhou) | Responder pelo chat (Fase 4) |
 | Temas | ✅ Cores, cantos e nome do produto | Logo, favicon e fontes no pacote; tema por time |
 | Auditoria | 🟡 Registro e consulta na interface; exportação em CSV e JSON Lines, entrega contínua pelos webhooks da organização e prazo para auditoria, tarefas, revisões e registros de execução ([guia](../operations/auditoria.md), [ADR 0038](../adr/0038-auditoria-para-fora.md)) | Gravação de sessões |
@@ -48,7 +48,7 @@ Na ordem prevista, que pode mudar. O que já entrou está na tabela acima e no [
 - Segundo fator, SCIM e grupos do SSO ligados a times.
 - Gravação de sessões, com as regras de privacidade definidas antes.
 - Conversar com a sessão pelo chat.
-- Roteiros reutilizáveis de tarefa e catálogo de servidores MCP.
+- Catálogo de servidores MCP.
 - Editor no navegador, conexão pelo editor local e tarefas divididas entre agentes paralelos.
 
 **Adiado:** Jira e Linear como origem de tarefas, interface em inglês e site de documentação.

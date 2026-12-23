@@ -96,11 +96,17 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   await admin.close()
   await person.api.send("PUT", "/api/v1/secrets/CHAVE_DO_TIME", { value: SECRET })
   await person.api.send("PUT", "/api/v1/profiles/me/instructions", { text: "Escreva em português.", version: 0 })
+  const playbook = await person.api.send<{ id: string }>("POST", "/api/v1/profiles/me/playbooks", {
+    name: "Corrigir",
+    text: "Corrija {{parte}}.",
+    fields: [{ key: "parte", label: "Parte", type: "text", required: true }],
+  })
   const sandbox = await person.createSandbox({ title: "Corrigir o login", repoUrl: REPO_URL })
   const trigger = await person.api.send<Trigger>("POST", "/api/v1/triggers", {
     repoUrl: REPO_URL,
     label: "agent",
     blueprint: "linux-claude",
+    playbook: { id: playbook.id, version: 1, values: { parte: "o carrinho" } },
   })
 
   // Uma tarefa espera uma vaga. Aberta a vaga, ela continua na fila: o servidor simulado
@@ -189,6 +195,10 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
   expect(JSON.stringify(await ana.send("GET", "/api/v1/secrets"))).toContain("CHAVE_DO_TIME")
   expect(await ana.send("GET", "/api/v1/profiles/me")).toMatchObject({
     instructions: { version: 1, files: { "instructions.md": "Escreva em português." } },
+  })
+  expect(await ana.send("GET", "/api/v1/playbooks")).toMatchObject({ results: [{ id: playbook.id, version: 1 }] })
+  expect(await ana.send("GET", "/api/v1/triggers")).toMatchObject({
+    results: [{ instructions: "Corrija o carrinho.", playbook: { id: playbook.id, version: 1 } }],
   })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 

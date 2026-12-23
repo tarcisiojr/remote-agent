@@ -350,6 +350,7 @@ class EstadoAntigo(Caso):
             INSERT INTO handoffs (id, sandbox_id, owner_id, user_id, title, branch, commit_id, summary, created_at, expires_at)
               VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
             INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
+            INSERT INTO sandbox_prompts (sandbox_id, text) VALUES ('ligada', 'Corrija o login');
             INSERT INTO network_lists (scope, target_id, hosts) VALUES ('blueprint', 'linux', '{{}}');
             INSERT INTO teams (id, name, policy) VALUES ('time-rede', 'Rede', '{{}}');
             INSERT INTO team_members (team_id, user_id, role) VALUES ('time-rede', '{ANA}', 'member');
@@ -426,6 +427,8 @@ class EstadoAntigo(Caso):
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
         self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])
+        # Nem o pedido que esperava a primeira sessão, que ela pode já ter feito.
+        self.assertEqual([sql(b, "SELECT count(*) FROM sandbox_prompts") for b in ("origem", "destino")], [["1"], ["0"]])
         # Nem um destino liberado a um blueprint ou a um time, que pode ter sido encerrado; o que restringe fica.
         for tabela, havia in (("network_grants", "2"), ("network_requests", "2"), ("network_identity", "1")):
             self.assertEqual([sql(b, f"SELECT count(*) FROM {tabela}") for b in ("origem", "destino")], [[havia], ["0"]], tabela)
