@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.5.0] - 2026-12-23
+
+As contas do GitHub e do GitLab passam a ser conectadas sem colar token. Quem administra escolhe quanto tempo o login no navegador vale. A fila de tarefas ganha uma tela, e o que espera nela é conferido antes de começar. Os prints do navegador vão para o MR no GitLab, e os blueprints salvos se atualizam sozinhos.
+
+**A conexão sem token, os prints no MR, a correção do CI, o revisor e o quadro do git** foram testados de ponta a ponta com serviços simulados, e ainda não com contas reais do GitHub e do GitLab. Experimente primeiro num repositório de teste.
+
 ### Adicionado
 
 - **Atualizar o workspace de um blueprint salvo**: a manutenção abre a sandbox de teste com o workspace salvo, busca o código novo, roda a preparação e os `checks` e, se tudo passar, o salva de novo. Até lá o anterior continua valendo, também se faltar espaço ou a plataforma cair no meio. Arquivos que só existiam nele ficam; um conflito com o repositório ou um commit não enviado, também num submódulo, faz a rodada falhar, com o motivo. A tela mostra antes o espaço que cada atualização usa. Usa a conta e uma vaga de quem ligou, e vem desligado: [como usar](docs/operations/manutencao-dos-blueprints.md#atualizar-o-workspace-salvo).
@@ -200,7 +206,8 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.5.0...main
+[0.5.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...v0.2.0
