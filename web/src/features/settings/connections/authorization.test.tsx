@@ -255,7 +255,7 @@ it("diz por que a autorização falhou", async () => {
 
 it("na volta, abre a escolha de repositórios mesmo com a conta já na lista", async () => {
   const added = account({ auth: "oauth", repositories: { all: false, only: [] } })
-  let finish = (_: unknown) => {}
+  let finish: (result: unknown) => void = () => {}
   api.listConnections.mockResolvedValue([added])
   api.getAuthorization.mockReturnValue(new Promise((resolve) => (finish = resolve)))
   show("?connection=aut-1")

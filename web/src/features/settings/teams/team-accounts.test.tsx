@@ -132,7 +132,7 @@ it("abre a escolha mesmo quando a conta aparece antes de as outras listas recarr
     return added
   })
   // As contas da pessoa, que o sino acompanha em toda tela.
-  let finish = (_: never[]) => {}
+  let finish: (accounts: never[]) => void = () => {}
   const mine = vi.fn().mockResolvedValueOnce([])
   mine.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
   function Bell() {
