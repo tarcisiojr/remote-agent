@@ -116,7 +116,7 @@ func (s *Service) inUse(ctx context.Context) (used, error) {
 	}
 	replaced := map[string]bool{}
 	for _, v := range versions {
-		if !replaced[v.BlueprintID] && v.Status != cp.VersionFailed {
+		if !replaced[v.BlueprintID] && v.Status != cp.VersionFailed && v.Status != cp.VersionRejected {
 			u.add(v.Image, v.Proof.Digest)
 		}
 		replaced[v.BlueprintID] = replaced[v.BlueprintID] || v.Status == cp.VersionReady

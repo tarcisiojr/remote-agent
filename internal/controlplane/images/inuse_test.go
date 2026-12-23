@@ -60,6 +60,7 @@ func TestOQueSeguraUmaImagem(t *testing.T) {
 		"versão em construção":           version(oldImage, "", cp.VersionBuilding),
 		"versão à espera da verificação": version(twin, digest, cp.VersionScanning),
 		"versão impedida":                version(twin, digest, cp.VersionBlocked),
+		"versão em teste":                version(twin, digest, cp.VersionTesting),
 		"blueprint salvo, pelo nome":     saved("registry.example.com:5000/"+oldImage, ""),
 		"blueprint salvo, pelo digest":   saved(twin, digest),
 		"agente, pelo digest":            agent("remote-agents/agent-acme:1", digest),
@@ -77,9 +78,10 @@ func TestOQueSeguraUmaImagem(t *testing.T) {
 		})
 	}
 	for name, idle := range map[string]func(*env) error{
-		"nada":              func(*env) error { return nil },
-		"versão que falhou": version(oldImage, digest, cp.VersionFailed),
-		"outra imagem":      version(twin, cptest.DigestOf("outro"), cp.VersionReady),
+		"nada":                      func(*env) error { return nil },
+		"versão que falhou":         version(oldImage, digest, cp.VersionFailed),
+		"versão reprovada no teste": version(oldImage, digest, cp.VersionRejected),
+		"outra imagem":              version(twin, cptest.DigestOf("outro"), cp.VersionReady),
 		"versão antiga, já substituída por outra": func(e *env) error {
 			next := cp.BlueprintVersion{BlueprintID: "linux-claude", Version: 8, Devcontainer: file, Image: "img:dev", Status: cp.VersionReady}
 			return errors.Join(version(oldImage, digest, cp.VersionReady)(e), e.Store.CreateBlueprintVersion(t.Context(), next))

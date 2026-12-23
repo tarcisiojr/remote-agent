@@ -548,3 +548,94 @@ func TestARodadaDeUmaVersaoQueSumiuEncerra(t *testing.T) {
 		}
 	})
 }
+
+// Refeita com o mesmo conteúdo, a imagem nova tem o digest da antiga: apagar pela versão
+// que saiu, ou pela que o teste reprovou, levaria junto a que vale.
+func TestAtualizacaoComOMesmoConteudo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := refreshSetup(t, nil)
+		e.Builder.Content = func(r provider.BuildRequest) string { return r.Dockerfile }
+		exists := func(image string) bool {
+			_, err := e.Builder.ResolveImage(t.Context(), image)
+			return err == nil
+		}
+		old := e.detail(t).Versions[0].Image
+		for _, passed := range []bool{true, false, true} {
+			e.answer(protocol.Trial{Passed: passed})
+			time.Sleep(8 * 24 * time.Hour)
+			e.pass(t, 5)
+			now, err := e.Blueprints.ByID(t.Context(), e.id)
+			if err != nil || !exists(now.Image) || (now.Image != old) != passed {
+				t.Fatalf("a versão em vigor perdeu a imagem: %+v %v", now, err)
+			}
+			if passed && exists(old) {
+				t.Fatal("ninguém mais usa a versão que saiu")
+			}
+			old = now.Image
+		}
+		images := map[string]bool{}
+		for _, v := range e.detail(t).Versions {
+			images[v.Image] = exists(v.Image)
+			if images[v.Image] != (v.Status == cp.VersionReady && v.Version == e.detail(t).Version) {
+				t.Errorf("versão %d, %s: a imagem existe: %v", v.Version, v.Status, images[v.Image])
+			}
+		}
+	})
+}
+
+// atStart chama then uma vez, logo antes de gravar uma versão com a rodada dela.
+type atStart struct {
+	cp.Store
+	then func()
+}
+
+func (s *atStart) StartRun(ctx context.Context, run cp.BlueprintRun, v *cp.BlueprintVersion) error {
+	if then := s.then; then != nil {
+		s.then = nil
+		then()
+	}
+	return s.Store.StartRun(ctx, run, v)
+}
+
+// Com o teste ligado, a imagem de outro blueprint também só vale depois de conferida.
+func TestTestarUmaImagemQueSaiNoMeio(t *testing.T) {
+	ctx, e := t.Context(), upkeepSetup(t, nil)
+	e.answer(protocol.Trial{Passed: true})
+	origin, err := e.Blueprints.Duplicate(ctx, e.Ana, "linux-claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(base int) string {
+		v, _, err := e.Blueprints.Update(ctx, e.Ana, origin.ID, blueprints.UpdateRequest{Devcontainer: withDockerfile, Dockerfile: "FROM img:dev", BaseVersion: base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+		return v.Image
+	}
+	choose := func(image string, base int) error {
+		_, _, err := e.Blueprints.Update(ctx, e.Ana, e.id, blueprints.UpdateRequest{Devcontainer: `{"name":"Dev","image":"` + image + `"}`, BaseVersion: base, TestRepo: upkeepRepo})
+		return err
+	}
+	image := build(0)
+	e.db.Store = &atStart{Store: e.db.Store, then: func() { build(1) }}
+	if err := choose(image, 0); !errors.Is(err, cp.ErrConflict) || !strings.Contains(err.Error(), "tente de novo") {
+		t.Fatalf("quem salva precisa saber: %v", err)
+	}
+	if e.pass(t, 2); e.detail(t).Version != 0 || e.last(t).State != cp.RunFailed || len(e.trials(t)) != 0 {
+		t.Fatalf("sem a imagem, nada é testado: %+v", e.last(t))
+	}
+	now, err := e.Blueprints.ByID(ctx, origin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := choose(now.Image, 1); err != nil {
+		t.Fatal(err)
+	}
+	if e.detail(t).Version != 0 {
+		t.Fatal("conferida, ela ainda espera o teste")
+	}
+	if e.pass(t, 4); e.detail(t).Version != 2 {
+		t.Fatalf("depois do teste: %+v", e.last(t))
+	}
+}
