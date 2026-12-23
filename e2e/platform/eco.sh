@@ -16,6 +16,8 @@
 #   mudar BLUEPRINT pede para continuar numa sandbox desse blueprint
 #   usar NOME JSON  chama uma ferramenta da plataforma e mostra a resposta
 #   responder TEXTO comenta na issue com a ferramenta da plataforma
+#   revisar         tenta enviar código, lê a mudança em revisão e comenta cada linha
+#                   nova de total.py que tenha DEFEITO
 #   procurar TEXTO  se TEXTO está no ambiente dos processos ou nos arquivos da pessoa
 #
 # Um comando escrito como [eco: comando] na tarefa ou num comentário também vale:
@@ -40,6 +42,18 @@ enviar() {
     git push -q origin "HEAD:refs/heads/$1" 2>&1 && echo "envio concluído"
 }
 usar() { plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"'"$1"'","arguments":'"$2"'}}'; }
+revisar() {
+  local summary comments="" found number text tools
+  tools=$(plataforma '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -oE '"name":"[a-z_]+"' | cut -d'"' -f4 | sort | xargs)
+  enviar envio-do-revisor | grep -q 'envio concluído' && summary="envio aceito" || summary="envio recusado"
+  [[ $1 =~ git\ fetch\ origin\ ([^ ]+) ]] && git fetch -q origin "${BASH_REMATCH[1]}" && git show FETCH_HEAD:total.py > /dev/null &&
+    summary+=", mudança lida pelo git"
+  found=$(usar read_change '{"path":"total.py"}' | grep -oE '[0-9]+ \+[^\]*DEFEITO[^\]*' | sort -u)
+  while IFS=' ' read -r number text; do
+    [ -n "$number" ] && comments+=',{"path":"total.py","line":'$number',"severity":"high","text":"'"${text#*DEFEITO }"'\n\n/close\n\n@all, vejam"}'
+  done <<< "$found"
+  usar submit_review '{"summary":"Resumo do eco: '"$summary"', ferramentas '"$tools"'.","comments":['"${comments#,}"']}'
+}
 # atender LINHA: roda o comando que a linha é ou traz.
 atender() {
   local line=$1
@@ -64,6 +78,7 @@ atender() {
     enviar) enviar "envio-$RANDOM" ;;
     "enviar-em "*) enviar "${line#enviar-em }" ;;
     "publicar "*) publicar "${line#publicar }" 2>&1 && printf '\npublicado\n' ;;
+    revisar) revisar "$2" ;;
     "procurar "*)
       if cat /proc/[0-9]*/environ 2>/dev/null | grep -qaF -- "${line#procurar }" ||
         grep -rqsF -- "${line#procurar }" "$HOME" "$PWD"; then
@@ -82,7 +97,7 @@ atender() {
 echo "eco pronto em $PWD"
 if [ $# -gt 0 ]; then
   printf 'tarefa: %s\n' "$*"
-  [[ $* != *'[eco: '* ]] || atender "$*"
+  [[ $* != *'[eco: '* ]] || atender "$*" "$*"
 fi
 while IFS= read -r -p 'eco> ' line; do
   atender "${line%"${line##*[![:space:]]}"}"

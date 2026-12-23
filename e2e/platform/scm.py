@@ -1,6 +1,7 @@
 """Servidor de código simulado: a parte da API do GitLab que os cenários usam e
 os repositórios git de REPOS, servidos por HTTPS. Em github.example.com, responde
-como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py.
+como um GitHub Enterprise. Os quadros e as issues dos dois estão em quadros.py, e
+os MRs e PRs que o revisor lê, em revisoes.py.
 
 Cada token é uma conta: "token-ana" entra como "ana". O que a plataforma escreve
 fica guardado em /recebido, e a conta de cada leitura do git, em /leituras, para
@@ -19,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import quadros
+import revisoes
 
 ROOT = "/repos"
 REPOS = ("acme/api", "ana/site")
@@ -81,7 +83,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, [{"path_with_namespace": repo} for repo in REPOS if term in repo])
         data = json.loads(body or b"{}")
         with quadros.lock:
-            answer = quadros.gitlab(method, path, query, data, token.removeprefix("token-"))
+            who = token.removeprefix("token-")
+            answer = revisoes.gitlab(method, path, query, data, who) or quadros.gitlab(method, path, query, data, who)
         if answer:
             return self.reply(*answer)
         if method == "GET" and unquote(path).removeprefix("/projects/") in REPOS:
@@ -99,8 +102,10 @@ class Handler(BaseHTTPRequestHandler):
         account, data = account.removeprefix("token-"), json.loads(body or b"{}")
         with quadros.lock:
             if path == "/api/graphql":
-                return self.reply(200, {"data": quadros.graphql(data["query"], data["variables"], account)})
-            status, answer = quadros.github(method, path.removeprefix("/api/v3"), data, account)
+                answer = revisoes.graphql(data["query"]) or quadros.graphql(data["query"], data["variables"], account)
+                return self.reply(200, {"data": answer})
+            path = path.removeprefix("/api/v3")
+            status, answer = revisoes.github(method, path, data, account) or quadros.github(method, path, data, account)
         self.reply(status, answer, headers=[("X-OAuth-Scopes", "repo, project, workflow")])
 
     def git_account(self):
@@ -150,11 +155,13 @@ class Handler(BaseHTTPRequestHandler):
             self.hook(url.path.removeprefix("/hooks/"), body)
         elif self.command == "POST" and url.path.startswith("/quadros/"):
             self.reply(200, quadros.act(url.path.removeprefix("/quadros/"), json.loads(body)))
+        elif self.command == "POST" and url.path.startswith("/revisoes/"):
+            self.reply(200, revisoes.act(url.path.removeprefix("/revisoes/"), json.loads(body)))
         elif url.path.startswith(("/api/v3/", "/api/graphql")):
             self.github(self.command, url.path, body)
         elif url.path.startswith("/api/v4/"):
             self.api(self.command, url.path.removeprefix("/api/v4"), url.query, body)
-        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS)):
+        elif url.path.startswith(tuple(f"/{repo}.git/" for repo in REPOS + BOARD_REPOS + revisoes.REPOS)):
             self.git(self.command, url, body)
         else:
             self.reply(404, {"message": "404 Not Found"})
@@ -162,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = handle_any
 
 
-for repo in REPOS + BOARD_REPOS:
+for repo in REPOS + BOARD_REPOS + revisoes.REPOS:
     create_repo(repo)
 server = ThreadingHTTPServer(("", 443), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
