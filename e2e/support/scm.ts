@@ -29,6 +29,12 @@ export async function commitMessage(repo: string, branch: string): Promise<strin
   return (await docker("exec", `${platform.run}-scm-1`, ...log)).trim()
 }
 
+/** A descrição do MR que a plataforma abriu para o branch. */
+export async function mergeRequestText(branch: string) {
+  const mr = (await receivedByScm()).find((r) => r.path.endsWith("/merge_requests") && r.body.source_branch === branch)
+  return mr?.body.description
+}
+
 /** Um webhook de saída que chegou ao receptor, com o corpo como veio. */
 export interface HookDelivery {
   name: string

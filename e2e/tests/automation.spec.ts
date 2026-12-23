@@ -1,7 +1,7 @@
 import { Api } from "../support/api.ts"
 import { docker, sandboxResources } from "../support/docker.ts"
 import { REPO_URL } from "../support/platform.ts"
-import { commitMessage, receivedByScm } from "../support/scm.ts"
+import { commitMessage, mergeRequestText, receivedByScm } from "../support/scm.ts"
 import { expect, test } from "../support/test.ts"
 import { openSession, TerminalPage } from "../support/ui.ts"
 
@@ -29,12 +29,6 @@ const issue = {
     action: "open",
   },
   labels: [{ title: "agent" }],
-}
-
-/** A descrição do MR que a plataforma abriu para o branch. */
-async function mergeRequestText(branch: string) {
-  const mr = (await receivedByScm()).find((r) => r.path.endsWith("/merge_requests") && r.body.source_branch === branch)
-  return mr?.body.description
 }
 
 test("a issue com a label abre uma tarefa com o repositório clonado", async ({ app, person }) => {
