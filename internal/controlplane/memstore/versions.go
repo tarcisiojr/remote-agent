@@ -114,6 +114,15 @@ func (s *Store) SetBlueprintProof(_ context.Context, blueprintID string, n int, 
 	return nil
 }
 
+func (s *Store) DeleteAutomaticVersions(_ context.Context, blueprintID string, versions []int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.versions = slices.DeleteFunc(s.versions, func(v cp.BlueprintVersion) bool {
+		return v.BlueprintID == blueprintID && v.Automatic && slices.Contains(versions, v.Version)
+	})
+	return nil
+}
+
 func (s *Store) DeleteBlueprintVersions(_ context.Context, blueprintID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

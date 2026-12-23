@@ -81,6 +81,11 @@ func (s *Store) SaveBuild(ctx context.Context, v cp.BlueprintVersion) (bool, err
 	return err == nil && tag.RowsAffected() > 0, err
 }
 
+func (s *Store) DeleteAutomaticVersions(ctx context.Context, blueprintID string, versions []int) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM blueprint_versions WHERE blueprint_id = $1 AND version = ANY($2) AND automatic", blueprintID, versions)
+	return err
+}
+
 func (s *Store) DeleteBlueprintVersions(ctx context.Context, blueprintID string) error {
 	_, err := s.pool.Exec(ctx, "DELETE FROM blueprint_versions WHERE blueprint_id = $1", blueprintID)
 	return err

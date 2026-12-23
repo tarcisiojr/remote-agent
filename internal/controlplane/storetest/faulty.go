@@ -325,6 +325,10 @@ func (f *Faulty) SetAgentProof(ctx context.Context, id, image string, p cp.Image
 	return run(f, "SetAgentProof", func() error { return f.Store.SetAgentProof(ctx, id, image, p) })
 }
 
+func (f *Faulty) DeleteAutomaticVersions(ctx context.Context, id string, versions []int) error {
+	return run(f, "DeleteAutomaticVersions", func() error { return f.Store.DeleteAutomaticVersions(ctx, id, versions) })
+}
+
 func (f *Faulty) DeleteBlueprintVersions(ctx context.Context, id string) error {
 	return run(f, "DeleteBlueprintVersions", func() error { return f.Store.DeleteBlueprintVersions(ctx, id) })
 }

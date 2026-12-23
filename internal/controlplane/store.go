@@ -251,6 +251,8 @@ type BlueprintStore interface {
 	// MarkImageException guarda que o autor foi avisado ou, com closed, que ela venceu.
 	// Só a primeira vez devolve true.
 	MarkImageException(ctx context.Context, id string, closed bool) (bool, error)
+	// DeleteAutomaticVersions apaga essas versões do blueprint; as que uma pessoa salvou ficam.
+	DeleteAutomaticVersions(ctx context.Context, blueprintID string, versions []int) error
 	// DeleteBlueprintVersions apaga todas as edições do blueprint.
 	DeleteBlueprintVersions(ctx context.Context, blueprintID string) error
 	// FailBuildingVersions marca como falhas as construções interrompidas.

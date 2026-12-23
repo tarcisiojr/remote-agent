@@ -644,3 +644,56 @@ func TestTestarUmaImagemQueSaiNoMeio(t *testing.T) {
 		t.Fatalf("depois do teste: %+v", e.last(t))
 	}
 }
+
+func TestVersoesAutomaticasAntigasSaem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := refreshSetup(t, nil)
+		again := func() {
+			t.Helper()
+			if _, err := e.Blueprints.StartRun(t.Context(), e.Ana, e.id, blueprints.RunRequest{Kind: cp.RunImage}); err != nil {
+				t.Fatal(err)
+			}
+			e.pass(t, 4)
+		}
+		again()
+		// Uma sandbox nasceu da versão 2 e segura a imagem dela.
+		held, err := e.Svc.CreateSandbox(t.Context(), e.Bia, cp.CreateSandboxRequest{Blueprint: e.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.db.Fail("DeleteAutomaticVersions")
+		for range 21 {
+			again()
+		}
+		if n := len(e.numbers(t)); n != 23 {
+			t.Fatalf("sem o banco, ficam todas: %d", n)
+		}
+		e.db.Fail()
+		again()
+		// As 20 mais novas, a que a Ana salvou e a que a sandbox usa.
+		if got := e.numbers(t); len(got) != 22 || got[0] != 24 || got[19] != 5 || got[20] != 2 || got[21] != 1 {
+			t.Fatalf("ficaram: %v", got)
+		}
+		if err := e.Svc.Delete(t.Context(), e.Bia, held.ID); err != nil {
+			t.Fatal(err)
+		}
+		e.Svc.Wait()
+		again()
+		if got := e.numbers(t); len(got) != 21 || got[20] != 1 {
+			t.Fatalf("sem a sandbox, a versão 2 também sai: %v", got)
+		}
+	})
+}
+
+// numbers são as versões guardadas, da mais nova para a mais antiga.
+func (e *upkeepEnv) numbers(t *testing.T) (out []int) {
+	t.Helper()
+	list, err := e.Store.ListBlueprintVersions(t.Context(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range list {
+		out = append(out, v.Version)
+	}
+	return out
+}

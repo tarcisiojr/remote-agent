@@ -594,6 +594,17 @@ func testVersions(t *testing.T, s cp.Store) {
 	if log, err := s.BlueprintVersionLog(ctx, "a", 3); err != nil || log != "passo 1\ninterrompido" {
 		t.Fatalf("o log da última: %q %v", log, err)
 	}
+	if err := s.CreateBlueprintVersion(ctx, cp.BlueprintVersion{BlueprintID: "a", Version: 4, Status: cp.VersionReady, Automatic: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"b", "a"} { // a de uma pessoa fica, mesmo pedida
+		if err := s.DeleteAutomaticVersions(ctx, id, []int{1, 4}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, _ := s.ListBlueprintVersions(ctx, "a"); len(list) != 3 || list[0].Version != 3 {
+		t.Fatalf("só a automática sai: %+v", list)
+	}
 	if err := s.DeleteBlueprintVersions(ctx, "a"); err != nil {
 		t.Fatal(err)
 	}

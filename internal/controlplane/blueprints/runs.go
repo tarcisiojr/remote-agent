@@ -524,6 +524,29 @@ func (s *Service) published(ctx context.Context, run cp.BlueprintRun) {
 		return
 	}
 	s.pruneImages(ctx, versions)
+	s.pruneVersions(ctx, versions)
+}
+
+// pruneVersions apaga as versões automáticas que saíram do histórico da tela. A que ainda
+// segura uma imagem em uso fica: é por ela que a imagem é achada depois.
+func (s *Service) pruneVersions(ctx context.Context, versions []cp.BlueprintVersion) {
+	current, _ := inForce(versions)
+	var gone []int
+	for _, v := range versions[min(len(versions), maxVersionsShown):] {
+		if !v.Automatic || v.Version >= current.Version {
+			continue
+		}
+		if v.Dockerfile != "" && s.sandboxes.Images().Discard(ctx, []string{v.Image})[0] != nil {
+			continue
+		}
+		gone = append(gone, v.Version)
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if err := s.store.DeleteAutomaticVersions(ctx, current.BlueprintID, gone); err != nil {
+		s.log.WarnContext(ctx, "versões automáticas antigas não apagadas", "blueprint", current.BlueprintID, "erro", err)
+	}
 }
 
 // ownerOf é de quem é o evento da rodada: quem fez o blueprint ou, no catálogo, quem
