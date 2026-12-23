@@ -64,11 +64,13 @@ func classicReport(header string) scm.TokenReport {
 	if !has("project") {
 		boards = scm.Permission{Key: scm.KeyBoards, State: scm.PermissionMissing, Detail: "Inclua o escopo project para o agente mover cartões no GitHub Projects."}
 	}
+	actions := repo
+	actions.Key = scm.KeyActions
 	workflows := scm.Permission{Key: scm.KeyWorkflows, State: scm.PermissionGranted, Detail: "Escopo workflow."}
 	if !has("workflow") {
 		workflows = scm.Permission{Key: scm.KeyWorkflows, State: scm.PermissionMissing, Detail: "Inclua o escopo workflow para o agente mudar arquivos em .github/workflows."}
 	}
-	return scm.TokenReport{Kind: "clássico", Permissions: append(perms, boards, workflows)}
+	return scm.TokenReport{Kind: "clássico", Permissions: append(perms, boards, workflows, actions)}
 }
 
 // probes são os pedidos incompletos que revelam cada permissão.
@@ -89,22 +91,41 @@ func (c *Client) fineGrainedReport(ctx context.Context, base, token string, repo
 	perms = append(perms,
 		scm.Permission{Key: scm.KeyBoards, State: scm.PermissionUnknown, Detail: boardsFineGrained},
 		scm.Permission{Key: scm.KeyWorkflows, State: scm.PermissionUnknown, Detail: workflowsFineGrained},
+		c.probeActions(ctx, base, token, repos),
 	)
 	return scm.TokenReport{Kind: "fine-grained", Permissions: perms}
 }
 
-// probe sonda uma permissão em cada repositório: falta se faltar em algum.
+// probe sonda a permissão de escrita com um pedido incompleto.
 func (c *Client) probe(ctx context.Context, base, token, key, path string, repos []string) scm.Permission {
+	return probeEach(key, "leitura e escrita", repos, func(repo string) int {
+		return scm.StatusOf(c.do(ctx, base, token, http.MethodPost, repo+path, struct{}{}, nil))
+	})
+}
+
+// probeActions confere a leitura do GitHub Actions, que é uma consulta comum.
+func (c *Client) probeActions(ctx context.Context, base, token string, repos []string) scm.Permission {
+	return probeEach(scm.KeyActions, "leitura", repos, func(repo string) int {
+		err := c.do(ctx, base, token, http.MethodGet, repo+"/actions/runs?per_page=1", nil, nil)
+		if err == nil {
+			return http.StatusUnprocessableEntity // o que as outras sondas recebem com a permissão
+		}
+		return scm.StatusOf(err)
+	})
+}
+
+// probeEach sonda uma permissão em cada repositório: falta se faltar em algum.
+func probeEach(key, access string, repos []string, status func(repo string) int) scm.Permission {
 	if len(repos) == 0 {
 		return scm.Permission{Key: key, State: scm.PermissionUnknown, Detail: noRepos}
 	}
 	var missing, unknown []string
 	for _, project := range repos {
-		repo, err := repoPath(project)
-		if err == nil {
-			err = c.do(ctx, base, token, http.MethodPost, repo+path, struct{}{}, nil)
+		code := 0
+		if repo, err := repoPath(project); err == nil {
+			code = status(repo)
 		}
-		switch scm.StatusOf(err) {
+		switch code {
 		case http.StatusUnprocessableEntity:
 		case http.StatusForbidden, http.StatusNotFound, http.StatusUnauthorized:
 			missing = append(missing, project)
@@ -114,9 +135,9 @@ func (c *Client) probe(ctx context.Context, base, token, key, path string, repos
 	}
 	switch {
 	case len(missing) > 0:
-		return scm.Permission{Key: key, State: scm.PermissionMissing, Detail: fmt.Sprintf("Falta leitura e escrita em %s.", strings.Join(missing, ", "))}
+		return scm.Permission{Key: key, State: scm.PermissionMissing, Detail: fmt.Sprintf("Falta %s em %s.", access, strings.Join(missing, ", "))}
 	case len(unknown) > 0:
 		return scm.Permission{Key: key, State: scm.PermissionUnknown, Detail: fmt.Sprintf("O GitHub não respondeu como esperado em %s.", strings.Join(unknown, ", "))}
 	}
-	return scm.Permission{Key: key, State: scm.PermissionGranted, Detail: "Leitura e escrita em " + strings.Join(repos, ", ") + "."}
+	return scm.Permission{Key: key, State: scm.PermissionGranted, Detail: strings.ToUpper(access[:1]) + access[1:] + " em " + strings.Join(repos, ", ") + "."}
 }

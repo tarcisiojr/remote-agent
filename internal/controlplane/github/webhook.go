@@ -49,6 +49,12 @@ type payload struct {
 		Draft   bool     `json:"draft"`
 		Head    pullHead `json:"head"`
 	} `json:"pull_request"`
+	WorkflowRun struct {
+		HeadBranch     string `json:"head_branch"`
+		HeadRepository struct {
+			FullName string `json:"full_name"`
+		} `json:"head_repository"`
+	} `json:"workflow_run"`
 }
 
 // verifyHook confere a assinatura (X-Hub-Signature-256) sobre o corpo.
@@ -106,6 +112,12 @@ func parseHook(header http.Header, body []byte) (any, error) {
 			Project: p.Repository.FullName, IID: pr.Number, Kind: kind, Head: pr.Head.SHA, Draft: pr.Draft,
 			Fork: pr.Head.branchIn(p.Repository.FullName) == "",
 		}, nil
+	case "workflow_run.completed":
+		run := p.WorkflowRun
+		if !strings.EqualFold(run.HeadRepository.FullName, p.Repository.FullName) { // de um fork
+			return nil, nil
+		}
+		return &scm.CheckEvent{Project: p.Repository.FullName, Branch: run.HeadBranch}, nil
 	case "issue_comment.created":
 		if p.Issue.PullRequest != nil {
 			comment.MRIID = p.Issue.Number

@@ -22,9 +22,9 @@ func TestPermissoesDeTokenClassico(t *testing.T) {
 	cases := []struct {
 		scopes, want, detail string
 	}{
-		{"repo, workflow, project", "contents=granted merge_requests=granted issues=granted boards=granted workflows=granted", "Escopo repo."},
-		{"public_repo, read:project", "contents=granted merge_requests=granted issues=granted boards=missing workflows=missing", "só repositórios públicos"},
-		{"", "contents=missing merge_requests=missing issues=missing boards=missing workflows=missing", "Inclua o escopo repo."},
+		{"repo, workflow, project", "contents=granted merge_requests=granted issues=granted boards=granted workflows=granted actions=granted", "Escopo repo."},
+		{"public_repo, read:project", "contents=granted merge_requests=granted issues=granted boards=missing workflows=missing actions=granted", "só repositórios públicos"},
+		{"", "contents=missing merge_requests=missing issues=missing boards=missing workflows=missing actions=missing", "Inclua o escopo repo."},
 	}
 	for _, tc := range cases {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +42,17 @@ func TestPermissoesDeTokenClassico(t *testing.T) {
 func TestPermissoesDeTokenFineGrained(t *testing.T) {
 	var probes []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/actions/runs") {
+			switch {
+			case strings.Contains(r.URL.Path, "/api/actions") && !strings.Contains(r.URL.Path, "/quebrado/"):
+				w.WriteHeader(http.StatusForbidden)
+			case strings.Contains(r.URL.Path, "/quebrado/"):
+				w.WriteHeader(http.StatusInternalServerError)
+			default:
+				_, _ = w.Write([]byte(`{"workflow_runs":[]}`))
+			}
+			return
+		}
 		if r.Method == http.MethodGet {
 			// Um fine-grained também recebe o cabeçalho, vazio: vale o prefixo.
 			w.Header().Set("X-OAuth-Scopes", "")
@@ -65,7 +76,7 @@ func TestPermissoesDeTokenFineGrained(t *testing.T) {
 	c, ctx := NewWithHTTP(ts.Client()), context.Background()
 
 	r, err := c.Permissions(ctx, ts.URL, "github_pat_x", []string{"dono/api", "dono/web", "dono/a", "dono/b"})
-	if err != nil || r.Kind != "fine-grained" || states(r) != "contents=granted merge_requests=granted issues=missing boards=unknown workflows=unknown" {
+	if err != nil || r.Kind != "fine-grained" || states(r) != "contents=granted merge_requests=granted issues=missing boards=unknown workflows=unknown actions=missing" {
 		t.Fatalf("relatório: %s %v", states(r), err)
 	}
 	if len(probes) != 9 {
@@ -79,13 +90,17 @@ func TestPermissoesDeTokenFineGrained(t *testing.T) {
 	}
 
 	r, _ = c.Permissions(ctx, ts.URL, "github_pat_x", []string{"fora/api"})
-	if states(r) != "contents=missing merge_requests=missing issues=missing boards=unknown workflows=unknown" {
+	if states(r) != "contents=missing merge_requests=missing issues=missing boards=unknown workflows=unknown actions=missing" {
 		t.Fatalf("repositório fora do token: %s", states(r))
 	}
 	r, _ = c.Permissions(ctx, ts.URL, "github_pat_x", []string{"quebrado/api", "invalido"})
-	if states(r) != "contents=unknown merge_requests=unknown issues=unknown boards=unknown workflows=unknown" ||
+	if states(r) != "contents=unknown merge_requests=unknown issues=unknown boards=unknown workflows=unknown actions=unknown" ||
 		!strings.Contains(r.Permissions[0].Detail, "quebrado/api, invalido") {
 		t.Fatalf("sem resposta esperada: %s %s", states(r), r.Permissions[0].Detail)
+	}
+	r, _ = c.Permissions(ctx, ts.URL, "github_pat_x", []string{"dono/web"})
+	if a := r.Permissions[5]; a.State != scm.PermissionGranted || a.Detail != "Leitura em dono/web." {
+		t.Fatalf("leitura do CI: %+v", a)
 	}
 	r, _ = c.Permissions(ctx, ts.URL, "github_pat_x", nil)
 	if r.Permissions[0].State != scm.PermissionUnknown || !strings.Contains(r.Permissions[0].Detail, "automações") {

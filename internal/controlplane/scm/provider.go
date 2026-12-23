@@ -17,6 +17,7 @@ const (
 type Client interface {
 	BoardClient
 	ReviewClient
+	ChecksClient
 	// CurrentUser devolve o usuário dono do token (valida o token).
 	CurrentUser(ctx context.Context, base, token string) (string, error)
 	// CreateMergeRequest abre o MR ou PR sempre como rascunho.
@@ -74,8 +75,8 @@ type Provider struct {
 	PollBoards bool
 	// VerifyHook confere quem chamou o webhook.
 	VerifyHook func(secret HookSecret, header http.Header, body []byte) bool
-	// ParseHook devolve *IssueEvent, *NoteEvent, *CloseEvent, *ChangeEvent ou
-	// nil, para os eventos que não interessam.
+	// ParseHook devolve *IssueEvent, *NoteEvent, *CloseEvent, *ChangeEvent,
+	// *CheckEvent ou nil, para os eventos que não interessam.
 	ParseHook func(header http.Header, body []byte) (any, error)
 }
 

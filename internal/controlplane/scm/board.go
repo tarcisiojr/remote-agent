@@ -143,4 +143,5 @@ const (
 	KeyIssues        = "issues"
 	KeyBoards        = "boards"
 	KeyWorkflows     = "workflows"
+	KeyActions       = "actions"
 )

@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -43,6 +44,9 @@ type payload struct {
 		Action       string `json:"action"`
 		Note         string `json:"note"`
 		NoteableType string `json:"noteable_type"`
+		// Status e Ref só vêm nos pipelines.
+		Status string `json:"status"`
+		Ref    string `json:"ref"`
 		// Os seguintes só vêm nos merge requests. OldRev, só com commits novos.
 		SourceBranch    string `json:"source_branch"`
 		SourceProjectID int    `json:"source_project_id"`
@@ -170,6 +174,12 @@ func parseHook(_ http.Header, body []byte) (any, error) {
 			ev.Branch = a.SourceBranch
 		}
 		return ev, nil
+	case "pipeline":
+		if !finished(p.ObjectAttributes.Status) {
+			return nil, nil
+		}
+		// Num pipeline de MR, ref é uma referência do servidor, e não o branch.
+		return &scm.CheckEvent{Project: p.Project.Path, Branch: cmp.Or(p.MergeRequest.SourceBranch, p.ObjectAttributes.Ref)}, nil
 	case "note":
 		if p.ObjectAttributes.NoteableType == "Issue" {
 			return &scm.NoteEvent{
