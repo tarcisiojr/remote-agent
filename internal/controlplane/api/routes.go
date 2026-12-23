@@ -30,6 +30,8 @@ type route struct {
 
 	list  *listSpec // se responde uma lista: out é o item
 	query []param
+	// filters é a lista cujos filtros a rota aceita, sem responder uma.
+	filters *listSpec
 	// body é o tipo do corpo, e needs, os campos dele que não podem faltar.
 	body      any
 	needs     []string

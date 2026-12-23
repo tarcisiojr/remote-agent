@@ -298,6 +298,10 @@ var organizationRoutes = map[string]struct {
 	who  []string
 }{
 	"GET /audit":                              {"", []string{"admin", "auditor"}},
+	"GET /audit/export":                       {"?format=csv", []string{"admin", "auditor"}},
+	"GET /retention":                          {"", []string{"admin"}},
+	"PUT /retention":                          {"{}", []string{"admin"}},
+	"POST /retention/preview":                 {"{}", []string{"admin"}},
 	"GET /budgets":                            {"", []string{"admin", "auditor"}},
 	"PUT /budgets/price":                      {"{}", []string{"admin"}},
 	"DELETE /budgets/price":                   {"", []string{"admin"}},
@@ -470,6 +474,9 @@ func checkRoutes(t *testing.T, edit bool) {
 	}
 	for name, rule := range organizationRoutes {
 		_, path, _ := strings.Cut(name, " ")
+		if strings.HasPrefix(rule.body, "?") {
+			path, rule.body = path+rule.body, "" // o que a leitura exige vai no endereço
+		}
 		for _, who := range everyone {
 			if slices.Contains(rule.who, who) && !strings.HasPrefix(name, "GET ") {
 				continue // mudaria a organização no meio do teste

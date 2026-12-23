@@ -141,12 +141,10 @@ func (s *Server) Handler() http.Handler {
 	s.usageRoutes(mux)
 	s.budgetRoutes(mux)
 	s.eventHookRoutes(mux)
+	s.retentionRoutes(mux)
+	s.auditRoutes(mux)
 	s.routes(mux,
 		route{pattern: "GET /api/v1/me", summary: "Quem está usando a plataforma", handler: s.handleMe, out: meView{}},
-		route{
-			pattern: "GET /api/v1/audit", summary: "Lista a auditoria", handler: s.handleAudit,
-			scopes: []cp.Scope{cp.AuditRead}, action: cp.ReadAudit, list: &auditList, out: cp.AuditEntry{},
-		},
 		route{
 			pattern: "GET /api/v1/openapi.json", summary: "Esta especificação", handler: s.handleOpenAPI,
 			anyToken: true, out: map[string]any{},
@@ -528,12 +526,6 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
-}
-
-func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	writePage(w, r, auditList,
-		func(q cp.PageQuery) ([]cp.AuditEntry, error) { return s.svc.PageAudit(r.Context(), UserFrom(r), q) },
-		func(e cp.AuditEntry) cp.Position { return cp.Position{At: e.At, ID: e.ID} })
 }
 
 // handleOpenMergeRequest abre um MR ou PR com a conta de quem pediu.

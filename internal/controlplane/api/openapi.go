@@ -127,6 +127,9 @@ func operation(rt route, schemas *schemas) (object, error) {
 	if rt.list != nil {
 		params = append(params, rt.list.params()...)
 	}
+	if rt.filters != nil {
+		params = append(params, rt.filters.filterParams()...)
+	}
 	if len(params) > 0 {
 		op["parameters"] = params
 	}
@@ -189,6 +192,12 @@ func description(rt route) string {
 func (s listSpec) params() []object {
 	out := []object{paramRef("Limit"), paramRef("Cursor"), paramRef("Fields")}
 	out = append(out, queryParam(paramSort, "Ordem, como campo:asc ou campo:desc. Campos: "+strings.Join(s.sort, ", "), object{"type": "string"}))
+	return append(out, s.filterParams()...)
+}
+
+// filterParams são só os filtros da lista.
+func (s listSpec) filterParams() []object {
+	out := []object{}
 	types := map[fieldKind]object{
 		textField: {"type": "string"}, numberField: {"type": "number"}, boolField: {"type": "boolean"}, timeField: {"type": "string", "format": "date-time"},
 	}
@@ -230,7 +239,7 @@ var known = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[cp.Scope]():          enum(cp.Scopes...),
 	reflect.TypeFor[cp.Role]():           enum(cp.RoleAdmin, cp.RoleAuditor, cp.RoleDev),
 	reflect.TypeFor[cp.TeamRole]():       enum(cp.TeamMaintainer, cp.TeamMember),
-	reflect.TypeFor[cp.EventType]():      enum(append(slices.Clone(cp.EventTypes), cp.EventPing)...),
+	reflect.TypeFor[cp.EventType]():      enum(append(cp.EventsFor(cp.WebhookOrganization), cp.EventPing)...),
 	reflect.TypeFor[cp.WebhookScope]():   enum(cp.WebhookPersonal, cp.WebhookTeam, cp.WebhookOrganization),
 	reflect.TypeFor[cp.WebhookState]():   enum(cp.WebhookActive, cp.WebhookPaused, cp.WebhookFailed, cp.WebhookGone),
 	reflect.TypeFor[webhooks.Block]():    enum(webhooks.BlockPolicy, webhooks.BlockHost, webhooks.BlockAccess, webhooks.BlockTeam),

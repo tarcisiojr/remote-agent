@@ -16,8 +16,9 @@ var ErrInjected = errors.New("falha simulada no banco")
 // que acontece quando o banco cai no meio de uma operação.
 type Faulty struct {
 	cp.Store
-	mu   sync.Mutex
-	fail map[string]bool
+	mu    sync.Mutex
+	fail  map[string]bool
+	after map[string]int
 }
 
 // NewFaulty envolve s sem nenhuma falha ativa.
@@ -33,9 +34,20 @@ func (f *Faulty) Fail(methods ...string) {
 	}
 }
 
+// FailAfter faz method responder n vezes e falhar dali em diante.
+func (f *Faulty) FailAfter(method string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.after = map[string]int{method: n}
+}
+
 func (f *Faulty) failing(method string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if left, ok := f.after[method]; ok {
+		f.after[method] = max(0, left-1)
+		return left == 0
+	}
 	return f.fail[method]
 }
 
@@ -651,8 +663,20 @@ func (f *Faulty) BeatUsage(ctx context.Context) error {
 	return run(f, "BeatUsage", func() error { return f.Store.BeatUsage(ctx) })
 }
 
-func (f *Faulty) PurgeUsage(ctx context.Context, before time.Time, limit int) error {
-	return run(f, "PurgeUsage", func() error { return f.Store.PurgeUsage(ctx, before, limit) })
+func (f *Faulty) DataRetention(ctx context.Context) (*cp.DataRetention, error) {
+	return query(f, "DataRetention", func() (*cp.DataRetention, error) { return f.Store.DataRetention(ctx) })
+}
+
+func (f *Faulty) SetDataRetention(ctx context.Context, r cp.DataRetention, change cp.AuditEntry) error {
+	return run(f, "SetDataRetention", func() error { return f.Store.SetDataRetention(ctx, r, change) })
+}
+
+func (f *Faulty) CountExpired(ctx context.Context, before map[cp.ExpiredKind]time.Time) (map[cp.ExpiredKind]int, error) {
+	return query(f, "CountExpired", func() (map[cp.ExpiredKind]int, error) { return f.Store.CountExpired(ctx, before) })
+}
+
+func (f *Faulty) PurgeExpired(ctx context.Context, kind cp.ExpiredKind, before time.Time, limit int, revision int64, note func(n int) cp.AuditEntry) (int, error) {
+	return query(f, "PurgeExpired:"+string(kind), func() (int, error) { return f.Store.PurgeExpired(ctx, kind, before, limit, revision, note) })
 }
 
 func (f *Faulty) TeamsTime(ctx context.Context, from, to time.Time) (map[string]cp.UsageTime, error) {

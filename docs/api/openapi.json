@@ -462,6 +462,20 @@
           "values"
         ]
       },
+      "AuditActor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "AuditEntry": {
         "type": "object",
         "properties": {
@@ -504,6 +518,71 @@
           "actor",
           "action",
           "target"
+        ]
+      },
+      "AuditEventData": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/AuditRecord"
+          }
+        },
+        "required": [
+          "entry"
+        ]
+      },
+      "AuditRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditToken"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "detailHidden": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actor",
+          "target"
+        ]
+      },
+      "AuditToken": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ]
       },
       "Authorship": {
@@ -2280,6 +2359,7 @@
                 "profile:read",
                 "profile:write",
                 "audit:read",
+                "audit:export",
                 "usage:read"
               ]
             }
@@ -2324,6 +2404,29 @@
           "secret"
         ]
       },
+      "DataRetention": {
+        "type": "object",
+        "properties": {
+          "auditDays": {
+            "type": "integer"
+          },
+          "taskDays": {
+            "type": "integer"
+          },
+          "usageDays": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "auditDays",
+          "taskDays",
+          "usageDays",
+          "revision"
+        ]
+      },
       "Delivery": {
         "type": "object",
         "properties": {
@@ -2350,6 +2453,7 @@
               "change.opened",
               "blueprint.updated",
               "blueprint.update_failed",
+              "audit.recorded",
               "ping"
             ]
           },
@@ -5514,6 +5618,117 @@
         },
         "additionalProperties": false
       },
+      "RetentionDaysInput": {
+        "type": "object",
+        "properties": {
+          "auditDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "taskDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "usageDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RetentionEffect": {
+        "type": "object",
+        "properties": {
+          "audit": {
+            "type": "integer"
+          },
+          "tasks": {
+            "type": "integer"
+          },
+          "usage": {
+            "type": "integer"
+          },
+          "shortens": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audit",
+          "tasks",
+          "usage",
+          "shortens"
+        ]
+      },
+      "RetentionRequestInput": {
+        "type": "object",
+        "properties": {
+          "auditDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "taskDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "usageDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "revision": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RetentionView": {
+        "type": "object",
+        "properties": {
+          "retention": {
+            "$ref": "#/components/schemas/DataRetention"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/DataRetention"
+          },
+          "auditMinDays": {
+            "type": "integer"
+          },
+          "taskMinDays": {
+            "type": "integer"
+          },
+          "usageMinDays": {
+            "type": "integer"
+          },
+          "maxDays": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retention",
+          "defaults",
+          "auditMinDays",
+          "taskMinDays",
+          "usageMinDays",
+          "maxDays"
+        ]
+      },
       "ReviewPolicy": {
         "type": "object",
         "properties": {
@@ -7859,6 +8074,7 @@
                 "profile:read",
                 "profile:write",
                 "audit:read",
+                "audit:export",
                 "usage:read"
               ]
             }
@@ -7906,6 +8122,7 @@
                 "profile:read",
                 "profile:write",
                 "audit:read",
+                "audit:export",
                 "usage:read"
               ]
             }
@@ -8460,6 +8677,7 @@
               "change.opened",
               "blueprint.updated",
               "blueprint.update_failed",
+              "audit.recorded",
               "ping"
             ]
           },
@@ -8563,6 +8781,7 @@
                 "change.opened",
                 "blueprint.updated",
                 "blueprint.update_failed",
+                "audit.recorded",
                 "ping"
               ]
             }
@@ -8630,6 +8849,7 @@
                 "change.opened",
                 "blueprint.updated",
                 "blueprint.update_failed",
+                "audit.recorded",
                 "ping"
               ]
             }
@@ -8722,6 +8942,7 @@
                 "change.opened",
                 "blueprint.updated",
                 "blueprint.update_failed",
+                "audit.recorded",
                 "ping"
               ]
             }
@@ -8792,6 +9013,7 @@
                 "change.opened",
                 "blueprint.updated",
                 "blueprint.update_failed",
+                "audit.recorded",
                 "ping"
               ]
             }
@@ -10562,6 +10784,259 @@
           }
         ],
         "summary": "Lista a auditoria",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/export": {
+      "get": {
+        "description": "Do registro mais antigo para o mais novo, com os mesmos filtros da lista. Em `jsonl`, cada linha é o evento `audit.recorded` que um webhook receberia, com o mesmo `id`. Uma falha no meio corta a conexão: um arquivo que terminou de baixar está completo. Cada exportação fica na auditoria.\n\nToken de API com `audit:export`.",
+        "operationId": "getAuditExport",
+        "parameters": [
+          {
+            "description": "`jsonl` ou `csv`",
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "action__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "action__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "actor__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "actor__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "actorId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "actorId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "actorId__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "at__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "at__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "at__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "at__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "at__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "target__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "target__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "tokenId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "tokenId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "tokenId__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "audit:export"
+            ]
+          }
+        ],
+        "summary": "Baixa a auditoria num arquivo",
         "tags": [
           "audit"
         ]
@@ -17534,6 +18009,139 @@
         "summary": "Cria uma skill",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/api/v1/retention": {
+      "get": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "getRetention",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mostra por quanto tempo os registros ficam guardados",
+        "tags": [
+          "retention"
+        ]
+      },
+      "put": {
+        "description": "Os prazos são em dias, e 0 guarda sempre. Diminuir um prazo apaga registros sem volta e só vale com `confirm`. `revision` é a que veio na leitura.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "putRetention",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RetentionRequestInput"
+                  },
+                  {
+                    "required": [
+                      "revision",
+                      "auditDays",
+                      "taskDays",
+                      "usageDays"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Muda por quanto tempo os registros ficam guardados",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/api/v1/retention/preview": {
+      "post": {
+        "description": "Não muda nada. Os prazos são em dias, e 0 guarda sempre.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postRetentionPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RetentionDaysInput"
+                  },
+                  {
+                    "required": [
+                      "auditDays",
+                      "taskDays",
+                      "usageDays"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionEffect"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Conta o que novos prazos apagariam",
+        "tags": [
+          "retention"
         ]
       }
     },
@@ -25869,6 +26477,77 @@
     }
   ],
   "webhooks": {
+    "audit.recorded": {
+      "post": {
+        "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 72 horas, com o mesmo `id`.",
+        "operationId": "onAuditRecorded",
+        "parameters": [
+          {
+            "description": "O `id` do evento: o mesmo a cada tentativa",
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Horário da tentativa, em segundos desde 1970",
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`v1,` e o HMAC-SHA256 em base64 de `id.horário.corpo`. Durante a troca do segredo, duas assinaturas separadas por espaço",
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/WebhookEvent"
+                  },
+                  {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/AuditEventData"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "audit.recorded"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido"
+          }
+        },
+        "summary": "Um registro entrou na auditoria",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "blueprint.update_failed": {
       "post": {
         "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",

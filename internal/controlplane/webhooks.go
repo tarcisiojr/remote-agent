@@ -71,7 +71,10 @@ func (w Webhook) Resource() Resource { return Resource{OwnerID: w.OwnerID, TeamI
 // Wants diz se o webhook recebe o fato: o tipo foi escolhido e o recurso está
 // no alcance dele.
 func (w Webhook) Wants(f Fact) bool {
-	if w.State != WebhookActive || !slices.Contains(w.Events, f.Type) || !f.At.IsZero() && w.CreatedAt.After(f.At) {
+	if w.State != WebhookActive || !slices.Contains(w.Events, f.Type) || f.Audit == nil && !f.At.IsZero() && w.CreatedAt.After(f.At) {
+		return false
+	}
+	if f.Type == EventAuditRecorded && w.Scope != WebhookOrganization {
 		return false
 	}
 	switch w.Scope {
@@ -89,7 +92,10 @@ func (w *Webhook) Check() error {
 	if w.Name == "" || utf8.RuneCountInString(w.Name) > maxWebhookName || strings.ContainsFunc(w.Name, HiddenRune) {
 		return fmt.Errorf("%w: dê um nome ao webhook, com até %d caracteres", ErrInvalidInput, maxWebhookName)
 	}
-	if w.Events = validEvents(w.Events); len(w.Events) == 0 {
+	if w.Scope != WebhookOrganization && slices.Contains(w.Events, EventAuditRecorded) {
+		return fmt.Errorf("%w: só um webhook da organização recebe a auditoria", ErrInvalidInput)
+	}
+	if w.Events = validEvents(w.Scope, w.Events); len(w.Events) == 0 {
 		return fmt.Errorf("%w: escolha ao menos um evento da lista", ErrInvalidInput)
 	}
 	w.URL = strings.TrimSpace(w.URL)

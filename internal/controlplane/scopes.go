@@ -27,13 +27,15 @@ const (
 	ProfileRead     Scope = "profile:read"
 	ProfileWrite    Scope = "profile:write"
 	AuditRead       Scope = "audit:read"
-	UsageRead       Scope = "usage:read"
+	// AuditExport não vem com AuditRead: levar a auditoria inteira é mais que lê-la.
+	AuditExport Scope = "audit:export"
+	UsageRead   Scope = "usage:read"
 )
 
 // Scopes são todos os escopos, na ordem em que aparecem para a pessoa.
 var Scopes = []Scope{
 	SandboxesRead, SandboxesWrite, TasksRead, TriggersRead, TriggersWrite, SchedulesRead, SchedulesWrite,
-	BlueprintsRead, BlueprintsWrite, MemoriesRead, MemoriesWrite, ProfileRead, ProfileWrite, AuditRead, UsageRead,
+	BlueprintsRead, BlueprintsWrite, MemoriesRead, MemoriesWrite, ProfileRead, ProfileWrite, AuditRead, AuditExport, UsageRead,
 }
 
 // Covers diz se quem tem s pode o que need pede.
@@ -63,7 +65,8 @@ var anyWrite = []Scope{SandboxesWrite, TriggersWrite, SchedulesWrite, Blueprints
 // actionScopes diz com qual escopo um token faz cada ação; um deles basta. Ação
 // fora daqui é negada a todo token.
 var actionScopes = map[Action][]Scope{
-	ReadAudit: {AuditRead},
+	ReadAudit:   {AuditRead},
+	ExportAudit: {AuditExport},
 	// Um escopo só: quem decide de quem é o uso é a permissão da pessoa.
 	ReadUsage:     {UsageRead},
 	ViewTeamUsage: {UsageRead},

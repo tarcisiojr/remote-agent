@@ -9,7 +9,7 @@ import (
 
 // never são as ações que nenhum token faz, nem o de um administrador.
 var never = []Action{
-	ManageAccess, ManageAgents, ManageLimits, ManageNetwork, ManageThemes, ManageOrganization, CreateTeam, UseAnyImage, RotateSigningKey, ManageImageExceptions, CleanImages,
+	ManageAccess, ManageAgents, ManageLimits, ManageNetwork, ManageRetention, ManageThemes, ManageOrganization, CreateTeam, UseAnyImage, RotateSigningKey, ManageImageExceptions, CleanImages,
 	ViewTeam, EditTeam, ManageMembers, PreviewSandbox, ReadTriggerSecret, FollowTask, RevokeToken,
 	ViewConnection, EditConnection, DeleteConnection, ChooseSandboxAccount, ChooseTriggerAccount,
 	// Os webhooks mandam dados para fora por conta própria: um token vazado
@@ -120,6 +120,7 @@ func TestEscopoPorAcao(t *testing.T) {
 		{SchedulesRead, ViewTrigger, agenda, true},
 		{SchedulesRead, RunTrigger, agenda, false},
 		{AuditRead, ReadAudit, OrgWide, false}, // a pessoa não pode
+		{AuditExport, ExportAudit, OrgWide, false},
 		{UsageRead, ViewOwnUsage, mine, true},
 		{UsageRead, ReadUsage, OrgWide, false},
 		{AuditRead, ViewOwnUsage, mine, false},
@@ -131,6 +132,9 @@ func TestEscopoPorAcao(t *testing.T) {
 	}
 	if !Can(withScopes(people["auditor"], AuditRead), ReadAudit, OrgWide) {
 		t.Error("o auditor lê a auditoria com o escopo dela")
+	}
+	if Can(withScopes(people["auditor"], AuditRead), ExportAudit, OrgWide) || Can(withScopes(people["auditor"], AuditExport), ReadAudit, OrgWide) {
+		t.Error("ler e exportar a auditoria são escopos separados")
 	}
 	if got := Allowed(withScopes(ana, SandboxesRead), "sandbox:", mine); !slices.Equal(got, []Action{ReadActivity, ReadWorkspace, ViewSandbox}) {
 		t.Errorf("o que a interface oferece a um token de leitura: %v", got)

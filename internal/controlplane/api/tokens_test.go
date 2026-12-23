@@ -80,6 +80,7 @@ var tokenRoutes = map[string][]cp.Scope{
 	"POST /profile-items/{id}/restore":           {cp.ProfileWrite},
 	"DELETE /profile-items/{id}":                 {cp.ProfileWrite},
 	"GET /audit":                                 {cp.AuditRead},
+	"GET /audit/export":                          {cp.AuditExport},
 	"GET /usage":                                 {cp.UsageRead},
 	"GET /usage/export":                          {cp.UsageRead},
 	"GET /budgets":                               {cp.UsageRead},
@@ -135,7 +136,7 @@ var browserRoutes = []string{
 	"PUT /budgets/price", "DELETE /budgets/price", "PUT /teams/{id}/budget", "DELETE /teams/{id}/budget",
 	// Configuração da plataforma.
 	"GET /agents", "PUT /agents", "DELETE /agents", "POST /agents/custom", "PUT /agents/custom/{id}", "DELETE /agents/custom/{id}",
-	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /policy", "GET /policy/docker",
+	"GET /limits", "PUT /limits", "DELETE /limits", "POST /limits/preview", "GET /retention", "PUT /retention", "POST /retention/preview", "GET /policy", "GET /policy/docker",
 	"GET /network/hosts", "POST /network/hosts", "DELETE /network/hosts/{host}", "GET /network/blocks",
 	"GET /network/identity", "GET /network/requests", "POST /network/requests", "DELETE /network/requests/{id}", "POST /network/requests/{id}/approve", "POST /network/requests/{id}/reject",
 	"GET /network/grants", "DELETE /network/grants/{blueprint}/{host}", "GET /teams/{id}/network", "DELETE /teams/{id}/network/{host}", "GET /sandboxes/{id}/network",

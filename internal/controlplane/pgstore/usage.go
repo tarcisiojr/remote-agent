@@ -205,20 +205,6 @@ func (s *Store) BeatUsage(ctx context.Context) error {
 	return err
 }
 
-// PurgeUsage apaga o uso antigo, em lotes.
-func (s *Store) PurgeUsage(ctx context.Context, before time.Time, limit int) error {
-	for _, sql := range []string{
-		"DELETE FROM usage_runs WHERE id IN (SELECT id FROM usage_runs WHERE ended_at < $1 ORDER BY ended_at LIMIT $2)",
-		"DELETE FROM usage_sessions WHERE id IN (SELECT id FROM usage_sessions WHERE opened_at < $1 ORDER BY opened_at LIMIT $2)",
-		"DELETE FROM usage_tasks WHERE task_id IN (SELECT task_id FROM usage_tasks WHERE created_at < $1 ORDER BY created_at LIMIT $2)",
-	} {
-		if _, err := s.pool.Exec(ctx, sql, before, limit); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Usage soma o uso do período. Tudo é lido da mesma fotografia do banco: os
 // totais, os dias e os times fecham entre si.
 func (s *Store) Usage(ctx context.Context, q cp.UsageQuery) (cp.UsageReport, error) {

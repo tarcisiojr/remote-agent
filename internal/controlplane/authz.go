@@ -25,6 +25,10 @@ const (
 	// CreateTeam cria times; os outros verbos de time são sobre um time.
 	CreateTeam Action = "teams:create"
 	ReadAudit  Action = "audit:read"
+	// ExportAudit leva a auditoria para fora, num arquivo.
+	ExportAudit Action = "audit:export"
+	// ManageRetention define por quanto tempo os registros ficam guardados.
+	ManageRetention Action = "retention:manage"
 	// ReadUsage vê o uso da organização e o de cada time.
 	ReadUsage Action = "usage:read"
 	// ManageBudgets muda o preço do que é reservado e a verba dos times.
@@ -213,6 +217,8 @@ var rules = map[Action][]Relation{
 	ManageImageExceptions: {IsOrgAdmin},
 	CleanImages:           {IsOrgAdmin},
 	ReadAudit:             {IsOrgAdmin, IsAuditor},
+	ExportAudit:           {IsOrgAdmin, IsAuditor},
+	ManageRetention:       {IsOrgAdmin},
 	ReadUsage:             {IsOrgAdmin, IsAuditor},
 	ManageBudgets:         {IsOrgAdmin},
 	UseAgents:             {IsOrgAdmin, IsDev},

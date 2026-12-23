@@ -470,6 +470,7 @@ type Store interface {
 	ThemeStore
 	ConnectionStore
 	LimitStore
+	RetentionStore
 	AgentStore
 	NetworkStore
 	NetworkListStore

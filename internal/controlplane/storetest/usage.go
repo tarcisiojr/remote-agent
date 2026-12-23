@@ -524,10 +524,20 @@ func testUsagePurge(u *usageTest) {
 			u.Errorf("%s: %d sessões e %d tarefas, esperado %d", what, s, k, n)
 		}
 	}
-	u.must(u.PurgeUsage(ctx, before, 2))
+	purge := func(want int) {
+		u.Helper()
+		n, err := u.PurgeExpired(ctx, cp.ExpiredUsage, before, 2, 0, func(int) cp.AuditEntry { return cp.AuditEntry{Action: "limpeza"} })
+		if u.must(err); n != want {
+			u.Errorf("saíram %d registros, esperado %d", n, want)
+		}
+	}
+	if n, err := u.CountExpired(ctx, map[cp.ExpiredKind]time.Time{cp.ExpiredUsage: before}); err != nil || n[cp.ExpiredUsage] != 9 {
+		u.Errorf("a contagem: %v %v", n, err)
+	}
+	purge(6)
 	left("um lote", 2, 2)
-	u.must(u.PurgeUsage(ctx, before, 2))
-	u.must(u.PurgeUsage(ctx, before, 2))
+	purge(3)
+	purge(0)
 	left("só o recente", 1, 1)
 	if got := sum(u.read(cp.UsageQuery{OwnerID: u.bia}).Total).Seconds; got < 449*24*3600 {
 		u.Errorf("o trecho aberto fica: %.0f s", got)

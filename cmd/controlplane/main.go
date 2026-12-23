@@ -13,6 +13,7 @@
 //	CP_OIDC_ISSUER_URL, CP_OIDC_DISCOVERY_URL, CP_OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
 //	CP_ADMIN_EMAIL, ADMIN_PASSWORD (primeira conta, com CP_AUTH_MODE=local),
 //	CP_OIDC_ADMIN_ROLE, CP_MAX_SANDBOXES_PER_USER, CP_IDLE_TIMEOUT, CP_PROVIDER,
+//	CP_AUDIT_MIN_DAYS (menor prazo que a tela aceita para guardar a auditoria, 180),
 //	CP_RELAY_CA_FILE (CA do Relay, repassada às sandboxes),
 //	CP_KUBE_NAMESPACE, CP_KUBE_RUNTIME_CLASS, CP_KUBE_STORAGE_CLASS, CP_KUBE_SNAPSHOT_CLASS, CP_KUBE_*_SIZE,
 //	CP_KUBE_DOCKER_IMAGE (dockerd das sandboxes com Docker; exige CP_KUBE_RUNTIME_CLASS)
@@ -162,6 +163,10 @@ func run(log *slog.Logger) error {
 	if err != nil || maxPerUser < 1 {
 		return fmt.Errorf("CP_MAX_SANDBOXES_PER_USER precisa ser um número maior que zero")
 	}
+	auditMinDays, err := strconv.Atoi(env("CP_AUDIT_MIN_DAYS", strconv.Itoa(cp.DefaultAuditMinDays)))
+	if err != nil || auditMinDays < 1 {
+		return fmt.Errorf("CP_AUDIT_MIN_DAYS precisa ser um número de dias maior que zero")
+	}
 	idleTimeout, err := time.ParseDuration(env("CP_IDLE_TIMEOUT", "0"))
 	if err != nil || idleTimeout < 0 {
 		return fmt.Errorf("CP_IDLE_TIMEOUT precisa ser uma duração (ex.: 4h) ou 0 para desligar")
@@ -223,6 +228,7 @@ func run(log *slog.Logger) error {
 		OrgContext:    catalog.OrgContext,
 		MaxPerUser:    maxPerUser,
 		IdleTimeout:   idleTimeout,
+		AuditMinDays:  auditMinDays,
 		LostAfter:     lostAfter,
 	}
 	library := blueprints.NewLibrary(store, catalog.Blueprints, log)
@@ -256,6 +262,7 @@ func run(log *slog.Logger) error {
 	go svc.WatchReclaim(ctx, time.Minute)
 	go svc.WatchLost(ctx, lostAfter/4)
 	go svc.WatchUsage(ctx, time.Minute)
+	go svc.WatchRetention(ctx, 10*time.Minute)
 
 	sender, err := webhooks.NewSender(os.Getenv("CP_WEBHOOK_ALLOWED_CIDRS"), os.Getenv("CP_WEBHOOK_PROXY"))
 	if err != nil {

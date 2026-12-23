@@ -44,6 +44,8 @@ func (p *platform) Notify(userID, text string) {
 	p.notices = append(p.notices, userID+"|"+text)
 }
 
+func (p *platform) NotifyAdmins(_ context.Context, text string) { p.Notify("administração", text) }
+
 func (p *platform) trail() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

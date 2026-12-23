@@ -124,9 +124,9 @@ var teamMatrix = map[Action]string{
 }
 
 var orgMatrix = map[Action]string{
-	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin",
+	ManageAccess: "admin", ManageAgents: "admin", ManageLimits: "admin", ManageNetwork: "admin", ManageRetention: "admin",
 	ManageOrganization: "admin", ManageThemes: "admin", CreateTeam: "admin", UseAnyImage: "admin", RotateSigningKey: "admin", ManageImageExceptions: "admin", CleanImages: "admin", ManageWebhooks: "admin",
-	ReadAudit: join("admin", "auditor", former),
+	ReadAudit: join("admin", "auditor", former), ExportAudit: join("admin", "auditor", former),
 	ReadUsage: join("admin", "auditor", former),
 
 	ManageBudgets: "admin",
@@ -262,7 +262,7 @@ func TestAcoesMostradasNaInterface(t *testing.T) {
 	if want := []Action{DeleteSandbox, SuspendSandbox, ViewSandbox}; !slices.Equal(got, want) {
 		t.Errorf("admin na sandbox da Ana: %v", got)
 	}
-	if got := OrgActions(people["auditor"]); !slices.Equal(got, []Action{ReadAudit, ViewOrgProfile, ViewTeamUsage, ReadUsage}) {
+	if got := OrgActions(people["auditor"]); !slices.Equal(got, []Action{ExportAudit, ReadAudit, ViewOrgProfile, ViewTeamUsage, ReadUsage}) {
 		t.Errorf("auditor: %v", got)
 	}
 }

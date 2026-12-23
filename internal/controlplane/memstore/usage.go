@@ -152,28 +152,6 @@ func (s *Store) BeatUsage(context.Context) error {
 	return nil
 }
 
-// PurgeUsage apaga o uso antigo.
-func (s *Store) PurgeUsage(_ context.Context, before time.Time, limit int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	runs, sessions, tasks := limit, limit, limit
-	old := func(at time.Time, left *int) bool {
-		if *left == 0 || !at.Before(before) {
-			return false
-		}
-		*left--
-		return true
-	}
-	s.usage.runs = slices.DeleteFunc(s.usage.runs, func(r cp.UsageRun) bool { return r.EndedAt != nil && old(*r.EndedAt, &runs) })
-	s.usage.sessions = slices.DeleteFunc(s.usage.sessions, func(o usageSession) bool { return old(o.at, &sessions) })
-	for id, t := range s.usage.tasks {
-		if old(t.createdAt, &tasks) {
-			delete(s.usage.tasks, id)
-		}
-	}
-	return nil
-}
-
 // Usage soma o uso do período.
 func (s *Store) Usage(_ context.Context, q cp.UsageQuery) (cp.UsageReport, error) {
 	s.mu.Lock()

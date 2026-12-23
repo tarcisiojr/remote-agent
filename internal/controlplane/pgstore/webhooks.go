@@ -164,25 +164,32 @@ func (s *Store) emitOne(ctx context.Context, tx pgx.Tx, f cp.Fact) error {
 			return mapErr(err)
 		}
 	}
+	// O registro da auditoria acabou de nascer. A hora dele é a do banco, que pode
+	// estar um pouco atrás da que o webhook guardou ao ser criado.
+	since := f.At
+	if f.Audit != nil {
+		since = time.Time{}
+	}
 	// A trava impede que um webhook sumido no meio derrube a mudança, pela chave
 	// estrangeira, e não segura quem só o edita.
 	rows, err := tx.Query(ctx, `SELECT w.id, w.scope FROM webhooks w WHERE w.state = 'active' AND $1 = ANY(w.events)
 			AND EXISTS (SELECT 1 FROM webhook_policy WHERE enabled)
+			AND ($1 <> 'audit.recorded' OR w.scope = 'organization')
 			AND CASE w.scope WHEN 'personal' THEN w.owner_id::text = $2 WHEN 'team' THEN w.team_id = $3 ELSE true END
 			AND ($4::timestamptz IS NULL OR w.created_at <= $4)
-		ORDER BY w.id FOR KEY SHARE OF w`, string(f.Type), f.OwnerID, f.TeamID, orNull(f.At))
+		ORDER BY w.id FOR KEY SHARE OF w`, string(f.Type), f.OwnerID, f.TeamID, orNull(since))
 	if err != nil {
 		return err
-	}
-	type target struct {
-		id    string
-		scope cp.WebhookScope
 	}
 	targets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t target, err error) { return t, row.Scan(&t.id, &t.scope) })
 	if err != nil || len(targets) == 0 {
 		return err
 	}
 	owner, teamName := cp.EventPerson{ID: f.OwnerID}, ""
+	// Quem fez a ação já vem no registro da auditoria, e pode ser a plataforma.
+	if f.Audit != nil {
+		return s.enqueue(ctx, tx, f, f.Body(s.PublicURL, owner, nil), targets)
+	}
 	if err := tx.QueryRow(ctx, "SELECT name, coalesce((SELECT name FROM teams WHERE id = $2), '') FROM users WHERE id::text = $1", f.OwnerID, f.TeamID).
 		Scan(&owner.Name, &teamName); err != nil {
 		return mapErr(err)
@@ -191,7 +198,17 @@ func (s *Store) emitOne(ctx context.Context, tx pgx.Tx, f cp.Fact) error {
 	if f.TeamID != "" {
 		team = &cp.EventTeam{ID: f.TeamID, Name: teamName}
 	}
-	body := f.Body(s.PublicURL, owner, team)
+	return s.enqueue(ctx, tx, f, f.Body(s.PublicURL, owner, team), targets)
+}
+
+// target é um webhook que quer o evento.
+type target struct {
+	id    string
+	scope cp.WebhookScope
+}
+
+// enqueue põe o evento na fila de cada webhook, uma vez só.
+func (s *Store) enqueue(ctx context.Context, tx pgx.Tx, f cp.Fact, body cp.EventBody, targets []target) error {
 	for _, t := range targets {
 		if _, err := tx.Exec(ctx, insertDelivery+" ON CONFLICT (webhook_id, event_id) WHERE NOT manual DO NOTHING",
 			ids.New("whd-"), t.id, body.ID, string(f.Type), string(body.For(t.scope)), f.OwnerID, f.TeamID, f.SandboxID(), f.TriggerID(), false, time.Now().UTC()); err != nil {

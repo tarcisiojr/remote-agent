@@ -59,6 +59,20 @@ func (s *Service) Notify(userID, text string) {
 	})
 }
 
+// NotifyAdmins avisa quem cuida dos webhooks da organização, sem os bloqueados.
+func (s *Service) NotifyAdmins(ctx context.Context, text string) {
+	people, err := s.store.ListUsers(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "a administração não foi avisada", "erro", err)
+		return
+	}
+	for _, p := range people {
+		if !p.Disabled && Can(p, ManageWebhooks, OrgWide) {
+			s.Notify(p.ID, text)
+		}
+	}
+}
+
 // notifyNow avisa a pessoa e espera a entrega. Sem canal, não há o que entregar.
 func (s *Service) notifyNow(ctx context.Context, userID, text string) error {
 	s.notices.mu.Lock()

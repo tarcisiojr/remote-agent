@@ -318,6 +318,9 @@ func TestRotinaDoUso(t *testing.T) {
 	if err != nil || time.Since(last) > time.Minute {
 		t.Errorf("sem a batida: %v %v", last, err)
 	}
+	if err := e.Svc.PurgeExpired(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	r, err := e.Store.Usage(context.Background(), cp.UsageQuery{Edges: []time.Time{time.Now().AddDate(-2, 0, 0), time.Now()}})
 	if err != nil || len(r.Total.Sessions) != 0 || len(r.Total.Time) != 0 {
 		t.Errorf("o que passou de 400 dias fica: %+v %v", r.Total, err)

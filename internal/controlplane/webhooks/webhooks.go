@@ -45,6 +45,8 @@ type Secrets interface {
 type Platform interface {
 	cp.Auditor
 	Notify(userID, text string)
+	// NotifyAdmins avisa todos os que cuidam dos webhooks da organização.
+	NotifyAdmins(ctx context.Context, text string)
 }
 
 // Meter recebe as medidas das entregas. Os resultados são os Result* abaixo.
@@ -74,6 +76,7 @@ type Service struct {
 	log      *slog.Logger
 	now      func() time.Time
 	queue
+	losses
 }
 
 // New cria o serviço. meter pode ser nil.

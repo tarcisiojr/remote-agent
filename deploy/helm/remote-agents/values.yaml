@@ -76,6 +76,11 @@ webhooks:
   # endereços internos.
   proxy: ""
 
+audit:
+  # O menor prazo, em dias, que Configurações > Retenção de dados aceita para a
+  # auditoria. Só muda aqui: quem administra a plataforma não o fura pela tela.
+  minDays: 180
+
 sandboxes:
   # Criado pelo chart e mantido ao desinstalar, porque guarda os workspaces.
   namespace: ra-exec

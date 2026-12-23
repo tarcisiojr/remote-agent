@@ -432,6 +432,17 @@ func TestCustoDaSandboxEhSoDaDona(t *testing.T) {
 	if got, err := b.Svc.SandboxCost(ctx, b.Ana, sb.ID); err != nil || got.KeptDays != 400 {
 		t.Errorf("mais antiga que o uso guardado: %+v %v", got, err)
 	}
+	// O texto segue o prazo que a organização definiu.
+	for revision, days := range []int{0, 100} {
+		b.must(t, b.Svc.SetRetention(ctx, b.Admin, cp.DataRetention{UsageDays: days, Revision: int64(revision)}, true))
+		if got, err := b.Svc.SandboxCost(ctx, b.Ana, sb.ID); err != nil || got.KeptDays != days {
+			t.Errorf("com %d dias: %+v %v", days, got, err)
+		}
+	}
+	b.db.Fail("DataRetention")
+	if _, err := b.Svc.SandboxCost(ctx, b.Ana, sb.ID); !errors.Is(err, storetest.ErrInjected) {
+		t.Errorf("sem saber o prazo: %v", err)
+	}
 }
 
 // Sem saber o que a sandbox reservou, o custo é zero e diz que falta.

@@ -73,6 +73,9 @@ SEMPRE = [
     # O que esperava na fila já saiu depois da cópia, ou conta o que não vale mais.
     ("webhook_deliveries", "status", """UPDATE public.webhook_deliveries SET status = 'discarded', lease_until = NULL,
         body = CASE WHEN last_attempt_at IS NULL THEN '' ELSE body END WHERE status = 'pending'"""),
+    # Um prazo da época da cópia, que alguém pode ter aumentado depois, apagaria
+    # registros minutos após a restauração. Tudo fica até alguém os definir de novo.
+    ("data_retention", "revision", "UPDATE public.data_retention SET audit_days = 0, task_days = 0, usage_days = 0, revision = revision + 1"),
 ]
 
 SEM_AUTOMACAO = [

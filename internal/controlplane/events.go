@@ -34,6 +34,9 @@ const (
 	// Os de blueprint são os da manutenção dele: uma versão testada passou a valer, ou não.
 	EventBlueprintUpdated      EventType = "blueprint.updated"
 	EventBlueprintUpdateFailed EventType = "blueprint.update_failed"
+	// EventAuditRecorded leva cada registro da auditoria para fora. Só um webhook da
+	// organização o recebe.
+	EventAuditRecorded EventType = "audit.recorded"
 	// EventPing é o teste pedido na tela; ninguém o escolhe.
 	EventPing EventType = "ping"
 )
@@ -43,6 +46,14 @@ var EventTypes = []EventType{
 	EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed,
 	EventSandboxCreated, EventSandboxReady, EventSandboxSuspended, EventSandboxExpiring, EventSandboxDeleted, EventSandboxFailed,
 	EventSessionWaiting, EventChangeOpened, EventBlueprintUpdated, EventBlueprintUpdateFailed,
+}
+
+// EventsFor são os eventos que um webhook daquele alcance pode escolher.
+func EventsFor(scope WebhookScope) []EventType {
+	if scope == WebhookOrganization {
+		return append(slices.Clone(EventTypes), EventAuditRecorded)
+	}
+	return EventTypes
 }
 
 // EventVersion é a versão do formato dos corpos. Um campo novo não a muda; tirar
@@ -194,7 +205,7 @@ type EventWebhook struct {
 
 // EventBodies é o tipo de Data de cada evento, para a especificação da API.
 func EventBodies() map[EventType]any {
-	out := map[EventType]any{EventSessionWaiting: SessionEventData{}, EventChangeOpened: ChangeEventData{}, EventPing: PingEventData{}}
+	out := map[EventType]any{EventSessionWaiting: SessionEventData{}, EventChangeOpened: ChangeEventData{}, EventAuditRecorded: AuditEventData{}, EventPing: PingEventData{}}
 	for _, typ := range EventTypes {
 		switch kind, _, _ := strings.Cut(string(typ), "."); kind {
 		case "sandbox":
@@ -223,6 +234,8 @@ type Fact struct {
 	// Blueprint é o dos eventos blueprint.*.
 	Blueprint EventBlueprint
 	Reason    string
+	// Audit é o registro de audit.recorded.
+	Audit *AuditEntry
 	// Key identifica o que se vê mais de uma vez, como um alerta de pé: o mesmo
 	// fato dá sempre o mesmo evento. Vazio, cada fato é um evento.
 	Key string
@@ -361,6 +374,8 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 		Repository: outsideURL(f.Sandbox.RepoURL), URL: SessionURL(publicURL, f.Sandbox.ID, ""),
 	}
 	switch f.Type {
+	case EventAuditRecorded:
+		return AuditEventData{Entry: f.Audit.Outside()}
 	case EventBlueprintUpdated, EventBlueprintUpdateFailed:
 		return BlueprintEventData{EventAbout: about, Blueprint: f.Blueprint, Reason: f.Reason}
 	case EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed:
@@ -430,12 +445,13 @@ func (f Fact) SandboxID() string { return cmp.Or(f.Sandbox.ID, f.Task.SandboxID)
 func (f Fact) TriggerID() string { return f.Task.TriggerID }
 
 // validEvents confere os eventos escolhidos e os devolve sem repetir, na ordem
-// de sempre; nil se algum não existe.
-func validEvents(chosen []EventType) []EventType {
+// de sempre; nil se algum não existe ou não é daquele alcance.
+func validEvents(scope WebhookScope, chosen []EventType) []EventType {
+	known := EventsFor(scope)
 	for _, e := range chosen {
-		if !slices.Contains(EventTypes, e) {
+		if !slices.Contains(known, e) {
 			return nil
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(EventTypes), func(e EventType) bool { return !slices.Contains(chosen, e) })
+	return slices.DeleteFunc(slices.Clone(known), func(e EventType) bool { return !slices.Contains(chosen, e) })
 }

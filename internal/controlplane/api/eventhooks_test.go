@@ -115,6 +115,9 @@ func TestEventosSeguemAEspecificacao(t *testing.T) {
 		if strings.HasPrefix(string(typ), "task.") {
 			fact.Task, fact.Source = task, "gitlab"
 		}
+		if typ == cp.EventAuditRecorded {
+			fact = cp.AuditFact(cp.AuditEntry{ID: "aud-1", ActorID: "u1", Actor: "Ana", TokenID: "tok-1", TokenName: "CI", Action: "team.create", Target: "t1", Detail: "Vendas"})
+		}
 		body := fact.Body("https://agentes.example.com", cp.EventPerson{ID: "u1", Name: "Ana"}, &cp.EventTeam{ID: "t1", Name: "Pagamentos"})
 		if typ == cp.EventPing {
 			body.Full = []byte(`{"id":"evt-1","type":"ping","version":1,"timestamp":"2026-01-01T00:00:00Z","data":{"webhook":{"id":"whk-1","name":"CI"}}}`)

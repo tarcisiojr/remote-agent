@@ -41,6 +41,8 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("propostas", func(t *testing.T) { testProposals(t, newStore(t)) })
 	t.Run("temas", func(t *testing.T) { testThemes(t, newStore(t)) })
 	t.Run("auditoria", func(t *testing.T) { testAudit(t, newStore(t)) })
+	t.Run("auditoria para fora", func(t *testing.T) { testAuditEvents(t, newStore(t)) })
+	t.Run("prazos dos registros", func(t *testing.T) { testRetention(t, newStore(t)) })
 	t.Run("memoria", func(t *testing.T) { testMemories(t, newStore(t)) })
 	t.Run("perfis", func(t *testing.T) { testProfiles(t, newStore(t)) })
 	t.Run("automacao", func(t *testing.T) { testAutomation(t, newStore(t)) })

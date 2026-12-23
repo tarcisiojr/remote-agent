@@ -30,6 +30,7 @@ const (
 	RoutineUpkeep       = "blueprint_upkeep"
 	RoutineNetwork      = "network"
 	RoutinePrints       = "prints"
+	RoutineRetention    = "retention"
 )
 
 // Meter recebe as medidas do domínio. Os nomes são os das constantes acima:

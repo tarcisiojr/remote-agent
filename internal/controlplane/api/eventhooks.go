@@ -131,6 +131,7 @@ var eventSummaries = map[cp.EventType]string{
 	cp.EventChangeOpened:          "A plataforma abriu um merge request ou pull request",
 	cp.EventBlueprintUpdated:      "Uma versão testada de um blueprint passou a valer",
 	cp.EventBlueprintUpdateFailed: "Uma versão de um blueprint não passou na construção, na verificação ou no teste",
+	cp.EventAuditRecorded:         "Um registro entrou na auditoria",
 	cp.EventPing:                  "Teste pedido na tela",
 }
 
@@ -142,13 +143,17 @@ func eventDocs(schemas *schemas) (map[string]object, error) {
 	}
 	out := map[string]object{}
 	for typ, data := range cp.EventBodies() {
+		patience := "24"
+		if typ == cp.EventAuditRecorded {
+			patience = "72"
+		}
 		schema, err := eventSchema(schemas, typ, data)
 		if err != nil {
 			return nil, err
 		}
 		out[string(typ)] = object{"post": object{
 			"operationId": operationID(route{pattern: "ON /api/v1/" + string(typ)}), "summary": eventSummaries[typ], "tags": []string{"events"},
-			"description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
+			"description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até " + patience + " horas, com o mesmo `id`.",
 			"parameters": []object{
 				header("webhook-id", "O `id` do evento: o mesmo a cada tentativa"),
 				header("webhook-timestamp", "Horário da tentativa, em segundos desde 1970"),

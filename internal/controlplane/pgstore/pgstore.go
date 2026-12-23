@@ -496,9 +496,19 @@ func (s *Store) DeleteRepoBase(ctx context.Context, volume string) error {
 }
 
 func (s *Store) AppendAudit(ctx context.Context, e cp.AuditEntry) error {
-	_, err := s.pool.Exec(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail, public_id, token_id, token_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-		e.ActorID, e.Actor, e.Action, e.Target, e.Detail, ids.New("aud-"), e.TokenID, e.TokenName)
-	return err
+	return s.inTx(ctx, func(tx pgx.Tx) error { return s.appendAudit(ctx, tx, e) })
+}
+
+// appendAudit grava o registro e o evento dele, para os webhooks que levam a
+// auditoria para fora.
+func (s *Store) appendAudit(ctx context.Context, tx pgx.Tx, e cp.AuditEntry) error {
+	e.ID = ids.New("aud-")
+	err := tx.QueryRow(ctx, "INSERT INTO audit_log (actor_id, actor, action, target, detail, public_id, token_id, token_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING at",
+		e.ActorID, e.Actor, e.Action, e.Target, e.Detail, e.ID, e.TokenID, e.TokenName).Scan(&e.At)
+	if err != nil {
+		return err
+	}
+	return s.emitOne(ctx, tx, cp.AuditFact(e))
 }
 
 // audit lista a auditoria. rest é o resto da consulta, sem valores de fora.

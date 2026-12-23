@@ -462,9 +462,13 @@ func (s *Service) SandboxCost(ctx context.Context, user User, id string) (Sandbo
 	if err != nil {
 		return SandboxCost{}, fmt.Errorf("somando o custo da sandbox: %w", err)
 	}
+	kept, err := s.retention(ctx)
+	if err != nil {
+		return SandboxCost{}, err
+	}
 	out := SandboxCost{Cost: new(price.Cost(t)), Currency: price.Currency, UnknownResources: t.Unknown}
-	if sb.CreatedAt.Before(s.now().AddDate(0, 0, -usageKeepDays)) {
-		out.KeptDays = usageKeepDays
+	if sb.CreatedAt.Before(kept.before(ExpiredUsage, s.now())) {
+		out.KeptDays = kept.UsageDays
 	}
 	return out, nil
 }

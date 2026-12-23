@@ -181,9 +181,6 @@ type UsageStore interface {
 	EndRun(ctx context.Context, sandboxID string, at time.Time) error
 	// BeatUsage registra que a plataforma está no ar.
 	BeatUsage(ctx context.Context) error
-	// PurgeUsage apaga o que terminou antes de before, até limit de cada tipo.
-	// Trecho aberto fica.
-	PurgeUsage(ctx context.Context, before time.Time, limit int) error
 	Usage(ctx context.Context, q UsageQuery) (UsageReport, error)
 	// TeamsTime soma o tempo de cada time entre from e to; "" são os recursos
 	// pessoais. É o que Usage diz de cada um, sem contar mais nada.

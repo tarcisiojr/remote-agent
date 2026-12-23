@@ -82,6 +82,7 @@ spec:
             - { name: CP_BROWSER_IMAGE, value: {{ .Values.images.browser | quote }} }
             - { name: CP_MAX_SANDBOXES_PER_USER, value: {{ .Values.sandboxes.maxPerUser | quote }} }
             - { name: CP_IDLE_TIMEOUT, value: {{ .Values.sandboxes.idleTimeout | quote }} }
+            - { name: CP_AUDIT_MIN_DAYS, value: {{ .Values.audit.minDays | quote }} }
             - { name: CP_WEBHOOK_ALLOWED_CIDRS, value: {{ join "," .Values.webhooks.allowedCIDRs | quote }} }
             - { name: CP_WEBHOOK_PROXY, value: {{ .Values.webhooks.proxy | quote }} }
             - { name: CP_PROVIDER, value: kubernetes }

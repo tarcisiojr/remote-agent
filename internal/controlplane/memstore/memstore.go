@@ -50,6 +50,7 @@ type Store struct {
 	logins         []cp.LoginProvider
 	localLogin     bool
 	limits         *cp.Limits
+	retention      *cp.DataRetention
 	agents         *cp.AgentSettings
 	customAgents   map[string]cp.Agent
 	agentLeftovers map[string]bool
@@ -478,6 +479,12 @@ func (s *Store) DeleteTheme(_ context.Context, id string) error {
 func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendAudit(e)
+	return nil
+}
+
+// appendAudit grava o registro e o evento dele.
+func (s *Store) appendAudit(e cp.AuditEntry) {
 	e.ID = ids.New("aud-")
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
@@ -488,7 +495,7 @@ func (s *Store) AppendAudit(_ context.Context, e cp.AuditEntry) error {
 		}
 	}
 	s.audit = append(s.audit, e)
-	return nil
+	s.emit([]cp.Fact{cp.AuditFact(e)})
 }
 
 func (s *Store) recentAudit(limit int, match func(cp.AuditEntry) bool) []cp.AuditEntry {

@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-const (
-	// usageKeepDays é por quantos dias o uso fica guardado: dá para comparar um mês
-	// com o mesmo mês do ano anterior.
-	usageKeepDays = 400
-	// usagePurgeBatch é quantos registros de cada tipo saem por rodada.
-	usagePurgeBatch = 5000
-)
-
 // StartUsage acerta o uso com o que aconteceu enquanto a plataforma esteve fora do
 // ar. Chame ao subir, antes de Reconcile e de WatchLost, que mudam as sandboxes.
 func (s *Service) StartUsage(ctx context.Context) error {
@@ -48,14 +40,12 @@ func (s *Service) StartUsage(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// WatchUsage registra a cada interval que a plataforma está no ar e apaga o uso
-// antigo, até ctx terminar.
+// WatchUsage registra a cada interval que a plataforma está no ar, até ctx terminar.
 func (s *Service) WatchUsage(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		err := errors.Join(s.store.BeatUsage(ctx), s.store.PurgeUsage(ctx, s.now().AddDate(0, 0, -usageKeepDays), usagePurgeBatch))
-		s.routineDone(ctx, RoutineUsage, "registro do uso falhou", err)
+		s.routineDone(ctx, RoutineUsage, "registro do uso falhou", s.store.BeatUsage(ctx))
 		select {
 		case <-ctx.Done():
 			return

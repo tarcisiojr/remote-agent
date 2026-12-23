@@ -89,6 +89,8 @@ type Config struct {
 	OrgContext   string        // instruções da empresa entregues a todo agente
 	MaxPerUser   int           // padrão de Limits.SandboxesPerUser
 	IdleTimeout  time.Duration // padrão de Limits.IdleSuspend
+	// AuditMinDays é o menor prazo que a organização pode dar à auditoria.
+	AuditMinDays int
 	// LostAfter é há quanto tempo a sandbox precisa estar sem conexão para se
 	// perguntar por ela ao provider.
 	LostAfter      time.Duration
@@ -162,6 +164,7 @@ type ServiceStore interface {
 	LimitStore
 	AgentStore
 	AuditStore
+	RetentionStore
 	AccountStore
 	UsageStore
 	BudgetStore
@@ -246,6 +249,9 @@ func NewService(cfg Config, store ServiceStore, prov provider.Provider, live Liv
 	if cfg.LostAfter == 0 {
 		cfg.LostAfter = DefaultLostAfter
 	}
+	if cfg.AuditMinDays == 0 {
+		cfg.AuditMinDays = DefaultAuditMinDays
+	}
 	if cfg.MaxPerUser == 0 {
 		cfg.MaxPerUser = 5
 	}
@@ -271,13 +277,18 @@ func (s *Service) async(from context.Context, fn func(ctx context.Context)) {
 
 // Audit registra uma ação; falhas de auditoria são logadas, não interrompem a operação.
 func (s *Service) Audit(ctx context.Context, actor User, action, target, detail string) {
+	if err := s.store.AppendAudit(ctx, auditOf(actor, action, target, detail)); err != nil {
+		s.log.ErrorContext(ctx, "falha ao registrar auditoria", "acao", action, "erro", err)
+	}
+}
+
+// auditOf monta o registro do que actor fez.
+func auditOf(actor User, action, target, detail string) AuditEntry {
 	e := AuditEntry{ActorID: actor.ID, Actor: actor.Name, Action: action, Target: target, Detail: detail}
 	if actor.Token != nil {
 		e.TokenID, e.TokenName = actor.Token.ID, actor.Token.Name
 	}
-	if err := s.store.AppendAudit(ctx, e); err != nil {
-		s.log.ErrorContext(ctx, "falha ao registrar auditoria", "acao", action, "erro", err)
-	}
+	return e
 }
 
 // CreateSandbox registra a sandbox e a provisiona em segundo plano.
