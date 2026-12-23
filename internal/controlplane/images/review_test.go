@@ -354,3 +354,32 @@ func TestRefazerOAmbienteSoExigeAAssinatura(t *testing.T) {
 		cptest.WaitState(t, e.Env, sb.ID, cp.StateRunning)
 	}
 }
+
+// A imagem da plataforma sem pacotes, como a de um agente que é um executável só, segue
+// o prazo de todas: nem a base nova a repete.
+func TestImagemDaPlataformaSemPacotesNaoSeRepete(t *testing.T) {
+	e, _ := scanned(t)
+	e.prov.Scan = func(string) ([]provider.Vulnerability, error) { return nil, provider.ErrScanNothing }
+	want := func(n int, when string) {
+		t.Helper()
+		e.routines(t)
+		if got := e.scans("img:dev@"); got != n {
+			t.Fatalf("%s: %d verificações, e não %d", when, got, n)
+		}
+	}
+	want(1, "a primeira")
+	for range 3 {
+		e.now = e.now.Add(time.Minute)
+		want(1, "a cada rodada")
+	}
+	e.now = e.now.AddDate(0, 0, 1) // com ela, a base também anda um dia
+	want(1, "com a base nova")
+	e.prov.Push("img:dev", cptest.DigestOf("outra base"))
+	want(2, "com outro conteúdo")
+	if err := e.Store.RequestImageScan(t.Context(), cptest.DigestOf("outra base"), e.now); err != nil {
+		t.Fatal(err)
+	}
+	want(3, "a pedido")
+	e.now = e.now.AddDate(0, 0, 7)
+	want(4, "uma semana depois")
+}

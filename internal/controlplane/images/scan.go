@@ -72,7 +72,9 @@ func (s *Service) due(scan cp.ImageScan) bool {
 		return ok
 	case scan.Reason == cp.ScanNoDB || scan.Reason == cp.ScanOldDB:
 		return db.changed.After(scan.AttemptedAt) || idle >= scanRetry
-	case scan.Reason != "" && scan.Reason != cp.ScanNothing:
+	case scan.Reason == cp.ScanNothing: // uma base nova não traz o que ela não tem
+		return idle >= scanEvery
+	case scan.Reason != "":
 		return idle >= scanRetry
 	case scan.Base != "": // acompanha a base: o que vem dela é dela na mesma data
 		return scan.DBAt.Before(db.at) || idle >= scanEvery
