@@ -318,7 +318,7 @@ class EstadoAntigo(Caso):
               VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
             INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
             INSERT INTO network_lists (scope, target_id, hosts) VALUES ('blueprint', 'linux', '{{}}');
-            INSERT INTO teams (id, name) VALUES ('time-rede', 'Rede');
+            INSERT INTO teams (id, name, policy) VALUES ('time-rede', 'Rede', '{{}}');
             INSERT INTO team_members (team_id, user_id, role) VALUES ('time-rede', '{ANA}', 'member');
             INSERT INTO network_grants (blueprint_id, team_id, host, reason) VALUES ('linux', NULL, 'repo.example.com', 'bibliotecas'), (NULL, 'time-rede', 'registry.example.com', 'imagens');
             INSERT INTO network_requests (id, blueprint_id, host, reason, requested_by, status, expires_at)
