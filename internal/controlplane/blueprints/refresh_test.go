@@ -550,34 +550,39 @@ func TestARodadaDeUmaVersaoQueSumiuEncerra(t *testing.T) {
 }
 
 // Refeita com o mesmo conteúdo, a imagem nova tem o digest da antiga: apagar pela versão
-// que saiu, ou pela que o teste reprovou, levaria junto a que vale.
+// que saiu, ou pela que o teste reprovou, levaria junto a que vale. As antigas saem quando
+// o conteúdo muda.
 func TestAtualizacaoComOMesmoConteudo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := refreshSetup(t, nil)
-		e.Builder.Content = func(r provider.BuildRequest) string { return r.Dockerfile }
+		content := "a"
+		e.Builder.Content = func(provider.BuildRequest) string { return content }
 		exists := func(image string) bool {
 			_, err := e.Builder.ResolveImage(t.Context(), image)
 			return err == nil
 		}
 		old := e.detail(t).Versions[0].Image
-		for _, passed := range []bool{true, false, true} {
-			e.answer(protocol.Trial{Passed: passed})
+		for _, step := range []struct {
+			content string
+			passed  bool
+		}{{"a", true}, {"a", false}, {"a", true}, {"b", true}} {
+			content = step.content
+			e.answer(protocol.Trial{Passed: step.passed})
 			time.Sleep(8 * 24 * time.Hour)
 			e.pass(t, 5)
 			now, err := e.Blueprints.ByID(t.Context(), e.id)
-			if err != nil || !exists(now.Image) || (now.Image != old) != passed {
-				t.Fatalf("a versão em vigor perdeu a imagem: %+v %v", now, err)
-			}
-			if passed && exists(old) {
-				t.Fatal("ninguém mais usa a versão que saiu")
+			if err != nil || !exists(now.Image) || (now.Image != old) != step.passed {
+				t.Fatalf("%+v: a versão em vigor perdeu a imagem: %+v %v", step, now, err)
 			}
 			old = now.Image
 		}
-		images := map[string]bool{}
-		for _, v := range e.detail(t).Versions {
-			images[v.Image] = exists(v.Image)
-			if images[v.Image] != (v.Status == cp.VersionReady && v.Version == e.detail(t).Version) {
-				t.Errorf("versão %d, %s: a imagem existe: %v", v.Version, v.Status, images[v.Image])
+		d := e.detail(t)
+		if d.LatestVersion != 5 {
+			t.Fatalf("última versão: %d", d.LatestVersion)
+		}
+		for _, v := range d.Versions {
+			if exists(v.Image) != (v.Version == d.Version) {
+				t.Errorf("versão %d, %s: a imagem existe: %v", v.Version, v.Status, exists(v.Image))
 			}
 		}
 	})
