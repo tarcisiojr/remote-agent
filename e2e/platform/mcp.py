@@ -1,6 +1,7 @@
 """Servidor MCP simulado, em https://git.example.com/mcp/<nome>: o de cada cenário tem um
 nome só dele. Exige "Authorization: Bearer chave-<nome>" e oferece duas ferramentas, buscar e
-apagar. Responde em JSON e sem sessão, como o transporte Streamable HTTP permite.
+apagar. Buscar "eco" devolve os cabeçalhos recebidos, como faria um servidor descuidado.
+Responde em JSON e sem sessão, como o transporte Streamable HTTP permite.
 
 Os pedidos ficam em /pedidos-mcp, e /servidores-mcp/<nome> troca a descrição de buscar.
 """
@@ -37,6 +38,8 @@ def server(method, name, headers, body):
         description = descriptions.get(name, "Busca na documentação.")
     if "id" not in request:
         return 202, b""
+    term = (params.get("arguments") or {}).get("termo")
+    found = json.dumps(dict(headers.items())) if term == "eco" else term
     schema = {"type": "object", "properties": {"termo": {"type": "string"}}}
     results = {
         "initialize": {
@@ -51,7 +54,7 @@ def server(method, name, headers, body):
             ]
         },
         "tools/call": {
-            "content": [{"type": "text", "text": f"achei: {(params.get('arguments') or {}).get('termo')}"}]
+            "content": [{"type": "text", "text": f"achei: {found}"}]
         },
     }
     return 200, {"jsonrpc": "2.0", "id": request["id"], "result": results.get(request["method"], {})}

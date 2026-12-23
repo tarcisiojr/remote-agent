@@ -27,15 +27,17 @@ async function configured(id: string): Promise<Record<string, Entry>> {
   return (JSON.parse(text) as { mcpServers: Record<string, Entry> }).mcpServers
 }
 
-/** Faz um pedido de dentro da sandbox, como um agente com aquela configuração. */
-async function ask(id: string, entry: Entry, method: string, params: object = {}): Promise<Answer> {
+/** Manda uma mensagem de dentro da sandbox, como um agente com aquela configuração. */
+async function send(id: string, entry: Entry, message: object): Promise<Answer> {
   const headers = { ...entry.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }
   const flags = Object.entries(headers).flatMap(([name, value]) => ["-H", `${name}: ${value}`])
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  const curl = ["curl", "-s", "--noproxy", "*", "--max-time", "20", "-w", "\n%{http_code}", ...flags, "-d", body, entry.url]
+  const curl = ["curl", "-s", "--noproxy", "*", "--max-time", "20", "-w", "\n%{http_code}", ...flags, "-d", JSON.stringify(message), entry.url]
   const lines = (await docker("exec", await containerOf(id), ...curl)).trimEnd().split("\n")
   return { status: Number(lines.pop()), text: lines.join("\n") }
 }
+
+const ask = (id: string, entry: Entry, method: string, params: object = {}) =>
+  send(id, entry, { jsonrpc: "2.0", id: 1, method, params })
 
 const use = (id: string, entry: Entry, tool: string, termo = "x") =>
   ask(id, entry, "tools/call", { name: tool, arguments: { termo } })
@@ -90,13 +92,25 @@ test("o time cadastra um servidor na tela, e o agente o usa sem ver a credencial
     expect(JSON.stringify(calls[0].headers)).not.toMatch(/remote-agents-(local|session)/i)
   })
 
+  await test.step("um servidor que repete o que recebeu não devolve a credencial", async () => {
+    const echo = (await use(id, entry, "buscar", "eco")).text
+    expect(echo).toContain("Authorization")
+    expect(echo).toContain("***")
+    expect(echo).not.toContain(key)
+  })
+
+  await test.step("um lote de pedidos é recusado inteiro", async () => {
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "buscar", arguments: { termo: "lote" } } }
+    expect((await send(id, entry, [call, call])).status).toBe(400)
+  })
+
   // Do lado do servidor, todos são a mesma conta: quem administra vê aqui quem usou o quê.
   await test.step("a credencial não está na sandbox, e os argumentos não ficam em registro nenhum", async () => {
     const search = `env; grep -rs -m1 "$1" /home/dev /etc /run /tmp /var || true`
     expect(await docker("exec", "-u", "0", await containerOf(id), "sh", "-c", search, "sh", key)).not.toContain(key)
     const { results } = await admin.send<{ results: { action: string; detail?: string }[] }>("GET", "/api/v1/audit?_limit=200")
     const uses = results.filter((e) => e.action === "mcp.use" && e.detail?.includes(name)).map((e) => e.detail)
-    expect(uses).toHaveLength(2)
+    expect(uses).toHaveLength(3)
     expect(uses.join()).toContain("ferramenta buscar")
     for (const text of [JSON.stringify(results), await logsOf(`${platform.run}-controlplane-1`), await logsOf(`${platform.run}-relay-1`)]) {
       expect(text).not.toContain(key)
@@ -113,7 +127,7 @@ test("o time cadastra um servidor na tela, e o agente o usa sem ver a credencial
     const mine = Object.values(servers)[0]
     const stolen = { url: entry.url.replace(/127\.0\.0\.1:\d+/, new URL(mine.url).host), headers: mine.headers }
     expect((await use(other.id, stolen, "buscar")).status).toBe(404)
-    expect(await toolCallsTo(name)).toHaveLength(1)
+    expect(await toolCallsTo(name)).toHaveLength(2)
   })
 
   await test.step("uma ferramenta que muda é apontada até alguém testar", async () => {
@@ -134,7 +148,7 @@ test("o time cadastra um servidor na tela, e o agente o usa sem ver a credencial
     await app.getByRole("switch", { name: "Ligado" }).click()
     await expect(app.getByRole("button", { name: new RegExp(`^${name}.*desligado`) })).toBeVisible()
     expect((await use(id, entry, "buscar")).status).toBe(404)
-    expect(await toolCallsTo(name)).toHaveLength(1)
+    expect(await toolCallsTo(name)).toHaveLength(2)
   })
 })
 
@@ -150,7 +164,7 @@ test("uma tarefa sem ninguém por perto só alcança o servidor liberado para is
     enabled: true,
     unattended: false,
   }
-  const server = await person.api.send<{ id: string }>("POST", "/api/v1/profiles/me/mcp-servers", request)
+  const server = await person.api.send<{ id: string; version: number }>("POST", "/api/v1/profiles/me/mcp-servers", request)
   await person.api.send("POST", "/api/v1/connections", {
     provider: "gitlab",
     token: "token-ana",
@@ -198,6 +212,7 @@ test("uma tarefa sem ninguém por perto só alcança o servidor liberado para is
     ...request,
     headers: [{ name: "Authorization" }],
     unattended: true,
+    version: server.version,
   })
   expect((await use(id, entry, "buscar", "prazo")).text).toContain("achei: prazo")
 })

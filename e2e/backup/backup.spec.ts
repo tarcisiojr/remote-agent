@@ -211,12 +211,12 @@ test("tudo volta em outra plataforma, com a credencial usável", async ({ person
     results: [{ instructions: "Corrija o carrinho.", playbook: { id: playbook.id, version: 1 } }],
   })
   // O servidor MCP volta desligado e sem credencial: ela pode ter sido trocada depois da cópia.
-  const mcp = await ana.send<{ items: { id: string }[] }>("GET", "/api/v1/profiles/me/mcp-servers")
+  const mcp = await ana.send<{ items: { id: string; version: number }[] }>("GET", "/api/v1/profiles/me/mcp-servers")
   expect(mcp.items).toMatchObject([{ name: "docs", headers: ["Authorization"], enabled: false, unattended: false, ready: false }])
-  const [{ id: mcpId }] = mcp.items
-  const without = { ...server, headers: [{ name: "Authorization" }] }
+  const [{ id: mcpId, version }] = mcp.items
+  const without = { ...server, version, headers: [{ name: "Authorization" }] }
   expect((await ana.fetch("PUT", `/api/v1/mcp-servers/${mcpId}`, without)).ok()).toBe(false)
-  await ana.send("PUT", `/api/v1/mcp-servers/${mcpId}`, server)
+  await ana.send("PUT", `/api/v1/mcp-servers/${mcpId}`, { ...server, version })
   expect(await ana.send("POST", `/api/v1/mcp-servers/${mcpId}/test`)).toMatchObject({ tools: [{ name: "apagar" }, { name: "buscar" }] })
   expect(await ana.send("GET", `/api/v1/triggers/${trigger.id}/webhook`)).toMatchObject({ secret: trigger.secret })
 
