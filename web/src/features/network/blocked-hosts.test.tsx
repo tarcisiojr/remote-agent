@@ -242,3 +242,19 @@ it("mostra os pedidos para o time e para o blueprint, e só os desta sandbox", a
   expect(list.getByText("Para o blueprint API")).toBeTruthy()
   expect(list.queryByText("c.example.com")).toBeNull()
 })
+
+it("diz qual time alcança o destino em qualquer situação", async () => {
+  const teams = (host: string, ...of: Parameters<typeof block> extends [string, ...infer R] ? R : never) => ({
+    ...block(host, ...of),
+    teams: ["Web"],
+  })
+  seen(
+    teams("a.example.com", "request", "wildcard"),
+    teams("b.example.com", "pending", "wildcard"),
+    teams("c.example.com", "pending"),
+    teams("d.example.com", "none", "wildcard"),
+    teams("e.example.com", "none")
+  )
+  const { dialog } = await open()
+  expect(await dialog.findAllByText(/As sandboxes do time Web o alcançam: crie a sua lá/)).toHaveLength(5)
+})

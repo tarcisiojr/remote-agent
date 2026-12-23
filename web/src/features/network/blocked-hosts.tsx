@@ -121,10 +121,10 @@ export function BlockedHostsDialog({
 }
 
 /** O destino é de um time da pessoa, e a sandbox não. */
-function ofOtherTeam({ teams = [] }: SandboxBlock): string {
+function ofOtherTeam({ teams = [], next }: SandboxBlock): string {
   if (teams.length === 0) return ""
   const which = teams.length === 1 ? `do time ${teams[0]}` : `dos times ${teams.join(", ")}`
-  return ` As sandboxes ${which} o alcançam: crie a sua lá, ou peça para esta.`
+  return ` As sandboxes ${which} o alcançam: crie a sua lá${next === "request" ? ", ou peça para esta" : ""}.`
 }
 
 function explain(block: SandboxBlock, blueprint: string): string {
@@ -138,7 +138,7 @@ function explain(block: SandboxBlock, blueprint: string): string {
     case "request":
       return block.cause === "wildcard"
         ? "Este nome leva à rede interna, e só um curinga o libera. Se for um serviço da sua empresa, peça o nome completo."
-        : `A organização não libera este destino.${ofOtherTeam(block)}`
+        : "A organização não libera este destino."
     case "none":
       if (block.cause === "wildcard")
         return "Este nome leva à rede interna, e só um curinga o libera. Quem administra pode liberar o nome completo em Configurações → Rede."
@@ -169,7 +169,10 @@ function BlockRow({
       <span className="font-mono text-sm break-all">{block.host}</span>
       <p className="flex gap-1.5 text-sm text-pretty text-muted-foreground">
         {block.next === "pending" && <ClockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />}
-        <span>{explain(block, network.blueprint)}</span>
+        <span>
+          {explain(block, network.blueprint)}
+          {ofOtherTeam(block)}
+        </span>
       </p>
       <p className="text-xs text-muted-foreground">
         {block.count === 1 ? "1 tentativa" : `${block.count} tentativas`}, a última{" "}
