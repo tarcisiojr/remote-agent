@@ -387,7 +387,7 @@ class EstadoAntigo(Caso):
         self.assertEqual(sql("destino", "SELECT network_limit FROM sandboxes WHERE id = 'suspensa'"), ["{}"])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["auditoria|discarded|", "entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
-        self.assertEqual(sql("destino", "SELECT id, enabled, state FROM webhook_policy, webhooks ORDER BY id"), ["whk-1|t|active", "whk-siem|t|active"])
+        self.assertEqual(sql("destino", "SELECT w.id, p.enabled, w.state FROM webhook_policy p, webhooks w ORDER BY w.id"), ["whk-1|t|active", "whk-siem|t|active"])
         # A auditoria que esperava vira um período que falta no destino, à vista de quem administra.
         self.assertEqual(sql("destino", "SELECT audit_gap_since < now() - interval '29 days', audit_gap_until > now() - interval '1 day' FROM webhooks WHERE id = 'whk-siem'"), ["t|t"])
         # Um prazo antigo não apaga registros logo depois da restauração.
