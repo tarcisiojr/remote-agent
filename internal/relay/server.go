@@ -127,6 +127,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/watch", s.api(s.handleWatch))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/drive", s.api(s.handleDrive))
 	mux.HandleFunc("POST /v1/sandboxes/{id}/uploads", s.api(s.handleUpload))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/attachments", s.api(s.handleAttachments))
+	mux.HandleFunc("GET /v1/sandboxes/{id}/sessions/{name}/attachments/{file}", s.api(s.handleAttachment))
 	mux.HandleFunc("GET /v1/sandboxes/{id}/ports/{port}", s.api(s.handlePort))
 	mux.HandleFunc("PUT /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}/env/{name}", s.api(s.handleSetEnv))

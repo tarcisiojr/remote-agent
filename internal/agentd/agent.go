@@ -155,7 +155,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 	// Textos e variáveis chegam em JSON: "<" vira \u003c, seis vezes maior.
 	conn.SetReadLimit(controlReadLimit)
 
-	features := []string{protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive}
+	features := []string{protocol.FeatureSessionAgent, protocol.FeatureWatch, protocol.FeatureSuggest, protocol.FeatureDrive, protocol.FeatureAttachments}
 	if a.cfg.Browser != nil {
 		features = append(features, protocol.FeatureBrowser)
 	}
@@ -215,6 +215,10 @@ func (a *Agent) handleControl(ctx context.Context, conn *websocket.Conn, msg pro
 		go a.logErr("condução encerrada com erro", msg.StreamID, func() error { return a.serveDrive(ctx, msg) })
 	case protocol.TypeOpenUpload:
 		go a.logErr("anexo recusado", msg.StreamID, func() error { return a.serveUpload(ctx, msg) })
+	case protocol.TypeAttachments:
+		go a.answerAttachments(ctx, conn, msg)
+	case protocol.TypeOpenAttachment:
+		go a.logErr("anexo não enviado", msg.StreamID, func() error { return a.serveAttachment(ctx, msg) })
 	case protocol.TypeOpenPort:
 		go a.logErr("preview sem conexão", msg.StreamID, func() error { return a.servePort(ctx, msg) })
 	case protocol.TypeCreateSession, protocol.TypeKillSession, protocol.TypeSendInput:

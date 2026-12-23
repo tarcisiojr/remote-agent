@@ -429,3 +429,52 @@ func TestNavegador(t *testing.T) {
 		}
 	}
 }
+
+func TestAnexosPeloCliente(t *testing.T) {
+	born := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("born") != "2026-01-02T03:04:05Z" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.EscapedPath() {
+		case "/v1/sandboxes/sbx-1/sessions/s1/attachments":
+			_, _ = w.Write([]byte(`[{"id":"a b.txt","size":2}]`))
+		case "/v1/sandboxes/sbx-1/sessions/s1/attachments/a%20b.txt":
+			_, _ = w.Write([]byte("oi"))
+		case "/v1/sandboxes/velha/sessions/s1/attachments", "/v1/sandboxes/velha/sessions/s1/attachments/x":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"sandbox_outdated"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"attachment_not_found"}}`))
+		}
+	}))
+	defer relay.Close()
+	c, _ := New(relay.URL, "tok", "")
+	ctx := context.Background()
+	list, err := c.Attachments(ctx, "sbx-1", "s1", born)
+	if err != nil || len(list) != 1 || list[0].ID != "a b.txt" {
+		t.Fatalf("lista: %+v %v", list, err)
+	}
+	file, err := c.OpenAttachment(ctx, "sbx-1", "s1", born.In(time.FixedZone("BRT", -3*3600)), "a b.txt")
+	if err != nil || file.Size != 2 {
+		t.Fatalf("abrir: %+v %v", file, err)
+	}
+	if body, _ := io.ReadAll(file.Body); string(body) != "oi" {
+		t.Errorf("conteúdo: %q", body)
+	}
+	_ = file.Body.Close()
+	for sandbox, want := range map[string]error{"velha": cp.ErrSandboxOutdated, "sbx-1": cp.ErrNotFound} {
+		if _, err := c.OpenAttachment(ctx, sandbox, "s1", born, "x"); !errors.Is(err, want) {
+			t.Errorf("%s: %v", sandbox, err)
+		}
+	}
+	if _, err := c.Attachments(ctx, "velha", "s1", born); !errors.Is(err, cp.ErrSandboxOutdated) {
+		t.Errorf("lista da antiga: %v", err)
+	}
+	down, _ := New("http://127.0.0.1:1", "t", "")
+	if _, err := down.OpenAttachment(ctx, "sbx-1", "s1", born, "x"); err == nil {
+		t.Error("com o Relay fora do ar, deveria falhar")
+	}
+}

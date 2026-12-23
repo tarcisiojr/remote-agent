@@ -29,7 +29,7 @@ func (a *Agent) serveUpload(ctx context.Context, msg protocol.ControlMessage) er
 	defer conn.CloseNow()
 	conn.SetReadLimit(streamReadLimit)
 
-	path, err := receiveUpload(ctx, conn, a.cfg.AttachmentsDir, msg)
+	path, err := receiveUpload(ctx, conn, a.uploadDir(ctx, msg.Session), msg)
 	if err != nil {
 		_ = wsjson.Write(ctx, conn, protocol.UploadControl{Type: protocol.TypeUploadError, Message: err.Error()})
 		conn.Close(websocket.StatusNormalClosure, "")
@@ -99,7 +99,7 @@ func createAttachment(dir, filename string, now time.Time) (*os.File, string, er
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, "", fmt.Errorf("criando diretório de anexos: %w", err)
 	}
-	stamp := now.Format("20060102-150405")
+	stamp := now.Format(attachmentStamp)
 	for i := 0; i < maxNameAttempts; i++ {
 		name := stamp + "-" + filename
 		if i > 0 {

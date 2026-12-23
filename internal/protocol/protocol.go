@@ -20,6 +20,9 @@
 // Um fluxo de upload usa o mesmo mecanismo: o Relay envia o conteúdo em frames
 // binários, termina com UploadControl{Type: TypeEOF} e o agentd responde com
 // TypeUploadDone (caminho gravado) ou TypeUploadError.
+//
+// O de TypeOpenAttachment vai no outro sentido: o agentd manda TypeAttachmentSize, o
+// conteúdo e TypeEOF. Sem o TypeEOF, falta uma parte.
 package protocol
 
 import (
@@ -55,7 +58,11 @@ const (
 	TypeCreateSession = "create_session"
 	TypeKillSession   = "kill_session"
 	TypeOpenUpload    = "open_upload"
-	TypeSendInput     = "send_input"
+	// TypeAttachments lista os anexos de uma sessão, e TypeOpenAttachment abre um fluxo
+	// com o conteúdo de um. O agentd diz que os atende com FeatureAttachments.
+	TypeAttachments    = "attachments"
+	TypeOpenAttachment = "open_attachment"
+	TypeSendInput      = "send_input"
 	// TypeSuggestInput digita na sessão nascida em SessionCreatedAt um texto que o
 	// dono aceitou, só com o agente parado à espera de uma instrução. É uma mensagem
 	// própria porque um agentd antigo ignoraria um campo a mais em send_input e
@@ -88,6 +95,8 @@ const (
 	TypeEOF         = "eof"
 	TypeUploadDone  = "upload_done"
 	TypeUploadError = "upload_error"
+	// TypeAttachmentSize começa o fluxo de TypeOpenAttachment.
+	TypeAttachmentSize = "attachment_size"
 )
 
 // Recursos que o agentd declara no hello (ControlMessage.Features). Um agentd antigo
@@ -104,11 +113,17 @@ const (
 	FeatureDrive = "drive"
 	// FeatureVariables: busca as variáveis em AgentVariablesPath e atende TypeRefreshEnv.
 	FeatureVariables = "variables"
+	// FeatureAttachments: grava os anexos por sessão e atende TypeAttachments e
+	// TypeOpenAttachment.
+	FeatureAttachments = "attachments"
 )
 
 // StatusSessionNotFound é o código WebSocket que fecha o fluxo quando a sessão
 // pedida não existe.
 const StatusSessionNotFound = 4404
+
+// StatusAttachmentNotFound fecha o fluxo quando o anexo pedido não existe.
+const StatusAttachmentNotFound = 4405
 
 // Como o Relay fecha o fluxo de quem conduz: o dono digitou, ou fechou a última tela
 // dele na sessão.
@@ -286,8 +301,9 @@ type ControlMessage struct {
 	// Data é a resposta de workspace e o pedido e a resposta de browser, em JSON; até
 	// MaxWorkspaceData.
 	Data json.RawMessage `json:"data,omitempty"`
-	// SessionCreatedAt e LineEmpty são de suggest_input: a sessão certa, e a palavra
-	// do dono de que a linha está vazia. Delivery é a resposta.
+	// SessionCreatedAt, em suggest_input e nos pedidos de anexos, diz qual das sessões que
+	// já tiveram este nome. LineEmpty é a palavra do dono de que a linha está vazia, e
+	// Delivery, a resposta: os dois são de suggest_input.
 	SessionCreatedAt time.Time `json:"sessionCreatedAt,omitzero"`
 	LineEmpty        bool      `json:"lineEmpty,omitempty"`
 	Delivery         string    `json:"delivery,omitempty"`
@@ -332,12 +348,26 @@ func NewWorkspace(requestID, path string) ControlMessage {
 	return ControlMessage{Type: TypeWorkspace, RequestID: requestID, Text: path}
 }
 
-// UploadControl é a mensagem JSON de controle dentro de um fluxo de upload.
+// UploadControl é a mensagem JSON de controle dentro de um fluxo de anexo.
 type UploadControl struct {
 	Type    string `json:"type"`
 	Path    string `json:"path,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Size vem em TypeAttachmentSize, antes do conteúdo.
+	Size int64 `json:"size,omitempty"`
 }
+
+// Attachment é um anexo que está na sandbox.
+type Attachment struct {
+	// ID é o nome do arquivo gravado, com a data na frente; Name, o que a pessoa enviou.
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	Size int64     `json:"size"`
+	At   time.Time `json:"at"`
+}
+
+// MaxAttachments é quantos anexos TypeAttachments traz, os mais novos.
+const MaxAttachments = 200
 
 // TerminalControl é a mensagem JSON de controle dentro de um fluxo de terminal.
 type TerminalControl struct {
@@ -430,9 +460,20 @@ func NewKillSession(requestID, name string) ControlMessage {
 	return ControlMessage{Type: TypeKillSession, RequestID: requestID, Session: name}
 }
 
-// NewOpenUpload pede ao agentd que abra um fluxo para receber um anexo.
-func NewOpenUpload(streamID, filename string, size int64) ControlMessage {
-	return ControlMessage{Type: TypeOpenUpload, StreamID: streamID, Filename: filename, Size: size}
+// NewOpenUpload pede ao agentd que abra um fluxo para receber um anexo. session é
+// aquela em que a pessoa o anexou; vazia, ele fica sem sessão.
+func NewOpenUpload(streamID, session, filename string, size int64) ControlMessage {
+	return ControlMessage{Type: TypeOpenUpload, StreamID: streamID, Session: session, Filename: filename, Size: size}
+}
+
+// NewAttachments pede os anexos enviados na sessão nascida em born.
+func NewAttachments(requestID, session string, born time.Time) ControlMessage {
+	return ControlMessage{Type: TypeAttachments, RequestID: requestID, Session: session, SessionCreatedAt: born}
+}
+
+// NewOpenAttachment pede o conteúdo de um deles.
+func NewOpenAttachment(streamID, session string, born time.Time, id string) ControlMessage {
+	return ControlMessage{Type: TypeOpenAttachment, StreamID: streamID, Session: session, SessionCreatedAt: born, Filename: id}
 }
 
 // NewSessions cria o relatório de sessões enviado pelo agentd.
@@ -551,6 +592,19 @@ func (m ControlMessage) Validate() error {
 		return requireID("session", m.Session)
 	case TypeOpenUpload:
 		return validateUpload(m)
+	case TypeAttachments:
+		if err := requireID("requestId", m.RequestID); err != nil {
+			return err
+		}
+		return requireSession(m)
+	case TypeOpenAttachment:
+		if err := requireID("streamId", m.StreamID); err != nil {
+			return err
+		}
+		if !ValidFilename(m.Filename) {
+			return fmt.Errorf("%w: filename %q", ErrInvalidMessage, m.Filename)
+		}
+		return requireSession(m)
 	case TypeOpenPort:
 		if !ValidPort(m.Port) {
 			return fmt.Errorf("%w: porta %d", ErrInvalidMessage, m.Port)
@@ -619,7 +673,18 @@ func requireID(field, value string) error {
 	return nil
 }
 
+// requireSession exige a sessão e quando ela nasceu.
+func requireSession(m ControlMessage) error {
+	if m.SessionCreatedAt.IsZero() {
+		return fmt.Errorf("%w: início da sessão", ErrInvalidMessage)
+	}
+	return requireID("session", m.Session)
+}
+
 func validateUpload(m ControlMessage) error {
+	if m.Session != "" && !ValidID(m.Session) {
+		return fmt.Errorf("%w: session %q", ErrInvalidMessage, m.Session)
+	}
 	if err := requireID("streamId", m.StreamID); err != nil {
 		return err
 	}

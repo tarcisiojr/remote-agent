@@ -49,7 +49,7 @@ func frames(parts ...string) func(context.Context, *websocket.Conn) {
 
 func TestAnexoEmPartesEGravadoInteiro(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "anexos")
-	path, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "notas.txt", 8), frames("bom ", "dia\n"))
+	path, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "", "notas.txt", 8), frames("bom ", "dia\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAnexoQueNaoRespeitaOAnunciadoNaoFicaNoDisco(t *testing.T) {
 		},
 	} {
 		dir := t.TempDir()
-		if _, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "notas.txt", 8), send); !errors.Is(err, ErrUploadRejected) {
+		if _, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "", "notas.txt", 8), send); !errors.Is(err, ErrUploadRejected) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if left, _ := os.ReadDir(dir); len(left) != 0 {
@@ -78,7 +78,7 @@ func TestAnexoQueNaoRespeitaOAnunciadoNaoFicaNoDisco(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	_, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "notas.txt", 8), func(_ context.Context, conn *websocket.Conn) { conn.CloseNow() })
+	_, err := receiveFrom(t, dir, protocol.NewOpenUpload("s", "", "notas.txt", 8), func(_ context.Context, conn *websocket.Conn) { conn.CloseNow() })
 	if left, _ := os.ReadDir(dir); err == nil || len(left) != 0 {
 		t.Errorf("conexão que cai no meio: %v, sobrou %v", err, left)
 	}

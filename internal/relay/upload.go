@@ -22,12 +22,16 @@ const (
 
 var errUploadRejected = errors.New("anexo recusado pela sandbox")
 
-// handleUpload recebe um anexo (corpo bruto, nome em ?name=) e o repassa ao agentd,
+// handleUpload recebe um anexo (corpo bruto, nome em ?name=, sessão em ?session=) e o repassa ao agentd,
 // que grava o arquivo e devolve o caminho dentro da sandbox.
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
-	sandboxID, filename := r.PathValue("id"), r.URL.Query().Get("name")
+	sandboxID, filename, session := r.PathValue("id"), r.URL.Query().Get("name"), r.URL.Query().Get("session")
 	if !protocol.ValidFilename(filename) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "nome de arquivo inválido")
+		return
+	}
+	if session != "" && !protocol.ValidID(session) {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "nome de sessão inválido")
 		return
 	}
 	if r.ContentLength <= 0 {
@@ -42,7 +46,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, codeSandboxNotFound, ErrSandboxNotFound.Error())
 		return
 	}
-	path, err := s.forwardUpload(r.Context(), sandboxID, filename, r.ContentLength,
+	path, err := s.forwardUpload(r.Context(), sandboxID, session, filename, r.ContentLength,
 		http.MaxBytesReader(w, r.Body, protocol.MaxUploadSize))
 	switch {
 	case err == nil:
@@ -58,9 +62,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // forwardUpload abre um fluxo de upload com o agentd, envia o conteúdo e lê a resposta.
-func (s *Server) forwardUpload(ctx context.Context, sandboxID, filename string, size int64, body io.Reader) (string, error) {
+func (s *Server) forwardUpload(ctx context.Context, sandboxID, session, filename string, size int64, body io.Reader) (string, error) {
 	streamID := ids.Hex(16)
-	ps, err := s.hub.requestStream(ctx, sandboxID, protocol.NewOpenUpload(streamID, filename, size))
+	ps, err := s.hub.requestStream(ctx, sandboxID, protocol.NewOpenUpload(streamID, session, filename, size))
 	if err != nil {
 		return "", err
 	}

@@ -212,6 +212,49 @@ func (c *Client) Workspace(ctx context.Context, sandboxID, path string, out any)
 	return c.call(ctx, http.MethodGet, "/v1/sandboxes/"+url.PathEscape(sandboxID)+"/workspace?path="+url.QueryEscape(path), nil, out)
 }
 
+// Attachments lista os anexos da sessão nascida em born; ver cp.AttachmentSource.
+func (c *Client) Attachments(ctx context.Context, sandboxID, session string, born time.Time) ([]protocol.Attachment, error) {
+	var out []protocol.Attachment
+	err := c.call(ctx, http.MethodGet, attachmentsPath(sandboxID, session, "", born), nil, &out)
+	return out, attachmentError(err)
+}
+
+// OpenAttachment abre um deles. Quem recebe fecha o Body; cancelar ctx o interrompe.
+func (c *Client) OpenAttachment(ctx context.Context, sandboxID, session string, born time.Time, id string) (cp.AttachmentFile, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.String()+attachmentsPath(sandboxID, session, "/"+url.PathEscape(id), born), nil)
+	if err != nil {
+		return cp.AttachmentFile{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	logging.Propagate(ctx, req.Header)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return cp.AttachmentFile{}, fmt.Errorf("falando com o Relay: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
+		defer resp.Body.Close()
+		return cp.AttachmentFile{}, attachmentError(statusError(resp))
+	}
+	return cp.AttachmentFile{Body: resp.Body, Size: resp.ContentLength}, nil
+}
+
+func attachmentsPath(sandboxID, session, file string, born time.Time) string {
+	return "/v1/sandboxes/" + url.PathEscape(sandboxID) + "/sessions/" + url.PathEscape(session) + "/attachments" + file +
+		"?born=" + url.QueryEscape(born.UTC().Format(time.RFC3339Nano))
+}
+
+func attachmentError(err error) error {
+	if refused, ok := errors.AsType[*StatusError](err); ok {
+		switch refused.Code {
+		case "sandbox_outdated":
+			return cp.ErrSandboxOutdated
+		case "attachment_not_found":
+			return fmt.Errorf("%w: anexo", cp.ErrNotFound)
+		}
+	}
+	return err
+}
+
 // Browser pede uma ação no navegador da sandbox; ver cp.BrowserDriver.
 func (c *Client) Browser(ctx context.Context, sandboxID, session string, req protocol.BrowserRequest) (protocol.BrowserReply, error) {
 	var out protocol.BrowserReply

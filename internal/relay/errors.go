@@ -7,19 +7,20 @@ import (
 
 // Códigos de erro estáveis da API do Relay.
 const (
-	codeInvalidRequest  = "invalid_request"
-	codeSandboxNotFound = "sandbox_not_found"
-	codeSessionNotFound = "session_not_found"
-	codeSandboxOutdated = "sandbox_outdated"
-	codeOwnerAway       = "owner_away"
-	codeOwnerTyped      = "owner_typed"
-	codeSessionExists   = "session_exists"
-	codeTooLarge        = "too_large"
-	codeLengthRequired  = "length_required"
-	codeUploadRejected  = "upload_rejected"
-	codeAgentTimeout    = "agent_timeout"
-	codeAgentError      = "agent_error"
-	codeInternal        = "internal"
+	codeInvalidRequest     = "invalid_request"
+	codeSandboxNotFound    = "sandbox_not_found"
+	codeSessionNotFound    = "session_not_found"
+	codeAttachmentNotFound = "attachment_not_found"
+	codeSandboxOutdated    = "sandbox_outdated"
+	codeOwnerAway          = "owner_away"
+	codeOwnerTyped         = "owner_typed"
+	codeSessionExists      = "session_exists"
+	codeTooLarge           = "too_large"
+	codeLengthRequired     = "length_required"
+	codeUploadRejected     = "upload_rejected"
+	codeAgentTimeout       = "agent_timeout"
+	codeAgentError         = "agent_error"
+	codeInternal           = "internal"
 )
 
 type errorBody struct {
