@@ -417,6 +417,10 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     deleteTeamVariable: (teamId, id) =>
       mutate(`${team(teamId)}/variables/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
     getSandboxVariables: (sandboxId) => request(`${sbx(sandboxId)}/variables`, undefined, fetcher),
+    freeSandboxVariable: (sandboxId, name) =>
+      mutate(`${sbx(sandboxId)}/variables/${encodeURIComponent(name)}`, "PUT", undefined, fetcher),
+    holdSandboxVariable: (sandboxId, name) =>
+      mutate(`${sbx(sandboxId)}/variables/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
     listSchedules() {
       return listAll<Schedule>("/v1/schedules", fetcher)
     },

@@ -19,6 +19,10 @@ const { api, toast } = vi.hoisted(() => ({
     listTeamAccounts: vi.fn(),
     getOrganization: vi.fn(),
     listTeams: vi.fn(),
+    getPolicy: vi.fn(),
+    listSecrets: vi.fn(),
+    listVariables: vi.fn(),
+    listTeamVariables: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -62,6 +66,9 @@ beforeEach(() => {
   api.listTeamAccounts.mockResolvedValue({ rules: { enabled: true, anyRepo: false }, items: [] })
   api.getOrganization.mockResolvedValue({ name: "Acme", policy: { maintainersEdit: false } })
   api.listTeams.mockResolvedValue([])
+  api.getPolicy.mockResolvedValue({ sandbox: { taskVariables: { value: true, origin: "installation" } } })
+  api.listSecrets.mockResolvedValue(["NPM_TOKEN"])
+  api.listVariables.mockResolvedValue({ items: [], limit: 50 })
   api.runSchedule.mockResolvedValue(undefined)
   api.deleteSchedule.mockResolvedValue(undefined)
 })
@@ -378,4 +385,31 @@ it("quem volta ao time religa a tarefa com o robô de antes, que já vem escolhi
       expect.objectContaining({ teamId: TEAM_WEB.id, connectionId: robot.id })
     )
   )
+})
+
+it("a que recebe todas pede revisão, e só a escolha mudada é enviada", async () => {
+  api.listSchedules.mockResolvedValue([{ ...deps, variablesMode: "all", variables: { mode: "all", unreviewed: true } }])
+  renderWithQuery(<SchedulesBlock />)
+  await userEvent.click(await screen.findByRole("button", { name: /revisar as variáveis de Dependências/ }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalled())
+  expect(api.saveSchedule.mock.calls[0][1].variables).toBeUndefined()
+
+  await userEvent.click(await screen.findByRole("button", { name: /revisar as variáveis de Dependências/ }))
+  expect(screen.getByText(/vale também na sandbox deste agendamento já aberta/)).toBeTruthy()
+  await choose("Suas variáveis", "Só as que eu escolher")
+  expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled()
+  await userEvent.click(await screen.findByRole("checkbox", { name: "NPM_TOKEN" }))
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+  await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledTimes(2))
+  expect(api.saveSchedule.mock.calls[1][1].variables).toEqual({ mode: "named", names: ["NPM_TOKEN"] })
+})
+
+it("quem não é dono vê só o modo", async () => {
+  const can = deps.can.filter((c) => c !== "trigger:variables")
+  api.listSchedules.mockResolvedValue([{ ...deps, can, variablesMode: "named" }])
+  renderWithQuery(<SchedulesBlock />)
+  expect(await screen.findByText("Recebe algumas variáveis do dono")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Editar Dependências" }))
+  expect(screen.queryByRole("combobox", { name: "Suas variáveis" })).toBeNull()
 })

@@ -4,6 +4,7 @@ import {
   type SandboxVariable,
   type Setting,
   type TeamVariable,
+  type VariableChoice,
   type VariableOrigin,
   type VariableRequest,
 } from "./types"
@@ -20,13 +21,21 @@ type VariableApi = Pick<
   | "putTeamVariable"
   | "deleteTeamVariable"
   | "getSandboxVariables"
+  | "freeSandboxVariable"
+  | "holdSandboxVariable"
 >
 
 interface Deps {
   now: () => number
   /** Se as sandboxes do time recebem as dele, e quem decidiu. */
   enabled: (teamId: string) => Setting<boolean>
-  sandbox: (id: string) => { teamId?: string; repoUrl?: string }
+  /** Se as tarefas do time podem receber as da pessoa. */
+  tasks?: (teamId?: string) => boolean
+  sandbox: (id: string) => {
+    teamId?: string
+    repoUrl?: string
+    taskVariables?: { choice: VariableChoice; freed: string[] }
+  }
 }
 
 const LIMIT = 50
@@ -44,7 +53,7 @@ function checkName(name: string) {
 }
 
 /** As variáveis da demonstração, com a mesma precedência do servidor (ADR 0039). */
-export function demoVariables({ now, enabled, sandbox }: Deps): VariableApi {
+export function demoVariables({ now, enabled, tasks = () => true, sandbox }: Deps): VariableApi {
   let counter = 0
   const everywhere = new Set(["NPM_TOKEN"])
   const at = new Date(now()).toISOString()
@@ -94,6 +103,11 @@ export function demoVariables({ now, enabled, sandbox }: Deps): VariableApi {
     if (i < 0) throw new ApiError(404, "not_found", "não encontrado")
     list.splice(i, 1)
   }
+  const taskOf = (id: string) => {
+    const { taskVariables } = sandbox(id)
+    if (!taskVariables) throw new ApiError(409, "conflict", "Foi você que abriu esta sandbox: ela já recebe todas.")
+    return taskVariables
+  }
   return {
     async listSecrets() {
       return [...everywhere].sort()
@@ -127,14 +141,22 @@ export function demoVariables({ now, enabled, sandbox }: Deps): VariableApi {
       remove(ofTeam(teamId), id)
     },
     async getSandboxVariables(id) {
-      const { teamId, repoUrl = "" } = sandbox(id)
+      const { teamId, repoUrl = "", taskVariables: task } = sandbox(id)
       const repo = repoName(repoUrl)
       const team = teamId ? ofTeam(teamId).filter((v) => !v.repo || v.repo === repo) : []
       const off = !!teamId && !enabled(teamId).value
       const found = new Map<string, VariableOrigin[]>()
       const add = (name: string, origin: VariableOrigin) => found.set(name, [...(found.get(name) ?? []), origin])
-      own.filter((v) => v.repo === repo).forEach((v) => add(v.name, { scope: "own_repo", repo }))
-      everywhere.forEach((name) => add(name, { scope: "own" }))
+      const allowed = tasks(teamId)
+      const held = new Set<string>()
+      const mine = (name: string, origin: VariableOrigin) => {
+        const { choice, freed } = task ?? { choice: { mode: "all" }, freed: [] }
+        const goes = choice.mode === "all" || choice.names?.includes(name) || freed.includes(name)
+        if (!task || (allowed && goes)) add(name, origin)
+        else held.add(name)
+      }
+      own.filter((v) => v.repo === repo).forEach((v) => mine(v.name, { scope: "own_repo", repo }))
+      everywhere.forEach((name) => mine(name, { scope: "own" }))
       if (!off) {
         team.filter((v) => v.repo).forEach((v) => add(v.name, { scope: "team_repo", repo }))
         team.filter((v) => !v.repo).forEach((v) => add(v.name, { scope: "team" }))
@@ -142,7 +164,21 @@ export function demoVariables({ now, enabled, sandbox }: Deps): VariableApi {
       const items = [...found]
         .map(([name, [from, ...over]]): SandboxVariable => ({ name, from, over }))
         .sort((a, b) => a.name.localeCompare(b.name))
-      return { items, teamOff: off && team.length > 0, outdated: false }
+      return structuredClone({
+        items,
+        teamOff: off && team.length > 0,
+        outdated: false,
+        task: task && { mode: task.choice.mode, off: !allowed, freed: task.freed, held: [...held].sort() },
+      })
+    },
+    async freeSandboxVariable(id, name) {
+      checkName(name)
+      const task = taskOf(id)
+      task.freed = [...new Set([...task.freed, name])].sort()
+    },
+    async holdSandboxVariable(id, name) {
+      const task = taskOf(id)
+      task.freed = task.freed.filter((n) => n !== name)
     },
   }
 }

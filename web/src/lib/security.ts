@@ -20,6 +20,7 @@ export const FACTORY = {
   preview: true,
   browser: true,
   teamVariables: true,
+  taskVariables: true,
   publishPrints: false,
   blockFrom: "critical",
   unfixed: false,
@@ -106,6 +107,10 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       teamVariables: onlyOff(
         chosen<boolean>(FACTORY.teamVariables, org.sandbox?.teamVariables),
         team.sandbox?.teamVariables === false
+      ),
+      taskVariables: onlyOff(
+        chosen<boolean>(FACTORY.taskVariables, org.sandbox?.taskVariables),
+        team.sandbox?.taskVariables === false
       ),
       publishPrints: onlyOff(
         chosen<boolean>(FACTORY.publishPrints, org.sandbox?.publishPrints),

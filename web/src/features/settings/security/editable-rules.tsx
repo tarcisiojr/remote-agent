@@ -201,7 +201,7 @@ export function EditableRules({
       },
     }
   }
-  const allowed = (key: "docker" | "preview" | "browser" | "teamVariables") => {
+  const allowed = (key: "docker" | "preview" | "browser" | "teamVariables" | "taskVariables") => {
     const above = team ? base.sandbox[key].value : FACTORY[key]
     return {
       names: allowedName,
@@ -427,6 +427,11 @@ export function EditableRules({
             label="Variáveis de time"
             help="As sandboxes de um time recebem as variáveis que os maintainers guardam nele. Proibido, as sessões novas abrem sem elas; as já abertas continuam com os valores até terminar."
             {...allowed("teamVariables")}
+          />
+          <ChoiceRule
+            label="Variáveis da pessoa nas tarefas"
+            help="O dono de um gatilho ou agendamento escolhe quais das variáveis dele as tarefas recebem; um novo começa com nenhuma. Proibido, nenhuma vai, nem as já escolhidas."
+            {...allowed("taskVariables")}
           />
         </RuleList>
       </SettingsGroupBlock>

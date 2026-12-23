@@ -114,6 +114,14 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     opening:
       "As sandboxes de cada time voltam a receber as variáveis guardadas nele. O agente e quem conduz a sessão conseguem ler os valores.",
   },
+  "sandbox.taskVariables": {
+    label: "Variáveis da pessoa nas tarefas",
+    value: allowed,
+    closing:
+      "As tarefas de gatilhos e agendamentos deixam de receber as variáveis da pessoa, nas sessões novas, mesmo as que ela já escolheu ou liberou. As do time seguem a regra delas.",
+    opening:
+      "Os gatilhos e agendamentos voltam a entregar as variáveis que o dono de cada um escolheu, e as que ele liberou. Quem escreve a issue influencia o que o agente faz com elas.",
+  },
   "login.maxSeconds": {
     label: "Validade do login no navegador",
     value: formatDuration,

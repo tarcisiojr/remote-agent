@@ -1,4 +1,4 @@
-import { BellIcon, KeyRoundIcon, UnplugIcon } from "lucide-react"
+import { BellIcon, UnplugIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -13,6 +13,7 @@ import { ALERT_LABEL, requestedSecret } from "@/lib/session-alert"
 import { formatRelative } from "@/lib/session-status"
 import { cn } from "@/lib/utils"
 import { AlertIcon } from "./alert-icon"
+import { RequestedVariable } from "./requested-variable"
 import type { useBrowserNotices } from "./use-alert-notices"
 
 interface AlertsPopoverProps extends PanelProps {
@@ -89,18 +90,14 @@ export function AlertsPopover(props: AlertsPopoverProps) {
                   />
                   {secret && (
                     <div className="pr-3 pb-2.5 pl-9">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="pointer-coarse:h-11"
-                        onClick={() => {
+                      <RequestedVariable
+                        sandboxId={s.sandboxId}
+                        name={secret}
+                        onSecret={() => {
                           setOpen(false)
                           onSecret(secret)
                         }}
-                      >
-                        <KeyRoundIcon />
-                        Informar o valor de <span className="font-mono">{secret}</span>
-                      </Button>
+                      />
                     </div>
                   )}
                 </li>

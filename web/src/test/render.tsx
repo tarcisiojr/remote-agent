@@ -59,7 +59,7 @@ export const OWNER_CAN = {
     "suspend",
     "view",
   ].map((a) => `sandbox:${a}`),
-  trigger: ["account", "delete", "edit", "lend", "run", "secret", "view"].map((a) => `trigger:${a}`),
+  trigger: ["account", "delete", "edit", "lend", "run", "secret", "variables", "view"].map((a) => `trigger:${a}`),
   task: ["task:follow", "task:view"],
   memory: ["memory:delete", "memory:edit", "memory:view"],
   blueprint: ["blueprint:delete", "blueprint:edit", "blueprint:view"],

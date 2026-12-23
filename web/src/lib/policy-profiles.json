@@ -64,6 +64,7 @@
       "docker": true,
       "preview": true,
       "publishPrints": false,
+      "taskVariables": true,
       "teamVariables": true
     },
     "sharing": {
@@ -126,6 +127,7 @@
       "docker": false,
       "preview": false,
       "publishPrints": false,
+      "taskVariables": false,
       "teamVariables": false
     },
     "sharing": {

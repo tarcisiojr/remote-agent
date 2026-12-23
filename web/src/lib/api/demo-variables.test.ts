@@ -39,3 +39,28 @@ it("guarda, troca e apaga as da pessoa e as do time", async () => {
   await expect(api.putTeamVariable("outro", { name: "MAIS", value: "x" })).rejects.toMatchObject({ status: 409 })
   await expect(make(false).putTeamVariable("outro", { name: "B", value: "x" })).rejects.toMatchObject({ status: 409 })
 })
+
+it("na sandbox de uma tarefa, só chegam as escolhidas e as liberadas", async () => {
+  let open = true
+  const taskVariables = { choice: { mode: "none" as const }, freed: [] as string[] }
+  const api = demoVariables({
+    now: () => 0,
+    enabled: () => ({ value: true, origin: "installation" }),
+    tasks: () => open,
+    sandbox: () => ({ repoUrl: "https://gitlab.com/empresa/api.git", taskVariables }),
+  })
+  expect(await api.getSandboxVariables("sbx")).toMatchObject({
+    items: [],
+    task: { held: ["DATABASE_URL", "NPM_TOKEN"] },
+  })
+  await api.freeSandboxVariable("sbx", "NPM_TOKEN")
+  expect(await api.getSandboxVariables("sbx")).toMatchObject({
+    items: [{ name: "NPM_TOKEN" }],
+    task: { freed: ["NPM_TOKEN"] },
+  })
+  open = false
+  expect(await api.getSandboxVariables("sbx")).toMatchObject({ items: [], task: { off: true } })
+  await api.holdSandboxVariable("sbx", "NPM_TOKEN")
+  expect(taskVariables.freed).toEqual([])
+  await expect(make().freeSandboxVariable("sbx", "A")).rejects.toMatchObject({ status: 409 })
+})

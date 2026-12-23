@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { PencilIcon, PlayIcon, PlusIcon } from "lucide-react"
+import { PencilIcon, PlayIcon, PlusIcon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -16,8 +16,10 @@ import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { usePinnedSummary, useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
 import { useOrigin } from "@/features/teams/use-teams"
+import { OwnVariablesField } from "@/features/variables/own-variables-field"
 import { api, type Playbook, type Schedule, type ScheduleInput } from "@/lib/api"
 import { AUTO_BLUEPRINT, blueprintItems } from "@/lib/blueprint-choice"
+import { NO_VARIABLES, sameChoice, validChoice, variablesSummary } from "@/lib/own-variables"
 import { allows } from "@/lib/permissions"
 import { incomplete, workOf } from "@/lib/playbooks"
 import { formatRelative } from "@/lib/session-status"
@@ -34,7 +36,7 @@ import { Choice, RecurrenceFields } from "./recurrence-fields"
 import { describeCron, formatNextRun, fromCron, toCron } from "./schedule"
 import { SettingsGroupBlock } from "./settings-section"
 import { Stopped } from "./stopped"
-import { TaskAgentField, taskAgentName, usesPermissionMode, useTaskAgents } from "./task-agent-field"
+import { TaskAgentField, taskAgentName, taskAgentOf, usesPermissionMode, useTaskAgents } from "./task-agent-field"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
 
@@ -178,6 +180,7 @@ function ScheduleRow({
   const now = new Date()
   const origin = useOrigin()(s)
   const edits = allows(s, "trigger:edit")
+  const chooses = edits && allows(s, "trigger:variables")
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -196,6 +199,23 @@ function ScheduleRow({
         )}
         <ActsAs username={s.teamAccount} />
         <Stopped reason={s.blocked} />
+        {chooses && s.variables?.unreviewed ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 max-w-full justify-start self-start px-2 font-normal text-muted-foreground pointer-coarse:h-11"
+            aria-label={`${variablesSummary(s)}: revisar as variáveis de ${s.name}`}
+            onClick={onEdit}
+          >
+            <TriangleAlertIcon data-icon="inline-start" className="text-warning" />
+            <span className="truncate">
+              {variablesSummary(s)}
+              <span className="text-foreground"> · Revisar</span>
+            </span>
+          </Button>
+        ) : (
+          <p className="text-xs text-muted-foreground">{variablesSummary(s)}</p>
+        )}
         {s.lastEventAt && (
           <p className="text-xs text-muted-foreground">
             Última {formatRelative(new Date(s.lastEventAt), now)}: {s.lastEvent}
@@ -292,6 +312,9 @@ function ScheduleForm({
   const [recurrence, setRecurrence] = useState(() => fromCron(source?.cron ?? "0 9 * * 1-5"))
   // O que roda com a conta do dono só ele troca.
   const lends = !schedule || allows(schedule, "trigger:lend")
+  const chooses = !schedule || allows(schedule, "trigger:variables")
+  const saved = schedule?.variables ?? NO_VARIABLES
+  const [variables, setVariables] = useState(saved)
   const set = (change: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...change }))
   const { blueprint } = draft
   const repoUrl = draft.repoUrl.trim()
@@ -324,6 +347,7 @@ function ScheduleForm({
     (kept || !account.gone || !!account.picked) &&
     !blocked &&
     !!cron &&
+    validChoice(variables) &&
     !!recurrence.time
   const save = useMutation({
     mutationFn: () => {
@@ -331,7 +355,13 @@ function ScheduleForm({
       // quem troca o time, a que segue escolhida na tela: ela não vai sozinha.
       const stays = !!schedule && schedule.connectionId === account.selected && (schedule.teamId ?? "") !== draft.teamId
       const connectionId = account.picked ?? (((copy || stays) && account.selected) || undefined)
-      return api.saveSchedule(schedule?.id ?? null, { ...draft, repoUrl, connectionId, cron })
+      return api.saveSchedule(schedule?.id ?? null, {
+        ...draft,
+        repoUrl,
+        connectionId,
+        cron,
+        variables: chooses && !(schedule && sameChoice(variables, saved)) ? variables : undefined,
+      })
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
@@ -459,6 +489,16 @@ function ScheduleForm({
             }
             value={draft.teamId}
             onChange={(teamId) => set({ teamId })}
+          />
+        )}
+        {chooses && (
+          <OwnVariablesField
+            id="schedule-variables"
+            teamId={draft.teamId}
+            agent={taskAgentOf(draft.agent, agents)}
+            existing={schedule ? "schedule" : undefined}
+            value={variables}
+            onChange={setVariables}
           />
         )}
         {schedule && (

@@ -355,6 +355,8 @@ export interface SandboxRules {
   browser?: boolean
   /** As sandboxes do time recebem as variáveis dele. */
   teamVariables?: boolean
+  /** As tarefas de gatilhos e agendamentos recebem as variáveis da pessoa que o dono escolher. */
+  taskVariables?: boolean
   /** O agente publica prints no MR da tarefa, nos gatilhos que o ligam. De fábrica, não. */
   publishPrints?: boolean
 }
@@ -1067,12 +1069,36 @@ export interface SandboxVariable {
   over: VariableOrigin[]
 }
 
+export type OwnVariablesMode = "none" | "named" | "all"
+
+/** Que variáveis do dono as tarefas de um gatilho ou agendamento recebem. */
+export interface VariableChoice {
+  mode: OwnVariablesMode
+  /** Só com "named". */
+  names?: string[]
+  /** Veio da atualização, com todas, e o dono ainda não a conferiu. Só o servidor a marca. */
+  unreviewed?: boolean
+}
+
+/** O que a sandbox de uma tarefa recebe das variáveis do dono. */
+export interface TaskVariables {
+  mode: OwnVariablesMode
+  /** A regra de segurança as fecha, seja qual for a escolha. */
+  off: boolean
+  /** As que o dono liberou só nela; o valor pode ainda não existir. */
+  freed: string[]
+  /** As que o dono tem, valeriam nela e não chegam. */
+  held: string[]
+}
+
 export interface SandboxVariables {
   items: SandboxVariable[]
   /** O time tem variáveis para ela, e a regra não as deixa. */
   teamOff: boolean
   /** Sandbox antiga: só recebe as da pessoa que valem em todos os repositórios. */
   outdated: boolean
+  /** Só na sandbox de uma tarefa: na que a pessoa abriu, ela recebe todas. */
+  task?: TaskVariables | null
 }
 
 export interface TeamAccounts {
@@ -1372,6 +1398,10 @@ export interface Trigger extends Owned, Permitted {
   waitDays?: number
   /** O agente publica prints no MR das tarefas; nulo, desligado. */
   prints?: TriggerPrints | null
+  /** Que variáveis do dono as tarefas recebem. */
+  variablesMode?: OwnVariablesMode
+  /** O mesmo, com os nomes; só vem para o dono. */
+  variables?: VariableChoice
   /** Só vem na criação e em `getTriggerWebhook`. */
   secret?: string
 }
@@ -1498,6 +1528,8 @@ export interface CreateTriggerRequest {
   /** De 1 a 90; ausente, 35. */
   waitDays?: number
   prints?: TriggerPrints
+  /** Ausente, nenhuma. */
+  variables?: VariableChoice
 }
 
 /** Algo de fora ligado ao trabalho de uma sandbox, de qualquer ferramenta. */
@@ -1547,6 +1579,8 @@ export interface ScheduleInput {
   connectionId?: string
   /** Time que a vê; vazio, só o dono. */
   teamId: string
+  /** Variáveis do dono que as execuções recebem; ausente, fica como está, e numa nova, nenhuma. */
+  variables?: VariableChoice
 }
 
 export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitted {
@@ -1561,6 +1595,8 @@ export interface Schedule extends Omit<ScheduleInput, "teamId">, Owned, Permitte
   teamAccount?: string
   lastEvent: string
   lastEventAt: string | null
+  /** Que variáveis do dono as execuções recebem; os nomes, em `variables`, só vêm para ele. */
+  variablesMode?: OwnVariablesMode
 }
 
 /** Nota de aprendizado dos agentes, da pessoa ou de um time. */
@@ -2473,7 +2509,18 @@ export interface Page<T> {
 }
 
 export type TriggerPatch = Partial<
-  Pick<Trigger, "allowedUsers" | "instructions" | "listen" | "mention" | "agent" | "warm" | "connectionId" | "waitDays">
+  Pick<
+    Trigger,
+    | "allowedUsers"
+    | "instructions"
+    | "listen"
+    | "mention"
+    | "agent"
+    | "warm"
+    | "connectionId"
+    | "waitDays"
+    | "variables"
+  >
 > & {
   playbook?: PlaybookChoice
   review?: TriggerReview
@@ -2705,6 +2752,9 @@ export interface PlatformApi {
   deleteTeamVariable(teamId: string, id: string): Promise<void>
   /** De onde vem cada variável da sandbox; só a dona. */
   getSandboxVariables(sandboxId: string): Promise<SandboxVariables>
+  /** Libera para a sandbox de uma tarefa uma variável da pessoa, ou desfaz. */
+  freeSandboxVariable(sandboxId: string, name: string): Promise<void>
+  holdSandboxVariable(sandboxId: string, name: string): Promise<void>
   listTriggers(): Promise<Trigger[]>
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
   /** URL e segredo para configurar o webhook; só o dono consulta. */

@@ -12,7 +12,9 @@ import { useAccountChoice, useConnections } from "@/features/connections/use-con
 import { useSuggestion } from "@/features/playbooks/use-suggestion"
 import { useWork, WorkField } from "@/features/playbooks/work-field"
 import { TeamField } from "@/features/teams/team-field"
+import { OwnVariablesField } from "@/features/variables/own-variables-field"
 import { api, type Trigger, type TriggerListen, type TriggerPlaybook } from "@/lib/api"
+import { NO_VARIABLES, validChoice } from "@/lib/own-variables"
 import { incomplete, workRequest, type Work } from "@/lib/playbooks"
 import { parseUsernames, repoProvider } from "@/lib/scm"
 import { sourceName, type ToolSource } from "@/lib/trigger-source"
@@ -20,7 +22,7 @@ import { validateRepoUrl } from "@/lib/repo-url"
 import { DEFAULT_MENTION } from "../listen"
 import { ListenField } from "../listen-field"
 import { PERMISSION_MODES } from "../permission-modes"
-import { TaskAgentField, usesPermissionMode, useTaskAgents } from "../task-agent-field"
+import { TaskAgentField, taskAgentOf, usesPermissionMode, useTaskAgents } from "../task-agent-field"
 import type { TriggerDraft } from "../duplicate/drafts"
 import { useCommanding } from "./commanding"
 import { fixChoice, fixOf } from "./fix"
@@ -86,6 +88,8 @@ export function NewTriggerForm({
   const [review, setReview] = useState(reviewChoice(from?.review))
   const [fix, setFix] = useState(fixChoice(from?.fix))
   const [prints, setPrints] = useState(printsChoice(from?.prints))
+  // A cópia também nasce com nenhuma: levar uma credencial é uma escolha feita olhando para ela.
+  const [variables, setVariables] = useState(NO_VARIABLES)
   const [teamId, setTeamId] = useState(from?.teamId ?? "")
   const provider = repoProvider(repoUrl.trim(), useConnections().data)
   const sameRepo = from?.repoUrl === repoUrl.trim()
@@ -109,6 +113,7 @@ export function NewTriggerForm({
   const commanding = useCommanding(!tool && !!account.robot, repoUrl.trim(), teamId, parseUsernames(users))
   const valid =
     live &&
+    validChoice(variables) &&
     (!publishes || (!!audience.data && !audience.isFetching)) &&
     !commanding?.nobody &&
     !(account.gone && !account.picked && account.candidates.length > 0) &&
@@ -140,6 +145,7 @@ export function NewTriggerForm({
         waitDays: from?.waitDays,
         connectionId,
         teamId: teamId || undefined,
+        variables,
       }),
     onSuccess: async (t) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.triggers })
@@ -323,6 +329,14 @@ export function NewTriggerForm({
             }
             value={teamId}
             onChange={setTeamId}
+          />
+          <OwnVariablesField
+            id="trigger-variables"
+            className="sm:col-span-2"
+            teamId={teamId}
+            agent={taskAgentOf(agent, agents)}
+            value={variables}
+            onChange={setVariables}
           />
         </div>
         <FieldDescription>

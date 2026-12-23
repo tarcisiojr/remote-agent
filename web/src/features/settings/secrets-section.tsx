@@ -1,7 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { NewVariableForm, VariableList, type VariableItem } from "@/features/variables/variables-editor"
+import { useOwnVariables } from "@/features/variables/use-own-variables"
+import { NewVariableForm, VariableList } from "@/features/variables/variables-editor"
 import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { LoadError } from "./load-error"
@@ -10,15 +11,7 @@ import { SettingsSection } from "./settings-section"
 /** Variáveis de ambiente da pessoa: as que valem em todos os repositórios e as de um só. */
 export function SecretsSection({ initialName = "" }: { initialName?: string }) {
   const queryClient = useQueryClient()
-  const list = useQuery({
-    queryKey: queryKeys.secrets,
-    queryFn: async (): Promise<VariableItem[]> => {
-      const [everywhere, { items }] = await Promise.all([api.listSecrets(), api.listVariables()])
-      return [...everywhere.map((name) => ({ id: "", name, repo: "" })), ...items].sort(
-        (a, b) => a.name.localeCompare(b.name) || a.repo.localeCompare(b.repo)
-      )
-    },
-  })
+  const list = useOwnVariables()
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.secrets }),
@@ -47,7 +40,8 @@ export function SecretsSection({ initialName = "" }: { initialName?: string }) {
       <NewVariableForm initialName={initialName} onSave={save} />
       <p className="max-w-[65ch] text-sm text-pretty text-muted-foreground">
         Com o mesmo nome, a de um repositório vence a que vale em todos, e a sua vence a do time. Para ver de onde veio
-        cada uma, abra Variáveis no menu da sandbox.
+        cada uma, abra Variáveis no menu da sandbox. As tarefas de gatilhos e agendamentos só recebem as que você
+        escolher neles, em Automação.
       </p>
     </SettingsSection>
   )

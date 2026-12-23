@@ -1,11 +1,16 @@
 import type { ComponentProps } from "react"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, it, vi } from "vitest"
 
 import type { Connection } from "@/lib/api"
+import { renderWithQuery } from "@/test/render"
 import { makeSession } from "@/test/session"
 import { AlertsPopover } from "./alerts-popover"
+
+const { api } = vi.hoisted(() => ({ api: { getSandboxVariables: vi.fn(), freeSandboxVariable: vi.fn() } }))
+vi.mock("@/lib/api", () => ({ api }))
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const now = new Date("2026-12-20T12:00:00Z")
 const notices = { supported: true, enabled: false, blocked: false, setEnabled: vi.fn() }
@@ -61,10 +66,13 @@ it("leva ao formulário a variável que o agente pediu", async () => {
     alert: { kind: "question", text: "Pede a variável NPM_TOKEN: publicar o pacote", at: now, waiting: true },
   })
   const pergunta = makeSession({ key: "b", alert: { kind: "question", text: "Posso apagar?", at: now, waiting: true } })
-  render(<Bell sessions={[pede, pergunta]} onSecret={onSecret} />)
+  api.getSandboxVariables.mockResolvedValue({ items: [], teamOff: false, outdated: false })
+  renderWithQuery(<Bell sessions={[pede, pergunta]} onSecret={onSecret} />)
   await userEvent.click(screen.getByRole("button", { name: /Alertas/ }))
   expect(await screen.findAllByRole("button", { name: /Informar o valor/ })).toHaveLength(1)
-  await userEvent.click(screen.getByRole("button", { name: "Informar o valor de NPM_TOKEN" }))
+  const inform = screen.getByRole("button", { name: "Informar o valor de NPM_TOKEN" })
+  await waitFor(() => expect(inform).toBeEnabled())
+  await userEvent.click(inform)
   expect(onSecret).toHaveBeenCalledWith("NPM_TOKEN")
 })
 
@@ -83,4 +91,42 @@ it("mostra a conta de código que parou e leva a ela", async () => {
   expect(onAccounts).toHaveBeenCalled()
   rerender(<Bell sessions={[pede]} accounts={[account, { ...account, id: "con-2" }]} />)
   expect(screen.getByRole("button", { name: "Alertas: 1 sessão e 2 contas de código esperam você" })).toBeTruthy()
+})
+
+it.each([
+  ["a que a pessoa tem é liberada ali", { held: ["NPM_TOKEN"] }, "Liberar NPM_TOKEN nesta sandbox"],
+  ["a que ela não tem é informada antes", {}, "Informar o valor de NPM_TOKEN"],
+  ["com a regra fechada, só explica", { off: true }, null],
+])("numa tarefa, %s", async (_, task, action) => {
+  const onSecret = vi.fn()
+  api.freeSandboxVariable.mockResolvedValue(undefined)
+  api.getSandboxVariables.mockResolvedValue({
+    items: [],
+    task: { mode: "none", off: false, freed: [], held: [], ...task },
+  })
+  const alert = { kind: "question" as const, text: "Pede a variável NPM_TOKEN", at: now, waiting: true }
+  renderWithQuery(<Bell sessions={[makeSession({ key: "a", sandboxId: "sbx-1", alert })]} onSecret={onSecret} />)
+  await userEvent.click(screen.getByRole("button", { name: /Alertas/ }))
+  if (!action) {
+    expect(await screen.findByText(/As regras de segurança não deixam/)).toBeTruthy()
+    return
+  }
+  await userEvent.click(await screen.findByRole("button", { name: action }))
+  if (action.startsWith("Liberar")) expect(api.freeSandboxVariable).toHaveBeenCalledWith("sbx-1", "NPM_TOKEN")
+  else expect(onSecret).toHaveBeenCalledWith("NPM_TOKEN")
+})
+
+it.each([
+  ["nenhuma", { mode: "none" }, /Depois de salvar o valor, volte aqui para liberá-la: /],
+  ["pelo nome", { mode: "named" }, /volte aqui para liberá-la, se ela não chegar sozinha/],
+  ["todas", { mode: "all" }, null],
+  ["já liberada", { mode: "none", freed: ["NPM_TOKEN"] }, null],
+])("só manda voltar para liberar quando é preciso: %s", async (_, task, text) => {
+  api.getSandboxVariables.mockResolvedValue({ items: [], task: { off: false, freed: [], held: [], ...task } })
+  const alert = { kind: "question" as const, text: "Pede a variável NPM_TOKEN", at: now, waiting: true }
+  renderWithQuery(<Bell sessions={[makeSession({ key: "a", sandboxId: "sbx-1", alert })]} />)
+  await userEvent.click(screen.getByRole("button", { name: /Alertas/ }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Informar o valor de NPM_TOKEN" })).toBeEnabled())
+  if (text) expect(screen.getByText(text)).toBeTruthy()
+  else expect(screen.queryByText(/volte aqui/)).toBeNull()
 })

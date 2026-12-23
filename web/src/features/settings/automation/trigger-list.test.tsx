@@ -18,6 +18,10 @@ const { api, toast } = vi.hoisted(() => ({
     createTrigger: vi.fn(),
     deleteTrigger: vi.fn(),
     listAgents: vi.fn(),
+    getPolicy: vi.fn(),
+    listSecrets: vi.fn(),
+    listVariables: vi.fn(),
+    listTeamVariables: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -73,6 +77,7 @@ beforeEach(() => {
       ? { connectionId: "con-trabalho", reason: "", candidates: [account()] }
       : { connectionId: "", reason: "not_connected", candidates: [] }
   )
+  api.getPolicy.mockResolvedValue({ sandbox: { taskVariables: { value: true, origin: "installation" } } })
 })
 
 async function openForm(me: Partial<Me> = {}) {
@@ -103,6 +108,7 @@ it("cria o gatilho e mostra onde configurar o webhook", async () => {
     agent: "",
     permissionMode: "bypassPermissions",
     instructions: "",
+    variables: { mode: "none" },
   })
 })
 

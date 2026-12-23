@@ -30,6 +30,11 @@ export function usesPermissionMode(agentId: string, agents: Agent[]): boolean {
   return agentId === "" || claudeFamily(agents.find((a) => a.id === agentId))
 }
 
+/** O agente das tarefas; sem escolha, o padrão, que o blueprint pode trocar. */
+export function taskAgentOf(agentId: string | undefined, agents: Agent[]): Agent | undefined {
+  return agents.find((a) => (agentId ? a.id === agentId : a.default))
+}
+
 /** Nome do agente escolhido para as tarefas, para listas. */
 export function taskAgentName(agentId: string | undefined, agents: Agent[]): string {
   if (!agentId) return "O do ambiente"

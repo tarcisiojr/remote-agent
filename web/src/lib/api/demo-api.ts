@@ -57,6 +57,7 @@ import {
   type TokenReport,
   type Trigger,
   type TriggerPlaybook,
+  type VariableChoice,
   type Webhook,
   type WebhookDelivery,
   type WebhookPolicy,
@@ -128,6 +129,8 @@ interface DemoSandbox extends DemoKeeping {
   teamId?: string
   originTeam?: string
   accountTeam?: string
+  /** O que ela recebe das variáveis da pessoa, se é de uma tarefa. */
+  taskVariables?: { choice: VariableChoice; freed: string[] }
   /** Só nas de outra pessoa. */
   owner?: { id: string; name: string }
 }
@@ -135,7 +138,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep lend network open preview rename resume share suspend variables view"
+  "account activity cost delete handoff keep lend network open preview rename resume share suspend variables variables_free view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -160,7 +163,7 @@ const demoBoards = (repoUrl: string): BoardChoice[] => {
     },
   ]
 }
-const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
+const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret variables view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
   "team",
@@ -370,6 +373,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
           demoSession("testes", t0, 5_000_000, 240_000),
         ],
         ports: [5173, 8090],
+        taskVariables: { choice: { mode: "none" }, freed: [] },
       },
     ],
     [
@@ -1469,6 +1473,8 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     ...demoVariables({
       now,
       enabled: (teamId) => effectiveRules(organization.policy, findTeam(teamId).team.policy).sandbox.teamVariables,
+      tasks: (teamId) =>
+        effectiveRules(organization.policy, teams.get(teamId ?? "")?.team.policy).sandbox.taskVariables.value,
       sandbox: (id) => find(id),
     }),
     ...budgets,
@@ -2574,6 +2580,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         instructions: pinned?.instructions ?? req.instructions,
         playbook: pinned?.playbook ?? kept?.playbook,
         playbookContent: pinned?.playbook.content ?? kept?.playbookContent,
+        variables: req.variables ?? old?.variables ?? { mode: "none" },
         connectionId:
           req.connectionId ||
           (old?.repoUrl === req.repoUrl
@@ -2635,6 +2642,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         fix: req.source ? null : (req.fix ?? null),
         waitDays: req.waitDays ?? 35,
         prints: req.source ? null : (req.prints ?? null),
+        variables: req.variables ?? { mode: "none" },
         createdAt: new Date(now()).toISOString(),
       }
       triggers.push(trigger)
