@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { ApiError, type SessionShare, type SessionShares, type TeamMember } from "@/lib/api"
+import { LoginWatch } from "@/features/auth/login-watch"
 import { effectiveSharing } from "@/lib/sharing"
 import { renderWithQuery, TEAM_WEB } from "@/test/render"
 import { ControlStrip } from "./control-strip"
@@ -19,9 +20,10 @@ const { api, toast } = vi.hoisted(() => ({
     giveControl: vi.fn(),
     takeControl: vi.fn(),
     touchLogin: vi.fn(),
+    getLoginTime: vi.fn(),
     listTeamMembers: vi.fn(),
   },
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), dismiss: vi.fn() },
 }))
 vi.mock("sonner", () => ({ toast }))
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
@@ -292,7 +294,7 @@ it("pergunta se o dono está ali, e a resposta não vai para o terminal", async 
       <ControlStrip sandboxId="sbx-1" session="fix" now={now} />
     </>
   )
-  const strip = await screen.findByRole("status")
+  await screen.findByRole("status")
   screen.getByLabelText("terminal").focus()
   expect(screen.queryByRole("alertdialog")).toBeNull()
   api.getSessionShares.mockResolvedValue(list(60))
@@ -306,21 +308,78 @@ it("pergunta se o dono está ali, e a resposta não vai para o terminal", async 
   api.getSessionShares.mockResolvedValue(list(300))
   await userEvent.keyboard("{Enter}")
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
-  await waitFor(() => expect(strip).toHaveFocus())
+  await waitFor(() => expect(screen.getByText("Quem conduz: Duda")).toHaveFocus())
   expect(typed).not.toHaveBeenCalled()
   expect(api.takeControl).not.toHaveBeenCalled()
 })
 
-it("na pergunta, dá para retomar o controle", async () => {
-  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: true, idleIn: 20 }
-  api.getSessionShares.mockResolvedValue(overview([share({ watching: true, control })], { drive: true }))
-  api.takeControl.mockResolvedValue(undefined)
-  renderWithQuery(<ControlStrip sandboxId="sbx-1" session="fix" now={now} />)
-  const dialog = await screen.findByRole("alertdialog")
-  api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
-  await userEvent.click(within(dialog).getByRole("button", { name: "Retomar o controle" }))
+/** O terminal, a faixa e a vigia do login, que conta cada tecla como uso: a lista seguinte já vem renovada. */
+async function asked(idleIn = 20) {
+  const control = { expiresAt: new Date(2026, 11, 22, 14, 15).toISOString(), connected: true }
+  const list = (left: number) =>
+    overview([share({ watching: true, control: { ...control, idleIn: left } })], { drive: true })
+  const time = { endsIn: 43_200, idleSeconds: 0 }
+  api.getLoginTime.mockResolvedValue(time)
+  api.getSessionShares.mockResolvedValue(list(300))
+  api.touchLogin.mockImplementation(async () => {
+    api.getSessionShares.mockResolvedValue(list(300))
+    return time
+  })
+  const typed = vi.fn()
+  renderWithQuery(
+    <>
+      <LoginWatch entering={false} onEnterAgain={vi.fn()} />
+      <textarea aria-label="terminal" onKeyDown={typed} />
+      <ControlStrip sandboxId="sbx-1" session="fix" now={now} />
+    </>
+  )
+  await screen.findByRole("status")
+  screen.getByLabelText("terminal").focus()
+  api.getSessionShares.mockResolvedValue(list(idleIn))
+  const dialog = await screen.findByRole("alertdialog", {}, { timeout: 4000 })
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Estou aqui" })).toHaveFocus())
+  return { dialog, typed, list }
+}
+const gone = () => waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull(), { timeout: 4000 })
+
+it("chegar aos botões com o Tab não fecha a pergunta", async () => {
+  const { dialog } = await asked()
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}")
+  expect(api.touchLogin).toHaveBeenCalled()
+  await waitFor(() => expect(dialog).toHaveTextContent("Se você se afastar"), { timeout: 4000 })
+  const take = within(dialog).getByRole("button", { name: "Retomar o controle" })
+  expect(take).toHaveFocus()
+  api.takeControl.mockImplementation(async () => {
+    api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
+  })
+  await userEvent.keyboard("{Enter}")
   expect(api.takeControl).toHaveBeenCalledWith("sbx-1", "shr1")
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  await gone()
+  await waitFor(() => expect(screen.getByText("Ninguém mais conduz a sessão")).toHaveFocus())
+})
+
+it("o Esc também responde", async () => {
+  await asked()
+  await userEvent.keyboard("{Escape}")
+  await gone()
+  expect(api.takeControl).not.toHaveBeenCalled()
+})
+
+it("no corte com a pergunta aberta, o foco não volta ao terminal", async () => {
+  const { typed } = await asked()
+  api.getSessionShares.mockResolvedValue(overview([share({ watching: true })], { drive: true }))
+  await gone()
+  await waitFor(() => expect(screen.getByText("Ninguém mais conduz a sessão")).toHaveFocus())
+  await userEvent.keyboard("{Enter}")
+  expect(typed).not.toHaveBeenCalled()
+})
+
+it("respondida em outra aba, a pergunta some desta", async () => {
+  const { list } = await asked()
+  vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  api.getSessionShares.mockResolvedValue(list(299))
+  await gone()
+  vi.mocked(document.hasFocus).mockRestore()
 })
 
 it("mostra e tira as mudanças e os anexos de uma pessoa, dizendo antes o que ela verá", async () => {

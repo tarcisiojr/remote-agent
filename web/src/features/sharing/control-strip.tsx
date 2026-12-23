@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { KeyboardIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -23,7 +23,7 @@ import { useGiveControl, useSessionShares } from "./use-sharing"
 export function ControlStrip({ sandboxId, session, now }: { sandboxId: string; session: string; now: Date }) {
   const { data } = useSessionShares(sandboxId, session)
   const queryClient = useQueryClient()
-  const text = useRef<HTMLParagraphElement>(null)
+  const rest = useRef<HTMLParagraphElement>(null)
   const share = data?.shares.find((s) => s.control)
   useControlEnd(data?.shares)
   const renew = useGiveControl(sandboxId, session)
@@ -32,16 +32,22 @@ export function ControlStrip({ sandboxId, session, now }: { sandboxId: string; s
     onError: toastError("Não foi possível retomar o controle"),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) }),
   })
+  // Fica na página depois que a faixa sai: sem ele, o fim do controle devolveria o foco ao terminal.
+  const resting = (
+    <p ref={rest} tabIndex={-1} className="sr-only">
+      {share ? `Quem conduz: ${share.name}` : "Ninguém mais conduz a sessão"}
+    </p>
+  )
   if (!share?.control || !data) {
-    return null
+    return resting
   }
   const { name, control } = share
   const seconds = Math.min(DRIVE_PROPOSED, data.policy.driveSeconds.value)
   const left = (Date.parse(control.expiresAt) - now.getTime()) / 1000
-  return (
+  const strip = (
     <div className="flex flex-wrap items-center gap-2 border-b border-border bg-primary/10 px-3 py-1.5 text-sm">
       <KeyboardIcon aria-hidden className="size-4 shrink-0 text-primary" />
-      <p ref={text} tabIndex={-1} role="status" className="min-w-52 flex-1 text-pretty outline-hidden">
+      <p role="status" className="min-w-52 flex-1 text-pretty">
         <strong className="font-medium">
           {name} {control.connected ? "está no controle" : "pode assumir o controle"}
         </strong>{" "}
@@ -68,20 +74,28 @@ export function ControlStrip({ sandboxId, session, now }: { sandboxId: string; s
         {control.connected ? "Retomar o controle" : "Cancelar"}
       </Button>
       <StillThere
+        key={share.id}
         share={share}
         session={session}
         sandboxId={sandboxId}
         taking={take.isPending}
-        onTake={() => take.mutate(share.id)}
-        after={text}
+        onTake={() => !take.isPending && take.mutate(share.id)}
+        after={rest}
       />
     </div>
+  )
+  return (
+    <>
+      {resting}
+      {strip}
+    </>
   )
 }
 
 /**
  * Pergunta se o dono continua ali, antes de o servidor encerrar o controle por ausência. Tira o foco do terminal e
- * não o devolve a ele: a tecla que responde não pode virar uma tecla da sessão, que retomaria o controle.
+ * não o devolve a ele, nem quando o controle acaba com ela aberta: a tecla que responde não pode virar uma tecla da
+ * sessão, que retomaria o controle ou enviaria a linha que a outra pessoa deixou.
  */
 function StillThere({
   share,
@@ -96,35 +110,57 @@ function StillThere({
   session: string
   taking: boolean
   onTake: () => void
-  /** Recebe o foco depois da resposta. Sem nada clicável dentro: o diálogo focaria o botão, e um Enter segurado o apertaria. */
+  /**
+   * Recebe o foco depois. Precisa continuar na página sem a faixa, e não ter nada clicável dentro: o diálogo focaria o
+   * botão, e um Enter segurado o apertaria.
+   */
   after: RefObject<HTMLElement | null>
 }) {
   const here = useRef<HTMLButtonElement>(null)
   const queryClient = useQueryClient()
-  // O mesmo aviso de uso do login. Só a lista nova fecha a pergunta: é o servidor que decide.
+  const popup = useRef<HTMLDivElement>(null)
+  const { idleIn, connected } = share.control ?? {}
+  const due = idleIn !== undefined && idleIn <= DRIVE_ASK
+  // Aberta, a pergunta espera a escolha: chegar aos botões com o Tab já conta como uso, e a fecharia no caminho.
+  const [asking, setAsking] = useState(due)
+  const [answered, setAnswered] = useState(false)
+  if (due && !asking) {
+    setAsking(true)
+    setAnswered(false)
+  }
+  // Só a lista nova a fecha: é o servidor que decide. Respondida em outra aba, ela some daqui.
+  useEffect(() => {
+    const here = document.hasFocus() && popup.current?.contains(document.activeElement)
+    if (idleIn !== undefined && idleIn > DRIVE_ASK && (answered || !here)) {
+      setAsking(false)
+    }
+  }, [idleIn, answered])
+  // O mesmo aviso de uso do login.
   const stay = useMutation({
     mutationFn: async () => {
       await api.touchLogin()
       await queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) })
     },
+    onSuccess: () => setAnswered(true),
     onError: toastError("Não foi possível avisar que você está aqui"),
   })
-  const { idleIn, connected } = share.control ?? {}
   const answer = () => {
     if (!stay.isPending) stay.mutate()
   }
   return (
-    <AlertDialog open={idleIn !== undefined && idleIn <= DRIVE_ASK} onOpenChange={(open) => !open && answer()}>
-      <AlertDialogContent initialFocus={here} finalFocus={after}>
+    <AlertDialog open={asking} onOpenChange={(open) => !open && answer()}>
+      <AlertDialogContent ref={popup} initialFocus={here} finalFocus={after}>
         <AlertDialogHeader>
           <AlertDialogTitle>Você ainda está aí?</AlertDialogTitle>
           <AlertDialogDescription>
-            {share.name} {connected ? "está digitando" : "pode digitar"} nesta sessão com as suas contas. Sem resposta,
-            o controle volta para você em menos de um minuto.
+            {share.name} {connected ? "está digitando" : "pode digitar"} nesta sessão com as suas contas.{" "}
+            {due
+              ? "Sem resposta, o controle volta para você em menos de um minuto."
+              : "Se você se afastar, o controle volta para você."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button variant="outline" className="pointer-coarse:h-11" disabled={taking} onClick={onTake}>
+          <Button variant="outline" className="pointer-coarse:h-11" aria-disabled={taking} onClick={onTake}>
             {connected ? "Retomar o controle" : "Cancelar a oferta"}
           </Button>
           <Button ref={here} className="pointer-coarse:h-11" aria-disabled={stay.isPending} onClick={answer}>
