@@ -54,7 +54,7 @@ func TestTodaAcaoDaAuditoriaTemCategoria(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.calls("Audit", 5, 2)
-	c.calls("auditOf", 4, 1)
+	c.calls("NewAudit", 4, 1)
 	if len(c.found) < 150 {
 		t.Fatalf("a leitura do código achou só %d ações", len(c.found))
 	}

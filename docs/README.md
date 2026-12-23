@@ -92,5 +92,6 @@ Plataforma para provisionar ambientes remotos (VMs e pods) e operar **clients de
 | [0036](adr/0036-navegador-da-sandbox.md) | Navegador sem tela na sandbox, conduzido pelo agente: opcional, só pelo proxy, com prints só do dono | Aceito |
 | [0037](adr/0037-rede-por-time.md) | Rede por time: o destino segue a sandbox, e o nome completo se pede pela recusa | Aceito |
 | [0038](adr/0038-auditoria-para-fora.md) | A auditoria sai por arquivo e pelos webhooks, no mesmo formato, e os registros ganham prazo; sem encadeamento por hash | Aceito |
+| [0041](adr/0041-politica-por-arquivo.md) | Perfis de segurança e política por arquivo: comparar antes, aplicar tudo ou nada, e só o que muda | Aceito |
 
 Modelo de ADR: [adr/template.md](adr/template.md).
