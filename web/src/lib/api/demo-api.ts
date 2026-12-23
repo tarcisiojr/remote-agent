@@ -70,6 +70,7 @@ import { demoCheck, demoFindings } from "./demo-images"
 import { demoReviews } from "./demo-reviews"
 import { demoPolicyFile } from "./demo-policy-file"
 import { demoProfiles } from "./demo-profiles"
+import { demoVariables } from "./demo-variables"
 import { commandersOf } from "../commanders"
 import { demoPrints, demoPrintUrl } from "./demo-prints"
 import { demoBudgets, nextMonth } from "./demo-budgets"
@@ -126,7 +127,7 @@ interface DemoSandbox extends DemoKeeping {
 const verbs = (kind: string, list: string) => list.split(" ").map((v) => `${kind}:${v}`)
 const SANDBOX_CAN = verbs(
   "sandbox",
-  "account activity cost delete handoff keep lend network open preview rename resume share suspend view"
+  "account activity cost delete handoff keep lend network open preview rename resume share suspend variables view"
 )
 /** Os quadros de qualquer repositório na demonstração. */
 const demoBoards = (repoUrl: string): BoardChoice[] => {
@@ -155,7 +156,7 @@ const TRIGGER_CAN = verbs("trigger", "delete edit lend run secret view")
 const MEMORY_CAN = verbs("memory", "delete edit view")
 const TEAM_CAN = verbs(
   "team",
-  "accounts accounts_manage accounts_use edit members network network_request profile profile_edit share usage view webhooks"
+  "accounts accounts_manage accounts_use edit members network network_request profile profile_edit share usage variables variables_manage view webhooks"
 )
 const WEBHOOK_CAN = verbs("webhook", "delete edit view")
 
@@ -349,6 +350,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         id: "sbx-api",
         title: "Login falha com senha expirada",
         blueprint: "linux-claude",
+        teamId: "team-pagamentos",
         repoUrl: "https://gitlab.com/empresa/api.git",
         branch: "main",
         state: "running",
@@ -893,7 +895,6 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     }
     return proposals.splice(i, 1)[0]
   }
-  const secrets = new Set<string>(["NPM_TOKEN"])
   const triggers: Trigger[] = []
   let schedules: Schedule[] = []
   let limits = structuredClone(DEMO_LIMITS)
@@ -1407,6 +1408,11 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
 
   const api: PlatformApi = {
     ...profiles,
+    ...demoVariables({
+      now,
+      enabled: (teamId) => effectiveRules(organization.policy, findTeam(teamId).team.policy).sandbox.teamVariables,
+      sandbox: (id) => find(id),
+    }),
     ...budgets,
     ...demoRetention(),
     ...policyFile,
@@ -2356,18 +2362,6 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async disconnectGoogleChat() {
       googleChat = false
-    },
-    async listSecrets() {
-      return [...secrets].sort()
-    },
-    async putSecret(name) {
-      if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) {
-        throw new ApiError(400, "invalid_request", "Use MAIÚSCULAS, números e _.")
-      }
-      secrets.add(name)
-    },
-    async deleteSecret(name) {
-      secrets.delete(name)
     },
     async listSchedules() {
       return schedules.map((s) => ({ ...s, ...triggerState(s) }))

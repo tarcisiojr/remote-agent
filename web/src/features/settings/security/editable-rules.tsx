@@ -139,7 +139,7 @@ export function EditableRules({
       },
     }
   }
-  const allowed = (key: "docker" | "preview" | "browser") => {
+  const allowed = (key: "docker" | "preview" | "browser" | "teamVariables") => {
     const above = team ? base.sandbox[key].value : FACTORY[key]
     return {
       names: allowedName,
@@ -306,6 +306,11 @@ export function EditableRules({
             label="Navegador do agente"
             help="Nos blueprints que o ligam, o agente abre páginas num navegador sem tela e tira prints para o dono. Ele só alcança a sandbox e os destinos liberados na rede. Proibido, para também nas sandboxes abertas."
             {...allowed("browser")}
+          />
+          <ChoiceRule
+            label="Variáveis de time"
+            help="As sandboxes de um time recebem as variáveis que os maintainers guardam nele. Proibido, as sessões novas abrem sem elas; as já abertas continuam com os valores até terminar."
+            {...allowed("teamVariables")}
           />
         </RuleList>
       </SettingsGroupBlock>

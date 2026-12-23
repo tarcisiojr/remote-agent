@@ -3,10 +3,18 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { renderWithQuery } from "@/test/render"
-import { SecretsSection, validateSecretName } from "./secrets-section"
+import { validateVariableName } from "@/features/variables/variable-name"
+import { SecretsSection } from "./secrets-section"
 
 const { api, toast } = vi.hoisted(() => ({
-  api: { listSecrets: vi.fn(), putSecret: vi.fn(), deleteSecret: vi.fn() },
+  api: {
+    listSecrets: vi.fn(),
+    putSecret: vi.fn(),
+    deleteSecret: vi.fn(),
+    listVariables: vi.fn(),
+    putVariable: vi.fn(),
+    deleteVariable: vi.fn(),
+  },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/api", () => ({ api }))
@@ -16,13 +24,16 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.listSecrets.mockResolvedValue(["NPM_TOKEN"])
   api.putSecret.mockResolvedValue(undefined)
+  api.listVariables.mockResolvedValue({ items: [], limit: 50 })
+  api.putVariable.mockResolvedValue({})
+  api.deleteVariable.mockResolvedValue(undefined)
   api.deleteSecret.mockResolvedValue(undefined)
 })
 
 it("valida o nome da variável", () => {
-  expect(validateSecretName("")).toBeNull()
-  expect(validateSecretName("API_KEY")).toBeNull()
-  expect(validateSecretName("1X")).toMatch(/MAIÚSCULAS/)
+  expect(validateVariableName("")).toBeNull()
+  expect(validateVariableName("API_KEY")).toBeNull()
+  expect(validateVariableName("1X")).toMatch(/MAIÚSCULAS/)
 })
 
 it("salva uma variável nova com o nome em maiúsculas", async () => {
@@ -88,4 +99,21 @@ it("abre com o nome pedido pelo agente e o valor sem a senha do navegador", asyn
   expect(value.getAttribute("autocomplete")).toBe("new-password")
   await userEvent.type(value, "sk_1{Enter}")
   await waitFor(() => expect(api.putSecret).toHaveBeenCalledWith("STRIPE_KEY", "sk_1"))
+})
+
+it("guarda e remove uma que vale num repositório só", async () => {
+  const repo = "gitlab.example.com/acme/api"
+  api.listVariables.mockResolvedValue({ items: [{ id: "var-1", name: "NPM_TOKEN", repo }], limit: 50 })
+  renderWithQuery(<SecretsSection />)
+  expect(await screen.findByText("em todos os repositórios")).toBeTruthy()
+  await userEvent.type(screen.getByLabelText("Nome"), "API_KEY")
+  await userEvent.type(screen.getByLabelText("Valor"), "x")
+  await userEvent.type(screen.getByLabelText(/Repositório/), `${repo}{Enter}`)
+  await waitFor(() => expect(api.putVariable).toHaveBeenCalledWith({ name: "API_KEY", value: "x", repo }))
+  expect(api.putSecret).not.toHaveBeenCalled()
+
+  await userEvent.click(screen.getByRole("button", { name: `Remover NPM_TOKEN em ${repo}` }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }))
+  await waitFor(() => expect(api.deleteVariable).toHaveBeenCalledWith("var-1"))
+  expect(api.deleteSecret).not.toHaveBeenCalled()
 })

@@ -253,7 +253,7 @@ describe("contas de código na demonstração", () => {
     expect(await api.listSandboxes()).toHaveLength(5)
     await api.setOrganizationRepos({ ...ALL_REPOS, previous: only("gitlab.com/empresa/web") })
 
-    await expect(api.getTeamReposImpact("team-pagamentos", only())).resolves.toMatchObject({ sandboxes: 1 })
+    await expect(api.getTeamReposImpact("team-pagamentos", only())).resolves.toMatchObject({ sandboxes: 2 })
     await api.setTeamRepos("team-pagamentos", { ...only("gitlab.com/empresa/web"), previous: ALL_REPOS })
     await expect(api.getTeamRepos("team-pagamentos")).resolves.toEqual(only("gitlab.com/empresa/web"))
     await expect(api.matchConnection(used, { teamId: "team-pagamentos" })).resolves.toMatchObject({
@@ -475,7 +475,7 @@ it("liga e desliga os avisos no Google Chat", async () => {
 it("cuida dos times e devolve as sandboxes deles ao dono", async () => {
   const api = createDemoApi({ now: fixedNow, activityRate: 0 })
   const [pay] = await api.listTeams()
-  const theirs = (await api.listSandboxes()).find((s) => s.teamId === pay.id)!
+  const theirs = (await api.listSandboxes()).find((s) => s.teamId === pay.id && s.id === "sbx-relatorio")!
   expect(theirs.can).not.toContain("sandbox:open")
   expect((await api.me()).teams).toMatchObject([{ id: pay.id, role: "member" }])
 

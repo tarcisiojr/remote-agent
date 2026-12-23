@@ -19,6 +19,7 @@ export const FACTORY = {
   docker: true,
   preview: true,
   browser: true,
+  teamVariables: true,
   blockFrom: "critical",
   unfixed: false,
   unverified: false,
@@ -84,6 +85,10 @@ export function effectiveRules(org: Partial<TeamPolicy> = {}, team: Partial<Team
       docker: onlyOff(chosen<boolean>(FACTORY.docker, org.sandbox?.docker), team.sandbox?.docker === false),
       preview: onlyOff(chosen<boolean>(FACTORY.preview, org.sandbox?.preview), team.sandbox?.preview === false),
       browser: onlyOff(chosen<boolean>(FACTORY.browser, org.sandbox?.browser), team.sandbox?.browser === false),
+      teamVariables: onlyOff(
+        chosen<boolean>(FACTORY.teamVariables, org.sandbox?.teamVariables),
+        team.sandbox?.teamVariables === false
+      ),
     },
     teamAccounts: { enabled, anyRepo: enabled.value ? flag(!!org.teamAccountsAnyRepo, false) : enabled },
     boardMovers: onlyOff(flag(!!org.boardMovers, false), team.noBoardMovers),

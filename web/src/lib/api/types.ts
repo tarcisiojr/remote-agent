@@ -333,6 +333,8 @@ export interface SandboxRules {
   preview?: boolean
   /** O navegador sem tela que o agente usa, nos blueprints que o ligam. */
   browser?: boolean
+  /** As sandboxes do time recebem as variáveis dele. */
+  teamVariables?: boolean
 }
 
 /** Modelo de ambiente para criar sandboxes. */
@@ -883,6 +885,58 @@ export interface Connection {
 /** Conta de um time. `createdBy` é o nome de quem a cadastrou, só para quem cuida das contas. */
 export interface TeamAccount extends Connection {
   createdBy?: string
+}
+
+/** De quem é a variável e onde ela vale, da que vence à que cede. */
+export type VariableScope = "own_repo" | "own" | "team_repo" | "team"
+
+/** Uma variável num repositório ou de um time; o valor nunca volta. */
+export interface Variable {
+  id: string
+  name: string
+  /** "servidor/caminho"; vazio, vale em todos os repositórios. */
+  repo: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TeamVariable extends Variable {
+  /** Quem salvou o valor; só para quem cuida das variáveis do time. */
+  savedBy?: string
+}
+
+export interface TeamVariables {
+  items: TeamVariable[]
+  limit: number
+  /** Se as sandboxes do time as recebem, e quem decidiu. */
+  enabled: Setting<boolean>
+}
+
+export interface VariableRequest {
+  name: string
+  value: string
+  /** URL ou "servidor/caminho"; só no time pode faltar. */
+  repo?: string
+}
+
+export interface VariableOrigin {
+  scope: VariableScope
+  repo?: string
+}
+
+export interface SandboxVariable {
+  name: string
+  from: VariableOrigin
+  /** As de mesmo nome que cederam, da mais forte à mais fraca. */
+  over: VariableOrigin[]
+}
+
+export interface SandboxVariables {
+  items: SandboxVariable[]
+  /** O time tem variáveis para ela, e a regra não as deixa. */
+  teamOff: boolean
+  /** Sandbox antiga: só recebe as da pessoa que valem em todos os repositórios. */
+  outdated: boolean
 }
 
 export interface TeamAccounts {
@@ -2172,6 +2226,15 @@ export interface PlatformApi {
   listSecrets(): Promise<string[]>
   putSecret(name: string, value: string): Promise<void>
   deleteSecret(name: string): Promise<void>
+  /** Variáveis da pessoa que valem num repositório só. */
+  listVariables(): Promise<{ items: Variable[]; limit: number }>
+  putVariable(req: VariableRequest): Promise<Variable>
+  deleteVariable(id: string): Promise<void>
+  listTeamVariables(teamId: string): Promise<TeamVariables>
+  putTeamVariable(teamId: string, req: VariableRequest): Promise<TeamVariable>
+  deleteTeamVariable(teamId: string, id: string): Promise<void>
+  /** De onde vem cada variável da sandbox; só a dona. */
+  getSandboxVariables(sandboxId: string): Promise<SandboxVariables>
   listTriggers(): Promise<Trigger[]>
   createTrigger(req: CreateTriggerRequest): Promise<Trigger>
   /** URL e segredo para configurar o webhook; só o dono consulta. */

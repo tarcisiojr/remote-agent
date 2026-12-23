@@ -23,6 +23,8 @@ const ACTIONS: Record<string, string> = {
   "team.member_add": "incluiu uma pessoa no time",
   "team.member_role": "mudou o papel de uma pessoa no time",
   "team.member_remove": "tirou uma pessoa do time",
+  "team.variable_put": "salvou uma variável do time",
+  "team.variable_delete": "removeu uma variável do time",
   "sandbox.create": "criou a sandbox",
   "sandbox.claim": "usou uma sandbox de reserva em",
   "sandbox.move": "trocou a sandbox por uma de outro blueprint",

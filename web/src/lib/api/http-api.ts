@@ -387,6 +387,14 @@ export function createHttpApi(fetcher: typeof fetch = fetch): PlatformApi {
     },
     putSecret: (name, value) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "PUT", { value }, fetcher),
     deleteSecret: (name) => mutate(`/v1/secrets/${encodeURIComponent(name)}`, "DELETE", undefined, fetcher),
+    listVariables: () => request("/v1/variables", undefined, fetcher),
+    putVariable: (req) => mutate("/v1/variables", "PUT", req, fetcher),
+    deleteVariable: (id) => mutate(`/v1/variables/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    listTeamVariables: (teamId) => request(`${team(teamId)}/variables`, undefined, fetcher),
+    putTeamVariable: (teamId, req) => mutate(`${team(teamId)}/variables`, "PUT", req, fetcher),
+    deleteTeamVariable: (teamId, id) =>
+      mutate(`${team(teamId)}/variables/${encodeURIComponent(id)}`, "DELETE", undefined, fetcher),
+    getSandboxVariables: (sandboxId) => request(`${sbx(sandboxId)}/variables`, undefined, fetcher),
     listSchedules() {
       return listAll<Schedule>("/v1/schedules", fetcher)
     },

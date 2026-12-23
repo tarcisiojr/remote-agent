@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import {
   ArrowRightLeftIcon,
   CopyPlusIcon,
+  VariableIcon,
   ExternalLinkIcon,
   FolderGit2Icon,
   PauseIcon,
@@ -25,6 +26,7 @@ import { HandoffDialog } from "@/features/handoff/handoff-dialog"
 import { BlockedHostsDialog, BlockedHostsItem } from "@/features/network/blocked-hosts"
 import { useHandoff } from "@/features/handoff/use-handoffs"
 import { useOrigin } from "@/features/teams/use-teams"
+import { SandboxVariablesDialog } from "@/features/variables/sandbox-variables"
 import { api } from "@/lib/api"
 import { lifecycleText } from "@/lib/lifecycle"
 import { allows } from "@/lib/permissions"
@@ -46,6 +48,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [seeingBlocked, setSeeingBlocked] = useState(false)
+  const [seeingVariables, setSeeingVariables] = useState(false)
   const [handingOff, setHandingOff] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const { possible, actions, suspend, resume, askDelete, dialogs } = useSandboxActions(sandbox)
@@ -125,6 +128,12 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
             {allows(sandbox, "sandbox:handoff") && sandbox.repoUrl && (
               <HandoffItem sandbox={sandbox} onSelect={() => setHandingOff(true)} />
             )}
+            {allows(sandbox, "sandbox:variables") && (
+              <DropdownMenuItem onClick={() => setSeeingVariables(true)}>
+                <VariableIcon />
+                Variáveis
+              </DropdownMenuItem>
+            )}
             {allows(sandbox, "sandbox:network") && (
               <BlockedHostsItem sandbox={sandbox} onSelect={() => setSeeingBlocked(true)} />
             )}
@@ -164,6 +173,7 @@ export function SandboxMenu({ sandbox, trigger }: { sandbox: SandboxView; trigge
       <AccountDialog sandbox={sandbox} open={choosingAccount} onOpenChange={setChoosingAccount} />
       <RenameDialog sandbox={sandbox} open={renaming} onOpenChange={setRenaming} />
       <BlockedHostsDialog sandbox={sandbox} open={seeingBlocked} onOpenChange={setSeeingBlocked} />
+      <SandboxVariablesDialog sandbox={sandbox} open={seeingVariables} onOpenChange={setSeeingVariables} />
       <HandoffDialog sandbox={sandbox} open={handingOff} onOpenChange={setHandingOff} />
       <SaveBlueprintDialog
         sandboxId={sandbox.id}
