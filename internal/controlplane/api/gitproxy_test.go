@@ -526,13 +526,15 @@ func TestGitComOAcessoTrocadoNoCaminho(t *testing.T) {
 		return runGit(t, t.TempDir(), "-c", "http.extraHeader=Authorization: Bearer "+relayToken, "-c", "http.extraHeader="+protocol.SandboxHeader+": sbx-git",
 			"clone", h.ts.URL+protocol.PlatformGitPath+strings.TrimPrefix(server.URL, "http://")+"/grupo/api")
 	}
-	next, stopped := "bom", error(nil)
-	h.rotations.Use(func(_ context.Context, token string) (string, error) {
-		if token != "velho" {
-			t.Errorf("perguntou por %q", token)
-		}
-		return next, stopped
-	})
+	answer := func(next string, stopped error) {
+		h.rotations.Use(func(_ context.Context, token string) (string, error) {
+			if token != "velho" {
+				t.Errorf("perguntou por %q", token)
+			}
+			return next, stopped
+		})
+	}
+	answer("bom", nil)
 	if out, err := clone(); err == nil || !strings.Contains(out, "403") {
 		// O POST do git leva um corpo que não se relê: o clone para, e quem o fez repete.
 		t.Errorf("clone inteiro com o acesso velho: %v %s", err, out)
@@ -540,7 +542,7 @@ func TestGitComOAcessoTrocadoNoCaminho(t *testing.T) {
 	if !strings.Contains(seen(), "oauth2:velho@/grupo/api.git/info/refs") || !strings.Contains(seen(), "oauth2:bom@/grupo/api.git/info/refs") {
 		t.Errorf("a leitura devia seguir com o novo:\n%s", seen())
 	}
-	next, stopped = "", cp.ReconnectNeeded(cp.Connection{Provider: scm.GitLab, BaseURL: server.URL, Reconnect: cp.ReconnectRefused})
+	answer("", cp.ReconnectNeeded(cp.Connection{Provider: scm.GitLab, BaseURL: server.URL, Reconnect: cp.ReconnectRefused}))
 	if out, err := clone(); err == nil || !strings.Contains(out, "conectada de novo") {
 		t.Errorf("a conta que parou: %v %s", err, out)
 	}
