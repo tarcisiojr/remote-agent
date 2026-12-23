@@ -25,6 +25,10 @@ tests:
       - { series: 'remote_agents_db_pool_connections{component="controlplane",state="in_use"}', values: "2x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
       - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "0x50 1x9 0x140" }
+      # Sem listas por blueprint, não reconhecer as sandboxes não para ninguém.
+      - { series: 'remote_agents_network_identity_ok{component="controlplane"}', values: "0x200" }
+      - { series: 'remote_agents_network_lists_in_use{component="controlplane"}', values: "0x200" }
+      - { series: 'remote_agents_egress_connections_total{component="egress",decision="denied_unknown_caller"}', values: "0x200" }
     promql_expr_test:
       - expr: count(ALERTS) or vector(0)
         eval_time: 180m
@@ -68,11 +72,14 @@ tests:
       - { series: 'remote_agents_image_signature_refused_total{component="controlplane"}', values: "0+1x200" }
       - { series: 'remote_agents_db_pool_max_connections{component="controlplane"}', values: "10x200" }
       - { series: 'remote_agents_registry_stopped{component="controlplane"}', values: "1x200" }
+      - { series: 'remote_agents_network_identity_ok{component="controlplane"}', values: "0x200" }
+      - { series: 'remote_agents_network_lists_in_use{component="controlplane"}', values: "1x200" }
+      - { series: 'remote_agents_egress_connections_total{component="egress",decision="denied_unknown_caller"}', values: "0+1x200" }
     promql_expr_test:
-      # As dezessete que disparam em três horas, uma vez cada.
+      # As dezenove que disparam em três horas, uma vez cada.
       - expr: count(count by (alertname) (ALERTS{alertstate="firing"}))
         eval_time: 180m
-        exp_samples: [{ value: 17 }]
+        exp_samples: [{ value: 19 }]
       - expr: count by (component) (ALERTS{alertname="RemoteAgentsForaDoAr",alertstate="firing"})
         eval_time: 180m
         exp_samples: [{ labels: '{component="relay"}', value: 1 }]

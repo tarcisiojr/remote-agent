@@ -133,6 +133,22 @@ groups:
         annotations:
           summary: "Há blueprints sem atualização automática há mais de 7 dias"
           description: "A auditoria (blueprint.upkeep_paused) diz quais e por quê. Quem edita o blueprint retoma em Configurações, Blueprints, Manutenção."
+      - alert: RemoteAgentsRedeSemIdentificacao
+        expr: >-
+          remote_agents_network_identity_ok == 0 and on (component) remote_agents_network_lists_in_use == 1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "O proxy não reconhece as sandboxes, e há listas de rede por blueprint"
+          description: "As sandboxes ficam sem internet, para não passar do que a lista permite; o git da plataforma e o terminal continuam. Procure NAT entre as sandboxes e o proxy e confira o CNI: docs/operations/rede.md."
+      - alert: RemoteAgentsSaidaSemDono
+        expr: >-
+          sum(increase(remote_agents_egress_connections_total{decision="denied_unknown_caller"}[5m])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "O proxy recusa conexões porque não sabe de que sandbox elas são"
+          description: "Veja o result em remote_agents_egress_caller_lookups_total. error é o control plane, o Docker ou a API do Kubernetes sem responder; unknown e ambiguous são endereços que o provedor não liga a uma sandbox só."
       - alert: RemoteAgentsServidorDeCodigoFalha
         expr: >-
           sum by (provider) (rate(remote_agents_scm_requests_total{result="error"}[15m])) / sum by (provider) (rate(remote_agents_scm_requests_total[15m])) > 0.5 and sum by (provider) (increase(remote_agents_scm_requests_total{result="error"}[15m])) > 10

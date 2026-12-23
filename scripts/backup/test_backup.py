@@ -312,6 +312,12 @@ class EstadoAntigo(Caso):
             INSERT INTO handoffs (id, sandbox_id, owner_id, user_id, title, branch, commit_id, summary, created_at, expires_at)
               VALUES ('hof-1', 'ligada', '{ANA}', '{BIA}', 'Login', 'login', 'a', 'resumo', {VELHO}, now() + interval '1 day');
             INSERT INTO sandbox_briefs (sandbox_id, from_id, from_name, text, created_at) VALUES ('ligada', '{BIA}', 'Bia', 'resumo', {VELHO});
+            INSERT INTO network_lists (scope, target_id, hosts) VALUES ('blueprint', 'linux', '{{}}');
+            INSERT INTO network_grants (blueprint_id, host, reason) VALUES ('linux', 'repo.example.com', 'bibliotecas');
+            INSERT INTO network_requests (id, blueprint_id, host, reason, requested_by, status, expires_at)
+              VALUES ('nrq-1', 'linux', 'cdn.example.com', 'bibliotecas', '{ANA}', 'pending', now() + interval '1 day');
+            INSERT INTO network_identity (state, checked_at) VALUES ('ok', {VELHO});
+            UPDATE sandboxes SET network_limit = '{{}}' WHERE id = 'suspensa';
             INSERT INTO webhook_policy (enabled, hosts) VALUES (true, '{{}}');
             INSERT INTO webhooks (id, owner_id, scope, name, url, host, events, state, created_at)
               VALUES ('whk-1', '{ANA}', 'personal', 'CI', 'https://ci.example.com', 'ci.example.com', '{{task.failed}}', 'active', {VELHO});
@@ -344,6 +350,11 @@ class EstadoAntigo(Caso):
         # Nem o trabalho que esperava resposta; o resumo do que já foi aceito fica.
         self.assertEqual([sql(b, "SELECT count(*) FROM handoffs") for b in ("origem", "destino")], [["1"], ["0"]])
         self.assertEqual(sql("destino", "SELECT sandbox_id, text FROM sandbox_briefs"), ["ligada|resumo"])
+        # Nem um destino liberado a um blueprint, que pode ter sido encerrado; o que restringe fica.
+        for tabela in ("network_grants", "network_requests", "network_identity"):
+            self.assertEqual([sql(b, f"SELECT count(*) FROM {tabela}") for b in ("origem", "destino")], [["1"], ["0"]], tabela)
+        self.assertEqual(sql("destino", "SELECT target_id, hosts FROM network_lists"), ["linux|{}"])
+        self.assertEqual(sql("destino", "SELECT network_limit FROM sandboxes WHERE id = 'suspensa'"), ["{}"])
         # Nenhum evento velho sai de novo; os webhooks continuam ligados.
         self.assertEqual(sql("destino", "SELECT id, status, body FROM webhook_deliveries ORDER BY id"), ["entregue|delivered|corpo", "nova|discarded|", "tentada|discarded|corpo"])
         self.assertEqual(sql("destino", "SELECT enabled, state FROM webhook_policy, webhooks"), ["t|active"])

@@ -229,6 +229,7 @@ func (s *Service) requireIdentity(ctx context.Context) error {
 		if !on {
 			return nil
 		}
+		return ErrNotChecked
 	}
 	return ErrNotIdentified
 }

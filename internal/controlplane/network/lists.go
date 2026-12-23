@@ -25,6 +25,8 @@ var (
 	ErrListChanged = &Refusal{"network_list_changed", "Outra pessoa mudou esta lista. Carregue a atual antes de salvar."}
 	// ErrNotIdentified: restringir agora derrubaria a rede de todos.
 	ErrNotIdentified = &Refusal{"network_not_identified", "A plataforma ainda não reconhece de qual sandbox vem o tráfego. Quem administra vê o motivo em Configurações → Rede."}
+	// ErrNotChecked: nenhuma sandbox acessou a internet ainda, e é pelo tráfego que se confere.
+	ErrNotChecked = &Refusal{"network_not_identified", "A plataforma ainda não conferiu se reconhece as sandboxes pela rede. Ela confere quando uma delas acessa a internet: tente de novo em alguns segundos."}
 )
 
 // Situação de um destino da lista.

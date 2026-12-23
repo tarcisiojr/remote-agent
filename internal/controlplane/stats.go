@@ -14,6 +14,8 @@ type Stats struct {
 	WebhookLag time.Duration
 	// NetworkIdentity diz se a plataforma reconhece de qual sandbox vem o tráfego.
 	NetworkIdentity string
+	// NetworkNarrowed diz se os destinos de alguma sandbox dependem de quem ela é.
+	NetworkNarrowed bool
 	// NetworkRequests é quantos pedidos de destino esperam resposta.
 	NetworkRequests int
 }

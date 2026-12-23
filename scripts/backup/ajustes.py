@@ -41,6 +41,12 @@ SEMPRE = [
     ("session_shares", "session", "DELETE FROM public.session_shares"),
     # E uma oferta de trabalho, que pode ter sido aceita, recusada ou cancelada depois.
     ("handoffs", "summary", "DELETE FROM public.handoffs"),
+    # E um destino de rede liberado a um blueprint, que pode ter sido encerrado; os
+    # pedidos já podem ter resposta. As listas e o limite de cada sandbox ficam: só fecham.
+    ("network_grants", "host", "DELETE FROM public.network_grants"),
+    ("network_requests", "host", "DELETE FROM public.network_requests"),
+    # A rede de onde foi restaurado pode ser outra: a plataforma confere de novo.
+    ("network_identity", "state", "DELETE FROM public.network_identity"),
     # O banco não sabe das imagens construídas depois da cópia, nem de quem as usa.
     # Alguém liga a limpeza de novo, depois de conferir. stopped_at fica: se o
     # registry estava parado, o control plane o religa.

@@ -328,7 +328,7 @@ func TestPrimeiraListaPedeIdentificacao(t *testing.T) {
 	}
 	state(cp.IdentityUnknown)
 	w.sandbox(t, "sbx-a", "bp-a", "10.0.0.1", nil)
-	if err := set("bp-a"); !errors.Is(err, ErrNotIdentified) {
+	if err := set("bp-a"); !errors.Is(err, ErrNotChecked) {
 		t.Fatalf("sem tráfego, com uma ligada: %v", err)
 	}
 	if err := w.store.UpdateSandbox(ctx, "sbx-a", cp.StateRunning, cp.StateSuspending, "", ""); err != nil {
