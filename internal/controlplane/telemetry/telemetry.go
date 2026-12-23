@@ -64,7 +64,7 @@ var (
 		string(cp.StateProvisioning), string(cp.StateRunning), string(cp.StateSuspending), string(cp.StateSuspended),
 		string(cp.StateResuming), string(cp.StateDeleting), string(cp.StateFailed),
 	}
-	taskStates  = []string{cp.TaskWaiting, cp.TaskStarting, cp.TaskRunning, cp.TaskFailed, cp.TaskDone}
+	taskStates  = []string{cp.TaskWaiting, cp.TaskStarting, cp.TaskRunning, cp.TaskFailed, cp.TaskCanceled, cp.TaskDone}
 	taskSources = []string{cp.ProviderGitLab, cp.ProviderGitHub, cp.ProviderSchedule, toolhook.Grafana, toolhook.Datadog, toolhook.Custom}
 )
 

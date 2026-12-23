@@ -631,6 +631,10 @@ type Commenter struct {
 	Err      error
 	Comments []string
 	Opener   string // quem escreveu as issues; vazio, "visitante"
+	// Edit muda a issue que GetIssue devolve; nil, não muda.
+	Edit func(iid int, issue *scm.Issue) error
+	// Closing são os MRs abertos que fecham as issues.
+	Closing []scm.ClosingChange
 }
 
 func (f *Commenter) CommentMergeRequest(_ context.Context, _, _, project string, _ int, text string) error {
@@ -654,7 +658,22 @@ func (f *Commenter) GetIssue(_ context.Context, _, _, project string, iid int) (
 	for _, c := range f.Comments {
 		out.Comments = append(out.Comments, scm.IssueComment{Author: "ana", Body: c})
 	}
+	if f.Edit != nil {
+		if err := f.Edit(iid, &out); err != nil {
+			return scm.Issue{}, err
+		}
+	}
 	return out, nil
+}
+
+// ClosingChanges devolve sempre os de Closing.
+func (f *Commenter) ClosingChanges(context.Context, string, string, string, int) ([]scm.ClosingChange, error) {
+	if err := f.checkErr("ClosingChanges"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Closing, nil
 }
 
 func (f *Commenter) CommentIssue(_ context.Context, _, _, project string, iid int, text string) error {

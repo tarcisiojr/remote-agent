@@ -57,7 +57,7 @@ func (a *Service) HandleClose(ctx context.Context, t cp.Trigger, in CloseInput) 
 	if err := a.countNote(ctx, task.ID); err != nil {
 		return err
 	}
-	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
+	if err := a.store.SetTaskAsk(ctx, task.ID, cp.TaskAsk{By: in.Author, How: cp.AskedByComment}); err != nil {
 		return err
 	}
 	a.closeChange(ctx, task, false)

@@ -688,7 +688,7 @@ func TestFalhaDoBancoComORobo(t *testing.T) {
 	inputs := len(a.Sessions.Inputs)
 	note := automation.NoteInput{Project: "acme/api", IssueIID: 7, Author: "ana", Body: "e aí?"}
 	closed := automation.CloseInput{Project: "acme/api", MRIID: 3, Branch: task.Branch, Author: "ana"}
-	db.Fail("SetTaskRequester")
+	db.Fail("SetTaskAsk")
 	if err := a.Auto.HandleNote(ctx, tr, note); !errors.Is(err, storetest.ErrInjected) {
 		t.Errorf("comentário: %v", err)
 	}

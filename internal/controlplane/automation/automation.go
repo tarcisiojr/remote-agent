@@ -94,9 +94,10 @@ type Service struct {
 	FixSettle time.Duration
 	// FixTimeout limita uma conferência: a mudança lenta espera a próxima rodada.
 	FixTimeout time.Duration
-	events     sync.Mutex // evita duas tarefas do mesmo evento
-	taskLocks  sync.Map   // por tarefa: uma abertura ou entrega de cada vez
-	fixing     sync.Map   // por ChangeFix: a conferência do CI em andamento
+	taskLocks  sync.Map // por tarefa: uma abertura ou entrega de cada vez
+	checks     sync.Map // por tarefa em espera: waitCheck, a conferência que falhou
+	trying     sync.Map // por tarefa em espera: a que está sendo conferida para começar
+	fixing     sync.Map // por ChangeFix: a conferência do CI em andamento
 	fixTurns   chan struct{}
 	placing    sync.Mutex // uma rodada de movimentos atrasados por vez
 	boardTurns sync.Map   // boardTurn por gatilho
@@ -149,6 +150,8 @@ type IssueInput struct {
 	URL         string
 	Author      string // quem abriu a issue, pôs a label ou moveu o cartão; vazio se não se sabe
 	Opener      string // quem escreveu a issue; vazio se o evento não diz
+	// How é como a pessoa pediu (cp.AskedByLabel e os outros); vazio, não se confere depois.
+	How string
 	// Outsider indica que o texto não é, com certeza, de quem comanda o agente.
 	Outsider bool
 }
@@ -199,6 +202,7 @@ func (a *Service) createIssueTask(ctx context.Context, owner cp.User, t cp.Trigg
 	task := cp.Task{
 		ID: ids.New("tsk-"), TriggerID: t.ID, OwnerID: owner.ID, Project: in.Project, IssueIID: in.IID,
 		IssueURL: in.URL, Title: in.Title, Branch: TaskBranch(in.IID), State: cp.TaskStarting, RequestedBy: in.Author,
+		TaskWait: cp.TaskWait{How: in.How, IssueSum: cp.IssueSum(in.Title, in.Description)},
 	}
 	if err := a.store.CreateTask(ctx, task); err != nil {
 		return cp.Task{}, err

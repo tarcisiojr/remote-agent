@@ -195,9 +195,13 @@ func (a *Service) enter(ctx context.Context, b boardAccess, card cp.FlowCard, by
 	if err != nil {
 		return Outcome{}, err
 	}
+	how := cp.AskedByCard
+	if asked { // o dono pediu todos de uma vez: não importa quem os pôs ali
+		how = ""
+	}
 	task, err := a.queueIssue(ctx, owner, b.trigger, IssueInput{
 		Project: b.project, IID: card.IssueIID, Title: issue.Title, Description: issue.Body, URL: issue.URL,
-		Author: by, Outsider: !canCommand(b.account, issue.Author),
+		Author: by, Outsider: !canCommand(b.account, issue.Author), How: how,
 	})
 	if err != nil && !errors.Is(err, cp.ErrConflict) {
 		return Outcome{}, err
@@ -308,7 +312,7 @@ func (a *Service) resume(ctx context.Context, b boardAccess, owner cp.User, card
 		}
 		return Outcome{}, err
 	}
-	if err := a.store.SetTaskRequester(ctx, task.ID, m.by); err != nil {
+	if err := a.store.SetTaskAsk(ctx, task.ID, cp.TaskAsk{By: m.by, How: cp.AskedByCard, IssueSum: cp.IssueSum(issue.Title, issue.Body)}); err != nil {
 		return Outcome{}, err
 	}
 	by := cmp.Or(m.by, "alguém")

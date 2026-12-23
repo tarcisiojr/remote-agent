@@ -227,6 +227,8 @@ type Service struct {
 	staleAt    map[string]time.Time // por sandbox
 	// lastBeat é a última batida do uso antes de a plataforma subir; ver StartUsage.
 	lastBeat time.Time
+	sumMu    sync.Mutex
+	sum      *teamSum // a soma do gasto em andamento; nil, nenhuma
 }
 
 // NewService cria o orquestrador. secrets pode ser nil (nada é injetado).

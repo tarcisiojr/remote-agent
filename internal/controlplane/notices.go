@@ -360,6 +360,15 @@ func (s *Service) NotifyTaskHeld(ownerID, title, detail string) {
 	s.Notify(ownerID, "*Tarefa autônoma em espera* · "+notify.Plain(title)+": "+notify.Plain(detail)+". Ela começa sozinha.")
 }
 
+// NotifyTaskCanceled avisa o dono que uma tarefa saiu da fila sem começar, com o motivo.
+func (s *Service) NotifyTaskCanceled(ownerID, title, reason, issueURL string) {
+	text := "*Tarefa autônoma fora da fila* · " + notify.Plain(title) + ": " + notify.Plain(reason)
+	if strings.HasPrefix(issueURL, "https://") {
+		text += "\n" + notify.Link(issueURL, "Ver a issue")
+	}
+	s.Notify(ownerID, text)
+}
+
 // NotifyTaskWaiting avisa o dono que uma tarefa espera uma sandbox dele parar.
 func (s *Service) NotifyTaskWaiting(ownerID, title string, limit int) {
 	s.Notify(ownerID, fmt.Sprintf("*Tarefa autônoma em espera* · %s: você já tem %s, que é o limite. Ela começa sozinha quando uma for suspensa.", notify.Plain(title), OnCount(limit)))

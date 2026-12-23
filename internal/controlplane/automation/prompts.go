@@ -150,7 +150,9 @@ func RestartPrompt(t cp.Trigger, task cp.Task, issue IssueInput, note string) st
 	if task.IssueIID > 0 {
 		prompt = startPrompt(t, task, issue, "")
 	}
-	prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
+	if task.SandboxID != "" || task.IssueIID == 0 { // a que saiu da fila sem começar não tem uma
+		prompt += "\n\nEsta tarefa já tinha começado em outra sandbox, que foi apagada com a conversa."
+	}
 	if task.IssueIID == 0 && task.Branch != "" {
 		prompt += " " + continueBranch(task.Branch)
 	}

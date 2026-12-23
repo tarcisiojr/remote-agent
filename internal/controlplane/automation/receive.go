@@ -224,8 +224,12 @@ func (a *Service) receiveIssue(ctx context.Context, t cp.Trigger, ev scm.IssueEv
 	if !sameProject(t, ev.Project) {
 		return done(otherRepo)
 	}
+	how := cp.AskedByIssue
+	if ev.HasLabel(t.Label) {
+		how = cp.AskedByLabel
+	}
 	task, err := a.StartIssueTask(ctx, t, IssueInput{
-		Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener,
+		Project: ev.Project, IID: ev.IID, Title: ev.Title, Description: ev.Description, URL: ev.URL, Author: ev.Author, Opener: ev.Opener, How: how,
 	})
 	switch {
 	case errors.Is(err, cp.ErrConflict):

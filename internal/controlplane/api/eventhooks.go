@@ -121,6 +121,7 @@ var eventSummaries = map[cp.EventType]string{
 	cp.EventTaskWaiting:           "Uma tarefa autônoma espera a pessoa ou uma vaga",
 	cp.EventTaskCompleted:         "Uma tarefa autônoma terminou",
 	cp.EventTaskFailed:            "Uma tarefa autônoma falhou",
+	cp.EventTaskCanceled:          "Uma tarefa autônoma saiu da fila sem começar",
 	cp.EventSandboxCreated:        "Uma sandbox foi criada",
 	cp.EventSandboxReady:          "Uma sandbox ficou pronta para uso",
 	cp.EventSandboxSuspended:      "Uma sandbox foi suspensa",

@@ -140,7 +140,7 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 		return err
 	}
 	if newTask {
-		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider}
+		issue := IssueInput{Project: in.Project, IID: in.IssueIID, Title: in.Title, Description: in.Description, URL: in.URL, Author: in.Author, Outsider: in.Outsider, How: cp.AskedByComment}
 		task, err = a.startIssue(ctx, owner, t, issue, a.notePrompt(t, in, cp.Task{IssueIID: in.IssueIID}, text))
 		if !errors.Is(err, cp.ErrConflict) {
 			return err
@@ -153,7 +153,11 @@ func (a *Service) HandleNote(ctx context.Context, t cp.Trigger, in NoteInput) er
 	if err := a.countNote(ctx, task.ID); err != nil {
 		return err
 	}
-	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
+	ask := cp.TaskAsk{By: in.Author, How: cp.AskedByComment}
+	if in.IssueIID > 0 { // no MR, o texto é outro
+		ask.IssueSum = cp.IssueSum(in.Title, in.Description)
+	}
+	if err := a.store.SetTaskAsk(ctx, task.ID, ask); err != nil {
 		return err
 	}
 	a.svc.Audit(ctx, owner, "task.instruction", task.ID, in.Author+": "+text)
@@ -303,7 +307,14 @@ func (a *Service) deliverBy(ctx context.Context, owner cp.User, t cp.Trigger, ta
 		return err
 	}
 	if task.State == cp.TaskWaiting {
-		return a.store.WaitTask(ctx, task.ID, cp.Wait{Pending: prompt, Detail: task.Detail}) // vai junto quando ela começar
+		kept, err := a.store.AddPending(ctx, task.ID, prompt) // vai junto quando ela começar
+		if err != nil || kept {
+			return err
+		}
+		// Saiu da fila neste instante: o comentário é um pedido novo.
+		if task, err = a.currentTask(ctx, task); err != nil {
+			return err
+		}
 	}
 	if by.ready != nil {
 		if err := by.ready(ctx, task); err != nil {
@@ -431,7 +442,7 @@ func (a *Service) restart(ctx context.Context, owner cp.User, t cp.Trigger, task
 	if !gone || task.State == cp.TaskWaiting {
 		return cp.Task{}, fmt.Errorf("%w: a issue #%d já tem uma tarefa", cp.ErrConflict, in.IID)
 	}
-	if err := a.store.SetTaskRequester(ctx, task.ID, in.Author); err != nil {
+	if err := a.store.SetTaskAsk(ctx, task.ID, cp.TaskAsk{By: in.Author, How: in.How, IssueSum: cp.IssueSum(in.Title, in.Description)}); err != nil {
 		return cp.Task{}, err
 	}
 	if err := a.store.UpdateTask(ctx, task.ID, "", "", cp.TaskStarting, ""); err != nil {

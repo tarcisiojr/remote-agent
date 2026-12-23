@@ -78,33 +78,44 @@ func (a *Service) RecordEvent(ctx context.Context, triggerID, result string) {
 	}
 }
 
-// StartEventTask abre a tarefa de um evento de ferramenta. Quem aciona é a
-// ferramenta que tem o segredo. Lembretes do mesmo evento não abrem outra. Sem verba no
-// time, o evento é recusado: uma fila de alertas de semanas começaria toda no dia 1.
-func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.Event) (cp.Task, error) {
-	// Ferramentas reenviam em paralelo: a conferência e a criação são uma coisa só.
-	a.events.Lock()
-	defer a.events.Unlock()
+// lockEvents deixa um evento ou uma execução do gatilho de cada vez decidir se abre a tarefa.
+func (a *Service) lockEvents(triggerID string) (unlock func()) {
+	return a.lockTask("eventos de " + triggerID)
+}
+
+// checkEvent recusa o evento que já abriu uma tarefa e o que passa do limite por hora.
+func (a *Service) checkEvent(ctx context.Context, t cp.Trigger, key string) error {
 	limits, err := a.svc.Limits(ctx)
 	if err != nil {
-		return cp.Task{}, err
+		return err
 	}
 	now := time.Now()
 	recent, err := a.store.TriggerTasksSince(ctx, t.ID, now.Add(-eventWindow))
 	if err != nil {
-		return cp.Task{}, err
+		return err
 	}
 	lastHour := 0
 	for _, task := range recent {
-		if task.EventKey == ev.Key {
-			return cp.Task{}, fmt.Errorf("%w: o evento já tem uma tarefa", cp.ErrConflict)
+		if task.EventKey == key {
+			return fmt.Errorf("%w: o evento já tem uma tarefa", cp.ErrConflict)
 		}
 		if task.CreatedAt.After(now.Add(-time.Hour)) {
 			lastHour++
 		}
 	}
 	if lastHour >= limits.EventsPerHour {
-		return cp.Task{}, ErrTooManyEvents
+		return ErrTooManyEvents
+	}
+	return nil
+}
+
+// StartEventTask abre a tarefa de um evento de ferramenta. Quem aciona é a
+// ferramenta que tem o segredo. Lembretes do mesmo evento não abrem outra. Sem verba no
+// time, o evento é recusado: uma fila de alertas de semanas começaria toda no dia 1.
+func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.Event) (cp.Task, error) {
+	// Antes da soma do gasto, que é cara: a maioria dos avisos é repetida.
+	if err := a.checkEvent(ctx, t, ev.Key); err != nil {
+		return cp.Task{}, err
 	}
 	owner, err := a.owner(ctx, t)
 	if err == nil {
@@ -114,6 +125,12 @@ func (a *Service) StartEventTask(ctx context.Context, t cp.Trigger, ev toolhook.
 		err = a.svc.CheckTeamBudget(ctx, t.TeamID)
 	}
 	if err != nil {
+		return cp.Task{}, err
+	}
+	// Ferramentas reenviam em paralelo: a conferência e a criação são uma coisa só. A trava é
+	// do gatilho, e nada lento roda nela.
+	defer a.lockEvents(t.ID)()
+	if err := a.checkEvent(ctx, t, ev.Key); err != nil {
 		return cp.Task{}, err
 	}
 	short := ids.New("")[:8]

@@ -213,10 +213,14 @@ func (s *Store) WaitTask(_ context.Context, id string, w cp.Wait) error {
 	now := time.Now().UTC()
 	t.State, t.Detail, t.UpdatedAt = cp.TaskWaiting, w.Detail, now
 	t.Pending += pending
+	t.Reason = cmp.Or(w.Reason, cp.ReasonLimit)
+	first := t.Since == nil
+	if first {
+		t.Since = &now
+	}
 	s.tasks[id] = t
 	s.setTaskUsage(id, t.State)
-	if _, ok := s.waiting[id]; !ok {
-		s.waiting[id] = now
+	if first {
 		s.emit(cp.SlotFacts(t, w.Reason))
 	}
 	return nil
@@ -236,16 +240,64 @@ func (s *Store) MarkBudgetTold(_ context.Context, id string, month time.Time) (b
 }
 
 // SetWaitingDetail troca o que a tarefa espera.
-func (s *Store) SetWaitingDetail(_ context.Context, id, from, to string) (bool, error) {
+func (s *Store) SetWaitingDetail(_ context.Context, id, from string, to cp.Wait) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok || t.State != cp.TaskWaiting || t.Detail != from {
 		return false, nil
 	}
-	t.Detail, t.UpdatedAt = to, time.Now().UTC()
+	t.Detail, t.Reason, t.UpdatedAt = to.Detail, to.Reason, time.Now().UTC()
 	s.tasks[id] = t
 	return true, nil
+}
+
+// changeWaiting muda a tarefa se ela ainda espera e change aceitar.
+func (s *Store) changeWaiting(id string, change func(t *cp.Task) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok || t.State != cp.TaskWaiting || !change(&t) {
+		return false
+	}
+	t.UpdatedAt = time.Now().UTC()
+	s.tasks[id] = t
+	return true
+}
+
+// AddPending guarda mais um texto para a tarefa, se ela ainda espera.
+func (s *Store) AddPending(_ context.Context, id, text string) (bool, error) {
+	return s.changeWaiting(id, func(t *cp.Task) bool {
+		if t.Pending != "" {
+			text = t.Pending + "\n\n" + text
+		}
+		t.Pending, t.Restored = text, false
+		return true
+	}), nil
+}
+
+// ConfirmWaiting deixa começar a que voltou de um backup.
+func (s *Store) ConfirmWaiting(_ context.Context, id string) (bool, error) {
+	return s.changeWaiting(id, func(t *cp.Task) bool {
+		was := t.Restored
+		t.Restored = false
+		return was
+	}), nil
+}
+
+// CancelWaiting tira a tarefa da fila sem começar.
+func (s *Store) CancelWaiting(_ context.Context, id, detail string) (cp.Task, error) {
+	var out cp.Task
+	if !s.changeWaiting(id, func(t *cp.Task) bool {
+		t.State, t.Detail, t.Pending, t.Since, t.BudgetTold, t.Restored = cp.TaskCanceled, detail, "", nil, nil, false
+		s.setTaskUsage(id, t.State)
+		s.emit(cp.TaskFacts(cp.TaskWaiting, *t))
+		out = *t
+		return true
+	}) {
+		return cp.Task{}, cp.ErrNotFound
+	}
+	return out, nil
 }
 
 // WaitingTasks traz as tarefas que esperam, na ordem da fila.
@@ -259,7 +311,7 @@ func (s *Store) WaitingTasks(context.Context) ([]cp.Task, error) {
 		}
 	}
 	slices.SortFunc(out, func(a, b cp.Task) int {
-		return cmp.Or(s.waiting[a.ID].Compare(s.waiting[b.ID]), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(a.Since.Compare(*b.Since), cmp.Compare(a.ID, b.ID))
 	})
 	return out, nil
 }
@@ -274,6 +326,10 @@ func (s *Store) StartWaiting(_ context.Context, id string) (cp.Task, error) {
 	}
 	t.State, t.Detail, t.UpdatedAt = cp.TaskStarting, "", time.Now().UTC()
 	s.tasks[id] = t
+	if tr, ok := s.triggers[t.TriggerID]; ok {
+		tr.TurnAt = new(time.Now().UTC())
+		s.triggers[t.TriggerID] = tr
+	}
 	s.setTaskUsage(id, t.State)
 	return t, nil
 }

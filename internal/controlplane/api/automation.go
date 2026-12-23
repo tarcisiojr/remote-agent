@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	cp "remote-agents/internal/controlplane"
@@ -35,6 +36,7 @@ func (a *AutomationRoutes) Register(mux *http.ServeMux, s *Server) {
 		route{pattern: "DELETE /api/v1/triggers/{id}", summary: "Apaga um gatilho", handler: a.deleteTrigger, scopes: write},
 		route{pattern: "GET /api/v1/tasks", summary: "Lista as tarefas dos agentes", handler: a.listTasks, scopes: []cp.Scope{cp.TasksRead}, list: &taskList, out: taskView{}},
 	)
+	a.queueRoutes(mux, s)
 	a.scheduleRoutes(mux, s)
 	a.flowRoutes(mux, s)
 	// Chamados de fora: autenticados pelo segredo do gatilho, não por sessão.
@@ -199,7 +201,11 @@ func (a *AutomationRoutes) listTasks(w http.ResponseWriter, r *http.Request) {
 		}
 		views := make([]taskView, 0, len(tasks))
 		for i, t := range tasks {
-			views = append(views, taskView{t, cp.Allowed(user, "task:", t.Resource()), boards[i], fixes[i]})
+			can := cp.Allowed(user, "task:", t.Resource())
+			if t.State != cp.TaskWaiting { // só se cancela a que ainda não começou
+				can = slices.DeleteFunc(can, func(a cp.Action) bool { return a == cp.CancelTask })
+			}
+			views = append(views, taskView{t, can, boards[i], fixes[i]})
 		}
 		return views, nil
 	}, func(t taskView) cp.Position { return cp.Position{At: t.CreatedAt, ID: t.ID} })

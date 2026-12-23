@@ -1,6 +1,7 @@
 package pgstore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -217,7 +218,8 @@ func (s *Store) WaitTask(ctx context.Context, id string, w cp.Wait) error {
 			return mapErr(err)
 		}
 		t, err := scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'waiting', detail = $3, updated_at = now(), waiting_since = coalesce(waiting_since, now()),
-			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, w.Pending, w.Detail))
+			wait_reason = $4, asked_at = coalesce(asked_at, now()),
+			pending = CASE WHEN pending = '' OR $2 = '' THEN pending || $2 ELSE pending || E'\n\n' || $2 END WHERE id = $1 RETURNING `+taskCols, id, w.Pending, w.Detail, cmp.Or(w.Reason, cp.ReasonLimit)))
 		if err == nil {
 			err = setTaskUsage(ctx, tx, id, t.State)
 		}
@@ -235,9 +237,38 @@ func (s *Store) MarkBudgetTold(ctx context.Context, id string, month time.Time) 
 }
 
 // SetWaitingDetail troca o que a tarefa espera, se ela ainda espera.
-func (s *Store) SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, "UPDATE tasks SET detail = $3, updated_at = now() WHERE id = $1 AND state = 'waiting' AND detail = $2", id, from, to)
+func (s *Store) SetWaitingDetail(ctx context.Context, id, from string, to cp.Wait) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE tasks SET detail = $3, wait_reason = $4, updated_at = now() WHERE id = $1 AND state = 'waiting' AND detail = $2", id, from, to.Detail, to.Reason)
 	return tag.RowsAffected() == 1, err
+}
+
+// AddPending guarda mais um texto para a tarefa, se ela ainda espera.
+func (s *Store) AddPending(ctx context.Context, id, text string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE tasks SET pending = CASE WHEN pending = '' THEN $2 ELSE pending || E'\n\n' || $2 END,
+		restored = false, updated_at = now() WHERE id = $1 AND state = 'waiting'`, id, text)
+	return tag.RowsAffected() == 1, err
+}
+
+// ConfirmWaiting deixa começar a que voltou de um backup.
+func (s *Store) ConfirmWaiting(ctx context.Context, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "UPDATE tasks SET restored = false, updated_at = now() WHERE id = $1 AND state = 'waiting' AND restored", id)
+	return tag.RowsAffected() == 1, err
+}
+
+// CancelWaiting tira a tarefa da fila sem começar.
+func (s *Store) CancelWaiting(ctx context.Context, id, detail string) (t cp.Task, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		t, err = scanTask(tx.QueryRow(ctx, `UPDATE tasks SET state = 'canceled', detail = $2, updated_at = now(), pending = '',
+			waiting_since = NULL, budget_told = NULL, restored = false WHERE id = $1 AND state = 'waiting' RETURNING `+taskCols, id, detail))
+		if err != nil {
+			return err
+		}
+		if err := setTaskUsage(ctx, tx, id, t.State); err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, cp.TaskFacts(cp.TaskWaiting, t))
+	})
+	return t, err
 }
 
 func (s *Store) WaitingTasks(ctx context.Context) ([]cp.Task, error) {
@@ -248,6 +279,9 @@ func (s *Store) StartWaiting(ctx context.Context, id string) (t cp.Task, err err
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		t, err = scanTask(tx.QueryRow(ctx, "UPDATE tasks SET state = 'starting', detail = '', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING "+taskCols, id))
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE triggers SET turn_at = clock_timestamp() WHERE id = $1", t.TriggerID); err != nil {
 			return err
 		}
 		return setTaskUsage(ctx, tx, id, t.State)

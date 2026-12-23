@@ -118,6 +118,9 @@ type ReviewData struct {
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 	// NoBudget diz que ela espera a verba do time: só sai da fila sabendo que há.
 	NoBudget bool `json:"noBudget,omitempty"`
+	// Waits é o motivo da espera na fila, desde WaitSince; vazio, ela ainda não esperou.
+	Waits     string    `json:"waits,omitempty"`
+	WaitSince time.Time `json:"waitSince,omitzero"`
 	// Unready conta as esperas pelo diff que o servidor ainda calcula.
 	Unready int `json:"unready,omitempty"`
 	// Starts são os inícios da última hora, para o limite do gatilho.
@@ -137,6 +140,11 @@ type ReviewData struct {
 
 // Open diz se a revisão ainda não terminou.
 func (r Review) Open() bool { return r.State != ReviewDone && r.State != ReviewFailed }
+
+// WaitFor registra o motivo da espera na fila; vazio, ela acabou.
+func (r *ReviewData) WaitFor(reason string, now time.Time) {
+	waitFor(&r.Waits, &r.WaitSince, reason, now)
+}
 
 // ReviewStore guarda o revisor dos gatilhos e as revisões.
 type ReviewStore interface {

@@ -147,8 +147,8 @@ func (f *Faulty) UpdateTask(ctx context.Context, id, sandboxID, session, state, 
 	return run(f, "UpdateTask", func() error { return f.Store.UpdateTask(ctx, id, sandboxID, session, state, detail) })
 }
 
-func (f *Faulty) SetTaskRequester(ctx context.Context, id, username string) error {
-	return run(f, "SetTaskRequester", func() error { return f.Store.SetTaskRequester(ctx, id, username) })
+func (f *Faulty) SetTaskAsk(ctx context.Context, id string, ask cp.TaskAsk) error {
+	return run(f, "SetTaskAsk", func() error { return f.Store.SetTaskAsk(ctx, id, ask) })
 }
 
 func (f *Faulty) TaskRequester(ctx context.Context, id string) (string, error) {
@@ -434,7 +434,27 @@ func (f *Faulty) MarkBudgetTold(ctx context.Context, id string, month time.Time)
 	return query(f, "MarkBudgetTold", func() (bool, error) { return f.Store.MarkBudgetTold(ctx, id, month) })
 }
 
-func (f *Faulty) SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error) {
+func (f *Faulty) SetTriggerWaitDays(ctx context.Context, id string, days int) error {
+	return run(f, "SetTriggerWaitDays", func() error { return f.Store.SetTriggerWaitDays(ctx, id, days) })
+}
+
+func (f *Faulty) AddPending(ctx context.Context, id, text string) (bool, error) {
+	return query(f, "AddPending", func() (bool, error) { return f.Store.AddPending(ctx, id, text) })
+}
+
+func (f *Faulty) ConfirmWaiting(ctx context.Context, id string) (bool, error) {
+	return query(f, "ConfirmWaiting", func() (bool, error) { return f.Store.ConfirmWaiting(ctx, id) })
+}
+
+func (f *Faulty) WaitingTasks(ctx context.Context) ([]cp.Task, error) {
+	return query(f, "WaitingTasks", func() ([]cp.Task, error) { return f.Store.WaitingTasks(ctx) })
+}
+
+func (f *Faulty) CancelWaiting(ctx context.Context, id, detail string) (cp.Task, error) {
+	return query(f, "CancelWaiting", func() (cp.Task, error) { return f.Store.CancelWaiting(ctx, id, detail) })
+}
+
+func (f *Faulty) SetWaitingDetail(ctx context.Context, id, from string, to cp.Wait) (bool, error) {
 	var ok bool
 	err := run(f, "SetWaitingDetail", func() (err error) {
 		ok, err = f.Store.SetWaitingDetail(ctx, id, from, to)

@@ -333,7 +333,7 @@ func testFollowTeamAccount(t *testing.T, s cp.Store) {
 	if by, err := s.TaskRequester(ctx, "t-tarefa"); err != nil || by != "bia" {
 		t.Errorf("quem abriu: %q %v", by, err)
 	}
-	if err := s.SetTaskRequester(ctx, "t-tarefa", "caio"); err != nil {
+	if err := s.SetTaskAsk(ctx, "t-tarefa", cp.TaskAsk{By: "caio"}); err != nil {
 		t.Fatal(err)
 	}
 	if by, err := s.TaskRequester(ctx, "t-tarefa"); err != nil || by != "caio" {
@@ -345,7 +345,7 @@ func testFollowTeamAccount(t *testing.T, s cp.Store) {
 	if _, err := s.TaskRequester(ctx, "x"); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("tarefa que não há: %v", err)
 	}
-	if err := s.SetTaskRequester(ctx, "x", "bia"); !errors.Is(err, cp.ErrNotFound) {
+	if err := s.SetTaskAsk(ctx, "x", cp.TaskAsk{By: "bia"}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("tarefa que não há: %v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,7 +275,7 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 		{"tsk-e1", "outro motivo", "sem verba", false}, {"tsk-e1", "sem vaga", "sem verba", true}, {"tsk-e1", "sem vaga", "sem verba", false},
 		{"tsk-e2", "", "sem verba", false}, {"nao", "", "sem verba", false}, // já começou, e não existe
 	} {
-		if ok, err := s.SetWaitingDetail(ctx, c.id, c.from, c.to); err != nil || ok != c.want {
+		if ok, err := s.SetWaitingDetail(ctx, c.id, c.from, cp.Wait{Detail: c.to, Reason: cp.ReasonTeamBudget}); err != nil || ok != c.want {
 			t.Errorf("motivo de %s: %v %v", c.id, ok, err)
 		}
 	}
@@ -306,6 +307,117 @@ func testWaitingTasks(t *testing.T, s cp.Store) {
 	}
 	if err := s.WaitTask(ctx, "nao", cp.Wait{}); !errors.Is(err, cp.ErrNotFound) {
 		t.Errorf("tarefa que não existe: %v", err)
+	}
+}
+
+// testLeavingQueue confere o que tira uma tarefa da fila, e o que a fila guarda dela.
+func testLeavingQueue(t *testing.T, s cp.Store) {
+	rui, _ := s.UpsertUser(ctx, cp.User{Subject: "kc|q", Email: "rui@x.com", Name: "Rui", Role: cp.RoleDev})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	find := func(iid int) cp.Task {
+		t.Helper()
+		got, err := s.FindTaskByIssue(ctx, "trg-q", iid)
+		must(err)
+		return got
+	}
+	must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-q", Provider: cp.ProviderGitLab, OwnerID: rui.ID, RepoURL: "https://git.example.com/a/b", Label: "agent", Blueprint: "linux", SecretHash: "h", WaitDays: 7}))
+	for i, id := range []string{"tsk-q1", "tsk-q2", "tsk-q3"} {
+		must(s.CreateTask(ctx, cp.Task{ID: id, TriggerID: "trg-q", OwnerID: rui.ID, Project: "a/b", IssueIID: i + 1, Branch: id, State: cp.TaskStarting}))
+		must(s.SetTaskAsk(ctx, id, cp.TaskAsk{By: "rui", How: cp.AskedByLabel, IssueSum: "s1"}))
+	}
+	if got := find(1); got.How != cp.AskedByLabel || got.IssueSum != "s1" || got.AskedAt == nil || got.Since != nil {
+		t.Errorf("o pedido: %+v", got)
+	}
+	for _, id := range []string{"tsk-q1", "tsk-q2"} {
+		must(s.WaitTask(ctx, id, cp.Wait{Pending: "comece", Detail: "sem vaga", Reason: cp.ReasonLimit}))
+	}
+	first := *find(1).AskedAt
+	must(s.SetTaskAsk(ctx, "tsk-q1", cp.TaskAsk{By: "bia", How: cp.AskedByComment}))
+	if got := find(1); got.RequestedBy != "bia" || got.How != cp.AskedByLabel || got.IssueSum != "s1" || got.AskedAt.Before(first) || got.Since == nil || got.Reason != cp.ReasonLimit {
+		t.Errorf("um comentário em quem espera não muda por que a tarefa existe: %+v", got)
+	}
+
+	// Só quem espera recebe mais texto.
+	for id, want := range map[string]bool{"tsk-q1": true, "tsk-q3": false, "nao": false} {
+		if ok, err := s.AddPending(ctx, id, "e mais isto"); err != nil || ok != want {
+			t.Errorf("texto a mais em %s: %v %v", id, ok, err)
+		}
+	}
+	if got := find(1); got.Pending != "comece\n\ne mais isto" {
+		t.Errorf("o que falta dizer: %q", got.Pending)
+	}
+
+	// Nenhuma voltou de um backup.
+	if ok, err := s.ConfirmWaiting(ctx, "tsk-q1"); err != nil || ok {
+		t.Errorf("nada a confirmar: %v %v", ok, err)
+	}
+
+	// Quem cancela e quem começa disputam a mesma troca: só um ganha.
+	out, err := s.CancelWaiting(ctx, "tsk-q1", "cancelada")
+	if err != nil || out.State != cp.TaskCanceled || out.Detail != "cancelada" || out.Pending != "" || out.Since != nil {
+		t.Errorf("cancelada: %+v %v", out, err)
+	}
+	if got := find(1); got.State != cp.TaskCanceled || got.Pending != "" {
+		t.Errorf("guardada: %+v", got)
+	}
+	_, again := s.CancelWaiting(ctx, "tsk-q1", "x")
+	_, late := s.StartWaiting(ctx, "tsk-q1")
+	_, running := s.CancelWaiting(ctx, "tsk-q3", "x")
+	for what, err := range map[string]error{"cancelar de novo": again, "começar a cancelada": late, "cancelar a que não espera": running} {
+		if !errors.Is(err, cp.ErrNotFound) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	must(s.WaitTask(ctx, "tsk-q3", cp.Wait{Detail: "sem vaga"}))
+	for _, id := range []string{"tsk-q2", "tsk-q3"} {
+		var wins atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 8 {
+			wg.Go(func() {
+				var err error
+				if i%2 == 0 {
+					_, err = s.StartWaiting(ctx, id)
+				} else {
+					_, err = s.CancelWaiting(ctx, id, "cancelada")
+				}
+				if err == nil {
+					wins.Add(1)
+				} else if !errors.Is(err, cp.ErrNotFound) {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if wins.Load() != 1 {
+			t.Errorf("%s: %d ganharam", id, wins.Load())
+		}
+	}
+
+	// A vez do gatilho e o prazo dele.
+	must(s.WaitTask(ctx, "tsk-q1", cp.Wait{Detail: "sem vaga"}))
+	before := time.Now().Add(-time.Minute)
+	if _, err := s.StartWaiting(ctx, "tsk-q1"); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.GetTrigger(ctx, "trg-q")
+	if err != nil || tr.TurnAt == nil || tr.TurnAt.Before(before) || tr.WaitDays != 7 {
+		t.Errorf("o gatilho: %+v %v", tr, err)
+	}
+	must(s.SetTriggerWaitDays(ctx, "trg-q", 90))
+	if tr, err := s.GetTrigger(ctx, "trg-q"); err != nil || tr.WaitDays != 90 {
+		t.Errorf("o prazo: %+v %v", tr, err)
+	}
+	if err := s.SetTriggerWaitDays(ctx, "nao", 5); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("gatilho que não existe: %v", err)
+	}
+	must(s.CreateTrigger(ctx, cp.Trigger{ID: "trg-q0", Provider: cp.ProviderGitLab, OwnerID: rui.ID, Label: "agent", Blueprint: "linux", SecretHash: "h0"}))
+	if tr, err := s.GetTrigger(ctx, "trg-q0"); err != nil || cp.WaitDaysOr(tr.WaitDays) != cp.DefaultWaitDays || tr.TurnAt != nil {
+		t.Errorf("sem dizer o prazo: %+v %v", tr, err)
 	}
 }
 

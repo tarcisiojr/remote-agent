@@ -376,6 +376,8 @@ type TriggerStore interface {
 	SetTriggerListen(ctx context.Context, id, listen, mention string) error
 	SetTriggerAgent(ctx context.Context, id, agent string) error
 	SetTriggerWarm(ctx context.Context, id string, warm int) error
+	// SetTriggerWaitDays muda por quantos dias as tarefas dele esperam.
+	SetTriggerWaitDays(ctx context.Context, id string, days int) error
 	// SetTriggerConnection troca a conta de código de from para to, junto com as
 	// reservas e as sandboxes das tarefas que a seguiam no mesmo repositório.
 	// A reserva que nasceu sem conta não a segue. Devolve ErrConflict se ela não
@@ -405,8 +407,9 @@ type TaskStore interface {
 	GetTask(ctx context.Context, id string) (Task, error)
 	// UpdateTask com uma sandbox a liga à tarefa, que vira a origem dela.
 	UpdateTask(ctx context.Context, id, sandboxID, session, state, detail string) error
-	// SetTaskRequester guarda quem, no servidor de código, acionou a tarefa por último.
-	SetTaskRequester(ctx context.Context, id, username string) error
+	// SetTaskAsk guarda o último pedido de trabalho na tarefa. Na fila, só muda quem pediu e
+	// quando: o que se confere ao começar continua sendo o do pedido que a pôs lá.
+	SetTaskAsk(ctx context.Context, id string, ask TaskAsk) error
 	// TaskRequester é quem a acionou por último; vazio, ninguém pediu na hora.
 	TaskRequester(ctx context.Context, id string) (string, error)
 	// FindTaskByBranch acha a tarefa de um gatilho pelo branch de trabalho.
@@ -424,12 +427,21 @@ type TaskStore interface {
 	// ainda espera. Só devolve true a quem registrou, uma vez por mês; quando ela
 	// começa ou termina, a marca some.
 	MarkBudgetTold(ctx context.Context, id string, month time.Time) (bool, error)
-	// SetWaitingDetail troca o que a tarefa espera, de from para to, se ela ainda
+	// SetWaitingDetail troca o que a tarefa espera, do texto from para o de to, se ela ainda
 	// espera. Só devolve true a quem trocou.
-	SetWaitingDetail(ctx context.Context, id, from, to string) (bool, error)
+	SetWaitingDetail(ctx context.Context, id, from string, to Wait) (bool, error)
+	// AddPending guarda mais um texto para a tarefa que espera, e a confirma, se ela voltou de
+	// um backup. false diz que ela não espera mais, e nada foi guardado.
+	AddPending(ctx context.Context, id, text string) (bool, error)
+	// ConfirmWaiting deixa começar a tarefa que voltou de um backup. false, ela não esperava
+	// por isso.
+	ConfirmWaiting(ctx context.Context, id string) (bool, error)
+	// CancelWaiting tira a tarefa da fila sem começar, com o motivo. Só um a leva, este ou
+	// StartWaiting: ErrNotFound se ela não espera mais.
+	CancelWaiting(ctx context.Context, id, detail string) (Task, error)
 	// WaitingTasks traz as tarefas que esperam, da que espera há mais tempo.
 	WaitingTasks(ctx context.Context) ([]Task, error)
-	// StartWaiting tira a tarefa da espera e a devolve. Só um leva cada uma:
+	// StartWaiting tira a tarefa da espera e a devolve, e registra a vez do gatilho dela. Só um leva cada uma:
 	// ErrNotFound se ela não espera mais. Pending fica até ela começar.
 	StartWaiting(ctx context.Context, id string) (Task, error)
 	// CountNote registra em now uma instrução para a tarefa e libera de novo as

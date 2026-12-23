@@ -77,6 +77,11 @@ func (s *Store) WakeFixes(ctx context.Context, triggerID, branch string, at time
 	return int(tag.RowsAffected()), err
 }
 
+// HeldFixes traz os que esperam lugar.
+func (s *Store) HeldFixes(ctx context.Context) ([]cp.ChangeFix, error) {
+	return s.fixes(ctx, "state = 'watching' AND data ->> 'waits' <> '' ORDER BY created_at, id")
+}
+
 // SendingFixes traz os que ficaram com o aviso a caminho.
 func (s *Store) SendingFixes(ctx context.Context) ([]cp.ChangeFix, error) {
 	return s.fixes(ctx, "state = 'sending' ORDER BY created_at, id")

@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -256,14 +257,53 @@ func (s *Service) monthBudgets(ctx context.Context, teams []Team) (Budgets, erro
 	return out, nil
 }
 
+// teamSum é uma soma do gasto dos times em andamento.
+type teamSum struct {
+	from, to time.Time
+	done     chan struct{}
+	out      map[string]UsageTime
+	err      error
+}
+
+// teamsTime soma o gasto de todos os times. É uma consulta cara, e muitos webhooks chegam
+// juntos: quem chega durante uma soma do mesmo período espera o resultado dela, que não deve
+// ser mudado.
 func (s *Service) teamsTime(ctx context.Context, from, to time.Time) (map[string]UsageTime, error) {
-	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
-	defer cancel()
-	out, err := s.store.TeamsTime(ctx, from, to)
-	if err != nil {
-		return nil, fmt.Errorf("somando o gasto dos times: %w", err)
+	s.sumMu.Lock()
+	sum := s.sum
+	if sum == nil || !sum.from.Equal(from) || !sum.to.Equal(to) {
+		sum = &teamSum{from: from, to: to, done: make(chan struct{}), err: errors.New("a soma do gasto não terminou")}
+		s.sum = sum
+		s.sumMu.Unlock()
+		s.runSum(ctx, sum)
+		return sum.out, sum.err
 	}
-	return out, nil
+	s.sumMu.Unlock()
+	select {
+	case <-sum.done:
+		return sum.out, sum.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// runSum faz a soma. Outros podem esperar por ela: quem a pediu desistir não a interrompe.
+func (s *Service) runSum(ctx context.Context, sum *teamSum) {
+	defer func() {
+		s.sumMu.Lock()
+		if s.sum == sum {
+			s.sum = nil
+		}
+		s.sumMu.Unlock()
+		close(sum.done)
+	}()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), usageTimeout)
+	defer cancel()
+	out, err := s.store.TeamsTime(ctx, sum.from, sum.to)
+	if err != nil {
+		err = fmt.Errorf("somando o gasto dos times: %w", err)
+	}
+	sum.out, sum.err = out, err
 }
 
 // CurrencyChangeError é a recusa de trocar a moeda sem confirmar: a verba dos times

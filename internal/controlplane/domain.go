@@ -397,8 +397,12 @@ type Trigger struct {
 	// Mention é a marca dos comentários, só com ListenMention.
 	Mention string `json:"mention"`
 	// Warm é quantas sandboxes de reserva o gatilho mantém (0 a MaxWarm).
-	Warm      int       `json:"warm"`
-	CreatedAt time.Time `json:"createdAt"`
+	Warm int `json:"warm"`
+	// WaitDays é por quantos dias uma tarefa dele espera na fila (1 a MaxWaitDays).
+	WaitDays int `json:"waitDays"`
+	// TurnAt é quando a última tarefa dele saiu da fila para começar; nil, nenhuma saiu.
+	TurnAt    *time.Time `json:"-"`
+	CreatedAt time.Time  `json:"createdAt"`
 	// LastEvent diz o que aconteceu com o último evento recebido.
 	LastEvent   string     `json:"lastEvent"`
 	LastEventAt *time.Time `json:"lastEventAt"`
@@ -447,6 +451,9 @@ const (
 	TaskRunning  = "running"  // o agente está trabalhando
 	TaskFailed   = "failed"
 	TaskDone     = "done" // o MR foi aceito
+	// TaskCanceled saiu da fila sem começar: alguém a cancelou, o prazo venceu ou o pedido
+	// deixou de valer.
+	TaskCanceled = "canceled"
 	// TaskStopped não é gravado: a sandbox da tarefa foi apagada.
 	TaskStopped = "stopped"
 )
@@ -475,7 +482,8 @@ type Task struct {
 	BudgetTold *time.Time `json:"-"`
 	// RequestedBy é o usuário do servidor de código que acionou a tarefa por
 	// último; vazio num agendamento ou evento, que ninguém pediu na hora.
-	RequestedBy string    `json:"-"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	RequestedBy string `json:"-"`
+	TaskWait
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }

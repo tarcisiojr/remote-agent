@@ -38,7 +38,6 @@ type Store struct {
 	tasks          map[string]cp.Task
 	notes          map[string][]time.Time // instruções recentes, por tarefa
 	issueActions   map[string]int         // por tarefa
-	waiting        map[string]time.Time   // por tarefa: desde quando espera uma vaga
 	themes         []cp.Theme
 	memories       map[string]cp.Memory
 	memoryOn       map[string]bool   // por usuário
@@ -107,29 +106,29 @@ func New() *Store {
 		triggers:      map[string]cp.Trigger{},
 		tasks:         map[string]cp.Task{},
 		notes:         map[string][]time.Time{},
-		issueActions:  map[string]int{}, waiting: map[string]time.Time{},
-		memories:    map[string]cp.Memory{},
-		memoryOn:    map[string]bool{},
-		passwords:   map[string]string{},
-		links:       map[string][]cp.Link{},
-		agentAccess: map[string]cp.AgentCredential{},
-		marks:       map[string]map[string]authorship.Mark{},
-		connections: map[string]cp.Connection{},
-		imports:     map[string]bool{},
-		org:         cp.DefaultOrganization,
-		cleanup:     cp.ImageCleanup{Mode: cp.CleanupOff},
-		orgRepos:    cp.AllRepos,
-		teamRepos:   map[string]cp.RepoRule{},
-		teams:       map[string]cp.Team{},
-		members:     map[string]map[string]cp.TeamRole{},
-		tokenPolicy: cp.DefaultAPITokenPolicy,
-		webhooks:    map[string]cp.Webhook{},
-		briefs:      map[string]cp.SandboxBrief{},
-		lastTeams:   map[string]lastTeam{},
-		profiles:    newProfileData(),
-		usage:       newUsageData(),
-		budgets:     map[string]teamBudget{},
-		variables:   map[string]cp.Variable{},
+		issueActions:  map[string]int{},
+		memories:      map[string]cp.Memory{},
+		memoryOn:      map[string]bool{},
+		passwords:     map[string]string{},
+		links:         map[string][]cp.Link{},
+		agentAccess:   map[string]cp.AgentCredential{},
+		marks:         map[string]map[string]authorship.Mark{},
+		connections:   map[string]cp.Connection{},
+		imports:       map[string]bool{},
+		org:           cp.DefaultOrganization,
+		cleanup:       cp.ImageCleanup{Mode: cp.CleanupOff},
+		orgRepos:      cp.AllRepos,
+		teamRepos:     map[string]cp.RepoRule{},
+		teams:         map[string]cp.Team{},
+		members:       map[string]map[string]cp.TeamRole{},
+		tokenPolicy:   cp.DefaultAPITokenPolicy,
+		webhooks:      map[string]cp.Webhook{},
+		briefs:        map[string]cp.SandboxBrief{},
+		lastTeams:     map[string]lastTeam{},
+		profiles:      newProfileData(),
+		usage:         newUsageData(),
+		budgets:       map[string]teamBudget{},
+		variables:     map[string]cp.Variable{},
 	}
 }
 
@@ -492,7 +491,7 @@ func (s *Store) CreateTrigger(_ context.Context, t cp.Trigger) error {
 	if err := s.checkTeam(t.TeamID, t.OwnerID); err != nil {
 		return err
 	}
-	t.CreatedAt = time.Now().UTC()
+	t.CreatedAt, t.WaitDays = time.Now().UTC(), cp.WaitDaysOr(t.WaitDays)
 	if t.AllowedUsers == nil {
 		t.AllowedUsers = []string{} // o banco não guarda nulo
 	}
@@ -611,6 +610,19 @@ func (s *Store) SetTriggerWarm(_ context.Context, id string, warm int) error {
 	return nil
 }
 
+// SetTriggerWaitDays muda o prazo da fila.
+func (s *Store) SetTriggerWaitDays(_ context.Context, id string, days int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.triggers[id]
+	if !ok {
+		return cp.ErrNotFound
+	}
+	t.WaitDays = days
+	s.triggers[id] = t
+	return nil
+}
+
 func (s *Store) SetTriggerAgent(_ context.Context, id, agent string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -676,7 +688,6 @@ func (s *Store) DeleteTrigger(_ context.Context, id string) error {
 			delete(s.tasks, task.ID)
 			delete(s.notes, task.ID)
 			delete(s.issueActions, task.ID)
-			delete(s.waiting, task.ID)
 			maps.DeleteFunc(s.fixes, func(_ string, f cp.ChangeFix) bool { return f.TaskID == task.ID })
 		}
 	}
@@ -699,7 +710,7 @@ func (s *Store) CreateTask(_ context.Context, t cp.Task) error {
 		}
 	}
 	now := time.Now().UTC()
-	t.CreatedAt, t.UpdatedAt = now, now
+	t.CreatedAt, t.UpdatedAt, t.AskedAt = now, now, &now
 	s.tasks[t.ID] = t
 	s.linkSandbox(t.SandboxID, t.ID)
 	s.countTask(t)
@@ -724,8 +735,7 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	before := t.State
 	t.State, t.Detail, t.UpdatedAt = state, detail, time.Now().UTC()
 	if state != cp.TaskStarting && state != cp.TaskWaiting {
-		t.Pending, t.BudgetTold = "", nil
-		delete(s.waiting, id)
+		t.Pending, t.BudgetTold, t.Since, t.Restored = "", nil, nil, false
 	}
 	s.tasks[id] = t
 	s.setTaskUsage(id, state)
@@ -733,14 +743,17 @@ func (s *Store) UpdateTask(_ context.Context, id, sandboxID, session, state, det
 	return nil
 }
 
-func (s *Store) SetTaskRequester(_ context.Context, id, username string) error {
+func (s *Store) SetTaskAsk(_ context.Context, id string, ask cp.TaskAsk) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
 		return cp.ErrNotFound
 	}
-	t.RequestedBy = username
+	t.RequestedBy, t.AskedAt = ask.By, new(time.Now().UTC())
+	if t.State != cp.TaskWaiting {
+		t.How, t.IssueSum = ask.How, ask.IssueSum
+	}
 	s.tasks[id] = t
 	return nil
 }

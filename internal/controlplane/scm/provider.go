@@ -25,6 +25,9 @@ type Client interface {
 	CommentIssue(ctx context.Context, base, token, project string, iid int, text string) error
 	// GetIssue lê a issue com os comentários mais recentes.
 	GetIssue(ctx context.Context, base, token, project string, iid int) (Issue, error)
+	// ClosingChanges são os MRs ou PRs abertos que fecham a issue. Um servidor que não sabe
+	// dizer responde nenhum.
+	ClosingChanges(ctx context.Context, base, token, project string, iid int) ([]ClosingChange, error)
 	UpdateIssue(ctx context.Context, base, token, project string, iid int, change IssueChange) error
 	CommentMergeRequest(ctx context.Context, base, token, project string, iid int, text string) error
 	// LabelMergeRequest põe uma label no MR ou PR.

@@ -61,6 +61,7 @@ func Run(t *testing.T, newStore func(t *testing.T) cp.Store) {
 	t.Run("vagas simultâneas", func(t *testing.T) { testRunningTogether(t, newStore(t)) })
 	t.Run("tudo o que liga, junto", func(t *testing.T) { testRunningMixed(t, newStore(t)) })
 	t.Run("tarefas em espera", func(t *testing.T) { testWaitingTasks(t, newStore(t)) })
+	t.Run("sair da fila", func(t *testing.T) { testLeavingQueue(t, newStore(t)) })
 	t.Run("webhooks", func(t *testing.T) { testWebhooks(t, newStore(t)) })
 	t.Run("eventos das sandboxes", func(t *testing.T) { testEvents(t, newStore(t)) })
 	t.Run("eventos das tarefas", func(t *testing.T) { testTaskEvents(t, newStore(t)) })

@@ -210,7 +210,7 @@ func TestQuadroSemGravarQuemPediu(t *testing.T) {
 		f.drag(7, colQueue, "ana")
 		f.openChange(7)
 		inputs := slices.Clone(f.Sessions.Inputs)
-		f.db.Fail("SetTaskRequester")
+		f.db.Fail("SetTaskAsk")
 		from := f.Commenter.Column(7)
 		f.Commenter.Drag(7, colQueue, "caio")
 		if f.trigger.Provider == cp.ProviderGitHub {

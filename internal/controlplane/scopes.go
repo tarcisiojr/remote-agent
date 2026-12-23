@@ -96,6 +96,8 @@ var actionScopes = map[Action][]Scope{
 	LendTrigger:   {TriggersWrite},
 
 	ViewTask: {TasksRead},
+	// Quem apaga o gatilho pelo token já leva as tarefas dele.
+	CancelTask: {TriggersWrite},
 
 	// Quem cria algo a partir de um blueprint precisa enxergá-lo. A lista de
 	// blueprints continua pedindo blueprints:read, na rota.

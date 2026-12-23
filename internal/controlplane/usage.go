@@ -65,7 +65,7 @@ func (r UsageRun) Same(o UsageRun) bool {
 
 // TaskEnded diz se a tarefa neste estado não muda mais sozinha.
 func TaskEnded(state string) bool {
-	return state == TaskDone || state == TaskFailed || state == TaskStopped
+	return state == TaskDone || state == TaskFailed || state == TaskCanceled || state == TaskStopped
 }
 
 // UsageDeletedTeams é o time em que a consulta junta os que foram apagados.

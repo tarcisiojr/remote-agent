@@ -140,7 +140,7 @@ func stopTasks(ctx context.Context, tx pgx.Tx, triggerID string) error {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE usage_tasks SET state = 'stopped'
-		WHERE state NOT IN ('done', 'failed', 'stopped') AND task_id IN (SELECT id FROM tasks WHERE trigger_id = $1)`, triggerID)
+		WHERE state NOT IN ('done', 'failed', 'canceled', 'stopped') AND task_id IN (SELECT id FROM tasks WHERE trigger_id = $1)`, triggerID)
 	return err
 }
 
@@ -179,7 +179,7 @@ func (s *Store) StartUsage(ctx context.Context) (last time.Time, err error) {
 		// Sem a tarefa, a que não tinha terminado parou; com ela, vale o que a lista mostra.
 		if _, err := tx.Exec(ctx, `UPDATE usage_tasks u SET state = n.state FROM (
 				SELECT u.task_id, CASE
-					WHEN k.id IS NULL AND u.state NOT IN ('done', 'failed') THEN 'stopped'
+					WHEN k.id IS NULL AND u.state NOT IN ('done', 'failed', 'canceled') THEN 'stopped'
 					WHEN k.id IS NULL THEN u.state
 					WHEN k.state = 'running' AND NOT EXISTS (SELECT 1 FROM sandboxes s WHERE s.id = k.sandbox_id) THEN 'stopped'
 					ELSE k.state END AS state

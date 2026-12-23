@@ -153,6 +153,9 @@ const (
 	ReadTriggerSecret Action = "trigger:secret"
 
 	ViewTask Action = "task:view"
+	// CancelTask tira da fila uma tarefa que ainda não começou. O recurso é o gatilho dela,
+	// que diz de que time ela é. Quem pode cancelar também a vê na fila.
+	CancelTask Action = "task:cancel"
 	// FollowTask abre a sessão em que o agente trabalha na tarefa.
 	FollowTask Action = "task:follow"
 
@@ -303,6 +306,8 @@ var rules = map[Action][]Relation{
 
 	ViewTask:   {IsOwner, IsFormerOwner, IsOrgAdmin},
 	FollowTask: {IsOwner},
+	// Parar o que é do time não usa a conta de ninguém, como em DeleteTrigger.
+	CancelTask: {IsOwner, IsFormerOwner, IsMaintainer, IsOrgAdmin},
 
 	ViewBlueprint:        {IsOwner, IsFormerOwner, IsMember, IsAnyone},
 	EditBlueprint:        {IsOwner, IsEditor, IsOrgAdmin},

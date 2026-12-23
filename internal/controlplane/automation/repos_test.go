@@ -276,12 +276,12 @@ func TestTarefaEmEsperaSobreviveAFalhaDaConferencia(t *testing.T) {
 	if err != nil || got.State != cp.TaskWaiting || got.Pending != "faltou um caso" || sb.State != cp.StateSuspended {
 		t.Fatalf("deveria voltar à espera: %+v, sandbox %s %v", got, sb.State, err)
 	}
-	db.Fail("OrganizationRepos", "WaitTask") // nem devolver deu: o reinício recupera
-	next(t, a)
+	next(t, a) // ainda não é hora de conferir de novo
 	if sb, _ := a.Store.GetSandbox(ctx, task.SandboxID); sb.State != cp.StateSuspended {
 		t.Fatalf("a sandbox não deveria ser retomada: %s", sb.State)
 	}
 	db.Fail()
+	a.BuildAuto(db, cp.NewAccounts(db, tokens{}, cptest.SCM(a.Commenter))) // um reinício confere na hora
 	if err := a.Auto.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}

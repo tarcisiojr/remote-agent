@@ -885,6 +885,9 @@
                 "type": "null"
               }
             ]
+          },
+          "waitDays": {
+            "type": "integer"
           }
         },
         "additionalProperties": false
@@ -1117,6 +1120,12 @@
           },
           "fixOff": {
             "type": "boolean"
+          },
+          "waitDays": {
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false
@@ -2627,6 +2636,7 @@
               "task.waiting",
               "task.completed",
               "task.failed",
+              "task.canceled",
               "sandbox.created",
               "sandbox.ready",
               "sandbox.suspended",
@@ -6015,6 +6025,91 @@
         },
         "additionalProperties": false
       },
+      "QueueChange": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "QueueView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "triggerId": {
+            "type": "string"
+          },
+          "triggerName": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "can": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ownerName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "triggerId",
+          "triggerName",
+          "ownerId",
+          "title",
+          "reason",
+          "detail",
+          "since",
+          "can",
+          "ownerName"
+        ]
+      },
       "RepoRule": {
         "type": "object",
         "properties": {
@@ -8934,6 +9029,9 @@
           "warm": {
             "type": "integer"
           },
+          "waitDays": {
+            "type": "integer"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -9033,6 +9131,7 @@
           "listen",
           "mention",
           "warm",
+          "waitDays",
           "createdAt",
           "lastEvent",
           "lastEventAt",
@@ -9483,6 +9582,7 @@
               "task.waiting",
               "task.completed",
               "task.failed",
+              "task.canceled",
               "sandbox.created",
               "sandbox.ready",
               "sandbox.suspended",
@@ -9587,6 +9687,7 @@
                 "task.waiting",
                 "task.completed",
                 "task.failed",
+                "task.canceled",
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
@@ -9655,6 +9756,7 @@
                 "task.waiting",
                 "task.completed",
                 "task.failed",
+                "task.canceled",
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
@@ -9751,6 +9853,7 @@
                 "task.waiting",
                 "task.completed",
                 "task.failed",
+                "task.canceled",
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
@@ -9822,6 +9925,7 @@
                 "task.waiting",
                 "task.completed",
                 "task.failed",
+                "task.canceled",
                 "sandbox.created",
                 "sandbox.ready",
                 "sandbox.suspended",
@@ -19428,6 +19532,293 @@
         ]
       }
     },
+    "/api/v1/queue": {
+      "get": {
+        "description": "Tarefas, revisões de código e correções do CI dos gatilhos da pessoa e dos times que ela mantém. Só as tarefas podem ser canceladas.\n\nToken de API com `triggers:write`.",
+        "operationId": "getQueue",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          },
+          {
+            "description": "Ordem, como campo:asc ou campo:desc. Campos: since",
+            "in": "query",
+            "name": "_sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "kind__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "kind__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "ownerId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "ownerId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "ownerId__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "reason__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "reason__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior que",
+            "in": "query",
+            "name": "since__gt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maior ou igual a",
+            "in": "query",
+            "name": "since__gte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "since__in",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Menor que",
+            "in": "query",
+            "name": "since__lt",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Menor ou igual a",
+            "in": "query",
+            "name": "since__lte",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "teamId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "teamId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "teamId__like",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Igual a",
+            "in": "query",
+            "name": "triggerId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Um destes, separados por vírgula",
+            "explode": false,
+            "in": "query",
+            "name": "triggerId__in",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          },
+          {
+            "description": "Contém o texto",
+            "in": "query",
+            "name": "triggerId__like",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "meta": {
+                      "$ref": "#/components/schemas/ListMeta"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/QueueView"
+                          },
+                          {
+                            "type": "object",
+                            "description": "Com `_fields`: só os campos pedidos e o identificador",
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:write"
+            ]
+          }
+        ],
+        "summary": "Lista o que espera para começar",
+        "tags": [
+          "queue"
+        ]
+      }
+    },
     "/api/v1/retention": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -23544,6 +23935,88 @@
         ]
       }
     },
+    "/api/v1/tasks/{id}/cancel": {
+      "post": {
+        "description": "Token de API com `triggers:write`.",
+        "operationId": "postTasksByIdCancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:write"
+            ]
+          }
+        ],
+        "summary": "Cancela uma tarefa que espera na fila",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{id}/confirm": {
+      "post": {
+        "description": "Token de API com `triggers:write`.",
+        "operationId": "postTasksByIdConfirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:write"
+            ]
+          }
+        ],
+        "summary": "Deixa começar uma tarefa que voltou de um backup",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/teams": {
       "get": {
         "description": "Só pelo navegador: não aceita token de API.",
@@ -26996,6 +27469,102 @@
         ]
       }
     },
+    "/api/v1/triggers/{id}/queue/cancel": {
+      "post": {
+        "description": "Token de API com `triggers:write`.",
+        "operationId": "postTriggersByIdQueueCancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueChange"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:write"
+            ]
+          }
+        ],
+        "summary": "Cancela todas as tarefas de um gatilho que esperam na fila",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/api/v1/triggers/{id}/queue/confirm": {
+      "post": {
+        "description": "Token de API com `triggers:write`.",
+        "operationId": "postTriggersByIdQueueConfirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueChange"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": [
+              "triggers:write"
+            ]
+          }
+        ],
+        "summary": "Deixa começar as tarefas de um gatilho que voltaram de um backup",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/api/v1/triggers/{id}/reviews": {
       "get": {
         "description": "Token de API com `triggers:read`.",
@@ -29268,6 +29837,77 @@
           }
         },
         "summary": "Uma sessão espera a pessoa",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "task.canceled": {
+      "post": {
+        "description": "Qualquer resposta 2xx confirma a entrega; 410 desliga o webhook. As outras são tentadas de novo por até 24 horas, com o mesmo `id`.",
+        "operationId": "onTaskCanceled",
+        "parameters": [
+          {
+            "description": "O `id` do evento: o mesmo a cada tentativa",
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Horário da tentativa, em segundos desde 1970",
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`v1,` e o HMAC-SHA256 em base64 de `id.horário.corpo`. Durante a troca do segredo, duas assinaturas separadas por espaço",
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/WebhookEvent"
+                  },
+                  {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/TaskEventData"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "task.canceled"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido"
+          }
+        },
+        "summary": "Uma tarefa autônoma saiu da fila sem começar",
         "tags": [
           "events"
         ]

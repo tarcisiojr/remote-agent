@@ -314,8 +314,6 @@ func scheduleBranch(t cp.Trigger) string {
 // fire começa, a pedido de actor, uma execução em segundo plano. Todas as execuções de um
 // agendamento usam a mesma sandbox e a mesma conversa.
 func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
-	a.events.Lock()
-	defer a.events.Unlock()
 	owner, err := a.owner(ctx, t)
 	if err == nil {
 		err = a.accounts.CheckTrigger(ctx, t)
@@ -323,13 +321,9 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 	if err != nil {
 		return err
 	}
-	task, err := a.store.FindTaskByBranch(ctx, t.ID, scheduleBranch(t))
-	first := errors.Is(err, cp.ErrNotFound)
-	if err != nil && !first {
+	task, _, err := a.freeRun(ctx, t)
+	if err != nil {
 		return err
-	}
-	if !first && a.busy(ctx, task) {
-		return ErrBusy
 	}
 	// Sem verba no time, a execução é pulada, e não guardada: a próxima vem na hora dela.
 	// Na sandbox que já está ligada, ela não liga nada novo.
@@ -337,6 +331,12 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 		if err := a.svc.CheckTeamBudget(ctx, t.TeamID); err != nil {
 			return err
 		}
+	}
+	// Só agora a trava: a soma do gasto pode demorar, e a execução pode ter começado nela.
+	defer a.lockEvents(t.ID)()
+	task, first, err := a.freeRun(ctx, t)
+	if err != nil {
+		return err
 	}
 	if first {
 		if task, err = a.newScheduleTask(ctx, owner, t); err != nil {
@@ -354,6 +354,19 @@ func (a *Service) fire(ctx context.Context, actor cp.User, t cp.Trigger) error {
 		}
 	})
 	return nil
+}
+
+// freeRun acha a tarefa do agendamento, se a execução anterior já terminou. first diz que
+// ele ainda não tem uma.
+func (a *Service) freeRun(ctx context.Context, t cp.Trigger) (task cp.Task, first bool, err error) {
+	task, err = a.store.FindTaskByBranch(ctx, t.ID, scheduleBranch(t))
+	if errors.Is(err, cp.ErrNotFound) {
+		return cp.Task{}, true, nil
+	}
+	if err == nil && a.busy(ctx, task) {
+		err = ErrBusy
+	}
+	return task, false, err
 }
 
 func (a *Service) newScheduleTask(ctx context.Context, owner cp.User, t cp.Trigger) (cp.Task, error) {

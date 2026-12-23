@@ -514,18 +514,18 @@ func (s *Store) audit(ctx context.Context, rest string, args ...any) ([]cp.Audit
 
 func (s *Store) CreateTrigger(ctx context.Context, t cp.Trigger) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21)`,
-		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix)
+		INSERT INTO triggers (id, provider, owner_id, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, name, listen, mention, cron, time_zone, next_run_at, agent, team_id, connection_id, review, fix, wait_days)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'), $10, $11, COALESCE(NULLIF($12, ''), 'task'), $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20, $21, $22)`,
+		t.ID, t.Provider, t.OwnerID, t.RepoURL, t.Label, t.Blueprint, t.PermissionMode, t.SecretHash, t.AllowedUsers, t.Instructions, t.Name, t.Listen, t.Mention, t.Cron, t.TimeZone, t.NextRunAt, t.Agent, t.TeamID, t.ConnectionID, t.Review, t.Fix, cp.WaitDaysOr(t.WaitDays))
 	return mapErr(err)
 }
 
-const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix"
+const triggerCols = "id, provider, owner_id::text, repo_url, label, blueprint, permission_mode, secret_hash, allowed_users, instructions, created_at, name, last_event, last_event_at, listen, mention, cron, time_zone, next_run_at, agent, warm, coalesce(team_id, ''), connection_id, secret_drawn, flow, flow_error, review, fix, wait_days, turn_at"
 
 func scanTrigger(row pgx.Row) (cp.Trigger, error) {
 	var t cp.Trigger
 	err := row.Scan(&t.ID, &t.Provider, &t.OwnerID, &t.RepoURL, &t.Label, &t.Blueprint, &t.PermissionMode, &t.SecretHash, &t.AllowedUsers, &t.Instructions, &t.CreatedAt,
-		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix)
+		&t.Name, &t.LastEvent, &t.LastEventAt, &t.Listen, &t.Mention, &t.Cron, &t.TimeZone, &t.NextRunAt, &t.Agent, &t.Warm, &t.TeamID, &t.ConnectionID, &t.SecretDrawn, &t.Flow, &t.FlowError, &t.Review, &t.Fix, &t.WaitDays, &t.TurnAt)
 	return t, mapErr(err)
 }
 
@@ -610,6 +610,11 @@ func (s *Store) SetTriggerAgent(ctx context.Context, id, agent string) error {
 	return s.changeOne(ctx, "UPDATE triggers SET agent = $2 WHERE id = $1", id, agent)
 }
 
+// SetTriggerWaitDays muda o prazo da fila.
+func (s *Store) SetTriggerWaitDays(ctx context.Context, id string, days int) error {
+	return s.changeOne(ctx, "UPDATE triggers SET wait_days = $2 WHERE id = $1", id, days)
+}
+
 func (s *Store) SetTriggerWarm(ctx context.Context, id string, warm int) error {
 	return s.changeOne(ctx, "UPDATE triggers SET warm = $2 WHERE id = $1", id, warm)
 }
@@ -640,12 +645,14 @@ func (s *Store) DeleteTrigger(ctx context.Context, id string) error {
 }
 
 const taskCols = `id, trigger_id, owner_id::text, sandbox_id, session, project, issue_iid, issue_url, title,
-	branch, state, detail, created_at, updated_at, event_key, pending, requested_by, budget_told`
+	branch, state, detail, created_at, updated_at, event_key, pending, requested_by, budget_told,
+	waiting_since, wait_reason, asked_at, asked_how, issue_sum, restored`
 
 func scanTask(row pgx.Row) (cp.Task, error) {
 	var t cp.Task
 	err := row.Scan(&t.ID, &t.TriggerID, &t.OwnerID, &t.SandboxID, &t.Session, &t.Project, &t.IssueIID, &t.IssueURL,
-		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending, &t.RequestedBy, &t.BudgetTold)
+		&t.Title, &t.Branch, &t.State, &t.Detail, &t.CreatedAt, &t.UpdatedAt, &t.EventKey, &t.Pending, &t.RequestedBy, &t.BudgetTold,
+		&t.Since, &t.Reason, &t.AskedAt, &t.How, &t.IssueSum, &t.Restored)
 	return t, mapErr(err)
 }
 
@@ -668,9 +675,9 @@ func linkSandbox(ctx context.Context, tx pgx.Tx, sandboxID, taskID string) error
 func (s *Store) CreateTask(ctx context.Context, t cp.Task) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key, requested_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey, t.RequestedBy)
+			INSERT INTO tasks (id, trigger_id, owner_id, sandbox_id, session, project, issue_iid, issue_url, title, branch, state, detail, event_key, requested_by, asked_at, asked_how, issue_sum)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $15, $16)`,
+			t.ID, t.TriggerID, t.OwnerID, t.SandboxID, t.Session, t.Project, t.IssueIID, t.IssueURL, t.Title, t.Branch, t.State, t.Detail, t.EventKey, t.RequestedBy, t.How, t.IssueSum)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -696,7 +703,8 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 			       session = CASE WHEN $3 = '' THEN session ELSE $3 END,
 			       pending = CASE WHEN $4 IN ('starting', 'waiting') THEN pending ELSE '' END,
 			       waiting_since = CASE WHEN $4 IN ('starting', 'waiting') THEN waiting_since END,
-			       budget_told = CASE WHEN $4 IN ('starting', 'waiting') THEN budget_told END
+			       budget_told = CASE WHEN $4 IN ('starting', 'waiting') THEN budget_told END,
+			       restored = restored AND $4 IN ('starting', 'waiting')
 			WHERE id = $1 RETURNING `+taskCols, id, sandboxID, session, state, detail))
 		if err != nil {
 			return err
@@ -711,8 +719,10 @@ func (s *Store) UpdateTask(ctx context.Context, id, sandboxID, session, state, d
 	})
 }
 
-func (s *Store) SetTaskRequester(ctx context.Context, id, username string) error {
-	return s.changeOne(ctx, "UPDATE tasks SET requested_by = $2 WHERE id = $1", id, username)
+func (s *Store) SetTaskAsk(ctx context.Context, id string, ask cp.TaskAsk) error {
+	return s.changeOne(ctx, `UPDATE tasks SET requested_by = $2, asked_at = now(),
+		asked_how = CASE WHEN state = 'waiting' THEN asked_how ELSE $3 END,
+		issue_sum = CASE WHEN state = 'waiting' THEN issue_sum ELSE $4 END WHERE id = $1`, id, ask.By, ask.How, ask.IssueSum)
 }
 
 func (s *Store) TaskRequester(ctx context.Context, id string) (string, error) {

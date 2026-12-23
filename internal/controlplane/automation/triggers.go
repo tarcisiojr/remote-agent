@@ -45,6 +45,8 @@ type CreateTriggerRequest struct {
 	Review *cp.TriggerReview `json:"review"`
 	// Fix liga a correção do CI dos MRs e PRs das tarefas; ausente, ela fica desligada.
 	Fix *cp.TriggerFix `json:"fix"`
+	// WaitDays é por quantos dias uma tarefa espera na fila (1 a 90); ausente, 35.
+	WaitDays int `json:"waitDays"`
 }
 
 // maxTriggerInstructions limita as instruções: elas seguem no prompt da tarefa.
@@ -186,7 +188,10 @@ func (a *Service) CreateTrigger(ctx context.Context, user cp.User, req CreateTri
 	t := cp.Trigger{
 		ID: id, Provider: provider, Name: req.Name, OwnerID: user.ID, TeamID: req.TeamID, RepoURL: req.RepoURL, ConnectionID: conn.ID, Label: req.Label,
 		Blueprint: req.Blueprint, Agent: req.Agent, PermissionMode: req.PermissionMode, SecretHash: hashSecret(secret), AllowedUsers: users,
-		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review, Fix: req.Fix,
+		Instructions: instructions, Listen: listen, Mention: mention, Review: req.Review, Fix: req.Fix, WaitDays: cp.WaitDaysOr(req.WaitDays),
+	}
+	if err := checkWaitDays(t.WaitDays); err != nil {
+		return cp.Trigger{}, "", err
 	}
 	if t.Review != nil {
 		if err := a.checkReview(ctx, t); err != nil {
@@ -230,6 +235,9 @@ type TriggerPatch struct {
 	Fix *cp.TriggerFix `json:"fix"`
 	// FixOff desliga a correção.
 	FixOff bool `json:"fixOff"`
+	// WaitDays muda por quantos dias uma tarefa espera na fila (1 a 90). Vale também para as
+	// que já esperam.
+	WaitDays *int `json:"waitDays"`
 }
 
 // UpdateTrigger muda um gatilho. O agente age em nome do dono: só ele diz quem
@@ -294,6 +302,16 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 	if p.Warm != nil && (*p.Warm < 0 || *p.Warm > cp.MaxWarm) {
 		return cp.Trigger{}, fmt.Errorf("%w: as reservas vão de 0 a %d", cp.ErrInvalidInput, cp.MaxWarm)
 	}
+	if p.WaitDays != nil {
+		if err := checkWaitDays(*p.WaitDays); err != nil {
+			return cp.Trigger{}, err
+		}
+		if err := a.store.SetTriggerWaitDays(ctx, id, *p.WaitDays); err != nil {
+			return cp.Trigger{}, err
+		}
+		t.WaitDays = *p.WaitDays
+		a.svc.Audit(ctx, user, "trigger.wait_days", id, strconv.Itoa(t.WaitDays))
+	}
 	if p.Warm != nil {
 		if err := a.store.SetTriggerWarm(ctx, id, *p.Warm); err != nil {
 			return cp.Trigger{}, err
@@ -355,6 +373,13 @@ func (a *Service) UpdateTrigger(ctx context.Context, user cp.User, id string, p 
 		a.svc.Audit(ctx, user, "trigger.fix", id, detail)
 	}
 	return t, nil
+}
+
+func checkWaitDays(days int) error {
+	if days < 1 || days > cp.MaxWaitDays {
+		return fmt.Errorf("%w: o prazo na fila vai de 1 a %d dias", cp.ErrInvalidInput, cp.MaxWaitDays)
+	}
+	return nil
 }
 
 // errTeamAccountByToken recusa a um token de API mudar o que age com a conta do time.

@@ -134,6 +134,21 @@ func testFixQueue(t *testing.T, s cp.Store, f cp.ChangeFix, now time.Time) {
 	if err != nil || len(list) != 2 || list[0].ID != "fix-3" {
 		t.Errorf("TaskFixes: %+v %v", list, err)
 	}
+	third := cp.ChangeFix{ID: "fix-4", TaskID: "tsk-trg-2", IID: 9, Branch: "agent/issue-2", State: cp.FixWatching, CheckAt: &now}
+	third.WaitFor(cp.ReasonTeamBudget, now)
+	if third.Version, err = s.PutFix(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := s.HeldFixes(ctx); err != nil || len(held) != 1 || held[0].ID != "fix-4" || held[0].Waits != cp.ReasonTeamBudget || !held[0].WaitSince.Equal(now) {
+		t.Errorf("as que esperam lugar: %+v %v", held, err)
+	}
+	third.WaitFor("", now)
+	if _, err := s.PutFix(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := s.HeldFixes(ctx); err != nil || len(held) != 0 {
+		t.Errorf("a espera acabou: %+v %v", held, err)
+	}
 	f.CheckAt = nil
 	if f.Version, err = s.PutFix(ctx, f); err != nil {
 		t.Fatal(err)

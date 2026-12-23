@@ -26,7 +26,8 @@ const (
 // heldError é a entrega que espera: nada foi digitado, e nada se gasta.
 type heldError struct {
 	reason string
-	round  bool // o agente pode estar no meio do trabalho
+	round  bool   // o agente pode estar no meio do trabalho
+	waits  string // a falta de lugar que a segura; ver cp.FixData
 }
 
 func (e *heldError) Error() string { return e.reason }
@@ -40,10 +41,10 @@ const idleFor = time.Minute
 func (a *Service) heldFix(ctx context.Context, j fixJob) (*heldError, error) {
 	switch j.task.State {
 	case cp.TaskWaiting:
-		return &heldError{"a tarefa está na fila; o agente recebe a falha depois que ela começar", true}, nil
+		return &heldError{reason: "a tarefa está na fila; o agente recebe a falha depois que ela começar", round: true}, nil
 	case cp.TaskStarting:
-		return &heldError{"a tarefa ainda está abrindo", true}, nil
-	case cp.TaskDone, cp.TaskFailed:
+		return &heldError{reason: "a tarefa ainda está abrindo", round: true}, nil
+	case cp.TaskDone, cp.TaskFailed, cp.TaskCanceled:
 		return &heldError{reason: "a tarefa terminou; comente no MR ou na issue para o agente continuar"}, nil
 	}
 	if gone, err := a.sandboxGone(ctx, j.task); err != nil {
@@ -69,7 +70,8 @@ func (a *Service) heldFix(ctx context.Context, j fixJob) (*heldError, error) {
 	// O aviso é da automação: sem verba, ele espera, mesmo com a sandbox ligada.
 	if err := a.svc.CheckTeamBudget(ctx, j.trigger.TeamID); err != nil {
 		if detail := waitDetail(err); detail != "" {
-			return &heldError{reason: detail}, nil
+			waits, _ := cp.WaitReason(err)
+			return &heldError{reason: detail, waits: waits}, nil
 		}
 		return nil, err
 	}
@@ -95,7 +97,7 @@ func (a *Service) sessionFree(ctx context.Context, task cp.Task) error {
 	}
 	for _, d := range drives {
 		if d.ExpiresAt.After(time.Now()) {
-			return &heldError{"outra pessoa está conduzindo a sessão", true}
+			return &heldError{reason: "outra pessoa está conduzindo a sessão", round: true}
 		}
 	}
 	live, on, err := a.svc.Live(ctx, sb.ID)
@@ -103,7 +105,7 @@ func (a *Service) sessionFree(ctx context.Context, task cp.Task) error {
 		return err
 	}
 	if !on {
-		return &heldError{"a sandbox ainda não está conectada", true}
+		return &heldError{reason: "a sandbox ainda não está conectada", round: true}
 	}
 	s, ok := findSession(live, task.Session)
 	if !ok {
@@ -113,17 +115,17 @@ func (a *Service) sessionFree(ctx context.Context, task cp.Task) error {
 	case protocol.InputReady:
 		return nil
 	case protocol.InputWaiting:
-		return &heldError{"o agente espera uma resposta na sessão", true}
+		return &heldError{reason: "o agente espera uma resposta na sessão", round: true}
 	case protocol.InputBusy:
-		return &heldError{"o agente ainda está trabalhando na sessão", true}
+		return &heldError{reason: "o agente ainda está trabalhando na sessão", round: true}
 	}
 	// O agente não diz se está livre: na dúvida, a sessão é de quem a tem aberta.
 	working := s.Busy || time.Since(s.LastActivity) < idleFor
 	switch {
 	case s.Attached > 0 || live.Terminals[s.Name] > 0:
-		return &heldError{"a sessão está aberta por uma pessoa; feche-a para o agente receber a falha", working}
+		return &heldError{reason: "a sessão está aberta por uma pessoa; feche-a para o agente receber a falha", round: working}
 	case working:
-		return &heldError{"o agente ainda está trabalhando na sessão", true}
+		return &heldError{reason: "o agente ainda está trabalhando na sessão", round: true}
 	}
 	return nil
 }

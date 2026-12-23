@@ -112,6 +112,11 @@ func (s *Store) WakeFixes(_ context.Context, triggerID, branch string, at time.T
 	return woken, nil
 }
 
+// HeldFixes traz os que esperam lugar.
+func (s *Store) HeldFixes(context.Context) ([]cp.ChangeFix, error) {
+	return s.listFixes(func(f cp.ChangeFix) bool { return f.State == cp.FixWatching && f.Waits != "" }, olderFix), nil
+}
+
 // SendingFixes traz os que ficaram com o aviso a caminho.
 func (s *Store) SendingFixes(context.Context) ([]cp.ChangeFix, error) {
 	return s.listFixes(func(f cp.ChangeFix) bool { return f.State == cp.FixSending }, olderFix), nil

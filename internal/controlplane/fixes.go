@@ -85,12 +85,19 @@ type FixData struct {
 	Detail string `json:"detail,omitempty"`
 	// Jobs são os que falharam na última falha vista.
 	Jobs []scm.FailedJob `json:"jobs,omitempty"`
+	// Waits é o motivo da espera por lugar (ReasonTeamBudget e os outros), desde WaitSince;
+	// vazio, a falha não espera por isso.
+	Waits     string    `json:"waits,omitempty"`
+	WaitSince time.Time `json:"waitSince,omitzero"`
 	// Tries conta as falhas seguidas ao avisar no MR que parou.
 	Tries int `json:"tries,omitempty"`
 }
 
 // Open diz se o CI ainda é acompanhado.
 func (f ChangeFix) Open() bool { return f.State != FixStopped && f.State != FixDone }
+
+// WaitFor registra o motivo da espera por lugar; vazio, ela acabou.
+func (f *FixData) WaitFor(reason string, now time.Time) { waitFor(&f.Waits, &f.WaitSince, reason, now) }
 
 // FixStore guarda a correção do CI dos gatilhos e o que ela acompanha.
 type FixStore interface {
@@ -106,6 +113,8 @@ type FixStore interface {
 	// WakeFixes adianta para at a hora dos que estão abertos no branch, nas tarefas do
 	// gatilho, e diz quantos são.
 	WakeFixes(ctx context.Context, triggerID, branch string, at time.Time) (int, error)
+	// HeldFixes traz os que esperam lugar para levar a falha ao agente.
+	HeldFixes(ctx context.Context) ([]ChangeFix, error)
 	// SendingFixes traz os que ficaram com o aviso a caminho.
 	SendingFixes(ctx context.Context) ([]ChangeFix, error)
 	// TaskFixes traz os das tarefas, do mais novo para o mais antigo.

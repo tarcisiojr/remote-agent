@@ -202,7 +202,14 @@ func (a *Service) saveFix(ctx context.Context, f *cp.ChangeFix) bool {
 
 // later deixa a mudança para depois, com o motivo.
 func (a *Service) later(ctx context.Context, f cp.ChangeFix, detail string) {
-	f.Detail, f.CheckAt = detail, nextLook(f, time.Now())
+	a.hold(ctx, f, &heldError{reason: detail})
+}
+
+// hold é later, com o que a segura.
+func (a *Service) hold(ctx context.Context, f cp.ChangeFix, held *heldError) {
+	now := time.Now()
+	f.WaitFor(held.waits, now)
+	f.Detail, f.CheckAt = held.reason, nextLook(f, now)
 	a.saveFix(ctx, &f)
 }
 
@@ -408,7 +415,7 @@ func (a *Service) handleFailure(ctx context.Context, j *fixJob, jobs []scm.Faile
 	j.Jobs = cleanJobs(j.trigger, jobs)
 	if held != nil && held.round && j.Handled != "" {
 		// Um commit no meio da rodada, dele ou de outra pessoa, ainda não é a correção.
-		a.later(ctx, j.ChangeFix, held.reason)
+		a.hold(ctx, j.ChangeFix, held)
 		return nil
 	}
 	j.State = cp.FixWatching
@@ -426,7 +433,7 @@ func (a *Service) handleFailure(ctx context.Context, j *fixJob, jobs []scm.Faile
 		a.stopFix(ctx, j, fmt.Sprintf(stopLimit, attempts(j.Attempts)))
 		return nil
 	case held != nil:
-		a.later(ctx, j.ChangeFix, held.reason)
+		a.hold(ctx, j.ChangeFix, held)
 		return nil
 	}
 	pipeline, err := j.pipeline(ctx, j.Head)
@@ -438,6 +445,7 @@ func (a *Service) handleFailure(ctx context.Context, j *fixJob, jobs []scm.Faile
 	j.Undo = &before
 	j.FixMark = cp.FixMark{Handled: j.Head, Failure: j.Sign, Pipeline: pipeline, Given: j.Jobs}
 	j.State, j.Detail, j.Limit = cp.FixSending, "", j.limit()
+	j.WaitFor("", time.Now())
 	j.Attempts++
 	j.CheckAt = new(time.Now().Add(a.ReadyTimeout + 5*time.Minute))
 	if a.saveFix(ctx, &j.ChangeFix) {

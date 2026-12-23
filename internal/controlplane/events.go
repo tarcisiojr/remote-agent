@@ -23,6 +23,7 @@ const (
 	EventTaskWaiting      EventType = "task.waiting"
 	EventTaskCompleted    EventType = "task.completed"
 	EventTaskFailed       EventType = "task.failed"
+	EventTaskCanceled     EventType = "task.canceled"
 	EventSandboxCreated   EventType = "sandbox.created"
 	EventSandboxReady     EventType = "sandbox.ready"
 	EventSandboxSuspended EventType = "sandbox.suspended"
@@ -43,7 +44,7 @@ const (
 
 // EventTypes são os eventos que se escolhem ao criar um webhook.
 var EventTypes = []EventType{
-	EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed,
+	EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed, EventTaskCanceled,
 	EventSandboxCreated, EventSandboxReady, EventSandboxSuspended, EventSandboxExpiring, EventSandboxDeleted, EventSandboxFailed,
 	EventSessionWaiting, EventChangeOpened, EventBlueprintUpdated, EventBlueprintUpdateFailed,
 }
@@ -291,13 +292,21 @@ const (
 	ReasonTeamBudget = "team_budget" // a verba do time
 )
 
+// O que mais segura quem está na fila. Só a lista da fila os mostra: a espera começou por um
+// dos de cima, e é ele que vai no evento.
+const (
+	ReasonCheck    = "check"    // o servidor de código não respondeu à conferência
+	ReasonRestored = "restored" // veio de um backup, e uma pessoa precisa confirmar
+	ReasonOther    = "other"    // o que só o detalhe diz
+)
+
 // SlotFacts é a tarefa que entrou na fila por falta de lugar; sem reason, o da pessoa.
 func SlotFacts(t Task, reason string) []Fact {
 	return []Fact{{Type: EventTaskWaiting, OwnerID: t.OwnerID, Task: t, Reason: cmp.Or(reason, ReasonLimit)}}
 }
 
 // taskEvent é o evento de a tarefa chegar a cada estado.
-var taskEvent = map[string]EventType{TaskRunning: EventTaskStarted, TaskDone: EventTaskCompleted, TaskFailed: EventTaskFailed}
+var taskEvent = map[string]EventType{TaskRunning: EventTaskStarted, TaskDone: EventTaskCompleted, TaskFailed: EventTaskFailed, TaskCanceled: EventTaskCanceled}
 
 // TaskFacts compara o estado da tarefa antes e depois; antes é vazio na criação.
 func TaskFacts(before string, t Task) []Fact {
@@ -378,7 +387,7 @@ func (f Fact) data(publicURL string, about EventAbout, titles bool) any {
 		return AuditEventData{Entry: f.Audit.Outside()}
 	case EventBlueprintUpdated, EventBlueprintUpdateFailed:
 		return BlueprintEventData{EventAbout: about, Blueprint: f.Blueprint, Reason: f.Reason}
-	case EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed:
+	case EventTaskStarted, EventTaskWaiting, EventTaskCompleted, EventTaskFailed, EventTaskCanceled:
 		return TaskEventData{EventAbout: about, Reason: f.Reason, Task: EventTask{
 			ID: f.Task.ID, State: f.Task.State, Source: f.Source, EventTitle: title(f.Task.Title), Project: f.Task.Project,
 			IssueNumber: f.Task.IssueIID, IssueURL: outsideURL(f.Task.IssueURL), SandboxID: f.Task.SandboxID, Session: session(f.Task.Session),

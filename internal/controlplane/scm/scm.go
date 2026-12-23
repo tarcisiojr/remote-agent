@@ -256,9 +256,18 @@ type Issue struct {
 	Labels []string `json:"labels"`
 	Author string   `json:"author"`
 	URL    string   `json:"url"`
+	// ClosedAt é quando ela fechou; zero, está aberta ou o servidor não disse.
+	ClosedAt time.Time `json:"-"`
 	// Comments são os mais recentes, do mais antigo ao mais novo, sem os
 	// registros automáticos do servidor.
 	Comments []IssueComment `json:"comments"`
+}
+
+// ClosingChange é um MR ou PR aberto que fecha uma issue.
+type ClosingChange struct {
+	Number    int
+	URL       string
+	CreatedAt time.Time
 }
 
 // IssueComment é um comentário de issue.

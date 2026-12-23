@@ -74,6 +74,8 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.AddPrint(ctx, cp.Print{ID: id("prt"), SandboxID: id("sbx"), MediaType: "image/png", CreatedAt: time.Now()}, []byte("x"), 1),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
+		store.CreateTask(ctx, cp.Task{ID: id("tsk"), TriggerID: id("trg"), OwnerID: owner, Project: "g/p", State: cp.TaskStarting}),
+		store.WaitTask(ctx, id("tsk"), cp.Wait{Detail: "sem vaga", Reason: cp.ReasonLimit}),
 		store.CreateMemory(ctx, cp.Memory{ID: id("mem"), OwnerID: owner, TeamID: id("team"), Title: id("mem"), Summary: "s", Content: "c"}),
 		store.CreateBlueprint(ctx, cp.Blueprint{ID: id("snap"), Name: "b", CreatedBy: owner, TeamID: id("team"), Private: true, Source: cp.BlueprintSnapshot, Image: "img", TemplateVolume: id("ra-tpl")}),
 		store.StartRun(ctx, cp.BlueprintRun{ID: id("run"), BlueprintID: id("snap"), Kind: cp.RunTest, Reason: cp.RunByHand, State: cp.RunWaiting, ResponsibleID: owner, CreatedAt: time.Now()}, nil),
@@ -98,7 +100,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		}
 	}
 	return map[string]string{
-		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/schedules/": id("sch"), "/memories/": id("mem"),
+		"/sandboxes/": id("sbx"), "/triggers/": id("trg"), "/tasks/": id("tsk"), "/schedules/": id("sch"), "/memories/": id("mem"),
 		"/blueprints/": id("snap"), "/blueprint-proposals/": id("prp"), "/teams/": id("team"), "/connections/": id("con"),
 		"/variables/": id("own"), "/tokens/": id("tok"), "/webhooks/": id("whk"), "/profiles/": id("team"), "/profile-items/": id("prf"),
 		"/shared-sessions/": id("shr"), "/handoffs/": id("hof"), "{shareId}": id("shr"), "{suggestionId}": id("sug"), "{bot}": id("bot"), "{run}": id("run"), "{print}": id("prt"),
@@ -178,6 +180,10 @@ var routeAccess = map[string]struct {
 	"POST /triggers/{id}/flow/check":                          {`{"boardId":"1"}`, []string{"dona"}},
 	"PUT /triggers/{id}/flow":                                 {`{"boardId":"1","stages":{"queue":"x"}}`, []string{"dona"}},
 	"DELETE /triggers/{id}/flow":                              {"", []string{"dona"}},
+	"POST /triggers/{id}/queue/cancel":                        {"", []string{"dona", "maintainer", "admin"}},
+	"POST /triggers/{id}/queue/confirm":                       {"", []string{"dona"}},
+	"POST /tasks/{id}/cancel":                                 {"", []string{"dona", "maintainer", "admin"}},
+	"POST /tasks/{id}/confirm":                                {"", []string{"dona"}},
 	"PUT /schedules/{id}":                                     {schedule, []string{"dona"}},
 	"POST /schedules/{id}/run":                                {"", []string{"dona"}},
 	"DELETE /schedules/{id}":                                  {"", []string{"dona", "maintainer", "admin"}},
@@ -269,6 +275,8 @@ var routeAccess = map[string]struct {
 var editorRoutes = []string{
 	"PATCH /sandboxes/{id}",
 	"POST /sandboxes/{id}/resume",
+	"POST /triggers/{id}/queue/confirm",
+	"POST /tasks/{id}/confirm",
 	"PATCH /triggers/{id}",
 	"PUT /schedules/{id}",
 	"POST /schedules/{id}/run",
@@ -379,6 +387,7 @@ var openRoutes = map[string]string{
 	"GET /memories":                     "só as que a pessoa alcança; ver TestListasPorPessoa",
 	"GET /teams":                        "só os que a pessoa alcança; ver TestListasPorPessoa",
 	"GET /tasks":                        "só as que a pessoa alcança; ver TestTarefaDizQuemAAcompanha",
+	"GET /queue":                        "só o que espera nos gatilhos que a pessoa pode parar; ver TestFilaPorPessoa",
 	"GET /shared-sessions":              "só os convites da pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /handoffs":                     "só as ofertas à pessoa; ver TestConviteSoApareceParaQuemORecebeu",
 	"GET /blueprints":                   "os da instalação e os que a pessoa alcança",
