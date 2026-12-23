@@ -56,6 +56,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 	t.Helper()
 	ctx, store := context.Background(), s.h.store
 	s.n++
+	const plenty = 1_000_000 // este teste cria um de cada por rota e pessoa: nenhum limite pode pesar
 	owner := s.users["dona"].ID
 	id := func(kind string) string { return fmt.Sprintf("%s-%d", kind, s.n) }
 	steps := []error{store.CreateTeam(ctx, cp.Team{ID: id("team"), Name: id("team"), Policy: cp.Unrestricted})}
@@ -70,7 +71,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.DeleteSandbox(ctx, id("src")),
 		store.PutHandoff(ctx, handoff(id("hof"), id("sbx"), owner, s.users["convidada"].ID)),
 		invite(ctx, store, cp.SessionShare{ID: id("shr"), SandboxID: id("sbx"), Session: "s1", OwnerID: owner, UserID: s.users["convidada"].ID}),
-		store.PutSuggestion(ctx, cp.Suggestion{ID: id("sug"), ShareID: id("shr"), Text: "x", Digest: "d", State: cp.SuggestionPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}, cp.SuggestionLimits{PendingPerShare: 1, PendingPerSession: 1, PerHour: 1000}),
+		store.PutSuggestion(ctx, cp.Suggestion{ID: id("sug"), ShareID: id("shr"), Text: "x", Digest: "d", State: cp.SuggestionPending, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}, cp.SuggestionLimits{PendingPerShare: 1, PendingPerSession: 1, PerHour: plenty}),
 		store.AddPrint(ctx, cp.Print{ID: id("prt"), SandboxID: id("sbx"), MediaType: "image/png", CreatedAt: time.Now()}, []byte("x"), nil, 1),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("trg"), Provider: "gitlab", OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude"}),
 		store.CreateTrigger(ctx, cp.Trigger{ID: id("sch"), Provider: cp.ProviderSchedule, OwnerID: owner, TeamID: id("team"), Blueprint: "linux-claude", RepoURL: "https://gitlab.com/g/p", PermissionMode: adapter.ModeAutonomous}),
@@ -81,9 +82,9 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.StartRun(ctx, cp.BlueprintRun{ID: id("run"), BlueprintID: id("snap"), Kind: cp.RunTest, Reason: cp.RunByHand, State: cp.RunWaiting, ResponsibleID: owner, CreatedAt: time.Now()}, nil),
 		store.CreateConnection(ctx, cp.Connection{ID: id("con"), OwnerID: owner, Provider: "gitlab", Name: id("con"), BaseURL: "https://gitlab.com", Username: "dona", Repositories: cp.AllRepos}, 0),
 		store.CreateConnection(ctx, cp.Connection{ID: id("bot"), TeamID: id("team"), CreatedBy: owner, Provider: "gitlab", Name: id("bot"), BaseURL: "https://gitlab.com", Username: "acme-bot", Repositories: cp.RepoRule{Only: []string{"gitlab.com/g/p"}}}, 0),
-		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), 1000),
-		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, 1000),
-		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, 1000),
+		store.CreateAPIToken(ctx, cp.APIToken{ID: id("tok"), OwnerID: owner, Name: id("tok"), Scopes: []cp.Scope{cp.TasksRead}}, id("rat"), plenty),
+		store.CreateWebhook(ctx, cp.Webhook{ID: id("whk"), Name: id("whk"), Scope: cp.WebhookTeam, OwnerID: owner, TeamID: id("team"), URL: "https://hooks.example.com/x", Host: "hooks.example.com", Events: []cp.EventType{cp.EventTaskFailed}, State: cp.WebhookActive}, plenty),
+		store.AddDelivery(ctx, cp.Delivery{ID: "whd-1", WebhookID: id("whk"), EventID: id("evt"), Type: cp.EventPing, Status: cp.DeliveryFailed, Manual: true, Body: "{}", OwnerID: owner}, plenty),
 		store.PutProposal(ctx, cp.BlueprintProposal{ID: id("prp"), SandboxID: id("sbx"), Name: "p"}),
 		store.SaveProfileItem(ctx, cp.ProfileItem{
 			ID: id("prf"), ProfileRef: cp.ProfileRef{Level: cp.ProfileTeam, TeamID: id("team")}, Kind: cp.ProfileSkill, Name: "deploy", Enabled: true,
@@ -96,7 +97,7 @@ func (s *team) fresh(t *testing.T) map[string]string {
 		store.SetFirstPrompt(ctx, id("sbx"), cp.FirstPrompt{Text: "faça"}),
 	)
 	for _, v := range []cp.Variable{{ID: id("own"), OwnerID: owner, Repo: "gitlab.com/g/p", Name: strings.ToUpper(strings.ReplaceAll(id("own"), "-", "_"))}, {ID: id("var"), TeamID: id("team"), Name: "TOKEN"}} {
-		_, _, err := store.PutVariable(ctx, v, 1000)
+		_, _, err := store.PutVariable(ctx, v, plenty)
 		steps = append(steps, err)
 	}
 	for _, err := range steps {
