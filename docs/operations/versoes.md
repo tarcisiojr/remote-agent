@@ -31,8 +31,10 @@ Chart e imagens são assinados com o [cosign](https://docs.sigstore.dev/cosign/s
 VERSION=0.1.0
 cosign verify ghcr.io/tarcisiojr/charts/remote-agents:$VERSION \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity "https://github.com/tarcisiojr/remote-agent/.github/workflows/release.yml@refs/tags/v$VERSION"
+  --certificate-identity "https://github.com/tarcisiojr/remote-agents/.github/workflows/release.yml@refs/tags/v$VERSION"
 ```
+
+A 0.1.0 foi assinada quando o repositório se chamava `remote-agent`: para ela, tire o `s` final do nome na identidade.
 
 Troque o endereço para conferir uma imagem, como `ghcr.io/tarcisiojr/remote-agents/sandbox:$VERSION`. Se o comando falhar, não instale. Para o cluster recusar sozinho o que não estiver assinado, use a mesma identidade numa política do Kyverno ou do Sigstore Policy Controller.
 

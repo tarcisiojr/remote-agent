@@ -90,5 +90,5 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agent/compare/v0.1.0...main
-[0.1.0]: https://github.com/tarcisiojr/remote-agent/releases/tag/v0.1.0
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...main
+[0.1.0]: https://github.com/tarcisiojr/remote-agents/releases/tag/v0.1.0
