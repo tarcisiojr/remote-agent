@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { CodeField, codeReady } from "@/features/auth/code-field"
+import { CodeField, codeReady, isCodeError } from "@/features/auth/code-field"
 import { FactorSetup } from "@/features/auth/factor-setup"
 import { PasswordInput } from "@/features/auth/password-input"
 import { RecoveryCodes } from "@/features/auth/recovery-codes"
@@ -19,8 +19,10 @@ import { SettingsGroupBlock } from "./settings-section"
 /** O que a pessoa pediu para fazer. */
 type Task = "setup" | "codes" | "disable"
 
+const OTHERS_OUT = "Os outros navegadores em que você entrou serão desconectados"
+
 const TASKS: Record<Task, { about: string; confirm: string; destructive?: boolean }> = {
-  setup: { about: "Antes de mostrar a chave, confirme que é você.", confirm: "Continuar" },
+  setup: { about: `Confirme que é você. ${OTHERS_OUT} quando o segundo fator for ligado.`, confirm: "Continuar" },
   codes: { about: "Os códigos de recuperação que você tem hoje deixam de valer.", confirm: "Gerar códigos novos" },
   disable: {
     about: "A senha volta a bastar para entrar na sua conta. Os códigos de recuperação deixam de valer.",
@@ -38,10 +40,13 @@ export function SecondFactorBlock({ hasTokens }: { hasTokens: boolean }) {
   const [task, setTask] = useState<Task>()
   const [factor, setFactor] = useState<NewFactor>()
   const [codes, setCodes] = useState<string[]>()
+  /** Uma chave já apareceu aqui: a próxima é outra. */
+  const [keyShown, setKeyShown] = useState(false)
   const block = useRef<HTMLDivElement>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.secondFactor })
   const close = () => {
     setTask(undefined)
+    if (factor) setKeyShown(true)
     setFactor(undefined)
     setCodes(undefined)
     block.current?.focus()
@@ -54,10 +59,12 @@ export function SecondFactorBlock({ hasTokens }: { hasTokens: boolean }) {
     content = (
       <ConfirmFactor
         factor={factor}
+        again={keyShown}
         replacing={!!data?.enabled}
         hasTokens={hasTokens}
         onCancel={close}
         onDone={(recoveryCodes) => {
+          setKeyShown(false)
           setFactor(undefined)
           setCodes(recoveryCodes)
           void refresh()
@@ -154,7 +161,7 @@ function recoveryText(left: number): string {
   if (left === 0)
     return "Você não tem mais códigos de recuperação. Gere outros: sem eles, perder o celular tranca a conta."
   const text = left === 1 ? "Resta 1 código de recuperação." : `Restam ${left} códigos de recuperação.`
-  return left > 2 ? text : `${text} Gere outros antes que acabem.`
+  return `${text} ${left > 2 ? "Não guardou? Gere outros." : "Gere outros antes que acabem."}`
 }
 
 /** Pede a senha e, se já houver segundo fator, o código dele. */
@@ -171,8 +178,13 @@ function ProveForm({
 }) {
   const [password, setPassword] = useState("")
   const [code, setCode] = useState("")
-  const { about, confirm, destructive } = TASKS[task]
+  const { confirm, destructive } = TASKS[task]
+  const about =
+    task === "setup" && withCode
+      ? `Confirme que é você. ${OTHERS_OUT} quando a troca terminar, e os códigos de recuperação que você tem hoje deixam de valer.`
+      : TASKS[task].about
   const prove = useMutation({ mutationFn: () => onProven(password, code) })
+  const codeFailed = withCode && isCodeError(prove.error)
   const ready = password && (!withCode || codeReady(code))
   return (
     <form
@@ -195,8 +207,19 @@ function ProveForm({
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
-        {withCode && <CodeField id="factor-current" recovery value={code} onChange={setCode} />}
-        {prove.error && <FieldError className="first-letter:uppercase">{prove.error.message}</FieldError>}
+        {withCode && (
+          <CodeField
+            id="factor-current"
+            recovery
+            value={code}
+            onChange={setCode}
+            error={codeFailed ? prove.error : undefined}
+            onSwitch={prove.reset}
+          />
+        )}
+        {prove.error && !codeFailed && (
+          <FieldError className="first-letter:uppercase">{prove.error.message}</FieldError>
+        )}
         <div className="flex gap-2">
           <Button
             type="submit"
@@ -219,12 +242,14 @@ function ProveForm({
 
 function ConfirmFactor({
   factor,
+  again,
   replacing,
   hasTokens,
   onDone,
   onCancel,
 }: {
   factor: NewFactor
+  again: boolean
   replacing: boolean
   hasTokens: boolean
   onDone: (recoveryCodes: string[]) => void
@@ -234,6 +259,7 @@ function ConfirmFactor({
   const [revokeTokens, setRevokeTokens] = useState(false)
   const confirm = useMutation({
     mutationFn: (code: string) => api.confirmSecondFactor(code, revokeTokens),
+    gcTime: 0, // a resposta traz os códigos de recuperação
     onSuccess: ({ recoveryCodes }) => {
       if (revokeTokens) void queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens })
       toast.success(replacing ? "Segundo fator trocado" : "Segundo fator ligado", {
@@ -245,9 +271,10 @@ function ConfirmFactor({
   return (
     <FactorSetup
       factor={factor}
+      again={again}
       confirmLabel={replacing ? "Trocar" : "Ligar"}
       pending={confirm.isPending}
-      error={confirm.error?.message}
+      error={confirm.error}
       onConfirm={confirm.mutate}
       onCancel={onCancel}
     >

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { useQuery } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "sonner"
@@ -302,7 +302,7 @@ it("pede o código a quem tem segundo fator, aceita colado e só então entra", 
   api.finishLogin.mockRejectedValueOnce(new ApiError(401, "wrong_code", "código incorreto"))
   await userEvent.paste("123 456")
   await userEvent.keyboard("{Enter}")
-  expect(await screen.findByText("código incorreto")).toBeTruthy()
+  expect(await screen.findByText(/^Código incorreto ou já usado. Espere o próximo/)).toBeTruthy()
   expect(field).toBeInvalid()
 
   api.finishLogin.mockResolvedValue({ recoveryCodes: [] })
@@ -329,6 +329,7 @@ it("volta à senha quando o login à espera do código acabou, ou a pedido", asy
   expect(await screen.findByText("o login demorou demais")).toBeTruthy()
   expect(screen.getByLabelText("E-mail")).toHaveValue("ana@example.com")
   expect(screen.getByLabelText("Senha")).toHaveValue("")
+  expect(screen.getByLabelText("Senha")).toHaveFocus()
   expect(screen.getByText("Entrar com SSO")).toBeTruthy()
 
   await userEvent.type(screen.getByLabelText("Senha"), "uma-senha-longa{Enter}")
@@ -379,6 +380,10 @@ it("ao entrar de novo por cima da tela, os códigos também esperam", async () =
   await userEvent.type(dialog.getByLabelText("Senha"), "uma-senha{Enter}")
   await userEvent.type(await dialog.findByLabelText("Código do aplicativo"), "123456{Enter}")
   expect(await dialog.findByText("aaaa-1111")).toBeTruthy()
+  // Sair daqui perderia os códigos: nem o Esc fecha.
+  expect(dialog.queryByRole("button", { name: "Agora não" })).toBeNull()
+  await userEvent.keyboard("{Escape}")
+  expect(dialog.getByText("aaaa-1111")).toBeTruthy()
   loginEndsIn(43_200)
   const asked = api.getLoginTime.mock.calls.length
   window.dispatchEvent(new Event("focus"))
@@ -387,4 +392,74 @@ it("ao entrar de novo por cima da tela, os códigos também esperam", async () =
   await userEvent.click(dialog.getByRole("button", { name: "Já guardei, entrar" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(draft()).toBe("meia frase")
+})
+
+const NEW_FACTOR = { secret: "ABCDEFGH", uri: "otpauth://totp/x?secret=ABCDEFGH" }
+
+it("se o login falha depois de ligar o fator, mostra os códigos e manda entrar de novo", async () => {
+  api.startLoginFactor.mockResolvedValue(NEW_FACTOR)
+  api.me.mockRejectedValue(ended())
+  api.loginWithPassword
+    .mockRejectedValueOnce(needs("password_change_required"))
+    .mockRejectedValueOnce(needs("second_factor_setup_required"))
+  api.finishLogin.mockResolvedValue({ recoveryCodes: ["aaaa-1111"], loginAgain: true })
+  renderWithQuery(<AuthGate>x</AuthGate>)
+  await userEvent.type(await screen.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(screen.getByLabelText("Senha"), "provisoria{Enter}")
+  await userEvent.type(await screen.findByLabelText("Nova senha"), "uma-senha-nova-longa{Enter}")
+  await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await screen.findByText("aaaa-1111")).toBeTruthy()
+  await userEvent.click(screen.getByRole("button", { name: "Já guardei, entrar de novo" }))
+  expect(await screen.findByText(/^O segundo fator está ligado. Entre de novo/)).toBeTruthy()
+  // A senha nova já foi gravada: a provisória não serve mais.
+  expect(screen.getByLabelText("Senha")).toHaveValue("")
+})
+
+it("quem volta e recomeça a ligar no login vê que a chave é outra", async () => {
+  api.startLoginFactor.mockResolvedValue(NEW_FACTOR)
+  await enterUntilCode("second_factor_setup_required")
+  await screen.findByRole("img", { name: /QR code/ })
+  expect(screen.queryByText(/Esta é uma chave nova/)).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+  await userEvent.type(screen.getByLabelText("Senha"), "uma-senha-longa{Enter}")
+  expect(await screen.findByText(/Esta é uma chave nova/)).toBeTruthy()
+})
+
+it("a chave e os códigos do login não ficam na memória", async () => {
+  api.me.mockRejectedValue(ended())
+  api.loginWithPassword.mockRejectedValue(needs("second_factor_setup_required"))
+  api.startLoginFactor.mockResolvedValue(NEW_FACTOR)
+  api.finishLogin.mockResolvedValue({ recoveryCodes: ["aaaa-1111"] })
+  const { client } = renderWithQuery(
+    <AuthGate>
+      <Hello />
+    </AuthGate>
+  )
+  await userEvent.type(await screen.findByLabelText("E-mail"), "ana@example.com")
+  await userEvent.type(screen.getByLabelText("Senha"), "uma-senha-longa{Enter}")
+  await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")
+  api.me.mockResolvedValue({ id: "u", name: "Ana" })
+  await userEvent.click(await screen.findByRole("button", { name: "Já guardei, entrar" }))
+  expect(await screen.findByText("Olá, Ana")).toBeTruthy()
+  const kept = () =>
+    JSON.stringify(
+      client
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state.data ?? null)
+    )
+  await waitFor(() => expect(kept()).not.toMatch(/ABCDEFGH|aaaa-1111/))
+})
+
+it("ir ao aplicativo de códigos e voltar não perde o login pela metade", async () => {
+  await enterUntilCode("second_factor_required")
+  await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123")
+  let answer = () => {}
+  api.me.mockImplementation(() => new Promise((_, reject) => (answer = () => reject(ended()))))
+  const reads = api.me.mock.calls.length
+  window.dispatchEvent(new Event("visibilitychange"))
+  await waitFor(() => expect(api.me.mock.calls.length).toBeGreaterThan(reads))
+  await act(async () => answer())
+  await userEvent.type(screen.getByLabelText("Código do aplicativo"), "456")
+  expect(screen.getByLabelText("Código do aplicativo")).toHaveValue("123456")
 })

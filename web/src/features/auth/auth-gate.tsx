@@ -56,6 +56,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [productName, loggedIn])
 
+  // Ao voltar a esta aba, confere-se de novo: a tela do login fica, com o que a pessoa já preencheu
+  // ou o código que ela foi buscar em outro aplicativo.
+  const [signedOut, setSignedOut] = useState(false)
+  const out = me.isPending ? signedOut : me.isError && isUnauthenticated(me.error)
+  if (out !== signedOut) setSignedOut(out)
+
+  if (out) return <LoginScreen ended={!!me.data} onHold={setHeld} />
   if (me.isPending) {
     return (
       <div className="flex h-svh flex-col items-center justify-center gap-4" aria-busy="true" aria-label="Carregando">
@@ -65,11 +72,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     )
   }
   if (me.isError) {
-    return isUnauthenticated(me.error) ? (
-      <LoginScreen ended={!!me.data} onHold={setHeld} />
-    ) : (
-      <Unavailable productName={productName} onRetry={() => void me.refetch()} />
-    )
+    return <Unavailable productName={productName} onRetry={() => void me.refetch()} />
   }
   return (
     // Outra pessoa pode ter entrado neste navegador: a tela dela começa do zero.

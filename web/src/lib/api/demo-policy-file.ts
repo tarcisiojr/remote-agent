@@ -107,6 +107,7 @@ export function demoPolicyFile(
       same: brought.filter(same).length,
       // Na demonstração, um blueprint está sem verificação em dia.
       blockedBlueprints: before["blueprints.unverified"] === false && file["blueprints.unverified"] === true ? 1 : 0,
+      needsOwnFactor: false, // a pessoa da demonstração entra por SSO
     }
   }
   return {

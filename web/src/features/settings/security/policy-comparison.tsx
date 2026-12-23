@@ -20,6 +20,10 @@ const ENDED = {
     title: "Não foi possível confirmar se as regras mudaram",
     text: "A resposta não chegou. Compare de novo: se nada mais aparecer para mudar, elas foram aplicadas.",
   },
+  factor: {
+    title: "Ligue antes o seu segundo fator",
+    text: "Estas regras o exigem de você, e a plataforma não as aplica enquanto você não tiver um. Ligue o seu e compare de novo.",
+  },
 }
 
 /** Os blueprints em uso que as regras novas deixariam sem sandboxes novas. */
@@ -41,6 +45,8 @@ interface PolicyComparisonViewProps {
   onApply: () => void
   onAgain: () => void
   onClose: () => void
+  /** Leva a onde se liga o segundo fator. */
+  onOpenFactor: () => void
 }
 
 /** O que muda ao aplicar um perfil ou arquivo, com o que abre à frente. */
@@ -54,6 +60,7 @@ export function PolicyComparisonView({
   onApply,
   onAgain,
   onClose,
+  onOpenFactor,
 }: PolicyComparisonViewProps) {
   const id = useId()
   const title = useRef<HTMLHeadingElement>(null)
@@ -123,8 +130,19 @@ export function PolicyComparisonView({
         </Alert>
       )}
       <div className="flex flex-wrap gap-2">
+        {ended === "factor" && (
+          <Button size="sm" className="pointer-coarse:h-11" onClick={onOpenFactor}>
+            Ligar o segundo fator
+          </Button>
+        )}
         {ended ? (
-          <Button size="sm" className="pointer-coarse:h-11" disabled={busy} onClick={onAgain}>
+          <Button
+            size="sm"
+            variant={ended === "factor" ? "outline" : "default"}
+            className="pointer-coarse:h-11"
+            disabled={busy}
+            onClick={onAgain}
+          >
             Comparar de novo
           </Button>
         ) : (

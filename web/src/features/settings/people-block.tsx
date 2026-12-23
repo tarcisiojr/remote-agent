@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { BanIcon, KeyRoundIcon, LogOutIcon, PlusIcon, ShieldOffIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -12,10 +12,11 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from "@/components/ui/spinner"
 import { useMe } from "@/features/auth/auth-gate"
 import { api, type Access, type Person, type Role } from "@/lib/api"
-import { ConfirmDeleteButton } from "./confirm-delete-button"
+import { ConfirmDeleteButton, ConfirmDialog } from "./confirm-delete-button"
 import { CopyRow } from "./copy-row"
 import { SettingsGroupBlock } from "./settings-section"
 import { queryKeys } from "@/lib/query-keys"
+import { effectiveRules } from "@/lib/security"
 import { toastError } from "@/lib/toast-error"
 
 const ROLES: { value: Role; label: string }[] = [
@@ -159,6 +160,12 @@ function PersonRow({
     },
     onError: toastError("Não foi possível zerar o segundo fator"),
   })
+  const organization = useQuery({ queryKey: queryKeys.organization, queryFn: () => api.getOrganization() })
+  const rule = organization.data && effectiveRules(organization.data.policy).login.secondFactor.value
+  const demanded = rule === "everyone" || (rule === "admins" && person.role === "admin")
+  /** Virar administrador passa a exigir dela o que ela não tem. */
+  const promotionStops = rule === "admins" && person.origin === "local" && !person.secondFactor
+  const [promoting, setPromoting] = useState(false)
   const busy = change.isPending || reset.isPending || end.isPending || resetFactor.isPending
   return (
     <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-3">
@@ -179,9 +186,17 @@ function PersonRow({
             label={`Papel de ${person.name}`}
             value={person.role}
             disabled={isMe || person.roleFixed || busy}
-            onChange={(role) => change.mutate({ role })}
+            onChange={(role) => (role === "admin" && promotionStops ? setPromoting(true) : change.mutate({ role }))}
           />
         </span>
+        <ConfirmDialog
+          open={promoting}
+          onOpenChange={setPromoting}
+          title={`Tornar ${person.name} administrador?`}
+          description="A organização exige o segundo fator de quem administra, e esta pessoa ainda não tem um. Ela sai na hora de todos os navegadores e liga o dela ao entrar. Até lá, os tokens de API dela não funcionam."
+          confirmLabel="Tornar administrador"
+          onConfirm={() => change.mutate({ role: "admin" })}
+        />
         {!isMe && !person.disabled && (
           <ConfirmDeleteButton
             label={`Encerrar os logins de ${person.name}`}
@@ -198,7 +213,7 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Gerar nova senha para ${person.name}`}
             title={`Gerar nova senha para ${person.name}?`}
-            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. Os tokens de API dela são apagados: os scripts que os usam param. A nova senha aparece uma vez, para você enviar."
+            description="A senha atual deixa de valer e a pessoa sai de todos os navegadores. Os tokens de API dela são apagados: os scripts que os usam param. A nova senha aparece uma vez, para você enviar, e a pessoa é avisada."
             confirmLabel="Gerar senha"
             icon={<KeyRoundIcon />}
             className=""
@@ -210,7 +225,11 @@ function PersonRow({
           <ConfirmDeleteButton
             label={`Zerar o segundo fator de ${person.name}`}
             title={`Zerar o segundo fator de ${person.name}?`}
-            description="Use quando a pessoa perdeu o celular e os códigos de recuperação. Confirme antes, por outro canal, que o pedido é dela. Ela sai de todos os navegadores, é avisada e passa a entrar só com a senha ou, se a organização exigir, liga outro ao entrar."
+            description={`Use quando a pessoa perdeu o celular e os códigos de recuperação. Confirme antes, por outro canal, que o pedido é dela. Ela é avisada e sai de todos os navegadores. ${
+              demanded
+                ? "A organização o exige dela: ela liga outro ao entrar e, até lá, os tokens de API dela não funcionam."
+                : "Depois, ela entra só com a senha."
+            }`}
             confirmLabel="Zerar segundo fator"
             icon={<ShieldOffIcon />}
             className=""

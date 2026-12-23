@@ -24,6 +24,7 @@ const MIXED: PolicyComparison = {
   stricter: [{ rule: "login.idleSeconds", value: 900 }],
   same: 1,
   blockedBlueprints: 0,
+  needsOwnFactor: false,
 }
 
 beforeEach(() => {
@@ -36,7 +37,7 @@ beforeEach(() => {
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }))
 
 it("mostra o que abre antes do que fecha, com o efeito, e só então aplica", async () => {
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Comparar com o Restrito")
   const title = await screen.findByRole("heading", { name: "Restrito: 3 regras para mudar" })
   expect(document.activeElement).toBe(title)
@@ -70,7 +71,7 @@ it("mostra o que abre antes do que fecha, com o efeito, e só então aplica", as
 
 it("se as regras mudaram, não aplica, e compara de novo", async () => {
   api.applyPolicy.mockRejectedValueOnce(new ApiError(409, "conflict", "mudaram"))
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Comparar com o Restrito")
   await press("Aplicar e abrir 1 regra")
   expect(await screen.findByText("As regras mudaram depois desta comparação")).toBeTruthy()
@@ -90,7 +91,7 @@ it.each([
   ["o corpo veio cortado", new SyntaxError("fim inesperado")],
 ])("se %s, não diz que nada mudou, e pede para comparar de novo", async (_, error) => {
   api.applyPolicy.mockRejectedValueOnce(error)
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Comparar com o Restrito")
   await press("Aplicar e abrir 1 regra")
   expect(await screen.findByText("Não foi possível confirmar se as regras mudaram")).toBeTruthy()
@@ -109,7 +110,7 @@ it("diz quantos blueprints a regra nova impede, uma vez só, e quando não conto
     { rule: "blueprints.unverified", from: false, to: true, direction: "tightened" },
   ]
   api.comparePolicy.mockResolvedValue({ ...MIXED, changes: [MIXED.changes[0], ...images], blockedBlueprints: 2 })
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Comparar com o Restrito")
   expect(await screen.findAllByText(/^2 blueprints em uso deixam de abrir sandboxes novas/)).toHaveLength(1)
   expect(await screen.findByText("Não foi possível contar as sandboxes com Docker.")).toBeTruthy()
@@ -121,7 +122,7 @@ it("diz quantos blueprints a regra nova impede, uma vez só, e quando não conto
 
 it("a recusa do control plane diz que nada mudou, e a comparação fica", async () => {
   api.applyPolicy.mockRejectedValueOnce(new ApiError(403, "forbidden", "sem permissão"))
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Comparar com o Restrito")
   await press("Aplicar e abrir 1 regra")
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Nenhuma regra mudou", { description: "sem permissão" }))
@@ -137,8 +138,9 @@ it("o arquivo vai como a pessoa o escreveu, e o grande demais nem é enviado", a
     stricter: [],
     same: 41,
     blockedBlueprints: 0,
+    needsOwnFactor: false,
   })
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   const input = screen.getByLabelText("Arquivo de política")
   await userEvent.click(screen.getByRole("button", { name: "Comparar um arquivo" }))
   await userEvent.upload(input, new File(['{"a":1,"a":2}'], "acme.json", { type: "application/json" }))
@@ -168,9 +170,33 @@ it("exporta as regras num arquivo legível", async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     names.push(this.download)
   })
-  renderWithQuery(<PolicyFileBlock />)
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
   await press("Exportar")
   await waitFor(() => expect(names).toEqual(["politica-de-seguranca.json"]))
   expect(url.mock.calls[0][0].type).toBe("application/json")
   click.mockRestore()
+})
+
+it("sem o segundo fator de quem aplica, diz isso já na comparação e leva a ligá-lo", async () => {
+  api.comparePolicy.mockResolvedValue({ ...MIXED, needsOwnFactor: true })
+  const onOpen = vi.fn()
+  renderWithQuery(<PolicyFileBlock onOpen={onOpen} />)
+  await press("Comparar com o Restrito")
+  expect(await screen.findByText("Ligue antes o seu segundo fator")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /Aplicar/ })).toBeNull()
+  await press("Ligar o segundo fator")
+  expect(onOpen).toHaveBeenCalledWith("password")
+
+  api.comparePolicy.mockResolvedValue(MIXED)
+  await press("Comparar de novo")
+  expect(await screen.findByRole("button", { name: "Aplicar e abrir 1 regra" })).toBeTruthy()
+})
+
+it("a recusa por falta do segundo fator não diz que as regras mudaram", async () => {
+  api.applyPolicy.mockRejectedValueOnce(new ApiError(409, "second_factor_needed", "ligue antes"))
+  renderWithQuery(<PolicyFileBlock onOpen={vi.fn()} />)
+  await press("Comparar com o Restrito")
+  await press("Aplicar e abrir 1 regra")
+  expect(await screen.findByText("Ligue antes o seu segundo fator")).toBeTruthy()
+  expect(screen.queryByText("As regras mudaram depois desta comparação")).toBeNull()
 })

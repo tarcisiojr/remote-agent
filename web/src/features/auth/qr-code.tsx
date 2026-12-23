@@ -1,6 +1,9 @@
 import { useMemo } from "react"
 import { encode } from "uqr"
 
+/** Lado de cada quadradinho, em pixels: menor que isto, a câmera custa a separá-los. */
+const MODULE = 4
+
 /** QR code desenhado aqui mesmo: o conteúdo é um segredo e não vai a nenhum serviço. */
 export function QRCode({ value, label }: { value: string; label: string }) {
   const { size, path } = useMemo(() => {
@@ -15,7 +18,8 @@ export function QRCode({ value, label }: { value: string; label: string }) {
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
       // Escuro sobre claro nos dois temas: muitos leitores não entendem o contrário.
-      className="size-48 shrink-0 rounded-lg border border-border bg-background fill-foreground dark:bg-foreground dark:fill-background"
+      style={{ width: Math.max(192, size * MODULE) }}
+      className="aspect-square h-auto max-w-full shrink-0 rounded-lg border border-border bg-background fill-foreground dark:bg-foreground dark:fill-background"
     >
       <path d={path} />
     </svg>

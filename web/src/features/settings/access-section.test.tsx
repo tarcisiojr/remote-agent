@@ -19,6 +19,7 @@ const { api, toast } = vi.hoisted(() => ({
     resetPersonPassword: vi.fn(),
     endPersonLogins: vi.fn(),
     resetPersonSecondFactor: vi.fn(),
+    getOrganization: vi.fn(),
     createPerson: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
@@ -71,9 +72,13 @@ const access = (over: Partial<Access> = {}): Access => ({
   ...over,
 })
 
+const demand = (secondFactor: string) =>
+  api.getOrganization.mockResolvedValue({ name: "Acme", policy: { login: { secondFactor } }, limits: {} })
+
 beforeEach(() => {
   vi.clearAllMocks()
   api.getAccess.mockResolvedValue(access())
+  demand("optional")
   api.listCodeApps.mockResolvedValue({ items: [], callbackUrl: "https://agents/api/auth/connection" })
   for (const fn of [api.setLocalLogin, api.deleteLoginProvider, api.setPersonAccess]) fn.mockResolvedValue(undefined)
   api.saveLoginProvider.mockImplementation(async (_id: string | null, req: { name: string }) => ({ ...google, ...req }))
@@ -287,6 +292,47 @@ it("zera o segundo fator de quem perdeu o celular, e não o próprio", async () 
   await confirm("Zerar o segundo fator de Ana", "Zerar segundo fator")
   await waitFor(() => expect(api.resetPersonSecondFactor).toHaveBeenCalledWith("u-ana"))
   expect(toast.success).toHaveBeenCalledWith("O segundo fator de Ana foi zerado")
+})
+
+it.each([
+  ["optional", /Depois, ela entra só com a senha/],
+  ["admins", /Depois, ela entra só com a senha/],
+  ["everyone", /ela liga outro ao entrar e, até lá, os tokens de API dela não funcionam/],
+])("zerar com a regra %s diz como a pessoa entra depois", async (rule, text) => {
+  demand(rule)
+  api.getAccess.mockResolvedValue(
+    access({ people: [person({ id: "u-ana", name: "Ana", email: "ana@example.com", secondFactor: true })] })
+  )
+  renderWithQuery(<AccessSection />)
+  await userEvent.click(await screen.findByRole("button", { name: "Zerar o segundo fator de Ana" }))
+  expect(await screen.findByText(text)).toBeTruthy()
+})
+
+const promote = async (name: string) => {
+  await userEvent.click(await screen.findByRole("combobox", { name: `Papel de ${name}` }))
+  await userEvent.click(await screen.findByRole("option", { name: "Administrador" }))
+}
+
+it("promover quem não tem o segundo fator exigido diz o que para, antes de mudar", async () => {
+  demand("admins")
+  renderWithQuery(<AccessSection />)
+  await screen.findByText("ana@empresa.com · senha")
+  await waitFor(() => expect(api.getOrganization).toHaveBeenCalled())
+  await promote("Ana")
+  expect(
+    await screen.findByText(/Ela sai na hora de todos os navegadores.*os tokens de API dela não funcionam/)
+  ).toBeTruthy()
+  expect(api.setPersonAccess).not.toHaveBeenCalled()
+  await answer("Tornar administrador")
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-ana", { role: "admin", disabled: false }))
+})
+
+it("promover quem entra por um provedor não pergunta: o segundo fator é de lá", async () => {
+  demand("admins")
+  renderWithQuery(<AccessSection />)
+  await screen.findByText("dani@empresa.com · provedor removido")
+  await promote("Dani")
+  await waitFor(() => expect(api.setPersonAccess).toHaveBeenCalledWith("u-dani", { role: "admin", disabled: false }))
 })
 
 it("exige o segundo fator do provedor", async () => {

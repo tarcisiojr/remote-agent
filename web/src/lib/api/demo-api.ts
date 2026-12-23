@@ -1226,7 +1226,13 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
   let secondFactor: { since: string; recoveryLeft: number } | undefined
   const demoCodes = () => {
     if (secondFactor) secondFactor.recoveryLeft = 10
-    return { recoveryCodes: Array.from({ length: 10 }, (_, i) => `demo${i}-codig-odere-serva`) }
+    return { recoveryCodes: Array.from({ length: 10 }, (_, i) => demoRecoveryCode(i)) }
+  }
+  /** Como os do servidor: base32 minúsculo, em quatro grupos. */
+  const demoRecoveryCode = (n: number) => {
+    const letters = "abcdefghijklmnopqrstuvwxyz234567"
+    const code = Array.from({ length: 16 }, (_, i) => letters[(n * 13 + i * (2 * n + 7) + 5) % 32]).join("")
+    return code.match(/.{4}/g)!.join("-")
   }
   const demoFactor = () => ({
     secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",

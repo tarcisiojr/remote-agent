@@ -9,6 +9,7 @@ import { api, ApiError, type PolicyComparison, type PolicyProfile, type PolicySo
 import { dockerInUse } from "@/lib/policy-rules"
 import { queryKeys } from "@/lib/query-keys"
 import { toastError } from "@/lib/toast-error"
+import type { SettingsSectionId } from "../sections"
 import { SettingsGroupBlock } from "../settings-section"
 import { useRefreshTeams } from "../teams/use-refresh-teams"
 import { PolicyComparisonView } from "./policy-comparison"
@@ -35,7 +36,7 @@ interface Compared {
 }
 
 /** Troca as regras da organização de uma vez, por um perfil pronto ou arquivo, depois de mostrar o que muda. */
-export function PolicyFileBlock() {
+export function PolicyFileBlock({ onOpen }: { onOpen: (section: SettingsSectionId) => void }) {
   const input = useRef<HTMLInputElement>(null)
   /** O botão que abriu a comparação: o foco volta a ele quando ela fecha. */
   const opener = useRef<HTMLElement>(null)
@@ -187,12 +188,13 @@ export function PolicyFileBlock() {
                 : dockerInUse(docker.data, false)
               : undefined
           }
-          ended={endedBy(apply.error)}
+          ended={compared.result.needsOwnFactor ? "factor" : endedBy(apply.error)}
           busy={busy}
           applying={apply.isPending}
           onApply={() => apply.mutate(compared)}
           onAgain={() => start(compared.name, compared.source)}
           onClose={close}
+          onOpenFactor={() => onOpen("password")}
         />
       )}
     </SettingsGroupBlock>
@@ -201,12 +203,13 @@ export function PolicyFileBlock() {
 
 /**
  * Se a falha ao aplicar encerra a comparação: outra pessoa mudou as regras, ou a resposta se perdeu e não se sabe
- * se elas mudaram. Só uma recusa do control plane garante que não.
+ * se elas mudaram; ou falta o segundo fator de quem aplica. Só uma recusa do control plane garante que não.
  */
-function endedBy(err: unknown): "stale" | "unconfirmed" | undefined {
+function endedBy(err: unknown): "stale" | "unconfirmed" | "factor" | undefined {
   if (!err) return undefined
   const status = err instanceof ApiError ? err.status : 0
-  if (status === 409) return "stale"
+  if (err instanceof ApiError && err.code === "second_factor_needed") return "factor"
+  if (err instanceof ApiError && err.code === "conflict") return "stale"
   return status >= 400 && status < 500 ? undefined : "unconfirmed"
 }
 

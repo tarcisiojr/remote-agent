@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { CopyIcon, DownloadIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -6,10 +7,18 @@ import { copyText } from "@/features/settings/copy-row"
 /** Os códigos de recuperação, na única vez em que aparecem. */
 export function RecoveryCodes({ codes, done, onDone }: { codes: string[]; done: string; onDone: () => void }) {
   const text = codes.join("\n")
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => title.current?.focus(), [])
+  // Fechar ou recarregar a página os perderia: o navegador pergunta antes.
+  useEffect(() => {
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener("beforeunload", ask)
+    return () => window.removeEventListener("beforeunload", ask)
+  }, [])
   return (
     <div className="flex max-w-sm flex-col gap-4" role="group" aria-labelledby="recovery-title">
       <div className="flex flex-col gap-1">
-        <h3 id="recovery-title" tabIndex={-1} ref={(el) => el?.focus()} className="text-sm font-semibold outline-none">
+        <h3 id="recovery-title" tabIndex={-1} ref={title} className="text-sm font-semibold outline-none">
           Guarde os códigos de recuperação
         </h3>
         <p className="text-sm text-muted-foreground">

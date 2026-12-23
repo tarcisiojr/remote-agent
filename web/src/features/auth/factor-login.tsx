@@ -12,6 +12,8 @@ import { RecoveryCodes } from "./recovery-codes"
 /** O que falta para entrar depois da senha certa; com `factor`, ligar o segundo fator que a organização exige. */
 export interface LoginStep {
   factor?: NewFactor
+  /** Ela já tinha começado a ligá-lo, com outra chave. */
+  again?: boolean
 }
 
 /** Entra com a senha e diz o que ainda falta. */
@@ -39,15 +41,22 @@ export function FactorLogin({
   onHold,
 }: {
   step: LoginStep
-  onEntered: () => void
-  /** Volta à senha; com motivo, o login à espera acabou. */
-  onRestart: (reason?: string) => void
+  onEntered: () => void | Promise<void>
+  /** Volta à senha; com motivo, o login à espera acabou. `saved`: a senha nova já foi gravada. */
+  onRestart: (reason?: string, saved?: boolean) => void
   onHold?: (held: boolean) => void
 }) {
   const [codes, setCodes] = useState<string[]>()
+  /** O segundo fator foi ligado, mas o login não terminou. */
+  const [again, setAgain] = useState(false)
   const finish = useMutation({
     mutationFn: (code: string) => api.finishLogin(code),
-    onSuccess: ({ recoveryCodes }) => (recoveryCodes.length > 0 ? setCodes(recoveryCodes) : onEntered()),
+    gcTime: 0, // a resposta traz os códigos de recuperação
+    onSuccess: ({ recoveryCodes, loginAgain }) => {
+      if (recoveryCodes.length === 0) return onEntered()
+      setAgain(!!loginAgain)
+      setCodes(recoveryCodes)
+    },
     onError: (err) => {
       if (err instanceof ApiError && err.code === "login_step_ended") onRestart(err.message)
     },
@@ -62,26 +71,29 @@ export function FactorLogin({
   if (codes) {
     const enter = () => {
       onHold?.(false)
-      onEntered()
+      if (again) onRestart("O segundo fator está ligado. Entre de novo, agora com o código do aplicativo.", true)
+      else void onEntered()
     }
-    return <RecoveryCodes codes={codes} done="Já guardei, entrar" onDone={enter} />
+    return (
+      <RecoveryCodes codes={codes} done={again ? "Já guardei, entrar de novo" : "Já guardei, entrar"} onDone={enter} />
+    )
   }
-  const state = { pending: finish.isPending, error: finish.error?.message, onConfirm: finish.mutate }
+  const state = { pending: finish.isPending, error: finish.error, onConfirm: finish.mutate }
   return step.factor ? (
-    <SetupStep {...state} factor={step.factor} onBack={() => onRestart()} />
+    <SetupStep {...state} factor={step.factor} again={step.again} onBack={() => onRestart()} />
   ) : (
-    <CodeStep {...state} onBack={() => onRestart()} />
+    <CodeStep {...state} onSwitch={finish.reset} onBack={() => onRestart()} />
   )
 }
 
 interface StepProps {
   pending: boolean
-  error?: string
+  error?: Error | null
   onConfirm: (code: string) => void
   onBack: () => void
 }
 
-function CodeStep({ pending, error, onConfirm, onBack }: StepProps) {
+function CodeStep({ pending, error, onConfirm, onBack, onSwitch }: StepProps & { onSwitch: () => void }) {
   const [code, setCode] = useState("")
   const ready = codeReady(code)
   return (
@@ -93,7 +105,15 @@ function CodeStep({ pending, error, onConfirm, onBack }: StepProps) {
       }}
     >
       <FieldGroup>
-        <CodeField id="login-code" recovery autoFocus value={code} onChange={setCode} error={error} />
+        <CodeField
+          id="login-code"
+          recovery
+          autoFocus
+          value={code}
+          onChange={setCode}
+          error={error}
+          onSwitch={onSwitch}
+        />
         <Button type="submit" className="pointer-coarse:h-11" disabled={!ready || pending}>
           {pending && <Spinner data-icon="inline-start" />}
           Entrar
@@ -106,7 +126,7 @@ function CodeStep({ pending, error, onConfirm, onBack }: StepProps) {
   )
 }
 
-function SetupStep({ factor, onBack, ...state }: StepProps & { factor: NewFactor }) {
+function SetupStep({ factor, onBack, ...state }: StepProps & { factor: NewFactor; again?: boolean }) {
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => title.current?.focus(), [])
   return (

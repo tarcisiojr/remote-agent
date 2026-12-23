@@ -5,7 +5,7 @@ const ACTIONS: Record<string, string> = {
   "login.second_factor_on": "ligou o segundo fator da própria conta",
   "login.second_factor_change": "trocou o segundo fator da própria conta",
   "login.second_factor_off": "desligou o segundo fator da própria conta",
-  "login.second_factor_blocked": "errou códigos demais do segundo fator",
+  "login.second_factor_errors": "errou códigos demais do segundo fator",
   "login.recovery_codes": "gerou códigos de recuperação novos",
   "login.recovery_code": "usou um código de recuperação",
   "login.local_enable": "ligou o login com senha",

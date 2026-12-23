@@ -65,14 +65,14 @@ test("a pessoa liga o segundo fator, entra com o código e, sem o celular, com u
     await page.getByLabel("Código de recuperação").fill(recovery[0])
     await page.getByRole("button", { name: "Entrar", exact: true }).click()
     await openSection(page, "Senha e segundo fator")
-    await expect(page.getByText("Restam 9 códigos de recuperação.")).toBeVisible()
+    await expect(page.getByText("Restam 9 códigos de recuperação. Não guardou? Gere outros.")).toBeVisible()
 
     await page.getByRole("button", { name: "Desligar" }).click()
     await page.getByLabel("Sua senha").fill(ana.password)
     await page.getByRole("button", { name: /usar um código de recuperação/ }).click()
     await page.getByLabel("Código de recuperação").fill(recovery[0])
     await page.getByRole("button", { name: "Desligar", exact: true }).click()
-    await expect(page.getByText(/^Código incorreto ou já usado/i)).toBeVisible()
+    await expect(page.getByText(/^Código de recuperação incorreto ou já usado/)).toBeVisible()
   })
 
   await test.step("quem administra o zera, e a pessoa volta a entrar só com a senha", async () => {

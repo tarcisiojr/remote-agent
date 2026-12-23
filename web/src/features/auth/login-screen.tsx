@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CircleAlertIcon, ClockIcon, LogInIcon } from "lucide-react"
 
@@ -148,16 +148,22 @@ function PasswordForm({
   const [mustChange, setMustChange] = useState(false)
   const [step, setStep] = useState<LoginStep>()
   const [ended, setEnded] = useState<string>()
+  /** Voltou-se do segundo fator: o foco vai à senha. */
+  const [returned, setReturned] = useState(false)
+  /** Uma chave já apareceu: a próxima é outra. */
+  const keyShown = useRef(false)
   const enter = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.me })
     onEntered?.()
   }
   const login = useMutation({
     mutationFn: () => enterWithPassword(email.trim(), password, mustChange ? next : undefined),
+    gcTime: 0, // a resposta pode trazer a chave do segundo fator
     onMutate: () => setEnded(undefined),
     onSuccess: (left) => {
       if (!left) return enter()
-      setStep(left)
+      setStep({ ...left, again: keyShown.current })
+      if (left.factor) keyShown.current = true
       onStep(true)
     },
     onError: (err) => {
@@ -173,14 +179,15 @@ function PasswordForm({
       <FactorLogin
         step={step}
         onHold={onHold}
-        onEntered={() => void enter()}
-        onRestart={(reason) => {
+        onEntered={enter}
+        onRestart={(reason, saved) => {
           // A senha nova só é gravada no fim: quem a escolhia recomeça com a provisória.
-          if (!mustChange) setPassword("")
+          if (!mustChange || saved) setPassword("")
           setNext("")
           setMustChange(false)
           setEnded(reason)
           setStep(undefined)
+          setReturned(true)
           onStep(false)
         }}
       />
@@ -227,6 +234,7 @@ function PasswordForm({
             <PasswordInput
               id="login-password"
               autoComplete="current-password"
+              autoFocus={returned}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

@@ -14,6 +14,7 @@ export function FactorSetup({
   confirmLabel,
   pending,
   error,
+  again,
   children,
   onConfirm,
   onCancel,
@@ -21,7 +22,9 @@ export function FactorSetup({
   factor: NewFactor
   confirmLabel: string
   pending: boolean
-  error?: string
+  error?: Error | null
+  /** Já houve outra chave antes desta, que o aplicativo pode ter guardado. */
+  again?: boolean
   /** Outras escolhas, antes de confirmar. */
   children?: ReactNode
   onConfirm: (code: string) => void
@@ -43,6 +46,11 @@ export function FactorSetup({
           Num aplicativo de códigos, como o Google Authenticator, o Aegis ou o do seu gerenciador de senhas, leia este
           QR code. Depois digite o código que ele mostrar.
         </p>
+        {again && (
+          <p className="text-sm">
+            Esta é uma chave nova. Se o aplicativo já guardou a anterior, apague-a dele: os códigos dela não servem.
+          </p>
+        )}
         <QRCode value={factor.uri} label="QR code com a chave do segundo fator" />
         {/* No próprio celular não há como ler a tela: o sistema oferece o aplicativo. */}
         <Button

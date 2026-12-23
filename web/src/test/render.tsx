@@ -122,5 +122,5 @@ export function renderWithQuery(ui: ReactElement, me: Partial<Me> = {}) {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </MeContext.Provider>
   )
-  return render(ui, { wrapper })
+  return { ...render(ui, { wrapper }), client }
 }

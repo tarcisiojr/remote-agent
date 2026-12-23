@@ -610,6 +610,8 @@ export interface NewFactor {
 /** Códigos de recuperação, que só aparecem uma vez. */
 export interface RecoveryCodesIssued {
   recoveryCodes: string[]
+  /** O segundo fator foi ligado no login, mas o login não terminou: falta entrar de novo. */
+  loginAgain?: boolean
 }
 
 /** Quanto falta para o login deste navegador acabar, em segundos. */
@@ -907,6 +909,8 @@ export interface PolicyComparison {
   same: number
   /** Quantos blueprints em uso deixariam de abrir sandboxes novas, pela imagem que têm. */
   blockedBlueprints: number
+  /** Aplicar será recusado: a regra exige de quem compara um segundo fator que ele ainda não tem. */
+  needsOwnFactor: boolean
 }
 
 /** As regras de segurança da organização num arquivo. */

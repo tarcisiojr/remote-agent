@@ -18,7 +18,7 @@ export function EnterAgain({
   onHold,
   onClose,
 }: {
-  /** Há algo aqui que a pessoa ainda precisa guardar: não fecha sozinha. */
+  /** Há algo aqui que a pessoa ainda precisa guardar: só fecha quando ela disser que guardou. */
   held: boolean
   onHold: (held: boolean) => void
   onClose: () => void
@@ -68,7 +68,7 @@ export function EnterAgain({
 
   return (
     // O diálogo do projeto não fecha com este aberto, e este precisa fechar.
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open onOpenChange={(open) => !open && !held && onClose()}>
       <DialogContent ref={popup} showCloseButton={false} className="gap-6 p-6" {...{ [KEEP_OPEN]: "" }}>
         <DialogHeader>
           <DialogTitle>Entre de novo para renovar o login</DialogTitle>
@@ -84,9 +84,11 @@ export function EnterAgain({
             void queryClient.invalidateQueries({ queryKey: queryKeys.loginTime }).then(() => close.current())
           }}
         />
-        <Button variant="ghost" className="pointer-coarse:h-11" onClick={onClose}>
-          Agora não
-        </Button>
+        {!held && (
+          <Button variant="ghost" className="pointer-coarse:h-11" onClick={onClose}>
+            Agora não
+          </Button>
+        )}
       </DialogContent>
     </Dialog.Root>
   )

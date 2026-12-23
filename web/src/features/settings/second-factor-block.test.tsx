@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { renderWithQuery } from "@/test/render"
+import { ApiError } from "@/lib/api/types"
 import { SecondFactorBlock } from "./second-factor-block"
 
 const { api, toast } = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const { api, toast } = vi.hoisted(() => ({
   },
   toast: { success: vi.fn(), error: vi.fn() },
 }))
-vi.mock("@/lib/api", () => ({ api }))
+vi.mock("@/lib/api", async () => ({ ...(await import("@/lib/api/types")), api }))
 vi.mock("sonner", () => ({ toast }))
 
 const on = { enabled: true, since: "2026-12-01T12:00:00Z", recoveryLeft: 9, required: false }
@@ -104,4 +105,76 @@ it("avisa quando não consegue ler, e tenta de novo", async () => {
   expect(await screen.findByText("fora do ar")).toBeTruthy()
   await click("Tentar de novo")
   expect(await screen.findByText("Desligado")).toBeTruthy()
+})
+
+it("ligar e trocar dizem antes o que deixa de valer", async () => {
+  const view = renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  await click("Ligar segundo fator")
+  expect(screen.getByText(/Os outros navegadores em que você entrou serão desconectados/)).toBeTruthy()
+  expect(screen.queryByText(/códigos de recuperação que você tem hoje/)).toBeNull()
+  view.unmount()
+  api.getSecondFactor.mockResolvedValue(on)
+  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  expect(await screen.findByText("Restam 9 códigos de recuperação. Não guardou? Gere outros.")).toBeTruthy()
+  await click("Trocar de aplicativo")
+  expect(
+    screen.getByText(/serão desconectados quando a troca terminar, e os códigos de recuperação.*deixam de valer/)
+  ).toBeTruthy()
+})
+
+it("trocar de tipo de código limpa o erro do outro, e cada um tem a sua mensagem", async () => {
+  api.getSecondFactor.mockResolvedValue(on)
+  api.disableSecondFactor.mockRejectedValue(new ApiError(422, "wrong_code", "código incorreto"))
+  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  await click("Desligar")
+  await userEvent.type(screen.getByLabelText("Sua senha"), "s")
+  await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await screen.findByText(/confira se a hora do celular está no automático/)).toBeTruthy()
+  await click("Perdi o celular: usar um código de recuperação")
+  expect(screen.queryByText(/hora do celular/)).toBeNull()
+  const field = screen.getByLabelText("Código de recuperação")
+  expect(field).not.toBeInvalid()
+  await userEvent.type(field, "aaaa-bbbb-cccc-dddd{Enter}")
+  expect(await screen.findByText(/^Código de recuperação incorreto ou já usado/)).toBeTruthy()
+})
+
+it("o limite de tentativas, que também é da senha, não culpa o código", async () => {
+  api.getSecondFactor.mockResolvedValue(on)
+  api.disableSecondFactor.mockRejectedValue(new ApiError(429, "too_many_attempts", "muitas tentativas"))
+  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  await click("Desligar")
+  await userEvent.type(screen.getByLabelText("Sua senha"), "s")
+  await userEvent.type(screen.getByLabelText("Código do aplicativo"), "123456{Enter}")
+  expect(await screen.findByText("muitas tentativas")).toBeTruthy()
+  expect(screen.getByLabelText("Código do aplicativo")).not.toBeInvalid()
+})
+
+it("quem recomeça a ligar apaga a chave anterior do aplicativo", async () => {
+  renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  const begin = async () => {
+    await click("Ligar segundo fator")
+    await userEvent.type(screen.getByLabelText("Sua senha"), "s{Enter}")
+    await screen.findByRole("img", { name: /QR code/ })
+  }
+  await begin()
+  expect(screen.queryByText(/Esta é uma chave nova/)).toBeNull()
+  await click("Cancelar")
+  await begin()
+  expect(screen.getByText(/Esta é uma chave nova.*apague-a dele/)).toBeTruthy()
+})
+
+it("os códigos de recuperação não ficam na memória depois de guardados", async () => {
+  const { client } = renderWithQuery(<SecondFactorBlock hasTokens={false} />)
+  await click("Ligar segundo fator")
+  await userEvent.type(screen.getByLabelText("Sua senha"), "s{Enter}")
+  await userEvent.type(await screen.findByLabelText("Código do aplicativo"), "123456{Enter}")
+  await click("Já guardei")
+  const kept = () =>
+    JSON.stringify(
+      client
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state.data ?? null)
+    )
+  await waitFor(() => expect(kept()).not.toContain("aaaa-1111"))
 })

@@ -93,7 +93,7 @@ export function SecuritySection({ onOpen }: { onOpen: (section: SettingsSectionI
           {!policy && <Skeleton className="h-64 w-full" />}
           {policy && (
             <>
-              {manages && scope === ORGANIZATION && <PolicyFileBlock />}
+              {manages && scope === ORGANIZATION && <PolicyFileBlock onOpen={onOpen} />}
               <EditableRules
                 key={scope}
                 organization={organization.data}
