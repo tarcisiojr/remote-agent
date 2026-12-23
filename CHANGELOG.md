@@ -4,6 +4,12 @@ O que muda para quem instala e usa o Remote Agents. O formato segue o [Keep a Ch
 
 ## [Não lançado]
 
+## [0.2.0] - 2026-12-23
+
+Blueprints que se testam, se atualizam e têm a própria rede; imagens verificadas e assinadas; custo e orçamento por time; e trabalho em conjunto numa sessão. Corrige também uma falha de segurança da 0.1.0 no proxy de saída.
+
+**O quadro do GitHub Projects e do GitLab** foi testado de ponta a ponta com serviços simulados, e ainda não com contas reais. Experimente primeiro num quadro de teste.
+
 ### Adicionado
 
 - **Testar um blueprint antes de publicar**: com a opção ligada no blueprint, cada versão salva abre uma sandbox de teste, que clona o repositório escolhido, roda a preparação e os comandos de `checks` do `devcontainer.json`. Se algo falhar, a versão atual continua valendo, e quem edita lê a saída. O teste usa a conta de código e uma vaga de quem salvou, só para ler, sem as variáveis nem o login dos agentes, e cede a vaga quando a pessoa precisa dela. Vem desligado: [como usar](docs/operations/manutencao-dos-blueprints.md).
@@ -90,5 +96,6 @@ A primeira versão. A plataforma funciona no ambiente local e no Kubernetes, mas
 
 - Uma sandbox com mais de 30 dias deixava de conectar para sempre, no Docker e no Kubernetes. Agora ela continua conectada, e as que já tinham parado voltam ao retomar.
 
-[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...main
+[Não lançado]: https://github.com/tarcisiojr/remote-agents/compare/v0.2.0...main
+[0.2.0]: https://github.com/tarcisiojr/remote-agents/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tarcisiojr/remote-agents/releases/tag/v0.1.0

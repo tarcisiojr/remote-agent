@@ -28,7 +28,7 @@ As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A promessa cobre 
 Chart e imagens são assinados com o [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), sem chave: a assinatura prova que o arquivo saiu do workflow `release.yml` deste repositório, naquela tag.
 
 ```bash
-VERSION=0.1.0
+VERSION=0.2.0
 cosign verify ghcr.io/tarcisiojr/charts/remote-agents:$VERSION \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity "https://github.com/tarcisiojr/remote-agents/.github/workflows/release.yml@refs/tags/v$VERSION"
@@ -72,8 +72,8 @@ Use a arquitetura dos seus nós e um registry **privado**: publicar a imagem do 
 images:
   pullSecret: registry # se o registry pede senha; crie o Secret nos dois namespaces
   agents:
-    claude: registry.example.com/remote-agents/agent-claude:0.1.0
-    opencode: registry.example.com/remote-agents/agent-opencode:0.1.0
+    claude: registry.example.com/remote-agents/agent-claude:0.2.0
+    opencode: registry.example.com/remote-agents/agent-opencode:0.2.0
 ```
 
 O cluster precisa do recurso `ImageVolume` ligado.
@@ -92,9 +92,9 @@ Nos valores, use o endereço do registry dentro do cluster (`registry.clusterIP`
 
 ```yaml
 images:
-  sandbox: 10.43.250.250:5000/remote-agents/sandbox:0.1.0
+  sandbox: 10.43.250.250:5000/remote-agents/sandbox:0.2.0
   agents:
-    claude: 10.43.250.250:5000/remote-agents/agent-claude:0.1.0
+    claude: 10.43.250.250:5000/remote-agents/agent-claude:0.2.0
 ```
 
 Na primeira instalação o registry ainda não existe: instale, copie as imagens e só então crie sandboxes.
@@ -120,7 +120,7 @@ Na primeira instalação o registry ainda não existe: instale, copie as imagens
    ```yaml
    images:
      previousDockerd:
-       - ghcr.io/tarcisiojr/remote-agents/dockerd:0.1.0@sha256:…
+       - ghcr.io/tarcisiojr/remote-agents/dockerd:0.2.0@sha256:…
    ```
 
    Tire a entrada quando nenhuma sandbox a usar mais.
