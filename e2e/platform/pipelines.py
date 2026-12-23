@@ -90,6 +90,8 @@ def status(run):
 
 def gitlab(method, path, query, data, by):
     """Responde (código, corpo), ou None se o pedido é de quadros.py."""
+    if method == "GET" and unquote(path).removeprefix("/projects/") in REPOS:
+        return 200, {"default_branch": "main", "visibility": "public"}
     found = re.fullmatch(r"/projects/([^/]+)/(.+)", path)
     if method != "GET" or not found or unquote(found[1]) not in REPOS:
         return None
