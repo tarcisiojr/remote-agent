@@ -9,27 +9,38 @@ import { expectConnected, signIn } from "../../support/ui.ts"
 const TRIAL_MS = 150_000
 
 /** Uma versão que só muda os comandos do teste. */
-const withChecks = (...checks: string[]) =>
-  JSON.stringify({ name: "Com teste", customizations: { "remote-agents": { checks } } }, null, 2)
+const withChecks = (name: string, ...checks: string[]) =>
+  JSON.stringify({ name, customizations: { "remote-agents": { checks } } }, null, 2)
 
 async function save(page: Page, content: string) {
   await page.getByLabel("devcontainer.json", { exact: true }).fill(content)
   await page.getByRole("button", { name: "Salvar versão" }).click()
 }
 
-/** Abre no editor uma cópia do blueprint do catálogo. */
+/** Abre no editor uma cópia do blueprint do catálogo, com um nome que nenhum outro cenário nem tentativa usa. */
 async function openCopy(page: Page, admin: Api, owner: Person) {
   const { results } = await admin.send<{ results: { id: string; source: string }[] }>("GET", "/api/v1/blueprints?_limit=200")
   const original = results.find((b) => b.source === "builtin")!
-  const blueprint = await owner.api.send<{ id: string; name: string }>("POST", `/api/v1/blueprints/${original.id}/duplicate`)
+  const blueprint = await owner.api.send<{ id: string }>("POST", `/api/v1/blueprints/${original.id}/duplicate`)
+  const { devcontainer, dockerfile, latestVersion } = await owner.api.send<{
+    devcontainer: string
+    dockerfile: string
+    latestVersion: number
+  }>("GET", `/api/v1/blueprints/${blueprint.id}`)
+  const name = `Manutenção ${blueprint.id}`
+  await owner.api.send("PUT", `/api/v1/blueprints/${blueprint.id}`, {
+    devcontainer: JSON.stringify({ ...JSON.parse(devcontainer), name }, null, 2),
+    dockerfile,
+    baseVersion: latestVersion,
+  })
   await signIn(page, owner)
   await page.getByRole("button", { name: "Configurações" }).click()
   await page
     .getByRole("navigation", { name: "Seções das configurações" })
     .getByRole("button", { name: "Blueprints", exact: true })
     .click()
-  await page.getByRole("button", { name: `Abrir blueprint ${blueprint.name}`, exact: true }).click()
-  return blueprint
+  await page.getByRole("button", { name: `Abrir blueprint ${name}`, exact: true }).click()
+  return { id: blueprint.id, name, version: latestVersion + 1 }
 }
 
 test("a versão só vale depois de passar no teste, e a que falha diz por quê", async ({ page, admin, newPerson }) => {
@@ -52,16 +63,16 @@ test("a versão só vale depois de passar no teste, e a que falha diz por quê",
   })
 
   await test.step("a versão que passa vale, e o teste leu o repositório com a conta", async () => {
-    await save(page, withChecks("test -f LEIAME.md"))
+    await save(page, withChecks(blueprint.name, "test -f LEIAME.md"))
     await expect(page.getByText(/Testando a versão \d+|aguarda uma vaga/)).toBeVisible()
-    await expect(page.getByText(/^Versão \d+ em vigor\./)).toBeVisible({ timeout: TRIAL_MS })
+    await expect(page.getByText(`Versão ${blueprint.version + 1} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
     await expect(page.getByText("Passou no teste")).toBeVisible()
     expect(await readsFromScm()).toContainEqual({ repo: "acme/api", account: "rui" })
   })
-  const current = Number((await page.getByText(/^Versão \d+ em vigor\./).textContent())!.match(/\d+/)![0])
+  const current = blueprint.version + 1
 
   await test.step("a que falha não vale: a tela diz por quê e mostra a saída", async () => {
-    await save(page, withChecks("test -f LEIAME.md", "echo faltou-o-modulo; exit 3"))
+    await save(page, withChecks(blueprint.name, "test -f LEIAME.md", "echo faltou-o-modulo; exit 3"))
     const alert = page.getByRole("alert").filter({ hasText: "não passou no teste" })
     await expect(alert).toContainText("terminou com o código 3", { timeout: TRIAL_MS })
     await expect(alert).toContainText(`A versão ${current} continua valendo.`)
@@ -77,7 +88,7 @@ test("a versão só vale depois de passar no teste, e a que falha diz por quê",
   })
 
   await test.step("corrigida, ela passa a valer, e nenhuma sandbox de teste sobra", async () => {
-    await save(page, withChecks("test -f LEIAME.md", "true"))
+    await save(page, withChecks(blueprint.name, "test -f LEIAME.md", "true"))
     await expect(page.getByText(`Versão ${current + 2} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
     const trials = () => admin.fetch("GET", "/api/v1/audit?_limit=200").then((r) => r.json() as Promise<{ results: { action: string; target: string; detail: string }[] }>)
     await expect
@@ -115,7 +126,7 @@ test("a plataforma refaz a imagem com os mesmos arquivos, e uma edição passa n
     // O teste demora o bastante para uma edição chegar no meio dele.
     file.customizations = { "remote-agents": { ...file.customizations?.["remote-agents"], checks: ["sleep 15"] } }
     await save(page, JSON.stringify(file, null, 2))
-    await expect(page.getByText(/^Versão \d+ em vigor\./)).toBeVisible({ timeout: TRIAL_MS })
+    await expect(page.getByText(`Versão ${blueprint.version + 1} em vigor.`)).toBeVisible({ timeout: TRIAL_MS })
     await refresh.click()
     await expect(refresh).toBeChecked()
     await expect(page.getByText(/A partir de: .* às 03:00\./)).toBeVisible()
