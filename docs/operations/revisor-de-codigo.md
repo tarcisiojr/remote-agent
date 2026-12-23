@@ -12,7 +12,7 @@ Vem desligado em cada gatilho.
    - **Também a cada push**.
 3. Salve. No mesmo lugar ficam as últimas revisões, com o motivo das que não terminaram.
 
-Quem comenta é a conta de código do gatilho: a sua ou, num time, a [do robô](contas-de-time.md). O agente é o do gatilho. A revisão usa uma vaga de sandbox do dono e, sem vaga livre, espera.
+Quem comenta é a conta de código do gatilho: a sua ou, num time, a [do robô](contas-de-time.md). O agente é o do gatilho. A revisão usa uma vaga de sandbox do dono e só começa se ainda sobrar outra livre para ele; senão, espera. **Com o limite de uma sandbox ligada por pessoa, o revisor nunca começa**: aumente-o em **Configurações → Tempos e limites**. O motivo da espera aparece nas últimas revisões.
 
 Se dois gatilhos do mesmo repositório têm o revisor ligado, só um revisa cada mudança.
 
@@ -26,16 +26,24 @@ Comente no MR ou PR:
 
 Se o gatilho tem outra marca, use-a no lugar de `/agent`. Também valem `revise` e `review`. Podem pedir o dono do gatilho e quem ele liberou em **Quem aciona**.
 
-A mesma versão não é revisada duas vezes, nem a pedido, a não ser que a revisão dela tenha falhado.
+A mesma versão não é revisada duas vezes seguidas, nem a pedido, a não ser que a revisão dela tenha falhado. Se um *force push* volta a uma versão antiga depois de outra ter sido revisada, ela é revisada de novo.
+
+Um pedido não se perde se o servidor de código estiver fora do ar: ele fica na fila.
 
 ## O que aparece no MR ou PR
 
 - **Um comentário de resumo**, reescrito a cada revisão.
-- **Comentários nas linhas** que a mudança acrescentou. Na revisão seguinte, o que continua valendo é atualizado, e o que não vale mais é marcado. No GitLab, a conversa também é resolvida.
+- **Comentários nas linhas** que a mudança acrescentou. Na revisão seguinte, o que continua valendo é atualizado, e o que não vale mais é marcado e tem a conversa resolvida, se a conta puder.
 
 **Se o repositório só mescla com as conversas resolvidas**, os comentários vão todos no resumo, para a revisão não travar o merge. O mesmo acontece quando a plataforma não consegue saber.
 
-Uma falha nunca vira status no commit: o resumo diz o que houve e que isso não impede o merge.
+Se a exigência for ligada **depois** da primeira revisão, as conversas dela continuam abertas até a revisão seguinte, que leva os comentários para o resumo e resolve as conversas. Para isso, a conta precisa poder resolvê-las: no GitLab, papel de developer ou mais; no GitHub, escrita no repositório. Sem essa permissão, ou sem uma revisão nova, alguém precisa resolvê-las para mesclar.
+
+**Se a mudança fecha ou é mesclada**, a revisão em curso para e nada é publicado.
+
+Um resumo grande demais para o servidor é cortado, dos comentários menos graves para os mais graves, e diz quantos faltam.
+
+Uma falha nunca vira status no commit: o resumo diz o que houve, que isso não impede o merge, e mantém os comentários da revisão anterior. Se o servidor de código não responde, a plataforma tenta cinco vezes em cerca de uma hora e meia, ou quando ele disser, antes de desistir.
 
 ## As regras que o agente segue
 
@@ -48,7 +56,7 @@ Qualquer pessoa pode abrir um PR de um fork, e o código dela pode tentar engana
 - ele nunca é revisado sozinho: só quando **quem administra o repositório** (maintainer ou owner no GitLab, `maintain` ou `admin` no GitHub) e pode acionar o gatilho comenta o pedido;
 - a sandbox não recebe segredo nenhum, **nem o login e as chaves do agente**.
 
-Um agente que precisa de login, como o Claude Code, então não revisa forks, e a plataforma diz isso no PR. Para permitir, a organização liga **Login do agente em forks**. Leia antes [o risco](#o-que-ele-não-garante).
+Um agente que precisa de login, como o Claude Code, então não revisa forks, e a plataforma diz isso no PR. Para permitir, a organização liga **Login do agente em forks**. Leia antes [o risco](#o-que-ele-não-garante): num repositório público, os comentários são públicos.
 
 ## Limites
 
@@ -72,7 +80,7 @@ O texto e o código de um MR são de terceiros e podem trazer ordens para o agen
 
 - **O push é recusado.** A sandbox só lê o repositório, e o token do servidor de código não entra nela.
 - **Só duas ferramentas**: ler a mudança e entregar a revisão. Ele não comenta, não abre MR e não alcança a memória nem as outras ferramentas da plataforma.
-- **Quem publica é a plataforma**, depois de conferir o formato: só linhas que a mudança acrescentou, até o limite de comentários. O texto sai sem ações rápidas e sem menções que avisem pessoas.
+- **Quem publica é a plataforma**, depois de conferir o formato: só linhas que a mudança acrescentou, até o limite de comentários. O texto sai sem ações rápidas, sem menções que avisem pessoas e sem referências que avisem outras issues.
 - **A rede só tem os destinos do agente**, mesmo que o blueprint libere outros.
 - **As variáveis da pessoa ficam de fora**, menos as chaves que o cadastro do agente declara.
 - **A sandbox é apagada** quando a revisão termina. Ninguém abre um terminal nela.
@@ -80,7 +88,8 @@ O texto e o código de um MR são de terceiros e podem trazer ordens para o agen
 ## O que ele não garante
 
 - **Não substitui a revisão de uma pessoa.** Um texto mal-intencionado pode fazer o agente dizer que está tudo certo.
-- **O login do agente está na sandbox** quando a mudança não é de um fork. É a mesma pasta de login das outras sandboxes do dono: um agente enganado poderia lê-la ou alterá-la. A rede fechada dificulta levá-la para fora, mas o próprio serviço do agente continua alcançável. Num repositório em que escreve gente em quem você não confia, use a conta de um robô como dona do gatilho ou deixe o revisor desligado.
+- **O login do agente está na sandbox** quando a mudança não é de um fork. É a mesma pasta de login das outras sandboxes do dono: um agente enganado poderia lê-la ou alterá-la. A rede fechada dificulta levá-la para fora, mas não impede: o serviço do agente continua alcançável, e há o caminho abaixo. Num repositório em que escreve gente em quem você não confia, use a conta de um robô como dona do gatilho ou deixe o revisor desligado.
+- **O próprio comentário pode levar o login para fora.** O agente escreve o texto que a plataforma publica, e um agente enganado pode pôr nele o login ou uma chave, disfarçados. Quem lê o MR ou PR leria o comentário. A plataforma esconde os formatos de credencial que conhece e recusa a revisão que traz o valor de uma chave entregue à sandbox, como é ou em base64. **Isso atrapalha, mas não impede:** qualquer outra codificação passa, e o login que o agente guarda em arquivo a plataforma não conhece. Se desconfiar de um comentário, troque o login do agente.
 - **Arquivos que o servidor não mostra** no diff, por tamanho, ficam de fora, e o resumo os lista.
 
 ## Depois de restaurar um backup
