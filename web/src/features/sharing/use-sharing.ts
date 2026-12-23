@@ -2,9 +2,9 @@ import { useEffect, useRef } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api, type SessionShare, type SharePart, type Suggestion } from "@/lib/api"
+import { api, type SessionShare, type ShareAccess, type Suggestion } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
-import { accessRequests, watchingText } from "@/lib/sharing"
+import { watchingText } from "@/lib/sharing"
 import { toastError } from "@/lib/toast-error"
 
 /** Com convites em vigor, quem entrou ou saiu aparece neste intervalo. */
@@ -45,23 +45,14 @@ export function useStopSharing(sandboxId: string, session: string) {
   })
 }
 
-/** Liga ou desliga uma parte do que estes convites mostram. */
+/** Liga ou desliga uma parte do que um convite, ou os de um time, mostra. */
 export function useShareAccess(sandboxId: string, session: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ shares, teamId, part, on }: PartChange) =>
-      Promise.all(accessRequests(shares, teamId, part, on).map((a) => api.setShareAccess(sandboxId, session, a))),
+    mutationFn: (access: ShareAccess) => api.setShareAccess(sandboxId, session, access),
     onError: toastError("Não foi possível mudar o que o convite mostra"),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessionShares(sandboxId, session) }),
   })
-}
-
-interface PartChange {
-  shares: SessionShare[]
-  /** Os convites são os de um time inteiro. */
-  teamId?: string
-  part: SharePart
-  on: boolean
 }
 
 /** Dá o controle da sessão, ou o renova. */

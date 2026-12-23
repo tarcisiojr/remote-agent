@@ -83,6 +83,7 @@ it("baixa um anexo e diz por que não deu", async () => {
   show()
   await press("Anexos")
   expect(await screen.findByText(/2 KB/)).toBeTruthy()
+  expect(screen.getByText(/Ana pode ter enviado, ou um programa da sandbox pode ter posto ali/)).toBeTruthy()
   await press("Baixar nota.html")
   await waitFor(() => expect(click).toHaveBeenCalledOnce())
   expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("nota.html")

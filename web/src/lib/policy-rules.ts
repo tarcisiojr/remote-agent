@@ -224,7 +224,7 @@ export const POLICY_RULES: Record<string, PolicyRule> = {
     value: allowed,
     closing: "Quem vê as mudanças perde o acesso na hora e continua vendo a tela. Permitir de novo não o devolve.",
     opening:
-      "O dono poderá mostrar a quem convidou os commits e os diffs da sandbox inteira, também os das outras sessões dela.",
+      "O dono poderá mostrar a quem convidou os commits e os diffs da sandbox inteira, também os das outras sessões, com o que não foi commitado. Um arquivo novo fora do .gitignore, como um .env, aparece com as senhas dele.",
   },
   "sharing.attachments": {
     label: "Mostrar os anexos a quem acompanha",

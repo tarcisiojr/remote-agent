@@ -13,12 +13,12 @@ const PARTS: { part: SharePart; label: string; help: string }[] = [
   {
     part: "changes",
     label: "Mudanças",
-    help: "Os commits, os arquivos e os diffs da sandbox inteira, também os das outras sessões dela.",
+    help: "Os commits e os diffs da sandbox inteira, também os das outras sessões, com o que não foi commitado. Um arquivo novo fora do .gitignore, como um .env, aparece com as senhas dele.",
   },
   {
     part: "attachments",
     label: "Anexos",
-    help: "Tudo o que você enviou e enviar nesta sessão, para baixar. Confira se há senhas ou chaves: o que já foi baixado não volta.",
+    help: "Tudo o que você enviou e enviar nesta sessão, para baixar. Um programa da sandbox também pode pôr arquivos ali. Confira se há senhas ou chaves: o que já foi baixado não volta.",
   },
 ]
 
@@ -31,10 +31,22 @@ interface ShareAccessProps {
   /** Os convites são os de um time inteiro. */
   teamId?: string
   policy: SharingPolicy
+  /** A sandbox não sabe mostrar os anexos. */
+  attachmentsOutdated: boolean
 }
 
+const OUTDATED = "Esta sandbox é de antes deste recurso e não mostra anexos. Para mostrá-los, abra outra sandbox."
+
 /** O que um convite mostra além da tela, e as chaves que o mudam. */
-export function ShareAccess({ sandboxId, session, name, shares, teamId, policy }: ShareAccessProps) {
+export function ShareAccess({
+  sandboxId,
+  session,
+  name,
+  shares,
+  teamId,
+  policy,
+  attachmentsOutdated,
+}: ShareAccessProps) {
   const id = useId()
   const change = useShareAccess(sandboxId, session)
   const offered = policy.watch.value ? PARTS.filter(({ part }) => policy[part].value) : []
@@ -61,6 +73,8 @@ export function ShareAccess({ sandboxId, session, name, shares, teamId, policy }
       <CollapsibleContent className="flex flex-col gap-3 pt-2 pb-3">
         {offered.map(({ part, label, help }) => {
           const Icon = part === "changes" ? FileDiffIcon : PaperclipIcon
+          const checked = shares.every((s) => s[part])
+          const outdated = part === "attachments" && attachmentsOutdated
           return (
             <Field key={part} orientation="horizontal">
               <FieldContent>
@@ -69,16 +83,18 @@ export function ShareAccess({ sandboxId, session, name, shares, teamId, policy }
                   {label}
                 </FieldLabel>
                 <FieldDescription id={`${id}-${part}-help`} className="text-xs">
-                  {help}
+                  {outdated ? OUTDATED : help}
                 </FieldDescription>
               </FieldContent>
               <Switch
                 id={`${id}-${part}`}
                 aria-label={`${label} para ${name}`}
                 aria-describedby={`${id}-${part}-help`}
-                checked={shares.every((s) => s[part])}
-                disabled={change.isPending}
-                onCheckedChange={(on) => change.mutate({ shares, teamId, part, on })}
+                checked={checked}
+                disabled={change.isPending || (outdated && !checked)}
+                onCheckedChange={(on) =>
+                  change.mutate({ ...(teamId ? { teamId } : { shareId: shares[0].id }), [part]: on })
+                }
               />
             </Field>
           )

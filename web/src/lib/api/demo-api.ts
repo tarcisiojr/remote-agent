@@ -2666,6 +2666,7 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
         policy,
         shares: sessionShares(sandboxId, session).map(toShare),
         suggestions: pendingSuggestions(sandboxId, session),
+        attachmentsOutdated: false,
       }
     },
     async shareSession(sandboxId, session, req) {
@@ -2728,14 +2729,18 @@ export function createDemoApi(options: DemoApiOptions = {}): PlatformApi {
     },
     async setShareAccess(sandboxId, session, { changes, attachments, ...to }) {
       const policy = sharingPolicyOf(find(sandboxId))
-      if ((changes && !policy.changes.value) || (attachments && !policy.attachments.value)) {
-        throw new ApiError(403, "access_not_offered", "a organização ou o time não deixa mostrar isto")
-      }
       const chosen = sessionShares(sandboxId, session).filter((s) =>
         "shareId" in to ? s.id === to.shareId : !s.byName && s.teamId === to.teamId
       )
       if (chosen.length === 0) throw new ApiError(404, "not_found", "não encontrado")
-      chosen.forEach((s) => Object.assign(s, { changes, attachments }))
+      const change = (what: object) => chosen.forEach((s) => Object.assign(s, what))
+      if (changes === false) change({ changes })
+      if (attachments === false) change({ attachments })
+      if ((changes && !policy.changes.value) || (attachments && !policy.attachments.value)) {
+        throw new ApiError(403, "access_not_offered", "a organização ou o time não deixa mostrar isto")
+      }
+      if (changes) change({ changes })
+      if (attachments) change({ attachments })
     },
     async stopSharing(sandboxId, session) {
       shares.delete(`${sandboxId}/${session}`)

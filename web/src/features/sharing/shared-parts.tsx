@@ -16,7 +16,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { formatRelative } from "@/lib/session-status"
 import { toastError } from "@/lib/toast-error"
 
-const REFRESH_MS = 5_000
+/** Cada leitura roda git na sandbox do dono. */
+const REFRESH_MS = 10_000
 const LABEL: Record<SharePart, string> = { changes: "Mudanças", attachments: "Anexos" }
 
 /** O que o dono mostra além da tela. O que ele deixa de mostrar sai na hora, com um aviso. */
@@ -156,7 +157,8 @@ function Attachments({ share, now }: { share: SharedSession; now: Date }) {
       <SheetHeader className="pr-12">
         <SheetTitle>Anexos</SheetTitle>
         <SheetDescription>
-          Arquivos que {share.ownerName} enviou nesta sessão. A plataforma não os verifica: abra só o que você espera.
+          Arquivos da pasta de anexos desta sessão. {share.ownerName} pode ter enviado, ou um programa da sandbox pode
+          ter posto ali. A plataforma não os verifica: abra só o que você espera.
         </SheetDescription>
       </SheetHeader>
       {list.isPending && <Skeleton className="mx-4 h-24" />}

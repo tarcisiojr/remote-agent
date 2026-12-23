@@ -1,14 +1,4 @@
-import type {
-  PolicyOrigin,
-  SessionShare,
-  Setting,
-  ShareAccess,
-  SharePart,
-  ShareRequest,
-  Sharing,
-  SharingPolicy,
-  Suggestion,
-} from "./api/types"
+import type { PolicyOrigin, SessionShare, Setting, ShareRequest, Sharing, SharingPolicy, Suggestion } from "./api/types"
 import { DAY, formatDuration, HOUR, MINUTE } from "./duration"
 
 /** Prazos oferecidos; o maior de todos é o limite da API. */
@@ -69,19 +59,6 @@ function timesUpTo(max: number, offered: number[], proposed: number) {
 /** O pedido que troca o que a pessoa pode fazer. Sem prazo, a API mantém o do convite. */
 export function changeLevel(share: SessionShare): ShareRequest {
   return { email: share.email, level: share.level === "suggest" ? "watch" : "suggest" }
-}
-
-/**
- * Os pedidos que ligam ou desligam uma parte para estes convites. O pedido leva o conjunto
- * inteiro: o do time todo só serve se a outra parte está igual para todos.
- */
-export function accessRequests(shares: SessionShare[], teamId: string | undefined, part: SharePart, on: boolean) {
-  const access = (s: SessionShare) => ({ changes: s.changes, attachments: s.attachments, [part]: on })
-  const other: SharePart = part === "changes" ? "attachments" : "changes"
-  if (teamId && shares.every((s) => s[other] === shares[0][other])) {
-    return [{ teamId, ...access(shares[0]) }] satisfies ShareAccess[]
-  }
-  return shares.map((s) => ({ shareId: s.id, ...access(s) })) satisfies ShareAccess[]
 }
 
 /** O que houve com uma sugestão, para quem a escreveu. */

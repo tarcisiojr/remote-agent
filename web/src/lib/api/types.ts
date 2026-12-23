@@ -682,6 +682,8 @@ export interface SessionShares {
   shares: SessionShare[]
   /** As que esperam resposta, da mais antiga à mais nova. */
   suggestions: Suggestion[]
+  /** A sandbox é de antes dos anexos por sessão, e não os mostra a ninguém. */
+  attachmentsOutdated: boolean
 }
 
 /** Texto que alguém escreveu para o agente. Só chega a ele se o dono da sessão aceitar. */
@@ -718,10 +720,10 @@ export type ShareRequest = { level?: ShareLevel } & (
 /** O que o dono mostra além da tela. */
 export type SharePart = "changes" | "attachments"
 
-/** O que um convite, ou todos os de um time, passa a mostrar; o conjunto vai inteiro. */
-export type ShareAccess = Record<SharePart, boolean> & ({ shareId: string } | { teamId: string })
+/** O que muda no que um convite, ou todos os de um time, mostra. O que não vai fica como está. */
+export type ShareAccess = Partial<Record<SharePart, boolean>> & ({ shareId: string } | { teamId: string })
 
-/** Arquivo que o dono anexou na sessão. */
+/** Arquivo da pasta de anexos da sessão. */
 export interface SharedAttachment {
   id: string
   name: string

@@ -171,7 +171,7 @@ function OtherRules({ policy, onOpen }: { policy: Policy; onOpen?: (section: Set
         </RuleRow>
         <RuleRow
           label="Mostrar as mudanças a quem acompanha"
-          help="O dono escolhe para quem. Mostra os commits e os arquivos da sandbox inteira, só para ler."
+          help="O dono escolhe para quem. Mostra os commits e os diffs da sandbox inteira, com o que não foi commitado, só para ler."
           origin={sharing.watch.value ? sharing.changes.origin : sharing.watch.origin}
         >
           <p className="text-sm">{sharing.watch.value && sharing.changes.value ? "Permitido" : "Proibido"}</p>

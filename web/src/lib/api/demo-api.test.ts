@@ -793,11 +793,15 @@ it("mostra mudanças e anexos a quem acompanha", async () => {
   const [made] = await api.shareSession("sbx-api", "fix-auth", { email: "bia@example.com", seconds: 600 })
   const see = { shareId: made.id, changes: true, attachments: true }
   await expect(api.setShareAccess("sbx-api", "fix-auth", see)).rejects.toMatchObject({ code: "access_not_offered" })
-  await api.setShareAccess("sbx-api", "fix-auth", { ...see, attachments: false })
+  await api.setShareAccess("sbx-api", "fix-auth", { shareId: made.id, changes: true })
   expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0]).toMatchObject({
     changes: true,
     attachments: false,
   })
+  // O que se desliga vale, mesmo com o resto recusado.
+  const off = { shareId: made.id, changes: false, attachments: true }
+  await expect(api.setShareAccess("sbx-api", "fix-auth", off)).rejects.toMatchObject({ code: "access_not_offered" })
+  expect((await api.getSessionShares("sbx-api", "fix-auth")).shares[0].changes).toBe(false)
   // Quem foi convidado pelo nome não entra no que se faz com o time.
   const team = { teamId: made.teamId!, changes: false, attachments: false }
   await expect(api.setShareAccess("sbx-api", "fix-auth", team)).rejects.toMatchObject({ code: "not_found" })

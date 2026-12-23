@@ -51,6 +51,7 @@ const overview = (shares: SessionShare[] = [], organization = {}): SessionShares
   policy: effectiveSharing(organization),
   shares,
   suggestions: [],
+  attachmentsOutdated: false,
 })
 
 beforeEach(() => {
@@ -283,14 +284,17 @@ it("mostra e tira as mudanças e os anexos de uma pessoa, dizendo antes o que el
   const changes = panel.getByRole("switch", { name: "Mudanças para Duda" })
   const files = panel.getByRole("switch", { name: "Anexos para Duda" })
   expect(changes).not.toBeChecked()
-  expect(changes).toHaveAccessibleDescription(/da sandbox inteira, também os das outras sessões/)
-  expect(files).toHaveAccessibleDescription(/Confira se há senhas ou chaves/)
+  expect(changes).toHaveAccessibleDescription(
+    /da sandbox inteira, também os das outras sessões, com o que não foi commitado.*\.env/
+  )
+  expect(files).toHaveAccessibleDescription(
+    /programa da sandbox também pode pôr arquivos ali. Confira se há senhas ou chaves/
+  )
   api.getSessionShares.mockResolvedValue(overview([share({ changes: true })], { attachments: true }))
   await userEvent.click(changes)
   expect(api.setShareAccess).toHaveBeenLastCalledWith("sbx-1", "fix", {
     shareId: "shr1",
     changes: true,
-    attachments: false,
   })
   expect(await panel.findByRole("button", { name: "Mudanças e anexos para Duda: só mudanças" })).toBeTruthy()
   api.setShareAccess.mockRejectedValue(new ApiError(403, "access_not_offered", "o time não deixa"))
@@ -298,6 +302,17 @@ it("mostra e tira as mudanças e os anexos de uma pessoa, dizendo antes o que el
   expect(toast.error).toHaveBeenCalledWith("Não foi possível mudar o que o convite mostra", {
     description: "o time não deixa",
   })
+})
+
+it("numa sandbox antiga, diz por que não dá para mostrar os anexos, e deixa desligar", async () => {
+  const old = { ...overview([share()], { attachments: true }), attachmentsOutdated: true }
+  api.getSessionShares.mockResolvedValue(old)
+  const panel = await open()
+  await userEvent.click(await panel.findByRole("button", { name: "Mudanças e anexos para Duda: não vê" }))
+  const files = panel.getByRole("switch", { name: "Anexos para Duda" })
+  expect(files).toHaveAttribute("aria-disabled", "true")
+  expect(files).toHaveAccessibleDescription(/de antes deste recurso e não mostra anexos/)
+  expect(panel.getByRole("switch", { name: "Mudanças para Duda" })).not.toHaveAttribute("aria-disabled", "true")
 })
 
 it("só oferece o que a política deixa", async () => {
@@ -321,7 +336,5 @@ it("muda de uma vez para quem veio pelo time, e deixa quem foi convidado pelo no
   const panel = await open()
   await userEvent.click(await panel.findByRole("button", { name: "Mudanças para todos do time Web: alguns veem" }))
   await userEvent.click(panel.getByRole("switch", { name: "Mudanças para todos do time Web" }))
-  expect(api.setShareAccess.mock.calls).toEqual([
-    ["sbx-1", "fix", { teamId: TEAM_WEB.id, changes: true, attachments: false }],
-  ])
+  expect(api.setShareAccess.mock.calls).toEqual([["sbx-1", "fix", { teamId: TEAM_WEB.id, changes: true }]])
 })

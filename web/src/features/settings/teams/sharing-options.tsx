@@ -15,7 +15,7 @@ const NOW = "Restringir encerra na hora os convites e as ofertas que deixarem de
 const OUTSIDE = "Convidar quem é de fora do time"
 const CHANGES = "Deixar mostrar as mudanças"
 const CHANGES_HELP =
-  "O dono escolhe quem, entre os convidados, também lê os commits e os arquivos da sandbox, inclusive os de outras sessões dela."
+  "O dono escolhe quem, entre os convidados, também lê os commits e os diffs da sandbox inteira, com o que não foi commitado. Um arquivo novo fora do .gitignore, como um .env, aparece com as senhas dele."
 const ATTACHMENTS = "Deixar mostrar os anexos"
 const ATTACHMENTS_HELP =
   "O dono escolhe quem, entre os convidados, também baixa os arquivos enviados na sessão. Eles podem ter segredos, e o que foi baixado não volta."

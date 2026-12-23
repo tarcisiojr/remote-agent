@@ -86,7 +86,13 @@ export function SharePopover({ ref, menu, ...shared }: PanelProps & Shared) {
               </p>
             )}
             {shares.length > 0 && (
-              <ShareList {...shared} shares={shares} policy={data.policy} onGiven={() => setOpen(false)} />
+              <ShareList
+                {...shared}
+                shares={shares}
+                policy={data.policy}
+                attachmentsOutdated={data.attachmentsOutdated}
+                onGiven={() => setOpen(false)}
+              />
             )}
           </>
         ) : (
@@ -239,8 +245,9 @@ function ShareList({
   now,
   shares,
   policy,
+  attachmentsOutdated,
   onGiven,
-}: Shared & { shares: SessionShare[]; policy: SharingPolicy; onGiven: () => void }) {
+}: Shared & { shares: SessionShare[]; policy: SharingPolicy; attachmentsOutdated: boolean; onGiven: () => void }) {
   const id = useId()
   const stop = useStopSharing(sandboxId, session)
   const queryClient = useQueryClient()
@@ -272,7 +279,14 @@ function ShareList({
           </Button>
         )}
       </div>
-      <TeamAccess sandboxId={sandboxId} session={session} teamIds={teamIds} shares={shares} policy={policy} />
+      <TeamAccess
+        sandboxId={sandboxId}
+        session={session}
+        teamIds={teamIds}
+        shares={shares}
+        policy={policy}
+        attachmentsOutdated={attachmentsOutdated}
+      />
       <ul>
         {shares.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-2 py-1">
@@ -314,7 +328,14 @@ function ShareList({
             >
               Parar
             </Button>
-            <ShareAccess sandboxId={sandboxId} session={session} name={s.name} shares={[s]} policy={policy} />
+            <ShareAccess
+              sandboxId={sandboxId}
+              session={session}
+              name={s.name}
+              shares={[s]}
+              policy={policy}
+              attachmentsOutdated={attachmentsOutdated}
+            />
             {canDrive(s) && (
               <GiveControl
                 sandboxId={sandboxId}
