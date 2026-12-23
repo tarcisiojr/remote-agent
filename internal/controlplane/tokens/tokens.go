@@ -19,11 +19,9 @@ import (
 const (
 	// defaultDays é a validade de quem não escolhe outra.
 	defaultDays = 30
-	// maxDays é o teto da validade que a organização pode permitir.
-	maxDays    = 365
-	maxPerUser = 20
-	maxName    = 60
-	hintSize   = 4
+	maxPerUser  = 20
+	maxName     = 60
+	hintSize    = 4
 	// useEvery é de quanto em quanto tempo o último uso é gravado.
 	useEvery = 5 * time.Minute
 )
@@ -201,11 +199,8 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.APITokenPoli
 	if err := cp.Authorize(user, cp.ManageAccess, cp.OrgWide); err != nil {
 		return err
 	}
-	if p.MaxDays < 1 || p.MaxDays > maxDays {
-		return fmt.Errorf("%w: a validade máxima vai de 1 a %d dias", cp.ErrInvalidInput, maxDays)
-	}
-	if p.LoginDays < 0 || p.LoginDays > maxDays {
-		return fmt.Errorf("%w: o prazo para entrar de novo vai de 1 a %d dias, ou 0 para não exigir", cp.ErrInvalidInput, maxDays)
+	if err := p.Check(); err != nil {
+		return err
 	}
 	if err := s.store.SetAPITokenPolicy(ctx, p); err != nil {
 		return err

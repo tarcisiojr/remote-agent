@@ -127,6 +127,7 @@ var browserRoutes = []string{
 	// Pessoas, provedores, times e organização.
 	"GET /access", "PATCH /access", "GET /access/providers", "POST /access/providers", "PUT /access/providers/{id}", "DELETE /access/providers/{id}",
 	"GET /access/people", "POST /access/people", "PUT /access/people/{id}", "POST /access/people/{id}/password",
+	"GET /organization/policy-file", "POST /organization/policy-file/compare", "POST /organization/policy-file/apply",
 	"GET /organization", "PUT /organization", "GET /teams", "POST /teams", "GET /teams/{id}", "PUT /teams/{id}", "DELETE /teams/{id}",
 	"GET /teams/{id}/members", "POST /teams/{id}/members", "PUT /teams/{id}/members/{userId}", "DELETE /teams/{id}/members/{userId}",
 	// O que mostra ou muda o perfil do time e da organização.

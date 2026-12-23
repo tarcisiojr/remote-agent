@@ -9,6 +9,7 @@ import (
 
 func (s *Server) teamRoutes(mux *http.ServeMux) {
 	s.repositoryRoutes(mux)
+	s.policyFileRoutes(mux)
 	s.routes(mux,
 		route{pattern: "GET /api/v1/organization", summary: "Mostra a organização e as regras dela", handler: s.handleOrganization, out: cp.Organization{}},
 		route{pattern: "PUT /api/v1/organization", summary: "Muda a organização", handler: s.handleSetOrganization, body: teamBody{}, needs: []string{"name"}, out: cp.Organization{}},

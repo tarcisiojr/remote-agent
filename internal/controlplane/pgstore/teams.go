@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	cp "remote-agents/internal/controlplane"
 )
@@ -46,6 +47,59 @@ func (s *Store) Organization(ctx context.Context) (cp.Organization, error) {
 func (s *Store) SetOrganization(ctx context.Context, o cp.Organization) error {
 	return s.changeSeen(ctx, o.Revision, "SELECT 1 FROM organization WHERE $1::text IS NOT NULL",
 		"UPDATE organization SET name = $1, policy = $2 WHERE $3 IN ('', "+revision+")", o.Name, o.Policy, o.Revision)
+}
+
+// querier é o banco ou uma transação.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// securityRules lê as regras num comando só. lock trava a linha da organização.
+func securityRules(ctx context.Context, db querier, lock string) (cp.SecurityRules, error) {
+	r := cp.SecurityRules{APITokens: cp.DefaultAPITokenPolicy, Profiles: cp.DefaultProfilePolicy}
+	var profiles *cp.ProfilePolicy
+	var enabled *bool
+	var maxDays, loginDays *int
+	err := db.QueryRow(ctx, `SELECT o.policy, o.profile_policy, t.enabled, t.max_days, t.login_days
+		FROM organization o LEFT JOIN api_token_policy t ON true `+lock).Scan(&r.TeamPolicy, &profiles, &enabled, &maxDays, &loginDays)
+	if err != nil {
+		return cp.SecurityRules{}, mapErr(err)
+	}
+	if profiles != nil {
+		r.Profiles = *profiles
+	}
+	if enabled != nil && maxDays != nil && loginDays != nil {
+		r.APITokens = cp.APITokenPolicy{Enabled: *enabled, MaxDays: *maxDays, LoginDays: *loginDays}
+	}
+	return r, nil
+}
+
+// SecurityRules devolve as regras de segurança da organização.
+func (s *Store) SecurityRules(ctx context.Context) (cp.SecurityRules, error) {
+	return securityRules(ctx, s.pool, "")
+}
+
+// SetSecurityRules as troca, todas ou nenhuma.
+func (s *Store) SetSecurityRules(ctx context.Context, r cp.SecurityRules, seen string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// A linha das regras dos tokens pode ainda não existir: só a trava da tabela
+		// impede que outro pedido a crie entre a conferência e a gravação.
+		if _, err := tx.Exec(ctx, "LOCK TABLE api_token_policy IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return err
+		}
+		now, err := securityRules(ctx, tx, "FOR UPDATE OF o")
+		if err != nil {
+			return err
+		}
+		if now.Revision() != seen {
+			return cp.ErrPolicyChanged
+		}
+		if _, err := tx.Exec(ctx, "UPDATE organization SET policy = $1, profile_policy = $2", r.TeamPolicy, r.Profiles); err != nil {
+			return mapErr(err)
+		}
+		return setAPITokenPolicy(ctx, tx, r.APITokens)
+	})
 }
 
 // CreateTeam cria um time.

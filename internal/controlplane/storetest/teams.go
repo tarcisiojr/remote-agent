@@ -35,6 +35,11 @@ func testTeams(t *testing.T, s cp.Store) {
 	check("a recusa não muda nada", err == nil && org.Name == "Acme" && org.Revision != first)
 	must(s.SetOrganization(ctx, org))
 
+	testSecurityRules(t, s)
+	must(s.SetOrganization(ctx, cp.Organization{Name: "Acme"}))
+	org, err = s.Organization(ctx)
+	must(err)
+
 	// Os repositórios: abertos de fábrica, e à parte do nome e das regras.
 	rule, err := s.OrganizationRepos(ctx)
 	check("a organização libera todos os repositórios", err == nil && rule.Equal(cp.AllRepos))
@@ -267,5 +272,75 @@ func testTeamResources(t *testing.T, s cp.Store, ana, bia cp.User) {
 	expect("sem o time", cp.Everything, "res-ana=", "res-bia=", "res-so-bia=", "res-dados=team-a")
 	if got := blueprintTeams(); got != "bp-ana=<;bp-bia=<team-b;" {
 		t.Errorf("blueprints sem o time: %s", got)
+	}
+}
+
+// testSecurityRules: as regras de segurança da organização mudam juntas ou não mudam.
+func testSecurityRules(t *testing.T, s cp.Store) {
+	t.Helper()
+	ctx := t.Context()
+	read := func() cp.SecurityRules {
+		t.Helper()
+		r, err := s.SecurityRules(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := read()
+	if want := (cp.SecurityRules{APITokens: cp.DefaultAPITokenPolicy, Profiles: cp.DefaultProfilePolicy}); !reflect.DeepEqual(first, want) {
+		t.Fatalf("regras de fábrica: %+v", first)
+	}
+	next := first
+	next.NoWebhooks, next.Sandbox.Docker = true, new(false)
+	next.APITokens.Enabled, next.Profiles.Commands = true, true
+	if err := s.SetSecurityRules(ctx, next, first.Revision()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !reflect.DeepEqual(got, next) {
+		t.Fatalf("depois de gravar: %+v", got)
+	}
+
+	// Uma mudança em qualquer das partes, por outra tela, recusa quem viu a de antes.
+	for name, change := range map[string]func() error{
+		"tokens":      func() error { return s.SetAPITokenPolicy(ctx, cp.DefaultAPITokenPolicy) },
+		"skills":      func() error { return s.SetProfilePolicy(ctx, cp.DefaultProfilePolicy) },
+		"organização": func() error { return s.SetOrganization(ctx, cp.Organization{Name: "Acme"}) },
+	} {
+		seen := read()
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		now := read()
+		if err := s.SetSecurityRules(ctx, next, seen.Revision()); !errors.Is(err, cp.ErrPolicyChanged) {
+			t.Errorf("%s mudaram desde então: %v", name, err)
+		}
+		if got := read(); !reflect.DeepEqual(got, now) {
+			t.Errorf("%s: a recusa mudou %+v para %+v", name, now, got)
+		}
+	}
+
+	// De dois pedidos com a mesma revisão, só um grava.
+	seen, results := read(), make(chan error, 8)
+	for i := range cap(results) {
+		go func() {
+			r := seen
+			r.APITokens.MaxDays = i + 1
+			results <- s.SetSecurityRules(ctx, r, seen.Revision())
+		}()
+	}
+	won := 0
+	for range cap(results) {
+		if err := <-results; err == nil {
+			won++
+		} else if !errors.Is(err, cp.ErrPolicyChanged) {
+			t.Error(err)
+		}
+	}
+	if won != 1 {
+		t.Errorf("%d pedidos simultâneos gravaram", won)
+	}
+	if err := s.SetSecurityRules(ctx, first, read().Revision()); err != nil {
+		t.Fatal(err)
 	}
 }

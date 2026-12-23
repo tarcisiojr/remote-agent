@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"time"
 )
@@ -49,6 +50,20 @@ type APITokenPolicy struct {
 
 // DefaultAPITokenPolicy vale até o administrador escolher outra: desligados.
 var DefaultAPITokenPolicy = APITokenPolicy{MaxDays: 90, LoginDays: 30}
+
+// maxTokenDays é o teto dos prazos que a organização pode escolher.
+const maxTokenDays = 365
+
+// Check confere os valores.
+func (p APITokenPolicy) Check() error {
+	if p.MaxDays < 1 || p.MaxDays > maxTokenDays {
+		return fmt.Errorf("%w: a validade máxima vai de 1 a %d dias", ErrInvalidInput, maxTokenDays)
+	}
+	if p.LoginDays < 0 || p.LoginDays > maxTokenDays {
+		return fmt.Errorf("%w: o prazo para entrar de novo vai de 1 a %d dias, ou 0 para não exigir", ErrInvalidInput, maxTokenDays)
+	}
+	return nil
+}
 
 // NeedsLogin diz se o token espera o dono entrar de novo.
 func (p APITokenPolicy) NeedsLogin(t APIToken, now time.Time) bool {

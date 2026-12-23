@@ -105,6 +105,25 @@ type ProfilePolicy struct {
 // desligados: rodam com a conta de quem usa a skill.
 var DefaultProfilePolicy = ProfilePolicy{PersonalSkills: true, MaxFileKB: 256, MaxFiles: 50, MaxSkills: 30, MaxLevelKB: 1024}
 
+// Check confere os limites.
+func (p ProfilePolicy) Check() error {
+	for _, l := range []struct {
+		name            string
+		value, min, max int
+	}{
+		{"o tamanho de cada arquivo, em KB,", p.MaxFileKB, 16, 1024},
+		{"o número de arquivos por skill", p.MaxFiles, 1, 200},
+		{"o número de skills por perfil", p.MaxSkills, 1, 100},
+		// Três perfis neste teto cabem em protocol.MaxProfileSize: é o limite do pacote.
+		{"o tamanho de cada perfil, em KB,", p.MaxLevelKB, 64, 4096},
+	} {
+		if l.value < l.min || l.value > l.max {
+			return fmt.Errorf("%w: %s vai de %d a %d", ErrInvalidInput, l.name, l.min, l.max)
+		}
+	}
+	return nil
+}
+
 // TeamProfilePolicy é a escolha do time, que só restringe a da organização.
 type TeamProfilePolicy struct {
 	PersonalSkills bool `json:"personalSkills"`

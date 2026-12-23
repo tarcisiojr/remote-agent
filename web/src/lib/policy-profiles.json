@@ -1,0 +1,106 @@
+{
+  "standard": {
+    "apiTokens": {
+      "enabled": false,
+      "loginDays": 30,
+      "maxDays": 90
+    },
+    "authorship": {
+      "comment": true,
+      "commit": true,
+      "label": "",
+      "mergeRequest": true,
+      "sessionLink": true,
+      "teamsChange": false
+    },
+    "blueprints": {
+      "blockFrom": "critical",
+      "unfixed": false,
+      "unverified": false
+    },
+    "boardMovers": false,
+    "git": {
+      "protectDefault": "all",
+      "protected": [],
+      "pushOptions": "tasks"
+    },
+    "maintainersEdit": false,
+    "noWebhooks": false,
+    "profiles": {
+      "commands": false,
+      "maxFileKb": 256,
+      "maxFiles": 50,
+      "maxLevelKb": 1024,
+      "maxSkills": 30,
+      "personalSkills": true
+    },
+    "review": {
+      "enabled": true,
+      "forkLogin": false,
+      "maxComments": 20,
+      "maxDiffKB": 256,
+      "maxMinutes": 20
+    },
+    "sandbox": {
+      "browser": true,
+      "docker": true,
+      "preview": true
+    },
+    "sharing": {
+      "drive": false,
+      "driveSeconds": 1800,
+      "handoff": true,
+      "maxSeconds": 86400,
+      "outsideTeam": false,
+      "suggest": true,
+      "watch": true
+    },
+    "teamAccounts": false,
+    "teamAccountsAnyRepo": false
+  },
+  "restricted": {
+    "apiTokens": {
+      "enabled": false
+    },
+    "authorship": {
+      "comment": true,
+      "commit": true,
+      "mergeRequest": true,
+      "sessionLink": false,
+      "teamsChange": false
+    },
+    "blueprints": {
+      "blockFrom": "medium",
+      "unverified": true
+    },
+    "boardMovers": false,
+    "git": {
+      "protectDefault": "all",
+      "pushOptions": "all"
+    },
+    "maintainersEdit": false,
+    "noWebhooks": true,
+    "profiles": {
+      "commands": false,
+      "personalSkills": false
+    },
+    "review": {
+      "enabled": false,
+      "forkLogin": false
+    },
+    "sandbox": {
+      "browser": false,
+      "docker": false,
+      "preview": false
+    },
+    "sharing": {
+      "drive": false,
+      "handoff": false,
+      "outsideTeam": false,
+      "suggest": false,
+      "watch": false
+    },
+    "teamAccounts": false,
+    "teamAccountsAnyRepo": false
+  }
+}

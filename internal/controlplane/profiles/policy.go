@@ -7,19 +7,6 @@ import (
 	cp "remote-agents/internal/controlplane"
 )
 
-// policyLimits são os limites que a organização pode escolher.
-var policyLimits = []struct {
-	name     string
-	value    func(cp.ProfilePolicy) int
-	min, max int
-}{
-	{"o tamanho de cada arquivo, em KB,", func(p cp.ProfilePolicy) int { return p.MaxFileKB }, 16, 1024},
-	{"o número de arquivos por skill", func(p cp.ProfilePolicy) int { return p.MaxFiles }, 1, 200},
-	{"o número de skills por perfil", func(p cp.ProfilePolicy) int { return p.MaxSkills }, 1, 100},
-	// Três perfis neste teto cabem em protocol.MaxProfileSize: é o limite do pacote.
-	{"o tamanho de cada perfil, em KB,", func(p cp.ProfilePolicy) int { return p.MaxLevelKB }, 64, 4096},
-}
-
 // Policy devolve as regras da organização, que todos leem.
 func (s *Service) Policy(ctx context.Context) (cp.ProfilePolicy, error) {
 	return s.store.ProfilePolicy(ctx)
@@ -31,10 +18,8 @@ func (s *Service) SetPolicy(ctx context.Context, user cp.User, p cp.ProfilePolic
 	if err := cp.Authorize(user, cp.ManageOrganization, cp.OrgWide); err != nil {
 		return err
 	}
-	for _, l := range policyLimits {
-		if v := l.value(p); v < l.min || v > l.max {
-			return invalid("%s vai de %d a %d", l.name, l.min, l.max)
-		}
+	if err := p.Check(); err != nil {
+		return err
 	}
 	if err := s.store.SetProfilePolicy(ctx, p); err != nil {
 		return err

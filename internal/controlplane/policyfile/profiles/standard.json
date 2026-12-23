@@ -1,0 +1,64 @@
+{
+  "format": "remote-agents/policy",
+  "version": 1,
+  "scope": "organization",
+  "rules": {
+    "apiTokens": {
+      "enabled": false,
+      "loginDays": 30,
+      "maxDays": 90
+    },
+    "authorship": {
+      "comment": true,
+      "commit": true,
+      "label": "",
+      "mergeRequest": true,
+      "sessionLink": true,
+      "teamsChange": false
+    },
+    "blueprints": {
+      "blockFrom": "critical",
+      "unfixed": false,
+      "unverified": false
+    },
+    "boardMovers": false,
+    "git": {
+      "protectDefault": "all",
+      "protected": [],
+      "pushOptions": "tasks"
+    },
+    "maintainersEdit": false,
+    "noWebhooks": false,
+    "profiles": {
+      "commands": false,
+      "maxFileKb": 256,
+      "maxFiles": 50,
+      "maxLevelKb": 1024,
+      "maxSkills": 30,
+      "personalSkills": true
+    },
+    "review": {
+      "enabled": true,
+      "forkLogin": false,
+      "maxComments": 20,
+      "maxDiffKB": 256,
+      "maxMinutes": 20
+    },
+    "sandbox": {
+      "browser": true,
+      "docker": true,
+      "preview": true
+    },
+    "sharing": {
+      "drive": false,
+      "driveSeconds": 1800,
+      "handoff": true,
+      "maxSeconds": 86400,
+      "outsideTeam": false,
+      "suggest": true,
+      "watch": true
+    },
+    "teamAccounts": false,
+    "teamAccountsAnyRepo": false
+  }
+}

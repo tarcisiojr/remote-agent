@@ -94,6 +94,33 @@ func (s *Store) SetOrganization(_ context.Context, o cp.Organization) error {
 	return nil
 }
 
+// securityRules lê as regras com o mu travado.
+func (s *Store) securityRules() cp.SecurityRules {
+	r := cp.SecurityRules{TeamPolicy: s.org.Policy, APITokens: s.tokenPolicy, Profiles: cp.DefaultProfilePolicy}
+	if s.profiles.policy != nil {
+		r.Profiles = *s.profiles.policy
+	}
+	return r
+}
+
+// SecurityRules devolve as regras de segurança da organização.
+func (s *Store) SecurityRules(context.Context) (cp.SecurityRules, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.securityRules(), nil
+}
+
+// SetSecurityRules as troca, todas ou nenhuma.
+func (s *Store) SetSecurityRules(_ context.Context, r cp.SecurityRules, seen string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.securityRules().Revision() != seen {
+		return cp.ErrPolicyChanged
+	}
+	s.org.Policy, s.tokenPolicy, s.profiles.policy = r.TeamPolicy, r.APITokens, &r.Profiles
+	return nil
+}
+
 func (s *Store) teamNameTaken(t cp.Team) bool {
 	for id, o := range s.teams {
 		if id != t.ID && strings.EqualFold(o.Name, t.Name) {

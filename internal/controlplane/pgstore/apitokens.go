@@ -22,7 +22,11 @@ func (s *Store) APITokenPolicy(ctx context.Context) (cp.APITokenPolicy, error) {
 
 // SetAPITokenPolicy troca as regras.
 func (s *Store) SetAPITokenPolicy(ctx context.Context, p cp.APITokenPolicy) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO api_token_policy (enabled, max_days, login_days) VALUES ($1, $2, $3)
+	return setAPITokenPolicy(ctx, s.pool, p)
+}
+
+func setAPITokenPolicy(ctx context.Context, db querier, p cp.APITokenPolicy) error {
+	_, err := db.Exec(ctx, `INSERT INTO api_token_policy (enabled, max_days, login_days) VALUES ($1, $2, $3)
 		ON CONFLICT (id) DO UPDATE SET enabled = $1, max_days = $2, login_days = $3`, p.Enabled, p.MaxDays, p.LoginDays)
 	return mapErr(err)
 }

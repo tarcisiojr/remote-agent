@@ -43,6 +43,11 @@ type RepoRuleStore interface {
 type TeamStore interface {
 	Organization(ctx context.Context) (Organization, error)
 	SetOrganization(ctx context.Context, o Organization) error
+	// SecurityRules são todas as regras de segurança da organização, lidas de uma vez.
+	SecurityRules(ctx context.Context) (SecurityRules, error)
+	// SetSecurityRules as troca, todas ou nenhuma. Devolve ErrPolicyChanged se a
+	// revisão guardada não é mais seen.
+	SetSecurityRules(ctx context.Context, r SecurityRules, seen string) error
 	// CreateTeam e UpdateTeam devolvem ErrConflict se o nome já existir.
 	CreateTeam(ctx context.Context, t Team) error
 	UpdateTeam(ctx context.Context, t Team) error

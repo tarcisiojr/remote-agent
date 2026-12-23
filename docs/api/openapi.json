@@ -4823,6 +4823,21 @@
           "webhook"
         ]
       },
+      "PolicyApplicationInput": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "PolicyBodyInput": {
         "type": "object",
         "properties": {
@@ -4940,6 +4955,91 @@
           "sharing",
           "blueprints",
           "review"
+        ]
+      },
+      "PolicyfileChange": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "from": true,
+          "to": true,
+          "direction": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "from",
+          "to",
+          "direction"
+        ]
+      },
+      "PolicyfileComparison": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyfileChange"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyfileValue"
+            }
+          },
+          "same": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "changes",
+          "kept",
+          "same"
+        ]
+      },
+      "PolicyfileDocument": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "scope",
+          "rules"
+        ]
+      },
+      "PolicyfileValue": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "value": true
+        },
+        "required": [
+          "rule",
+          "value"
         ]
       },
       "PreviewLinkView": {
@@ -7978,6 +8078,18 @@
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TeamsPolicySourceInput": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -17034,6 +17146,145 @@
           }
         ],
         "summary": "Muda a organização",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/organization/policy-file": {
+      "get": {
+        "description": "Não leva o que depende da instalação: rede, repositórios, destinos dos webhooks, tempos e limites e formas de entrar.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "getOrganizationPolicyFile",
+        "parameters": [
+          {
+            "description": "Em vez das regras da organização, as de um perfil pronto: standard ou restricted",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyfileDocument"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Exporta as regras de segurança num arquivo",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/organization/policy-file/apply": {
+      "post": {
+        "description": "Responde 409 se as regras mudaram depois da comparação que deu a `revision`.\n\nSó pelo navegador: não aceita token de API.",
+        "operationId": "postOrganizationPolicyFileApply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PolicyApplicationInput"
+                  },
+                  {
+                    "required": [
+                      "revision"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyfileComparison"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Aplica um arquivo ou perfil, todo ou nada",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/organization/policy-file/compare": {
+      "post": {
+        "description": "Só pelo navegador: não aceita token de API.",
+        "operationId": "postOrganizationPolicyFileCompare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamsPolicySourceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyfileComparison"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Diz o que um arquivo ou perfil mudaria, sem mudar",
         "tags": [
           "organization"
         ]
