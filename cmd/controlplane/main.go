@@ -318,7 +318,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient)
+	servers := mcpservers.New(store, userSecrets, svc, networks, mcpClient, log)
 	people := teams.New(store, svc, accounts, vars, servers)
 	people.WouldBlock = imageService.WouldBlock
 	profiles := profiles.New(store, svc, library, relay, log)

@@ -20,6 +20,10 @@ CREATE TABLE mcp_servers (
     -- O resumo de cada ferramenta quando alguém conferiu o servidor, e as que mudaram desde então.
     seen        jsonb NOT NULL DEFAULT '{}',
     changed     text[] NOT NULL DEFAULT '{}',
+    -- Se alguém já foi avisado de que elas mudaram. Só um teste libera outro aviso.
+    noticed     boolean NOT NULL DEFAULT false,
+    -- Sobe a cada mudança salva, para uma pessoa não desfazer a de outra sem ver.
+    version     integer NOT NULL DEFAULT 1,
     saved_by    uuid REFERENCES users (id) ON DELETE SET NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now(),
@@ -31,6 +35,10 @@ CREATE TABLE mcp_servers (
 CREATE UNIQUE INDEX mcp_servers_nome ON mcp_servers (level, owner_id, team_id, name) NULLS NOT DISTINCT;
 CREATE INDEX mcp_servers_time_idx ON mcp_servers (team_id) WHERE team_id IS NOT NULL;
 CREATE INDEX mcp_servers_dono_idx ON mcp_servers (owner_id) WHERE owner_id IS NOT NULL;
+
+-- Se o programa da sandbox conhece os servidores MCP: o de antes desta versão aplica o resto do
+-- perfil sem dizer que os ignorou.
+ALTER TABLE sandbox_profiles ADD COLUMN mcp boolean NOT NULL DEFAULT false;
 
 -- Quem já escolheu as regras dos perfis fica com os limites de fábrica. Quem não aceita
 -- skills pessoais também não passa a aceitar servidores pessoais sem escolher.

@@ -49,6 +49,8 @@ type Applier interface {
 // Servers diz que servidores MCP uma sandbox recebe agora.
 type Servers interface {
 	ForSandbox(ctx context.Context, sb cp.Sandbox, owner cp.User) ([]cp.MCPServer, error)
+	// Unreachable são os ids dos que a rede de uma sandbox nova não alcança.
+	Unreachable(ctx context.Context, of cp.NetworkTarget, servers []cp.MCPServer) ([]string, error)
 }
 
 // Service cuida dos perfis e do que cada sandbox recebe.

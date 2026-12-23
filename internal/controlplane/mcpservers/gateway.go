@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -40,6 +43,38 @@ func (c *counter) enter(id string) (leave func(), ok bool) {
 			delete(c.open, id)
 		}
 	}, true
+}
+
+// maxRefusals é quantas recusas de cada sandbox entram na auditoria por hora: o agente escolhe
+// os nomes que pede, e poderia enchê-la.
+const maxRefusals = 20
+
+// refusals conta as recusas de cada sandbox na última hora.
+type refusals struct {
+	mu   sync.Mutex
+	seen map[string]window
+}
+
+type window struct {
+	since time.Time
+	count int
+}
+
+// add diz se a recusa entra na auditoria, e se é a última que entra.
+func (r *refusals) add(id string, now time.Time) (last, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.seen, func(_ string, w window) bool { return now.Sub(w.since) >= time.Hour })
+	if r.seen == nil {
+		r.seen = map[string]window{}
+	}
+	w, found := r.seen[id]
+	if !found {
+		w.since = now
+	}
+	w.count++
+	r.seen[id] = w
+	return w.count == maxRefusals, w.count <= maxRefusals
 }
 
 // Access é um servidor aberto para uma sessão de uma sandbox, já conferido.
@@ -132,10 +167,11 @@ var errBusy = errors.New("há pedidos demais em curso nesta sandbox; espere um t
 func (a *Access) ready(ctx context.Context) (headers map[string]string, leave func(), err error) {
 	hosts, err := a.service.networks.SandboxHosts(ctx, a.sandbox)
 	if err != nil {
+		a.service.warn(ctx, a.server, err)
 		return nil, nil, errors.New("a plataforma não conseguiu ler as regras de rede")
 	}
 	if !cp.HostWithin(hosts, a.server.Host()) {
-		return nil, nil, &Failure{ReasonNetwork}
+		return nil, nil, &Failure{Reason: ReasonNetwork}
 	}
 	headers, err = a.service.headers(ctx, a.server)
 	if err != nil {
@@ -151,7 +187,7 @@ func (a *Access) ready(ctx context.Context) (headers map[string]string, leave fu
 func (s *Service) headers(ctx context.Context, srv cp.MCPServer) (map[string]string, error) {
 	headers, ok, err := s.vault.MCPHeaders(ctx, srv)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return nil, s.vaultDown(ctx, srv, err)
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: faltam os cabeçalhos do servidor; salve-os de novo", cp.ErrConflict)
@@ -167,9 +203,10 @@ func (a *Access) tools(ctx context.Context) ([]*mcp.Tool, error) {
 	defer leave()
 	all, err := a.service.client.tools(ctx, a.server, headers, a.limits)
 	if err != nil {
+		a.service.failed(ctx, a.server, err)
 		return nil, err
 	}
-	a.service.compare(ctx, a.server.ID, all)
+	a.service.compare(ctx, a.server, all)
 	return slices.DeleteFunc(all, func(t *mcp.Tool) bool { return !usable(a.server, t.Name) }), nil
 }
 
@@ -180,7 +217,13 @@ func (a *Access) call(ctx context.Context, params *mcp.CallToolParamsRaw) (*mcp.
 		return nil, errors.New("nome de ferramenta inválido")
 	}
 	if !a.server.Allows(params.Name) {
-		a.audit(ctx, params.Name, " recusada: fora da lista")
+		if last, ok := a.service.refusals.add(a.sandbox.ID, time.Now()); ok {
+			extra := " recusada: fora da lista"
+			if last {
+				extra += "; as próximas recusas desta hora não são registradas"
+			}
+			a.audit(ctx, params.Name, extra)
+		}
 		return nil, errors.New("esta ferramenta não está liberada neste servidor; peça a quem cuida dele")
 	}
 	headers, leave, err := a.ready(ctx)
@@ -193,12 +236,18 @@ func (a *Access) call(ctx context.Context, params *mcp.CallToolParamsRaw) (*mcp.
 	if len(params.Arguments) > 0 {
 		out.Arguments = params.Arguments
 	}
-	return a.service.client.call(ctx, a.server, headers, a.limits, out)
+	answer, err := a.service.client.call(ctx, a.server, headers, a.limits, out)
+	a.service.failed(ctx, a.server, err)
+	return answer, err
 }
 
 // audit registra qual servidor e ferramenta, nunca os argumentos.
 func (a *Access) audit(ctx context.Context, tool, extra string) {
 	detail := fmt.Sprintf("%s, servidor %s (%s), ferramenta %s%s", a.server.Level, a.server.Name, a.server.ID, tool, extra)
+	if names := a.service.sandboxes.DriverNames(ctx, a.sandbox.ID); len(names) > 0 {
+		// Quem conduz a sessão usa os servidores do dono, e não se sabe de quem foi este pedido.
+		detail += ", sandbox também conduzida por " + strings.Join(names, ", ")
+	}
 	if protocol.ValidID(a.session) {
 		detail += ", sessão=" + a.session // neste formato, o nome não sai da plataforma
 	}

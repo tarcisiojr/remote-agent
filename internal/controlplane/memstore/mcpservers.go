@@ -73,6 +73,7 @@ func (s *Store) CreateMCPServer(_ context.Context, srv cp.MCPServer, limit int) 
 	srv = copyMCPServer(srv)
 	srv.CreatedAt = time.Now().UTC()
 	srv.UpdatedAt, srv.Seen, srv.Changed = srv.CreatedAt, map[string]string{}, []string{}
+	srv.Noticed, srv.Version = false, 1
 	s.mcpServers[srv.ID] = srv
 	return nil
 }
@@ -99,7 +100,7 @@ func (s *Store) UpdateMCPServer(_ context.Context, srv cp.MCPServer) error {
 				return cp.ErrConflict
 			}
 		}
-		srv.ProfileRef, srv.CreatedAt, srv.UpdatedAt = old.ProfileRef, old.CreatedAt, time.Now().UTC()
+		srv.ProfileRef, srv.CreatedAt, srv.Version, srv.UpdatedAt = old.ProfileRef, old.CreatedAt, old.Version, time.Now().UTC()
 		*old = srv
 		return nil
 	})
@@ -107,12 +108,19 @@ func (s *Store) UpdateMCPServer(_ context.Context, srv cp.MCPServer) error {
 
 // ReadyMCPServer diz que o cofre tem os cabeçalhos.
 func (s *Store) ReadyMCPServer(_ context.Context, id string) error {
-	return s.changeMCPServer(id, func(srv *cp.MCPServer) error { srv.Ready = true; return nil })
+	return s.changeMCPServer(id, func(srv *cp.MCPServer) error {
+		srv.Ready = true
+		srv.Version++
+		return nil
+	})
 }
 
 // SetMCPServerTools guarda o resumo das ferramentas e as que mudaram.
-func (s *Store) SetMCPServerTools(_ context.Context, id string, seen map[string]string, changed []string) error {
-	return s.changeMCPServer(id, func(srv *cp.MCPServer) error { srv.Seen, srv.Changed = seen, changed; return nil })
+func (s *Store) SetMCPServerTools(_ context.Context, id string, seen map[string]string, changed []string, noticed bool) error {
+	return s.changeMCPServer(id, func(srv *cp.MCPServer) error {
+		srv.Seen, srv.Changed, srv.Noticed = seen, changed, noticed
+		return nil
+	})
 }
 
 // DeleteMCPServer apaga o registro; os cabeçalhos são do cofre.

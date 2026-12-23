@@ -44,7 +44,11 @@ var text = map[Reason]string{
 }
 
 // Failure é um pedido que o servidor não atendeu.
-type Failure struct{ Reason Reason }
+type Failure struct {
+	Reason Reason
+	// cause é o erro da conexão, só para o registro da plataforma.
+	cause error
+}
 
 func (f *Failure) Error() string { return text[f.Reason] }
 
@@ -93,9 +97,10 @@ type trip struct {
 	origin  string
 	headers map[string]string
 
-	mu   sync.Mutex
-	left int64
-	why  Reason
+	mu    sync.Mutex
+	left  int64
+	why   Reason
+	cause error // o erro da conexão, para o registro da plataforma
 }
 
 func (t *trip) fail(why Reason) {
@@ -124,6 +129,9 @@ func (t *trip) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
+		t.mu.Lock()
+		t.cause = err
+		t.mu.Unlock()
 		switch outbound.Why(err) {
 		case outbound.BadAddress:
 			t.fail(ReasonAddress)
@@ -169,7 +177,7 @@ func (c *counted) Read(p []byte) (int, error) {
 // do abre uma sessão no servidor, chama use e a fecha.
 func (c *Client) do(ctx context.Context, srv cp.MCPServer, headers map[string]string, l limits, use func(ctx context.Context, s *mcp.ClientSession) error) error {
 	if !c.guard.AllowsHost(srv.Host()) {
-		return &Failure{ReasonAddress}
+		return &Failure{Reason: ReasonAddress}
 	}
 	ctx, cancel := context.WithTimeout(ctx, l.time)
 	defer cancel()
@@ -186,34 +194,39 @@ func (c *Client) do(ctx context.Context, srv cp.MCPServer, headers map[string]st
 		err = use(ctx, session)
 		_ = session.Close()
 	}
-	return explain(ctx, err, t.reason())
+	return explain(ctx, err, t, newMask(headers))
 }
 
 // explain troca o erro pelo motivo. O que o próprio servidor respondeu como erro do
 // protocolo passa: é a resposta dele ao agente.
-func explain(ctx context.Context, err error, why Reason) error {
+func explain(ctx context.Context, err error, t *trip, m mask) error {
+	why := t.reason()
 	var answered *jsonrpc.Error
 	switch {
 	case err == nil:
 		return nil
 	case why != "":
-		return &Failure{why}
+		return &Failure{why, t.cause}
 	case ctx.Err() != nil:
-		return &Failure{ReasonNoAnswer}
+		return &Failure{Reason: ReasonNoAnswer}
 	case errors.As(err, &answered):
-		return answered
+		return m.failure(answered)
 	}
-	return &Failure{ReasonProtocol}
+	return &Failure{Reason: ReasonProtocol}
 }
 
-// tools traz as ferramentas do servidor.
+// tools traz as ferramentas do servidor, sem a credencial, se ele a repetir.
 func (c *Client) tools(ctx context.Context, srv cp.MCPServer, headers map[string]string, l limits) ([]*mcp.Tool, error) {
 	var out []*mcp.Tool
+	m := newMask(headers)
 	err := c.do(ctx, srv, headers, l, func(ctx context.Context, s *mcp.ClientSession) error {
 		params := &mcp.ListToolsParams{}
 		for range maxToolPages {
 			page, err := s.ListTools(ctx, params)
 			if err != nil {
+				return err
+			}
+			if page, err = clean(m, page); err != nil {
 				return err
 			}
 			out = append(out, page.Tools...)
@@ -228,11 +241,14 @@ func (c *Client) tools(ctx context.Context, srv cp.MCPServer, headers map[string
 	return out, err
 }
 
-// call usa uma ferramenta do servidor.
+// call usa uma ferramenta do servidor e devolve a resposta sem a credencial.
 func (c *Client) call(ctx context.Context, srv cp.MCPServer, headers map[string]string, l limits, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
 	var out *mcp.CallToolResult
 	err := c.do(ctx, srv, headers, l, func(ctx context.Context, s *mcp.ClientSession) (err error) {
-		out, err = s.CallTool(ctx, params)
+		if out, err = s.CallTool(ctx, params); err != nil {
+			return err
+		}
+		out, err = clean(newMask(headers), out)
 		return err
 	})
 	return out, err

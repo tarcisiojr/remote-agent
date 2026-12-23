@@ -67,20 +67,20 @@ func testMCPServers(t *testing.T, s cp.Store) {
 		t.Errorf("time que não existe: %v", err)
 	}
 
-	if err := errors.Join(s.ReadyMCPServer(ctx, "t1"), s.SetMCPServerTools(ctx, "t1", map[string]string{"buscar": "a"}, []string{"buscar"})); err != nil {
+	if err := errors.Join(s.ReadyMCPServer(ctx, "t1"), s.SetMCPServerTools(ctx, "t1", map[string]string{"buscar": "a"}, []string{"buscar"}, true)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetMCPServer(ctx, "t1")
-	if !got.Ready || !maps.Equal(got.Seen, map[string]string{"buscar": "a"}) || !slices.Equal(got.Changed, []string{"buscar"}) {
+	if !got.Ready || !maps.Equal(got.Seen, map[string]string{"buscar": "a"}) || !slices.Equal(got.Changed, []string{"buscar"}) || !got.Noticed || got.Version != 2 {
 		t.Errorf("conferido: %+v", got)
 	}
-	got.Name, got.Tools, got.Enabled, got.Unattended, got.Ready, got.Seen, got.Changed, got.SavedBy = "novo", []string{"buscar"}, false, true, false, nil, nil, bia.ID
+	got.Name, got.Tools, got.Enabled, got.Unattended, got.Ready, got.Seen, got.Changed, got.Noticed, got.SavedBy = "novo", []string{"buscar"}, false, true, false, nil, nil, false, bia.ID
 	got.ProfileRef = org // o perfil não muda
 	if err := s.UpdateMCPServer(ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	now, err := s.GetMCPServer(ctx, "t1")
-	if err != nil || now.ProfileRef != team || now.Name != "novo" || now.Enabled || !now.Unattended || now.Ready || len(now.Seen)+len(now.Changed) > 0 ||
+	if err != nil || now.ProfileRef != team || now.Name != "novo" || now.Enabled || !now.Unattended || now.Ready || len(now.Seen)+len(now.Changed) > 0 || now.Noticed || now.Version != 2 ||
 		now.SavedBy != bia.ID || !now.CreatedAt.Equal(got.CreatedAt) || now.UpdatedAt.Before(got.UpdatedAt) || !slices.Equal(now.Tools, []string{"buscar"}) {
 		t.Errorf("mudado: %+v %v", now, err)
 	}
@@ -88,13 +88,13 @@ func testMCPServers(t *testing.T, s cp.Store) {
 	if err := s.UpdateMCPServer(ctx, now); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("para um nome que já existe: %v", err)
 	}
-	if err := s.SetMCPServerTools(ctx, "t1", nil, nil); err != nil {
+	if err := s.SetMCPServerTools(ctx, "t1", nil, nil, false); err != nil {
 		t.Fatal(err)
 	}
 
 	for what, err := range map[string]error{
 		"UpdateMCPServer": s.UpdateMCPServer(ctx, server("nenhum", org, "x")), "ReadyMCPServer": s.ReadyMCPServer(ctx, "nenhum"),
-		"SetMCPServerTools": s.SetMCPServerTools(ctx, "nenhum", nil, nil), "DeleteMCPServer": s.DeleteMCPServer(ctx, "nenhum"),
+		"SetMCPServerTools": s.SetMCPServerTools(ctx, "nenhum", nil, nil, false), "DeleteMCPServer": s.DeleteMCPServer(ctx, "nenhum"),
 	} {
 		if !errors.Is(err, cp.ErrNotFound) {
 			t.Errorf("%s do que não existe: %v", what, err)

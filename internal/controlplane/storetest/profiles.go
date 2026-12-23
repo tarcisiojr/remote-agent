@@ -126,11 +126,11 @@ func testSandboxProfile(t *testing.T, s cp.Store, owner cp.User) {
 		t.Errorf("oferecido: %+v %v", got, err)
 	}
 	p.AppliedHash, p.AppliedLayers, p.Error, p.AppliedAt = "h1", p.OfferedLayers, "faltou uma", time.Now().UTC()
-	p.FailureAuditedAt = p.AppliedAt
+	p.FailureAuditedAt, p.MCP = p.AppliedAt, true
 	if err := s.SetSandboxProfile(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SandboxProfile(ctx, p.SandboxID); err != nil || got.AppliedHash != "h1" || len(got.AppliedLayers) != 1 || got.Error == "" || got.AppliedAt.IsZero() || got.FailureAuditedAt.IsZero() {
+	if got, err := s.SandboxProfile(ctx, p.SandboxID); err != nil || got.AppliedHash != "h1" || len(got.AppliedLayers) != 1 || got.Error == "" || got.AppliedAt.IsZero() || got.FailureAuditedAt.IsZero() || !got.MCP {
 		t.Errorf("aplicado: %+v %v", got, err)
 	}
 	if err := s.DeleteSandbox(ctx, p.SandboxID); err != nil {

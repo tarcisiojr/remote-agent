@@ -4488,6 +4488,9 @@
               "type": "string"
             }
           },
+          "version": {
+            "type": "integer"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -4509,9 +4512,46 @@
           "unattended",
           "ready",
           "changed",
+          "version",
           "createdAt",
           "updatedAt"
         ]
+      },
+      "McpserversChangeInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpserversHeaderInput"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "unattended": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
       },
       "McpserversHeaderInput": {
         "type": "object",
@@ -4573,6 +4613,9 @@
               "type": "string"
             }
           },
+          "version": {
+            "type": "integer"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -4600,6 +4643,7 @@
           "unattended",
           "ready",
           "changed",
+          "version",
           "createdAt",
           "updatedAt"
         ]
@@ -4616,6 +4660,9 @@
           "canEdit": {
             "type": "boolean"
           },
+          "canDelete": {
+            "type": "boolean"
+          },
           "limit": {
             "type": "integer"
           },
@@ -4626,6 +4673,7 @@
         "required": [
           "items",
           "canEdit",
+          "canDelete",
           "limit",
           "allowed"
         ]
@@ -6923,6 +6971,9 @@
           "outdated": {
             "type": "boolean"
           },
+          "noMcp": {
+            "type": "boolean"
+          },
           "error": {
             "type": "string"
           }
@@ -6932,6 +6983,7 @@
           "hash",
           "layers",
           "outdated",
+          "noMcp",
           "error"
         ]
       },
@@ -6948,6 +7000,9 @@
             "type": "string"
           },
           "description": {
+            "type": "string"
+          },
+          "blocked": {
             "type": "string"
           }
         },
@@ -17466,7 +17521,7 @@
         ]
       },
       "put": {
-        "description": "O valor de um cabeçalho nunca volta. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "O valor de um cabeçalho nunca volta. Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "putMcpServersById",
         "parameters": [
           {
@@ -17484,7 +17539,7 @@
               "schema": {
                 "allOf": [
                   {
-                    "$ref": "#/components/schemas/McpserversRequestInput"
+                    "$ref": "#/components/schemas/McpserversChangeInput"
                   },
                   {
                     "required": [
@@ -17494,7 +17549,8 @@
                       "headers",
                       "tools",
                       "enabled",
-                      "unattended"
+                      "unattended",
+                      "version"
                     ]
                   }
                 ]
@@ -21622,7 +21678,7 @@
     },
     "/api/v1/profiles/{level}/mcp-servers": {
       "get": {
-        "description": "`level` é `me` (os seus), `organization` ou o id de um time. `blocked` diz por que um servidor ligado não chega às sandboxes: `policy`, `network` ou `secret`.\n\nSó pelo navegador: não aceita token de API.",
+        "description": "`level` é `me` (os seus), `organization` ou o id de um time. `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome) ou `team` (um time seu tem).\n\nSó pelo navegador: não aceita token de API.",
         "operationId": "getProfilesByLevelMcpServers",
         "parameters": [
           {

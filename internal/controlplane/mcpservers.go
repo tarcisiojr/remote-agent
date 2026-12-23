@@ -37,7 +37,11 @@ type MCPServer struct {
 	// Seen é o resumo de cada ferramenta na última vez em que alguém conferiu o servidor.
 	Seen map[string]string `json:"-"`
 	// Changed são as ferramentas novas ou diferentes desde então.
-	Changed   []string  `json:"changed"`
+	Changed []string `json:"changed"`
+	// Noticed diz que alguém já foi avisado: só um teste libera outro aviso.
+	Noticed bool `json:"-"`
+	// Version começa em 1 e sobe a cada mudança salva por uma pessoa.
+	Version   int       `json:"version"`
 	SavedBy   string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -52,7 +56,7 @@ func (s MCPServer) Origin() string {
 	if err != nil {
 		return ""
 	}
-	return u.Scheme + "://" + strings.ToLower(u.Host)
+	return u.Scheme + "://" + strings.TrimSuffix(strings.ToLower(u.Host), ":443") // a porta do https, escrita ou não
 }
 
 // Host é o destino, como nas listas da rede.
@@ -79,6 +83,15 @@ func (r ProfileRef) ManageMCP() Action {
 		return ManageTeamMCP
 	}
 	return ManageOwnMCP
+}
+
+// DeleteMCP é a ação de quem apaga servidores deste nível: nos pessoais, também quem deixou de
+// operar agentes.
+func (r ProfileRef) DeleteMCP() Action {
+	if r.Level == ProfilePerson {
+		return DeleteOwnMCP
+	}
+	return r.ManageMCP()
 }
 
 const (
@@ -166,9 +179,9 @@ type MCPServerStore interface {
 	CreateMCPServer(ctx context.Context, s MCPServer, limit int) error
 	// UpdateMCPServer troca tudo, menos o perfil e a data de criação.
 	UpdateMCPServer(ctx context.Context, s MCPServer) error
-	// ReadyMCPServer diz que o cofre tem os cabeçalhos.
+	// ReadyMCPServer diz que o cofre tem os cabeçalhos, e sobe a versão: a mudança está salva.
 	ReadyMCPServer(ctx context.Context, id string) error
-	// SetMCPServerTools guarda o resumo das ferramentas e as que mudaram.
-	SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string) error
+	// SetMCPServerTools guarda o resumo das ferramentas, as que mudaram e se alguém foi avisado.
+	SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string, noticed bool) error
 	DeleteMCPServer(ctx context.Context, id string) error
 }

@@ -101,7 +101,7 @@ var matrix = map[Action]struct{ team, personal string }{
 	ViewProfile:   {join(owner, former), join(owner, former)},
 	EditProfile:   {owner, owner},
 	DeleteProfile: {join(owner, former), join(owner, former)},
-	ManageOwnMCP:  {owner, owner},
+	ManageOwnMCP:  {owner, owner}, DeleteOwnMCP: {join(owner, former), join(owner, former)},
 
 	ViewConnection:   {join(owner, former), join(owner, former)},
 	EditConnection:   {owner, owner},

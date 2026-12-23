@@ -64,5 +64,11 @@ func TestCuidarDosServidoresMCP(t *testing.T) {
 		if got := (ProfileRef{Level: level}).ManageMCP(); got != want {
 			t.Errorf("%s: %s", level, got)
 		}
+		if want == ManageOwnMCP {
+			want = DeleteOwnMCP
+		}
+		if got := (ProfileRef{Level: level}).DeleteMCP(); got != want {
+			t.Errorf("apagar em %s: %s", level, got)
+		}
 	}
 }

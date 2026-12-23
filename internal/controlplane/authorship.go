@@ -222,11 +222,16 @@ func (s *Service) SandboxTask(ctx context.Context, sandboxID string) (string, er
 // reabre, as anteriores a esta versão ou um agente que não diz a dele), vale a
 // origem da sandbox: a de uma tarefa é autônoma.
 func (s *Service) SessionMark(ctx context.Context, sb Sandbox, session string) authorship.Mark {
+	return s.openedMark(ctx, sb, session).Driven(s.DriverNames(ctx, sb.ID))
+}
+
+// DriverNames são os nomes de quem já conduziu a sandbox sem ser o dono.
+func (s *Service) DriverNames(ctx context.Context, sandboxID string) []string {
 	names := []string{}
-	for _, u := range s.drivers(ctx, sb.ID) {
+	for _, u := range s.drivers(ctx, sandboxID) {
 		names = append(names, u.Name)
 	}
-	return s.openedMark(ctx, sb, session).Driven(names)
+	return names
 }
 
 // Unattended diz se quem chama trabalha sem ninguém por perto. A origem da sandbox o

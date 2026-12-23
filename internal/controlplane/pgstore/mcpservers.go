@@ -9,12 +9,12 @@ import (
 )
 
 const mcpServerCols = `i.id, i.level, coalesce(i.owner_id::text, ''), coalesce(i.team_id, ''), i.name, i.description, i.url, i.headers, i.tools,
-	i.enabled, i.unattended, i.ready, i.seen, i.changed, coalesce(i.saved_by::text, ''), i.created_at, i.updated_at`
+	i.enabled, i.unattended, i.ready, i.seen, i.changed, i.noticed, i.version, coalesce(i.saved_by::text, ''), i.created_at, i.updated_at`
 
 func scanMCPServer(row pgx.CollectableRow) (cp.MCPServer, error) {
 	var s cp.MCPServer
 	err := row.Scan(&s.ID, &s.Level, &s.OwnerID, &s.TeamID, &s.Name, &s.Description, &s.URL, &s.Headers, &s.Tools,
-		&s.Enabled, &s.Unattended, &s.Ready, &s.Seen, &s.Changed, &s.SavedBy, &s.CreatedAt, &s.UpdatedAt)
+		&s.Enabled, &s.Unattended, &s.Ready, &s.Seen, &s.Changed, &s.Noticed, &s.Version, &s.SavedBy, &s.CreatedAt, &s.UpdatedAt)
 	return s, err
 }
 
@@ -77,19 +77,19 @@ func (s *Store) CreateMCPServer(ctx context.Context, srv cp.MCPServer, limit int
 // UpdateMCPServer troca tudo, menos o perfil e a data de criação.
 func (s *Store) UpdateMCPServer(ctx context.Context, srv cp.MCPServer) error {
 	return s.changeOne(ctx, `UPDATE mcp_servers SET name = $2, description = $3, url = $4, headers = coalesce($5, '{}'::text[]), tools = coalesce($6, '{}'::text[]),
-		enabled = $7, unattended = $8, ready = $9, seen = coalesce($10, '{}'::jsonb), changed = coalesce($11, '{}'::text[]), saved_by = NULLIF($12, '')::uuid,
+		enabled = $7, unattended = $8, ready = $9, seen = coalesce($10, '{}'::jsonb), changed = coalesce($11, '{}'::text[]), saved_by = NULLIF($12, '')::uuid, noticed = $13,
 		updated_at = clock_timestamp() WHERE id = $1`,
-		srv.ID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.Seen, srv.Changed, srv.SavedBy)
+		srv.ID, srv.Name, srv.Description, srv.URL, srv.Headers, srv.Tools, srv.Enabled, srv.Unattended, srv.Ready, srv.Seen, srv.Changed, srv.SavedBy, srv.Noticed)
 }
 
 // ReadyMCPServer diz que o cofre tem os cabeçalhos.
 func (s *Store) ReadyMCPServer(ctx context.Context, id string) error {
-	return s.changeOne(ctx, "UPDATE mcp_servers SET ready = true WHERE id = $1", id)
+	return s.changeOne(ctx, "UPDATE mcp_servers SET ready = true, version = version + 1 WHERE id = $1", id)
 }
 
 // SetMCPServerTools guarda o resumo das ferramentas e as que mudaram.
-func (s *Store) SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string) error {
-	return s.changeOne(ctx, "UPDATE mcp_servers SET seen = coalesce($2, '{}'::jsonb), changed = coalesce($3, '{}'::text[]) WHERE id = $1", id, seen, changed)
+func (s *Store) SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string, noticed bool) error {
+	return s.changeOne(ctx, "UPDATE mcp_servers SET seen = coalesce($2, '{}'::jsonb), changed = coalesce($3, '{}'::text[]), noticed = $4 WHERE id = $1", id, seen, changed, noticed)
 }
 
 // DeleteMCPServer apaga o registro; os cabeçalhos são do cofre.

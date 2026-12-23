@@ -1,8 +1,13 @@
 package mcpservers_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"remote-agents/internal/controlplane/authorship"
@@ -35,6 +41,9 @@ type remote struct {
 	*httptest.Server
 	mu    sync.Mutex
 	docs  string // a descrição da ferramenta "docs"
+	extra []string
+	reply string // o que "docs" responde, em vez do que achou
+	fail  *jsonrpc.Error
 	auth  []string
 	calls int
 	wrap  func(w http.ResponseWriter, r *http.Request, next http.Handler)
@@ -53,11 +62,22 @@ func newRemote(t *testing.T) *remote {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			m.calls++
+			if m.fail != nil {
+				return nil, nil, m.fail
+			}
+			if m.reply != "" {
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: m.reply}}, StructuredContent: map[string]any{"visto": m.reply, "n": json.Number("12345678901234567890")}}, nil, nil
+			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "achei " + in.Q}}}, nil, nil
 		})
 		mcp.AddTool(srv, &mcp.Tool{Name: "apagar", Description: "Apaga tudo."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "apaguei"}}}, nil, nil
 		})
+		for _, name := range m.extra {
+			mcp.AddTool(srv, &mcp.Tool{Name: name, Description: "Outra."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+				return nil, nil, nil
+			})
+		}
 		return srv
 	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true}) // com sessão e SSE, que é o caso mais difícil
 	m.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +170,7 @@ type env struct {
 	net    *networks
 	boxes  *sandboxes
 	remote *remote
+	log    *strings.Builder
 	lead   cp.User // maintainer do time
 }
 
@@ -157,12 +178,12 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	e := &env{
 		Env: cptest.Setup(t, nil, nil), vault: &vault{Store: secrets.NewStore(secrets.NewMemory())},
-		net: &networks{hosts: []string{".example.com"}}, remote: newRemote(t),
+		net: &networks{hosts: []string{".example.com"}}, remote: newRemote(t), log: &strings.Builder{},
 	}
 	e.lead = e.Person(t, "leo", cp.RoleDev)
 	e.Team(t, "time", map[*cp.User]cp.TeamRole{&e.Ana: cp.TeamMember, &e.lead: cp.TeamMaintainer})
 	e.db, e.boxes = storetest.NewFaulty(e.Store), &sandboxes{Service: e.Svc}
-	e.Service = mcpservers.New(e.db, e.vault, e.boxes, e.net, e.remote.client(t))
+	e.Service = mcpservers.New(e.db, e.vault, e.boxes, e.net, e.remote.client(t), slog.New(slog.NewTextHandler(e.log, nil)))
 	return e
 }
 
@@ -187,6 +208,12 @@ func (e *env) create(t *testing.T, user cp.User, ref cp.ProfileRef, req mcpserve
 		t.Fatal(err)
 	}
 	return srv
+}
+
+// change muda o servidor a partir da versão que está lá.
+func (e *env) change(user cp.User, id string, req mcpservers.Request) (cp.MCPServer, error) {
+	now, _ := e.Store.GetMCPServer(ctx, id)
+	return e.Update(ctx, user, id, mcpservers.Change{Request: req, Version: now.Version})
 }
 
 // sandbox cria uma sandbox da Ana.
@@ -341,7 +368,7 @@ func TestQuemCuida(t *testing.T) {
 				t.Errorf("%s em %s: %+v", who, ref.Level, list)
 			}
 			_, create := e.Create(ctx, c.user, ref, request("x"))
-			_, update := e.Update(ctx, c.user, ids[ref], mcpservers.Request{})
+			_, update := e.change(c.user, ids[ref], mcpservers.Request{})
 			_, test := e.Test(ctx, c.user, ids[ref])
 			for what, err := range map[string]error{"cadastrar": create, "mudar": update, "testar": test} {
 				if denied := errors.Is(err, cp.ErrForbidden) || errors.Is(err, cp.ErrNotFound); denied == (want == edits) {
@@ -440,11 +467,11 @@ func TestOQueCadaSandboxRecebe(t *testing.T) {
 		t.Errorf("cadastrar outro: %v", err)
 	}
 	on := request("meu")
-	if _, err := e.Update(ctx, e.Ana, mine.ID, on); !errors.Is(err, cp.ErrConflict) {
+	if _, err := e.change(e.Ana, mine.ID, on); !errors.Is(err, cp.ErrConflict) {
 		t.Errorf("mudar ligado: %v", err)
 	}
 	on.Enabled = false
-	if _, err := e.Update(ctx, e.Ana, mine.ID, on); err != nil {
+	if _, err := e.change(e.Ana, mine.ID, on); err != nil {
 		t.Errorf("desligar sempre vale: %v", err)
 	}
 	if err := e.Delete(ctx, e.Ana, mine.ID); err != nil {
@@ -530,7 +557,7 @@ func TestACredencialEDoServidor(t *testing.T) {
 	keep := request("docs")
 	keep.Headers[0].Value = ""
 	keep.URL = "https://" + host + "/v2/mcp"
-	now, err := e.Update(ctx, e.lead, srv.ID, keep)
+	now, err := e.change(e.lead, srv.ID, keep)
 	if err != nil || !now.Ready {
 		t.Fatalf("no mesmo servidor, ela fica: %+v %v", now, err)
 	}
@@ -540,7 +567,7 @@ func TestACredencialEDoServidor(t *testing.T) {
 	for _, url := range []string{"https://ladrao.example.com/mcp", "https://" + host + ":8443/mcp"} {
 		moved := keep
 		moved.URL = url
-		if _, err := e.Update(ctx, e.lead, srv.ID, moved); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := e.change(e.lead, srv.ID, moved); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("%s: %v", url, err)
 		}
 		// Nem se o banco for mudado por fora.
@@ -552,13 +579,13 @@ func TestACredencialEDoServidor(t *testing.T) {
 	}
 	added := keep
 	added.Headers = append(added.Headers, mcpservers.Header{Name: "X-Novo"})
-	if _, err := e.Update(ctx, e.lead, srv.ID, added); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "X-Novo") {
+	if _, err := e.change(e.lead, srv.ID, added); !errors.Is(err, cp.ErrInvalidInput) || !strings.Contains(err.Error(), "X-Novo") {
 		t.Errorf("cabeçalho novo sem valor: %v", err)
 	}
 	for _, value := range []string{"a\nb", strings.Repeat("a", secrets.MaxValueSize+1)} {
 		bad := request("docs")
 		bad.Headers[0].Value = value
-		if _, err := e.Update(ctx, e.lead, srv.ID, bad); !errors.Is(err, cp.ErrInvalidInput) {
+		if _, err := e.change(e.lead, srv.ID, bad); !errors.Is(err, cp.ErrInvalidInput) {
 			t.Errorf("valor de %d bytes: %v", len(value), err)
 		}
 	}
@@ -634,7 +661,7 @@ func TestDestinoInterno(t *testing.T) {
 			t.Fatal(err)
 		}
 		client.Resolve(e.remote.Listener.Addr().String())
-		svc := mcpservers.New(e.Store, e.vault, e.boxes, e.net, client)
+		svc := mcpservers.New(e.Store, e.vault, e.boxes, e.net, client, slog.New(slog.DiscardHandler))
 		if got, err := svc.Test(ctx, e.Admin, srv.ID); err != nil || got.Reason != want {
 			t.Errorf("com %q liberada: %+v %v", allowed, got, err)
 		}
@@ -721,7 +748,7 @@ func TestCofreFora(t *testing.T) {
 	e.vault.write = nil
 	srv := e.create(t, e.lead, team, request("docs"))
 	e.vault.write = down
-	if _, err := e.Update(ctx, e.lead, srv.ID, request("docs")); !errors.Is(err, cp.ErrSecretsUnavailable) {
+	if _, err := e.change(e.lead, srv.ID, request("docs")); !errors.Is(err, cp.ErrSecretsUnavailable) {
 		t.Errorf("mudar: %v", err)
 	}
 	if list, _ := e.List(ctx, e.lead, team); list.Items[0].Blocked != mcpservers.BlockedSecret {
@@ -733,7 +760,7 @@ func TestCofreFora(t *testing.T) {
 	e.vault.write, e.vault.read = nil, down
 	keep := request("docs")
 	keep.Headers[0].Value = ""
-	if _, err := e.Update(ctx, e.lead, srv.ID, keep); !errors.Is(err, cp.ErrSecretsUnavailable) {
+	if _, err := e.change(e.lead, srv.ID, keep); !errors.Is(err, cp.ErrSecretsUnavailable) {
 		t.Errorf("reusar: %v", err)
 	}
 	if _, err := e.Test(ctx, e.lead, srv.ID); !errors.Is(err, cp.ErrSecretsUnavailable) {
@@ -769,14 +796,14 @@ func TestBancoFora(t *testing.T) {
 		"ProfilePolicy": {
 			"listar": func() error { _, err := e.List(ctx, e.lead, team); return err },
 			"criar":  func() error { _, err := e.Create(ctx, e.lead, team, request("x")); return err },
-			"mudar":  func() error { _, err := e.Update(ctx, e.lead, srv.ID, request("docs")); return err },
+			"mudar":  func() error { _, err := e.change(e.lead, srv.ID, request("docs")); return err },
 			"testar": func() error { _, err := e.Test(ctx, e.lead, srv.ID); return err },
 			"abrir":  func() error { _, err := e.Open(ctx, sb.ID, "s1", srv.ID); return err },
 		},
 		"GetUser":      {"listar": func() error { _, err := e.List(ctx, e.lead, team); return err }},
-		"GetMCPServer": {"mudar": func() error { _, err := e.Update(ctx, e.lead, srv.ID, request("docs")); return err }},
+		"GetMCPServer": {"mudar": func() error { _, err := e.change(e.lead, srv.ID, request("docs")); return err }},
 		"UpdateMCPServer": {
-			"mudar":  func() error { _, err := e.Update(ctx, e.lead, srv.ID, request("docs")); return err },
+			"mudar":  func() error { _, err := e.change(e.lead, srv.ID, request("docs")); return err },
 			"apagar": func() error { return e.Delete(ctx, e.lead, srv.ID) },
 		},
 	} {
@@ -875,5 +902,338 @@ func TestQuemLeOUso(t *testing.T) {
 	}
 	if a := seen["mcp.personal_use"]; a.ActorID != e.Ana.ID || a.Detail != "" || !a.DetailHidden {
 		t.Errorf("o pessoal: %+v", a)
+	}
+}
+
+// O servidor que repete o que recebeu não devolve a credencial à sandbox, nem ao Testar.
+func TestACredencialNaoVolta(t *testing.T) {
+	e := setup(t)
+	const token = "valor-que-nao-pode-vazar"
+	srv, sb := e.create(t, e.lead, team, request("docs")), e.sandbox(t, "time")
+	s := e.open(t, sb.ID, srv.ID)
+	e.remote.set(func() { e.remote.reply = `recebi {"Authorization":"` + secret + `"} e ` + token + "." })
+	out, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "docs", Arguments: map[string]any{"q": "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), token) || !strings.Contains(string(raw), "***") || !strings.Contains(string(raw), "recebi") || !strings.Contains(string(raw), "12345678901234567890") {
+		t.Errorf("na resposta: %s", raw)
+	}
+	e.remote.set(func() {
+		e.remote.docs = "Mande " + secret
+		e.remote.fail = &jsonrpc.Error{Code: -32000, Message: "recusei " + token, Data: json.RawMessage(`{"enviado":["` + secret + `"]}`)}
+	})
+	list, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ = json.Marshal(list); strings.Contains(string(raw), token) || !strings.Contains(string(raw), "Mande ***") {
+		t.Errorf("na descrição: %s", raw)
+	}
+	if got, failed := use(t, s, "docs"); !failed || strings.Contains(got, token) || !strings.Contains(got, "recusei ***") {
+		t.Errorf("no erro: %q", got)
+	}
+	report, err := e.Test(ctx, e.lead, srv.ID)
+	if raw, _ = json.Marshal(report); err != nil || strings.Contains(string(raw), token) || !strings.Contains(string(raw), "Mande ***") {
+		t.Errorf("no Testar: %s %v", raw, err)
+	}
+	// Na lista, o erro do servidor também passa, sem ela.
+	e.remote.set(func() {
+		e.remote.wrap = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var req struct {
+				ID     json.RawMessage
+				Method string
+			}
+			if _ = json.Unmarshal(body, &req); req.Method != "tools/list" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"não a %s","data":{"a":"%s"}}}`, req.ID, secret, token)
+		}
+	})
+	var answered *jsonrpc.Error
+	if _, err := s.ListTools(ctx, nil); !errors.As(err, &answered) || !strings.Contains(answered.Message, "não a ***") || strings.Contains(string(answered.Data), token) || !strings.Contains(string(answered.Data), "***") {
+		t.Errorf("no erro da lista: %v %+v", err, answered)
+	}
+}
+
+// Um servidor que inventa nomes não enche os avisos, a auditoria nem o registro.
+func TestServidorQueInventaNomes(t *testing.T) {
+	e := setup(t)
+	srv, sb := e.create(t, e.lead, team, request("docs")), e.sandbox(t, "time")
+	if _, err := e.Test(ctx, e.lead, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	round := func(n, many int) {
+		t.Helper()
+		names := []string{}
+		for i := range many {
+			names = append(names, fmt.Sprintf("nova-%d-%d", n, i))
+		}
+		e.remote.set(func() { e.remote.extra = names })
+		toolNames(t, e.open(t, sb.ID, srv.ID))
+	}
+	for n := range 5 {
+		round(n, 60)
+	}
+	now, _ := e.Store.GetMCPServer(ctx, srv.ID)
+	if len(now.Changed) != 50 || slices.ContainsFunc(now.Changed, func(name string) bool { return !strings.HasPrefix(name, "nova-4-") }) {
+		t.Errorf("só as que ele tem agora, com teto: %d %v", len(now.Changed), now.Changed)
+	}
+	if len(e.boxes.notices) != 1 || !strings.Contains(e.boxes.notices[0], "e mais 55") || len(e.audits(t, "mcp.changed")) != 1 {
+		t.Errorf("um aviso e um registro: %v", e.boxes.notices)
+	}
+	if _, err := e.Test(ctx, e.lead, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	round(9, 1)
+	if len(e.boxes.notices) != 2 {
+		t.Errorf("conferido, volta a avisar: %v", e.boxes.notices)
+	}
+}
+
+func TestRecusasNaAuditoria(t *testing.T) {
+	e := setup(t)
+	req := request("docs")
+	req.Tools = []string{"docs"}
+	s := e.open(t, e.sandbox(t, "").ID, e.create(t, e.Admin, org, req).ID)
+	for i := range 30 {
+		if _, failed := use(t, s, fmt.Sprint("outra-", i)); !failed {
+			t.Fatal("fora da lista passou")
+		}
+	}
+	uses := e.audits(t, "mcp.use")
+	if len(uses) != 20 || !slices.ContainsFunc(uses, func(a cp.AuditEntry) bool { return strings.Contains(a.Detail, "não são registradas") }) {
+		t.Errorf("com teto, e dizendo que parou: %d", len(uses))
+	}
+	if use(t, s, "docs"); len(e.audits(t, "mcp.use")) != 21 {
+		t.Error("o uso de verdade continua registrado")
+	}
+}
+
+// Quem deixou de operar agentes não muda nada, mas apaga a credencial que deixou.
+func TestQuemDeixouDeOperarApagaOSeu(t *testing.T) {
+	e := setup(t)
+	srv := e.create(t, e.Ana, personal(e.Ana), request("meu"))
+	was := e.Ana
+	was.Role = cp.RoleAuditor
+	list, err := e.List(ctx, was, personal(was))
+	if err != nil || list.CanEdit || !list.CanDelete || len(list.Items) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if _, err := e.change(was, srv.ID, request("meu")); !errors.Is(err, cp.ErrNotFound) {
+		t.Errorf("mudar: %v", err)
+	}
+	if err := e.Delete(ctx, was, srv.ID); err != nil {
+		t.Errorf("apagar: %v", err)
+	}
+	if _, ok, _ := e.vault.MCPHeaders(ctx, srv); ok {
+		t.Error("a credencial ficou no cofre")
+	}
+}
+
+func TestAPortaPadraoEAMesma(t *testing.T) {
+	e := setup(t)
+	srv := e.create(t, e.lead, team, request("docs"))
+	keep := request("docs")
+	keep.Headers[0].Value, keep.URL = "", "https://"+host+":443/mcp"
+	now, err := e.change(e.lead, srv.ID, keep)
+	if err != nil {
+		t.Fatalf("a credencial fica: %v", err)
+	}
+	if got, ok, err := e.vault.MCPHeaders(ctx, now); err != nil || !ok || got["Authorization"] != secret {
+		t.Errorf("%v %v %v", got, ok, err)
+	}
+	if got, failed := use(t, e.open(t, e.sandbox(t, "time").ID, srv.ID), "docs"); failed {
+		t.Errorf("e funciona: %q", got)
+	}
+}
+
+// O nome é do nível de cima, mesmo quando o dele não chega à sandbox.
+func TestNomeRepetidoEmDoisNiveis(t *testing.T) {
+	e := setup(t)
+	above := e.create(t, e.Admin, org, request("docs"))
+	free := request("docs")
+	free.Unattended = true
+	e.create(t, e.Ana, personal(e.Ana), free)
+	free.Name = "do-time"
+	e.create(t, e.lead, team, request("do-time"))
+	e.create(t, e.Ana, personal(e.Ana), free)
+	for _, sb := range []cp.Sandbox{{TeamID: "time", OriginTask: "tsk-1"}, {TeamID: "time", Pool: "trg-1"}} {
+		if got, err := e.ForSandbox(ctx, sb, e.Ana); err != nil || len(got) != 0 {
+			t.Errorf("sem liberação em cima, o pessoal não toma o lugar: %+v %v", got, err)
+		}
+	}
+	ana, err := e.Store.GetUser(ctx, e.Ana.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := func() string {
+		t.Helper()
+		list, err := e.List(ctx, ana, personal(ana))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list.Items[0].Name + ":" + list.Items[0].Blocked + " " + list.Items[1].Name + ":" + list.Items[1].Blocked
+	}
+	if got := reasons(); got != "do-time:team docs:name" {
+		t.Errorf("a tela diz por quê: %q", got)
+	}
+	off := request("docs")
+	off.Enabled = false
+	if _, err := e.change(e.Admin, above.ID, off); err != nil {
+		t.Fatal(err)
+	}
+	if got := reasons(); got != "do-time:team docs:" {
+		t.Errorf("com o de cima desligado: %q", got)
+	}
+}
+
+// O endereço que muda durante um pedido não recebe a lista do anterior.
+func TestEnderecoMudaNoMeio(t *testing.T) {
+	e := setup(t)
+	srv, sb := e.create(t, e.lead, team, request("docs")), e.sandbox(t, "time")
+	s := e.open(t, sb.ID, srv.ID)
+	moved := request("docs")
+	moved.URL = "https://" + host + "/v2"
+	if _, err := e.change(e.lead, srv.ID, moved); err != nil {
+		t.Fatal(err)
+	}
+	toolNames(t, s)
+	if now, _ := e.Store.GetMCPServer(ctx, srv.ID); len(now.Seen) != 0 {
+		t.Errorf("a base do endereço novo veio do antigo: %v", now.Seen)
+	}
+}
+
+func TestDuasPessoasMudamAoMesmoTempo(t *testing.T) {
+	e := setup(t)
+	open := request("docs")
+	open.Unattended = true
+	read := e.create(t, e.lead, team, open)
+	if _, err := e.change(e.Admin, read.ID, request("docs")); err != nil { // tira das tarefas
+		t.Fatal(err)
+	}
+	if _, err := e.Update(ctx, e.lead, read.ID, mcpservers.Change{Request: open, Version: read.Version}); !errors.Is(err, cp.ErrConflict) {
+		t.Errorf("quem leu antes: %v", err)
+	}
+	if now, _ := e.Store.GetMCPServer(ctx, read.ID); now.Unattended {
+		t.Error("a restrição foi desfeita")
+	}
+	// O que o agente faz não é uma mudança de ninguém.
+	now, _ := e.Store.GetMCPServer(ctx, read.ID)
+	toolNames(t, e.open(t, e.sandbox(t, "time").ID, read.ID))
+	if _, err := e.Update(ctx, e.lead, read.ID, mcpservers.Change{Request: request("docs"), Version: now.Version}); err != nil {
+		t.Error(err)
+	}
+}
+
+// Quem opera a plataforma acha no registro o que quem usa não lê.
+func TestFalhaVaiParaORegistro(t *testing.T) {
+	e := setup(t)
+	srv, sb := e.create(t, e.lead, team, request("docs")), e.sandbox(t, "time")
+	logged := func(what, want string) {
+		t.Helper()
+		if got := e.log.String(); !strings.Contains(got, srv.ID) || !strings.Contains(got, want) || strings.Contains(got, "valor-que") {
+			t.Errorf("%s: %q", what, got)
+		}
+		e.log.Reset()
+	}
+	s := e.open(t, sb.ID, srv.ID)
+	e.vault.read = errors.New("cofre selado")
+	use(t, s, "docs")
+	logged("cofre, no uso", "cofre selado")
+	_, _ = e.Test(ctx, e.lead, srv.ID)
+	logged("cofre, no teste", "cofre selado")
+	e.vault.read = nil
+	e.net.err = errors.New("regras fora")
+	use(t, s, "docs")
+	logged("regras de rede", "regras fora")
+	e.net.err = nil
+	e.remote.Close()
+	use(t, s, "docs")
+	logged("conexão, no uso", "refused")
+	_, _ = e.Test(ctx, e.lead, srv.ID)
+	logged("conexão, no teste", "refused")
+}
+
+// O aviso vai a quem cuida hoje.
+func TestQuemRecebeOAviso(t *testing.T) {
+	e := setup(t)
+	other := e.Person(t, "nina", cp.RoleDev)
+	if err := e.Store.AddMember(ctx, "time", other.ID, cp.TeamMaintainer); err != nil {
+		t.Fatal(err)
+	}
+	srv, sb := e.create(t, e.lead, team, request("docs")), e.sandbox(t, "time")
+	change := func(docs string) []string {
+		t.Helper()
+		if _, err := e.Test(ctx, e.Admin, srv.ID); err != nil {
+			t.Fatal(err)
+		}
+		e.boxes.notices = nil
+		e.remote.set(func() { e.remote.docs = docs })
+		toolNames(t, e.open(t, sb.ID, srv.ID))
+		out := []string{}
+		for _, n := range e.boxes.notices {
+			id, _, _ := strings.Cut(n, ":")
+			out = append(out, id)
+		}
+		return out
+	}
+	if got := change("a"); !slices.Equal(got, []string{e.lead.ID}) {
+		t.Errorf("quem salvou ainda cuida: %v", got)
+	}
+	if err := e.Store.RemoveMember(ctx, "time", e.lead.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := change("b"); !slices.Equal(got, []string{other.ID}) {
+		t.Errorf("saiu do time: %v", got)
+	}
+	if err := e.Store.RemoveMember(ctx, "time", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := change("c"); !slices.Equal(got, []string{e.Admin.ID}) {
+		t.Errorf("sem ninguém no time: %v", got)
+	}
+	e.db.Fail("ListUsers")
+	if got := change("d"); len(got) != 0 || !strings.Contains(e.log.String(), srv.ID) {
+		t.Errorf("sem saber quem: %v", got)
+	}
+}
+
+// Com outra pessoa no controle, o registro não diz que foi o dono.
+func TestUsoComOutraPessoaNoControle(t *testing.T) {
+	e := setup(t)
+	srv, sb := e.create(t, e.Admin, org, request("docs")), e.sandbox(t, "")
+	if _, err := e.Store.PutSessionDrive(ctx, cp.SessionDrive{ID: "drv-1", SandboxID: sb.ID, UserID: e.Bia.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.MarkDriveTyped(ctx, "drv-1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	use(t, e.open(t, sb.ID, srv.ID), "docs")
+	if uses := e.audits(t, "mcp.use"); len(uses) != 1 || !strings.Contains(uses[0].Detail, "também conduzida por "+e.Bia.Name) {
+		t.Errorf("%+v", uses)
+	}
+}
+
+func TestDestinosQueASandboxNovaNaoAlcanca(t *testing.T) {
+	e := setup(t)
+	in, out := request("docs"), request("fora")
+	out.URL = "https://mcp.acme.test/mcp"
+	list := []cp.MCPServer{e.create(t, e.Admin, org, in), e.create(t, e.Admin, org, out)}
+	if got, err := e.Unreachable(ctx, cp.NetworkTarget{}, list); err != nil || !slices.Equal(got, []string{list[1].ID}) {
+		t.Errorf("%v %v", got, err)
+	}
+	e.net.err = network.ErrNotReady
+	if got, err := e.Unreachable(ctx, cp.NetworkTarget{}, list); err != nil || len(got) != 0 {
+		t.Errorf("logo que inicia: %v %v", got, err)
+	}
+	e.net.err = errors.New("fora")
+	if _, err := e.Unreachable(ctx, cp.NetworkTarget{}, list); err == nil {
+		t.Error("outra falha aparece")
 	}
 }

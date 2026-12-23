@@ -46,6 +46,8 @@ type Server struct {
 	Level       cp.ProfileLevel `json:"level"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
+	// Blocked, só na prévia, diz por que ele não responderia: "network".
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // labels diz ao agente de quem é cada nível.

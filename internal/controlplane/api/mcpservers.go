@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -28,15 +31,15 @@ func (m *MCPServerRoutes) Register(mux *http.ServeMux, s *Server) {
 	s.routes(mux,
 		route{
 			pattern: "GET /api/v1/profiles/{level}/mcp-servers", summary: "Lista os servidores MCP de um perfil", handler: m.list, out: mcpservers.List{},
-			note: level + " `blocked` diz por que um servidor ligado não chega às sandboxes: `policy`, `network` ou `secret`.",
+			note: level + " `blocked` diz por que um servidor ligado não chega às sandboxes: `policy` (regras), `network` (destino), `secret` (sem credencial), `name` (a organização tem um com este nome) ou `team` (um time seu tem).",
 		},
 		route{
 			pattern: "POST /api/v1/profiles/{level}/mcp-servers", summary: "Cadastra um servidor MCP", handler: m.create, note: level + " " + saved + "`tools` vazia libera todas as ferramentas.",
 			body: mcpservers.Request{}, needs: needs, status: http.StatusCreated, out: cp.MCPServer{},
 		},
 		route{
-			pattern: "PUT /api/v1/mcp-servers/{id}", summary: "Altera um servidor MCP", handler: m.update, body: mcpservers.Request{}, needs: needs, out: cp.MCPServer{},
-			note: saved + "Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor.",
+			pattern: "PUT /api/v1/mcp-servers/{id}", summary: "Altera um servidor MCP", handler: m.update, body: mcpservers.Change{}, needs: append(needs, "version"), out: cp.MCPServer{},
+			note: saved + "Um cabeçalho sem `value` fica com o que já tinha, desde que o endereço continue no mesmo servidor. `version` é a que você leu: se alguém mudou o servidor depois, a resposta é 409.",
 		},
 		route{pattern: "DELETE /api/v1/mcp-servers/{id}", summary: "Apaga um servidor MCP", handler: m.delete},
 		route{
@@ -55,6 +58,10 @@ type accessKey struct{}
 // open confere o acesso da sandbox antes de o protocolo começar.
 func (m *MCPServerRoutes) open(s *Server, next http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !single(w, r) {
+			writeError(w, http.StatusBadRequest, "invalid_input", "mande um pedido de cada vez")
+			return
+		}
 		access, err := m.Servers.Open(r.Context(), r.Header.Get(protocol.SandboxHeader), r.Header.Get(protocol.SessionHeader), r.PathValue("id"))
 		if err != nil {
 			if !errors.Is(err, cp.ErrNotFound) && !errors.Is(err, cp.ErrForbidden) {
@@ -64,6 +71,26 @@ func (m *MCPServerRoutes) open(s *Server, next http.Handler) http.HandlerFunc {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accessKey{}, access)))
+	}
+}
+
+// single recusa o lote do JSON-RPC, que levaria centenas de usos num pedido só. Os clientes não
+// o usam: ele saiu do protocolo.
+func single(w http.ResponseWriter, r *http.Request) bool {
+	body := bufio.NewReader(http.MaxBytesReader(w, r.Body, maxBodySize))
+	for {
+		c, err := body.ReadByte()
+		if err == nil && strings.IndexByte(" \t\r\n", c) >= 0 {
+			continue
+		}
+		if err == nil {
+			_ = body.UnreadByte()
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{body, r.Body}
+		return err != nil || c != '['
 	}
 }
 
@@ -81,7 +108,7 @@ func (m *MCPServerRoutes) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *MCPServerRoutes) update(w http.ResponseWriter, r *http.Request) {
-	var req mcpservers.Request
+	var req mcpservers.Change
 	if DecodeJSON(w, r, &req) {
 		respond(w, http.StatusOK)(m.Servers.Update(r.Context(), UserFrom(r), r.PathValue("id"), req))
 	}

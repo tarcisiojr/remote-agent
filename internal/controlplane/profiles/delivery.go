@@ -58,7 +58,27 @@ func (s *Service) withServers(ctx context.Context, c Composition, sb cp.Sandbox,
 	}
 	servers, err := s.MCP.ForSandbox(ctx, sb, owner)
 	for _, srv := range servers {
-		c.MCPServers = append(c.MCPServers, Server{srv.ID, srv.Level, srv.Name, srv.Description})
+		c.MCPServers = append(c.MCPServers, Server{ID: srv.ID, Level: srv.Level, Name: srv.Name, Description: srv.Description})
+	}
+	return c, err
+}
+
+// previewServers são os de uma sandbox nova, com os que a rede dela não alcança.
+func (s *Service) previewServers(ctx context.Context, c Composition, user cp.User, of cp.NetworkTarget) (Composition, error) {
+	if s.MCP == nil {
+		return c, nil
+	}
+	servers, err := s.MCP.ForSandbox(ctx, cp.Sandbox{OwnerID: user.ID, TeamID: of.TeamID}, user)
+	if err != nil {
+		return c, err
+	}
+	out, err := s.MCP.Unreachable(ctx, of, servers)
+	for _, srv := range servers {
+		server := Server{ID: srv.ID, Level: srv.Level, Name: srv.Name, Description: srv.Description}
+		if slices.Contains(out, srv.ID) {
+			server.Blocked = "network"
+		}
+		c.MCPServers = append(c.MCPServers, server)
 	}
 	return c, err
 }
@@ -82,7 +102,7 @@ func (s *Service) Preview(ctx context.Context, user cp.User, teamID, blueprint s
 	}
 	c, err := s.composition(ctx, user, teamID, true, true)
 	if err == nil {
-		c, err = s.withServers(ctx, c, cp.Sandbox{OwnerID: user.ID, TeamID: teamID}, user)
+		c, err = s.previewServers(ctx, c, user, cp.NetworkTarget{BlueprintID: bp.ID, TeamID: teamID})
 	}
 	if err != nil {
 		return Preview{}, err
@@ -160,6 +180,9 @@ func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol
 	record.SandboxID, record.Error = sb.ID, cleanError(result.Error)
 	if record.Error == "" && result.Hash != "" {
 		record.AppliedHash, record.AppliedLayers, record.AppliedAt = record.OfferedHash, record.OfferedLayers, s.now().UTC()
+		if record.MCP = result.MCP; !record.MCP {
+			record.AppliedLayers = withoutMCP(record.AppliedLayers)
+		}
 	}
 	failed := record.Error != "" && record.Error != before.Error && s.now().Sub(before.FailureAuditedAt) >= failureInterval
 	if failed {
@@ -176,6 +199,11 @@ func (s *Service) Applied(ctx context.Context, sandboxID string, result protocol
 		s.sandboxes.Audit(ctx, owner, "sandbox.profile", sb.ID, describe(record))
 	}
 	return nil
+}
+
+// withoutMCP são as camadas que o agentd de antes dos servidores MCP aplica.
+func withoutMCP(layers []cp.ProfileLayer) []cp.ProfileLayer {
+	return slices.DeleteFunc(slices.Clone(layers), func(l cp.ProfileLayer) bool { return l.Kind == cp.ProfileMCP })
 }
 
 // cleanError deixa numa linha o que a sandbox escreveu.
@@ -208,8 +236,10 @@ type SandboxView struct {
 	Hash      string            `json:"hash"`
 	Layers    []cp.ProfileLayer `json:"layers"`
 	// Outdated diz que o perfil mudou desde então.
-	Outdated bool   `json:"outdated"`
-	Error    string `json:"error"`
+	Outdated bool `json:"outdated"`
+	// NoMCP diz que há servidores MCP para ela, mas o programa dela é de antes deles.
+	NoMCP bool   `json:"noMcp"`
+	Error string `json:"error"`
 }
 
 // SandboxStatus diz o que a sandbox recebeu e se há perfil novo. É só do dono:
@@ -237,7 +267,13 @@ func (s *Service) SandboxStatus(ctx context.Context, user cp.User, id string) (S
 	if out.Applied {
 		out.AppliedAt = &record.AppliedAt
 	}
-	out.Outdated = !slices.Equal(out.Layers, c.layers())
+	wanted := c.layers()
+	if out.Applied && !record.MCP {
+		// Aplicar de novo não os levaria: só outra sandbox.
+		out.NoMCP = len(c.MCPServers) > 0
+		wanted = withoutMCP(wanted)
+	}
+	out.Outdated = !slices.Equal(out.Layers, wanted)
 	return out, nil
 }
 

@@ -192,9 +192,9 @@ func (s *Store) DismissProfileItem(ctx context.Context, userID, id string, dismi
 func (s *Store) SandboxProfile(ctx context.Context, sandboxID string) (cp.SandboxProfile, error) {
 	p := cp.SandboxProfile{SandboxID: sandboxID}
 	var applied, failure *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at
+	err := s.pool.QueryRow(ctx, `SELECT offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at, mcp
 		FROM sandbox_profiles WHERE sandbox_id = $1`, sandboxID).
-		Scan(&p.OfferedHash, &p.OfferedLayers, &p.AppliedHash, &p.AppliedLayers, &p.Error, &applied, &failure)
+		Scan(&p.OfferedHash, &p.OfferedLayers, &p.AppliedHash, &p.AppliedLayers, &p.Error, &applied, &failure, &p.MCP)
 	if applied != nil {
 		p.AppliedAt = *applied
 	}
@@ -207,11 +207,11 @@ func (s *Store) SandboxProfile(ctx context.Context, sandboxID string) (cp.Sandbo
 // SetSandboxProfile grava o que a sandbox buscou e aplicou.
 func (s *Store) SetSandboxProfile(ctx context.Context, p cp.SandboxProfile) error {
 	return s.changeOne(ctx, `INSERT INTO sandbox_profiles
-		(sandbox_id, offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at)
-		SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM sandboxes WHERE id = $1
+		(sandbox_id, offered_hash, offered_layers, applied_hash, applied_layers, error, applied_at, failure_audited_at, mcp)
+		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM sandboxes WHERE id = $1
 		ON CONFLICT (sandbox_id) DO UPDATE SET offered_hash = $2, offered_layers = $3, applied_hash = $4, applied_layers = $5, error = $6,
-			applied_at = $7, failure_audited_at = $8`,
-		p.SandboxID, p.OfferedHash, orEmpty(p.OfferedLayers), p.AppliedHash, orEmpty(p.AppliedLayers), p.Error, orNull(p.AppliedAt), orNull(p.FailureAuditedAt))
+			applied_at = $7, failure_audited_at = $8, mcp = $9`,
+		p.SandboxID, p.OfferedHash, orEmpty(p.OfferedLayers), p.AppliedHash, orEmpty(p.AppliedLayers), p.Error, orNull(p.AppliedAt), orNull(p.FailureAuditedAt), p.MCP)
 }
 
 func orEmpty(layers []cp.ProfileLayer) []cp.ProfileLayer {

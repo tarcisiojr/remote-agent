@@ -108,7 +108,7 @@ func (p *Profiles) Apply(ctx context.Context) error {
 	if errors.Is(err, errNotServed) {
 		return err
 	}
-	result := protocol.ProfileResult{Hash: profile.Hash}
+	result := protocol.ProfileResult{Hash: profile.Hash, MCP: p.Servers != nil}
 	if err != nil {
 		result.Error = strings.ToValidUTF8(err.Error(), "")
 		if len(result.Error) > protocol.MaxProfileError {

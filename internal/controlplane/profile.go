@@ -201,6 +201,8 @@ type SandboxProfile struct {
 	// Error é o que falhou na última tentativa.
 	Error     string
 	AppliedAt time.Time
+	// MCP diz que o programa da sandbox conhece os servidores MCP.
+	MCP bool
 	// FailureAuditedAt é a última falha que entrou na auditoria.
 	FailureAuditedAt time.Time
 }

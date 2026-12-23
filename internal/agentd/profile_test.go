@@ -169,7 +169,7 @@ func TestPerfilTrazOsServidoresMCP(t *testing.T) {
 	e.Servers = func(s []protocol.MCPServer) error { got = append(got, s); return fails }
 	servers := []protocol.MCPServer{{ID: "mcp-1", Name: "docs"}}
 	e.platform.profile.MCPServers = servers
-	if err := e.Apply(t.Context()); err != nil || len(got) != 1 || !slices.Equal(got[0], servers) {
+	if err := e.Apply(t.Context()); err != nil || len(got) != 1 || !slices.Equal(got[0], servers) || !e.platform.last().MCP {
 		t.Fatalf("%v %v", got, err)
 	}
 	e.platform.profile.MCPServers = nil

@@ -44,6 +44,9 @@ type ProfileResult struct {
 	Hash string `json:"hash"`
 	// Error diz o que não foi aplicado; vazio, tudo foi.
 	Error string `json:"error,omitempty"`
+	// MCP diz que o agentd conhece os servidores MCP: o de antes deles aplica o resto e não conta
+	// que os ignorou.
+	MCP bool `json:"mcp,omitempty"`
 }
 
 // MaxProfileError limita o texto de ProfileResult.Error.

@@ -26,8 +26,8 @@ func (f *Faulty) ReadyMCPServer(ctx context.Context, id string) error {
 	return run(f, "ReadyMCPServer", func() error { return f.Store.ReadyMCPServer(ctx, id) })
 }
 
-func (f *Faulty) SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string) error {
-	return run(f, "SetMCPServerTools", func() error { return f.Store.SetMCPServerTools(ctx, id, seen, changed) })
+func (f *Faulty) SetMCPServerTools(ctx context.Context, id string, seen map[string]string, changed []string, noticed bool) error {
+	return run(f, "SetMCPServerTools", func() error { return f.Store.SetMCPServerTools(ctx, id, seen, changed, noticed) })
 }
 
 func (f *Faulty) DeleteMCPServer(ctx context.Context, id string) error {

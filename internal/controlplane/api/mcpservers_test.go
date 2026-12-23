@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,7 +27,7 @@ func testMCP(t *testing.T, store cp.Store, sec *secrets.Store, svc *cp.Service) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mcpservers.New(store, sec, svc, noHosts{}, client)
+	return mcpservers.New(store, sec, svc, noHosts{}, client, slog.New(slog.DiscardHandler))
 }
 
 // Do cadastro à rota que só o Relay chama, sem o valor aparecer em nenhuma resposta.
@@ -49,6 +51,9 @@ func TestServidoresMCPPelaAPI(t *testing.T) {
 	body := func(name, value string) string {
 		return `{"name":"` + name + `","description":"Documentação.","url":"https://mcp.example.com/v1","headers":[{"name":"Authorization","value":"` + value + `"}],"tools":[],"enabled":true,"unattended":false}`
 	}
+	version := func(body string, n int) string {
+		return fmt.Sprintf(`%s,"version":%d}`, strings.TrimSuffix(body, "}"), n)
+	}
 	org := call(admin, "POST", "/profiles/organization/mcp-servers", body("docs", secret), 201, `"headers":["Authorization"]`)
 	call(member, "POST", "/profiles/organization/mcp-servers", body("x", secret), 403, "")
 	call(member, "GET", "/profiles/organization/mcp-servers", "", 200, `"canEdit":false`)
@@ -56,8 +61,10 @@ func TestServidoresMCPPelaAPI(t *testing.T) {
 	call(member, "POST", "/profiles/me/mcp-servers", body("outro", ""), 422, "informe o valor")
 	call(member, "POST", "/profiles/me/mcp-servers", `{"nome":1}`, 400, "")
 	call(member, "PUT", "/mcp-servers/"+mine, `[]`, 400, "")
-	call(member, "PUT", "/mcp-servers/"+mine, body("meu", ""), 200, `"ready":true`)
-	call(admin, "PUT", "/mcp-servers/"+mine, body("meu", ""), 404, "")
+	call(member, "PUT", "/mcp-servers/"+mine, version(body("meu", ""), 2), 200, `"version":3`)
+	call(member, "PUT", "/mcp-servers/"+mine, version(body("meu", ""), 2), 409, "alguém mudou")
+	call(member, "PUT", "/mcp-servers/"+mine, body("meu", ""), 422, "version")
+	call(admin, "PUT", "/mcp-servers/"+mine, version(body("meu", ""), 3), 404, "")
 	// Nenhum destino foi liberado na rede.
 	call(member, "GET", "/profiles/me/mcp-servers", "", 200, `"blocked":"network"`)
 	call(member, "POST", "/mcp-servers/"+mine+"/test", "", 200, `"reason":"network"`)
@@ -73,15 +80,26 @@ func TestServidoresMCPPelaAPI(t *testing.T) {
 	}
 	h.svc.Wait()
 	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"a","version":"1"}}}`
+	message := initialize
 	relay := func(token, id string) (int, string) {
 		t.Helper()
-		return do(t, http.DefaultClient, "POST", h.ts.URL+protocol.PlatformMCPServersPath+id, initialize, map[string]string{
+		return do(t, http.DefaultClient, "POST", h.ts.URL+protocol.PlatformMCPServersPath+id, message, map[string]string{
 			"Authorization": "Bearer " + token, protocol.SandboxHeader: sb.ID, "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
 		})
 	}
 	if status, got := relay(relayToken, org); status != 200 || !strings.Contains(got, "terceiros") {
 		t.Errorf("a sandbox abre: %d %s", status, got)
 	}
+	// Um lote levaria centenas de usos, cada um com o seu registro, num pedido só.
+	message = " \n[" + initialize + "," + initialize + "]"
+	if status, got := relay(relayToken, org); status != http.StatusBadRequest || !strings.Contains(got, "um pedido de cada vez") {
+		t.Errorf("lote: %d %s", status, got)
+	}
+	message = ""
+	if status, _ := relay(relayToken, org); status != http.StatusBadRequest {
+		t.Errorf("sem corpo: %d", status)
+	}
+	message = initialize
 	if status, _ := relay("outro", org); status != http.StatusUnauthorized && status != http.StatusForbidden {
 		t.Errorf("sem o token do Relay: %d", status)
 	}

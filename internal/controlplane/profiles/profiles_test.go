@@ -537,11 +537,16 @@ func TestEntrega(t *testing.T) {
 // mcpServers são os servidores que toda sandbox recebe.
 type mcpServers struct {
 	list []cp.MCPServer
+	out  []string // os que a rede não alcança
 	err  error
 }
 
 func (m *mcpServers) ForSandbox(context.Context, cp.Sandbox, cp.User) ([]cp.MCPServer, error) {
 	return m.list, m.err
+}
+
+func (m *mcpServers) Unreachable(context.Context, cp.NetworkTarget, []cp.MCPServer) ([]string, error) {
+	return m.out, m.err
 }
 
 // Um servidor que entra ou sai muda o que a sandbox tem, embora o texto e as skills não mudem.
@@ -556,7 +561,7 @@ func TestEntregaDosServidoresMCP(t *testing.T) {
 		if err != nil || b.Check() != nil {
 			t.Fatal(err, b.Check())
 		}
-		if err := e.Applied(ctx, sb.ID, protocol.ProfileResult{Hash: b.Hash}); err != nil {
+		if err := e.Applied(ctx, sb.ID, protocol.ProfileResult{Hash: b.Hash, MCP: true}); err != nil {
 			t.Fatal(err)
 		}
 		return b
@@ -882,5 +887,44 @@ func TestExemplosDePlaybook(t *testing.T) {
 		if p.Description == "" || p.RepoURL != "" || p.Agent != "" || p.Blueprint != "" {
 			t.Errorf("exemplo que não é genérico: %+v", p)
 		}
+	}
+}
+
+// O agentd de antes dos servidores MCP aplica o resto e não os leva: a tela não pode dizer que
+// eles estão em vigor.
+func TestSandboxAnteriorAosServidoresMCP(t *testing.T) {
+	e := setup(t, nil)
+	servers := &mcpServers{list: []cp.MCPServer{{ID: "mcp-1", ProfileRef: cp.ProfileRef{Level: cp.ProfileOrg}, Name: "docs"}}, out: []string{"mcp-1"}}
+	e.MCP = servers
+	sb := e.sandbox(t, "")
+	status := func(mcp bool) profiles.SandboxView {
+		t.Helper()
+		b, err := e.ForSandbox(ctx, sb.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Applied(ctx, sb.ID, protocol.ProfileResult{Hash: b.Hash, MCP: mcp}); err != nil {
+			t.Fatal(err)
+		}
+		v, err := e.SandboxStatus(ctx, e.Ana, sb.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := status(false); !v.NoMCP || len(v.Layers) != 0 || v.Outdated {
+		t.Errorf("o de antes: %+v", v)
+	}
+	if v := status(true); v.NoMCP || len(v.Layers) != 1 || v.Outdated {
+		t.Errorf("o de agora: %+v", v)
+	}
+	servers.list = nil
+	if v := status(false); v.NoMCP {
+		t.Errorf("sem nenhum, não há o que dizer: %+v", v)
+	}
+	servers.list = []cp.MCPServer{{ID: "mcp-1", ProfileRef: cp.ProfileRef{Level: cp.ProfileOrg}, Name: "docs"}, {ID: "mcp-2", ProfileRef: cp.ProfileRef{Level: cp.ProfileOrg}, Name: "livre"}}
+	p, err := e.Preview(ctx, e.Ana, "", "")
+	if err != nil || len(p.MCPServers) != 2 || p.MCPServers[0].Blocked != "network" || p.MCPServers[1].Blocked != "" {
+		t.Errorf("a prévia diz o que a rede bloqueia: %+v %v", p.MCPServers, err)
 	}
 }

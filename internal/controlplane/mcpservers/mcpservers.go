@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ type Store interface {
 	cp.MCPServerStore
 	cp.ProfilePolicies
 	GetUser(ctx context.Context, id string) (cp.User, error)
+	ListUsers(ctx context.Context) ([]cp.User, error)
 }
 
 // Vault guarda o valor dos cabeçalhos.
@@ -39,6 +41,8 @@ type Sandboxes interface {
 	StartingSandbox(ctx context.Context, id string) (cp.Sandbox, cp.User, error)
 	Unattended(ctx context.Context, sb cp.Sandbox, session string) bool
 	Notify(userID, text string)
+	// DriverNames são as outras pessoas que já conduziram a sandbox.
+	DriverNames(ctx context.Context, sandboxID string) []string
 }
 
 // Networks diz a que destinos uma sandbox chega.
@@ -57,11 +61,34 @@ type Service struct {
 	client    *Client
 	locks     sync.Map // por perfil ou servidor: uma mudança de cada vez, no banco e no cofre
 	busy      counter
+	refusals  refusals
+	log       *slog.Logger
 }
 
 // New cria o serviço.
-func New(store Store, vault Vault, sandboxes Sandboxes, networks Networks, client *Client) *Service {
-	return &Service{store: store, vault: vault, sandboxes: sandboxes, networks: networks, client: client}
+func New(store Store, vault Vault, sandboxes Sandboxes, networks Networks, client *Client, log *slog.Logger) *Service {
+	return &Service{store: store, vault: vault, sandboxes: sandboxes, networks: networks, client: client, log: log}
+}
+
+// warn registra uma falha do cofre ou da rede: quem usa só lê um motivo fixo, e quem opera a
+// plataforma precisa do erro. Os cabeçalhos não passam por aqui.
+func (s *Service) warn(ctx context.Context, srv cp.MCPServer, err error) {
+	if err != nil {
+		s.log.WarnContext(ctx, "falha num servidor MCP", "servidor", srv.ID, "erro", err)
+	}
+}
+
+func (s *Service) vaultDown(ctx context.Context, srv cp.MCPServer, err error) error {
+	s.warn(ctx, srv, err)
+	return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+}
+
+// failed registra o erro da conexão, se foi ela que falhou.
+func (s *Service) failed(ctx context.Context, srv cp.MCPServer, err error) {
+	var f *Failure
+	if errors.As(err, &f) {
+		s.warn(ctx, srv, f.cause)
+	}
 }
 
 func (s *Service) lock(key string) (unlock func()) {
@@ -89,11 +116,19 @@ type Request struct {
 	Unattended  bool     `json:"unattended"`
 }
 
+// Change é um servidor mudado a partir da versão que a pessoa leu.
+type Change struct {
+	Request
+	Version int `json:"version"`
+}
+
 // Por que um servidor ligado não chega às sandboxes.
 const (
 	BlockedPolicy  = "policy"  // as regras não aceitam servidores pessoais
 	BlockedNetwork = "network" // o destino não está liberado na rede
 	BlockedSecret  = "secret"  // faltam os cabeçalhos no cofre
+	BlockedName    = "name"    // a organização tem um ligado com este nome
+	BlockedTeam    = "team"    // um time da pessoa tem: nas sandboxes dele, vale o do time
 )
 
 // Item é um servidor na lista.
@@ -108,7 +143,9 @@ type Item struct {
 type List struct {
 	Items   []Item `json:"items"`
 	CanEdit bool   `json:"canEdit"`
-	Limit   int    `json:"limit"`
+	// CanDelete vale também para quem deixou de operar agentes, nos próprios.
+	CanDelete bool `json:"canDelete"`
+	Limit     int  `json:"limit"`
 	// Allowed é falso no perfil pessoal se as regras não aceitam servidores pessoais.
 	Allowed bool `json:"allowed"`
 }
@@ -137,8 +174,12 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 	if err != nil && !unknown {
 		return List{}, err
 	}
+	above, err := s.above(ctx, user, ref)
+	if err != nil {
+		return List{}, err
+	}
 	out := List{
-		Items: make([]Item, len(servers)), CanEdit: canManage(user, ref) == nil,
+		Items: make([]Item, len(servers)), CanEdit: canManage(user, ref) == nil, CanDelete: cp.Can(user, ref.DeleteMCP(), ref.Resource()),
 		Limit: policy.MaxMCPServers, Allowed: ref.Level != cp.ProfilePerson || policy.PersonalMCP,
 	}
 	for i, srv := range servers {
@@ -150,6 +191,8 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 			item.Blocked = BlockedSecret
 		case !unknown && !cp.HostWithin(hosts, srv.Host()):
 			item.Blocked = BlockedNetwork
+		default:
+			item.Blocked = above[srv.Name]
 		}
 		if out.CanEdit {
 			u, err := s.store.GetUser(ctx, srv.SavedBy)
@@ -161,6 +204,49 @@ func (s *Service) List(ctx context.Context, user cp.User, ref cp.ProfileRef) (Li
 		out.Items[i] = item
 	}
 	return out, nil
+}
+
+// above são os nomes que um nível de cima já usa, e por isso não chegam deste.
+func (s *Service) above(ctx context.Context, user cp.User, ref cp.ProfileRef) (map[string]string, error) {
+	out := map[string]string{}
+	take := func(ref cp.ProfileRef, why string) error {
+		servers, err := s.store.MCPServers(ctx, []cp.ProfileRef{ref})
+		for _, srv := range servers {
+			if srv.Enabled && out[srv.Name] == "" {
+				out[srv.Name] = why
+			}
+		}
+		return err
+	}
+	if ref.Level == cp.ProfileOrg {
+		return out, nil
+	}
+	if err := take(cp.ProfileRef{Level: cp.ProfileOrg}, BlockedName); err != nil {
+		return nil, err
+	}
+	if ref.Level == cp.ProfilePerson {
+		for _, t := range user.Teams {
+			if err := take(cp.ProfileRef{Level: cp.ProfileTeam, TeamID: t.TeamID}, BlockedTeam); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// Unreachable são os servidores cujo destino a rede de uma sandbox nova não alcança.
+func (s *Service) Unreachable(ctx context.Context, of cp.NetworkTarget, servers []cp.MCPServer) ([]string, error) {
+	hosts, err := s.networks.TargetHosts(ctx, of)
+	if errors.Is(err, network.ErrNotReady) {
+		return nil, nil
+	}
+	var out []string
+	for _, srv := range servers {
+		if err == nil && !cp.HostWithin(hosts, srv.Host()) {
+			out = append(out, srv.ID)
+		}
+	}
+	return out, err
 }
 
 // fill confere o pedido e o leva para srv. fresh são os valores que vieram nele.
@@ -238,19 +324,23 @@ func complete(srv cp.MCPServer, values map[string]string) error {
 // keep guarda os cabeçalhos no cofre e só então deixa o servidor chegar às sandboxes.
 func (s *Service) keep(ctx context.Context, srv cp.MCPServer, values map[string]string) error {
 	if err := s.vault.SetMCPHeaders(ctx, srv, values); err != nil {
-		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return s.vaultDown(ctx, srv, err)
 	}
 	return s.store.ReadyMCPServer(ctx, srv.ID)
 }
 
 // mine devolve o servidor a quem cuida dele. Para quem nem o vê, ele não existe.
 func (s *Service) mine(ctx context.Context, user cp.User, id string) (cp.MCPServer, error) {
+	return s.find(ctx, user, id, cp.ProfileRef.ManageMCP)
+}
+
+func (s *Service) find(ctx context.Context, user cp.User, id string, action func(cp.ProfileRef) cp.Action) (cp.MCPServer, error) {
 	srv, err := s.store.GetMCPServer(ctx, id)
 	if err == nil {
 		err = cp.Authorize(user, srv.Action(cp.ReadProfile), srv.Resource())
 	}
 	if err == nil {
-		err = canManage(user, srv.ProfileRef)
+		err = cp.Authorize(user, action(srv.ProfileRef), srv.Resource())
 	}
 	if err != nil {
 		return cp.MCPServer{}, err
@@ -260,7 +350,7 @@ func (s *Service) mine(ctx context.Context, user cp.User, id string) (cp.MCPServ
 
 // Update troca o servidor. Os cabeçalhos sem valor ficam como estavam, desde que o endereço
 // continue no mesmo servidor: quem o muda para outro não leva a credencial junto.
-func (s *Service) Update(ctx context.Context, user cp.User, id string, req Request) (cp.MCPServer, error) {
+func (s *Service) Update(ctx context.Context, user cp.User, id string, req Change) (cp.MCPServer, error) {
 	found, err := s.mine(ctx, user, id)
 	if err != nil {
 		return cp.MCPServer{}, err
@@ -271,7 +361,13 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Reque
 	if err != nil {
 		return cp.MCPServer{}, err
 	}
-	srv, values, err := fill(old, req)
+	if req.Version < 1 {
+		return cp.MCPServer{}, fmt.Errorf("%w: informe em version a versão do servidor que você leu", cp.ErrInvalidInput)
+	}
+	if req.Version != old.Version {
+		return cp.MCPServer{}, fmt.Errorf("%w: alguém mudou este servidor enquanto isso; veja como ele está e mude de novo", cp.ErrConflict)
+	}
+	srv, values, err := fill(old, req.Request)
 	if err != nil {
 		return cp.MCPServer{}, err
 	}
@@ -290,7 +386,7 @@ func (s *Service) Update(ctx context.Context, user cp.User, id string, req Reque
 		return cp.MCPServer{}, err
 	}
 	if srv.URL != old.URL {
-		srv.Seen, srv.Changed = nil, nil // é outro servidor: o que se conferiu não vale
+		srv.Seen, srv.Changed, srv.Noticed = nil, nil, false // é outro servidor: o que se conferiu não vale
 	}
 	srv.Ready, srv.SavedBy = false, user.ID
 	if err := s.store.UpdateMCPServer(ctx, srv); err != nil {
@@ -310,7 +406,7 @@ func (s *Service) reuse(ctx context.Context, old, srv cp.MCPServer, values map[s
 	}
 	kept, _, err := s.vault.MCPHeaders(ctx, old)
 	if err != nil {
-		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return s.vaultDown(ctx, srv, err)
 	}
 	for _, name := range srv.Headers {
 		if values[name] == "" && kept[name] != "" {
@@ -320,9 +416,10 @@ func (s *Service) reuse(ctx context.Context, old, srv cp.MCPServer, values map[s
 	return nil
 }
 
-// Delete apaga o servidor e os cabeçalhos dele. As sandboxes deixam de alcançá-lo na hora.
+// Delete apaga o servidor e os cabeçalhos dele. As sandboxes deixam de alcançá-lo na hora. Quem
+// deixou de operar agentes ainda apaga a credencial que deixou.
 func (s *Service) Delete(ctx context.Context, user cp.User, id string) error {
-	srv, err := s.mine(ctx, user, id)
+	srv, err := s.find(ctx, user, id, cp.ProfileRef.DeleteMCP)
 	if err != nil {
 		return err
 	}
@@ -354,7 +451,7 @@ func (s *Service) empty(ctx context.Context, srv cp.MCPServer) error {
 		return err
 	}
 	if err := s.vault.DeleteMCPHeaders(ctx, srv.ID); err != nil {
-		return fmt.Errorf("%w: %w", cp.ErrSecretsUnavailable, err)
+		return s.vaultDown(ctx, srv, err)
 	}
 	return nil
 }
@@ -429,11 +526,14 @@ func (s *Service) ForSandbox(ctx context.Context, sb cp.Sandbox, owner cp.User) 
 	}
 	alone, names := sb.OriginTask != "" || sb.Pool != "", map[string]bool{}
 	for _, srv := range servers {
-		if !srv.Enabled || !srv.Ready || alone && !srv.Unattended || names[srv.Name] {
+		if !srv.Enabled || names[srv.Name] {
 			continue
 		}
+		// O nome é do nível de cima mesmo que ele não chegue agora: outro não toma o lugar dele.
 		names[srv.Name] = true
-		out = append(out, srv)
+		if srv.Ready && (!alone || srv.Unattended) {
+			out = append(out, srv)
+		}
 	}
 	return out, nil
 }
